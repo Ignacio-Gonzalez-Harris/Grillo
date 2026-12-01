@@ -2,24 +2,37 @@
 # orion - a repo-level utility framework for Claude Code projects.
 #
 # Everything orion ships is copied INTO the project (skills, a rules file, this
-# script, the status line baseline) and committed, so teammates get it with a
-# plain git clone/pull. The only per-computer piece is the optional status line
-# in ~/.claude/statusline: a newer baseline in the project is offered at session
-# start and taken (merged into an edited copy) only on its owner's word.
+# script, the status line baseline, the mods) and committed, so teammates get it
+# with a plain git clone/pull. The per-computer pieces are the optional status
+# line in ~/.claude/statusline and the optional mods in ~/.claude/orion-mods: a
+# newer copy in the project is offered at session start and taken (merged into an
+# edited status line; a mod is replaced whole) only on its owner's word.
 #
 # Usage (run inside the project, or pass --project <dir>):
 #   orion.sh init      [--source <git url|path>] [--ref <branch>] [--update-mode ask|auto|off]
-#                      [--statusline|--no-statusline] [--force] [--yes]
+#                      [--statusline|--no-statusline] [--mods|--no-mods] [--force] [--yes]
+#                      [--dev-branch <name>] [--release-branch <name>]
+#                                       # asks for the development and release branches at a terminal (both default
+#                                       # to the current default branch) and runs `branches` on a first install;
 #                                       # shows what orion's agents do on their own and asks to go on;
 #                                       # --yes goes on without asking (needed where there is no terminal)
 #   orion.sh update    [--force]        # fetch the latest orion and re-copy the files orion owns
 #   orion.sh update    --skip           # decline the newest orion: the hook stays quiet until a newer one
-#   orion.sh check     [--force]        # session-start hook: pull the branch and look for a newer orion (every
-#                                       # session); too many branches or worktrees? (once a day each)
+#   orion.sh repair    [--force]        # re-copy the files orion owns from the commit already installed, in every
+#                                       # update mode, never changing its version; --force also replaces a project
+#                                       # skill without the orion marker in an orion skill's place (on the person's word)
+#   orion.sh check     [--force]        # session-start hook: pull the branch, look for a newer orion and for
+#                                       # orion files left uncommitted (every session); too many branches or
+#                                       # worktrees? (once a day each)
+#   orion.sh branches --dev <name> --release <name>
+#                                       # declare the development and release branches in config.json, create a
+#                                       # missing one on origin and make the development branch GitHub's default
 #   orion.sh verify                     # mechanical post-install checks, one line per finding, no fixes
 #   orion.sh status                     # what is installed, which version, which update mode
 #   orion.sh uninstall [--yes]          # remove everything orion owns, keep everything yours
 #   orion.sh statusline merge|skip      # take orion's newer status line (keeping your edits), or decline it
+#   orion.sh mod install|skip <name>    # install orion's mod on this computer (or take its newer copy), or decline it
+#   orion.sh mod remove <name>          # uninstall the mod and delete this computer's copy
 #   orion.sh help
 #
 # First-time bootstrap, no clone needed (run inside the project):
@@ -35,6 +48,7 @@
 #   .claude/orion/BASE_CLAUDE.md      the mandatory rules, imported by CLAUDE.md
 #   .claude/orion/statusline/         the status line baseline each computer's copy follows
 #   .claude/orion/global/             GLOBAL_CLAUDE.md, the personal rules offered for ~/.claude/CLAUDE.md
+#   .claude/orion/mods/<name>.tar     the optional Claude Code mods each computer may install, one archive each
 #   .claude/orion/VERSION             commit the files came from (its commit time, and orion's version number)
 #   .claude/orion/.orion-manifest     the list above
 # What orion creates ONCE and never touches again (yours):
@@ -43,7 +57,8 @@
 #   .claude/orion/config.json         updateMode: ask | auto | off (chosen during init), source/ref, and
 #                                     branchLimit and worktreeLimit (default 20 each, or off): the branch
 #                                     or worktree count at which the session-start hook offers
-#                                     /clear-git-resources
+#                                     /clear-git-resources; developBranch and releaseBranch, written
+#                                     only by `orion.sh branches`
 #   .claude/settings.json             one SessionStart hook entry is added (removed on uninstall)
 
 set -euo pipefail
@@ -55,11 +70,14 @@ IMPORT_LINE="Mandatory rules, owned and refreshed by orion (never edit the copy)
 OLD_IMPORT_LINE="@.claude/orion/ORION.md"   # what orion wrote before the rules moved to BASE_CLAUDE.md
 HOOK_NEEDLE="/.claude/orion/orion.sh"
 HOOK_CMD='bash "${CLAUDE_PROJECT_DIR}/.claude/orion/orion.sh" check'
-# The session-start hook's time budget in seconds: 8 s pull fetch + 8 s update check + 10 s fetch + copying the
-# files, which under Git Bash on Windows alone can take over 10 s. Installs that carry a lower value are raised
-# on update.
+# The session-start hook's time budget in seconds: 8 s pull fetch + 8 s update check, with room to spare. It was
+# sized when the hook still ran the update itself and is kept, so no install's limit goes down. Installs that
+# carry a lower value are raised on update.
 HOOK_TIMEOUT=60
 CHECK_INTERVAL_SECONDS=86400
+# How the agent ships orion's files: never in the folder the session opens in, always through a pull request of
+# their own. The steps live in the orion skill; check's messages point there.
+SHIP_STEPS="Ship it through its own pull request, following the 'Ship an update' steps of the /orion skill (.claude/skills/orion/SKILL.md) exactly as written: a worktree at the project's worktree root on feat/orion-update-v<new> from the default branch, 'bash .claude/orion/orion.sh update' there and never in this folder, the project's changelog file and gate, a pull request titled 'chore(orion): update orion from <old> to <new>' merged on green under the project's merge bar ('no checks reported' counts as red), then 'git pull --ff-only' in this folder. A run that cannot finish reports, stops and leaves its worktree for /clear-git-resources."
 # The time this orion.sh pins in global-offered once the personal rules were offered (2100-01-01 UTC): an older
 # orion.sh offers when that time is a day old, so a time in the future keeps it quiet for good.
 GLOBAL_OFFER_PIN=4102444800
@@ -67,6 +85,8 @@ GLOBAL_OFFER_PIN=4102444800
 LAST_DAILY_OFFER_VERSION=17
 BRANCH_LIMIT_DEFAULT=20
 WORKTREE_LIMIT_DEFAULT=20
+# The branches the starter CLAUDE.md names (the release branch in its deploy line): init sets them from the declared names.
+STARTER_DEVELOP="main" STARTER_RELEASE="main"
 
 # --------------------------------------------------------------------------
 # helpers
@@ -113,6 +133,41 @@ config_get() {  # file key default
     printf '%s' "${v:-$3}"
 }
 
+# The update mode, read in this one place: check, the personal rules offer, verify and status all use it. One pass
+# over config.json, no subshell, sets UPDATE_MODE to ask, auto or off, ignoring letter case and spaces around the
+# value; a missing config.json or a missing key is ask. A value orion does not understand (false, never, an empty
+# string), or a config.json it cannot read as plain text (one saved as UTF-16 holds NUL bytes), is off, and
+# UPDATE_MODE_PROBLEM then says why in one sentence. UPDATE_MODE_RAW is the value as written (a string's text, or a
+# bare value such as false); UPDATE_MODE_UNREADABLE is 1 for a file that is not plain text.
+UPDATE_MODE="" UPDATE_MODE_RAW="" UPDATE_MODE_PROBLEM="" UPDATE_MODE_UNREADABLE=0
+read_update_mode() {  # file
+    local v
+    UPDATE_MODE=ask UPDATE_MODE_RAW="" UPDATE_MODE_PROBLEM="" UPDATE_MODE_UNREADABLE=0
+    [ -f "$1" ] || return 0
+    if [ "$(LC_ALL=C tr -d '\000' < "$1" | wc -c)" != "$(wc -c < "$1")" ]; then
+        UPDATE_MODE=off UPDATE_MODE_UNREADABLE=1
+        UPDATE_MODE_PROBLEM="orion cannot read .claude/orion/config.json as plain text (it looks saved as UTF-16, as Windows PowerShell 5.1 writes it), so it treats updateMode as off and offers or runs no update until the file is saved again as UTF-8 with updateMode set to ask, auto or off: tell the user so in one line."
+        return 0
+    fi
+    # "=" marks the key as found, so an empty value is told apart from a missing key
+    v="$(sed -n 's/.*"updateMode"[[:space:]]*:[[:space:]]*/=/p' "$1" | head -n1)"
+    [ -n "$v" ] || return 0
+    v="${v#=}"; v="${v%$'\r'}"
+    case "$v" in
+        \"*) v="${v#\"}"; v="${v%%\"*}" ;;
+        *) v="${v%%[,\}]*}" ;;
+    esac
+    UPDATE_MODE_RAW="$v"
+    v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"
+    case "$v" in
+        [Aa][Ss][Kk]) UPDATE_MODE=ask ;;
+        [Aa][Uu][Tt][Oo]) UPDATE_MODE=auto ;;
+        [Oo][Ff][Ff]) UPDATE_MODE=off ;;
+        *) UPDATE_MODE=off
+           UPDATE_MODE_PROBLEM="orion does not understand updateMode '$(json_escape "$(printf '%s' "$UPDATE_MODE_RAW" | LC_ALL=C tr -d '\000-\037')")' in .claude/orion/config.json, so it treats it as off and offers or runs no update until it is set to ask, auto or off: tell the user so in one line." ;;
+    esac
+}
+
 # A string made safe to sit between double quotes in JSON: backslashes and double quotes escaped.
 json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 
@@ -123,6 +178,26 @@ config_set() {  # file key value
     v=$(json_escape "$3" | sed 's/[\\&|]/\\&/g')   # then escaped once more for the sed replacement below
     tmp=$(mktemp)
     sed "s|^\([[:space:]]*\"$2\"[[:space:]]*:[[:space:]]*\"\).*\(\"[[:space:]]*,\{0,1\}[[:space:]]*\)\$|\1$v\2|" "$1" > "$tmp" && mv "$tmp" "$1"
+}
+
+# Set one `"key": "string"` of config.json, adding the key before the closing brace when the file lacks it
+# (config_set only rewrites a key already there); 1 when the file has no closing brace line to add it before.
+config_put() {  # file key value
+    local tmp
+    config_set "$1" "$2" "$3" && return 0
+    [ -f "$1" ] || return 1
+    tmp=$(mktemp)
+    if KEY="$2" VAL="$(json_escape "$3")" awk '
+        { line[NR] = $0 }
+        /^[[:space:]]*}[[:space:]]*$/ { close_at = NR }
+        END {
+            if (!close_at) exit 1
+            for (i = close_at - 1; i > 0 && line[i] ~ /^[[:space:]]*$/; i--) ;
+            if (i > 0 && line[i] !~ /[{,][[:space:]]*$/) { sub(/[[:space:]]*$/, "", line[i]); line[i] = line[i] "," }
+            for (j = 1; j < close_at; j++) print line[j]
+            printf "  \"%s\": \"%s\"\n", ENVIRON["KEY"], ENVIRON["VAL"]
+            for (j = close_at; j <= NR; j++) print line[j]
+        }' "$1" > "$tmp"; then mv "$tmp" "$1"; else rm -f "$tmp"; return 1; fi
 }
 
 # The branch count the /clear-git-resources hook and scanner share: local branches plus
@@ -294,24 +369,37 @@ fetch_source() {  # source ref
     TMP_DIR="$(mktemp -d)"
     say "fetching orion ($2) from $1 ..."
     latest_remote "$1" "$2"
-    # ORION_FETCH_SECONDS (set by the session-start hook) time-limits the network fetch only, never the copy
-    # that follows: a copy cut short half-way would leave the project with a half-updated orion.
-    if [ -n "${ORION_FETCH_SECONDS:-}" ]; then
-        limited "$ORION_FETCH_SECONDS" git clone --quiet --depth 1 --branch "$2" "$1" "$TMP_DIR/orion" 2>/dev/null \
-            || die "could not fetch orion from $1 (ref $2) within $ORION_FETCH_SECONDS s"
-    else
-        git clone --quiet --depth 1 --branch "$2" "$1" "$TMP_DIR/orion" 2>/dev/null \
-            || die "could not fetch orion from $1 (ref $2)"
-    fi
+    git clone --quiet --depth 1 --branch "$2" "$1" "$TMP_DIR/orion" 2>/dev/null \
+        || die "could not fetch orion from $1 (ref $2)"
     SRC_DIR="$TMP_DIR/orion"
     SRC_SHA="$(git -C "$SRC_DIR" rev-parse HEAD)"
     SRC_TIME="$(git -C "$SRC_DIR" log -1 --format=%ct 2>/dev/null || printf '0')"
     if [ "$2" = "$ORION_DEFAULT_REF" ]; then
         SRC_VERSION="$LATEST_NUM"
     else
-        # an annotated tag's commit comes as its peeled line, <tag>^{}
-        SRC_VERSION="$(printf '%s\n' "$LATEST_REFS" | awk -v s="$SRC_SHA" '$1 == s { sub(/\^\{\}$/, "", $2); print $1, $2 }' | highest_release)"
+        SRC_VERSION="$(release_on "$SRC_SHA")"
     fi
+}
+
+# The highest release tag on one commit, from the lines latest_remote kept; nothing when no release tag marks it.
+release_on() {  # sha
+    # an annotated tag's commit comes as its peeled line, <tag>^{}
+    printf '%s\n' "$LATEST_REFS" | awk -v s="$1" '$1 == s { sub(/\^\{\}$/, "", $2); print $1, $2 }' | highest_release
+}
+
+# The release number of an installed commit as the source names it (latest_remote first): the highest release tag on
+# that commit, else, when it is the newest commit of the default branch, the source's highest release, the number an
+# update from there records. Nothing when the source names none.
+installed_release() {  # sha ref
+    local v
+    v="$(release_on "$1")"
+    if [ -z "$v" ] && [ "$1" = "$LATEST_SHA" ] && [ "$2" = "$ORION_DEFAULT_REF" ]; then v="$LATEST_NUM"; fi
+    printf '%s' "$v"
+}
+
+# Write orion's version number on line 5 of a VERSION file, keeping lines 1 to 4 as they are.
+version_line_set() {  # file number
+    awk -v v="$2" 'NR < 5 { print } END { for (i = NR + 1; i < 5; i++) print ""; print v }' "$1" > "$1.new" && mv -f "$1.new" "$1"
 }
 
 # Run a command for at most N seconds, so the session-start hook ends inside its HOOK_TIMEOUT. Git never
@@ -575,6 +663,119 @@ PY
     say "statusLine configured in $f"
 }
 
+# One key binding in Claude Code's keybindings file ({"bindings": [{"context": ..., "bindings": {key: action}}]}),
+# keys compared without case. bind adds key -> action to the first Global block (a new one when there is none)
+# only when no block binds that key yet; unbind deletes key -> action wherever it sits and drops a block it left
+# empty. The file is rewritten only when something changes. Prints the outcome: bind -> added | present |
+# taken<TAB><the action already there>; unbind -> removed | removed-empty (nothing is left but orion's empty
+# starter) | none; either -> bad when the file is not a keybindings file: not an object, a top-level "bindings"
+# that is neither a list nor null (or missing), or, for bind, a first Global block whose "bindings" is neither an
+# object nor null (or missing). The three editors give the same answer for every shape. Native Windows tools end
+# it with \r.
+keys_edit() { keys_edit_raw "$@" | tr -d '\r'; }
+keys_edit_raw() {  # bind|unbind file key action
+    local op="$1" f="$2" k="$3" a="$4" tool
+    tool=$(json_tool)
+    case "$tool" in
+        jq)
+            local tmp sel state
+            jq -e 'type == "object" and ((.bindings | type) as $t | $t == "array" or $t == "null")' "$f" >/dev/null 2>&1 || { echo bad; return; }
+            sel='.bindings[]? | objects | (.bindings // {}) | objects | to_entries[] | select((.key | ascii_downcase) == $k)'
+            tmp=$(mktemp)
+            if [ "$op" = bind ]; then
+                state=$(jq -r --arg k "$k" --arg a "$a" "[$sel | .value] as \$v | if (\$v | index(\$a)) != null then \"present\" elif (\$v | length) > 0 then \"taken\t\" + (\$v[0] | if type == \"string\" then . else tojson end) elif ([.bindings[]? | objects | select(.context == \"Global\")][0].bindings | type) as \$t | \$t == \"object\" or \$t == \"null\" then \"free\" else \"bad\" end" "$f" 2>/dev/null | tr -d '\r')
+                [ "$state" = free ] || { rm -f "$tmp"; echo "$state"; return; }
+                jq --arg k "$k" --arg a "$a" '((.bindings // []) | map(type == "object" and .context == "Global") | index(true)) as $i
+                    | if $i == null then .bindings = ((.bindings // []) + [{context: "Global", bindings: {($k): $a}}])
+                      else .bindings[$i].bindings = ((.bindings[$i].bindings // {}) + {($k): $a}) end' "$f" > "$tmp" && mv "$tmp" "$f" && echo added
+            else
+                state=$(jq -r --arg k "$k" --arg a "$a" "[$sel | select(.value == \$a)] | length" "$f" 2>/dev/null | tr -d '\r')
+                [ "$state" != 0 ] || { rm -f "$tmp"; echo none; return; }
+                jq --arg k "$k" --arg a "$a" '.bindings |= map(
+                        if type == "object" and ((.bindings | type) == "object") and (.bindings | to_entries | any((.key | ascii_downcase) == $k and .value == $a))
+                        then (.bindings |= with_entries(select(((.key | ascii_downcase) == $k and .value == $a) | not))) | select((.bindings | length) > 0)
+                        else . end)' "$f" > "$tmp" && mv "$tmp" "$f" || return
+                jq -r 'if ((keys - ["$schema", "$docs", "bindings"]) | length) == 0 and ((.bindings // []) | length) == 0 then "removed-empty" else "removed" end' "$f"
+            fi ;;
+        python3|python)
+            "$tool" - "$op" "$f" "$k" "$a" 2>/dev/null <<'PY'
+import json, sys
+op, f, k, a = sys.argv[1:5]
+try:
+    d = json.load(open(f, encoding="utf-8-sig"))
+except Exception:
+    d = None
+if not isinstance(d, dict) or not isinstance([] if d.get("bindings") is None else d["bindings"], list):
+    print("bad"); sys.exit()
+if d.get("bindings") is None: d["bindings"] = []
+blocks = d["bindings"]
+owned = [b for b in blocks if isinstance(b, dict) and isinstance(b.get("bindings"), dict)]
+def save():
+    open(f, "w", encoding="utf-8").write(json.dumps(d, indent=2, ensure_ascii=False) + "\n")
+if op == "bind":
+    vals = [v for b in owned for key, v in b["bindings"].items() if key.lower() == k]
+    if a in vals: print("present")
+    elif vals: print("taken\t" + (vals[0] if isinstance(vals[0], str) else json.dumps(vals[0])))
+    else:
+        g = next((b for b in blocks if isinstance(b, dict) and b.get("context") == "Global"), None)
+        if g is None: blocks.append({"context": "Global", "bindings": {k: a}})
+        elif g.get("bindings") is None: g["bindings"] = {k: a}
+        elif isinstance(g["bindings"], dict): g["bindings"][k] = a
+        else: print("bad"); sys.exit()
+        save(); print("added")
+else:
+    hit = [b for b in owned if any(key.lower() == k and v == a for key, v in b["bindings"].items())]
+    if not hit: print("none"); sys.exit()
+    for b in hit:
+        b["bindings"] = {key: v for key, v in b["bindings"].items() if not (key.lower() == k and v == a)}
+    d["bindings"] = [b for b in blocks if not (any(b is h for h in hit) and not b["bindings"])]
+    save()
+    print("removed-empty" if not d["bindings"] and not set(d) - {"$schema", "$docs", "bindings"} else "removed")
+PY
+            ;;
+        powershell)
+            powershell.exe -NoProfile -NonInteractive -Command "
+                \$f = '$(cygpath -w "$f" 2>/dev/null || printf '%s' "$f")'; \$k = '$k'; \$a = '$a'
+                try { \$d = Get-Content -Raw -Encoding UTF8 \$f | ConvertFrom-Json } catch { 'bad'; exit }
+                if (-not (\$d -is [Management.Automation.PSCustomObject])) { 'bad'; exit }
+                \$has = [bool]\$d.PSObject.Properties['bindings']
+                if (\$has -and \$null -ne \$d.bindings -and -not (\$d.bindings -is [array])) { 'bad'; exit }
+                \$blocks = @(); if (\$has -and \$null -ne \$d.bindings) { \$blocks = @(\$d.bindings) }
+                function Get-Own(\$b) { (\$b -is [Management.Automation.PSCustomObject]) -and (\$b.bindings -is [Management.Automation.PSCustomObject]) }
+                function Save-Keys { [IO.File]::WriteAllText(\$f, (\$d | ConvertTo-Json -Depth 10) + [Environment]::NewLine) }
+                if ('$op' -eq 'bind') {
+                    \$vals = @(); foreach (\$b in \$blocks) { if (Get-Own \$b) { foreach (\$p in @(\$b.bindings.PSObject.Properties)) { if (\$p.Name -eq \$k) { \$vals += ,\$p.Value } } } }
+                    if (\$vals -ccontains \$a) { 'present'; exit }
+                    if (\$vals.Count -gt 0) { if (\$null -eq \$vals[0]) { \"taken\`tnull\" } else { \"taken\`t\" + \$vals[0] }; exit }
+                    \$g = \$null; foreach (\$b in \$blocks) { if ((\$b -is [Management.Automation.PSCustomObject]) -and \$b.context -ceq 'Global') { \$g = \$b; break } }
+                    if (\$null -eq \$g) {
+                        \$entry = [PSCustomObject]@{ context = 'Global'; bindings = [PSCustomObject]@{ \$k = \$a } }
+                        if (\$has) { \$d.bindings = @(\$blocks) + @(\$entry) } else { \$d | Add-Member -NotePropertyName bindings -NotePropertyValue @(\$entry) }
+                    } else {
+                        if (\$null -eq \$g.bindings) { \$g | Add-Member -Force -NotePropertyName bindings -NotePropertyValue (New-Object PSObject) }
+                        elseif (-not (\$g.bindings -is [Management.Automation.PSCustomObject])) { 'bad'; exit }
+                        \$g.bindings | Add-Member -NotePropertyName \$k -NotePropertyValue \$a
+                    }
+                    Save-Keys; 'added'
+                } else {
+                    \$n = 0; \$keep = @()
+                    foreach (\$b in \$blocks) {
+                        \$hit = \$false
+                        if (Get-Own \$b) { foreach (\$p in @(\$b.bindings.PSObject.Properties)) { if (\$p.Name -eq \$k -and \$p.Value -is [string] -and \$p.Value -ceq \$a) { \$b.bindings.PSObject.Properties.Remove(\$p.Name); \$hit = \$true; \$n++ } } }
+                        if (\$hit -and @(\$b.bindings.PSObject.Properties).Count -eq 0) { continue }
+                        \$keep += ,\$b
+                    }
+                    if (\$n -eq 0) { 'none'; exit }
+                    \$d.bindings = \$keep
+                    Save-Keys
+                    \$others = @(\$d.PSObject.Properties | Where-Object { @('\$schema', '\$docs', 'bindings') -notcontains \$_.Name })
+                    if (\$keep.Count -eq 0 -and \$others.Count -eq 0) { 'removed-empty' } else { 'removed' }
+                }
+            " 2>/dev/null ;;
+        *) echo none-tool ;;
+    esac
+}
+
 # --------------------------------------------------------------------------
 # apply: copy everything orion owns from SRC_DIR into the project
 # --------------------------------------------------------------------------
@@ -588,7 +789,7 @@ copy_managed() {  # src dst
     find "$2" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true
 }
 
-apply_skills() {  # mode(init|update) force(0|1)
+apply_skills() {  # mode(init|update|repair) force(0|1)
     local mode="$1" force="$2" skills_dir="$PROJECT/.claude/skills" src_skills="$SRC_DIR/skills"
     local added=0 updated=0 pruned=0 skipped=0 entry name skill dest is_ours resp
     mkdir -p "$skills_dir"
@@ -632,17 +833,20 @@ apply_core() {  # source ref update-mode
     rm -rf "$dir/statusline"; cp -R "$SRC_DIR/baselines/statusline" "$dir/statusline"
     # only the offer of orion's personal rules: nothing imports it, the person takes clauses on their word
     rm -rf "$dir/global"; cp -R "$SRC_DIR/baselines/global" "$dir/global"
+    # and orion's mods, which a computer installs only on the person's word
+    apply_mods
     # line 4, the source's commit time, is for information only; line 5, orion's version number, tells the
     # update check whether a release is newer, and the computer's status line whether this project's copy is
     printf '%s\n%s\n%s\n%s\n%s\n' "$SRC_SHA" "$2" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${SRC_TIME:-0}" "$SRC_VERSION" > "$dir/VERSION"
     { printf '%s\n' "orion.sh" "BASE_CLAUDE.md" "VERSION" ".orion-manifest"
-      ( cd "$SRC_DIR/baselines" && find statusline global -type f | LC_ALL=C sort ); } > "$dir/.orion-manifest"
+      ( cd "$SRC_DIR/baselines" && find statusline global -type f | LC_ALL=C sort )
+      mod_dirs "$SRC_DIR/mods" | sed 's|.*|mods/&.tar|'; } > "$dir/.orion-manifest"
     if [ ! -f "$dir/config.json" ]; then
         printf '{\n  "updateMode": "%s",\n  "source": "%s",\n  "ref": "%s",\n  "branchLimit": %s,\n  "worktreeLimit": %s\n}\n' \
             "$(json_escape "$mode")" "$(json_escape "$1")" "$(json_escape "$2")" "$BRANCH_LIMIT_DEFAULT" "$WORKTREE_LIMIT_DEFAULT" > "$dir/config.json"
         say "  +    .claude/orion/config.json (yours: updateMode $mode, edit to ask | auto | off; branchLimit $BRANCH_LIMIT_DEFAULT and worktreeLimit $WORKTREE_LIMIT_DEFAULT, a number or off)"
     fi
-    say "  ~    .claude/orion/{orion.sh, BASE_CLAUDE.md, VERSION, statusline/, global/} @ $(version_label "$SRC_SHA" "$SRC_VERSION") ($(short "$SRC_SHA"))"
+    say "  ~    .claude/orion/{orion.sh, BASE_CLAUDE.md, VERSION, statusline/, global/, mods/} @ $(version_label "$SRC_SHA" "$SRC_VERSION") ($(short "$SRC_SHA"))"
 }
 
 # The project's own CLAUDE.md: created once with the project-specific slots the
@@ -669,7 +873,6 @@ has no use for. A rule written here must not contradict the mandatory rules.
 | Lint | \`TBD\` |
 | Deterministic checks on generated output (if any) | \`TBD\` |
 | Dev server (if the review surface needs one) | \`TBD\` |
-| Test copies (how the full suite takes \`<copies>\` parallel workers, e.g. \`-n <copies>\`; \`none\` if it does not split) | \`TBD\` |
 
 ## Stack and layout
 
@@ -683,7 +886,8 @@ has no use for. A rule written here must not contradict the mandatory rules.
 
 ## Boundaries
 
-- Deploys to: <environment>, from \`main\`.
+- Development branch (daily work starts from it and merges into it): \`$STARTER_DEVELOP\`.
+- Deploys to: <environment>, from the release branch \`$STARTER_RELEASE\`.
 - External read-only repositories: <none, or list them with their work-item key format>.
 - Sensitive data classes that never enter the repository: <customer records, partner-owned schemas, …>.
 - Boundaries an agent must not move: <none, or list them>.
@@ -699,13 +903,65 @@ EOF
 
 # The starter's own <placeholder> slots, one per line, for verify to look for. A <...> the project wrote itself (a
 # test filter's <test-name>) is a real command, never a slot. <angle-bracket> only names the slots in the starter's
-# intro, <copies> is the token a filled test-copies command keeps (dev-next puts the number there), and the bare <N>
-# is looked for with its label, as a branch pattern's <N> is no slot.
+# intro, and the bare <N> is looked for with its label, as a branch pattern's <N> is no slot.
 starter_slots() {
     local tmp; tmp=$(mktemp)
     write_claude_md_starter "$tmp"
-    grep -oE '<[^<>]+>' "$tmp" | grep -vxF -e '<angle-bracket>' -e '<copies>' | sed 's/^<N>$/baseline: <N>/' | sort -u
+    grep -oE '<[^<>]+>' "$tmp" | grep -vxF -e '<angle-bracket>' | sed 's/^<N>$/baseline: <N>/' | sort -u
     rm -f "$tmp"
+}
+
+# The commands-table rows the mandatory rules rely on, one key word each, in lower case. A row of the project's table
+# whose label holds the word counts as that row, so a reworded label still does. A note in brackets is left out of a
+# label first, so a note that names another row ("(run before the full suite)") never reads as that row. The starter's
+# rows marked "(if ...)" are optional and have no key word. The suite checks every key word is in exactly one starter
+# row and every other starter row has one.
+COMMAND_ROW_KEYS=(build suite file "one test" type lint)
+# A commands-table row an older starter wrote and nothing reads any more ("Test copies": how the full suite took a
+# number of parallel workers). Still reading TBD, it is no unfilled slot: verify never asks for it.
+RETIRED_ROW_RE='^[[:space:]]*\|[[:space:]]*\**[Tt]est copies'
+
+# One line per row of the commands table in a CLAUDE.md: the label in lower case without bold marks or notes in
+# brackets, a tab, then the label as written without bold marks. The table is the one under the first heading that
+# names commands (up to the next heading of its level or higher), or every table in the file when no heading does.
+# A header row (the row right above a |---| separator) and lines inside a code block are skipped.
+command_row_labels() {  # file
+    awk '
+        /^[ \t]*(```|~~~)/ { fence = !fence; next }
+        fence { next }
+        /^#+[ \t]/ {
+            lvl = match($0, /[^#]/) - 1
+            if (in_sec && lvl <= sec_lvl) { in_sec = 0; done = 1 }
+            if (!done && !in_sec && tolower($0) ~ /command/) { in_sec = 1; found = 1; sec_lvl = lvl }
+            next
+        }
+        /^[ \t]*\|/ {
+            split($0, cell, "|"); raw = cell[2]
+            gsub(/\*/, "", raw); gsub(/^[ \t]+|[ \t]+$/, "", raw)
+            # a separator row: the row right above it was the header, not a command row
+            if (raw ~ /^[-: ]+$/) { if (last_nr == NR - 1) { na--; if (last_in_sec) ns-- }; next }
+            if (raw == "") next
+            key = tolower(raw); gsub(/\([^)]*\)/, "", key); gsub(/[ \t]+/, " ", key)
+            all[++na] = key "\t" raw
+            if (in_sec) sec[++ns] = key "\t" raw
+            last_nr = NR; last_in_sec = in_sec
+        }
+        END { if (found) for (i = 1; i <= ns; i++) print sec[i]; else for (i = 1; i <= na; i++) print all[i] }
+    ' "$1"
+}
+
+# One WARN per commands-table row the rules rely on that the project's CLAUDE.md lacks, naming the starter's row.
+verify_command_rows() {  # CLAUDE.md
+    local tmp starter labels key row missing=0
+    tmp=$(mktemp); write_claude_md_starter "$tmp"; starter="$(command_row_labels "$tmp")"; rm -f "$tmp"
+    labels="$(command_row_labels "$1")"
+    for key in "${COMMAND_ROW_KEYS[@]}"; do
+        awk -F'\t' -v k="$key" 'index($1, k) { hit = 1 } END { exit !hit }' <<< "$labels" && continue
+        row="$(awk -F'\t' -v k="$key" '!row && index($1, k) { row = $2 } END { print row }' <<< "$starter")"
+        v_warn claude-md-row "CLAUDE.md's commands table has no row for \"$row\" (no row label holds the word '$key'); /orion-verify works out the command from the project's files and proposes the row"
+        missing=$((missing+1))
+    done
+    [ "$missing" -gt 0 ] || v_ok claude-md-rows "CLAUDE.md's commands table has every row the rules rely on"
 }
 
 apply_claude_md() {
@@ -744,20 +1000,33 @@ retire_user_level_copies() {
 # computer's copy is offered the newest one it sees and takes it (or merges it in) only on the person's word.
 #   ~/.claude/statusline/.orion-baseline   orion version number and checksum of the newest baseline this computer took or skipped
 #   ~/.claude/statusline/.orion-base/      the baseline the computer's copy was made from (the merge base)
+#   ~/.cache/orion/statusline-seen         this orion's own note of the same: version, checksum, the checksum without
+#                                          the help text, and the copy's as left; an orion from before three-part
+#                                          versions rewrites .orion-baseline but never reads or writes this note
 # --------------------------------------------------------------------------
 SL_STAMP=".orion-baseline"
 SL_BASE=".orion-base"
+# Where an earlier orion nested the new copy when the folder could not be renamed: orion's own when it holds a record.
+SL_LEFTOVER="statusline.new"
 # An orion before version numbers stamped a Unix commit time (ten digits) instead: no version number comes near it.
 SL_OLD_STAMP_MIN=1000000000
 sl_home() { printf '%s' "$HOME/.claude/statusline"; }
+sl_note() { printf '%s' "${XDG_CACHE_HOME:-$HOME/.cache}/orion/statusline-seen"; }
 
-# One line per file (orion's own bookkeeping left out): its path and the checksum of its text without carriage
-# returns, so a copy checked out with Windows line endings still counts as the same.
-tree_sum() {  # dir
+# One line per file (orion's own bookkeeping and leftover left out): its path and the checksum of its text without
+# carriage returns, so a copy checked out with Windows line endings still counts as the same. "code" leaves the help
+# text (*.md) out too: help text alone never makes a status line new.
+tree_sum() {  # dir [code]
+    local docs="${2:-}" leftover=""
+    [ ! -f "$1/$SL_LEFTOVER/$SL_STAMP" ] || leftover=1
     ( cd "$1" 2>/dev/null && find . -type f ! -path "./$SL_BASE/*" ! -name "$SL_STAMP" ! -name .DS_Store ! -name Thumbs.db \
         | LC_ALL=C sort | while IFS= read -r f; do
+        if [ -n "$leftover" ]; then case "$f" in "./$SL_LEFTOVER/"*) continue ;; esac; fi
+        if [ "$docs" = code ]; then case "$f" in *.md) continue ;; esac; fi
         printf '%s %s\n' "$f" "$(tr -d '\r' < "$f" | cksum)"; done ) || true
 }
+# The copy's files and its merge base, as one line: whether the copy is still as orion last left it.
+sl_copy_sum() { printf '%s %s' "$(tree_sum "$1" | cksum)" "$(tree_sum "$1/$SL_BASE" | cksum)"; }  # dir
 
 # Copy a folder's files without carriage returns: bash cannot run a script with Windows line endings.
 copy_text_tree() {  # src dst
@@ -776,14 +1045,26 @@ sl_seed() {  # src stamp
     local dest; dest="$(sl_home)"
     rm -rf "$dest.new"; copy_text_tree "$1" "$dest.new"; copy_text_tree "$1" "$dest.new/$SL_BASE"
     sl_mark "$2" "$1" "$dest.new"
-    rm -rf "$dest.old"; [ ! -d "$dest" ] || mv "$dest" "$dest.old"
-    mv "$dest.new" "$dest"; rm -rf "$dest.old"
+    rm -rf "$dest.old"
+    if [ ! -d "$dest" ] || mv "$dest" "$dest.old" 2>/dev/null; then
+        mv "$dest.new" "$dest"
+    else
+        # a folder some process holds open cannot be renamed (Windows): its files are replaced in place instead, and
+        # the new copy is never moved inside it
+        find "$dest" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
+        cp -R "$dest.new/." "$dest/" || return 1
+    fi
+    rm -rf "$dest.new" "$dest.old"
 }
 sl_restore() { local dest; dest="$(sl_home)"; [ -d "$dest" ] || [ ! -d "$dest.old" ] || mv "$dest.old" "$dest"; }
 
-# Record the newest baseline this computer has seen (taken, merged or skipped): its orion version number, then its checksum.
+# Record the newest baseline this computer has seen (taken, merged or skipped): its orion version number, then its
+# checksum; the note keeps the same two lines, the checksum without the help text and the copy's as left.
 sl_mark() {  # stamp src [statusline-dir]
-    printf '%s\n%s\n' "$1" "$(tree_sum "$2" | cksum)" > "${3:-$(sl_home)}/$SL_STAMP"
+    local dir="${3:-$(sl_home)}" sum note; sum="$(tree_sum "$2" | cksum)"; note="$(sl_note)"
+    printf '%s\n%s\n' "$1" "$sum" > "$dir/$SL_STAMP"
+    { mkdir -p "$(dirname "$note")" \
+        && printf '%s\n%s\n%s\n%s\n' "$1" "$sum" "$(tree_sum "$2" code | cksum)" "$(sl_copy_sum "$dir")" > "$note"; } 2>/dev/null || true
 }
 
 sl_number() { local v; v="$(version_of "$1")"; printf '%s' "${v:-0}"; }
@@ -797,6 +1078,31 @@ sl_stamp() {
 sl_seen() { sed -n '2p' "$(sl_home)/$SL_STAMP" 2>/dev/null | tr -d '\r'; }
 project_stamp() { sl_number "$(version_number "$PROJECT/.claude/orion/VERSION")"; }
 
+# The newest baseline this computer took or skipped: sets SL_LAST (its version) and SL_LAST_CODE (its checksum without
+# the help text, empty when unknown). The note counts while the record or the copy is still as this orion left it: an
+# orion from before three-part versions reads a record such as 2.11.0 as 0, and its answer about its own older status
+# line rewrites the record with a lower number, but leaves the note alone. Once its answer changed the copy as well,
+# only the record counts, so the newer status line is offered again.
+sl_last() {
+    local v="" sum="" code="" copy=""
+    SL_LAST="$(sl_stamp)" SL_LAST_CODE=""
+    { IFS= read -r v; IFS= read -r sum; IFS= read -r code; IFS= read -r copy; } 2>/dev/null < "$(sl_note)" || true
+    [ -n "$copy" ] || return 0
+    { [ "$v" = "$(sed -n '1p' "$(sl_home)/$SL_STAMP" 2>/dev/null | tr -d '\r')" ] && [ "$sum" = "$(sl_seen)" ]; } \
+        || [ "$copy" = "$(sl_copy_sum "$(sl_home)")" ] || return 0
+    version_gt "$SL_LAST" "$(sl_number "$v")" && return 0
+    SL_LAST="$(sl_number "$v")" SL_LAST_CODE="$code"
+}
+
+# 0 when the baseline in <src> brings nothing new for what the bar does: apart from the help text it equals the
+# computer's copy, the copy's merge base or the baseline last taken or skipped, or it is that baseline as a whole
+# (the one checksum a record from before the note holds). Call sl_last first.
+sl_nothing_new() {  # src
+    local code dest; code="$(tree_sum "$1" code)"; dest="$(sl_home)"
+    [ "$code" = "$(tree_sum "$dest" code)" ] || [ "$code" = "$(tree_sum "$dest/$SL_BASE" code)" ] \
+        || [ "$(tree_sum "$1" code | cksum)" = "$SL_LAST_CODE" ] || [ "$(tree_sum "$1" | cksum)" = "$(sl_seen)" ]
+}
+
 # Compare the computer's status line with this project's copy when that copy is newer. It never changes what
 # the status line shows without the person's word. Prints "new" (an unedited copy: taking orion's waits for
 # their word), "offer" (the person edited theirs: a merge waits for their word) or nothing.
@@ -804,14 +1110,15 @@ statusline_sync() {
     local dest src t; dest="$(sl_home)"; src="$PROJECT/.claude/orion/statusline"
     sl_restore
     { [ -f "$dest/$SL_STAMP" ] && [ -d "$src" ]; } || return 0
-    t="$(project_stamp)"
+    t="$(project_stamp)"; sl_last
     # never step back: another project on this computer may carry an older orion
-    version_gt "$t" "$(sl_stamp)" || return 0
+    version_gt "$t" "$SL_LAST" || return 0
     if [ "$(tree_sum "$dest")" = "$(tree_sum "$src")" ]; then
         # already the same files: only the bookkeeping moves forward
         sl_seed "$src" "$t"
-    elif [ "$(tree_sum "$src" | cksum)" = "$(sl_seen)" ]; then
-        # a newer orion whose status line did not change since the one last taken or skipped: nothing to offer
+    elif sl_nothing_new "$src"; then
+        # a newer orion whose status line changed at most its help text: nothing to offer; the help text comes in with
+        # the next change taken or merged
         sl_mark "$t" "$src"
     elif [ -d "$dest/$SL_BASE" ] && [ "$(tree_sum "$dest")" = "$(tree_sum "$dest/$SL_BASE")" ]; then
         printf 'new'
@@ -857,6 +1164,8 @@ statusline_merge() {
             rm -f "$dest/$f"
         fi
     done <<< "$(cd "$dest/$SL_BASE" && find . -type f)"
+    # the copy an earlier failed swap nested inside is orion's own, never the person's edit
+    [ ! -f "$dest/$SL_LEFTOVER/$SL_STAMP" ] || rm -rf "${dest:?}/$SL_LEFTOVER"
     rm -rf "${dest:?}/$SL_BASE"; copy_text_tree "$src" "$dest/$SL_BASE"; sl_mark "$t" "$src"
     if [ -n "$conflicts" ]; then
         say "status line: merged, but your edits and orion's touch the same lines in:$conflicts"
@@ -885,6 +1194,215 @@ install_statusline() {  # force
     fi
 }
 
+# --------------------------------------------------------------------------
+# mods (optional, per computer). Every project carries orion's copy of each mod as one archive,
+# .claude/orion/mods/<name>.tar, so no tool of the project's own (a test runner, a linter, TypeScript) ever collects
+# the mod's sources. A computer gets its own copy, unpacked, only on the person's word, in a folder Claude Code
+# installs it from at user scope (never through the project's settings). A newer copy replaces the computer's whole,
+# with no merge.
+#   ~/.claude/orion-mods/<name>/                          the computer's copy of the mod
+#   ~/.claude/orion-mods/<name>.orion-baseline            orion version number and checksum of the newest copy taken or skipped
+#   ~/.claude/orion-mods/.claude-plugin/marketplace.json  lists every copy, so the folder is a local marketplace
+# --------------------------------------------------------------------------
+MOD_MARKET="orion-mods"
+mod_home() { printf '%s' "$HOME/.claude/$MOD_MARKET"; }
+mod_stamp() { printf '%s' "$(mod_home)/$1$SL_STAMP"; }
+mod_src() { printf '%s' "$PROJECT/.claude/orion/mods/$1.tar"; }
+mod_name_ok() { case "$1" in ""|-*|*[!a-z0-9-]*) return 1 ;; esac; }
+# The mod folders in a folder, one name per line: orion's source (mods/) or this computer's copies (mod_copies).
+mod_dirs() { local d; for d in "$1"/*/; do [ -d "$d" ] && basename "$d"; done; return 0; }
+mod_copies() { mod_dirs "$(mod_home)"; }
+# The mods this project carries, one name per line.
+mod_names() { local f; for f in "$PROJECT"/.claude/orion/mods/*.tar; do [ -f "$f" ] && basename "$f" .tar; done; return 0; }
+mod_unpack() { mkdir -p "$2" && tar -xf "$1" -C "$2"; }  # archive dest
+# The checksum of the files an archive holds (line endings aside), never of the archive's own bytes, which carry
+# the time each file was packed.
+mod_sum() {  # archive
+    local t s=""; t="$(mktemp -d)"
+    if mod_unpack "$1" "$t" 2>/dev/null; then s="$(tree_sum "$t" | cksum)"; fi
+    rm -rf "$t"; printf '%s' "$s"
+}
+
+# Pack every mod orion ships into the project, one archive each. An archive is rewritten only when its files
+# changed, so an update that leaves a mod alone leaves its archive byte for byte as it was; anything else in the
+# folder (a mod orion no longer ships) goes.
+apply_mods() {
+    local dir="$PROJECT/.claude/orion/mods" src="$SRC_DIR/mods" f name
+    [ -d "$src" ] || { rm -rf "$dir"; return 0; }
+    mkdir -p "$dir"
+    for f in "$dir"/* "$dir"/.[!.]*; do
+        [ -e "$f" ] || continue
+        name="$(basename "$f" .tar)"
+        { [ "$f" = "$dir/$name.tar" ] && [ -d "$src/$name" ]; } || rm -rf "$f"
+    done
+    for name in $(mod_dirs "$src"); do
+        f="$dir/.$name.tar.new"
+        # macOS tar would add AppleDouble ._* entries for files with extended attributes; elsewhere a no-op
+        ( cd "$src/$name" && COPYFILE_DISABLE=1 tar -cf - . ) > "$f"
+        if [ -f "$dir/$name.tar" ] && [ "$(mod_sum "$f")" = "$(mod_sum "$dir/$name.tar")" ]; then rm -f "$f"; else mv -f "$f" "$dir/$name.tar"; fi
+    done
+}
+# The orion version number of the newest copy this computer took or skipped.
+mod_taken() { sl_number "$(sed -n '1p' "$(mod_stamp "$1")" 2>/dev/null | tr -d '\r')"; }
+
+# Record the newest copy of a mod this computer has seen (installed or skipped): its orion version number, then its checksum.
+mod_mark() {  # name stamp
+    printf '%s\n%s\n' "$2" "$(mod_sum "$(mod_src "$1")")" > "$(mod_stamp "$1")"
+}
+
+# Prints "offer" when this project's copy of a mod this computer installed comes from a higher orion version and
+# differs from the copy last taken or skipped; a copy that did not change only moves the record forward.
+mod_sync() {  # name
+    local t
+    { [ -f "$(mod_stamp "$1")" ] && [ -f "$(mod_src "$1")" ]; } || return 0
+    t="$(project_stamp)"
+    version_gt "$t" "$(mod_taken "$1")" || return 0
+    if [ "$(mod_sum "$(mod_src "$1")")" = "$(sed -n '2p' "$(mod_stamp "$1")" | tr -d '\r')" ]; then
+        mod_mark "$1" "$t"
+    else
+        printf 'offer'
+    fi
+}
+
+# The shortcut a mod's README names, which installing the mod binds in the person's own keybindings file:
+# key, action and how a person reads the key, tab-separated; nothing for a mod with none.
+mod_shortcut() {  # name
+    case "$1" in
+        control-tower) printf 'ctrl+x p\tcommand:control-tower\tCtrl+X then P' ;;
+    esac
+}
+mod_keys_file() { printf '%s' "$HOME/.claude/keybindings.json"; }
+# A key already bound to something else stays as it is, and the person is told how to bind the mod by hand.
+mod_bind_keys() {  # name
+    local name="$1" sc k a human f state
+    sc="$(mod_shortcut "$name")"; [ -n "$sc" ] || return 0
+    IFS="$(printf '\t')" read -r k a human <<< "$sc"
+    f="$(mod_keys_file)"
+    if [ "$(json_tool)" = none ]; then
+        warn "no jq/python/powershell found - to show and hide mod $name with $human, add \"$k\": \"$a\" to a \"Global\" block of $f by hand"
+        return 0
+    fi
+    if [ ! -f "$f" ]; then
+        mkdir -p "$(dirname "$f")"
+        printf '{\n  "$schema": "https://www.schemastore.org/claude-code-keybindings.json",\n  "$docs": "https://code.claude.com/docs/en/keybindings",\n  "bindings": []\n}\n' > "$f"
+    fi
+    state="$(keys_edit bind "$f" "$k" "$a")"
+    case "$state" in
+        added) say "mod $name: $human now shows and hides it (added to ~/.claude/keybindings.json)" ;;
+        present) say "mod $name: $human already shows and hides it" ;;
+        taken*) warn "mod $name: $human ($k) is already bound to ${state#*$(printf '\t')} in ~/.claude/keybindings.json, so it was left as it is; to bind the pane by hand, add \"<your key>\": \"$a\" to a \"Global\" block there" ;;
+        *) warn "mod $name: ~/.claude/keybindings.json could not be read as a keybindings file, so it was left as it is; to bind the pane by hand, add \"$k\": \"$a\" to a \"Global\" block there" ;;
+    esac
+}
+# Takes the mod's key away only while it still runs the mod's action.
+mod_unbind_keys() {  # name
+    local name="$1" sc k a human f
+    sc="$(mod_shortcut "$name")"; [ -n "$sc" ] || return 0
+    IFS="$(printf '\t')" read -r k a human <<< "$sc"
+    f="$(mod_keys_file)"
+    [ -f "$f" ] || return 0
+    if [ "$(json_tool)" = none ]; then
+        warn "no jq/python/powershell found - remove \"$k\": \"$a\" from $f by hand"
+        return 0
+    fi
+    case "$(keys_edit unbind "$f" "$k" "$a")" in
+        removed) say "mod $name: $human taken out of ~/.claude/keybindings.json" ;;
+        removed-empty) rm -f "$f"; say "mod $name: $human taken out, and ~/.claude/keybindings.json, empty without it, deleted" ;;
+        none) ;;
+        *) warn "mod $name: ~/.claude/keybindings.json could not be read as a keybindings file; if it still binds \"$k\" to \"$a\", remove that by hand" ;;
+    esac
+}
+
+mod_write_market() {
+    local dir name sep=""; dir="$(mod_home)"
+    mkdir -p "$dir/.claude-plugin"
+    { printf '{\n  "name": "%s",\n  "description": "orion mods, copied to this computer on its owner%ss word",\n' "$MOD_MARKET" "'"
+      printf '  "owner": { "name": "orion" },\n  "plugins": ['
+      for name in $(mod_copies); do printf '%s\n    { "name": "%s", "source": "./%s" }' "$sep" "$name" "$name"; sep=","; done
+      printf '\n  ]\n}\n'; } > "$dir/.claude-plugin/marketplace.json"
+}
+
+# Unpack this project's mod on the computer and install it from there at user scope; one already installed is
+# replaced and reinstalled. Never steps back to an older orion version's copy.
+mod_install() {  # name
+    local name="$1" src dir t; src="$(mod_src "$1")"; dir="$(mod_home)"
+    { mod_name_ok "$name" && [ -f "$src" ]; } || { warn "this project carries no orion mod named '$name' (run: orion.sh update)"; return 1; }
+    have claude || { warn "Claude Code's 'claude' command was not found, so mod $name was not installed and nothing changed"; return 1; }
+    t="$(project_stamp)"
+    # a copy deleted by hand counts as not installed, whatever the record says
+    if [ -f "$(mod_stamp "$name")" ] && [ -d "$dir/$name" ] && ! version_gt "$t" "$(mod_taken "$name")"; then
+        say "mod $name: nothing to install - this computer's copy already follows this project's orion version or a newer one"
+        return 0
+    fi
+    mkdir -p "$dir"
+    rm -rf "$dir/.$name.new"
+    mod_unpack "$src" "$dir/.$name.new" || { rm -rf "$dir/.$name.new"; warn "could not unpack mod $name from $src; nothing changed"; return 1; }
+    rm -rf "${dir:?}/$name"; mv "$dir/.$name.new" "$dir/$name"
+    mod_write_market
+    if [ -f "$(mod_stamp "$name")" ]; then
+        # the person may have uninstalled it by hand: a failure here is no reason to stop
+        claude plugin uninstall "$name@$MOD_MARKET" --scope user || true
+        claude plugin marketplace update "$MOD_MARKET" >/dev/null 2>&1 || true
+    fi
+    claude plugin install "$name" --marketplace "$dir" --scope user \
+        || { warn "Claude Code could not install mod $name (its message is above): run 'orion.sh mod install $name' again once that is fixed"; return 1; }
+    mod_mark "$name" "$t"
+    say "mod $name: installed for this computer from ~/.claude/$MOD_MARKET; Claude Code loads it in its next session"
+    mod_bind_keys "$name"
+}
+
+mod_skip() {  # name
+    local name="$1"
+    [ -f "$(mod_stamp "$name")" ] || die "mod $name is not installed on this computer (run: orion.sh mod install $name)"
+    [ "$(mod_sync "$name")" = offer ] || { say "mod $name: nothing to skip - no newer copy waits in this project"; return 0; }
+    mod_mark "$name" "$(project_stamp)"
+    say "mod $name: this computer's copy kept as it is; this orion version will not be offered again"
+}
+
+# Uninstall the mod and delete the computer's copy; the last one removed takes the marketplace folder with it.
+mod_remove() {  # name
+    local name="$1" dir; dir="$(mod_home)"
+    # a record whose copy was deleted by hand still names a plugin to uninstall
+    { mod_name_ok "$name" && { [ -d "$dir/$name" ] || [ -f "$(mod_stamp "$name")" ]; }; } \
+        || { warn "no orion mod named '$name' is installed on this computer"; return 1; }
+    have claude || { warn "Claude Code's 'claude' command was not found, so mod $name was not removed and nothing changed"; return 1; }
+    claude plugin uninstall "$name@$MOD_MARKET" --scope user \
+        || warn "Claude Code could not uninstall mod $name (its message is above); its copy is deleted all the same"
+    rm -rf "${dir:?}/$name"; rm -f "$(mod_stamp "$name")"
+    mod_unbind_keys "$name"
+    if [ -n "$(mod_copies)" ]; then
+        mod_write_market
+    else
+        claude plugin marketplace remove "$MOD_MARKET" || warn "Claude Code could not forget the $MOD_MARKET marketplace (its message is above)"
+        rm -rf "$dir"
+    fi
+    say "mod $name: uninstalled, and its copy deleted from this computer"
+}
+
+mod_description() {  # name
+    local t d=""; t="$(mktemp -d)"
+    if mod_unpack "$(mod_src "$1")" "$t" 2>/dev/null; then d="$(config_get "$t/.claude-plugin/plugin.json" description "")"; fi
+    rm -rf "$t"; printf '%s' "$d"
+}
+
+# init offers every mod the project carries: --mods takes them all, a terminal is asked mod by mod, else none.
+offer_mods() {  # yes|no|prompt
+    local name resp
+    [ "$1" != no ] || return 0
+    for name in $(mod_names); do
+        if [ -f "$(mod_stamp "$name")" ]; then
+            say "  =    mod $name (already on this computer; a newer copy is offered at session start)"; continue
+        fi
+        if [ "$1" = prompt ]; then
+            is_tty || continue
+            say "  mod $name: $(mod_description "$name")"
+            ask "Also install the orion mod $name for this computer (a Claude Code plugin at user scope, optional)? [y/N] "
+            [[ "$resp" =~ ^[Yy]$ ]] || continue
+        fi
+        mod_install "$name" || true
+    done
+}
+
 # What whoever installs orion must know first: it is experimental and the user carries the responsibility, and its agents act on their own (the baseline's Who merges rule).
 autonomy_notice() {
     say ""
@@ -900,21 +1418,148 @@ autonomy_notice() {
 }
 
 # --------------------------------------------------------------------------
+# the declared branches: the development branch (daily work) and the release branch (deploys)
+# --------------------------------------------------------------------------
+# The repository's default branch as this clone last saw it (origin/HEAD), else the branch checked out, else main.
+# Local only: no network.
+current_default_branch() {
+    local b
+    b="$(git -C "$PROJECT" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)" && [ -n "$b" ] && { printf '%s' "${b#origin/}"; return; }
+    b="$(git -C "$PROJECT" symbolic-ref -q --short HEAD 2>/dev/null)" && [ -n "$b" ] && { printf '%s' "$b"; return; }
+    printf 'main'
+}
+
+# origin's owner/name when origin's host is github.com (read as written, before any insteadOf rewrite), else nothing.
+# Only <scheme>://[user@]github.com[:port]/<owner>/<name> or [user@]github.com:<owner>/<name> counts: a mirror whose
+# path or user part holds github.com, a host that only starts with it, or a user part holding ? or # (a URL that
+# reaches another host) is no GitHub remote.
+github_repo() {
+    local url host slug
+    url="$(git -C "$PROJECT" config --get remote.origin.url 2>/dev/null)" || return 0
+    case "$url" in
+        *://*)
+            case "${url%%://*}" in ""|*[!a-z+]*) return 0 ;; esac
+            slug="${url#*://}"; host="${slug%%/*}"; [ "$host" != "$slug" ] || return 0
+            case "$host" in *[?#]*|*@*@*) return 0 ;; esac
+            slug="${slug#*/}"; host="${host##*@}"
+            case "$host" in github.com) ;; github.com:*) case "${host#github.com:}" in ""|*[!0-9]*) return 0 ;; esac ;; *) return 0 ;; esac ;;
+        *:*)
+            host="${url%%:*}"; slug="${url#*:}"
+            case "$host" in */*|*[?#]*|*@*@*) return 0 ;; esac
+            [ "${host##*@}" = github.com ] || return 0 ;;
+        *) return 0 ;;
+    esac
+    slug="${slug%/}"; slug="${slug%.git}"
+    case "$slug" in ""|/*|*/|*/*/*|*[!A-Za-z0-9._/-]*) return 0 ;; */*) printf '%s' "$slug" ;; esac
+}
+
+branch_name_ok() { case "$1" in ""|-*) return 1 ;; esac; git check-ref-format --branch "$1" >/dev/null 2>&1; }
+
+# A step orion could not take: the one thing the person does by hand. Never fails the install.
+branches_manual() { say "  !    $1"; }
+
+# The default branch origin/HEAD records, or nothing when this clone has none.
+origin_head_branch() {
+    local b
+    b="$(git -C "$PROJECT" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)" || return 0
+    printf '%s' "${b#origin/}"
+}
+
+# The branch names the starter CLAUDE.md writes: the declared ones, else the current default branch.
+starter_branches() {
+    local cfg="$PROJECT/.claude/orion/config.json" cur
+    cur="$(current_default_branch)"
+    STARTER_DEVELOP="$(config_get "$cfg" developBranch "$cur")" STARTER_RELEASE="$(config_get "$cfg" releaseBranch "$cur")"
+}
+
+# The only writer of developBranch and releaseBranch, and the only code that changes GitHub: stores both names,
+# creates a declared branch the remote lacks (from the current default branch), and makes the development branch
+# GitHub's default, then refreshes origin/HEAD. A name left empty is not named: it is taken from config.json, else
+# the current default branch. With no name at all it only stores them, with no network call. Before any write to
+# GitHub the current default branch is the one the remote names now (origin/HEAD is always refreshed first, so a
+# stale or missing one is never taken for it), never a guess from the branch checked out; when the refresh fails,
+# nothing is pushed or switched.
+apply_branches() {  # dev release
+    local dev="$1" rel="$2" named="$1$2" cfg="$PROJECT/.claude/orion/config.json" cur slug b rc key val dev_missing=0
+    slug="$(github_repo)"
+    if [ -n "$named" ] && [ -n "$slug" ]; then
+        cur=""
+        if limited 15 git -C "$PROJECT" remote set-head origin --auto </dev/null >/dev/null 2>&1; then cur="$(origin_head_branch)"; fi
+    else
+        cur="$(current_default_branch)"
+    fi
+    [ -n "$dev" ] || dev="$(config_get "$cfg" developBranch "$cur")"
+    [ -n "$rel" ] || rel="$(config_get "$cfg" releaseBranch "$cur")"
+    for key in developBranch releaseBranch; do
+        if [ "$key" = developBranch ]; then val="$dev"; else val="$rel"; fi
+        [ -n "$val" ] || continue
+        if config_put "$cfg" "$key" "$val"; then say "  ~    .claude/orion/config.json: $key '$val'"
+        else warn "could not write $key into .claude/orion/config.json; add \"$key\": \"$val\" there by hand"; fi
+    done
+    [ -n "$dev" ] && [ "$dev" = "$rel" ] && say "       (one branch for both: no release pull request)"
+    [ -n "$named" ] || return 0
+    if [ -z "$cur" ]; then
+        branches_manual "could not tell GitHub's default branch (git remote set-head origin --auto could not read it from origin), so nothing was pushed or switched: run git fetch origin, then git remote set-head origin --auto, then bash .claude/orion/orion.sh branches --dev ${dev:-<development branch>} --release ${rel:-<release branch>}"
+        return 0
+    fi
+    [ "$dev" = "$cur" ] && [ "$rel" = "$cur" ] && return 0
+    if [ -z "$slug" ]; then
+        branches_manual "no GitHub remote (origin), so GitHub was not changed: create the branches '$dev' and '$rel' if they are missing and make '$dev' the repository's default branch by hand"
+        return 0
+    fi
+    for b in $( { printf '%s\n' "$dev" "$rel"; } | awk '!seen[$0]++' ); do
+        [ "$b" = "$cur" ] && continue
+        rc=0; limited 15 git -C "$PROJECT" ls-remote --exit-code --heads origin "refs/heads/$b" </dev/null >/dev/null 2>&1 || rc=$?
+        [ "$rc" = 0 ] && continue
+        if [ "$rc" = 2 ] && limited 30 git -C "$PROJECT" fetch --quiet origin "refs/heads/$cur:refs/remotes/origin/$cur" </dev/null >/dev/null 2>&1 \
+            && limited 30 git -C "$PROJECT" push --quiet origin "refs/remotes/origin/$cur:refs/heads/$b" </dev/null >/dev/null 2>&1; then
+            say "  +    branch '$b' created on origin from '$cur'"
+        else
+            branches_manual "could not create the branch '$b' on origin: create it from '$cur' by hand (git push origin origin/$cur:refs/heads/$b)"
+            [ "$b" = "$dev" ] && dev_missing=1
+        fi
+    done
+    [ "$dev" = "$cur" ] && return 0
+    # GitHub's default is never pointed at a branch origin lacks.
+    if [ "$dev_missing" = 1 ]; then
+        branches_manual "GitHub's default branch was not changed: '$dev' must exist on origin first; once it does, run bash .claude/orion/orion.sh branches --dev $dev --release $rel"
+        return 0
+    fi
+    if ! have gh; then
+        branches_manual "gh is not installed, so GitHub's default branch is still '$cur': make '$dev' the default branch in the repository's settings (Settings, General, Default branch), then run git fetch origin, then git remote set-head origin --auto"
+    elif ! GH_PROMPT_DISABLED=1 limited 30 gh repo edit "github.com/$slug" --default-branch "$dev" </dev/null >/dev/null 2>&1; then
+        branches_manual "gh could not make '$dev' the default branch of $slug (only a repository admin can): ask one to change it in the repository's settings, or run gh repo edit github.com/$slug --default-branch $dev, then git fetch origin, then git remote set-head origin --auto"
+    else
+        say "  ~    GitHub's default branch of $slug is now '$dev' (was '$cur')"
+        limited 15 git -C "$PROJECT" remote set-head origin --auto </dev/null >/dev/null 2>&1 \
+            || branches_manual "could not refresh origin/HEAD: run git fetch origin, then git remote set-head origin --auto"
+        say "       orion changed nothing else; three things to know:"
+        say "       - open pull requests keep their base '$cur': move each one with gh pr edit <N> --base $dev"
+        say "       - a workflow that runs only on a push to '$cur' gets no run for a merge into '$dev' until you add that branch to it"
+        say "       - a workflow started by hand or on a schedule now runs on '$dev', and a deploy environment that allows only '$cur' rejects it"
+    fi
+}
+
+# --------------------------------------------------------------------------
 # commands
 # --------------------------------------------------------------------------
 cmd_init() {
     local source="$ORION_DEFAULT_SOURCE" ref="$ORION_DEFAULT_REF" force=0 statusline="prompt" project="" resp mode="" yes=0
-    local source_given=0 ref_given=0 key val old n
+    local source_given=0 ref_given=0 key val old n mods="prompt" dev="" rel="" first=0 cur
     while [ $# -gt 0 ]; do
         case "$1" in
             --source) source="$2"; source_given=1; shift 2 ;;
             --ref) ref="$2"; ref_given=1; shift 2 ;;
             --update-mode) mode="$2"; shift 2 ;;
+            --dev-branch) dev="${2:-}"; branch_name_ok "$dev" || die "--dev-branch needs a valid branch name (got: $dev)"; shift 2 ;;
+            --release-branch) rel="${2:-}"; branch_name_ok "$rel" || die "--release-branch needs a valid branch name (got: $rel)"; shift 2 ;;
             --project) project="$2"; shift 2 ;;
             --force) force=1; shift ;;
             --yes|-y) yes=1; shift ;;
             --statusline) statusline=yes; shift ;;
             --no-statusline) statusline=no; shift ;;
+            --mods) mods=yes; shift ;;
+            --no-mods) mods=no; shift ;;
             -h|--help) usage ;;
             *) die "unknown option for init: $1" ;;
         esac
@@ -948,15 +1593,41 @@ cmd_init() {
     if [ -z "$mode" ] && [ ! -f "$cfg" ] && is_tty; then
         say "When a newer orion exists, what should happen at session start?"
         say "  1) ask   - offer the update and let you say yes or no (default)"
-        say "  2) auto  - update by itself and tell you in one line"
+        say "  2) auto  - an agent ships it through its own pull request without asking"
         say "  3) off   - never check"
         ask "Choose [1/2/3] (Enter = ask): "
         case "$resp" in 2|auto) mode=auto ;; 3|off) mode=off ;; *) mode=ask ;; esac
     fi
+    # The two branch names: asked on a first install at a terminal, as the update mode is; both default to the
+    # repository's current default branch, and the same name for both is a one-branch project.
+    [ -f "$cfg" ] || first=1
+    if [ "$first" = 1 ] && [ -z "$dev$rel" ] && is_tty; then
+        # The questions name GitHub's default as the remote gives it now, never a stale origin/HEAD: with origin on
+        # GitHub it is refreshed first (time-limited), and a failed refresh names no branch at all.
+        cur="$(current_default_branch)"
+        if [ -n "$(github_repo)" ]; then
+            cur="GitHub's current default branch"
+            if limited 15 git -C "$PROJECT" remote set-head origin --auto </dev/null >/dev/null 2>&1; then
+                [ -z "$(origin_head_branch)" ] || cur="$(origin_head_branch)"
+            fi
+        fi
+        say "Which branch does daily work start from and merge into (the development branch)?"
+        say "A name other than $cur is created on origin if it is missing and becomes the repository's default branch on GitHub."
+        ask "Development branch (Enter = $cur): " || resp=""
+        dev="$resp"; [ -z "$dev" ] || branch_name_ok "$dev" || die "not a valid branch name: $dev"
+        say "Which branch does the project deploy from (the release branch)? The same name means one branch."
+        ask "Release branch (Enter = $cur): " || resp=""
+        rel="$resp"; [ -z "$rel" ] || branch_name_ok "$rel" || die "not a valid branch name: $rel"
+    fi
+    # orion.sh branches runs on a first install, and on an existing one only when a branch flag asks for it.
+    local run_branches=0
+    { [ "$first" = 1 ] || [ -n "$dev$rel" ]; } && run_branches=1
     fetch_source "$source" "$ref"
     retire_user_level_copies
     apply_skills init "$force"
     apply_core "$source" "$ref" "${mode:-ask}"
+    [ "$run_branches" = 1 ] && apply_branches "$dev" "$rel"
+    starter_branches
     apply_claude_md
     settings_add_hook "$PROJECT/.claude/settings.json"
     if [ "$statusline" = "prompt" ]; then
@@ -967,6 +1638,7 @@ cmd_init() {
         fi
     fi
     [ "$statusline" = "yes" ] && install_statusline "$force"
+    offer_mods "$mods"
     # One-shot: the next session start asks Claude Code to run the post-install check.
     pending="$(cache_file verify-pending)"
     mkdir -p "$(dirname "$pending")" 2>/dev/null && printf '%s' "$(date +%s)" > "$pending" || true
@@ -1049,16 +1721,15 @@ cmd_update() {
     fi
     current="$(version_sha "$dir/VERSION")"
     fetch_source "$source" "$ref"
-    # the hint is printed only without --quiet, so an auto-update (capped at 10 s on older hooks) skips the cost
+    # the hint is printed only without --quiet, which then skips its cost
     local rules_before=""; [ "$quiet" = "1" ] || rules_before="$(rules_sum)"
-    # an update run by an older orion.sh left out the status line or the personal rules: redo it once
-    { [ -d "$dir/statusline" ] && [ -d "$dir/global" ]; } || force=1
+    # an update run by an older orion.sh left out the status line, the personal rules or the mods: redo it once
+    { [ -d "$dir/statusline" ] && [ -d "$dir/global" ] && { [ -d "$dir/mods" ] || [ ! -d "$SRC_DIR/mods" ]; }; } || force=1
     if [ "$SRC_SHA" = "$current" ] && [ "$force" != "1" ]; then
         say "orion is already at $(short "$current") - nothing to do (pass --force to re-copy anyway)"
         # installed before its release was tagged: only the version on line 5 is behind
         if [ -n "$SRC_VERSION" ] && [ "$SRC_VERSION" != "$(version_number "$dir/VERSION")" ]; then
-            awk -v v="$SRC_VERSION" 'NR < 5 { print } END { for (i = NR + 1; i < 5; i++) print ""; print v }' "$dir/VERSION" > "$dir/VERSION.new" \
-                && mv -f "$dir/VERSION.new" "$dir/VERSION"
+            version_line_set "$dir/VERSION" "$SRC_VERSION"
             say "  ~    .claude/orion/VERSION records orion $SRC_VERSION, the newest release on that commit"
         fi
         settings_raise_hook_timeout "$PROJECT/.claude/settings.json"
@@ -1067,16 +1738,78 @@ cmd_update() {
     say "orion update $(short "$current") -> $(short "$SRC_SHA") in $PROJECT"
     apply_skills update 0
     apply_core "$source" "$ref"
+    starter_branches
     apply_claude_md
     settings_add_hook "$PROJECT/.claude/settings.json"
     case "$(statusline_sync)" in
         new) say "  !    orion's status line changed and yours was left alone: 'bash .claude/orion/orion.sh statusline merge' takes it ('statusline skip' declines this version)" ;;
         offer) say "  !    your status line has edits of your own, so it was left alone: 'bash .claude/orion/orion.sh statusline merge' takes orion's changes and keeps yours ('statusline skip' declines this version)" ;;
     esac
+    local name
+    for name in $(mod_names); do
+        if [ "$(mod_sync "$name")" = offer ]; then
+            say "  !    orion's mod $name changed and this computer's copy was left alone: 'bash .claude/orion/orion.sh mod install $name' takes it ('mod skip $name' declines this version)"
+        fi
+    done
     if [ "$quiet" != "1" ]; then
         say "done. Review with 'git status' / 'git diff', then commit on a branch so your team gets it."
         [ "$(rules_sum)" = "$rules_before" ] || say "orion's rules or skill instructions changed: run /orion-verify to check they still fit with CLAUDE.md, the project's own skills and your own rules file."
     fi
+}
+
+# Under off (read_update_mode, once per session start), nothing newer from orion is offered: no update, no rules
+# check, no status line, no mod, no personal rules.
+updates_off() { [ "${UPDATE_MODE:-}" = off ]; }
+
+# Fetch exactly one commit of orion into a temp dir: SRC_DIR, SRC_SHA and SRC_TIME, as fetch_source sets them.
+# Prints nothing; 1 when that commit cannot be fetched (no network, or the source no longer serves it).
+fetch_commit() {  # source sha
+    case "$2" in ""|*[!0-9a-f]*) return 1 ;; esac
+    have git || return 1
+    TMP_DIR="$(mktemp -d)"
+    { git init -q "$TMP_DIR/orion" && limited 120 git -C "$TMP_DIR/orion" fetch -q --depth 1 "$1" "$2" \
+        && git -C "$TMP_DIR/orion" checkout -q --detach "$2"; } >/dev/null 2>&1 || return 1
+    SRC_DIR="$TMP_DIR/orion"; SRC_SHA="$2"
+    SRC_TIME="$(git -C "$SRC_DIR" log -1 --format=%ct 2>/dev/null || printf '0')"
+}
+
+# The same-version repair: re-copy everything orion owns from the commit already installed (line 1 of VERSION),
+# fetched from the source in config.json, in every update mode. VERSION keeps its commit, time and version number
+# (an empty number is filled when the source names the installed commit's release), and an existing config.json is
+# never touched. A project skill without the orion marker in an orion skill's place is asked about at a terminal and
+# skipped elsewhere, unless --force (given on the person's word) replaces it. When the installed commit cannot be
+# fetched, nothing changes: one line, exit 1.
+cmd_repair() {
+    local force=0 project=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --project) project="$2"; shift 2 ;;
+            --force) force=1; shift ;;
+            -h|--help) usage ;;
+            *) die "unknown option for repair: $1" ;;
+        esac
+    done
+    PROJECT="$(resolve_project "$project")"
+    local dir="$PROJECT/.claude/orion" cfg="$PROJECT/.claude/orion/config.json" source ref sha number
+    [ -f "$dir/VERSION" ] || die "orion is not installed in $PROJECT (run: orion.sh init)"
+    source="$(config_get "$cfg" source "$ORION_DEFAULT_SOURCE")"; ref="$(config_get "$cfg" ref "$ORION_DEFAULT_REF")"
+    sha="$(version_sha "$dir/VERSION" | tr -d '\r')"
+    fetch_commit "$source" "$sha" \
+        || die "could not fetch the installed orion commit $(short "$sha") from $source, so nothing was changed (orion.sh update moves to the newest orion instead)"
+    number="$(version_number "$dir/VERSION")"
+    if [ -z "$number" ]; then latest_remote "$source" "$ref"; number="$(installed_release "$sha" "$ref")"; fi
+    SRC_VERSION="$number"
+    cp "$dir/VERSION" "$TMP_DIR/VERSION.kept"
+    say "orion repair at $(version_label "$sha" "$number") ($(short "$sha")) in $PROJECT"
+    apply_skills repair "$force"
+    apply_core "$source" "$ref"
+    # the install stays as it was: the same commit, install time and version number
+    cp "$TMP_DIR/VERSION.kept" "$dir/VERSION"
+    if [ -n "$number" ] && [ -z "$(version_number "$dir/VERSION")" ]; then version_line_set "$dir/VERSION" "$number"; fi
+    starter_branches
+    apply_claude_md
+    settings_add_hook "$PROJECT/.claude/settings.json"
+    say "done: orion's files are as $(version_label "$sha" "$number") ships them. Review with 'git status' / 'git diff'."
 }
 
 # Session-start hook. Never fails the session: any problem -> silent exit 0.
@@ -1090,10 +1823,16 @@ cmd_check() {
         esac
     done
     PROJECT="$(resolve_project "$project")" || exit 0
-    local dir="$PROJECT/.claude/orion" now ctx tidy pending pulled global
+    local dir="$PROJECT/.claude/orion" now ctx tidy pending pulled global head problem
     [ -f "$dir/VERSION" ] || exit 0
     cache_key_set
     pulled="$(check_pull_ctx)"
+    # Read after the pull, so a mode a teammate changed is obeyed in this same session start. A value orion does
+    # not understand behaves as off, and says so at every session start until it is fixed.
+    read_update_mode "$dir/config.json"; problem="$UPDATE_MODE_PROBLEM"
+    now=$(date +%s)
+    head="$(check_head_ctx "$force" "$now")"
+    [ -n "$head" ] && pulled="${pulled:+$pulled After that: }$head"
     # A fresh init leaves a one-shot marker: ask for the post-install check instead of an update.
     # Without the /orion-verify skill there is nothing to ask for, so the marker waits for it (or for `verify`).
     pending="$(cache_file verify-pending)"
@@ -1103,13 +1842,13 @@ cmd_check() {
         ctx="orion was just installed in this project and its post-install check has not run yet. Before anything else, run the /orion-verify skill (.claude/skills/orion-verify/SKILL.md) exactly as written: it checks that CLAUDE.md, the imported BASE_CLAUDE.md, the skills under .claude/skills and the settings are consistent after the install, fixes what is mechanical, asks before touching anything the project owns, and reports in a few lines. Then continue with the user's request."
         global="$(check_global_ctx 1 "$(date +%s)")"
         [ -n "$global" ] && ctx="$ctx After /orion-verify: $global"
+        [ -n "$problem" ] && ctx="$ctx After that: $problem"
         [ -n "$pulled" ] && ctx="$ctx After that: $pulled"
         printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$ctx"
         exit 0
     fi
-    now=$(date +%s)
     ctx="$(check_update_ctx "$force")"
-    for tidy in "$(check_rules_ctx)" "$(check_statusline_ctx)" "$(check_global_ctx "$force" "$now")" "$(check_branches_ctx "$force" "$now")" "$pulled"; do
+    for tidy in "$problem" "$(check_uncommitted_ctx)" "$(check_rules_ctx)" "$(check_statusline_ctx)" "$(check_mods_ctx)" "$(check_global_ctx "$force" "$now")" "$(check_branches_ctx "$force" "$now")" "$pulled"; do
         [ -n "$tidy" ] || continue
         if [ -n "$ctx" ]; then ctx="$ctx After that: $tidy"; else ctx="$tidy"; fi
     done
@@ -1119,19 +1858,23 @@ cmd_check() {
 
 # The update check, every session. Prints the context for Claude Code, or nothing when there is nothing to say.
 check_update_ctx() {  # force
-    local cfg="$PROJECT/.claude/orion/config.json" dir="$PROJECT/.claude/orion" mode source ref current latest hook
+    local cfg="$PROJECT/.claude/orion/config.json" dir="$PROJECT/.claude/orion" mode source ref current latest
     local installed newer=0
-    mode="$(config_get "$cfg" updateMode ask)"
-    [ "$mode" = "off" ] && return 0
+    mode="$UPDATE_MODE"
+    updates_off && return 0
     # An update run by an older orion.sh cannot raise the hook's time limit (bash had already read the old
-    # script), so the first check by the new script heals it, silently. Claude Code read the limit when this
-    # session started, so this run still goes by the value from BEFORE the heal: "0 <n>" with n > 0 means
-    # every orion hook already had HOOK_TIMEOUT; anything else (a lower limit, no hook, no JSON tool) does not.
-    hook=$(raise_hook_timeout "$PROJECT/.claude/settings.json" 2>/dev/null | tr -d '\r' || true)
+    # script), so the first check by the new script heals it, silently.
+    raise_hook_timeout "$PROJECT/.claude/settings.json" >/dev/null 2>&1 || true
     source="$(config_get "$cfg" source "$ORION_DEFAULT_SOURCE")"; ref="$(config_get "$cfg" ref "$ORION_DEFAULT_REF")"
     current="$(version_sha "$dir/VERSION")"; installed="$(version_number "$dir/VERSION")"
     latest_remote "$source" "$ref"
     [ -n "$LATEST_SHA" ] || return 0
+    # An update by an older orion.sh (one that read its number from a file the source no longer ships) left line 5
+    # empty: fill it with the installed commit's release number when the source names one, silently.
+    if [ -z "$installed" ]; then
+        installed="$(installed_release "$current" "$ref")"
+        [ -z "$installed" ] || version_line_set "$dir/VERSION" "$installed" 2>/dev/null || true
+    fi
     # A release raises the version number, so a merge that changes nothing a project receives is not offered. Release
     # tags mark the default branch only; without a number on both sides any new commit counts, as before numbers.
     if [ -n "$LATEST_NUM" ] && [ -n "$installed" ] && [ "$ref" = "$ORION_DEFAULT_REF" ]; then
@@ -1148,29 +1891,23 @@ check_update_ctx() {  # force
     [ "$newer" = 1 ] || return 0
     # declined with `update --skip`: quiet until a newer orion, unless the person asked for the check (--force)
     [ "$mode" = "auto" ] || [ "$1" = "1" ] || [ "$(cat "$(cache_file update-skipped)" 2>/dev/null)" != "$(latest_key "$installed" "$ref")" ] || return 0
+    # Never updated in the folder the session opens in: the agent ships it through its own pull request
     case "$mode" in
         auto)
-            # A process of its own: a failed fetch ends only that process (this hook still answers and
-            # exits 0), and its own exit trap removes the temporary clone. With the full HOOK_TIMEOUT only the
-            # fetch is time-limited (10 s): the copy always runs to the end, so the project is never left
-            # half-updated, and 8 s check + 10 s fetch + the copy fit in it. While this session's hook still
-            # has a lower limit (an install from before the raise), the whole update stays capped at 10 s as
-            # before, so the session's own kill cannot land in the middle of the copy instead.
-            if run_auto_update "$hook" >/dev/null 2>&1 </dev/null; then
-                printf '%s' "orion (the repo-level utility framework in .claude/orion) was updated automatically from $current to $latest, as the project's updateMode is 'auto'. Tell the user in one line, and remind them to review 'git status' and commit the changed orion files on a branch."
-            else
-                printf '%s' "orion tried to update itself automatically ($current -> $latest) and failed. Tell the user in one line that running 'bash .claude/orion/orion.sh update' by hand will show the error."
-            fi ;;
+            printf '%s' "A newer orion is available for this project ($current -> $latest) and the project's updateMode is 'auto', so do not ask the user. $SHIP_STEPS Tell the user in one line when it has merged, or what stopped it." ;;
         *)
-            printf '%s' "A newer orion is available for this project ($current -> $latest). Before anything else, ask the user with the AskUserQuestion tool whether to update orion now (options: 'Update now' recommended, 'Not now'). If they say yes, run 'bash .claude/orion/orion.sh update' from the project root, summarise the changed files in one line, and remind them to commit on a branch. If they say no, run 'bash .claude/orion/orion.sh update --skip' from the project root, so this version is not offered again on this computer, and continue with their request." ;;
+            printf '%s' "A newer orion is available for this project ($current -> $latest). Before anything else, ask the user with the AskUserQuestion tool whether to update orion now (options: 'Update now' recommended, 'Not now'). If they say yes: $SHIP_STEPS If they say no, run 'bash .claude/orion/orion.sh update --skip' from the project root, so this version is not offered again on this computer, and continue with their request." ;;
     esac
 }
 
 # Every session, local only: once each time orion's rules change on this computer (an update, or a pull that
-# brought one), ask for /orion-verify. Runs after the update check, so an auto-update is seen in the same session.
+# brought one), ask for /orion-verify. Runs after the session-start pull, so rules a pull brought are seen in the
+# same session.
 # A repository with no record on this computer (a fresh clone) is asked once too, worded as new, not as changed.
+# Silent under off, and the fingerprint is not recorded then, so the question comes once the mode is ask or auto again.
 check_rules_ctx() {
     local sum f
+    updates_off && return 0
     [ -f "$PROJECT/.claude/skills/orion-verify/SKILL.md" ] || return 0
     sum="$(rules_sum)"; f="$(cache_file rules-checked)"
     if [ ! -f "$f" ]; then
@@ -1185,22 +1922,69 @@ check_rules_ctx() {
     printf '%s' "orion's rules (.claude/orion/BASE_CLAUDE.md) or the instructions of its skills have changed since they were last checked on this computer, after an update or a pull that brought one. Before anything else, ask the user with the AskUserQuestion tool whether to check now that they still fit with the project's CLAUDE.md, the project's own skills and the user's own rules file (options: 'Check now' recommended, 'Not now'). If they say yes, run the /orion-verify skill (.claude/skills/orion-verify/SKILL.md) exactly as written. If they say no, continue with their request: it is not asked again until the rules change, and /orion-verify runs the check any time."
 }
 
-run_auto_update() {  # hook-timeout-state from raise_hook_timeout
-    case "$1" in
-        "0 "[1-9]*) ORION_FETCH_SECONDS=10 bash "${BASH_SOURCE[0]:-$0}" update --project "$PROJECT" --quiet ;;
-        *) limited 10 bash "${BASH_SOURCE[0]:-$0}" update --project "$PROJECT" --quiet ;;
-    esac
+# 0 when $PROJECT sits in a repository's main checkout, not in a linked worktree (an agent's own copy).
+in_main_checkout() {
+    local g c
+    g="$(git -C "$PROJECT" rev-parse --git-dir 2>/dev/null)" && c="$(git -C "$PROJECT" rev-parse --git-common-dir 2>/dev/null)" || return 1
+    g="$(cd "$PROJECT" && cd "$g" && pwd -P)" && c="$(cd "$PROJECT" && cd "$c" && pwd -P)" || return 1
+    [ "$g" = "$c" ]
 }
 
-# Every session, local only: a newer status line in the project is offered, never taken on its own, in every
-# update mode. Prints the context or nothing.
+# Every path orion owns in the project, one per line: each manifest line under .claude/orion/ and each orion skill's
+# folder, on disk or in git's index (a skill removed from the folder still counts). A manifest line that names no
+# file of its own (blank, only slashes, or a . or .. part) is left out: it could name the whole folder, the
+# project's own config.json included, or climb out of the repository and make git refuse the whole list.
+orion_paths() {
+    local f entry
+    while IFS= read -r f || [ -n "$f" ]; do
+        f="${f%$'\r'}"
+        [ -n "${f//\//}" ] || continue
+        case "/$f/" in */../*|*/./*) continue ;; esac
+        printf '.claude/orion/%s\n' "$f"
+    done < <(cat "$PROJECT/.claude/orion/.orion-manifest" 2>/dev/null || true)
+    for entry in "$PROJECT"/.claude/skills/*/; do
+        [ -f "${entry%/}/$MARKER" ] && printf '.claude/skills/%s/\n' "$(basename "$entry")"
+    done
+    git -C "$PROJECT" ls-files -- ".claude/skills/*/$MARKER" 2>/dev/null | sed 's|[^/]*$||' || true
+}
+
+# Every session, local only (no network): orion's own files in the main checkout that differ from the last commit
+# (an install or update not committed yet, or someone's own edits) are offered for shipping, never discarded.
+# Prints the context or nothing.
+check_uncommitted_ctx() {
+    local f n paths=()
+    have git && in_main_checkout || return 0
+    while IFS= read -r f; do paths+=("$f"); done < <(orion_paths)
+    [ ${#paths[@]} -gt 0 ] || return 0
+    # literal pathspecs: a manifest line with a wildcard or pathspec magic names only itself
+    n="$(git --literal-pathspecs -C "$PROJECT" status --porcelain --untracked-files=all -- "${paths[@]}" 2>/dev/null | wc -l | tr -d ' ')" || return 0
+    [ "${n:-0}" -gt 0 ] || return 0
+    printf '%s' "orion's own files in this folder differ from the last commit ($n changed, added or removed among the orion skills under .claude/skills and the files .claude/orion/.orion-manifest lists): an install or update not committed yet, or someone's own edits. Tell the user in one line, then ask with the AskUserQuestion tool whether to ship them through their own pull request (options: 'Ship them' recommended, 'Not now'). If they say yes, follow the 'Ship an update' steps of the /orion skill (.claude/skills/orion/SKILL.md) for files left uncommitted, exactly as written. Never discard, reset, stash or check out these files to get rid of them: they may hold the user's own edits. If they say no, continue with their request; this is asked again at the next session start while they still differ."
+}
+
+# Every session, local only: a newer status line in the project is offered, never taken on its own, under ask and
+# auto; nothing under off. Prints the context or nothing.
 check_statusline_ctx() {
-    local sync; sync="$(statusline_sync)"
+    local sync
+    updates_off && return 0
+    sync="$(statusline_sync)"
     if [ "$sync" = "new" ]; then
         printf '%s' "orion's status line has changed, and the copy on this computer (~/.claude/statusline) was left as it is: orion never changes it without the user's word. Ask the user with the AskUserQuestion tool whether to take orion's new status line (options: 'Take it' recommended, 'Keep mine as it is'). If yes, run 'bash .claude/orion/orion.sh statusline merge' from the project root: their copy carries no edits of its own, so it simply becomes orion's new one. If no, run 'bash .claude/orion/orion.sh statusline skip' so this version is not offered again."
     elif [ "$sync" = "offer" ]; then
         printf '%s' "orion's status line has changed, and the copy on this computer (~/.claude/statusline) carries the user's own edits, so it was not replaced. Ask the user with the AskUserQuestion tool whether to merge orion's new status line changes into theirs (options: 'Merge them in' recommended, 'Keep mine as it is'). If yes, run 'bash .claude/orion/orion.sh statusline merge' from the project root: it keeps their edits (a copy installed before orion could merge is saved to ~/.claude/statusline.bak and replaced), and if it reports lines both changed, resolve the conflict markers in the named files with the user. If no, run 'bash .claude/orion/orion.sh statusline skip' so this version is not offered again."
     fi
+}
+
+# Every session, local only: a newer copy of a mod this computer installed is offered, never taken on its own, under
+# ask and auto; nothing under off. Prints the context or nothing.
+check_mods_ctx() {
+    local name out=""
+    updates_off && return 0
+    for name in $(mod_names); do
+        [ "$(mod_sync "$name")" = offer ] || continue
+        out="$out${out:+ }orion's mod $name has changed in this project, and the copy installed on this computer (~/.claude/orion-mods/$name) was left as it is: orion never changes it without the user's word. Ask the user with the AskUserQuestion tool whether to install the new version (options: 'Install it' recommended, 'Keep mine as it is'). If yes, run 'bash .claude/orion/orion.sh mod install $name' from the project root: it replaces the computer's copy and reinstalls the plugin at user scope, and Claude Code loads it in its next session. If no, run 'bash .claude/orion/orion.sh mod skip $name' so this version is not offered again."
+    done
+    printf '%s' "$out"
 }
 
 # --------------------------------------------------------------------------
@@ -1244,7 +2028,7 @@ global_newer() {
 # Prints the context or nothing.
 check_global_ctx() {  # force now
     local n top dir offered ours last
-    [ "$(config_get "$PROJECT/.claude/orion/config.json" updateMode ask)" = "off" ] && return 0
+    updates_off && return 0
     read -r n top <<< "$(global_newer)"
     [ "${n:-0}" -gt 0 ] 2>/dev/null || return 0
     dir="${XDG_CACHE_HOME:-$HOME/.cache}/orion"
@@ -1293,6 +2077,29 @@ check_pull_ctx() {
     printf '%s' "At session start, git pull --ff-only on branch $(json_escape "$branch") was refused, so the branch may be behind its remote copy (git said: $(json_escape "$out")). Tell the user in one line; never force, rebase or reset the branch to fix it."
 }
 
+# Keeps this clone's origin/HEAD in step with GitHub's default branch, every session, in a time-limited step of its
+# own: whatever config.json says, and also on no branch or a branch with no remote copy (where the pull does nothing).
+# Only after a successful refresh, when the declared development branch differs from origin/HEAD, it says so, at
+# most once a day. Silent otherwise; an unreachable remote proves nothing and says nothing.
+check_head_ctx() {  # force now
+    local dev head stamp last
+    have git || return 0
+    git -C "$PROJECT" config --get remote.origin.url >/dev/null 2>&1 || return 0
+    limited 8 git -C "$PROJECT" remote set-head origin --auto </dev/null >/dev/null 2>&1 || return 0
+    dev="$(config_get "$PROJECT/.claude/orion/config.json" developBranch "")"
+    [ -n "$dev" ] || return 0
+    head="$(git -C "$PROJECT" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)" || return 0
+    head="${head#origin/}"
+    [ "$head" = "$dev" ] && return 0
+    stamp="$(cache_file declared-branch-check)"
+    if [ "$1" != "1" ] && [ -f "$stamp" ]; then
+        last=$(cat "$stamp" 2>/dev/null || echo 0)
+        [ $(($2 - last)) -lt "$CHECK_INTERVAL_SECONDS" ] && return 0
+    fi
+    mkdir -p "$(dirname "$stamp")" 2>/dev/null && printf '%s' "$2" 2>/dev/null > "$stamp" || true
+    printf '%s' "GitHub's default branch (origin/HEAD) is $(json_escape "$head"), but .claude/orion/config.json declares $(json_escape "$dev") as the development branch, so the skills would merge daily work into $(json_escape "$head"). Tell the user in one line, and say that /orion-verify (.claude/skills/orion-verify/SKILL.md) offers the fix: bash .claude/orion/orion.sh branches, which changes the repository's default branch, run only on their yes. Never change it yourself."
+}
+
 # A limit from config.json: the number, or nothing when it is off (a value that is not a number falls back to the default).
 limit_of() {  # key default
     local v
@@ -1326,6 +2133,24 @@ check_branches_ctx() {  # force now
     printf '%s' "This project $over, set in .claude/orion/config.json. Before anything else, ask the user with the AskUserQuestion tool whether to tidy up now (options: 'Tidy up now' recommended, 'Not now'). If they say yes, run the /clear-git-resources skill (.claude/skills/clear-git-resources/SKILL.md) exactly as written: it deletes the user's own stale worktrees and branches whose work cannot be lost by itself, asks before deleting anyone else's stale ones, and never touches unmerged work or the audit and QA resources. If they say no, continue with their request and do not mention it again this session."
 }
 
+cmd_branches() {
+    local project="" dev="" rel=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --dev) dev="${2:-}"; branch_name_ok "$dev" || die "--dev needs a valid branch name (got: $dev)"; shift 2 ;;
+            --release) rel="${2:-}"; branch_name_ok "$rel" || die "--release needs a valid branch name (got: $rel)"; shift 2 ;;
+            --project) project="$2"; shift 2 ;;
+            -h|--help) usage ;;
+            *) die "unknown option for branches: $1" ;;
+        esac
+    done
+    [ -n "$dev$rel" ] || die "usage: orion.sh branches --dev <name> --release <name>"
+    PROJECT="$(resolve_project "$project")"
+    [ -f "$PROJECT/.claude/orion/config.json" ] || die "orion is not installed in $PROJECT (no .claude/orion/config.json): run init first"
+    say "orion branches -> $PROJECT"
+    apply_branches "$dev" "$rel"
+}
+
 cmd_status() {
     local project=""
     while [ $# -gt 0 ]; do case "$1" in --project) project="$2"; shift 2 ;; *) shift ;; esac; done
@@ -1335,9 +2160,15 @@ cmd_status() {
     say "project:    $PROJECT"
     say "version:    $(version_label "$(version_sha "$dir/VERSION")" "$(version_number "$dir/VERSION")"), $(short "$(version_sha "$dir/VERSION")") ($(sed -n '2p' "$dir/VERSION") @ $(sed -n '3p' "$dir/VERSION"))"
     say "source:     $(config_get "$cfg" source "$ORION_DEFAULT_SOURCE")"
-    say "updateMode: $(config_get "$cfg" updateMode ask)   (edit .claude/orion/config.json: ask | auto | off)"
+    read_update_mode "$cfg"
+    say "updateMode: $UPDATE_MODE$( [ -z "$UPDATE_MODE_PROBLEM" ] || printf ' (not understood as written, so treated as off)')   (edit .claude/orion/config.json: ask | auto | off)"
     say "branchLimit: $(config_get "$cfg" branchLimit "$BRANCH_LIMIT_DEFAULT")   (branches now: $(branch_count "$PROJECT"); the hook offers /clear-git-resources at the limit; a number or off)"
     say "worktreeLimit: $(config_get "$cfg" worktreeLimit "$WORKTREE_LIMIT_DEFAULT")   (worktrees now: $(worktree_count "$PROJECT"); the hook offers /clear-git-resources at the limit; a number or off)"
+    if [ -n "$(config_get "$cfg" developBranch "")" ] && [ -n "$(config_get "$cfg" releaseBranch "")" ]; then
+        say "branches:   development $(config_get "$cfg" developBranch ""), release $(config_get "$cfg" releaseBranch "")   (change with: orion.sh branches --dev <name> --release <name>)"
+    else
+        say "branches:   not declared (run: orion.sh branches --dev <name> --release <name>)"
+    fi
     shopt -s nullglob
     for entry in "$PROJECT"/.claude/skills/*/; do
         [ -f "${entry%/}/$MARKER" ] && { say "skill:      $(basename "$entry")"; n=$((n+1)); }
@@ -1394,6 +2225,7 @@ cmd_uninstall() {
         [ -z "$LEGACY_KEY" ] || rm -f "${XDG_CACHE_HOME:-$HOME/.cache}/orion/$LEGACY_KEY.$f" 2>/dev/null || true
     done
     say "done. The status line (if installed) is a per-computer copy under ~/.claude/statusline and was left alone,"
+    say "so were the mods installed on this computer (orion.sh mod remove <name> removes one),"
     say "and so was your own ~/.claude/CLAUDE.md: the personal rules you accepted are yours."
 }
 
@@ -1407,7 +2239,8 @@ cmd_statusline() {
     [ -d "$PROJECT/.claude/orion/statusline" ] || die "this project carries no orion status line (run: orion.sh update)"
     case "$action" in merge|skip) ;; *) die "usage: orion.sh statusline merge|skip" ;; esac
     # never step back: a project with an older orion has nothing newer to merge or skip
-    if ! version_gt "$(project_stamp)" "$(sl_stamp)"; then
+    sl_last
+    if ! version_gt "$(project_stamp)" "$SL_LAST"; then
         say "status line: nothing to $action - the copy on this computer already follows this project's orion version or a newer one"
         return
     fi
@@ -1417,6 +2250,19 @@ cmd_statusline() {
     esac
 }
 
+# The answer to the session-start mod offer, and the way to add a mod to this computer or take it away again.
+cmd_mod() {
+    local action="${1:-}" name="${2:-}" project=""
+    shift 2 2>/dev/null || shift $#
+    while [ $# -gt 0 ]; do case "$1" in --project) project="$2"; shift 2 ;; *) die "unknown option for mod: $1" ;; esac; done
+    case "$action" in install|skip|remove) ;; *) die "usage: orion.sh mod install|skip|remove <name>" ;; esac
+    [ -n "$name" ] || die "usage: orion.sh mod install|skip|remove <name>"
+    # removing needs no project: the computer's copy is all there is
+    if [ "$action" = remove ]; then mod_remove "$name" || exit 1; return; fi
+    PROJECT="$(resolve_project "$project")"
+    if [ "$action" = install ]; then mod_install "$name" || exit 1; else mod_skip "$name"; fi
+}
+
 # Mechanical post-install checks: one line per finding, never a fix. Exit 1 when
 # anything FAILs. The /orion-verify skill runs this first, then fixes and reviews.
 # Clears the one-shot marker that init leaves for the session-start hook and records the rules it checked.
@@ -1424,6 +2270,31 @@ VERIFY_FAIL=0; VERIFY_WARN=0
 v_ok()   { say "  ok    $1: $2"; }
 v_warn() { say "  WARN  $1: $2"; VERIFY_WARN=$((VERIFY_WARN+1)); }
 v_fail() { say "  FAIL  $1: $2"; VERIFY_FAIL=$((VERIFY_FAIL+1)); }
+
+# Three warnings, never a FAIL: the names missing from config.json, GitHub's default branch (skipped when gh cannot
+# read it) and this checkout's origin/HEAD, each against the declared development branch.
+verify_branches() {  # config.json
+    local dev rel slug gh_default head fix
+    dev="$(config_get "$1" developBranch "")"; rel="$(config_get "$1" releaseBranch "")"
+    if [ -z "$dev" ] || [ -z "$rel" ]; then
+        v_warn branches-undeclared ".claude/orion/config.json does not name the development and release branches (developBranch, releaseBranch: an install from before orion asked for them); /orion-verify asks for the two names and runs orion.sh branches only on the person's yes"
+        return 0
+    fi
+    v_ok branches "development branch '$dev', release branch '$rel'"
+    fix="fix, on the person's yes: bash .claude/orion/orion.sh branches --dev $dev --release $rel"
+    slug="$(github_repo)"
+    if [ -n "$slug" ] && have gh; then
+        gh_default="$(GH_PROMPT_DISABLED=1 limited 15 gh repo view "github.com/$slug" --json defaultBranchRef --jq .defaultBranchRef.name </dev/null 2>/dev/null | tr -d '\r' || true)"
+        if [ -z "$gh_default" ]; then v_ok github-default "not compared: gh could not read the default branch of $slug"
+        elif [ "$gh_default" = "$dev" ]; then v_ok github-default "GitHub's default branch is the declared development branch '$dev'"
+        else v_warn github-default "GitHub's default branch of $slug is '$gh_default', not the declared development branch '$dev', so the skills merge daily work into '$gh_default' ($fix)"; fi
+    fi
+    head="$(git -C "$PROJECT" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || true)"
+    head="${head#origin/}"
+    if [ -n "$head" ] && [ "$head" != "$dev" ]; then
+        v_warn origin-head "this checkout's origin/HEAD points at '$head', not the declared development branch '$dev' (run git fetch origin, then git remote set-head origin --auto; if it still points there, GitHub's default branch differs: $fix)"
+    fi
+}
 
 cmd_verify() {
     local project=""
@@ -1440,10 +2311,15 @@ cmd_verify() {
     n=""
     for f in orion.sh BASE_CLAUDE.md VERSION .orion-manifest config.json global/GLOBAL_CLAUDE.md; do [ -f "$dir/$f" ] || n="$n $f"; done
     if [ -z "$n" ]; then v_ok core-files ".claude/orion/{orion.sh, BASE_CLAUDE.md, VERSION, .orion-manifest, config.json, global/GLOBAL_CLAUDE.md} present"
-    else v_fail core-files "missing in .claude/orion:$n (fix: bash .claude/orion/orion.sh update --force, or init if orion.sh itself is gone)"; fi
-    mode="$(config_get "$cfg" updateMode ask)"
-    case "$mode" in ask|auto|off) v_ok config-update-mode "updateMode is '$mode'" ;;
-        *) v_fail config-update-mode "updateMode is '$mode' in .claude/orion/config.json; must be ask, auto or off" ;; esac
+    else v_fail core-files "missing in .claude/orion:$n (fix: bash .claude/orion/orion.sh repair, or init if orion.sh itself is gone)"; fi
+    read_update_mode "$cfg"
+    if [ "$UPDATE_MODE_UNREADABLE" = 1 ]; then
+        v_fail config-update-mode ".claude/orion/config.json is not plain text (saved as UTF-16?), so updateMode reads as off; save it as UTF-8 with updateMode ask, auto or off"
+    elif [ -n "$UPDATE_MODE_PROBLEM" ]; then
+        v_fail config-update-mode "updateMode is '$UPDATE_MODE_RAW' in .claude/orion/config.json, which reads as off; must be ask, auto or off"
+    else
+        v_ok config-update-mode "updateMode is '$UPDATE_MODE'"
+    fi
     mode="$(config_get "$cfg" branchLimit "$BRANCH_LIMIT_DEFAULT")"
     case "$mode" in
         off) v_ok config-branch-limit "branchLimit is off (the hook never offers /clear-git-resources for branches)" ;;
@@ -1460,7 +2336,7 @@ cmd_verify() {
 
     # 2. CLAUDE.md and the rules it imports
     if [ ! -f "$claude" ]; then
-        v_fail claude-md "CLAUDE.md is missing (fix: bash .claude/orion/orion.sh update --force writes the starter)"
+        v_fail claude-md "CLAUDE.md is missing (fix: bash .claude/orion/orion.sh repair writes the starter)"
     else
         n=$(grep -cxF "$IMPORT_LINE" "$claude" || true)
         case "$n" in
@@ -1469,8 +2345,9 @@ cmd_verify() {
             *) v_fail claude-md-import "CLAUDE.md carries the import line $n times (fix: keep the first, delete the others)" ;;
         esac
         grep -qxF "$OLD_IMPORT_LINE" "$claude" && v_fail claude-md-old-import "CLAUDE.md still imports the retired ORION.md (fix: delete that line; the BASE_CLAUDE.md import replaces it)"
-        slots=$(grep -cF -e '`TBD`' -f <(starter_slots) "$claude" || true)
+        slots=$(grep -vE "$RETIRED_ROW_RE" "$claude" | grep -cF -e '`TBD`' -f <(starter_slots) || true)
         [ "$slots" -gt 0 ] 2>/dev/null && v_warn claude-md-slots "CLAUDE.md has $slots line(s) with an unfilled slot (TBD or a starter <placeholder>); the rules that rely on them cannot run until they are filled"
+        verify_command_rows "$claude"
         while IFS= read -r p; do
             [ -n "$p" ] && [ ! -e "$PROJECT/$p" ] && v_warn claude-md-reference "CLAUDE.md refers to $p, which does not exist"
         done <<< "$(grep -oE '\.claude/skills/[A-Za-z0-9_./-]+' "$claude" 2>/dev/null | sed 's/[.]*$//' | sort -u || true)"
@@ -1487,7 +2364,7 @@ cmd_verify() {
         while IFS= read -r ref; do
             [ -n "$ref" ] || continue
             if [ ! -e "$PROJECT/$ref" ]; then
-                v_fail rules-reference "the rules rely on $ref, which is not installed (a project skill without the orion marker kept its place, or it was deleted; fix: bash .claude/orion/orion.sh init --force --yes)"
+                v_fail rules-reference "the rules rely on $ref, which is not installed (a project skill without the orion marker kept its place, or it was deleted; fix: bash .claude/orion/orion.sh repair --force, on the person's word: the project's copy is theirs)"
                 n=$((n+1))
             fi
         done <<< "$( { grep -oE '\.claude/skills/[A-Za-z0-9_./-]+' "$base" | sed 's/[.]*$//'; grep -oE '`/[a-z][a-z0-9-]*' "$base" | sed 's|^`/|.claude/skills/|'; } 2>/dev/null | sort -u || true)"
@@ -1500,16 +2377,16 @@ cmd_verify() {
         for entry in "$skills"/*/; do
             name=$(basename "$entry"); ours=0; [ -f "${entry%/}/$MARKER" ] && ours=1
             if [ ! -f "${entry%/}/SKILL.md" ]; then
-                if [ "$ours" = "1" ]; then v_fail skill-file "$name (orion-managed) has no SKILL.md (fix: bash .claude/orion/orion.sh update --force)"
+                if [ "$ours" = "1" ]; then v_fail skill-file "$name (orion-managed) has no SKILL.md (fix: bash .claude/orion/orion.sh repair)"
                 else v_warn skill-file "$name (the project's own) has no SKILL.md, so Claude Code ignores it"; fi
                 continue
             fi
             sname=$(skill_name "${entry%/}/SKILL.md")
             if [ -z "$sname" ]; then
-                if [ "$ours" = "1" ]; then v_fail skill-name "$name (orion-managed) has no name: in its front matter (fix: bash .claude/orion/orion.sh update --force)"
+                if [ "$ours" = "1" ]; then v_fail skill-name "$name (orion-managed) has no name: in its front matter (fix: bash .claude/orion/orion.sh repair)"
                 else v_warn skill-name "$name (the project's own) has no name: in its front matter"; fi
             elif [ "$sname" != "$name" ]; then
-                if [ "$ours" = "1" ]; then v_fail skill-name "$name (orion-managed) declares name: $sname (fix: bash .claude/orion/orion.sh update --force)"
+                if [ "$ours" = "1" ]; then v_fail skill-name "$name (orion-managed) declares name: $sname (fix: bash .claude/orion/orion.sh repair)"
                 else v_warn skill-name "$name (the project's own) declares name: $sname; folder and name should match"; fi
             fi
             [ -n "$sname" ] && { case " $names " in *" $sname "*) dups="$dups $sname" ;; esac; names="$names $sname"; }
@@ -1526,19 +2403,19 @@ cmd_verify() {
         if [ -n "$checks" ]; then v_ok skill-checks "skills shipping their own VERIFY.md, run by /orion-verify:$checks"
         else v_ok skill-checks "no skill ships a VERIFY.md of its own"; fi
     else
-        v_fail skills ".claude/skills is missing (fix: bash .claude/orion/orion.sh update --force)"
+        v_fail skills ".claude/skills is missing (fix: bash .claude/orion/orion.sh repair)"
     fi
 
     # 4. settings: the session-start hook
     if [ ! -f "$settings" ]; then
-        v_fail settings-hook ".claude/settings.json is missing, so the update check never runs (fix: bash .claude/orion/orion.sh update --force)"
+        v_fail settings-hook ".claude/settings.json is missing, so the update check never runs (fix: bash .claude/orion/orion.sh repair)"
     elif ! json_valid "$settings"; then
         v_fail settings-json ".claude/settings.json is not valid JSON; Claude Code ignores every setting in it (fix: repair it by hand, then re-run)"
     else
         n=$(hook_count "$settings")
         case "$n" in
             1) v_ok settings-hook ".claude/settings.json has the orion SessionStart hook once" ;;
-            0) v_fail settings-hook ".claude/settings.json has no orion SessionStart hook (fix: bash .claude/orion/orion.sh update --force)" ;;
+            0) v_fail settings-hook ".claude/settings.json has no orion SessionStart hook (fix: bash .claude/orion/orion.sh repair)" ;;
             *) v_warn settings-hook ".claude/settings.json has the orion SessionStart hook $n times (fix: delete the duplicates)" ;;
         esac
     fi
@@ -1576,6 +2453,9 @@ cmd_verify() {
         v_warn changelog-missing "docs/changelog/ is missing, and every pull request adds its own one-line file there (fix: $f)"
     fi
 
+    # 8. the declared branches: config.json names them, GitHub's default branch and this checkout's origin/HEAD follow
+    verify_branches "$cfg"
+
     say "verify: $VERIFY_FAIL fail, $VERIFY_WARN warn"
     [ "$VERIFY_FAIL" -eq 0 ]
 }
@@ -1585,12 +2465,15 @@ main() {
     case "$cmd" in
         init) cmd_init "$@" ;;
         update) cmd_update "$@" ;;
+        repair) cmd_repair "$@" ;;
         # the hook contract: whatever goes wrong inside, the session start sees exit 0
         check) set +e; ( set -e; cmd_check "$@" ); exit 0 ;;
         verify) cmd_verify "$@" ;;
+        branches) cmd_branches "$@" ;;
         status) cmd_status "$@" ;;
         uninstall) cmd_uninstall "$@" ;;
         statusline) cmd_statusline "$@" ;;
+        mod) cmd_mod "$@" ;;
         help|-h|--help) usage ;;
         *) die "unknown command: $cmd (try: orion.sh help)" ;;
     esac
