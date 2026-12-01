@@ -1,7 +1,7 @@
 # The in-flight file — one per machine, shared by every terminal
 
 Every `/dev-next` terminal on this machine counts its own agents and serialises its own merges. Without this file, none
-of them can see the others, and two terminals can squash-merge to `main` in the same second. This file is the only
+of them can see the others, and two terminals can squash-merge to the default branch in the same second. This file is the only
 thing that makes the merge queue **machine-wide**, and the only place a terminal can see what the others hold. Read it
 before starting an issue, before merging, and write to it at every transition below.
 
@@ -27,7 +27,7 @@ worktrees, outside every checkout, never committed.
   (`"issue": null`) per run that has started but not yet claimed (*Run entries* below). `terminal`, `step` and
   `agents` are optional (*Progress fields* below); the second entry above has no `terminal` because its name could not
   be found.
-- `merging` — the one issue currently between phase 5 step 1 (merge `origin/main` in) and step 4 (squash-merge landed),
+- `merging` — the one issue currently between phase 5 step 1 (merge `origin/<default>` in) and step 4 (squash-merge landed),
   or `null`.
 
 **Every read tolerates a missing, empty or malformed file** — treat it as `{ "issues": [], "merging": null }` and
@@ -36,7 +36,7 @@ your own and other terminals', including fields you do not know: a newer or olde
 not list, and a reader that does not know a field ignores it.
 
 **Several machines, several files.** Each machine has its own file, so the queue below is per machine. Merges from two
-machines in the same minute are ordered by GitHub alone (the second one lands on a `main` its CI did not see). Accepted
+machines in the same minute are ordered by GitHub alone (the second one lands on a default branch its CI did not see). Accepted
 for a small team; the day it bites, move the file to a shared location and record the path in the project's `CLAUDE.md`.
 
 ## Progress fields
@@ -78,73 +78,7 @@ each other and so the merge queue below has a picture of what is coming; it neve
 entry and writes the file.
 
 There is no per-terminal agent cap either: every issue a session picks runs at once. Nothing caps how many runs start
-but the one-at-a-time merge queue; what each run's tests take of the machine is sized by *Test copies* below.
-
-## Test copies
-
-Runs sharing one computer each size their own test load (the baseline's *Test copies* rule), so neither one waits long
-nor do they clash. **This is the one place the recipe is written**; every local run of the full suite follows it: the
-dev agent's gate (`dev-agent.md`), the reviewer's run when it runs the suite itself (`review-agent.md`) and the
-orchestrator's run on the merged branch (`merge-and-ci.md` step 3). Work it out fresh, right before each run, never
-once per session:
-
-1. `cores` = the computer's physical cores, not its logical ones.
-2. `runs` = the live entries in this file's `issues` list: issue-less ones included, stale ones (*Stale entries* above)
-   left out, and never fewer than 1, since your own run is one of them.
-3. copies = the smaller of `cores ÷ runs` and `cores ÷ 2`, rounded down, and at least 1.
-4. Less than 2 GB of memory free → copies = 1, whatever step 3 says.
-
-| Computer | `cores` | `runs` | Free memory | Copies |
-|---|---|---|---|---|
-| A laptop testing alone | 4 | 1 | plenty | 2 (the half-the-cores ceiling) |
-| The same laptop, two runs | 4 | 2 | plenty | 2 each |
-| The same laptop, four runs | 4 | 4 | plenty | 1 each |
-| Any computer with memory almost full | any | any | under 2 GB | 1 each |
-| A desktop, two runs | 16 | 2 | plenty | 8 each |
-
-**Passing the count.** The project's `CLAUDE.md` has a *Test copies* row in its commands table: how the full suite
-takes `<copies>` (a flag such as `-n <copies>`, or a whole command or variable that holds it). Run the full suite with
-that `<copies>` replaced by the number. A row reading `none` or `TBD`, or no row at all, changes nothing: the suite runs
-exactly as listed. Say the copies and how they were worked out (`cores`, `runs`, free memory) in the evidence table.
-
-**Reading the computer** — portable bash; Windows means Git Bash:
-
-```bash
-case "$(uname -s)" in
-  Linux)  cores=$(lscpu -p=Core,Socket | grep -v '^#' | sort -u | wc -l)
-          free_mb=$(awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo) ;;
-  Darwin) cores=$(sysctl -n hw.physicalcpu)
-          free_mb=$(vm_stat | awk '/page size of/ {ps=$8} /^Pages free:/ {f=$3} /^Pages inactive:/ {i=$3}
-                                   /^Pages speculative:/ {s=$3} END {print int((f+i+s)*ps/1048576)}') ;;
-  MINGW*|MSYS*|CYGWIN*)
-          cores=$(powershell -NoProfile -Command "(Get-CimInstance Win32_Processor | Measure-Object NumberOfCores -Sum).Sum" | tr -d '\r')
-          free_mb=$(powershell -NoProfile -Command "[int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024)" | tr -d '\r') ;;
-esac
-# runs: the live entries of the in-flight file. Windows often has a python3 that is only a store alias, so test it
-python3 -c 'import json' >/dev/null 2>&1 && PY=python3 || PY=python
-runs=$("$PY" - "<wt root>/in-flight.json" <<'PY'
-import json, sys, datetime as dt
-try: issues = json.load(open(sys.argv[1], encoding="utf-8-sig")).get("issues") or []
-except Exception: issues = []
-now = dt.datetime.now(dt.timezone.utc)
-def live(e):
-    try: return now - dt.datetime.fromisoformat(e["startedAt"].replace("Z", "+00:00")) < dt.timedelta(hours=4)
-    except Exception: return False
-print(max(1, sum(1 for e in issues if isinstance(e, dict) and live(e))))
-PY
-)
-# a reading that printed no number: half the logical cores, one run, and memory counted as not free
-case "$cores" in ''|*[!0-9]*|0) cores=$(( $(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2) / 2 )) ;; esac
-case "$runs" in ''|*[!0-9]*|0) runs=1 ;; esac
-case "$free_mb" in ''|*[!0-9]*) free_mb=0 ;; esac
-copies=$(( cores / runs )); [ $(( cores / 2 )) -lt "$copies" ] && copies=$(( cores / 2 ))
-[ "$copies" -lt 1 ] && copies=1
-[ "$free_mb" -lt 2048 ] && copies=1
-```
-
-A reading that fails or prints no number (a minimal container without `lscpu`, a missing Python, say) never stops
-the run: `cores` falls back to half the logical cores from `getconf _NPROCESSORS_ONLN`, `runs` to 1, and free memory
-to none, so copies = 1. Inside a virtual machine or WSL the readings are what that machine is given, not the host's.
+but the one-at-a-time merge queue.
 
 ## The merge slot
 
@@ -162,7 +96,7 @@ Before `merge-and-ci.md` step 1 for an issue:
    before your write can overwrite you and read back *its* id. So, on **every `since` refresh** during the CI poll
    (`merge-and-ci.md` step 2), and **immediately before `gh pr merge`** in step 4, re-read and confirm `merging.run` is
    yours. Not yours → you lost it: do **not** merge, do not touch the slot, go back to step 1 and re-take it later;
-   `merge-and-ci.md` step 1 then runs again on the new `main`.
+   `merge-and-ci.md` step 1 then runs again on the new default branch.
 4. While waiting for CI, **refresh `merging.since` to now on every poll** (at least every 5 minutes). This is what tells
    the other terminals you are alive. The holder's CI poll itself is capped at 30 minutes; past that the holder releases
    the slot as red (`merge-and-ci.md` step 2).
@@ -171,7 +105,7 @@ Before `merge-and-ci.md` step 1 for an issue:
    when it is ready again.
 
 Holding the slot from `merge-and-ci.md` step 1 through step 4 — and confirming, before the merge command, that you still
-hold it — is what guarantees CI ran on the `main` that the branch actually lands on.
+hold it — is what guarantees CI ran on the default branch that the branch actually lands on.
 
 ## Transitions — who writes when
 
@@ -193,7 +127,6 @@ hold it — is what guarantees CI ran on the `main` that the branch actually lan
 | Phase 5, after step 4 or on red / conflict | Release `merging`. |
 | Phase 5 step 5 clean-up | Remove the issue entry. |
 | Phase 5, two red rounds → stopped | Release `merging` and remove the issue entry — step 5 is never reached on this path. |
-| Phase 5, an `owner-merges` story green → stopped at its pull request | Remove the issue entry; `merging` was never taken. |
 | Any stop (`SKILL.md`, the stop rule at the top), `needs-human` or not | Remove the issue entry, and release `merging` if held. The assignee stays on the issue. |
 
 ## Read-modify-write
@@ -209,5 +142,5 @@ minute ago.
 the second or so between the pre-merge re-check and `gh pr merge` returning, and a whole-file write from a stale
 snapshot (a phase 1 claim, say) that nulls a live `merging`. Neither produces a bad merge — in both cases the terminal
 that lost detects "not mine" on its next re-check, does not merge or has already merged on a CI run of the correct
-`main`, and re-queues — but both can cost one extra wait. That is the accepted residual: a race costs a wait, never a
-merge onto a `main` CI did not see.
+default branch, and re-queues — but both can cost one extra wait. That is the accepted residual: a race costs a wait, never a
+merge onto a default branch CI did not see.
