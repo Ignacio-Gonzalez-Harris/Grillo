@@ -105,6 +105,8 @@ issue it serves. No preamble, no recap, no sign-off.
 
 ## 7 · Boundaries
 
+- Branches: daily work starts from and merges into **`develop`** (GitHub's default branch); **`main`** is the release
+  branch, reached only by a develop-to-main release pull request.
 - Deploy target: **GitHub Releases** (the installers) and the **GitHub Pages** site of Grillo's own repository, from
   `main` only (PRD section 8, Distribution). Nothing central: no Grillo server, no database.
 - External read-only repositories: **none** today. The company GitHub repositories Grillo creates for its users'
