@@ -10,7 +10,8 @@ Read this file before doing anything. It is configuration, not documentation. Ch
 
 - **GitHub Issues are the only source of truth.** PRD → epic → story. Agents implement **stories** only, never an epic directly.
 - **The assignee owns the issue.** Claim by assigning yourself *before* writing any code. Never work on, edit or unassign someone else's.
-- Wait until **every issue under `### Blocked by` is CLOSED**. Not "nearly done" — closed.
+- Wait until **every blocker is CLOSED**, whether it sits under `### Blocked by` or in GitHub's native "blocked by"
+  relation. Not "nearly done" — closed.
 - The one sanctioned read: `gh issue view N --json title,body,labels,comments`. The plain form drops the body.
 - Labels: `epic` `story` `agent-ready` `needs-human` `in-progress`. `agent-ready` means nothing is left to ask.
   `needs-human` means you explained why in a comment, released the issue, and moved on.
@@ -32,11 +33,12 @@ permissions, the do-not-build list, the demo as the acceptance bar, the build de
 
 ## 3 · Git
 
-- **One issue = one worktree = one branch `feat/<issue>-<slug>` = one pull request.** Never work in the main checkout.
+- **Work in a worktree on `feat/<slug>` or `fix/<slug>` (`feat/<issue>-<slug>` when it serves one issue); a pull
+  request may cover one issue or several related ones.** Never work in the main checkout.
 - Worktrees live at **`C:\wt\<issue>-<slug>`**, never inside the project — Windows path limits bite once `node_modules` exists.
 - **Port rule:** each worktree's dev server listens on **`5173 + <issue number>`**, carried in the env variable
   **`GRILLO_DEV_PORT`** (set it before `npm run dev`), so two stories never fight over one port.
-- Update a branch with `git merge origin/main` — **never rebase, never stash**.
+- Update a branch with `git merge origin/develop` (the development branch) — **never rebase, never stash**.
 - Never force-push. Never `git add -A`. Never delete work you did not create.
 - Conventional Commits: `type(scope): summary`.
 
@@ -61,7 +63,6 @@ Mac.** Every agent uses exactly these commands. The scaffold has landed (issue #
 |---|---|
 | Build | `npm run build` (`electron-vite build`) |
 | **The full suite** | `npm test` (`vitest run`) |
-| Full suite with a copy count | `npm test -- --maxWorkers=<n>` (Vitest's parallel workers; `<n>` is sized fresh per run as `BASE_CLAUDE.md` says) |
 | One file | `npx vitest run <path>` |
 | One test | `npx vitest run <path> -t "<test name>"` |
 | Typecheck | `npm run typecheck` (`tsc --noEmit`) |
@@ -76,10 +77,9 @@ section 6.3), and nothing central runs (PRD section 8, Hosting).
 same chain CI runs.
 
 **Only one full run at a time on this machine.** Several sessions run here at once, and parallel full suites fail on
-time limits. Wrap every full gate or `npm test` in the machine-wide lock, moving into the worktree *inside* the
-command, and print the folder and commit first so a run in the wrong checkout is visible:
-`bash /c/wt/with-gate-lock.sh <agent name> bash -c 'cd /c/wt/<issue>-<slug> && pwd && git rev-parse HEAD && <gate>'`.
-Check that vitest's `RUN` line names the worktree. One test file needs no lock.
+time limits. Before a full gate or `npm test`, check no other full run is going; move into the worktree *inside* the
+command and print the folder and commit first so a run in the wrong checkout is visible, then check that vitest's `RUN`
+line names the worktree. One test file is exempt.
 
 **Tests never touch real GitHub.** No test, check or probe creates, edits or deletes anything on github.com: prove
 store code with the made-up GitHub the store's own tests use (`src/main/store/github/repo/fake-github.ts`), or with
@@ -99,8 +99,9 @@ real `git` against a local bare repository behind a fake `gh`.
 
 ## 6 · Communication
 
-MANDATORY to talk to me using TLDR first and One-liners (highest priority if possible). Numbered steps, one action per line. End with exactly one next action.
-Always qualify a number — `issue #12` or `PR #12`, never a bare `#12`. No preamble, no recap, no sign-off.
+TLDR first and one-liners. Numbered steps, one action per line. End with exactly one next action.
+Never refer to a thing by its number alone — `issue #12 (parse the dataset section)`; a pull request is named by the
+issue it serves. No preamble, no recap, no sign-off.
 
 ## 7 · Boundaries
 
