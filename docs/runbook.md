@@ -197,7 +197,8 @@ Open), the two ways in, **New project** and **Connect existing**, and **Pending 
 The map and ticket screens arrive with their own stories. What already works underneath them, through `gh`:
 
 - **The map** is one issue titled "Map" with the label `wayfinder:map`. Its body holds five sections: destination,
-  notes, settled (one line per ticket, with its latest decision's gist), fog and out of scope. A ticket closed as out
+  notes, settled (one line per ticket, with its latest decision's gist, in ticket order), fog and out of scope. A
+  map an older Grillo wrote out of order is put in order by its next settled line. A ticket closed as out
   of scope shows only under Out of scope, even if it carried a decision. If two laptops change the map at the same
   moment Grillo writes its change again on the fresh map; if that keeps failing it says the map keeps changing, and
   trying again in a moment works.
@@ -271,6 +272,9 @@ built the map.
 - **Take** assigns the ticket to you, and **Send** to the member you pick. If someone else took it on another laptop
   first, the refusal shows and the ticket shows as locked to them. **Release** (on your own ticket) puts it back in
   the pool, unlocked. **Reassign** moves a held ticket to any member until it has an answer.
+- **Take, Release and a domain change show at once:** as soon as GitHub confirms the change, the ticket shows its new
+  state in the list and on its card, and the rest of the list is read again in the background. If that read fails,
+  the change stays on screen and the error shows above the list.
 - **Domains:** remove a tag with its ×, or add one from "Add a domain…" (the members' declared domains, and "no
   domain", which replaces every other tag). Every change here is a change by hand: it also writes the tags-by-hand
   comment, so no later tagging round changes those tags. Removing the last domain leaves "no domain"; removing "no
@@ -728,6 +732,7 @@ opens. A closed ticket, or one someone else holds, is shown with the reason and 
 - **In a form:** type under a question and press **Save answer**. Your words are saved word for word as an
   own-time source (`S<n>`, "Grillo, own-time form on ticket #<n>"), then as the answer citing it, and the question
   turns "Answered". **Edit** changes an answer the same way: the new answer is saved first, then the old one is
+  deleted. The earlier source stays as a record of what was said: sources are only ever added, never changed or
   deleted. A save that fails says why and keeps what you typed.
 - **With a grilling agent:** starts `/grillo-answer <ticket>` in the project folder and opens its tab: the ticket's
   heading above the terminal, the questions with their answered state in the column on its right. They refresh when the agent goes
@@ -737,8 +742,11 @@ opens. A closed ticket, or one someone else holds, is shown with the reason and 
   upload)**, paste it or press **Upload transcript file**, then **Use it**. Grillo types the transcript into the
   agent with `use it` on its last line, then Enter; the agent takes the answers from it (treated as Listen without
   the recording).
-- **Done:** in the form, every question answered closes the ticket ("All questions answered…"); questions still
-  open return it to the pool, unlocked, with the open ones listed. When closing it leaves no open ticket and no fog,
+- **Done:** in the form, every question answered first writes the ticket's decision, then closes the ticket, so its
+  line shows under Settled on the map ("All questions answered… its decision is on the map"). The decision has one
+  line per question (`<question code>: <answer>`, in question order), a gist of each answer's first line joined
+  with `; ` (cut to 160 characters, ending in `…`), and the answers' sources, each once. A ticket that already has a
+  decision gets no second one. Questions still open return it to the pool, unlocked, with the open ones listed. When closing it leaves no open ticket and no fog,
   Grillo starts the PRD writer (`/grillo-prd`) in a new tab. With an agent, Done only types `done`: the agent
   closes or releases the ticket and starts the PRD writer itself, and the panel shows the outcome once it has.
   The form's Done does the same while the agent it started for that ticket is still answering it, so the ticket
@@ -768,7 +776,8 @@ check, then the source file pushed to `main`, then the answer comment.
   as it is. A ticket left with every question answered is closed as Done does.
 - **Undo a picked-up answer:** delete its answer comment; the plain comment waits for the next pickup. When that
   pickup also closed the ticket, reopen the ticket too (on the map screen), which takes its line off Settled: the
-  pickup leaves closed tickets out, so the comment waits again only once the ticket is open.
+  pickup leaves closed tickets out, so the comment waits again only once the ticket is open. The next pickup reads
+  the comment afresh, so an edit made to it in GitHub since is what the new answer records.
 - **Run it by hand (developers):** in a clone of a made-up test project with a map, tickets and `.grillo/` on `main`,
   copy `resources/skills/grillo-wayfinder/`, `resources/skills/grillo-prd/` and `resources/skills/grillo-answer/` into
   `.claude/skills/`, start `claude` there and type `/grillo-answer <ticket number>` or `/grillo-answer pickup`. Never
