@@ -528,9 +528,11 @@ drive it by typing the protocol messages (`resources/skills/README.md`).
   agent with `GRILLO_AGENT_ID`) into the folder's `tab` file, so the host's screen names the tab after it. A ticket another agent of the session holds is
   skipped (or a jump to it is refused); the agent removes its hold when it leaves the ticket. When a tab stops
   mid-ticket (closed, ended on its own, or stopped as Grillo quits), Grillo removes every hold whose `tab` file names
-  that tab, so the other agents can take the ticket at once, and releases on GitHub each ticket that tab held in the
-  running session, back to the pool with its open questions. When the session ends, the tickets its meeting agents
-  still hold are released the same way. A ticket already closed, back in the pool or held by another member is left
+  that tab, so the other agents can take the ticket at once. When the tab is closed or ends on its own, Grillo also
+  releases on GitHub each ticket that tab held in the running session, back to the pool with its open questions.
+  When the session ends, the tickets its meeting agents still hold are released the same way. Quitting Grillo only
+  lets go of the holds on this laptop: a ticket held then stays assigned on GitHub until it is released on the
+  Tickets screen. A ticket already closed, back in the pool or held by another member is left
   alone. A release that fails shows in red above the open screen, naming the ticket, until Dismiss: release it on the
   Tickets screen. The skill's own release on Done, Skip and Jump is unchanged.
 - **The question at hand:** just before each question the agent writes `<n> of <m>` into the `question` file of its
@@ -652,7 +654,7 @@ separate session screen. **Start meeting** on the Map tab starts one (see Starti
   nothing is typed into it. A control (Use it, Skip, Jump, Listen / Type, a presence change, Done, an imported
   transcript) presses Esc first, which closes the menu without picking an option, waits until the screen is quiet,
   then types its line as a new message: the control wins over the menu. Live transcript lines heard while the menu
-  shows are held and typed in order once it has gone, none lost. With no menu showing, no Esc is sent, so a running
+  shows are held and typed in order once it has gone, none lost, even if the channel was closed meanwhile. With no menu showing, no Esc is sent, so a running
   turn is never interrupted. `/exit` typed by hand in the tab is the member's own keystrokes and is not checked.
 
 ## Grilling engine

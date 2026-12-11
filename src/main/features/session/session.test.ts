@@ -1026,6 +1026,24 @@ describe('grilling session: per-agent channels', () => {
       expect(agents.typed.get('a1')).toEqual(['Words 0.', `${LINE_BREAK}Words 1.`, `${LINE_BREAK}Words 2.`, `${LINE_BREAK}Words 3.`]);
     });
 
+    it('still types the lines it held once it has gone, even after the channel was closed meanwhile: none is lost', async () => {
+      const { host, agents, bus } = await channelRig('a1');
+      await host.setChannel('a1', true);
+      await settle();
+      agents.typed.set('a1', []);
+      agents.openMenu('a1');
+      bus.publish(slice(0));
+      await settle();
+
+      await host.setChannel('a1', false);
+      bus.publish(slice(1));
+      await settle();
+      agents.closeMenu('a1');
+      await settle();
+
+      expect(agents.typed.get('a1')).toEqual(['Words 0.']);
+    });
+
     it('types the lines it held after Esc and before a control pressed while it shows, so they go with that control', async () => {
       const { host, agents, bus } = await channelRig('a1');
       await host.setChannel('a1', true);

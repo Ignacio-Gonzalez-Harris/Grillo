@@ -501,4 +501,18 @@ describe('app shell: a live session failure outside any call', () => {
     (notes(root)[0].querySelector('button') as HTMLButtonElement).click();
     expect(notes(root)).toEqual([]);
   });
+
+  it('paints it in the danger colour, not the colour of a pull-request note', () => {
+    useRealStylesheets();
+    const fake = fakeGrillo();
+    const root = start(registry(), fake.grillo);
+    const tokens = getComputedStyle(document.documentElement);
+
+    fake.emit('store:pull-request', { project: 'example-org/sample-project-1', url: 'https://github.com/example-org/sample-project-1/pull/3', title: 'grillo: add source S2' });
+    fake.emit('session:notice', FAILED);
+    const [saved, failed] = notes(root).map((note) => getComputedStyle(note).backgroundColor);
+
+    expect(failed).toBe(tokens.getPropertyValue('--color-danger-soft').trim());
+    expect(saved).toBe(tokens.getPropertyValue('--color-accent-soft').trim());
+  });
 });

@@ -439,11 +439,13 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     }
   }
 
-  /** Types the lines held while a menu showed, in order; with the channel closed since, they are not wanted any more. */
+  /**
+   * Types the lines held while a menu showed, in order. They were heard while the channel was open, so they go even if
+   * it has closed since: without the menu they would already be in the input box.
+   */
   function typeHeldLines(box: AgentBox): void {
     const held = box.heldLines;
     box.heldLines = [];
-    if (!box.open) return;
     for (const line of held) {
       if (!typeLine(box, line)) return;
     }
