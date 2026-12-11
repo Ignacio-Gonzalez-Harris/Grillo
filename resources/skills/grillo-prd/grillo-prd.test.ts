@@ -97,12 +97,15 @@ describe('the grillo-prd skill', () => {
     expect(named.filter((name) => !headings.has(name))).toEqual([]);
   });
 
-  it('carries the renamed-section rule in its section check, for the message the structure editor sends', async () => {
+  it('carries the renamed-section rule in its section check and the catalogue, for the message the structure editor sends', async () => {
     const skill = await read('SKILL.md');
     const sectionCheck = /^## The section check\n([\s\S]*?)^## /m.exec(skill)?.[1] ?? '';
-    const sent = regenerateMessage([['Sample old name', 'Sample new name']]);
+    const catalogue = unixLines(await readFile(join(SKILLS_ROOT, 'README.md'), 'utf8')).replace(/\s+/g, ' ');
+    const sent = regenerateMessage([['Assumptions', 'Assumptions and risks']]);
 
     expect(sent.startsWith('/grillo-prd regenerate renamed: [')).toBe(true);
+    expect(catalogue).toContain('`/grillo-prd regenerate` ends in ` renamed: <pairs>`, where `<pairs>` is a JSON list of `[old name, new name]` pairs');
+    expect(catalogue).toContain(`\`${sent}\``);
     expect(sectionCheck).toContain('`/grillo-prd regenerate renamed: <pairs>`');
     expect(sectionCheck).toContain('a JSON list of `[old name, new name]` pairs');
     expect(sectionCheck).toMatch(/rewrite that prefix to the new name/);
