@@ -116,8 +116,12 @@ The project screens arrive with their own stories. What already works underneath
   (`gh auth setup-git` once, plus `git config --global user.name` and `user.email`). Without that, a save stops
   with the error `git` printed.
 - **The project folder** is `~/Grillo/<owner>/<repo>`: cloned with `gh repo clone` the first time, brought up to
-  date with `git pull --ff-only` after that. Every agent runs there. If it holds changes that are not on GitHub,
-  opening the project stops and lists them; Grillo never resets or deletes them. Save or discard them yourself.
+  date with `git fetch origin`, then `git merge --ff-only @{upstream}` after that; a failed try is tried once more a
+  second later, as an agent's own git may be busy in the same folder. Every agent runs there. If it holds changes
+  that are not on GitHub, opening the project stops and lists them; Grillo never resets or deletes them. Save or
+  discard them yourself.
+- **Member names** read from GitHub lose any hidden zero-width characters a profile carries, so a name never shows
+  or saves an invisible character in front of it.
 - **A new project** is a new repository under the owner you pick, tagged with the topic `grillo-created`, with
   Grillo's labels and a `.grillo/` folder (`members.json`, `structure.json`) on main. In an organisation it is always
   private. Under your own GitHub account it is private unless you choose public.

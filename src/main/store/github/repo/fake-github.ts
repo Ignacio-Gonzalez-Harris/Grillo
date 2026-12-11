@@ -1,6 +1,6 @@
 /**
  * A made-up GitHub for tests: answers the `gh` commands the repository backend runs, and models `git` in a
- * project folder (clone, pull, add, commit, push, reset) against each repository's main branch. A command it
+ * project folder (clone, fetch and fast-forward, add, commit, push, reset) against each repository's main branch. A command it
  * does not know fails the test, so no test can reach the real `gh`, the real `git` or the network.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -299,9 +299,12 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
       const dirty = [...changed].filter((path) => wanted === null || wanted.includes(path));
       return ok(dirty.map((path) => ` M ${path}\n`).join(''));
     }
-    if (line === 'pull --ff-only') {
+    if (line === 'fetch origin') {
+      return ok();
+    }
+    if (line === 'merge --ff-only @{upstream}') {
       if (repository.version === 0) {
-        return failed(`Your configuration specifies to merge with the ref 'refs/heads/${repository.defaultBranch}'\nfrom the remote, but no such ref was fetched.`);
+        return failed('merge: @{upstream} - not something we can merge');
       }
       if (repository.version === clone.base) return ok('Already up to date.\n');
       if (clone.commits.length > 0) return failed('fatal: Not possible to fast-forward, aborting.');

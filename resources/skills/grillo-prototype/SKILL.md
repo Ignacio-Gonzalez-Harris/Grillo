@@ -67,8 +67,8 @@ something rough for the member to react to, then records what their reaction dec
 in one line that the command takes a ticket number, and stop.
 
 1. Run grillo-wayfinder's Step 0 and its structure-section step (`grillo-wayfinder`, "Step 0: check GitHub and the
-   project folder" and "The structure-section step"). When the `git pull --ff-only` is refused, say so in one line and
-   stop: no answer can be recorded without saving its source to `main`.
+   project folder" and "The structure-section step"). When the `git fetch origin` or `git merge --ff-only '@{upstream}'`
+   is refused, say so in one line and stop: no answer can be recorded without saving its source to `main`.
 2. **Check the ticket**: `gh issue view <N> --json number,title,state,labels,assignees`.
    - Not a ticket (no `wayfinder:*` kind label, or the map itself): say so and stop.
    - Another kind: say so, name the command that works it, and stop. A grilling ticket: `/grillo-answer <N>`; a
