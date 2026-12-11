@@ -160,7 +160,8 @@ Free text.
 
 Settled holds one line per ticket, `- #<ticket issue number> <gist>`, with the gist of its latest decision: a new
 decision replaces the line, and editing or deleting the latest one follows on it (deleting it brings back the one
-before, or takes the line off). Fog and out of scope hold one `- ` line per item. A line under Out of scope that
+before, or takes the line off). Settled lines are kept in ticket order, whatever order the tickets closed in; a map
+written out of order is put in order by its next settled line. Fog and out of scope hold one `- ` line per item. A line under Out of scope that
 names a ticket as `#<number>` means that ticket was closed as out of scope: it has no line under Settled, even if
 it carried a decision, until it is reopened.
 

@@ -257,6 +257,21 @@ describe('GitHub issues backend: tickets', () => {
     expect(await titles({ domains: ['platform'] })).toEqual(['Hosting', 'Glossary']);
   });
 
+  it('starts the list calls of every ticket kind together, not one after the other', async () => {
+    const { store, github } = await projectWithTicket();
+    await store.createTicket(PROJECT, newTicket({ title: 'Hosting', kind: 'research' }));
+    const before = github.calls.length;
+    const kindLists = () => github.calls.slice(before).filter((call) => call.includes(`repos/${PROJECT}/issues?state=all&labels=`));
+    const release = github.hold(`GET repos/${PROJECT}/issues`);
+
+    const listed = store.listTickets(PROJECT);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(kindLists()).toHaveLength(4);
+    release();
+
+    expect((await listed).map((entry) => entry.title)).toEqual(['Login flow', 'Hosting']);
+  });
+
   it('filters by any declared domain names, "none" and blank ones included, as the members file allows them', async () => {
     const { store } = await projectWithTicket();
     const anyone = await store.createTicket(PROJECT, newTicket({ title: 'Glossary' }));
@@ -382,6 +397,23 @@ describe('GitHub issues backend: map bookkeeping', () => {
       { ticket: 3, gist: 'Merged into #4' },
     ]);
     expect(issue(1).body).toContain('### Settled\n- #2 GitHub only\n- #3 Merged into #4\n');
+  });
+
+  it('keeps Settled in ticket order after tickets are closed out of order, and reorders an older map on its next write', async () => {
+    const { store, issue, ticket } = await projectWithTicket();
+    const second = await store.createTicket(PROJECT, newTicket({ title: 'Pricing' }));
+    const third = await store.createTicket(PROJECT, newTicket({ title: 'Hosting' }));
+
+    await decide(store, third.id, 'Self-hosted');
+    await store.closeTicket(third.id);
+    await decide(store, ticket, 'GitHub only');
+    await store.closeTicket(ticket);
+    await decide(store, second.id, 'Free for all');
+
+    expect(issue(1).body).toContain('### Settled\n- #2 GitHub only\n- #3 Free for all\n- #4 Self-hosted\n');
+    issue(1).body = issue(1).body!.replace('- #3 Free for all\n', '').replace('- #4 Self-hosted\n', '- #9 Later one\n- #4 Self-hosted\n- #7 Earlier one\n');
+    await decide(store, second.id, 'Free for members');
+    expect((await settled(store)).map((line) => line.ticket)).toEqual([2, 3, 4, 7, 9]);
   });
 
   it('collapses the several lines an older version left for a ticket into the one with the latest gist', async () => {

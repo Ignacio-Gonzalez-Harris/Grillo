@@ -18,15 +18,16 @@ function withoutSettledLine<T extends MapLines>(map: T, ticket: number): T {
   return { ...map, settled: map.settled.filter((line) => line.ticket !== ticket) };
 }
 
-/** The ticket's one settled line: in the place of its first line, or last when it has none; none out of scope. */
+/**
+ * The ticket's one settled line, none out of scope. The list comes back in ticket order whatever order the tickets
+ * closed in, so a map an older version wrote out of order is put in order by its next settled line.
+ */
 export function withSettledLine<T extends MapLines>(map: T, ticket: number, gist: string): T {
   if (isOutOfScope(map, ticket)) {
     return withoutSettledLine(map, ticket);
   }
-  const at = map.settled.findIndex((line) => line.ticket === ticket);
-  const others = withoutSettledLine(map, ticket).settled;
-  const place = at < 0 ? others.length : at;
-  return { ...map, settled: [...others.slice(0, place), { ticket, gist }, ...others.slice(place)] };
+  const settled = [...withoutSettledLine(map, ticket).settled, { ticket, gist }].sort((a, b) => a.ticket - b.ticket);
+  return { ...map, settled };
 }
 
 /** The map once the ticket closes; `gist` is that of its latest decision, if it has one. */
