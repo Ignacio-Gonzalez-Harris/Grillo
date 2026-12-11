@@ -3,8 +3,8 @@ import { createMemoryStore } from '../../../main/store/memory';
 import { DEFAULT_PRD_STRUCTURE } from '../../../main/store/defaults';
 import type { Store } from '../../../main/store/store';
 import type { GrilloApi } from '../../../shared/ipc';
-import { startCreation, type ProjectDraft } from './create';
-import { LAST_MEMBERSHIP_KEY, readLastMembership } from './membership';
+import { REGENERATE_COMMAND, regenerateMessage, startCreation, type ProjectDraft } from './create';
+import { LAST_MEMBERSHIP_KEY, prefilledFrom, readLastMembership } from './membership';
 
 // Made-up organisations, people and documents only.
 const NOW = new Date('2026-10-22T10:00:00.000Z');
@@ -95,5 +95,39 @@ describe('the last membership in the settings file', () => {
       role: 'Sample role A',
       domains: ['product', 'platform'],
     });
+  });
+
+  it.each([
+    ['an empty role and no domains', { project: PROJECT, role: '', domains: [] }, null],
+    ['a blank role and no domains', { project: PROJECT, role: '  ', domains: [] }, null],
+    ['a role only', { project: PROJECT, role: 'Sample role A', domains: [] }, PROJECT],
+    ['domains only', { project: PROJECT, role: '', domains: ['product'] }, PROJECT],
+    ['no last membership', null, null],
+  ])('says the role and domains were pre-filled only when something was: %s', (_case, last, from) => {
+    expect(prefilledFrom(last)).toBe(from);
+  });
+});
+
+describe('the PRD writer\'s first message after a structure edit', () => {
+  it('is the plain regenerate command when no section was renamed', () => {
+    expect(regenerateMessage([])).toBe(REGENERATE_COMMAND);
+  });
+
+  it.each([
+    ['plain words', 'Assumptions', 'Assumptions and risks'],
+    ['double and single quotes', 'The "core" flow', "The member's flow"],
+    ['brackets', 'Scope [draft]', 'Scope (final) {v2}'],
+    ['commas', 'Risks, costs', 'Risks, costs, and limits'],
+    ['an arrow', 'Old => new', 'A -> B => C'],
+    ['a backslash and a line break', 'Path \\ notes', 'Two\nlines'],
+  ])('names each rename as JSON pairs that read back unchanged: %s', (_case, from, to) => {
+    const renames: [string, string][] = [[from, to], ['Sample section 1', 'Sample section 2']];
+    const message = regenerateMessage(renames);
+    const prefix = `${REGENERATE_COMMAND} renamed: `;
+
+    expect(message.startsWith(prefix)).toBe(true);
+    // One line: the message may be typed into a terminal, where a line break would send it early.
+    expect(message).not.toContain('\n');
+    expect(JSON.parse(message.slice(prefix.length))).toEqual(renames);
   });
 });
