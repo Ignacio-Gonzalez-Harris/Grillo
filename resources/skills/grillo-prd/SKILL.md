@@ -86,6 +86,17 @@ heading with nothing decided under it.
 
 1. Read `.grillo/structure.json` and re-read, fresh from GitHub, the map (Settled, Fog) and every ticket with its
    state and its Why it matters.
+   **Renamed sections.** After a member renames sections in the structure editor, Grillo starts
+   `/grillo-prd regenerate renamed: <pairs>`, where `<pairs>` is a JSON list of `[old name, new name]` pairs. Read it
+   as JSON, never by splitting on commas or brackets: a name is free text and may hold any of them. A section renamed
+   and given a new note is still a rename. For each pair, before step 2:
+   - every ticket, open or closed, whose Why it matters starts with the old name and `: ` counts for the new name:
+     rewrite that prefix to the new name and `: ` on each such ticket (`grillo-wayfinder`, "Making and changing
+     issues"), and on a fog line that starts with the old name;
+   - the section's decision is those tickets' decision: open no ticket and add no fog line for it;
+   - when writing the version, the latest version's text of the section under its old name is that section's text:
+     keep its statements and codes, under the new name, and change only what new decisions change.
+   The rename alone never stops the version: once every section has a decision, write a new version.
 2. List the structure sections that have **no decision**.
 3. For each such section:
    - an open ticket's Why it matters or a fog line already starts with its name: nothing to add, it is on its way;

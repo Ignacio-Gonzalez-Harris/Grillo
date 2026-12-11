@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import { formatPrdVersion, parsePrdVersion } from '../../../src/main/store/github/repo/records';
+import { regenerateMessage } from '../../../src/renderer/screens/project-creation/create';
 import { readCommandCatalogue } from '../catalogue';
 import { checkProjectFixture, readFixtureFolder } from '../fixture-check';
 import { checkPrdFixture, readPrdVersion } from './prd-check';
@@ -94,6 +95,19 @@ describe('the grillo-prd skill', () => {
 
     expect(named.length).toBeGreaterThan(0);
     expect(named.filter((name) => !headings.has(name))).toEqual([]);
+  });
+
+  it('carries the renamed-section rule in its section check, for the message the structure editor sends', async () => {
+    const skill = await read('SKILL.md');
+    const sectionCheck = /^## The section check\n([\s\S]*?)^## /m.exec(skill)?.[1] ?? '';
+    const sent = regenerateMessage([['Sample old name', 'Sample new name']]);
+
+    expect(sent.startsWith('/grillo-prd regenerate renamed: [')).toBe(true);
+    expect(sectionCheck).toContain('`/grillo-prd regenerate renamed: <pairs>`');
+    expect(sectionCheck).toContain('a JSON list of `[old name, new name]` pairs');
+    expect(sectionCheck).toMatch(/rewrite that prefix to the new name/);
+    expect(sectionCheck).toMatch(/open no ticket and add no fog line for it/);
+    expect(sectionCheck).toMatch(/the latest version's text of the section under its old name is that section's text/);
   });
 
   it('shows the version file in a shape the store reads back unchanged and the PRD checker accepts', async () => {
