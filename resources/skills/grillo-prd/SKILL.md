@@ -92,7 +92,9 @@ heading with nothing decided under it.
    and given a new note is still a rename. For each pair, before step 2:
    - every ticket, open or closed, whose Why it matters starts with the old name and `: ` counts for the new name:
      rewrite that prefix to the new name and `: ` on each such ticket (`grillo-wayfinder`, "Making and changing
-     issues"), and on a fog line that starts with the old name;
+     issues"), and on a fog line that starts with the old name. Work out every ticket's and fog line's new name from
+     the names they had before any rewrite, then rewrite each once: in a chain or a swap (`[["A","B"],["B","C"]]`),
+     A's tickets become B's and B's become C's, never A's twice;
    - the section's decision is those tickets' decision: open no ticket and add no fog line for it;
    - when writing the version, the latest version's text of the section under its old name is that section's text:
      keep its statements and codes, under the new name, and change only what new decisions change.

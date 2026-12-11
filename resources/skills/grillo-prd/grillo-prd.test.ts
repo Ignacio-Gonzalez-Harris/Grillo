@@ -109,6 +109,7 @@ describe('the grillo-prd skill', () => {
     expect(sectionCheck).toContain('`/grillo-prd regenerate renamed: <pairs>`');
     expect(sectionCheck).toContain('a JSON list of `[old name, new name]` pairs');
     expect(sectionCheck).toMatch(/rewrite that prefix to the new name/);
+    expect(sectionCheck.replace(/\s+/g, ' ')).toContain('from the names they had before any rewrite, then rewrite each once');
     expect(sectionCheck).toMatch(/open no ticket and add no fog line for it/);
     expect(sectionCheck).toMatch(/the latest version's text of the section under its old name is that section's text/);
   });
