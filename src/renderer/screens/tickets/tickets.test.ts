@@ -435,6 +435,23 @@ describe('the tickets screen: a write shows at once', () => {
     expect(groups(content())[0]).toBe('Taken by you or sent to you: Sample ticket 1, Sample ticket 2');
     expect(text(content().querySelector('.note.err'))).toContain('Sample list failure.');
   });
+
+  it('a list read that fails after a newer one replaced it shows no error', async () => {
+    const { store, project, content, open } = await app();
+    const tickets = await ownList(store, project);
+    await open({ project, ticket: String(tickets.mine.id.number) });
+    let failTakeRead = (): void => undefined;
+    const takeRead = new Promise<never>((_resolve, reject) => (failTakeRead = () => reject(new StoreError('backend', 'Sample stale failure.'))));
+    vi.spyOn(store, 'listTickets').mockImplementationOnce(() => takeRead);
+
+    await click(detailCard(content()), 'Take');
+    await click(detailCard(content()), 'Release');
+    failTakeRead();
+    await settle();
+
+    expect(heading(content())[2]).toBe('Not assigned');
+    expect(content().querySelector('.note.err')).toBeNull();
+  });
 });
 
 describe('the tickets screen: locked by another member', () => {

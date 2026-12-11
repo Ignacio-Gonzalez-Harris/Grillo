@@ -173,9 +173,16 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     }
   }
 
+  /** Reads the list again; a read a newer one replaced neither shows nor fails, since the newer one decides. */
   async function reload(project: ProjectId): Promise<void> {
     const read = ++listRead;
-    const view = await readTicketsView(store, project);
+    let view: TicketsView;
+    try {
+      view = await readTicketsView(store, project);
+    } catch (error) {
+      if (read !== listRead) return;
+      throw error;
+    }
     if (read !== listRead) return;
     await loadDetail(pickSelected(view));
     if (read !== listRead) return;
