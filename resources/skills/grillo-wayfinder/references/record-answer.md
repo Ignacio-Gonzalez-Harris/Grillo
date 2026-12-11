@@ -89,7 +89,7 @@ words; cite it instead of writing a copy.
 
 **Numbering and saving.** A number never changes once pushed; PRD versions cite sources by it.
 
-1. `git pull --ff-only`.
+1. `git fetch origin`, then `git merge --ff-only '@{upstream}'`.
 2. The number is the next free one: the highest `n` among `.grillo/sources/S<n>.md`, plus one (`S1` when there is
    none).
 3. Write the file without a byte-order mark, then `git add .grillo/sources/S<n>.md` (that file only, never

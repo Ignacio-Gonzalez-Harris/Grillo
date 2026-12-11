@@ -119,14 +119,24 @@ function list(value: unknown, what: string): unknown[] {
   return value;
 }
 
+/** Zero-width characters (U+200B to U+200D, U+2060, U+FEFF): invisible on screen, yet they make two names differ. */
+const HIDDEN_CHARACTERS = /[\u200B-\u200D\u2060\uFEFF]/g;
+
+/** Text as GitHub sent it, without the hidden characters a profile may carry; anything else as it came. */
+const visible = (value: unknown): unknown => (typeof value === 'string' ? value.replace(HIDDEN_CHARACTERS, '') : value);
+
 function login(value: unknown, what: string): Login {
-  if (!isLogin(value)) {
+  const cleaned = visible(value);
+  if (!isLogin(cleaned)) {
     throw new Error(`expected ${what} to be a GitHub login`);
   }
-  return value;
+  return cleaned;
 }
 
-const optionalText = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null);
+const optionalText = (value: unknown): string | null => {
+  const cleaned = visible(value);
+  return typeof cleaned === 'string' && cleaned !== '' ? cleaned : null;
+};
 
 function repositoryRef(value: unknown): RepositoryRef {
   const repository = object(value, 'a repository');

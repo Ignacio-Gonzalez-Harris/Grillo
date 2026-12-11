@@ -304,8 +304,8 @@ domains: product, platform
 - **Questions:** `Q<issue number>.<k>`, the `k`-th question of the ticket with that issue number. Unique
   because GitHub allocates issue numbers. A removed question's code is never reused.
 - **Sources and PRD versions:** `S<n>` and `v<n>` take the next free number read from `main` after
-  `git pull --ff-only`, then the file is written and pushed. A rejected push means someone wrote first: pull,
-  renumber your own file to the next free number, push again. On a protected `main`, a number held by one of the
+  `git fetch origin` and `git merge --ff-only @{upstream}`, then the file is written and pushed. A rejected push
+  means someone wrote first: pull, renumber your own file to the next free number, push again. On a protected `main`, a number held by one of the
   app's own saves still waiting in a pull request counts as taken too (see "Saves to a protected main").
 - **A number never changes once pushed.** PRD versions cite sources and questions by these codes.
 

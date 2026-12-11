@@ -64,8 +64,9 @@ looks at every open ticket afresh against the domains declared at that moment.
 
 1. Run `gh auth status` and `gh repo view --json nameWithOwner,hasIssuesEnabled,defaultBranchRef`. If `gh` is signed
    out or issues are turned off, say so in one line and stop.
-2. Run `git pull --ff-only` in the project folder, so `.grillo/members.json` is the one on `main`. If the pull is
-   refused, say so in one line and stop: a round on an old members list would tag for the wrong people.
+2. Run `git fetch origin`, then `git merge --ff-only '@{upstream}'`, in the project folder, so `.grillo/members.json` is
+   the one on `main`. If the pull is refused, say so in one line and stop: a round on an old members list would tag for
+   the wrong people.
 3. Find the map: `gh issue list --label wayfinder:map --state all --json number,title,state`. No map means there are
    no tickets yet: say so and stop. More than one map means the project is broken: say so and stop.
 

@@ -76,8 +76,8 @@ map-done rule"), so this skill leaves `disable-model-invocation` off. Started to
 not done and writes nothing.
 
 Before anything else, every command runs grillo-wayfinder's Step 0 (`grillo-wayfinder`, "Step 0: check GitHub and the
-project folder"). When its `git pull --ff-only` is refused, say so in one line and stop: a version written on a stale
-`main` would miss what other laptops saved.
+project folder"). When its `git fetch origin` or `git merge --ff-only '@{upstream}'` is refused, say so in one line and
+stop: a version written on a stale `main` would miss what other laptops saved.
 
 ## The section check
 
@@ -132,7 +132,7 @@ heading with nothing decided under it.
 A version takes the next free number read from `main`, and a number never changes once pushed: other laptops and
 other versions cite it.
 
-1. `git pull --ff-only`.
+1. `git fetch origin`, then `git merge --ff-only '@{upstream}'`.
 2. The number is the highest `n` among `.grillo/prd/v<n>.md`, plus one (`1` when there is none). Never write to a
    file name that exists.
 3. Set the `version:` line to that number and `date:` to now. Write the file without a byte-order mark, then
