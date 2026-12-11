@@ -22,7 +22,7 @@ import { registerTabPanels } from '../agent-tab/tab-panels';
 import { terminalPanel } from '../agent-tab/terminal-panel';
 import * as ownTimeScreen from './index';
 import ownTimeTabPanels from './tab-panel';
-import { readTicketView } from './ticket';
+import { finishTicket, readTicketView } from './ticket';
 
 // Made-up project, member and ticket only.
 const NOW = new Date('2026-10-22T10:00:00.000Z');
@@ -275,7 +275,9 @@ describe('own-time answering: in a form', () => {
       await click(content(), 'Done');
 
       expect((await store.getTicket(ticket.id)).state).toBe('closed');
-      expect(text(content().querySelector('.note.ok'))).toBe('All questions answered. Sample ticket 4 is closed.');
+      expect(text(content().querySelector('.note.ok'))).toBe(
+        'All questions answered. Sample ticket 4 is closed, and its decision is on the map.',
+      );
       const folder = await store.openProjectFolder(PROJECT);
       expect(starts).toEqual(
         prdWriterStarted ? [{ kind: 'grilling', folder, firstMessage: '/grillo-prd', title: 'Grilling · PRD' }] : [],
@@ -284,7 +286,37 @@ describe('own-time answering: in a form', () => {
     },
   );
 
-  it('says the decision is on the map when the ticket closes with one', async () => {
+  it('Done with every question answered writes the decision from the answers, then closes with one Settled line', async () => {
+    const { store, ticket, content, code, open } = await app();
+    const source = async (words: string) =>
+      (await store.createSource(PROJECT, { kind: 'own-time-answer', who: 'Ada Example, developer', when: NOW.toISOString(), where: 'Sample place', text: words })).code;
+    const [s1, s2] = [await source('Sample source one.'), await source('Sample source two.')];
+    const long = `Sample long answer ${'x'.repeat(200)}`;
+    await store.createAnswer(ticket.id, { ...answerFrom(code(1), 'Sample first line.\nSample second line.'), sources: [s1] });
+    await store.createAnswer(ticket.id, { ...answerFrom(code(2), 'Sample short answer.'), sources: [s2, s1] });
+    await store.createAnswer(ticket.id, { ...answerFrom(code(3), long), sources: [s2] });
+    await open();
+
+    await click(content(), 'Done');
+
+    const gist = `Sample first line.; Sample short answer.; ${long}`.slice(0, 159) + '…';
+    expect(gist).toHaveLength(160);
+    expect(await store.listDecisions(ticket.id)).toMatchObject([
+      {
+        text: `${code(1)}: Sample first line. Sample second line.\n${code(2)}: Sample short answer.\n${code(3)}: ${long}`,
+        gist,
+        sources: [s1, s2],
+        via: null,
+      },
+    ]);
+    expect((await store.getTicket(ticket.id)).state).toBe('closed');
+    expect((await store.getMap(PROJECT)).settled).toEqual([{ ticket: ticket.id.number, gist }]);
+    expect(text(content().querySelector('.note.ok'))).toBe(
+      'All questions answered. Sample ticket 4 is closed, and its decision is on the map.',
+    );
+  });
+
+  it('writes no second decision when the ticket closes with one already', async () => {
     const { store, ticket, content, code, open } = await app();
     for (const k of [1, 2, 3]) await store.createAnswer(ticket.id, answerFrom(code(k), 'Sample answer.'));
     await store.createDecision(ticket.id, { text: 'Sample decision.', gist: 'Sample gist.', sources: [], via: null });
@@ -295,6 +327,7 @@ describe('own-time answering: in a form', () => {
     expect(text(content().querySelector('.note.ok'))).toBe(
       'All questions answered. Sample ticket 4 is closed, and its decision is on the map.',
     );
+    expect((await store.listDecisions(ticket.id)).map(({ text: words }) => words)).toEqual(['Sample decision.']);
     expect((await store.getMap(PROJECT)).settled).toEqual([{ ticket: ticket.id.number, gist: 'Sample gist.' }]);
   });
 
@@ -385,6 +418,22 @@ describe('own-time answering: reading what the store returns', () => {
       ['Q2.1', 'Sample one', true, 'newer'],
       ['Q2.2', 'Sample two', false, null],
     ]);
+  });
+
+  it('keeps only the readable sources, each once, in the decision Done writes from the answers', async () => {
+    const answered = { ...goodTicket, questions: [{ code: 'Q2.1', text: 'One', answered: true }, { code: 'Q2.2', text: 'Two', answered: true }, { code: 'Q2.3', text: 'Three', answered: true }] };
+    const withSources = (question: string, sources: unknown) => ({ ...answer(question, `Sample ${question}`, '2026-10-22T09:00:00.000Z'), sources });
+    const written: unknown[] = [];
+    const store = {
+      ...storeReturning(answered, [withSources('Q2.1', null), withSources('Q2.2', ['S2', null, 'S1', 'S2']), withSources('Q2.3', ['S1', 7, 'S3'])]),
+      listDecisions: async () => [],
+      createDecision: async (_id: TicketId, decision: unknown) => written.push(decision),
+      closeTicket: async () => ({ mapDone: false }),
+    } as unknown as Store;
+
+    await finishTicket(store, id);
+
+    expect(written).toMatchObject([{ sources: ['S2', 'S1', 'S3'] }]);
   });
 });
 
@@ -494,7 +543,9 @@ describe('own-time answering: with a grilling agent', () => {
 
     expect(ptys[0].written).toEqual(['done', '\r']);
     expect((await store.getTicket(ticket.id)).state).toBe('closed');
-    expect(text(content().querySelector('.note.ok'))).toBe('All questions answered. Sample ticket 4 is closed.');
+    expect(text(content().querySelector('.note.ok'))).toBe(
+      'All questions answered. Sample ticket 4 is closed, and its decision is on the map.',
+    );
   });
 
   it('refreshes the answered states when the agent goes quiet after recording an answer', async () => {

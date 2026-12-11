@@ -214,7 +214,7 @@ export function mountOwnTime(container: HTMLElement, params: ScreenParams, deps:
 
   function drawDone(result: DoneResult, prdWriter: AgentId | null, prdError: string | null): HTMLElement[] {
     if (result.outcome === 'released') return releasedOutcome(result.view);
-    const parts: HTMLElement[] = [closedOutcome(result.view, result.decisionOnMap)];
+    const parts: HTMLElement[] = [closedOutcome(result.view)];
     if (prdWriter !== null) {
       const open = button('Open the PRD writer', { small: true, onClick: () => navigate(AGENT_SCREEN, { agentId: prdWriter }) });
       parts.push(el('div', 'row', [badge('Map done', 'info'), el('span', 'small', ['A grilling agent is writing the next PRD version.']), el('span', 'spacer'), open]));

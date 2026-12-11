@@ -6,7 +6,7 @@
  * (`backend`), the only error the screen handles; it shows that error's message.
  */
 import type { Answer, Member, ProjectId, Ticket, TicketId } from '../../../main/store/types';
-import type { Store } from '../../../main/store/store';
+import type { NewDecision, Store } from '../../../main/store/store';
 import { StoreError } from '../../../shared/store';
 
 /** One question as the screen shows it: its saved answer, when it has one. */
@@ -156,13 +156,41 @@ export async function saveAnswer(
 }
 
 export type DoneResult =
-  | { outcome: 'closed'; mapDone: boolean; decisionOnMap: boolean; view: TicketView }
+  | { outcome: 'closed'; mapDone: boolean; view: TicketView }
   | { outcome: 'released'; view: TicketView };
+
+/** The longest gist the form writes; a longer one is cut and ends in an ellipsis. */
+const GIST_MAX_LENGTH = 160;
+const ELLIPSIS = '…';
+
+const firstLine = (text: string): string => text.trim().split(/\r?\n/, 1)[0].trim();
+const asOneLine = (text: string): string => text.trim().replace(/\s*\r?\n\s*/g, ' ');
+
+function cutGist(gist: string): string {
+  return gist.length <= GIST_MAX_LENGTH ? gist : `${gist.slice(0, GIST_MAX_LENGTH - ELLIPSIS.length)}${ELLIPSIS}`;
+}
+
+/**
+ * The decision the form writes when no agent wrote one: one line per answered question (`<code>: <answer>`, in
+ * question order), a gist of each answer's first line, and the answers' sources, each once in first-use order.
+ */
+function decisionFromAnswers(view: TicketView): NewDecision {
+  const answers = view.questions.flatMap(({ code, answer }) => (answer ? [{ code, answer }] : []));
+  return {
+    text: answers.map(({ code, answer }) => `${code}: ${asOneLine(answer.text)}`).join('\n'),
+    gist: cutGist(answers.map(({ answer }) => firstLine(answer.text)).join('; ')),
+    sources: [...new Set(answers.flatMap(({ answer }) => (Array.isArray(answer.sources) ? answer.sources.filter(isText) : [])))],
+    // The same as the form's own answers: typed by a member in Grillo.
+    via: null,
+  };
+}
 
 /**
  * Done in the form, where no agent is involved (`resources/skills/README.md`, the map-done rule): read the ticket
- * fresh; every question answered closes it, otherwise it goes back to the pool, unlocked. Everything is read before
- * the one write, so an error never hides a close or release that already happened.
+ * fresh; every question answered closes it, otherwise it goes back to the pool, unlocked. A ticket closed here with no
+ * decision gets one from its answers first, so it ends like one an agent closed: a decision, then one Settled line.
+ * Everything is read before the writes, so an error never hides a close or release that already happened; a retry
+ * after a failed close finds the decision already written and writes no second one.
  */
 export async function finishTicket(store: Store, id: TicketId): Promise<DoneResult> {
   const view = await readTicketView(store, id);
@@ -172,10 +200,11 @@ export async function finishTicket(store: Store, id: TicketId): Promise<DoneResu
   }
   const decisions: unknown = await store.listDecisions(id);
   if (!Array.isArray(decisions)) unreadable(`the decisions of ticket ${id.number}`);
+  if (decisions.length === 0) await store.createDecision(id, decisionFromAnswers(view));
   const result = (await store.closeTicket(id)) as { mapDone?: unknown } | null;
   if (typeof result?.mapDone !== 'boolean') unreadable(`whether the map is done after closing ticket ${id.number}`);
   // closeTicket puts the latest decision's gist line on the map.
-  return { outcome: 'closed', mapDone: result.mapDone, decisionOnMap: decisions.length > 0, view };
+  return { outcome: 'closed', mapDone: result.mapDone, view };
 }
 
 /** The project's folder on this laptop, where an agent starts. */

@@ -111,8 +111,7 @@ export function releasedOutcome(view: TicketView): HTMLElement[] {
   return [note(`${view.ticket.title} is back in the pool, unlocked. ${still} and visible to everyone.`, 'warn'), rows];
 }
 
-/** Done, all answered: the ticket is closed. */
-export function closedOutcome(view: TicketView, decisionOnMap: boolean): HTMLElement {
-  const where = decisionOnMap ? ', and its decision is on the map' : '';
-  return note(`All questions answered. ${view.ticket.title} is closed${where}.`, 'ok');
+/** Done, all answered: the ticket is closed with its decision, whose gist line is on the map. */
+export function closedOutcome(view: TicketView): HTMLElement {
+  return note(`All questions answered. ${view.ticket.title} is closed, and its decision is on the map.`, 'ok');
 }
