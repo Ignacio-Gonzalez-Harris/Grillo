@@ -435,6 +435,22 @@ describe('own-time answering: reading what the store returns', () => {
 
     expect(written).toMatchObject([{ sources: ['S2', 'S1', 'S3'] }]);
   });
+
+  it('cuts a long gist between whole characters, never inside an emoji', async () => {
+    const answered = { ...goodTicket, questions: [{ code: 'Q2.1', text: 'One', answered: true }] };
+    const words = `${'a'.repeat(158)}😀 sample tail`;
+    const written: { gist: string }[] = [];
+    const store = {
+      ...storeReturning(answered, [{ ...answer('Q2.1', words, '2026-10-22T09:00:00.000Z'), text: words }]),
+      listDecisions: async () => [],
+      createDecision: async (_id: TicketId, decision: { gist: string }) => written.push(decision),
+      closeTicket: async () => ({ mapDone: false }),
+    } as unknown as Store;
+
+    await finishTicket(store, id);
+
+    expect(written[0].gist).toBe(`${'a'.repeat(158)}😀…`);
+  });
 });
 
 describe('own-time answering: with a grilling agent', () => {

@@ -166,8 +166,10 @@ const ELLIPSIS = '…';
 const firstLine = (text: string): string => text.trim().split(/\r?\n/, 1)[0].trim();
 const asOneLine = (text: string): string => text.trim().replace(/\s*\r?\n\s*/g, ' ');
 
+/** Counts and cuts whole characters (code points), so an emoji is never split in two. */
 function cutGist(gist: string): string {
-  return gist.length <= GIST_MAX_LENGTH ? gist : `${gist.slice(0, GIST_MAX_LENGTH - ELLIPSIS.length)}${ELLIPSIS}`;
+  const characters = Array.from(gist);
+  return characters.length <= GIST_MAX_LENGTH ? gist : `${characters.slice(0, GIST_MAX_LENGTH - ELLIPSIS.length).join('')}${ELLIPSIS}`;
 }
 
 /**
