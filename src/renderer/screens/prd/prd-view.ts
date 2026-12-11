@@ -5,7 +5,9 @@
  * Opened with `{ project: '<owner>/<repo>' }`, or with nothing for the project opened last.
  *
  * Its states follow the prototype: No version yet, Writing (a PRD writer of this project is still working), the
- * Versions list, and the Score of the version on show (PRD section 4.7 item 7, `score/`).
+ * Versions list, and the Score of the version on show (PRD section 4.7 item 7, `score/`). On a closed (archived) project
+ * everything stays readable and exportable, and every control that would change the PRD is greyed out with the reason
+ * (PRD section 4.8), as on the map.
  */
 import './prd-doc.css';
 import './prd-view.css';
@@ -18,7 +20,7 @@ import type { ScreenParams } from '../../app/screens';
 import { badge, button } from '../../theme/components';
 import { el, messageOf, note } from '../own-time/view';
 import { agentsOfProject, startFeedback, startRegenerate, workingWriters } from './agents';
-import { projectFolder, projectToShow, readLeftOnMap, readVersions, type LeftOnMap } from './data';
+import { projectFolder, projectToShow, readArchived, readLeftOnMap, readVersions, type LeftOnMap } from './data';
 import { dayOf, exportFile, versionTitle, type ExportFile, type ExportFormat } from './export';
 import { renderPrdVersion } from './render';
 import { scoreBadge, scoreCard, startScore, workingScorers } from './score/score';
@@ -33,6 +35,7 @@ const WRITING_TEXT = "Working through every answer, discussion and session trans
 const NO_VERSION_TEXT = 'Grillo writes the PRD automatically the moment the map is done.';
 const KEPT_TEXT = 'Every version is kept, numbered and dated.';
 const SCORE_KEPT_TEXT = 'Each version keeps its own score. Rerun replaces the score of the latest version.';
+const ARCHIVED_REASON = 'Archived: reopen the project to change anything.';
 
 export interface PrdViewDeps {
   store: Store;
@@ -47,6 +50,8 @@ export interface PrdViewDeps {
 interface Project {
   id: ProjectId;
   folder: string;
+  /** Closed: its repository is archived, so nothing may change it. */
+  archived: boolean;
   /** Newest first. */
   versions: PrdVersion[];
   /** What is still left on the map; only read while no version exists. */
@@ -131,9 +136,13 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
   }
 
   async function read(id: ProjectId, folder?: string): Promise<Project> {
-    const [versions, knownFolder] = await Promise.all([readVersions(store, id), folder ?? projectFolder(store, id)]);
+    const [versions, knownFolder, archived] = await Promise.all([
+      readVersions(store, id),
+      folder ?? projectFolder(store, id),
+      readArchived(store, id),
+    ]);
     const left = versions.length === 0 ? await readLeftOnMap(store, id) : null;
-    return { id, folder: knownFolder, versions, left };
+    return { id, folder: knownFolder, archived, versions, left };
   }
 
   async function reload(project: Project): Promise<void> {
@@ -254,17 +263,19 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
     const latest = project.versions[0];
     const version = project.versions.find(({ number }) => number === shown) ?? latest;
     const isLatest = version.number === latest.number;
+    // A closed project changes nothing: the controls that would start a change stay greyed out.
+    const locked = busy || project.archived;
     const heading = el('div', 'row', [
       el('h3', 'm0', [versionTitle(version.number)]),
       ...(isLatest ? [badge('Latest', 'info')] : []),
       el('span', 'muted small', [dayOf(version.date)]),
       el('span', 'spacer'),
-      button('Talk to an agent about this PRD', { disabled: busy, onClick: () => void talkToAgent(project) }),
+      button('Talk to an agent about this PRD', { disabled: locked, onClick: () => void talkToAgent(project) }),
       button('Edit structure and regenerate', {
-        disabled: busy,
+        disabled: locked,
         onClick: () => navigate(STRUCTURE_EDITOR.screenId, { project: project.id, view: STRUCTURE_EDITOR.view }),
       }),
-      button('Regenerate', { disabled: busy || writing, onClick: () => void regenerate(project) }),
+      button('Regenerate', { disabled: locked || writing, onClick: () => void regenerate(project) }),
     ]);
     const exportRow = el('div', 'row', [
       el('span', 'small strong muted', ['Export']),
@@ -276,11 +287,18 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
       score: version.score,
       canRerun: isLatest,
       scoring: isScoring(project),
-      disabled: busy,
+      disabled: locked,
       ...(version.damaged === undefined ? {} : { damaged: version.damaged }),
       onRerun: () => void rerunScore(project),
     });
-    const main = el('div', 'stack', [heading, exportRow, ...(actionError ? [note(actionError, 'err')] : []), score, documentOf(version)]);
+    const main = el('div', 'stack', [
+      heading,
+      ...(project.archived ? [el('p', 'reason', [ARCHIVED_REASON])] : []),
+      exportRow,
+      ...(actionError ? [note(actionError, 'err')] : []),
+      score,
+      documentOf(version),
+    ]);
 
     const rows = el(
       'ul',
