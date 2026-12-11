@@ -9,7 +9,7 @@
 import type { Store, TicketTags } from '../../../main/store/store';
 import type { Answer, Discussion, Member, Source, Ticket, TicketId } from '../../../main/store/types';
 import { StoreError } from '../../../shared/store';
-import { readMapView, type MapView } from '../map/map-data';
+import { checkedTicket, readMapView, type MapView } from '../map/map-data';
 import { readTicketView, type QuestionView } from '../own-time/ticket';
 
 /** Everything the list shows: the map screen's reading, plus how many GitHub comments wait to be picked up. */
@@ -92,6 +92,12 @@ async function pickupCount(store: Store, project: string): Promise<number> {
 export async function readTicketsView(store: Store, project: string): Promise<TicketsView> {
   const [view, pickupComments] = await Promise.all([readMapView(store, project), pickupCount(store, project)]);
   return { ...view, pickupComments };
+}
+
+/** The view with one ticket as a write returned it, checked as a list read checks its tickets. */
+export function withTicket(view: TicketsView, value: unknown): TicketsView {
+  const ticket = checkedTicket(value, view.project.id);
+  return { ...view, tickets: view.tickets.map((entry) => (entry.id.number === ticket.id.number ? ticket : entry)) };
 }
 
 function isDiscussion(value: unknown): value is Discussion {

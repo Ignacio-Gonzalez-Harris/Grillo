@@ -109,7 +109,7 @@ function checkedMap(value: unknown, id: ProjectId): ProjectMap {
   return value as ProjectMap;
 }
 
-function checkedTicket(value: unknown, id: ProjectId): Ticket {
+export function checkedTicket(value: unknown, id: ProjectId): Ticket {
   const ticket = value as Partial<Record<keyof Ticket, unknown>> | null;
   const number = (ticket?.id as { number?: unknown } | undefined)?.number;
   if (
