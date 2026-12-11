@@ -116,7 +116,7 @@ export function ownTimePanels({ agents }: OwnTimePanelOptions): TabPanel[] {
         if (view === null) {
           if (loadError === null) parts.push(el('p', 'small muted', ['Loading the questions…']));
         } else if (outcome === 'closed') {
-          parts.push(closedOutcome(view, true));
+          parts.push(closedOutcome(view));
         } else if (outcome === 'released') {
           parts.push(...releasedOutcome(view));
         } else {
