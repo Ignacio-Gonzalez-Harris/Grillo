@@ -16,6 +16,9 @@ import { createSessionHost, OUTLIER_AFTER_MS, type SessionHost } from './session
 const PROJECT = 'example-org/channel-demo';
 const HOST = 'ada-example';
 
+/** Terminal agents whose screen never shows a choice menu. */
+const NO_MENU = { showsMenu: () => false, dismissMenu: () => Promise.resolve(), menuClosed: () => Promise.resolve() };
+
 async function rig() {
   vi.useFakeTimers({ now: new Date('2026-10-24T09:15:00.000Z'), toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   const fake = createFakeIpc();
@@ -39,6 +42,7 @@ async function rig() {
       write: (_id, text) => void typed.push(text),
       send: () => Promise.reject(new Error('A terminal agent is typed into, never sent to')),
       ready: () => Promise.resolve(),
+      ...NO_MENU,
     },
   });
   registerSessionChannels(ipc, host);
@@ -123,7 +127,7 @@ describe('session channels', () => {
       store,
       slices: bus,
       transcriber: announcingTranscriber(createTranscriber(engine), () => undefined),
-      agents: { choice: 'terminal', list: () => [], write: () => undefined, send: async () => undefined, ready: async () => undefined },
+      agents: { choice: 'terminal', list: () => [], write: () => undefined, send: async () => undefined, ready: async () => undefined, ...NO_MENU },
     });
     await host.startSession(PROJECT);
     await host.tickConsent(HOST);
@@ -188,7 +192,7 @@ describe("the outlier clock over the app's own wiring and a whisper that runs on
       store,
       slices: bus,
       transcriber: announcingTranscriber(createTranscriber(engine), () => undefined),
-      agents: { choice: 'terminal', list: () => [], write: () => undefined, send: async () => undefined, ready: async () => undefined },
+      agents: { choice: 'terminal', list: () => [], write: () => undefined, send: async () => undefined, ready: async () => undefined, ...NO_MENU },
     });
     await host.startSession(PROJECT);
     await host.tickConsent(HOST);

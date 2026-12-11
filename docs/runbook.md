@@ -486,7 +486,10 @@ The meeting panel's controls arrive with their own story; the session logic unde
 - **Consent:** Record stays disabled until the host, the member signed in on this laptop, ticks "everyone here
   agreed". The file records who ticked and when; a second tick changes nothing.
 - **Recording** turns every 5-second slice into one line of the transcript, in the order spoken, and writes the
-  whole transcript to the file as it grows. Silence (`[BLANK_AUDIO]`) adds nothing. A slice that fails to
+  whole transcript to the file as it grows. Silence adds nothing: a slice too quiet to hold speech (below about
+  -50 dBFS, so an all-zero slice or room hiss) never reaches the speech model, and a line that is only `[BLANK_AUDIO]`
+  or a word the model makes up for silence ("you", "thank you", "thanks for watching", any case, with or without a
+  full stop) counts as silence. A longer sentence with "you" in it is kept. A slice that fails to
   transcribe, or takes more than 15 seconds once the speech model starts on it, is left out and the stream goes on.
   Switching the recording off returns once the file holds every slice heard; if that last write fails, the host
   is told and the text is kept for the next try. Switching it on again carries on in the same file.
@@ -523,7 +526,11 @@ drive it by typing the protocol messages (`resources/skills/README.md`).
   agent with `GRILLO_AGENT_ID`) into the folder's `tab` file, so the host's screen names the tab after it. A ticket another agent of the session holds is
   skipped (or a jump to it is refused); the agent removes its hold when it leaves the ticket. When a tab stops
   mid-ticket (closed, ended on its own, or stopped as Grillo quits), Grillo removes every hold whose `tab` file names
-  that tab, so the other agents can take the ticket at once.
+  that tab, so the other agents can take the ticket at once, and releases on GitHub each ticket that tab held in the
+  running session, back to the pool with its open questions. When the session ends, the tickets its meeting agents
+  still hold are released the same way. A ticket already closed, back in the pool or held by another member is left
+  alone. A release that fails shows in red above the open screen, naming the ticket, until Dismiss: release it on the
+  Tickets screen. The skill's own release on Done, Skip and Jump is unchanged.
 - **The question at hand:** just before each question the agent writes `<n> of <m>` into the `question` file of its
   hold folder, and the host's question card shows it (see The meeting panel, below). The agent's only message to a
   screen is that file (`resources/skills/README.md`, Agent-to-screen protocol).
@@ -639,6 +646,12 @@ separate session screen. **Start meeting** on the Map tab starts one (see Starti
 - **Sending a message to a terminal agent** waits until Claude Code has shown the whole message and gone quiet before
   pressing Enter, so a long message is never left unsent in the input box. If the message never shows, Enter is
   pressed anyway after 10 seconds.
+- **A choice menu on the agent's screen** (a question with numbered options the agent asks, a permission prompt):
+  nothing is typed into it. A control (Use it, Skip, Jump, Listen / Type, a presence change, Done, an imported
+  transcript) presses Esc first, which closes the menu without picking an option, waits until the screen is quiet,
+  then types its line as a new message: the control wins over the menu. Live transcript lines heard while the menu
+  shows are held and typed in order once it has gone, none lost. With no menu showing, no Esc is sent, so a running
+  turn is never interrupted. `/exit` typed by hand in the tab is the member's own keystrokes and is not checked.
 
 ## Grilling engine
 
