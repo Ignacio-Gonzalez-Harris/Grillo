@@ -14,7 +14,7 @@ import { registerScreens, type ScreenModule } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
 import type { ExportFile } from './export';
 import * as prdScreen from './index';
-import { readVersions } from './data';
+import { readArchived, readVersions } from './data';
 import { mountPrdView, NO_PROJECT } from './prd-view';
 
 // Made-up project, members and PRD text only.
@@ -365,6 +365,41 @@ describe('PRD view: Versions list', () => {
   });
 });
 
+describe('PRD view: Closed project, archived', () => {
+  const ARCHIVED_REASON = 'Archived: reopen the project to change anything.';
+  const CHANGES = ['Talk to an agent about this PRD', 'Edit structure and regenerate', 'Regenerate', 'Rerun'];
+
+  async function withVersions(archived: boolean) {
+    const context = await app();
+    await context.store.createPrdVersion(PROJECT, V1);
+    await context.store.createPrdVersion(PROJECT, V2);
+    if (archived) await context.store.archiveProject(PROJECT);
+    await context.openPrdTab();
+    return context;
+  }
+
+  it.each([
+    ['an archived project greys out every control that changes the PRD and says why', true],
+    ['an open project keeps them and shows no reason', false],
+  ])('%s', async (_case, archived) => {
+    const { content } = await withVersions(archived);
+
+    expect(CHANGES.map((label) => buttonNamed(content(), label)?.disabled)).toEqual(CHANGES.map(() => archived));
+    expect(text(content().querySelector('.split > .stack > .reason'))).toBe(archived ? ARCHIVED_REASON : '');
+  });
+
+  it('an archived project still opens earlier versions and exports them', async () => {
+    const { content, saved } = await withVersions(true);
+
+    await click(versionRow(content(), 1), 'Open');
+    await click(content(), 'Download Markdown');
+    await click(versionRow(content(), 2), 'HTML');
+
+    expect(text(content().querySelector('.split h3'))).toBe('PRD · version 1');
+    expect(saved.map(({ name }) => name)).toEqual(['sample-project-1-prd-v1.md', 'sample-project-1-prd-v2.html']);
+  });
+});
+
 describe('PRD view: refusals', () => {
   it('shows a store refusal as an error', async () => {
     const { store, content, openPrdTab } = await app();
@@ -394,6 +429,15 @@ describe('PRD view: refusals', () => {
   ])('refuses %s from the store as one backend error', async (_case, listed) => {
     const store = { listPrdVersions: async () => listed } as unknown as Store;
     await expect(readVersions(store, PROJECT)).rejects.toMatchObject({ kind: 'backend', message: `Grillo could not read the PRD versions of ${PROJECT} from the store.` });
+  });
+
+  it.each([
+    ['no project', null],
+    ['a project with no archived flag', { name: 'sample-project-1' }],
+    ['an archived flag that is not true or false', { name: 'sample-project-1', archived: 'yes' }],
+  ])('refuses %s from the store as one backend error', async (_case, project) => {
+    const store = { getProject: async () => project } as unknown as Store;
+    await expect(readArchived(store, PROJECT)).rejects.toMatchObject({ kind: 'backend', message: `Grillo could not read project ${PROJECT} from the store.` });
   });
 
   it('keeps each version number once and lists the newest first', async () => {

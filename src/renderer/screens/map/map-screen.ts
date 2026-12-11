@@ -76,6 +76,8 @@ const BUILDING = 'The grilling agent is building the map and tickets from your i
 const ARCHIVED = 'The repository is archived: everything stays readable and nothing can change.';
 const ARCHIVED_REASON = 'Archived: reopen the project to change anything.';
 const CLOSE_HINT = 'Closing archives the repository: everything stays readable and nothing can change. A repository admin can reopen it.';
+const CLOSE_QUESTION = 'Close this project?';
+const CLOSE_CONSEQUENCE = 'It becomes read-only; you can reopen it.';
 const MAP_DONE = 'The map is done: no open tickets and no fog.';
 const WRITING_PRD = 'Grillo is writing the PRD now.';
 const TAGGING_STARTED = 'The tagging round runs in its own tab. The tags appear here when it finishes.';
@@ -94,11 +96,15 @@ type Phase =
 
 type Order = 'mine' | 'all';
 
+/** The card a dialog opens in. */
+type EditorCard = 'tickets' | 'project';
+
 /** A dialog that stays in place across redraws, so what the member typed survives a busy state. */
 interface Editor {
   el: HTMLElement;
   /** Every control of the dialog, disabled while an action runs. */
   controls: Array<HTMLButtonElement | HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>;
+  card: EditorCard;
 }
 
 /** "All 5 tickets are closed.", or "The only ticket is closed." */
@@ -208,6 +214,7 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
     return {
       el: dialog({ title: 'Add ticket', body: [title.root, kind.root, question.root, why.root, questions.root], actions }),
       controls: [title.input, kind.input, question.input, why.input, questions.input, ...actions],
+      card: 'tickets',
     };
   }
 
@@ -231,6 +238,7 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
     return {
       el: dialog({ title: `Edit ${ticket.title}`, body: [title.root, kind.root, question.root, why.root], actions }),
       controls: [title.input, kind.input, question.input, why.input, ...actions],
+      card: 'tickets',
     };
   }
 
@@ -252,6 +260,7 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
     return {
       el: dialog({ title: `Merge ${ticket.title}`, body, actions }),
       controls: [into.input, ...actions],
+      card: 'tickets',
     };
   }
 
@@ -266,6 +275,7 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
     return {
       el: dialog({ title: `Close ${ticket.title} as out of scope`, body: [hint, why.root], actions }),
       controls: [why.input, ...actions],
+      card: 'tickets',
     };
   }
 
@@ -297,8 +307,26 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
   function setArchived(archived: boolean): Promise<void> {
     return act(async (project) => {
       await (archived ? store.archiveProject(project) : store.unarchiveProject(project));
+      editor = null;
       await reload(project);
     });
+  }
+
+  /** Closing asks first: nothing is archived until the member confirms. */
+  function closeProjectEditor(): Editor {
+    const actions = editorActions('Close project', () => void setArchived(true), true);
+    return {
+      el: dialog({ title: CLOSE_QUESTION, body: [el('p', 'small muted', [CLOSE_CONSEQUENCE])], actions }),
+      controls: actions,
+      card: 'project',
+    };
+  }
+
+  /** The open dialog when it belongs in this card, each control disabled while an action runs; else nothing. */
+  function editorIn(card: EditorCard): HTMLElement[] {
+    if (editor === null || editor.card !== card) return [];
+    editor.controls.forEach((control) => (control.disabled = busy || control.dataset['off'] === 'true'));
+    return [editor.el];
   }
 
   function mapCards(view: MapView): HTMLElement {
@@ -399,10 +427,7 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
     if (!archived) head.append(button('Start meeting', { disabled: busy, onClick: () => void startMeeting() }));
     const parts: HTMLElement[] = [head];
     if (archived) parts.push(el('p', 'reason', [ARCHIVED_REASON]));
-    if (editor) {
-      editor.controls.forEach((control) => (control.disabled = busy || control.dataset['off'] === 'true'));
-      parts.push(editor.el);
-    }
+    parts.push(...editorIn('tickets'));
     if (otherMeeting !== null && waiting.has(otherMeeting.agentId)) {
       const { agentId } = otherMeeting;
       const openSession = button('Open that session', { small: true, onClick: () => navigate(AGENT_SCREEN, { agentId }) });
@@ -470,9 +495,9 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
 
   function projectCard(view: MapView): HTMLElement {
     const admin = view.permission === 'admin';
-    const close = button('Close project', { variant: 'danger', disabled: busy || !admin, onClick: () => void setArchived(true) });
+    const close = button('Close project', { variant: 'danger', disabled: busy || !admin, onClick: () => openEditor(closeProjectEditor) });
     const why = admin ? el('span', 'small muted', [CLOSE_HINT]) : el('span', 'reason', [adminReason(view.permission, 'close the project')]);
-    return el('div', 'card stack', [el('h3', '', ['Project']), el('div', 'row', [close, why])]);
+    return el('div', 'card stack', [el('h3', '', ['Project']), el('div', 'row', [close, why]), ...editorIn('project')]);
   }
 
   function archivedNote(view: MapView): HTMLElement {
