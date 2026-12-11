@@ -39,7 +39,9 @@ does, types nothing: it follows that skill in the same agent.
   `feedback`); a command is never listed twice.
 - **Arguments.** `<path to source file>` is the source file's path relative to the project folder, with `/`
   between folders: `/grillo-wayfinder .grillo/sources/S1.md`. `<ticket number>` is the ticket's GitHub issue
-  number in digits, with no `#`: `/grillo-answer 12`.
+  number in digits, with no `#`: `/grillo-answer 12`. After the structure editor saved renamed sections,
+  `/grillo-prd regenerate` ends in ` renamed: <pairs>`, where `<pairs>` is a JSON list of `[old name, new name]`
+  pairs: `/grillo-prd regenerate renamed: [["Assumptions","Assumptions and risks"]]`.
 - **Agent kinds** are the six of PRD section 3. The engine's own passes that belong to no ticket kind (the
   tagging round, the comment pickup, writing and scoring the PRD) open a grilling agent, the kind that runs
   the engine.

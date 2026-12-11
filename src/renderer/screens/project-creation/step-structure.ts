@@ -3,10 +3,17 @@
  * `structure-step` and `structure`).
  */
 import { DEFAULT_PRD_STRUCTURE } from '../../../main/store/defaults';
-import type { PrdStructure } from '../../../main/store/types';
 import { button } from '../../theme/components';
 import { DEFAULT_STRUCTURE_CHOICE } from './form';
-import { addSection, moveSection, removeSection, renameSection, setSectionNote, structureProblemRow } from './structure';
+import {
+  addSection,
+  moveSection,
+  removeSection,
+  renameSection,
+  setSectionNote,
+  structureProblemRow,
+  type EditedStructure,
+} from './structure';
 import type { WizardContext } from './wizard';
 import { el, field, pageHead, reasonNote, textInput } from './view';
 
@@ -20,7 +27,7 @@ export interface StructureRowsOptions {
   busy: boolean;
   /** Why the structure stopped the member; it shows on the row to blame, or under the list when none is. */
   reason: string | null;
-  update(next: PrdStructure, redraw: boolean): void;
+  update(next: EditedStructure, redraw: boolean): void;
 }
 
 function rowReason(reason: string): HTMLElement {
@@ -29,7 +36,7 @@ function rowReason(reason: string): HTMLElement {
   return element;
 }
 
-export function structureRows(structure: PrdStructure, { busy, reason, update }: StructureRowsOptions): HTMLElement[] {
+export function structureRows(structure: EditedStructure, { busy, reason, update }: StructureRowsOptions): HTMLElement[] {
   const last = structure.sections.length - 1;
   const blamed = reason === null ? null : structureProblemRow(structure);
   const list = el(

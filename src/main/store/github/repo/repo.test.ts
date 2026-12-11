@@ -610,7 +610,7 @@ describe('GitHub repository backend: lists that survive one damaged record', () 
 });
 
 describe('GitHub repository backend: project folder', () => {
-  it('clones into <root>/<owner>/<repo> with gh repo clone, then updates with git pull --ff-only', async () => {
+  it('clones into <root>/<owner>/<repo> with gh repo clone, then updates with git fetch and a fast-forward to the upstream', async () => {
     const { store, github, seed, folder } = await setup();
     seed();
 
@@ -620,7 +620,8 @@ describe('GitHub repository backend: project folder', () => {
 
     expect(path).toBe(folder());
     expect(github.calls).toContain(`gh repo clone ${PROJECT} ${folder()}`);
-    expect(github.calls).toContain('git pull --ff-only');
+    expect(github.calls).toContain('git fetch origin');
+    expect(github.calls).toContain('git merge --ff-only @{upstream}');
     expect(readFileSync(join(folder(), 'notes.md'), 'utf8')).toBe('New on GitHub\n');
   });
 
@@ -634,7 +635,7 @@ describe('GitHub repository backend: project folder', () => {
 
     expect(error).toMatchObject({ kind: 'conflict', message: expect.stringContaining('README.md') });
     expect(readFileSync(join(folder(), 'README.md'), 'utf8')).toBe('My local edit\n');
-    expect(github.calls.filter((call) => call === 'git pull --ff-only')).toEqual([]);
+    expect(github.calls.filter((call) => call.startsWith('git fetch') || call.startsWith('git merge'))).toEqual([]);
   });
 });
 
@@ -871,5 +872,23 @@ describe('GitHub repository backend: what a repository read says of its owner an
     ['no owner', null, false],
   ])('calls a repository personal only when GitHub says its owner is a user: %s', async (_case, owner, personal) => {
     await expect(answering({ owner })).resolves.toMatchObject({ personal });
+  });
+});
+
+describe('GitHub repository backend: hidden characters in what GitHub says of a person', () => {
+  const answeringUser = (user: Record<string, unknown>) =>
+    createGithubApi(createGh(async () => ({ exitCode: 0, stdout: JSON.stringify(user), stderr: '' })));
+
+  it.each([
+    ['zero width space', '​'],
+    ['zero width non-joiner', '‌'],
+    ['zero width joiner', '‍'],
+    ['word joiner', '⁠'],
+    ['byte order mark', '﻿'],
+  ])('removes a %s from the name, login and email', async (_case, hidden) => {
+    const api = answeringUser({ login: `${hidden}ben-example`, name: `${hidden}Ben ${hidden}Example${hidden}`, email: `${hidden}ben@example.com` });
+
+    await expect(api.identity()).resolves.toEqual({ login: 'ben-example', name: 'Ben Example', email: 'ben@example.com' });
+    await expect(api.profile('ben-example')).resolves.toEqual({ name: 'Ben Example', email: 'ben@example.com' });
   });
 });

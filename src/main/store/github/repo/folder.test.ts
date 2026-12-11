@@ -1,0 +1,141 @@
+import { execFileSync } from 'node:child_process';
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { runProcess, type Gh, type ProcessRunner, type RunResult } from '../../gh';
+import { createProjectFolders, PULL_RETRY_PAUSE_MS } from './folder';
+import type { GithubApi } from './github-api';
+
+const REF = { owner: 'example-org', name: 'demo' };
+const LOCKED: RunResult = { exitCode: 128, stdout: '', stderr: "fatal: Unable to create '.git/shallow.lock': File exists." };
+
+let template: string;
+let emptyConfig: string;
+/** Main's first commit, and a second one GitHub has only once someone else "pushes" it to main. */
+let first: string;
+let second: string;
+const tests: string[] = [];
+
+/** Git without the person's own settings, so a setting on this computer cannot change what the tests see. */
+const ownSettingsOnly = (): Record<string, string> => ({ GIT_CONFIG_GLOBAL: emptyConfig, GIT_CONFIG_NOSYSTEM: '1' });
+
+function run(cwd: string, ...args: string[]): string {
+  return execFileSync('git', ['-c', 'user.name=Ben Example', '-c', 'user.email=ben@example.com', ...args], {
+    cwd,
+    env: { ...process.env, ...ownSettingsOnly() },
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+}
+
+/** One local bare repository, built once: main holds a README, and the branch `next` one commit more. */
+beforeAll(async () => {
+  template = await mkdtemp(join(tmpdir(), 'grillo-folder-template-'));
+  emptyConfig = join(template, 'empty.gitconfig');
+  writeFileSync(emptyConfig, '');
+  const remote = join(template, 'remote.git');
+  const author = join(template, 'author');
+  run(template, 'init', '-q', '--bare', '-b', 'main', remote);
+  run(template, 'clone', '-q', remote, author);
+  writeFileSync(join(author, 'README.md'), '# Demo\n');
+  run(author, 'add', 'README.md');
+  run(author, 'commit', '-q', '-m', 'docs: start the readme');
+  first = run(author, 'rev-parse', 'HEAD');
+  writeFileSync(join(author, 'notes.md'), 'New on GitHub\n');
+  run(author, 'add', 'notes.md');
+  run(author, 'commit', '-q', '-m', 'docs: add notes');
+  second = run(author, 'rev-parse', 'HEAD');
+  run(author, 'push', '-q', 'origin', `${first}:refs/heads/main`, `${second}:refs/heads/next`);
+});
+
+afterAll(async () => {
+  await rm(template, { recursive: true, force: true });
+});
+
+afterEach(async () => {
+  await Promise.all(tests.splice(0).map((base) => rm(base, { recursive: true, force: true })));
+});
+
+/** A copy of the bare repository and a project folder cloned from it: real git, no GitHub, no network. */
+async function setup() {
+  const base = await mkdtemp(join(tmpdir(), 'grillo-folder-'));
+  tests.push(base);
+  const remote = join(base, 'remote.git');
+  const root = join(base, 'folders');
+  const folder = join(root, REF.owner, REF.name);
+  cpSync(join(template, 'remote.git'), remote, { recursive: true });
+  mkdirSync(join(root, REF.owner), { recursive: true });
+  run(base, 'clone', '-q', remote, folder);
+
+  /** Runs the real git; `hooks.before` stands in for another git process acting on the folder first, or for a failure. */
+  const hooks: { before?: (args: readonly string[]) => RunResult | undefined } = {};
+  const git: ProcessRunner = async (command, args, options) =>
+    hooks.before?.(args) ?? runProcess(command, args, { ...options, env: { ...options?.env, ...ownSettingsOnly() } });
+  const pauses: number[] = [];
+  const unused = (): never => {
+    throw new Error('the project folder must not reach GitHub here');
+  };
+  const folders = createProjectFolders({
+    gh: { text: unused, json: unused } as unknown as Gh,
+    api: { openPullRequestUrls: unused } as unknown as GithubApi,
+    git,
+    root,
+    now: () => new Date('2026-12-11T10:00:00.000Z'),
+    onPullRequest: unused,
+    pause: async (ms) => {
+      pauses.push(ms);
+    },
+  });
+  /** Someone else pushes the second commit to main. */
+  const pushFromElsewhere = (): void => {
+    run(remote, 'update-ref', 'refs/heads/main', second);
+  };
+  return { folder, folders, hooks, pauses, pushFromElsewhere };
+}
+
+describe('Project folder: bringing it up to date with real git', () => {
+  it('fast-forwards even when another git process left FETCH_HEAD with two entries marked for merge', async () => {
+    const { folder, folders, hooks, pushFromElsewhere } = await setup();
+    pushFromElsewhere();
+    const fetchHead = join(folder, '.git', 'FETCH_HEAD');
+    const twoForMerge = `${second}\t\tbranch 'main' of origin\n${first}\t\tbranch 'release' of origin\n`;
+    writeFileSync(fetchHead, twoForMerge);
+    hooks.before = (args) => {
+      if (args[0] === 'merge') writeFileSync(fetchHead, twoForMerge);
+      return undefined;
+    };
+
+    await expect(folders.open(REF)).resolves.toBe(folder);
+
+    expect(run(folder, 'rev-parse', 'HEAD')).toBe(second);
+    expect(readFileSync(join(folder, 'notes.md'), 'utf8')).toBe('New on GitHub\n');
+  });
+
+  it('tries once more after a short pause, and reports nothing when the second try works', async () => {
+    const { folder, folders, hooks, pauses, pushFromElsewhere } = await setup();
+    pushFromElsewhere();
+    let failures = 1;
+    hooks.before = (args) => (args[0] === 'fetch' && failures-- > 0 ? LOCKED : undefined);
+
+    await expect(folders.open(REF)).resolves.toBe(folder);
+
+    expect(pauses).toEqual([PULL_RETRY_PAUSE_MS]);
+    expect(run(folder, 'rev-parse', 'HEAD')).toBe(second);
+  });
+
+  it('reports a folder that still cannot be brought up to date on the second try, changing nothing', async () => {
+    const { folder, folders, hooks, pauses, pushFromElsewhere } = await setup();
+    pushFromElsewhere();
+    hooks.before = (args) => (args[0] === 'fetch' ? LOCKED : undefined);
+
+    await expect(folders.open(REF)).rejects.toMatchObject({
+      kind: 'conflict',
+      message: `The project folder ${folder} could not be brought up to date with GitHub; Grillo changed nothing in it: ${LOCKED.stderr}`,
+    });
+
+    expect(pauses).toEqual([PULL_RETRY_PAUSE_MS]);
+    expect(run(folder, 'rev-parse', 'HEAD')).toBe(first);
+  });
+});

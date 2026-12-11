@@ -12,6 +12,14 @@ const REPOSITORY_NAME = /^[A-Za-z0-9._-]+$/;
 const SOURCE_CODE = /^S([1-9]\d*)$/;
 const SESSION_ID = /^\d{4}-\d{2}-\d{2}-\d{6}$/;
 
+/** Zero-width characters (U+200B to U+200D, U+2060, U+FEFF): invisible on screen, yet they make two names differ. */
+const HIDDEN_CHARACTERS = /[\u200B-\u200D\u2060\uFEFF]/g;
+
+/** Text GitHub sent, without the hidden characters a profile may carry: every reader of a name, login or email uses it. */
+export function withoutHiddenCharacters(text: string): string {
+  return text.replace(HIDDEN_CHARACTERS, '');
+}
+
 export function isLogin(value: unknown): value is string {
   return typeof value === 'string' && LOGIN.test(value);
 }
