@@ -480,5 +480,39 @@ describe('app shell: a save that became a pull request', () => {
     shell = undefined;
 
     expect(fake.listenerCount('store:pull-request')).toBe(0);
+    expect(fake.listenerCount('session:notice')).toBe(0);
+  });
+});
+
+describe('app shell: a live session failure outside any call', () => {
+  const notes = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.save-notices .note')];
+  const FAILED = 'Grillo could not release ticket 4 of example-org/sample-project-1, which a meeting agent held when it stopped: GitHub is down. Release it on the Tickets screen.';
+
+  it('shows it above the open screen in red, read out at once, until Dismiss; anything but text is ignored', () => {
+    const fake = fakeGrillo();
+    const root = start(registry(screen('setup-check', 'Setup')), fake.grillo);
+
+    fake.emit('session:notice', FAILED);
+    for (const payload of ['', null, { message: FAILED }]) fake.emit('session:notice', payload as never);
+
+    expect(notes(root).map((note) => [note.querySelector('.grow')?.textContent, note.className, note.getAttribute('role')])).toEqual([
+      [FAILED, 'note err row', 'alert'],
+    ]);
+    (notes(root)[0].querySelector('button') as HTMLButtonElement).click();
+    expect(notes(root)).toEqual([]);
+  });
+
+  it('paints it in the danger colour, not the colour of a pull-request note', () => {
+    useRealStylesheets();
+    const fake = fakeGrillo();
+    const root = start(registry(), fake.grillo);
+    const tokens = getComputedStyle(document.documentElement);
+
+    fake.emit('store:pull-request', { project: 'example-org/sample-project-1', url: 'https://github.com/example-org/sample-project-1/pull/3', title: 'grillo: add source S2' });
+    fake.emit('session:notice', FAILED);
+    const [saved, failed] = notes(root).map((note) => getComputedStyle(note).backgroundColor);
+
+    expect(failed).toBe(tokens.getPropertyValue('--color-danger-soft').trim());
+    expect(saved).toBe(tokens.getPropertyValue('--color-accent-soft').trim());
   });
 });

@@ -64,6 +64,11 @@ declare module './ipc' {
      * `sent` true when a protocol message (Use it, skip, …) took the whole message box.
      */
     'session:held': { agentId: AgentId; text: string; sent: boolean };
+    /**
+     * Something the session's own work got wrong outside any call, for the member to act on: a ticket a meeting agent
+     * held when it stopped could not be released.
+     */
+    'session:notice': string;
   }
 }
 

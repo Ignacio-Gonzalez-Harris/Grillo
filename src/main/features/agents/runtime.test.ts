@@ -366,6 +366,103 @@ describe('agent runtime', () => {
     await expect(runtime.ready(id)).resolves.toBeUndefined();
   });
 
+  describe('a choice menu on the screen', () => {
+    /** A question the agent asks, as Claude Code draws it: numbered options, the first one picked, below a rule. */
+    const QUESTION_MENU =
+      `${RULE}\r\n Which database should the sample app use?\r\n\x1b[1C❯ 1. Postgres\r\n   2. SQLite\r\n` +
+      '   3. Type something.\r\n Enter to select · ↑/↓ to navigate · Esc to cancel';
+
+    async function readyAgent() {
+      const started = setup();
+      const id = await started.runtime.startAgent({ ...request, firstMessage: '' });
+      started.ptys[0].print(READY_PROMPT);
+      return { ...started, id, pty: started.ptys[0] };
+    }
+
+    it.each([
+      ['the input box', READY_PROMPT, false],
+      ['the input box redrawn around typed text, without its rule', `${READY_PROMPT}\x1b[2K❯ Sample answer 1. first`, false],
+      ['a question with numbered options', `${READY_PROMPT}${QUESTION_MENU}`, true],
+      ['the next option picked with the arrow keys, only that line redrawn', `${QUESTION_MENU}\x1b[2A\x1b[2K❯ 2. SQLite`, true],
+      ['the input box again once the question has gone', `${QUESTION_MENU}${READY_PROMPT}`, false],
+    ])('is told apart from the input box: %s', async (_case, screen, menu) => {
+      const { runtime, id, pty } = await readyAgent();
+
+      pty.print(screen);
+
+      expect(runtime.showsMenu(id)).toBe(menu);
+    });
+
+    it('is dismissed with Esc, and the call resolves only once the screen has gone quiet', async () => {
+      const { runtime, id, pty } = await readyAgent();
+      pty.print(QUESTION_MENU);
+      let dismissed = false;
+
+      const dismissing = runtime.dismissMenu(id).then(() => {
+        dismissed = true;
+      });
+      expect(pty.written).toEqual(['\x1b']);
+      await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS - 1);
+      pty.print(READY_PROMPT);
+      await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS - 1);
+      expect(dismissed).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await dismissing;
+
+      expect(dismissed).toBe(true);
+      expect(pty.written).toEqual(['\x1b']);
+    });
+
+    it('is dismissed before a sent message (done, an imported transcript) is typed, so it is never taken as the answer', async () => {
+      const { runtime, id, pty } = await readyAgent();
+      pty.print(QUESTION_MENU);
+
+      const sending = runtime.send(id, 'done');
+      expect(pty.written).toEqual(['\x1b']);
+      pty.print(READY_PROMPT);
+      await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+      expect(pty.written).toEqual(['\x1b', 'done']);
+      pty.print(`${RULE}❯ done`);
+      await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+      await sending;
+
+      expect(pty.written).toEqual(['\x1b', 'done', '\r']);
+    });
+
+    it('is never dismissed when none shows: no Esc reaches a running turn', async () => {
+      const { runtime, id, pty } = await readyAgent();
+      pty.print(`${RULE}❯ \r\n✻ Thinking… (esc to interrupt)`);
+
+      await runtime.dismissMenu(id);
+
+      expect(pty.written).toEqual([]);
+    });
+
+    it('tells when it has closed, at once when none shows, and refuses once the agent ends', async () => {
+      const { runtime, id, pty } = await readyAgent();
+      await expect(runtime.menuClosed(id)).resolves.toBeUndefined();
+      let closed = false;
+
+      pty.print(QUESTION_MENU);
+      const closing = runtime.menuClosed(id).then(() => {
+        closed = true;
+      });
+      pty.print(`\x1b[2A\x1b[2K❯ 2. SQLite`);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(closed).toBe(false);
+      pty.print(READY_PROMPT);
+      await closing;
+      expect(closed).toBe(true);
+
+      pty.print(QUESTION_MENU);
+      const lost = runtime.menuClosed(id);
+      const quieting = runtime.dismissMenu(id);
+      pty.exit(1);
+      await expect(lost).rejects.toThrow(`The agent '${id}' has gone`);
+      await expect(quieting).rejects.toThrow(`The agent '${id}' has gone`);
+    });
+  });
+
   it('refuses readiness for an agent that ends before it is ready, and for an unknown agent', async () => {
     const { runtime, ptys } = setup();
     const id = await runtime.startAgent(request);
