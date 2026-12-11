@@ -577,7 +577,28 @@ describe('the map screen: map done', () => {
 });
 
 describe('the map screen: closing and reopening the project', () => {
-  it('Close project archives the repository; the archived map is readable, nothing changes, and Reopen unarchives it', async () => {
+  it('Close project asks first, and Cancel leaves the project open', async () => {
+    const { store, project, content, open } = await app();
+    await sampleTickets(store, project);
+    await open();
+
+    await click(card(content(), 'Project') as HTMLElement, 'Close project');
+
+    const confirmation = theDialog(content());
+    expect(confirmation.closest('.card:not([role="dialog"])')).toBe(card(content(), 'Project'));
+    expect(text(confirmation.querySelector('h4'))).toBe('Close this project?');
+    expect(text(confirmation.querySelector('p'))).toBe('It becomes read-only; you can reopen it.');
+    expect(buttonNamed(confirmation, 'Close project')?.classList.contains('danger')).toBe(true);
+    expect((await store.getProject(project)).archived).toBe(false);
+
+    await click(confirmation, 'Cancel');
+
+    expect(theDialog(content())).toBeNull();
+    expect((await store.getProject(project)).archived).toBe(false);
+    expect(content().querySelector('.note.warn')).toBeNull();
+  });
+
+  it('Close project archives the repository once confirmed; the archived map is readable, nothing changes, and Reopen unarchives it', async () => {
     const { store, project, content, open } = await app();
     await sampleTickets(store, project);
     await open();
@@ -586,8 +607,10 @@ describe('the map screen: closing and reopening the project', () => {
       'Closing archives the repository: everything stays readable and nothing can change. A repository admin can reopen it.',
     );
     await click(card(content(), 'Project') as HTMLElement, 'Close project');
+    await click(theDialog(content()), 'Close project');
 
     expect((await store.getProject(project)).archived).toBe(true);
+    expect(theDialog(content())).toBeNull();
     expect(text(content().querySelector('.note.warn'))).toContain('The repository is archived');
     expect(card(content(), 'Project')).toBeUndefined();
     expect(buttonNamed(content(), 'Add ticket')?.disabled).toBe(true);

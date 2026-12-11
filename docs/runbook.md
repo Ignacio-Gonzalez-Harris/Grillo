@@ -251,8 +251,10 @@ project you opened last on this laptop; with neither it says to open a project f
 - **Map done:** when a close or merge from this screen leaves no open ticket and no fog, Grillo starts the PRD writer
   (a grilling agent typing `/grillo-prd`) and says so, with buttons to open it and the PRD tab.
 - **Sources** lists every source with its code, kind, who, the day and where; **Open** shows its full text.
-- **Close project** archives the repository; the map then shows "archived", greys out every change, and **Reopen**
-  unarchives it. Both need repository admin rights; without them the button is greyed out with the reason.
+- **Close project** asks first, in a card inside the Project card: "Close this project? It becomes read-only; you
+  can reopen it." **Close project** there archives the repository; **Cancel** changes nothing. The map then shows
+  "archived", greys out every change, and **Reopen** unarchives it in one click. Both need repository admin rights;
+  without them the button is greyed out with the reason.
 
 ### The tickets screen
 
@@ -976,6 +978,9 @@ this laptop). A screen may open it on another project.
 - **Regenerate** starts `/grillo-prd regenerate` in a new "Grilling · PRD" tab and shows Writing; it is greyed while
   a writer is working. **Edit structure and regenerate** opens the structure editor on the Project tab.
   **Talk to an agent about this PRD** starts `/grillo-prd feedback` in a "Grilling · PRD feedback" tab and opens it.
+- **A closed (archived) project:** Talk to an agent, Edit structure and regenerate, Regenerate and the score's
+  **Rerun** are greyed out, with "Archived: reopen the project to change anything." under the heading. Reading,
+  **Open** on any version and every download still work. Reopen the project from the map.
 - **Score (release 3):** above the document, the score of the version on show: the overall mark out of 10, then one
   mark (a badge, green from 8, amber at 5 or below, and a bar) and one comment per quality criterion and per section of
   the PRD structure. Each version in the list shows "Score <n.n>" once scored; one not scored yet says so. **Rerun**
