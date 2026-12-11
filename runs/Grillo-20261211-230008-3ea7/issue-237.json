@@ -1,0 +1,53 @@
+{
+  "run_id": "Grillo-20261211-230008-3ea7",
+  "issue": 237,
+  "title": "PRD structure: a renamed section keeps its content, and the role hint only shows when pre-filled",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-11T23:00:08Z",
+  "finished_at": "2026-12-11T23:30:16Z",
+  "outcome": "merged",
+  "pr": 243,
+  "summary": "A section renamed in the PRD structure editor was treated as new (a ticket opened, no version written); the editor now names each rename in the writer's first message and the writer skill moves the old name's tickets over and keeps the text. The people step's pre-filled hint shows only when something was pre-filled.",
+  "agents": [
+    {
+      "name": "dev-237",
+      "model": "opus",
+      "tokens_total": 181251,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-237-r1",
+      "model": "opus",
+      "tokens_total": 147729,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-237-r2",
+      "model": "opus",
+      "tokens_total": 159205,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 595,
+    "review_seconds": 611,
+    "ci_seconds": null
+  },
+  "phases_note": "dev and review seconds are the sub-agents' own reported run times; the CI time was not measured.",
+  "rounds": {
+    "review": 2,
+    "ci": 2
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/project-creation/",
+      "what": "The structure is saved before the writer starts and the rename lives only in that first message; when the start is refused and the member leaves the editor (or the writer stops before rewriting the ticket prefixes), the next Edit structure or Regenerate treats the renamed section as new and opens a ticket for it.",
+      "why": "Keeping a pending rename needs stored state, which the issue's decisions ruled out (no file format change).",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

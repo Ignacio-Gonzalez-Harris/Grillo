@@ -1,0 +1,26 @@
+{
+  "run_id": "Grillo-20261211-230008-3ea7",
+  "issue": 237,
+  "title": "PRD structure: a renamed section keeps its content, and the role hint only shows when pre-filled",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 243,
+  "merged_at": "2026-12-11T23:30:16Z",
+  "merge_commit": "659736a0dac564ce5beb5bda3c8945a6d317cba2",
+  "seam": "src/renderer/screens/project-creation/ and resources/skills/grillo-prd/",
+  "story": "Renaming a section in the PRD structure editor no longer looks like a brand-new section. The writer is told about each rename, moves the old name's tickets over, keeps the section's text and writes a new PRD version instead of opening a ticket. Before this, it opened a ticket and wrote no version. On the People step and after accepting an invite, the \"Pre-filled from the last project you joined\" line no longer shows when nothing was filled in.",
+  "checks": [
+    {
+      "key": "project-creation/structure-rename-regenerate",
+      "criterion": "Saving a structure where a section was only renamed starts the writer with that rename named; with no rename, it starts exactly as before",
+      "steps": "Start the app with GRILLO_STORE=memory. Create the project example-org/sample-project-9 with a made-up idea. Give it a PRD version so the PRD tab shows its buttons. On the PRD tab, press \"Edit structure and regenerate\". Rename \"Assumptions\" to \"Assumptions and risks\", move it up, and add \"Sample added section\". Press \"Save and regenerate\". Then reopen the editor, only move a row, and save.",
+      "expected": "The writer's first message is /grillo-prd regenerate renamed: [[\"Assumptions\",\"Assumptions and risks\"]], and the saved structure holds only names and notes. After only moving a row, the first message is plain /grillo-prd regenerate."
+    },
+    {
+      "key": "project-creation/people-prefilled-hint",
+      "criterion": "The \"pre-filled\" hint shows only when the stored last membership has a role or domains",
+      "steps": "Store the last membership as {project: \"example-org/team-code\", role: \"\", domains: []}. Go to Project, then New project, fill in Where, and go to People. Repeat with role \"Sample role A\" and domain \"product\".",
+      "expected": "With the empty role, the role field is empty and there is no \"Pre-filled\" line. With the stored role, the role, the domain and \"Pre-filled from the last project you joined, example-org/team-code.\" all show."
+    }
+  ],
+  "no_qa_reason": null
+}

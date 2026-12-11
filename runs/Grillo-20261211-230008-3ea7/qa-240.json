@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261211-230008-3ea7",
+  "issue": 240,
+  "title": "Meeting controls: never type into an open menu, release held tickets on exit, and ignore silence",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 245,
+  "merged_at": "2026-12-11T23:36:38Z",
+  "merge_commit": "4c59a6447bf6ccd6b5bdc1f0834070908509066b",
+  "seam": "src/main/features/session/ and src/main/features/agents/ (the menu check only)",
+  "story": "The meeting controls (Use it, Skip, Jump, Listen/Type, presence, Done, an imported transcript) used to type their line into whatever menu the agent had open. They now close it with Esc first, and live transcript lines wait until the menu has gone. When a meeting agent's tab ends, or the session ends, Grillo now releases the tickets it held instead of leaving them assigned to the host. A silent microphone no longer adds \"you\" lines to the transcript and to answers.",
+  "checks": [
+    {
+      "key": "session/menu-control",
+      "criterion": "With a choice menu on the agent's screen, a control sends Esc, waits, then types its line and Enter; with no menu, no Esc is sent",
+      "steps": "Start Grillo on a made-up test project and press Start meeting. In the agent's tab, ask the agent to ask you a question with numbered options, and leave the menu open. Press Skip question.",
+      "expected": "The menu closes without an option being picked, and `skip` arrives as a new message. Pressing Jump to ticket with no menu open types `jump <n>` straight away and does not interrupt the agent."
+    },
+    {
+      "key": "session/menu-transcript-held",
+      "criterion": "Transcript lines heard while a menu shows are typed afterwards, in order, none lost",
+      "steps": "Tick consent, switch Record on, choose Listen, open the Channel. Get the agent to show a numbered menu. Read two made-up sentences aloud. Press Use it.",
+      "expected": "Neither sentence appears inside the menu; both appear in the input box, in order, above `use it`."
+    },
+    {
+      "key": "session/release-on-exit",
+      "criterion": "A meeting tab that ends while holding a ticket leaves that ticket unassigned; closed tickets and other members' tickets are left alone; a failed release is reported, not thrown",
+      "steps": "In a live session, let the meeting agent take a ticket. Type /exit in its tab. Open the Tickets screen.",
+      "expected": "The ticket is back in the pool, with no assignee and its open questions kept. If the release fails, a red note naming the ticket appears above the screen until Dismiss."
+    },
+    {
+      "key": "session/silence-ignored",
+      "criterion": "Silent slices are never transcribed, and filler lines count as silence",
+      "steps": "Switch Record on with a muted or silent microphone for 30 seconds. Say \"Did you pick the sample option?\"",
+      "expected": "No \"you\" or \"thank you\" lines in the transcript strip; the spoken sentence appears."
+    }
+  ],
+  "no_qa_reason": null
+}

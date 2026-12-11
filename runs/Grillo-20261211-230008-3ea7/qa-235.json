@@ -1,0 +1,32 @@
+{
+  "run_id": "Grillo-20261211-230008-3ea7",
+  "issue": 235,
+  "title": "Answer form: Done records a decision and a Settled line before closing the ticket",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 241,
+  "merged_at": "2026-12-11T23:19:37Z",
+  "merge_commit": "a7b16f83af9e01e74bf1f84d776d50bacf5335c4",
+  "seam": "src/renderer/screens/own-time/",
+  "story": "Pressing Done in the own-time answer form, with every question answered, used to close the ticket with no decision and no Settled line on the map. Now it first writes a decision built from the answers (one line per question, a short summary line, the answers' sources), then closes the ticket, so the map's Settled list shows it. The \"closed\" message now always says the decision is on the map. Done with open questions, and Done through a grilling agent, are unchanged.",
+  "checks": [
+    {
+      "key": "own-time/form-done-records-decision",
+      "criterion": "Done in the form, on a ticket with every question answered and no decision yet, writes one decision, closes the ticket, and the map's Settled list shows one line for it",
+      "steps": "Start Grillo with GRILLO_STORE=memory. Open a made-up project that has a map and a ticket with two questions. Go to Tickets, pick the ticket, press Answer now. Type \"Sample answer one, first line.\" then a line break and \"Sample answer one, second line.\" under the first question, press Save answer. Type \"Sample answer two.\" under the second question, press Save answer. Press Done, then open the Map tab.",
+      "expected": "\"All questions answered. <title> is closed, and its decision is on the map.\" Under Settled, one line reads \"<title>: Sample answer one, first line.; Sample answer two.\""
+    },
+    {
+      "key": "own-time/form-done-open-questions",
+      "criterion": "Done with questions still open behaves as before",
+      "steps": "Open a made-up ticket with an open question through Answer now, and press Done without answering.",
+      "expected": "\"<title> is back in the pool, unlocked. 1 question is still open and visible to everyone.\" The ticket stays open and unassigned, and no line appears under Settled."
+    },
+    {
+      "key": "own-time/form-done-existing-decision",
+      "criterion": "Done on a ticket that already has a decision writes no second one",
+      "steps": "Take a made-up ticket that already has a decision and all questions answered, open it with Answer now, press Done.",
+      "expected": "The closed message. Settled shows that decision's own gist, and the ticket still has exactly one decision."
+    }
+  ],
+  "no_qa_reason": null
+}

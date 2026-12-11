@@ -1,0 +1,39 @@
+{
+  "run_id": "Grillo-20261211-230008-3ea7",
+  "issue": 238,
+  "title": "Closed project: the PRD tab offers no changes, and Close project asks first",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-11T23:00:08Z",
+  "finished_at": "2026-12-11T23:15:18Z",
+  "outcome": "merged",
+  "pr": 244,
+  "summary": "A closed (archived) project's PRD tab still offered Regenerate, Edit structure, Talk to an agent and Rerun, and Close project archived with one click; the four controls are now disabled with the map's reason line, and Close project asks first in an inline card. The prototype gained both states.",
+  "agents": [
+    {
+      "name": "dev-238",
+      "model": "opus",
+      "tokens_total": 205752,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-238-r1",
+      "model": "opus",
+      "tokens_total": 136426,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 484,
+    "review_seconds": 278,
+    "ci_seconds": null
+  },
+  "phases_note": "dev and review seconds are the sub-agents' own reported run times; the CI time was not measured.",
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}

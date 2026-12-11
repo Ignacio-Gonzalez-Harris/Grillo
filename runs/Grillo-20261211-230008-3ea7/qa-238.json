@@ -1,0 +1,26 @@
+{
+  "run_id": "Grillo-20261211-230008-3ea7",
+  "issue": 238,
+  "title": "Closed project: the PRD tab offers no changes, and Close project asks first",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 244,
+  "merged_at": "2026-12-11T23:15:18Z",
+  "merge_commit": "a05b5ed99646a88b3177b67495ad100857196ff4",
+  "seam": "src/renderer/screens/prd/ and src/renderer/screens/map/ (the project card only), plus docs/ux/prototypes/grillo/",
+  "story": "Closing a project used to archive it at once with one click, and its PRD tab still offered Regenerate, Edit structure and regenerate, Talk to an agent and Rerun. Close project on the map's Project card now asks first in an inline card, and only its Close project button archives. The PRD tab of a closed project now greys out those four controls with the map's reason line. Reading, opening versions and every download still work.",
+  "checks": [
+    {
+      "key": "map/close-project-confirm",
+      "criterion": "Close project does not archive until the confirmation is confirmed, and Cancel leaves the project open",
+      "steps": "Start Grillo with GRILLO_STORE=memory. Create a new project example-org/sample-project-1. Open the Map tab and press Close project in the Project card. Press Cancel. Press Close project again, then press Close project inside the card.",
+      "expected": "After the first press, a card inside the Project card reads \"Close this project?\" and \"It becomes read-only; you can reopen it.\", with Cancel and a red Close project; the project is not archived yet. After Cancel, the card is gone and there is no archived note. After confirming, the amber note \"The repository is archived…\" shows with Reopen, and Add ticket is greyed out. One click on Reopen opens the project again."
+    },
+    {
+      "key": "prd/archived-read-only",
+      "criterion": "On an archived project the four PRD controls are disabled and the reason line shows; export and version browsing still work",
+      "steps": "In a made-up project that has at least one PRD version (the memory store cannot create one from the screens: seed it through the store channels), close the project from the Map tab and confirm. Open the PRD tab. Press Open on an earlier version, then Download Markdown.",
+      "expected": "Talk to an agent about this PRD, Edit structure and regenerate, Regenerate and the score's Rerun are greyed out. \"Archived: reopen the project to change anything.\" shows in amber under the heading. Open shows that version, and Download Markdown opens the save dialog for sample-project-1-prd-v<n>.md. On a project that is not archived, all four controls work and no reason line shows."
+    }
+  ],
+  "no_qa_reason": null
+}

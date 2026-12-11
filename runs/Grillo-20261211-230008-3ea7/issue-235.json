@@ -1,0 +1,47 @@
+{
+  "run_id": "Grillo-20261211-230008-3ea7",
+  "issue": 235,
+  "title": "Answer form: Done records a decision and a Settled line before closing the ticket",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-11T23:00:08Z",
+  "finished_at": "2026-12-11T23:19:37Z",
+  "outcome": "merged",
+  "pr": 241,
+  "summary": "The own-time answer form's Done closed a ticket with no decision and no Settled line; it now writes a decision built from the answers (one line per question, a gist, the sources) before closing. 3 new tests.",
+  "agents": [
+    {
+      "name": "dev-235",
+      "model": "opus",
+      "tokens_total": 161771,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-235-r1",
+      "model": "opus",
+      "tokens_total": 133860,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-235-r2",
+      "model": "opus",
+      "tokens_total": 131309,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 515,
+    "review_seconds": 386,
+    "ci_seconds": null
+  },
+  "phases_note": "dev and review seconds are the sub-agents' own reported run times; the CI time was not measured.",
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [
+    "A fresh worktree needs `node node_modules/electron/install.js` after `npm ci` before the app starts, and the pinned Node (24.22.2) is the fnm install, not the `node` on PATH (24.4.1): put both in every dev and review brief."
+  ],
+  "deferred": []
+}

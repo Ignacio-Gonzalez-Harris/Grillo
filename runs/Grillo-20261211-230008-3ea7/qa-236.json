@@ -1,0 +1,32 @@
+{
+  "run_id": "Grillo-20261211-230008-3ea7",
+  "issue": 236,
+  "title": "Tickets and map: show Take, Release and tag changes at once, and keep Settled in ticket order",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 242,
+  "merged_at": "2026-12-11T23:26:11Z",
+  "merge_commit": "bf47de4e758f40fac36c45bc27302c144ed70c7b",
+  "seam": "src/main/store/map-lines.ts, src/main/store/github/issues/ and src/renderer/screens/tickets/",
+  "story": "On the tickets screen, Take, Release and adding or removing a domain tag now show the new state as soon as GitHub confirms the change, and the rest of the list reloads in the background. Before, the screen waited for the whole list to load again, which took 12 to 20 seconds on GitHub. The map's Settled list, and the map issue on GitHub, now keep their lines in ticket number order instead of the order the tickets closed in. An older map that is out of order gets sorted the next time a Settled line is written to it.",
+  "checks": [
+    {
+      "key": "tickets/take-release-show-at-once",
+      "criterion": "After Take and Release, the tickets screen shows the new state before the list has been read again",
+      "steps": "Start the app with GRILLO_STORE=memory. Make a made-up project with a map and an unassigned ticket, then open the Tickets tab on that ticket. Click Take, then Release.",
+      "expected": "After Take, \"Assigned to you\" at once, with the ticket under \"Taken by you or sent to you\". After Release, \"Not assigned\" at once, with the ticket back in its old group. No error note."
+    },
+    {
+      "key": "tickets/tag-change-show-at-once",
+      "criterion": "A domain tag changed by hand shows before the list has been read again",
+      "steps": "On an unassigned ticket, pick a declared domain from \"Add a domain…\". Remove a tag with its ×.",
+      "expected": "The tag appears or disappears at once, the ticket moves between \"Your domains\" and \"Everything else\" when its domains change, and no error note shows."
+    },
+    {
+      "key": "map/settled-ticket-order",
+      "criterion": "The Settled list is in ticket order whatever order the tickets closed in",
+      "steps": "In a made-up project, give the highest-numbered ticket a decision and close it. Do the same for a lower-numbered ticket. Give a decision to a ticket numbered in between. Open the Map tab.",
+      "expected": "The Settled card lists the tickets in ascending number order."
+    }
+  ],
+  "no_qa_reason": null
+}

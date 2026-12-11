@@ -1,0 +1,47 @@
+{
+  "run_id": "Grillo-20261211-230008-3ea7",
+  "issue": 239,
+  "title": "Project folder pull: record meeting presence reliably, and strip hidden characters from member names",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-11T23:00:08Z",
+  "finished_at": "2026-12-11T23:32:53Z",
+  "outcome": "merged",
+  "pr": 246,
+  "summary": "Meeting presence was lost with \"Cannot fast-forward to multiple branches\" when the app and the meeting agent ran git in the project folder at once; the folder update is now a fetch plus a fast-forward to the upstream by name with one retry, in the app and in the shipped skills. Names read from GitHub lose zero-width characters in both readers.",
+  "agents": [
+    {
+      "name": "dev-239",
+      "model": "opus",
+      "tokens_total": 216531,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-239-r1",
+      "model": "opus",
+      "tokens_total": 131314,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-239-r2",
+      "model": "opus",
+      "tokens_total": 143389,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1153,
+    "review_seconds": 490,
+    "ci_seconds": null
+  },
+  "phases_note": "dev and review seconds are the sub-agents' own reported run times; the CI time was not measured.",
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [
+    "The presence failure was a race between two git processes in one folder: a script against a local bare repository reproduced it (old command failed 40 of 40 rounds; new commands with one retry 0 of 40). A fake git that answers the exact command string hides this class of bug; a real-git test or script is the proof."
+  ],
+  "deferred": []
+}

@@ -1,0 +1,26 @@
+{
+  "run_id": "Grillo-20261211-230008-3ea7",
+  "issue": 239,
+  "title": "Project folder pull: record meeting presence reliably, and strip hidden characters from member names",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 246,
+  "merged_at": "2026-12-11T23:32:53Z",
+  "merge_commit": "703f178263713524e2755212d55e5787732ac7c9",
+  "seam": "src/main/store/github/repo/ (plus one command line in resources/skills/*/SKILL.md)",
+  "story": "Grillo used to bring a project's folder up to date with one `git pull --ff-only` command. When the meeting agent's own git ran in the same folder at the same moment, that command failed and the presence tick was lost. Grillo now fetches and then fast-forwards to the branch's upstream by name, tries once more after a second, and the shipped skills use the same two commands. Names, logins and emails read from GitHub no longer carry hidden zero-width characters onto Setup or into source lines.",
+  "checks": [
+    {
+      "key": "store-repo/meeting-presence-recorded",
+      "criterion": "Bringing the project folder up to date no longer fails with \"Cannot fast-forward to multiple branches\", so presence is recorded at the start of a meeting",
+      "steps": "Open a made-up test project (never a real one) in Grillo and start a meeting. As soon as the meeting agent starts, tick two members as present.",
+      "expected": "No red \"Presence could not be recorded\" banner. On main, the session file's present: line lists both members."
+    },
+    {
+      "key": "store-repo/member-name-hidden-characters",
+      "criterion": "A member's name read from GitHub carries no zero-width character",
+      "steps": "Use a made-up GitHub test account whose profile name starts with a zero-width space (U+200B). Add it to a made-up project, open Setup, then record a source from that member.",
+      "expected": "The name on Setup and in the source's \"who\" line starts directly with its first letter. Copied into a text field, there is no invisible character in front of it."
+    }
+  ],
+  "no_qa_reason": null
+}

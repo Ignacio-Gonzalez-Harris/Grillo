@@ -1,0 +1,45 @@
+{
+  "run_id": "Grillo-20261211-230008-3ea7",
+  "issue": 236,
+  "title": "Tickets and map: show Take, Release and tag changes at once, and keep Settled in ticket order",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-11T23:00:08Z",
+  "finished_at": "2026-12-11T23:26:11Z",
+  "outcome": "merged",
+  "pr": 242,
+  "summary": "The tickets screen waited for a full list reload after Take, Release or a tag change (12 to 20 s on GitHub); it now shows the returned ticket at once and reloads in the background, the per-kind list calls run together, and Settled lines stay in ticket order.",
+  "agents": [
+    {
+      "name": "dev-236",
+      "model": "opus",
+      "tokens_total": 228061,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-236-r1",
+      "model": "opus",
+      "tokens_total": 126409,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-236-r2",
+      "model": "opus",
+      "tokens_total": 125837,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 505,
+    "review_seconds": 708,
+    "ci_seconds": null
+  },
+  "phases_note": "dev and review seconds are the sub-agents' own reported run times; the CI time was not measured.",
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}

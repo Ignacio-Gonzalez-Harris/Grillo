@@ -1,0 +1,60 @@
+{
+  "run_id": "Grillo-20261211-230008-3ea7",
+  "issue": 240,
+  "title": "Meeting controls: never type into an open menu, release held tickets on exit, and ignore silence",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-11T23:00:08Z",
+  "finished_at": "2026-12-11T23:36:38Z",
+  "outcome": "merged",
+  "pr": 245,
+  "summary": "Meeting controls typed into whatever menu the agent showed, a meeting tab that ended left its ticket assigned, and silence was transcribed as \"you\". Controls now dismiss a menu with Esc first, transcript lines wait for the menu to go, the app releases held tickets when a meeting tab or the session ends, and silent or filler slices are ignored.",
+  "agents": [
+    {
+      "name": "dev-240",
+      "model": "opus",
+      "tokens_total": 281586,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-240-r1",
+      "model": "opus",
+      "tokens_total": 169549,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-240-r2",
+      "model": "opus",
+      "tokens_total": 158832,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1038,
+    "review_seconds": 726,
+    "ci_seconds": null
+  },
+  "phases_note": "dev and review seconds are the sub-agents' own reported run times; the CI time was not measured.",
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/main/features/session/ipc.ts and src/main/features/agents/ipc.ts",
+      "what": "Quitting Grillo mid-meeting removes the local hold folders synchronously and starts the GitHub release through async calls the quit never waits for: the ticket stays assigned to the host and nothing releases it later.",
+      "why": "Waiting during quit needs a design decision (hold the quit, a time limit, then quit); the issue asked only for a tab or session ending.",
+      "owner": "unowned — next harvest"
+    },
+    {
+      "severity": "medium",
+      "area": "src/main/features/agents/runtime.ts",
+      "what": "The menu check reads as a menu any input-box redraw whose typed text starts with a number and a full stop (a transcript line such as \"2. SQLite…\"): following lines are held until a control is pressed, and that control sends an Esc that can interrupt a running turn.",
+      "why": "Telling a menu from typed text reliably (the menu footer, a second option line) is a design decision and needs real Claude Code menus to check against.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
