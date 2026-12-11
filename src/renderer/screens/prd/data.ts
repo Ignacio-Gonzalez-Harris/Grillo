@@ -1,6 +1,6 @@
 /**
- * What the PRD view reads through the store: which project it shows, that project's kept PRD versions, and what is
- * still left on the map while no version exists.
+ * What the PRD view reads through the store: which project it shows, whether it is closed, that project's kept PRD
+ * versions, and what is still left on the map while no version exists.
  *
  * Store results are checked before they are drawn. Anything Grillo cannot read is refused with one `StoreError`
  * (`backend`), the only error the screen handles; it shows that error's message.
@@ -38,6 +38,14 @@ export async function projectFolder(store: Store, project: ProjectId): Promise<s
   const folder: unknown = await store.openProjectFolder(project);
   if (!isText(folder) || folder === '') unreadable(`the folder of ${project}`);
   return folder;
+}
+
+/** Whether the project is closed (its repository archived): then nothing that changes it may start. */
+export async function readArchived(store: Store, project: ProjectId): Promise<boolean> {
+  const read: unknown = await store.getProject(project);
+  const archived = (read as { archived?: unknown } | null)?.archived;
+  if (typeof archived !== 'boolean') unreadable(`project ${project}`);
+  return archived;
 }
 
 function isVersion(value: unknown): value is PrdVersion {
