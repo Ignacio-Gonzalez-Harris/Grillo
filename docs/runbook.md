@@ -197,7 +197,8 @@ Open), the two ways in, **New project** and **Connect existing**, and **Pending 
 The map and ticket screens arrive with their own stories. What already works underneath them, through `gh`:
 
 - **The map** is one issue titled "Map" with the label `wayfinder:map`. Its body holds five sections: destination,
-  notes, settled (one line per ticket, with its latest decision's gist), fog and out of scope. A ticket closed as out
+  notes, settled (one line per ticket, with its latest decision's gist, in ticket order), fog and out of scope. A
+  map an older Grillo wrote out of order is put in order by its next settled line. A ticket closed as out
   of scope shows only under Out of scope, even if it carried a decision. If two laptops change the map at the same
   moment Grillo writes its change again on the fresh map; if that keeps failing it says the map keeps changing, and
   trying again in a moment works.
@@ -269,6 +270,9 @@ built the map.
 - **Take** assigns the ticket to you, and **Send** to the member you pick. If someone else took it on another laptop
   first, the refusal shows and the ticket shows as locked to them. **Release** (on your own ticket) puts it back in
   the pool, unlocked. **Reassign** moves a held ticket to any member until it has an answer.
+- **Take, Release and a domain change show at once:** as soon as GitHub confirms the change, the ticket shows its new
+  state in the list and on its card, and the rest of the list is read again in the background. If that read fails,
+  the change stays on screen and the error shows above the list.
 - **Domains:** remove a tag with its ×, or add one from "Add a domain…" (the members' declared domains, and "no
   domain", which replaces every other tag). Every change here is a change by hand: it also writes the tags-by-hand
   comment, so no later tagging round changes those tags. Removing the last domain leaves "no domain"; removing "no

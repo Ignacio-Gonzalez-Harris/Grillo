@@ -498,6 +498,24 @@ describe('in-memory store: map bookkeeping', () => {
     ]);
   });
 
+  it('keeps Settled in ticket order after tickets are closed out of order', async () => {
+    const { store, ticket } = await projectWithTicket();
+    const second = await store.createTicket(PROJECT, newTicket({ title: 'Pricing' }));
+    const third = await store.createTicket(PROJECT, newTicket({ title: 'Hosting' }));
+
+    await decide(store, third.id, 'Self-hosted');
+    await store.closeTicket(third.id);
+    await decide(store, ticket, 'GitHub only');
+    await store.closeTicket(ticket);
+    await decide(store, second.id, 'Free for all');
+
+    expect(await settled(store)).toEqual([
+      { ticket: 2, gist: 'GitHub only' },
+      { ticket: 3, gist: 'Free for all' },
+      { ticket: 4, gist: 'Self-hosted' },
+    ]);
+  });
+
   it('follows only the latest decision on the map when decisions are edited or deleted', async () => {
     const { store, ticket } = await projectWithTicket();
     const first = await decide(store, ticket, 'Same words');

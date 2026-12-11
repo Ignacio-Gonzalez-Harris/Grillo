@@ -386,6 +386,57 @@ describe('the tickets screen: an unassigned ticket', () => {
   });
 });
 
+describe('the tickets screen: a write shows at once', () => {
+  /** Holds every list read back until `release`, which answers them with the store's list as it is then. */
+  function holdLists(store: MemoryStore) {
+    const read = store.listTickets.bind(store);
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const spy = vi.spyOn(store, 'listTickets').mockImplementation(async (...args) => {
+      await held;
+      return read(...args);
+    });
+    return { spy, release };
+  }
+
+  it('Take, Release and a tag change show the new state before the list read again has finished', async () => {
+    const { store, project, content, open } = await app();
+    const tickets = await ownList(store, project);
+    await open({ project, ticket: String(tickets.mine.id.number) });
+    const lists = holdLists(store);
+
+    await click(detailCard(content()), 'Take');
+    expect(heading(content())[2]).toBe('Assigned to you');
+    expect(groups(content())[0]).toBe('Taken by you or sent to you: Sample ticket 1, Sample ticket 2');
+
+    await click(detailCard(content()), 'Release');
+    expect(heading(content())[2]).toBe('Not assigned');
+
+    await pick(detailCard(content()), 'Add a domain tag', 'platform');
+    expect(tagsOf(content())).toEqual(['tag d1:developer', 'tag d3:platform']);
+    expect(lists.spy).toHaveBeenCalledTimes(3);
+
+    lists.release();
+    await settle();
+    expect(heading(content())[2]).toBe('Not assigned');
+    expect(tagsOf(content())).toEqual(['tag d1:developer', 'tag d3:platform']);
+    expect(groups(content())[0]).toBe('Taken by you or sent to you: Sample ticket 1');
+  });
+
+  it('a list read after a Take that fails keeps the taken ticket on screen and shows why', async () => {
+    const { store, project, content, open } = await app();
+    const tickets = await ownList(store, project);
+    await open({ project, ticket: String(tickets.mine.id.number) });
+    vi.spyOn(store, 'listTickets').mockRejectedValue(new StoreError('backend', 'Sample list failure.'));
+
+    await click(detailCard(content()), 'Take');
+
+    expect(heading(content())[2]).toBe('Assigned to you');
+    expect(groups(content())[0]).toBe('Taken by you or sent to you: Sample ticket 1, Sample ticket 2');
+    expect(text(content().querySelector('.note.err'))).toContain('Sample list failure.');
+  });
+});
+
 describe('the tickets screen: locked by another member', () => {
   it('greys out Take with who holds it, keeps the questions readable, and Reassign moves the unanswered ticket', async () => {
     const { store, project, content, open } = await app();

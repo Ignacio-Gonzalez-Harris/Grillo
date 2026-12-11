@@ -1,0 +1,1 @@
+Take, Release and a domain change now show on the tickets screen at once instead of after the full reload, the ticket list reads its kinds in parallel, and the map's Settled list stays in ticket order.
