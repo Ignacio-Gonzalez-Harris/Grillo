@@ -6,7 +6,7 @@
 import { GhError, type Gh } from '../../gh';
 import { StoreError } from '../../store';
 import type { Invitation, Login, Organisation, Permission, RepositoryAccess, RepositoryRef, RepositoryVisibility } from '../../types';
-import { isLogin, projectIdOf, sameLogin } from './names';
+import { isLogin, projectIdOf, sameLogin, withoutHiddenCharacters } from './names';
 
 /** What one repository read tells the backend. */
 export interface RepositoryInfo {
@@ -119,11 +119,8 @@ function list(value: unknown, what: string): unknown[] {
   return value;
 }
 
-/** Zero-width characters (U+200B to U+200D, U+2060, U+FEFF): invisible on screen, yet they make two names differ. */
-const HIDDEN_CHARACTERS = /[\u200B-\u200D\u2060\uFEFF]/g;
-
 /** Text as GitHub sent it, without the hidden characters a profile may carry; anything else as it came. */
-const visible = (value: unknown): unknown => (typeof value === 'string' ? value.replace(HIDDEN_CHARACTERS, '') : value);
+const visible = (value: unknown): unknown => (typeof value === 'string' ? withoutHiddenCharacters(value) : value);
 
 function login(value: unknown, what: string): Login {
   const cleaned = visible(value);

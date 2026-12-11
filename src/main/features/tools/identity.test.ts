@@ -73,6 +73,22 @@ describe('identity', () => {
     expect(identity.email).toBe('ada@example.test');
   });
 
+  it.each([
+    ['zero width space', '​'],
+    ['zero width non-joiner', '‌'],
+    ['zero width joiner', '‍'],
+    ['word joiner', '⁠'],
+    ['byte order mark', '﻿'],
+  ])('removes a %s from the login, name and email GitHub gives', async (_case, hidden) => {
+    const user = JSON.stringify({ login: `${hidden}ada-example`, name: `${hidden}Ada ${hidden}Example${hidden}`, email: `${hidden}ada@example.test` });
+
+    await expect(identityFrom({ 'gh api user': exited(0, user) })).resolves.toEqual({
+      login: 'ada-example',
+      name: 'Ada Example',
+      email: 'ada@example.test',
+    });
+  });
+
   it('turns a missing or non-text name into null', async () => {
     for (const name of [null, undefined, 7]) {
       const user = JSON.stringify({ login: 'ada-example', name, email: 'ada@example.test' });
