@@ -67,6 +67,8 @@ export function createFakeIssues(me = 'ada-example') {
   const answers = new Map<string, RunResult>();
   /** How many more calls whose `<METHOD> <path>` starts with the key pass before one fails. */
   const failures = new Map<string, number>();
+  /** Calls whose `<METHOD> <path>` starts with the key wait until the hold is released, as a slow network would. */
+  const holds = new Map<string, Promise<void>>();
   let nextCommentId = COMMENT_ID_START;
   let clock = START;
   const moment = (): string => new Date((clock += 1000)).toISOString();
@@ -262,12 +264,17 @@ export function createFakeIssues(me = 'ada-example') {
     return failed(`The fake GitHub has no route '${verb} ${rest}'`);
   }
 
-  function api(args: string[], input: Record<string, unknown>): RunResult {
+  /** A `gh api` call's `<METHOD> <path>` and its query. */
+  function routeOf(args: string[]): { route: string; search: string } {
     const methodAt = args.indexOf('--method');
     const method = methodAt >= 0 ? args[methodAt + 1] : 'GET';
     const target = args.find((arg, index) => !arg.startsWith('-') && !args[index - 1]?.startsWith('-') && arg !== method)!;
     const [path, search = ''] = target.split('?');
-    const route = `${method} ${path}`;
+    return { route: `${method} ${path}`, search };
+  }
+
+  function api(args: string[], input: Record<string, unknown>): RunResult {
+    const { route, search } = routeOf(args);
     for (const [prefix, hook] of hooks) {
       if (route.startsWith(prefix)) {
         hooks.delete(prefix);
@@ -318,6 +325,10 @@ export function createFakeIssues(me = 'ada-example') {
   const runner: ProcessRunner = async (command, args, options) => {
     calls.push([command, ...args].join(' '));
     if (args[0] !== 'api') throw new Error(`The fake GitHub has no answer for 'gh ${args.join(' ')}'`);
+    const { route } = routeOf(args.slice(1));
+    for (const [prefix, hold] of holds) {
+      if (route.startsWith(prefix)) await hold;
+    }
     const input = args.includes('--input') ? (JSON.parse(options?.input ?? 'null') as Record<string, unknown>) : {};
     return api([...args.slice(1)], input);
   };
@@ -342,6 +353,15 @@ export function createFakeIssues(me = 'ada-example') {
     /** Fails a call to `<METHOD> <path prefix>`, once `after` such calls have passed, as a dropped connection would. */
     failNext(prefix: string, after = 0) {
       failures.set(prefix, after);
+    },
+    /** Holds every call to `<METHOD> <path prefix>` until the returned function is called. */
+    hold(prefix: string): () => void {
+      let release = (): void => undefined;
+      holds.set(prefix, new Promise<void>((resolve) => (release = resolve)));
+      return () => {
+        holds.delete(prefix);
+        release();
+      };
     },
   };
 }

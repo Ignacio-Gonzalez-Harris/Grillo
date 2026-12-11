@@ -9,7 +9,6 @@ import type { Store } from '../../../main/store/store';
 import type {
   Invitation,
   Organisation,
-  PrdStructure,
   Project,
   ProjectId,
   RecentProject,
@@ -20,7 +19,7 @@ import type { GrilloApi } from '../../../shared/ipc';
 import { AGENT_SCREEN } from '../../app/navigation';
 import type { ScreenParams } from '../../app/screens';
 import { badge, button } from '../../theme/components';
-import { REGENERATE_COMMAND, resumeCreation, startCreation, type Creation } from './create';
+import { regenerateMessage, resumeCreation, startCreation, type Creation } from './create';
 import { creatingPage } from './creating-page';
 import {
   FORM_STEPS,
@@ -34,14 +33,14 @@ import {
   type ProjectForm,
   type RepositoryMode,
 } from './form';
-import { cleanDomains, readLastMembership, saveLastMembership, type LastMembership } from './membership';
+import { cleanDomains, prefilledFrom, readLastMembership, saveLastMembership, type LastMembership } from './membership';
 import { reviewHead, reviewList } from './review-page';
 import { startPage, type RecentRow, type StartData } from './start-page';
 import { ideaCard, ideaHead } from './step-idea';
 import { peopleCard, peopleHead, roleAndDomains } from './step-people';
 import { structureCard, structureHead, structureRows } from './step-structure';
 import { modeSwitch, whereCard, whereHead } from './step-where';
-import { addSection, checkedStructure, structureProblem } from './structure';
+import { addSection, checkedStructure, editedStructure, renamedSections, structureProblem, type EditedStructure } from './structure';
 import { forgetUnstartedAgent, readUnstartedAgents, type UnstartedAgent } from './unstarted';
 import { dropReason, el, messageOf, note, pageActions, pageHead, plainReason, stepProgress, type Content } from './view';
 import type { Drafts, WizardContext } from './wizard';
@@ -80,7 +79,7 @@ type View =
   | { name: 'problem'; problem: ConnectProblem }
   | { name: 'invitee'; joined: Joined }
   | { name: 'creating'; creation: Creation }
-  | { name: 'structure'; project: ProjectId; structure: PrdStructure };
+  | { name: 'structure'; project: ProjectId; structure: EditedStructure };
 
 const date = (iso: string): string => iso.slice(0, 10);
 const isText = (value: unknown): value is string => typeof value === 'string';
@@ -275,7 +274,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
           project: idOf(invitation.repository),
           role: last?.role ?? '',
           domains: [...(last?.domains ?? [])],
-          prefilledFrom: last?.project ?? null,
+          prefilledFrom: prefilledFrom(last),
         },
       });
     });
@@ -604,7 +603,11 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   async function loadStructure(project: ProjectId): Promise<void> {
     show({ name: 'loading', text: 'Loading the PRD structure…' });
     try {
-      show({ name: 'structure', project, structure: checkedStructure(await store.getStructure(project), `the structure of ${project}`) });
+      show({
+        name: 'structure',
+        project,
+        structure: editedStructure(checkedStructure(await store.getStructure(project), `the structure of ${project}`)),
+      });
     } catch (error) {
       show({ name: 'failed', message: messageOf(error) });
     }
@@ -628,7 +631,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
         await grillo.invoke('agents:start', {
           kind: 'grilling',
           folder,
-          firstMessage: REGENERATE_COMMAND,
+          firstMessage: regenerateMessage(renamedSections(current.structure)),
           title: agentTitle('grilling', 'PRD'),
         });
         if (!disposed) navigate(PRD_SCREEN, { project: current.project });

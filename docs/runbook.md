@@ -155,7 +155,8 @@ The Project tab. It opens on **Your projects** (the projects opened on this lapt
 Open), the two ways in, **New project** and **Connect existing**, and **Pending invitations** (each with Accept).
 
 - **Accept** takes the GitHub repository invite in one click, then asks for your role (free text) and domains,
-  pre-filled from the last project you joined. "Save and open the project" saves them and opens the map.
+  pre-filled from the last project you joined; "Pre-filled from the last project you joined" shows only when that
+  project left a role or domains to fill in. "Save and open the project" saves them and opens the map.
 - **New project** and **Connect existing** walk the same four steps, one topic per page, each saying which step of
   four it is. Back keeps everything typed, and Cancel goes back to Your projects. Next is stopped only by that step's
   own problem, with the reason beside the control that caused it; the reason goes as soon as the control changes.
@@ -171,7 +172,8 @@ Open), the two ways in, **New project** and **Connect existing**, and **Pending 
      sections up or down, rename them, change their notes, remove them or add new ones. When connecting, it is
      folded until you press Edit, and it opens by itself if a section needs fixing.
   3. **People.** Type a GitHub login and press Invite; invites are sent when the project is created. Set your own
-     role and domains (pre-filled from the last project you joined). When connecting with write access only, inviting
+     role and domains (pre-filled from the last project you joined, with a line saying so only when that project left
+     a role or domains). When connecting with write access only, inviting
      is greyed out with the reason; admin access allows it.
   4. **Idea.** Write or paste text, with documents attached (text files), or paste or upload a transcript.
 - **The review page** lists each step's answers, with Change going back to that step and "Back to review" returning.
@@ -194,6 +196,10 @@ Open), the two ways in, **New project** and **Connect existing**, and **Pending 
 - **Editing the structure later.** The PRD view's "Edit structure and regenerate" opens this screen with the
   project (`{ project: '<owner>/<repo>' }`): edit the sections, then "Save and regenerate" saves
   `.grillo/structure.json` and starts a grilling agent with `/grillo-prd regenerate`; Cancel goes back unsaved.
+  When sections were renamed (each row is followed, so moving rows does not count), the first message names them:
+  `/grillo-prd regenerate renamed: [["Assumptions","Assumptions and risks"]]`, JSON `[old name, new name]` pairs.
+  The writer then moves the old name's tickets to the new name, keeps the section's text from the latest version,
+  opens no ticket for it and writes a new version. A section added and named is not a rename: it gets its ticket.
 - **Your last role and domains** are kept in the app data folder's `settings.json` under `lastMembership`.
 
 ## Map and tickets
@@ -201,7 +207,8 @@ Open), the two ways in, **New project** and **Connect existing**, and **Pending 
 The map and ticket screens arrive with their own stories. What already works underneath them, through `gh`:
 
 - **The map** is one issue titled "Map" with the label `wayfinder:map`. Its body holds five sections: destination,
-  notes, settled (one line per ticket, with its latest decision's gist), fog and out of scope. A ticket closed as out
+  notes, settled (one line per ticket, with its latest decision's gist, in ticket order), fog and out of scope. A
+  map an older Grillo wrote out of order is put in order by its next settled line. A ticket closed as out
   of scope shows only under Out of scope, even if it carried a decision. If two laptops change the map at the same
   moment Grillo writes its change again on the fresh map; if that keeps failing it says the map keeps changing, and
   trying again in a moment works.
@@ -275,6 +282,9 @@ built the map.
 - **Take** assigns the ticket to you, and **Send** to the member you pick. If someone else took it on another laptop
   first, the refusal shows and the ticket shows as locked to them. **Release** (on your own ticket) puts it back in
   the pool, unlocked. **Reassign** moves a held ticket to any member until it has an answer.
+- **Take, Release and a domain change show at once:** as soon as GitHub confirms the change, the ticket shows its new
+  state in the list and on its card, and the rest of the list is read again in the background. If that read fails,
+  the change stays on screen and the error shows above the list.
 - **Domains:** remove a tag with its ×, or add one from "Add a domain…" (the members' declared domains, and "no
   domain", which replaces every other tag). Every change here is a change by hand: it also writes the tags-by-hand
   comment, so no later tagging round changes those tags. Removing the last domain leaves "no domain"; removing "no
