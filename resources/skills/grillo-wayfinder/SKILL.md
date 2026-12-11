@@ -73,8 +73,9 @@ then answer the tickets, alone or together, until every question has an answer; 
 
 1. Run `gh auth status` and `gh repo view --json nameWithOwner,hasIssuesEnabled,defaultBranchRef`. If `gh` is signed
    out or issues are turned off, say so in one line and stop. Never fall back to local files or another tracker.
-2. Run `git fetch origin`, then `git merge --ff-only '@{upstream}'`, in the project folder. If either is refused, say so
-   in one line; you may still read GitHub, but write no file into `.grillo/` until a pull succeeds.
+2. Run `git fetch origin`, then `git merge --ff-only '@{upstream}'`, in the project folder. If either command fails,
+   wait a second and run both once more; only then treat the folder as not up to date. If the second try is refused too,
+   say so in one line; you may still read GitHub, but write no file into `.grillo/` until a pull succeeds.
 3. Make sure the labels exist (`gh label list --limit 200`): `wayfinder:map`, `wayfinder:grilling`,
    `wayfinder:research`, `wayfinder:prototype`, `wayfinder:task` and `domain:none`. Create a missing one with
    `gh label create <name>`; never rename or delete a label.

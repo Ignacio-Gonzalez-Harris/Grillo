@@ -89,7 +89,8 @@ words; cite it instead of writing a copy.
 
 **Numbering and saving.** A number never changes once pushed; PRD versions cite sources by it.
 
-1. `git fetch origin`, then `git merge --ff-only '@{upstream}'`.
+1. `git fetch origin`, then `git merge --ff-only '@{upstream}'`. If either command fails, wait a second and run both
+   once more; only then treat the folder as not up to date.
 2. The number is the next free one: the highest `n` among `.grillo/sources/S<n>.md`, plus one (`S1` when there is
    none).
 3. Write the file without a byte-order mark, then `git add .grillo/sources/S<n>.md` (that file only, never

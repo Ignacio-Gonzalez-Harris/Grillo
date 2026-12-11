@@ -71,7 +71,8 @@ It takes no argument: it always scores the latest version, the PRD the members r
 
 ## Saving a score
 
-1. `git fetch origin`, then `git merge --ff-only '@{upstream}'`.
+1. `git fetch origin`, then `git merge --ff-only '@{upstream}'`. If either command fails, wait a second and run both
+   once more; only then treat the folder as not up to date.
 2. Write the score to `.grillo/prd/v<n>.score.json`, `n` being the version you scored, without a byte-order mark. A
    score already there is replaced: that is a rerun.
 3. `git add .grillo/prd/v<n>.score.json` (that file only), `git commit -m "chore(grillo): score PRD version v<n>"`
