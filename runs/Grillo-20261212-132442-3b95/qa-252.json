@@ -1,0 +1,13 @@
+{
+  "run_id": "Grillo-20261212-132442-3b95",
+  "issue": 252,
+  "title": "Quit mid-meeting still leaves the ticket assigned on real GitHub: the release outlasts its time limit",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 253,
+  "merged_at": "2026-12-12T14:41:06Z",
+  "merge_commit": "3f56437428c394b1616ac2ba9a22e14c11d179c5",
+  "seam": "src/main/features/session/ (ticket-release.ts)",
+  "story": "Quitting Grillo mid-meeting now really releases the meeting's ticket on GitHub: the release has 20 seconds instead of 5 and needs one call fewer.",
+  "checks": [],
+  "no_qa_reason": "Superseded by the check `session/quit-mid-meeting` of issue 248 in this run, which this story makes pass; it was driven in the real app on this story's head commit before the merge (ticket unassigned about 7 seconds after the window closed)."
+}

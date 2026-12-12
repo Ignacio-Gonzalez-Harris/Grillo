@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261212-132442-3b95",
+  "issue": 252,
+  "title": "Quit mid-meeting still leaves the ticket assigned on real GitHub: the release outlasts its time limit",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-12T14:34:00Z",
+  "finished_at": "2026-12-12T14:41:06Z",
+  "outcome": "merged",
+  "pr": 253,
+  "summary": "The release on quit merged for issue 248 did not finish within its 5-second limit against real GitHub, so the ticket stayed assigned. The release now reads the login in one call, the limit is 20 seconds, and reaching the limit writes a warning line.",
+  "agents": [
+    {
+      "name": "dev-252",
+      "model": "opus",
+      "tokens_total": 99879,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-252-r1",
+      "model": "opus",
+      "tokens_total": 121710,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 154,
+    "review_seconds": 154,
+    "ci_seconds": null
+  },
+  "phases_note": "dev and review seconds are the sub-agents' own reported run times; the CI time was not measured.",
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [
+    "The time limit of the release on quit was decided without a measurement against real GitHub; the made-up store answers at once, so every test passed and only the real-app retest after the merge showed the ticket still assigned."
+  ],
+  "lessons_learned": [
+    "A time limit on a call chain that goes to GitHub is set from a measured run in the real app; here the release took about 7 seconds.",
+    "A fix that only the real app can prove is tested in the real app from its branch before the merge: start the app from a checkout of the pull request's head."
+  ],
+  "deferred": []
+}
