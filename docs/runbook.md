@@ -551,9 +551,10 @@ drive it by typing the protocol messages (`resources/skills/README.md`).
   that tab, so the other agents can take the ticket at once. When the tab is closed or ends on its own, Grillo also
   releases on GitHub each ticket that tab held in the running session, back to the pool with its open questions.
   When the session ends, the tickets its meeting agents still hold are released the same way, and so they are when
-  Grillo quits mid-meeting: the quit waits, with no question asked, until they are released, at most 5 seconds. A
+  Grillo quits mid-meeting: the quit waits, with no question asked, until they are released, at most 20 seconds. A
   release that fails or takes longer never stops the quit; its ticket stays assigned on GitHub until it is released
-  on the Tickets screen. A ticket already closed, back in the pool or held by another member is left
+  on the Tickets screen. One that takes longer leaves one warning line in Grillo's log, naming the project and the
+  tickets. A ticket already closed, back in the pool or held by another member is left
   alone. A release that fails shows in red above the open screen, naming the ticket, until Dismiss: release it on the
   Tickets screen. The skill's own release on Done, Skip and Jump is unchanged.
 - **The question at hand:** just before each question the agent writes `<n> of <m>` into the `question` file of its
