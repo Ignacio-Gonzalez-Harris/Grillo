@@ -155,7 +155,7 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
 
   function regenerate(project: Project): Promise<void> {
     return act(async () => {
-      const writer = await startRegenerate(grillo, project.folder);
+      const writer = await startRegenerate(grillo, project.id, project.folder);
       // The agent list may already show it, when its change arrived before this answer.
       startedWriter = agents.some(({ id }) => id === writer) ? null : writer;
       working.add(writer);

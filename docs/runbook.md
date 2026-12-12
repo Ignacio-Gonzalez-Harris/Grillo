@@ -200,6 +200,12 @@ Open), the two ways in, **New project** and **Connect existing**, and **Pending 
   `/grillo-prd regenerate renamed: [["Assumptions","Assumptions and risks"]]`, JSON `[old name, new name]` pairs.
   The writer then moves the old name's tickets to the new name, keeps the section's text from the latest version,
   opens no ticket for it and writes a new version. A section added and named is not a rename: it gets its ticket.
+- **A rename whose writer could not be started** (Claude Code missing, say) is not lost: from the save until a writer
+  has started with it, the pairs are kept in the app data folder's `settings.json` under `keptSectionRenames`, per
+  project. The next "Save and regenerate" or the PRD tab's **Regenerate** sends them; a further rename of the same
+  section is joined into one pair (`A` to `B`, then `B` to `C`, is sent as `A` to `C`), a name changed back or a
+  section removed since is dropped. They live on this laptop only. Once a writer has started with them they
+  are forgotten, so if that writer stops before it finishes, the rename is not sent again by any later regenerate.
 - **Your last role and domains** are kept in the app data folder's `settings.json` under `lastMembership`.
 
 ## Map and tickets
@@ -1006,7 +1012,8 @@ this laptop). A screen may open it on another project.
   self-contained page (styles inlined from the liquid glass tokens, nothing fetched) that opens in any browser. Files
   are named `<repo>-prd-v<n>.md` and `.html`; Grillo asks where to save them.
 - **Regenerate** starts `/grillo-prd regenerate` in a new "Grilling · PRD" tab and shows Writing; it is greyed while
-  a writer is working. **Edit structure and regenerate** opens the structure editor on the Project tab.
+  a writer is working. Section renames kept after a refused writer start are sent with it, once (see the structure
+  editor under The project screen). **Edit structure and regenerate** opens the structure editor on the Project tab.
   **Talk to an agent about this PRD** starts `/grillo-prd feedback` in a "Grilling · PRD feedback" tab and opens it.
 - **A closed (archived) project:** Talk to an agent, Edit structure and regenerate, Regenerate and the score's
   **Rerun** are greyed out, with "Archived: reopen the project to change anything." under the heading. Reading,

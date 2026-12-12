@@ -12,6 +12,7 @@ import { APP_TABS } from '../../app/navigation';
 import type { ScreenParams, ShellContext } from '../../app/screens';
 import * as screen from './index';
 import { LAST_MEMBERSHIP_KEY } from './membership';
+import { KEPT_RENAMES_KEY } from './renames';
 import { UNSTARTED_AGENTS_KEY } from './unstarted';
 
 // Made-up organisations, people, repositories and ideas only.
@@ -949,6 +950,52 @@ describe('project creation: editing the structure of an existing project', () =>
     expect(starts).toEqual([
       expect.objectContaining({ firstMessage: '/grillo-prd regenerate renamed: [["Assumptions","Assumptions and risks"]]' }),
     ]);
+  });
+
+  describe('a rename whose writer could not be started', () => {
+    const project = 'example-org/sample-project-1';
+    const rows = (root: HTMLElement) => root.querySelectorAll<HTMLElement>('.rows.structure > li');
+    const lastRow = (root: HTMLElement) => rows(root)[rows(root).length - 1];
+
+    /** Renames the last section ("Assumptions") and saves while the writer's start is refused. */
+    async function renamedWhileRefused() {
+      const context = app({ failAgentStarts: 1 });
+      const { store, root } = context;
+      await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-1' } });
+      await context.open({ project, view: 'structure' });
+      type(lastRow(root), 'input[aria-label="Section name"]', 'Open risks');
+      click(root, 'Save and regenerate');
+      await until(() => root.querySelector('.note.err') !== null, 'the refusal');
+      return context;
+    }
+
+    it('keeps the pairs for the project after a refused start, and none once a start succeeds', async () => {
+      const { root, settings, starts, navigate } = await renamedWhileRefused();
+      expect(settings.get(KEPT_RENAMES_KEY, [])).toEqual([{ project, renames: [['Assumptions', 'Open risks']] }]);
+
+      click(root, 'Save and regenerate');
+      await until(() => navigate.mock.calls.length > 0, 'the PRD view');
+
+      expect(starts).toEqual([expect.objectContaining({ firstMessage: '/grillo-prd regenerate renamed: [["Assumptions","Open risks"]]' })]);
+      expect(settings.get(KEPT_RENAMES_KEY, [])).toEqual([]);
+    });
+
+    it.each([
+      ['no further rename sends the kept pair', null, '/grillo-prd regenerate renamed: [["Assumptions","Open risks"]]'],
+      ['a further rename of the same section sends one joined pair', 'Known risks', '/grillo-prd regenerate renamed: [["Assumptions","Known risks"]]'],
+      ['a rename back to the first name sends the plain command', 'Assumptions', '/grillo-prd regenerate'],
+    ])('reopened and saved again: %s', async (_case, renamedAgain, firstMessage) => {
+      const context = await renamedWhileRefused();
+      const { root, starts, navigate } = context;
+
+      root.replaceChildren();
+      await context.open({ project, view: 'structure' });
+      if (renamedAgain !== null) type(lastRow(root), 'input[aria-label="Section name"]', renamedAgain);
+      click(root, 'Save and regenerate');
+      await until(() => navigate.mock.calls.length > 0, 'the PRD view');
+
+      expect(starts).toEqual([expect.objectContaining({ firstMessage })]);
+    });
   });
 
   it('keeps an unsaveable structure on screen with the reason, and Cancel goes back to the PRD view unsaved', async () => {
