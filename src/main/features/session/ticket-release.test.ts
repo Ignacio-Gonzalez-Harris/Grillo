@@ -7,7 +7,6 @@ import { createMemoryStore, type MemoryStore } from '../../store/memory';
 import type { NewTicket } from '../../store/store';
 import { heldTicketsIn, MEETING_HOLDS_FOLDER, releaseHoldsOf, TAB_FILE } from './holds';
 import {
-  QUIT_RELEASE_LIMIT_MS,
   releasingOnQuit,
   releasingStoppedTab,
   releasingTickets,
@@ -55,6 +54,11 @@ async function projectWithTickets(): Promise<{ store: MemoryStore; tickets: Tick
   return { store, tickets: { held, alsoHeld, closed, teammates, pool } };
 }
 
+/** The store as the app's GitHub store may be: its member read, through the project folder, never answers in time. */
+function withSilentMember(store: MemoryStore): MemoryStore {
+  return { ...store, currentMember: () => new Promise(() => undefined) };
+}
+
 async function assignees(store: MemoryStore): Promise<Record<number, string | null>> {
   const tickets = await store.listTickets(PROJECT);
   return Object.fromEntries(tickets.map((ticket) => [ticket.id.number, ticket.assignee]));
@@ -88,7 +92,7 @@ describe('releasing the tickets a stopped meeting agent held', () => {
     const tabStopped = releasingStoppedTab({
       letGo: releaseHoldsOf,
       session: () => ({ project: PROJECT, id: SESSION }),
-      release: releasingTickets(store, (message) => void reports.push(message)),
+      release: releasingTickets(withSilentMember(store), (message) => void reports.push(message)),
     });
 
     await tabStopped(project, 'tab-1');
@@ -122,7 +126,7 @@ describe('releasing the tickets a stopped meeting agent held', () => {
   });
 
   it.each([
-    ['reading the host', { currentMember: () => Promise.reject(new StoreError('backend', 'GitHub is down')) }],
+    ['reading the host', { signedInLogin: () => Promise.reject(new StoreError('backend', 'GitHub is down')) }],
     ['reading the ticket', { getTicket: () => Promise.reject(new StoreError('not-found', 'No such ticket')) }],
     ['a ticket the store answers with null', { getTicket: async () => null as never }],
     ['the release itself', { releaseTicket: () => Promise.reject(new StoreError('backend', 'GitHub is down')) }],
@@ -130,7 +134,7 @@ describe('releasing the tickets a stopped meeting agent held', () => {
     const { store: real, tickets } = await projectWithTickets();
     const reported = [tickets.held, tickets.alsoHeld];
     const store: ReleaseStore = {
-      currentMember: (project) => real.currentMember(project),
+      signedInLogin: () => real.signedInLogin(),
       getTicket: (id) => real.getTicket(id),
       releaseTicket: (id) => real.releaseTicket(id),
       ...failing,
@@ -188,7 +192,7 @@ describe('releasing the tickets the meeting agents still hold as Grillo quits', 
       ...[tickets.held, tickets.closed, tickets.teammates].map((ticket) => ({ session: SESSION, ticket, tab: 'tab-1' })),
       { session: SESSION, ticket: tickets.alsoHeld, tab: 'tab-2' },
     ]);
-    const quit = quitRig({ release: releasingTickets(store, () => undefined) });
+    const quit = quitRig({ release: releasingTickets(withSilentMember(store), () => undefined) });
     const first = quitEvent();
 
     quit.onQuit(first);
@@ -209,23 +213,42 @@ describe('releasing the tickets the meeting agents still hold as Grillo quits', 
     expect(again.held).toBe(false);
   });
 
-  it('quits once the time limit has passed when the release never answers', async () => {
+  it('waits for a release that answers within 20 seconds, and reports nothing', async () => {
     holding([{ session: SESSION, ticket: 3, tab: 'tab-1' }]);
-    const quit = quitRig({ release: () => new Promise(() => undefined) });
+    const quit = quitRig({ release: () => new Promise((answered) => setTimeout(answered, 19_999)) });
 
     quit.onQuit(quitEvent());
-    await vi.advanceTimersByTimeAsync(QUIT_RELEASE_LIMIT_MS - 1);
+    await vi.advanceTimersByTimeAsync(19_998);
     expect(quit.quits()).toBe(0);
     await vi.advanceTimersByTimeAsync(1);
 
     expect(quit.quits()).toBe(1);
+    expect(quit.reports).toEqual([]);
+  });
+
+  it('quits at 20 seconds when the release has not answered, reporting the project and the tickets left assigned', async () => {
+    holding([
+      { session: SESSION, ticket: 3, tab: 'tab-1' },
+      { session: SESSION, ticket: 4, tab: 'tab-2' },
+    ]);
+    const quit = quitRig({ release: () => new Promise(() => undefined) });
+
+    quit.onQuit(quitEvent());
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(quit.quits()).toBe(0);
+    expect(quit.reports).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(quit.quits()).toBe(1);
+    expect(quit.reports).toHaveLength(1);
+    expect(quit.reports[0]).toMatch(new RegExp(`^Grillo quit before tickets 3, 4 of ${PROJECT}, .*Release them on the Tickets screen\\.$`));
   });
 
   it.each([
     ['the store refuses', async () => {
       const { store } = await projectWithTickets();
       const refusing: ReleaseStore = {
-        currentMember: () => Promise.reject(new StoreError('backend', 'GitHub is down')),
+        signedInLogin: () => Promise.reject(new StoreError('backend', 'GitHub is down')),
         getTicket: (id) => store.getTicket(id),
         releaseTicket: (id) => store.releaseTicket(id),
       };

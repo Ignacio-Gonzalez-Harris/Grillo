@@ -8,8 +8,11 @@ import { sameLogin } from '../../store/github/repo/names';
 import type { Store } from '../../store/store';
 import type { ReleasedHold } from './holds';
 
-/** The store calls a release makes. */
-export type ReleaseStore = Pick<Store, 'currentMember' | 'getTicket' | 'releaseTicket'>;
+/**
+ * The store calls a release makes. The host is the signed-in login, one call: the member read goes through the project
+ * folder, too slow for a quit that waits on it.
+ */
+export type ReleaseStore = Pick<Store, 'signedInLogin' | 'getTicket' | 'releaseTicket'>;
 
 /** Releases the given tickets of a project; never rejects. */
 export type ReleaseTickets = (project: string, tickets: readonly number[]) => Promise<void>;
@@ -35,7 +38,7 @@ export function releasingTickets(store: ReleaseStore, report: (message: string) 
     if (distinct.length === 0) return;
     let host: string;
     try {
-      host = (await store.currentMember(project)).login;
+      host = await store.signedInLogin();
     } catch (error) {
       for (const ticket of distinct) report(releaseFailed(project, ticket, error));
       return;
@@ -78,7 +81,7 @@ export function releasingStoppedTab(deps: {
 }
 
 /** The longest Grillo's quit waits for the held tickets to be released: past it, the app quits all the same. */
-export const QUIT_RELEASE_LIMIT_MS = 5_000;
+export const QUIT_RELEASE_LIMIT_MS = 20_000;
 
 /** The part of Electron's `before-quit` event the quit hold uses: preventing it holds the quit. */
 export interface QuitEvent {
@@ -114,23 +117,36 @@ function heldOnQuit(deps: QuitReleaseDeps): { project: string; tickets: number[]
   return tickets.length > 0 ? { project: current.project, tickets } : null;
 }
 
-/** Settles once `work` settles or `limitMs` has passed, whichever comes first; never rejects. */
-function settledWithin(work: () => Promise<void>, limitMs: number): Promise<void> {
+/**
+ * Settles once `work` settles or `limitMs` has passed, whichever comes first, with whether `work` settled in time;
+ * never rejects.
+ */
+function settledWithin(work: () => Promise<void>, limitMs: number): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const limit = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, limitMs);
+  const limit = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), limitMs);
   });
   const done = Promise.resolve()
     .then(work)
-    .catch(() => undefined);
+    .then(
+      () => true,
+      () => true,
+    );
   return Promise.race([done, limit]).finally(() => clearTimeout(timer));
+}
+
+function releaseOutlasted(project: string, tickets: readonly number[]): string {
+  return (
+    `Grillo quit before tickets ${tickets.join(', ')} of ${project}, which the meeting agents held, were released: ` +
+    `the release took longer than ${QUIT_RELEASE_LIMIT_MS / 1_000} seconds. Release them on the Tickets screen.`
+  );
 }
 
 /**
  * Electron's `before-quit` listener: while the running session's meeting agents hold tickets, the quit is held, they
  * are released on the store, then the quit is asked for again, before the agents are stopped and their hold folders
- * go. It waits at most `QUIT_RELEASE_LIMIT_MS`; a release that fails or runs out of time never stops the quit. The quit
- * is held once: every later quit, one asked for while it waits included, goes straight through.
+ * go. It waits at most `QUIT_RELEASE_LIMIT_MS`; a release that fails or runs out of time never stops the quit, and one
+ * that runs out of time is reported, naming its project and tickets. The quit is held once: every later quit, one asked for while it waits included, goes straight through.
  */
 export function releasingOnQuit(deps: QuitReleaseDeps): (event: QuitEvent) => void {
   let heldOnce = false;
@@ -146,6 +162,9 @@ export function releasingOnQuit(deps: QuitReleaseDeps): (event: QuitEvent) => vo
     if (held === null) return;
     heldOnce = true;
     event.preventDefault();
-    void settledWithin(() => deps.release(held.project, held.tickets), QUIT_RELEASE_LIMIT_MS).then(() => deps.quit());
+    void settledWithin(() => deps.release(held.project, held.tickets), QUIT_RELEASE_LIMIT_MS).then((inTime) => {
+      if (!inTime) deps.report(releaseOutlasted(held.project, held.tickets));
+      deps.quit();
+    });
   };
 }
