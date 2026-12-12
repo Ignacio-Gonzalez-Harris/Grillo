@@ -544,9 +544,10 @@ drive it by typing the protocol messages (`resources/skills/README.md`).
   mid-ticket (closed, ended on its own, or stopped as Grillo quits), Grillo removes every hold whose `tab` file names
   that tab, so the other agents can take the ticket at once. When the tab is closed or ends on its own, Grillo also
   releases on GitHub each ticket that tab held in the running session, back to the pool with its open questions.
-  When the session ends, the tickets its meeting agents still hold are released the same way. Quitting Grillo only
-  lets go of the holds on this laptop: a ticket held then stays assigned on GitHub until it is released on the
-  Tickets screen. A ticket already closed, back in the pool or held by another member is left
+  When the session ends, the tickets its meeting agents still hold are released the same way, and so they are when
+  Grillo quits mid-meeting: the quit waits, with no question asked, until they are released, at most 5 seconds. A
+  release that fails or takes longer never stops the quit; its ticket stays assigned on GitHub until it is released
+  on the Tickets screen. A ticket already closed, back in the pool or held by another member is left
   alone. A release that fails shows in red above the open screen, naming the ticket, until Dismiss: release it on the
   Tickets screen. The skill's own release on Done, Skip and Jump is unchanged.
 - **The question at hand:** just before each question the agent writes `<n> of <m>` into the `question` file of its
@@ -669,7 +670,9 @@ separate session screen. **Start meeting** on the Map tab starts one (see Starti
   transcript) presses Esc first, which closes the menu without picking an option, waits until the screen is quiet,
   then types its line as a new message: the control wins over the menu. Live transcript lines heard while the menu
   shows are held and typed in order once it has gone, none lost, even if the channel was closed meanwhile. With no menu showing, no Esc is sent, so a running
-  turn is never interrupted. `/exit` typed by hand in the tab is the member's own keystrokes and is not checked.
+  turn is never interrupted. Grillo takes the screen for a menu only when the option beside the prompt glyph has a
+  neighbouring numbered option (the next number or the one before), so a line in the input box that starts with a
+  number and a full stop ("2. ...") is no menu. `/exit` typed by hand in the tab is the member's own keystrokes and is not checked.
 
 ## Grilling engine
 

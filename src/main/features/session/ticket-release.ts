@@ -1,7 +1,7 @@
 /**
- * Releasing on the store the tickets a meeting agent still held when its tab ended (exit, crash) or the session ended:
- * the agent never will, so each would stay assigned to the host with nothing answered. The skill's own release on
- * done, skip and jump stays as it is; this catches what it leaves behind.
+ * Releasing on the store the tickets a meeting agent still held when its tab ended (exit, crash), the session ended
+ * or Grillo quit: the agent never will, so each would stay assigned to the host with nothing answered. The skill's own
+ * release on done, skip and jump stays as it is; this catches what it leaves behind.
  */
 import type { AgentId } from '../../../shared/agents';
 import { sameLogin } from '../../store/github/repo/names';
@@ -74,5 +74,78 @@ export function releasingStoppedTab(deps: {
     if (current === null) return Promise.resolve();
     const tickets = released.filter((hold) => hold.session === current.id).map((hold) => hold.ticket);
     return deps.release(current.project, tickets);
+  };
+}
+
+/** The longest Grillo's quit waits for the held tickets to be released: past it, the app quits all the same. */
+export const QUIT_RELEASE_LIMIT_MS = 5_000;
+
+/** The part of Electron's `before-quit` event the quit hold uses: preventing it holds the quit. */
+export interface QuitEvent {
+  preventDefault(): void;
+}
+
+/** What releasing on quit reads and calls. */
+export interface QuitReleaseDeps {
+  /** The running session, or null when none runs. */
+  session(): SessionAtHand | null;
+  /** The project folders of the running agents. */
+  folders(): readonly string[];
+  /** The tickets held in the session in a project folder, read at once (`heldTicketsIn`). */
+  heldIn(projectFolder: string, sessionId: string): readonly number[];
+  release: ReleaseTickets;
+  /** Asks for the quit again (`app.quit`). */
+  quit(): void;
+  report(message: string): void;
+}
+
+/** The project and tickets the running session's agents hold; null when no session runs or they hold none. */
+function heldOnQuit(deps: QuitReleaseDeps): { project: string; tickets: number[] } | null {
+  const current = deps.session();
+  if (current === null) return null;
+  const tickets: number[] = [];
+  for (const folder of new Set(deps.folders())) {
+    try {
+      tickets.push(...deps.heldIn(folder, current.id));
+    } catch (error) {
+      deps.report(`Grillo could not read the tickets the meeting agents held, to release them as it quits: ${messageOf(error)}`);
+    }
+  }
+  return tickets.length > 0 ? { project: current.project, tickets } : null;
+}
+
+/** Settles once `work` settles or `limitMs` has passed, whichever comes first; never rejects. */
+function settledWithin(work: () => Promise<void>, limitMs: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, limitMs);
+  });
+  const done = Promise.resolve()
+    .then(work)
+    .catch(() => undefined);
+  return Promise.race([done, limit]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Electron's `before-quit` listener: while the running session's meeting agents hold tickets, the quit is held, they
+ * are released on the store, then the quit is asked for again, before the agents are stopped and their hold folders
+ * go. It waits at most `QUIT_RELEASE_LIMIT_MS`; a release that fails or runs out of time never stops the quit. The quit
+ * is held once: every later quit, one asked for while it waits included, goes straight through.
+ */
+export function releasingOnQuit(deps: QuitReleaseDeps): (event: QuitEvent) => void {
+  let heldOnce = false;
+  return (event) => {
+    if (heldOnce) return;
+    let held: ReturnType<typeof heldOnQuit>;
+    try {
+      held = heldOnQuit(deps);
+    } catch (error) {
+      deps.report(`Grillo could not tell which tickets to release as it quits: ${messageOf(error)}`);
+      return;
+    }
+    if (held === null) return;
+    heldOnce = true;
+    event.preventDefault();
+    void settledWithin(() => deps.release(held.project, held.tickets), QUIT_RELEASE_LIMIT_MS).then(() => deps.quit());
   };
 }

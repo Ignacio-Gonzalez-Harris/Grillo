@@ -1064,8 +1064,8 @@ describe('grilling session: per-agent channels', () => {
     });
   });
 
-  it('types nothing into a terminal agent before its runtime reports it ready, so a start-up question is never answered', async () => {
-    const setup = await rig();
+  /** The real agent runtime over made-up terminals, for what depends on Claude Code's screen. */
+  function terminalRuntime() {
     const ptys: FakePty[] = [];
     const runtime = createAgentRuntime({
       findClaude: () => '/opt/made-up/bin/claude',
@@ -1078,6 +1078,46 @@ describe('grilling session: per-agent channels', () => {
       env: {},
       events: { output: () => undefined, exited: () => undefined, listChanged: () => undefined },
     });
+    return { runtime, ptys };
+  }
+
+  it('types a transcript line starting with a number while the agent works with no Esc, and holds back no later line', async () => {
+    const setup = await rig();
+    const { runtime, ptys } = terminalRuntime();
+    setup.transcriber.answers.set(0, () => Promise.resolve('2. The ground floor first.'));
+    const host = createSessionHost({ store: setup.store, slices: setup.bus, transcriber: setup.transcriber, agents: runtime });
+    await host.startSession(PROJECT);
+    await host.tickConsent(HOST);
+    await host.setRecording(true);
+    const agentId = await runtime.startAgent({ kind: 'grilling', folder: '/memory/Grillo', title: 'Grilling', firstMessage: '' });
+    const pty = ptys[0];
+    pty.print('──────\r\n❯ ');
+    await host.setChannel(agentId, true);
+    await settle();
+    pty.print('──────\r\n❯ \r\n✻ Thinking…');
+    const typedBefore = pty.written.length;
+
+    setup.bus.publish(slice(0));
+    await settle();
+    // Claude Code redraws its input box without the rule above it, the typed line beside the prompt glyph.
+    pty.print('\x1b[2K❯ 2. The ground floor first.');
+    setup.bus.publish(slice(1));
+    await settle();
+    const using = host.useIt(agentId);
+    await settle();
+    await using;
+
+    expect(pty.written.slice(typedBefore)).toEqual([
+      '2. The ground floor first.',
+      `${LINE_BREAK}Words 1.`,
+      `${LINE_BREAK}use it`,
+      ENTER,
+    ]);
+  });
+
+  it('types nothing into a terminal agent before its runtime reports it ready, so a start-up question is never answered', async () => {
+    const setup = await rig();
+    const { runtime, ptys } = terminalRuntime();
     const host = createSessionHost({ store: setup.store, slices: setup.bus, transcriber: setup.transcriber, agents: runtime });
     await host.startSession(PROJECT);
     const firstMessage = '/grillo-meeting';

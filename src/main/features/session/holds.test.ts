@@ -3,7 +3,15 @@ import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentInfo } from '../../../shared/agents';
-import { MEETING_HOLDS_FOLDER, QUESTION_FILE, readTicketHolds, releaseHoldsOf, releasingHoldsOfStoppedTabs, TAB_FILE } from './holds';
+import {
+  heldTicketsIn,
+  MEETING_HOLDS_FOLDER,
+  QUESTION_FILE,
+  readTicketHolds,
+  releaseHoldsOf,
+  releasingHoldsOfStoppedTabs,
+  TAB_FILE,
+} from './holds';
 
 // Made-up session ids and tab ids only. The skill's own test checks these readings against the commands it runs.
 const SESSION = '2026-10-30-140000';
@@ -25,13 +33,14 @@ function projectWith(holds: Record<string, string | null>): string {
 }
 
 describe('reading the tickets a live session holds', () => {
-  it('reads only ticket folders whose tab file names a tab', async () => {
+  it('reads only ticket folders whose tab file names a tab, at once too (as the app quits)', async () => {
     const folder = projectWith({ '3': 'tab-1\n', '8': '', '12': null, notes: 'tab-2', '0': 'tab-3', '07': 'tab-4' });
 
     const holds = await readTicketHolds(folder, SESSION);
 
     expect(holds.map(({ ticket, agentId }) => ({ ticket, agentId }))).toEqual([{ ticket: 3, agentId: 'tab-1' }]);
     expect(holds[0].heldAt).toBeGreaterThan(0);
+    expect(heldTicketsIn(folder, SESSION)).toEqual([3]);
   });
 
   it.each([
@@ -64,7 +73,9 @@ describe('reading the tickets a live session holds', () => {
     const folder = projectWith({});
 
     expect(await readTicketHolds(folder, SESSION)).toEqual([]);
+    expect(heldTicketsIn(folder, SESSION)).toEqual([]);
     await expect(readTicketHolds(folder, '../..')).rejects.toThrow("'../..' is not a session id");
+    expect(() => heldTicketsIn(folder, '../..')).toThrow("'../..' is not a session id");
   });
 });
 

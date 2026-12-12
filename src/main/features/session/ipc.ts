@@ -7,16 +7,16 @@ import { speechModelPathIn } from '../transcription/model';
 import { createTranscriber } from '../transcription/transcriber';
 import { createWhisperEngine } from '../transcription/whisper-engine';
 import { announcingTranscriber, registerSessionChannels } from './channels';
-import { readTicketHolds, releaseHoldsOf, releasingHoldsOfStoppedTabs } from './holds';
+import { heldTicketsIn, readTicketHolds, releaseHoldsOf, releasingHoldsOfStoppedTabs } from './holds';
 import { createSessionHost, type SessionHost } from './session';
 import { skippingQuietSlices } from './silence';
-import { releasingStoppedTab, releasingTickets } from './ticket-release';
+import { releasingOnQuit, releasingStoppedTab, releasingTickets } from './ticket-release';
 
 /**
  * The live grilling session on IPC: the app's one store, the captured slices, whisper.cpp with the speech model the
  * transcription feature prepares (a slice too quiet to hold speech never reaches it), and the agent runtime the
  * session types or sends into. A tab that stops has its ticket holds let go of, and the tickets it held in the session
- * released on the store, as are those the meeting agents still hold when the session ends.
+ * released on the store, as are those the meeting agents still hold when the session ends or Grillo quits.
  */
 export function register({ ipc, settings }: FeatureContext): void {
   const engine = createWhisperEngine({ modelPath: speechModelPathIn(app.getPath('userData')) });
@@ -57,4 +57,16 @@ export function register({ ipc, settings }: FeatureContext): void {
   // grilling agent on this laptop, and assigned to the host on GitHub: Grillo lets go of both.
   const releaseStoppedTab = releasingStoppedTab({ letGo: releaseHoldsOf, session: () => host.state(), release: releaseTickets });
   observeAgentList(releasingHoldsOfStoppedTabs(releaseStoppedTab, console.warn));
+  // Before the agents feature's will-quit stops the tabs, while their hold folders still say what they hold.
+  app.on(
+    'before-quit',
+    releasingOnQuit({
+      session: () => host.state(),
+      folders: () => appAgentRuntime().list().map((agent) => agent.folder),
+      heldIn: heldTicketsIn,
+      release: releaseTickets,
+      quit: () => app.quit(),
+      report: console.warn,
+    }),
+  );
 }

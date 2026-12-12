@@ -39,7 +39,7 @@ const ENTER = '\r';
 /** The Esc key: closes a choice menu without picking an option. */
 const ESCAPE = '\x1b';
 /** A choice menu's option as its screen shows it with spaces removed: a number and a full stop (`1.Yes`). */
-const MENU_OPTION = /^\d+\./;
+const MENU_OPTION = /^(\d+)\./;
 const CLAUDE_COMMAND = 'claude';
 
 /** The part of a node-pty terminal the runtime uses. */
@@ -155,15 +155,29 @@ function showsPrompt(output: string): boolean {
   return visibleText(output).includes(PROMPT_SIGNATURE);
 }
 
+/** Whether the text shows option `number` of a menu: the number and a full stop, not the end of a longer number. */
+function showsOption(text: string, number: number): boolean {
+  return number > 0 && new RegExp(`(?<!\\d)${number}\\.`).test(text);
+}
+
 /**
- * Whether the screen shows a choice menu (a question the agent asks, a permission prompt): its latest prompt glyph
- * stands beside a numbered option, not right after the input box's rule. The glyph beside typed text in the input box,
- * redrawn without its rule, is no menu: Esc there would interrupt the agent's running turn.
+ * Whether the screen shows a choice menu (a question the agent asks, the folder-trust question, a permission prompt):
+ * its latest prompt glyph stands beside a numbered option, not right after the input box's rule, and a neighbouring
+ * option shows too (the next number after it, or the one before it since the input box last showed), as in every
+ * menu. The glyph beside typed text in the input box, redrawn without its rule, is no menu even when that text starts
+ * with a number: Esc there would interrupt the agent's running turn.
  */
 function menuOnScreen(screen: string): boolean {
   const visible = visibleText(screen);
   const at = visible.lastIndexOf(PROMPT_GLYPH);
-  return at >= 0 && !visible.startsWith(PROMPT_SIGNATURE, at - 1) && MENU_OPTION.test(visible.slice(at + PROMPT_GLYPH.length));
+  if (at < 0 || visible.startsWith(PROMPT_SIGNATURE, at - 1)) return false;
+  const option = MENU_OPTION.exec(visible.slice(at + PROMPT_GLYPH.length));
+  if (option === null) return false;
+  const number = Number(option[1]);
+  const inputBox = visible.lastIndexOf(PROMPT_SIGNATURE, at);
+  const before = visible.slice(inputBox < 0 ? 0 : inputBox + PROMPT_SIGNATURE.length, at);
+  const after = visible.slice(at + PROMPT_GLYPH.length + option[0].length);
+  return showsOption(after, number + 1) || showsOption(before, number - 1);
 }
 
 function isNonEmptyText(value: unknown): value is string {

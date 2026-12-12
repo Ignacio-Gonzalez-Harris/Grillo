@@ -371,6 +371,34 @@ describe('agent runtime', () => {
     const QUESTION_MENU =
       `${RULE}\r\n Which database should the sample app use?\r\n\x1b[1C❯ 1. Postgres\r\n   2. SQLite\r\n` +
       '   3. Type something.\r\n Enter to select · ↑/↓ to navigate · Esc to cancel';
+    /** A question the agent asks with its options described, the glyph beside the option `picked`. */
+    function officeMenu(picked: number): string {
+      const options = [
+        ['First floor (Recommended)', 'Small rooms, low risk.'],
+        ['Ground floor', 'Tests the busiest rooms.'],
+        ['Whole building at once', 'All four rooms on one day.'],
+        ['Type something else'],
+      ];
+      const lines = options.map(([option, description], at) => {
+        const line = `${at + 1 === picked ? ' ❯' : '  '} ${at + 1}. ${option}\r\n`;
+        return description === undefined ? line : `${line}      ${description}\r\n`;
+      });
+      return (
+        ' Ask · First office\r\n Which part of the office should get the app first?\r\n' +
+        `${lines.join('')} ↑/↓ to navigate · enter to select · esc to cancel`
+      );
+    }
+    /** The folder-trust question with its numbered options. */
+    const NUMBERED_TRUST_MENU =
+      `${RULE}\r\n Do you trust the files in this folder?\r\n /home/ada/demo-project\r\n` +
+      ' ❯ 1. Yes, proceed\r\n   2. No, exit\r\n Enter to confirm · Esc to exit';
+    /** Claude Code asking leave to run a command. */
+    const PERMISSION_PROMPT =
+      `${RULE}\r\n Bash command\r\n   npm test\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n` +
+      "   2. Yes, and don't ask again for npm test commands in /home/ada/demo-project\r\n" +
+      '   3. No, and tell Claude what to do differently (esc)';
+    /** The agent's answer above the input box, with a numbered list of its own. */
+    const NUMBERED_ANSWER = '● Sample steps:\r\n  1. Install\r\n  3. Test\r\n';
 
     async function readyAgent() {
       const started = setup();
@@ -382,7 +410,14 @@ describe('agent runtime', () => {
     it.each([
       ['the input box', READY_PROMPT, false],
       ['the input box redrawn around typed text, without its rule', `${READY_PROMPT}\x1b[2K❯ Sample answer 1. first`, false],
+      ['the input box redrawn without its rule, its text starting with a number', `${READY_PROMPT}\x1b[2K❯ 2. some text`, false],
+      ['the same below an answer with a numbered list', `${NUMBERED_ANSWER}${READY_PROMPT}\x1b[2K❯ 2. some text`, false],
       ['a question with numbered options', `${READY_PROMPT}${QUESTION_MENU}`, true],
+      ['a question with described options, the first picked', `${READY_PROMPT}${officeMenu(1)}`, true],
+      ['the same with a middle option picked', `${READY_PROMPT}${officeMenu(3)}`, true],
+      ['the same with the last option picked', `${READY_PROMPT}${officeMenu(4)}`, true],
+      ['the folder-trust question', NUMBERED_TRUST_MENU, true],
+      ['a permission prompt', `${READY_PROMPT}${PERMISSION_PROMPT}`, true],
       ['the next option picked with the arrow keys, only that line redrawn', `${QUESTION_MENU}\x1b[2A\x1b[2K❯ 2. SQLite`, true],
       ['the input box again once the question has gone', `${QUESTION_MENU}${READY_PROMPT}`, false],
     ])('is told apart from the input box: %s', async (_case, screen, menu) => {

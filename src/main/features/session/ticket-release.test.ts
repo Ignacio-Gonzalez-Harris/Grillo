@@ -1,12 +1,20 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StoreError } from '../../../shared/store';
 import { createMemoryStore, type MemoryStore } from '../../store/memory';
 import type { NewTicket } from '../../store/store';
-import { MEETING_HOLDS_FOLDER, releaseHoldsOf, TAB_FILE } from './holds';
-import { releasingStoppedTab, releasingTickets, type ReleaseStore } from './ticket-release';
+import { heldTicketsIn, MEETING_HOLDS_FOLDER, releaseHoldsOf, TAB_FILE } from './holds';
+import {
+  QUIT_RELEASE_LIMIT_MS,
+  releasingOnQuit,
+  releasingStoppedTab,
+  releasingTickets,
+  type QuitReleaseDeps,
+  type ReleaseStore,
+  type ReleaseTickets,
+} from './ticket-release';
 
 // Made-up project, logins, session ids and tab ids only.
 const PROJECT = 'example-org/grilling-demo';
@@ -135,5 +143,137 @@ describe('releasing the tickets a stopped meeting agent held', () => {
     reported.forEach((ticket, at) => {
       expect(reports[at]).toMatch(new RegExp(`^Grillo could not release ticket ${ticket} of ${PROJECT}, .*Release it on the Tickets screen\\.$`));
     });
+  });
+});
+
+describe('releasing the tickets the meeting agents still hold as Grillo quits', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** A quit as Electron's `before-quit` hands it over: held when prevented. */
+  function quitEvent() {
+    const event = { held: false, preventDefault: () => void (event.held = true) };
+    return event;
+  }
+
+  /** The quit hold over the running agents' project folders, its quits counted and its reports kept. */
+  function quitRig(deps: Partial<QuitReleaseDeps> & Pick<QuitReleaseDeps, 'release'>) {
+    const reports: string[] = [];
+    let quits = 0;
+    let quitted!: () => void;
+    const quitting = new Promise<void>((resolve) => {
+      quitted = resolve;
+    });
+    const onQuit = releasingOnQuit({
+      session: () => ({ project: PROJECT, id: SESSION }),
+      folders: () => (folder ? [folder] : []),
+      heldIn: heldTicketsIn,
+      quit: () => {
+        quits += 1;
+        quitted();
+      },
+      report: (message) => void reports.push(message),
+      ...deps,
+    });
+    return { onQuit, reports, quitting, quits: () => quits };
+  }
+
+  it('holds the quit, releases each ticket held in the session on the store, then quits; closed and a teammate\'s are left alone', async () => {
+    const { store, tickets } = await projectWithTickets();
+    holding([
+      ...[tickets.held, tickets.closed, tickets.teammates].map((ticket) => ({ session: SESSION, ticket, tab: 'tab-1' })),
+      { session: SESSION, ticket: tickets.alsoHeld, tab: 'tab-2' },
+    ]);
+    const quit = quitRig({ release: releasingTickets(store, () => undefined) });
+    const first = quitEvent();
+
+    quit.onQuit(first);
+    expect(first.held).toBe(true);
+    expect(quit.quits()).toBe(0);
+    await quit.quitting;
+    const again = quitEvent();
+    quit.onQuit(again);
+
+    expect(await assignees(store)).toEqual({
+      [tickets.held]: null,
+      [tickets.alsoHeld]: null,
+      [tickets.closed]: 'ada-example',
+      [tickets.teammates]: OTHER,
+      [tickets.pool]: null,
+    });
+    expect(quit.quits()).toBe(1);
+    expect(again.held).toBe(false);
+  });
+
+  it('quits once the time limit has passed when the release never answers', async () => {
+    holding([{ session: SESSION, ticket: 3, tab: 'tab-1' }]);
+    const quit = quitRig({ release: () => new Promise(() => undefined) });
+
+    quit.onQuit(quitEvent());
+    await vi.advanceTimersByTimeAsync(QUIT_RELEASE_LIMIT_MS - 1);
+    expect(quit.quits()).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(quit.quits()).toBe(1);
+  });
+
+  it.each([
+    ['the store refuses', async () => {
+      const { store } = await projectWithTickets();
+      const refusing: ReleaseStore = {
+        currentMember: () => Promise.reject(new StoreError('backend', 'GitHub is down')),
+        getTicket: (id) => store.getTicket(id),
+        releaseTicket: (id) => store.releaseTicket(id),
+      };
+      return releasingTickets(refusing, () => undefined);
+    }],
+    ['the release throws', async (): Promise<ReleaseTickets> => () => Promise.reject(new Error('Made-up failure'))],
+  ])('quits at once when the release fails: %s', async (_case, makeRelease) => {
+    holding([{ session: SESSION, ticket: 3, tab: 'tab-1' }]);
+    const quit = quitRig({ release: await makeRelease() });
+    const event = quitEvent();
+
+    quit.onQuit(event);
+    await quit.quitting;
+
+    expect(event.held).toBe(true);
+    expect(quit.quits()).toBe(1);
+  });
+
+  it('holds the quit only once: a quit asked for while it waits goes straight through', async () => {
+    holding([{ session: SESSION, ticket: 3, tab: 'tab-1' }]);
+    const quit = quitRig({ release: () => new Promise(() => undefined) });
+    const [first, meanwhile] = [quitEvent(), quitEvent()];
+
+    quit.onQuit(first);
+    quit.onQuit(meanwhile);
+
+    expect([first.held, meanwhile.held]).toEqual([true, false]);
+  });
+
+  it.each([
+    ['no session runs', { session: () => null }],
+    ['no agent runs', { folders: () => [] }],
+    ['the session\'s agents hold nothing', { heldIn: () => [] }],
+    ['what they hold cannot be read', { heldIn: () => { throw new Error('Made-up failure'); } }],
+  ] as [string, Partial<QuitReleaseDeps>][])('never holds the quit when %s', (_case, deps) => {
+    holding([{ session: SESSION, ticket: 3, tab: 'tab-1' }]);
+    let released = false;
+    const quit = quitRig({
+      release: async () => {
+        released = true;
+      },
+      ...deps,
+    });
+    const event = quitEvent();
+
+    quit.onQuit(event);
+
+    expect(event.held).toBe(false);
+    expect(released).toBe(false);
   });
 });
