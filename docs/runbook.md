@@ -204,8 +204,8 @@ Open), the two ways in, **New project** and **Connect existing**, and **Pending 
   has started with it, the pairs are kept in the app data folder's `settings.json` under `keptSectionRenames`, per
   project. The next "Save and regenerate" or the PRD tab's **Regenerate** sends them; a further rename of the same
   section is joined into one pair (`A` to `B`, then `B` to `C`, is sent as `A` to `C`), a name changed back or a
-  section removed since is dropped. They live on this laptop only, and a writer that started and then stopped
-  before it finished is not covered: regenerate again with the same rename from the structure editor.
+  section removed since is dropped. They live on this laptop only. Once a writer has started with them they
+  are forgotten, so if that writer stops before it finishes, the rename is not sent again by any later regenerate.
 - **Your last role and domains** are kept in the app data folder's `settings.json` under `lastMembership`.
 
 ## Map and tickets
