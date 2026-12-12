@@ -1,0 +1,49 @@
+{
+  "run_id": "Grillo-20261212-132442-3b95",
+  "issue": 247,
+  "title": "Keep a PRD section rename when the writer could not be started",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-12T13:24:42Z",
+  "finished_at": "2026-12-12T13:42:14Z",
+  "outcome": "merged",
+  "pr": 250,
+  "summary": "A section rename made in the structure editor was lost when the PRD writer could not be started right after the structure was saved. The rename pairs are now kept in the app's settings file on the laptop until a writer has started with them, and both Save and regenerate and the PRD tab's Regenerate send them.",
+  "agents": [
+    {
+      "name": "dev-247",
+      "model": "opus",
+      "tokens_total": 155585,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-247-r1",
+      "model": "opus",
+      "tokens_total": 147046,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-247-r2",
+      "model": "opus",
+      "tokens_total": 117951,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 410,
+    "review_seconds": 447,
+    "ci_seconds": null
+  },
+  "phases_note": "dev and review seconds are the sub-agents' own reported run times; the CI time was not measured.",
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "The made-up store (GRILLO_STORE=memory) names project folders under a `memory` folder at the drive root; an agent that needs a real folder there to start a writer must create it, and the cleanup of a drive-root folder is refused by the tools, so a person removes it."
+  ],
+  "lessons_learned": [
+    "To see a refused agent start in the running app, start it with the folder that holds the Claude Code command taken off PATH; a stand-in command on PATH that logs its input shows the first message."
+  ],
+  "deferred": []
+}

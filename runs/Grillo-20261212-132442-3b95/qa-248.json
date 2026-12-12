@@ -1,0 +1,32 @@
+{
+  "run_id": "Grillo-20261212-132442-3b95",
+  "issue": 248,
+  "title": "Release held tickets when Grillo quits mid-meeting, and never take a numbered line for a menu",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 251,
+  "merged_at": "2026-12-12T14:23:18Z",
+  "merge_commit": "fcaec25bfde475e37bd73a151e11cd64d59c8fcd",
+  "seam": "src/main/features/session/ (the quit) and src/main/features/agents/ (the menu check)",
+  "story": "Quitting Grillo in the middle of a meeting used to leave the meeting's ticket assigned to the host. Grillo now releases it before it quits, waiting at most 5 seconds. A numbered line Grillo types into an agent (a transcript line, a message) is no longer taken for a choice menu.",
+  "checks": [
+    {
+      "key": "session/quit-mid-meeting",
+      "criterion": "A quit with a running session whose agents hold tickets releases each before the app quits",
+      "steps": "With a meeting agent holding a ticket in a running session, close Grillo's window.",
+      "expected": "The window closes within a few seconds, and on GitHub the ticket has no assignee and is still open."
+    },
+    {
+      "key": "session/numbered-line-no-menu",
+      "criterion": "A numbered line Grillo types is delivered without Esc and holds back no later line",
+      "steps": "In a meeting, while the agent shows a plain question, send `2. Ground floor first, then 3. the top floor.` and then another line through the box under the terminal. Then press Skip question.",
+      "expected": "Both lines arrive in order, the agent's turn is not interrupted, and `skip` arrives as its own message."
+    },
+    {
+      "key": "session/real-menu-still-dismissed",
+      "criterion": "A real choice menu still counts as a menu",
+      "steps": "Ask the meeting agent for a multiple-choice question so a numbered menu shows. Press Skip question with the menu open.",
+      "expected": "The menu closes with no option picked and `skip` arrives as a new message."
+    }
+  ],
+  "no_qa_reason": null
+}

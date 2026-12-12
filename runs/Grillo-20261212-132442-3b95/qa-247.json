@@ -1,0 +1,20 @@
+{
+  "run_id": "Grillo-20261212-132442-3b95",
+  "issue": 247,
+  "title": "Keep a PRD section rename when the writer could not be started",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 250,
+  "merged_at": "2026-12-12T13:42:14Z",
+  "merge_commit": "6fa27bcfe8a345c6d1271cea6293afd33f81cd8b",
+  "seam": "src/renderer/screens/project-creation/ and src/renderer/screens/prd/agents.ts (the Regenerate message only)",
+  "story": "A section rename used to be lost when the PRD writer could not start after Save and regenerate. It is now kept on the laptop and sent once by the next Save and regenerate or Regenerate.",
+  "checks": [
+    {
+      "key": "project-creation/rename-kept-after-refused-start",
+      "criterion": "A refused writer start after Save and regenerate with a rename keeps the rename; the next Regenerate sends it once",
+      "steps": "Start Grillo with the Claude Code command off PATH. On a made-up project, open Edit structure and regenerate, rename one section and press Save and regenerate. Restart Grillo with Claude Code on PATH and press Regenerate on the PRD tab. Press Regenerate again later.",
+      "expected": "The first press shows the Claude Code not found refusal and the structure is saved. After the restart the writer's first message is the regenerate command followed by `renamed:` and the old and new name; no ticket is opened for the renamed section. The later Regenerate sends the plain command."
+    }
+  ],
+  "no_qa_reason": null
+}

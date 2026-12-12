@@ -1,0 +1,63 @@
+{
+  "run_id": "Grillo-20261212-132442-3b95",
+  "issue": 248,
+  "title": "Release held tickets when Grillo quits mid-meeting, and never take a numbered line for a menu",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-12T13:24:42Z",
+  "finished_at": "2026-12-12T14:23:18Z",
+  "outcome": "merged",
+  "pr": 251,
+  "summary": "Quitting Grillo mid-meeting left the meeting agents' tickets assigned, and a line starting with a number that Grillo typed into an agent could be read as a choice menu. The quit is now held once, for at most 5 seconds, while the held tickets are released; and text Grillo typed itself is no longer taken for a menu.",
+  "agents": [
+    {
+      "name": "dev-248",
+      "model": "opus",
+      "tokens_total": 251672,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-248-r1",
+      "model": "opus",
+      "tokens_total": 132892,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-248-r2",
+      "model": "opus",
+      "tokens_total": 169189,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-248-r3",
+      "model": "opus",
+      "tokens_total": 199927,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-248-r4",
+      "model": "opus",
+      "tokens_total": 169055,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1154,
+    "review_seconds": 1986,
+    "ci_seconds": null
+  },
+  "phases_note": "dev and review seconds are the sub-agents' own reported run times; the CI time was not measured.",
+  "rounds": {
+    "review": 4,
+    "ci": 1
+  },
+  "friction": [
+    "The menu check took four review rounds: the ticket first decided a 'neighbouring numbered option' rule, which reviews showed misses a real menu drawn in two output chunks and reads a decimal on the screen as an option; two further decision comments were needed before the rule settled on the development branch's check plus one exemption for text Grillo typed itself.",
+    "Two evidence rows (a quit with a ticket held, a control with a real menu open) cannot be reached on the made-up store; they were proven only by tests before the merge and by a real-app retest after it."
+  ],
+  "lessons_learned": [
+    "A rule that reads Claude Code's terminal screen is decided against real captured screens and both failure directions (a real menu missed, typed text taken for a menu) before the ticket is written; a missed real menu is the worse failure.",
+    "Prefer what the app knows (the text it typed itself) over guessing from what the screen shows."
+  ],
+  "deferred": []
+}
