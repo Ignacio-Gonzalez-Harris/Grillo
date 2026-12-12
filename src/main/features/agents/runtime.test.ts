@@ -460,6 +460,39 @@ describe('agent runtime', () => {
       expect(runtime.showsMenu(id)).toBe(true);
     });
 
+    it.each([
+      ['"1" unsent, then a permission prompt', '1', PERMISSION_PROMPT],
+      ['"1." unsent, then a permission prompt', '1.', PERMISSION_PROMPT],
+      ['"1" unsent, then a question', '1', QUESTION_MENU],
+      ['"1." unsent, then a question', '1.', QUESTION_MENU],
+      ['the first option\'s label unsent, then a question with it', '1. First floor', officeMenu(1)],
+      ['"2." unsent, then one option redrawn', '2.', `${QUESTION_MENU}\x1b[2A\x1b[2K❯ 2. SQLite`],
+    ])('still shows, and is dismissed with Esc, after text Grillo typed that a menu begins with: %s', async (_case, typed, menu) => {
+      const { runtime, id, pty } = await readyAgent();
+      runtime.write(id, typed);
+      pty.print(`\x1b[2K❯ ${typed}`);
+
+      pty.print(menu);
+      const shows = runtime.showsMenu(id);
+      void runtime.dismissMenu(id);
+
+      expect(shows).toBe(true);
+      expect(pty.written).toEqual([typed, '\x1b']);
+    });
+
+    it('takes a line Grillo typed after the person pressed Enter by hand for no menu: the person\'s key forgot the text before', async () => {
+      const { runtime, id, pty } = await readyAgent();
+      runtime.write(id, 'Sample words');
+      runtime.keystrokes(id, '\r');
+
+      runtime.write(id, '2. Ground floor, then 3. top floor.');
+      pty.print('\x1b[2K❯ 2. Ground floor, then 3. top floor.');
+      void runtime.dismissMenu(id);
+
+      expect(runtime.showsMenu(id)).toBe(false);
+      expect(pty.written).toEqual(['Sample words', '\r', '2. Ground floor, then 3. top floor.']);
+    });
+
     it("still shows after the person's own keystrokes, which are never taken for text Grillo typed", async () => {
       const { runtime, id, pty } = await readyAgent();
 

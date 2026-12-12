@@ -127,6 +127,18 @@ describe('agent IPC channels with GRILLO_AGENT_RUNTIME unset', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it("forgets the text Grillo typed once the person presses a key in the terminal view, so a menu's next option counts again", async () => {
+    const { grillo, ptys, runtime } = connectDefault();
+    const id = await grillo.invoke('agents:start', request);
+    ptys[0].print('──────\r\n❯ ');
+
+    runtime.write(id, '2. Ground floor, then 3. top floor.');
+    await grillo.invoke('agents:write', { id, text: '1' });
+    ptys[0].print('\x1b[2K❯ 2. Ground floor, then 3. top floor.1');
+
+    expect(runtime.showsMenu(id)).toBe(true);
+  });
+
   it("takes the live session's transcript slices into the agent's input box as they are spoken", async () => {
     const { grillo, ptys, runtime } = connectDefault();
     const id = await grillo.invoke('agents:start', request);

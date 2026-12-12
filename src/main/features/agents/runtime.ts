@@ -82,10 +82,13 @@ export interface AgentRuntime {
   startAgent(request: StartAgentRequest): Promise<AgentId>;
   /**
    * Types raw text Grillo writes (a control, a transcript line) into the agent's terminal, remembered until Enter so
-   * that text is never taken for a choice menu. A chat agent has no terminal and refuses it.
+   * its own numbers are never taken for a choice menu. A chat agent has no terminal and refuses it.
    */
   write(id: AgentId, text: string): void;
-  /** Passes the person's own keystrokes from the terminal view to the agent's terminal, untouched. Refused like `write`. */
+  /**
+   * Passes the person's own keystrokes from the terminal view to the agent's terminal, untouched, and forgets the text
+   * Grillo typed: the input box no longer holds it. Refused like `write`.
+   */
   keystrokes(id: AgentId, text: string): void;
   /**
    * Sends one whole, non-empty message: a chat message, or on a terminal agent the text, then Enter once the text's
@@ -138,7 +141,7 @@ interface RunningAgent {
   firstMessage: string;
   /** The latest output: what Claude Code's screen shows, for its prompt and its choice menus. */
   screen: string;
-  /** What Grillo typed into the input box since the last Enter: its own text, never a menu. */
+  /** What Grillo typed into the input box since the last Enter or the person's last key: its numbers make no menu. */
   typed: string;
   /** True until the prompt has first appeared and the first message has been typed. */
   awaitingPrompt: boolean;
@@ -174,31 +177,37 @@ function typeInto(agent: RunningAgent, text: string): void {
   agent.pty.write(text);
 }
 
-/** Whether the text beside the prompt glyph is what Grillo typed, whole or the beginning of it while it is echoed. */
-function showsTyped(besideGlyph: string, typed: string): boolean {
+/**
+ * What the screen shows past the text Grillo typed, when the text beside the prompt glyph is that text: what follows it
+ * once it shows whole, nothing while its beginning is still appearing. Undefined when the glyph stands beside anything
+ * else.
+ */
+function pastTypedText(besideGlyph: string, typed: string): string | undefined {
   const own = visibleText(typed);
-  return own !== '' && (besideGlyph.startsWith(own) || own.startsWith(besideGlyph));
+  if (own === '') return undefined;
+  if (own.startsWith(besideGlyph)) return '';
+  return besideGlyph.startsWith(own) ? besideGlyph.slice(own.length) : undefined;
 }
 
 /**
  * Whether the screen shows a choice menu (a question the agent asks, the folder-trust question, a permission prompt):
  * its latest prompt glyph stands beside a numbered option, not right after the input box's rule, and a neighbouring
  * option shows too (the next number after it, or the one before it since the input box last showed), as in every
- * menu. The glyph beside text Grillo typed (`typed`) in the input box, redrawn without its rule, is no menu whatever
- * numbers that text holds: Esc there would interrupt the agent's running turn.
+ * menu. When the glyph stands beside text Grillo typed (`typed`), only an option past that text counts as the next
+ * one, so its own numbers never make a menu: Esc there would interrupt the agent's running turn. A real menu always
+ * wins, since its next option follows whatever of it Grillo's text repeats.
  */
 function menuOnScreen(screen: string, typed: string): boolean {
   const visible = visibleText(screen);
   const at = visible.lastIndexOf(PROMPT_GLYPH);
   if (at < 0 || visible.startsWith(PROMPT_SIGNATURE, at - 1)) return false;
   const besideGlyph = visible.slice(at + PROMPT_GLYPH.length);
-  if (showsTyped(besideGlyph, typed)) return false;
   const option = MENU_OPTION.exec(besideGlyph);
   if (option === null) return false;
   const number = Number(option[1]);
   const inputBox = visible.lastIndexOf(PROMPT_SIGNATURE, at);
   const before = visible.slice(inputBox < 0 ? 0 : inputBox + PROMPT_SIGNATURE.length, at);
-  const after = visible.slice(at + PROMPT_GLYPH.length + option[0].length);
+  const after = pastTypedText(besideGlyph, typed) ?? besideGlyph.slice(option[0].length);
   return showsOption(after, number + 1) || showsOption(before, number - 1);
 }
 
@@ -483,7 +492,10 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       typeInto(find(id), text);
     },
     keystrokes(id, text) {
-      find(id).pty.write(text);
+      const agent = find(id);
+      // The input box no longer holds what Grillo typed.
+      agent.typed = '';
+      agent.pty.write(text);
     },
     send,
     showsMenu(id) {
