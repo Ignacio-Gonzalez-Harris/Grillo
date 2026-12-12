@@ -676,13 +676,13 @@ separate session screen. **Start meeting** on the Map tab starts one (see Starti
   transcript) presses Esc first, which closes the menu without picking an option, waits until the screen is quiet,
   then types its line as a new message: the control wins over the menu. Live transcript lines heard while the menu
   shows are held and typed in order once it has gone, none lost, even if the channel was closed meanwhile. With no menu showing, no Esc is sent, so a running
-  turn is never interrupted. Grillo takes the screen for a menu only when the option beside the prompt glyph has a
-  neighbouring numbered option (the next number or the one before). The numbers in text Grillo itself typed into the
-  input box (a control, a transcript line, a message: "2. ...", "1.2.3 ...") never make a menu, but a real menu always
-  wins, even when Grillo's unsent text is only "1." or the start of its first option; a key the person presses in the
-  terminal makes Grillo forget its text.
-  Not covered: a numbered line the person types or edits by hand and leaves unsent, and typed text that repeats a
-  menu option's own wording from its first character. `/exit` typed by hand in the tab is the member's own keystrokes and is not checked.
+  turn is never interrupted. Grillo takes the screen for a menu when the prompt glyph stands beside a number and a full
+  stop ("1. Yes"), not right after the input box's rule. The one exception is text Grillo itself typed (a control, a
+  transcript line, a message: "2. ...", "1.2.3 ..."), unsent or just sent, with no next numbered option after it: a
+  real menu always wins, even when Grillo's unsent text is only "1.". An Enter the person presses in the terminal
+  makes Grillo forget its unsent text; other keys and focus changes do not.
+  Not covered: a numbered line the person types or edits by hand and leaves unsent, and text Grillo typed that repeats
+  a menu option's own wording from its first character. `/exit` typed by hand in the tab is the member's own keystrokes and is not checked.
 
 ## Grilling engine
 

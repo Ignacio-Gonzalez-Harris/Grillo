@@ -397,8 +397,15 @@ describe('agent runtime', () => {
       `${RULE}\r\n Bash command\r\n   npm test\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n` +
       "   2. Yes, and don't ask again for npm test commands in /home/ada/demo-project\r\n" +
       '   3. No, and tell Claude what to do differently (esc)';
-    /** The agent's answer above the input box, with a numbered list of its own. */
-    const NUMBERED_ANSWER = '● Sample steps:\r\n  1. Install\r\n  3. Test\r\n';
+    /** Every real menu: each counts as a menu, whatever Grillo typed or sent before it. */
+    const REAL_MENUS: [string, string][] = [
+      ['a question with numbered options', QUESTION_MENU],
+      ['a question with described options', officeMenu(1)],
+      ['the folder-trust question', NUMBERED_TRUST_MENU],
+      ['a permission prompt', PERMISSION_PROMPT],
+    ];
+    /** Claude Code's spinner redrawn above the input box, its token count a decimal. */
+    const SPINNER = '\x1b[4A✻ Thinking… (3s · ↓ 2.1k tokens · esc to interrupt)';
 
     async function readyAgent() {
       const started = setup();
@@ -410,8 +417,6 @@ describe('agent runtime', () => {
     it.each([
       ['the input box', READY_PROMPT, false],
       ['the input box redrawn around typed text, without its rule', `${READY_PROMPT}\x1b[2K❯ Sample answer 1. first`, false],
-      ['the input box redrawn without its rule, its text starting with a number', `${READY_PROMPT}\x1b[2K❯ 2. some text`, false],
-      ['the same below an answer with a numbered list', `${NUMBERED_ANSWER}${READY_PROMPT}\x1b[2K❯ 2. some text`, false],
       ['a question with numbered options', `${READY_PROMPT}${QUESTION_MENU}`, true],
       ['a question with described options, the first picked', `${READY_PROMPT}${officeMenu(1)}`, true],
       ['the same with a middle option picked', `${READY_PROMPT}${officeMenu(3)}`, true],
@@ -420,6 +425,7 @@ describe('agent runtime', () => {
       ['a permission prompt', `${READY_PROMPT}${PERMISSION_PROMPT}`, true],
       ['the next option picked with the arrow keys, only that line redrawn', `${QUESTION_MENU}\x1b[2A\x1b[2K❯ 2. SQLite`, true],
       ['the input box again once the question has gone', `${QUESTION_MENU}${READY_PROMPT}`, false],
+      ['a spinner with a decimal token count', `${READY_PROMPT}\r\n${SPINNER}`, false],
     ])('is told apart from the input box: %s', async (_case, screen, menu) => {
       const { runtime, id, pty } = await readyAgent();
 
@@ -428,29 +434,40 @@ describe('agent runtime', () => {
       expect(runtime.showsMenu(id)).toBe(menu);
     });
 
+    it.each(REAL_MENUS)('counts as soon as its first option shows, its options arriving in two chunks: %s', async (_case, menu) => {
+      const { runtime, id, pty } = await readyAgent();
+      const secondOption = menu.indexOf(' 2. ');
+
+      pty.print(menu.slice(0, secondOption));
+      const afterFirstChunk = runtime.showsMenu(id);
+      pty.print(menu.slice(secondOption));
+
+      expect([afterFirstChunk, runtime.showsMenu(id)]).toEqual([true, true]);
+    });
+
     it.each([
       ['two numbers on one line', '2. Ground floor, then 3. top floor.'],
       ['two numbered lines', '1. The first floor.\n2. The ground floor.'],
       ['a version-like start', '1.2.3 is the version we ship.'],
-    ])('never takes the text it typed for one, still being echoed or whole, its box redrawn without its rule: %s', async (_case, text) => {
+    ])('never takes a line it typed for one, half-typed, whole or just sent, a spinner count after it: %s', async (_case, text) => {
       const { runtime, id, pty } = await readyAgent();
       const shown = text.replace(/\n/g, '\r\n  ');
       const half = Math.ceil(shown.length / 2);
+      const seen: boolean[] = [];
 
       runtime.write(id, text);
       pty.print(`\x1b[2K❯ ${shown.slice(0, half)}`);
-      const whileEchoing = runtime.showsMenu(id);
-      pty.print(`${shown.slice(half)}\r\n  ? for shortcuts`);
+      seen.push(runtime.showsMenu(id));
+      pty.print(`${shown.slice(half)}\r\n  ? for shortcuts${SPINNER}`);
+      seen.push(runtime.showsMenu(id));
+      runtime.write(id, '\r');
+      pty.print(`\x1b[2K❯ ${shown}\r\n${SPINNER}`);
+      seen.push(runtime.showsMenu(id));
 
-      expect([whileEchoing, runtime.showsMenu(id)]).toEqual([false, false]);
+      expect(seen).toEqual([false, false, false]);
     });
 
-    it.each([
-      ['a question with numbered options', QUESTION_MENU],
-      ['a question with described options', officeMenu(2)],
-      ['the folder-trust question', NUMBERED_TRUST_MENU],
-      ['a permission prompt', PERMISSION_PROMPT],
-    ])('still shows once the line it typed was entered: %s', async (_case, menu) => {
+    it.each(REAL_MENUS)('still counts right after a numbered line it typed was sent: %s', async (_case, menu) => {
       const { runtime, id, pty } = await readyAgent();
 
       runtime.write(id, '1. Yes');
@@ -461,13 +478,12 @@ describe('agent runtime', () => {
     });
 
     it.each([
-      ['"1" unsent, then a permission prompt', '1', PERMISSION_PROMPT],
-      ['"1." unsent, then a permission prompt', '1.', PERMISSION_PROMPT],
-      ['"1" unsent, then a question', '1', QUESTION_MENU],
-      ['"1." unsent, then a question', '1.', QUESTION_MENU],
+      ...REAL_MENUS.flatMap(([name, menu]): [string, string, string][] => [
+        [`"1" unsent, then ${name}`, '1', menu],
+        [`"1." unsent, then ${name}`, '1.', menu],
+      ]),
       ['the first option\'s label unsent, then a question with it', '1. First floor', officeMenu(1)],
-      ['"2." unsent, then one option redrawn', '2.', `${QUESTION_MENU}\x1b[2A\x1b[2K❯ 2. SQLite`],
-    ])('still shows, and is dismissed with Esc, after text Grillo typed that a menu begins with: %s', async (_case, typed, menu) => {
+    ])('still counts, and is dismissed with Esc, after text Grillo typed that it begins with: %s', async (_case, typed, menu) => {
       const { runtime, id, pty } = await readyAgent();
       runtime.write(id, typed);
       pty.print(`\x1b[2K❯ ${typed}`);
@@ -480,7 +496,7 @@ describe('agent runtime', () => {
       expect(pty.written).toEqual([typed, '\x1b']);
     });
 
-    it('takes a line Grillo typed after the person pressed Enter by hand for no menu: the person\'s key forgot the text before', async () => {
+    it('takes a line Grillo typed after the person pressed Enter by hand for no menu: the person\'s Enter forgot the text before', async () => {
       const { runtime, id, pty } = await readyAgent();
       runtime.write(id, 'Sample words');
       runtime.keystrokes(id, '\r');
@@ -493,13 +509,17 @@ describe('agent runtime', () => {
       expect(pty.written).toEqual(['Sample words', '\r', '2. Ground floor, then 3. top floor.']);
     });
 
-    it("still shows after the person's own keystrokes, which are never taken for text Grillo typed", async () => {
+    it('takes a line Grillo typed for no menu after a focus report from the terminal view, which changes nothing', async () => {
       const { runtime, id, pty } = await readyAgent();
+      runtime.write(id, '2. Ground floor, then 3. top floor.');
+      pty.print('\x1b[2K❯ 2. Ground floor, then 3. top floor.');
 
-      runtime.keystrokes(id, '1');
-      pty.print(QUESTION_MENU);
+      runtime.keystrokes(id, '\x1b[I');
+      runtime.keystrokes(id, '\x1b[O');
+      void runtime.dismissMenu(id);
 
-      expect(runtime.showsMenu(id)).toBe(true);
+      expect(runtime.showsMenu(id)).toBe(false);
+      expect(pty.written).toEqual(['2. Ground floor, then 3. top floor.', '\x1b[I', '\x1b[O']);
     });
 
     it('is dismissed with Esc, and the call resolves only once the screen has gone quiet', async () => {
