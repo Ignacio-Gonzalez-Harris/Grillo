@@ -313,6 +313,20 @@ describe('project creation: a new repository', () => {
     expect(sectionNames(root)).toEqual(['Sample section 1']);
   });
 
+  it('says nothing was pre-filled when the last project joined left the role and domains empty', async () => {
+    const { settings, root, open } = app();
+    settings.set(LAST_MEMBERSHIP_KEY, { project: 'example-org/sample-project-0', role: '', domains: [] });
+    await open();
+    click(root, 'New project');
+    await until(() => onWhere(root), 'the form');
+    type(root, REPOSITORY_NAME, 'sample-project-1');
+    walkTo(root, 'People');
+
+    const members = stepCard(root);
+    expect(members.querySelector<HTMLInputElement>('.field input')?.value).toBe('');
+    expect(text(members)).not.toContain('Pre-filled');
+  });
+
   it.each([
     [
       'no idea',
@@ -909,6 +923,32 @@ describe('project creation: editing the structure of an existing project', () =>
       { kind: 'grilling', folder: '/memory/Grillo/example-org/sample-project-1', firstMessage: '/grillo-prd regenerate', title: 'Grilling · PRD' },
     ]);
     expect(navigate).toHaveBeenCalledWith('prd', { project });
+  });
+
+  it('starts the writer with only the renamed section named, when one was renamed, moved and another added', async () => {
+    const { store, starts, root, navigate, open } = app();
+    const project = 'example-org/sample-project-1';
+    await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-1' } });
+    await open({ project, view: 'structure' });
+
+    const rows = () => root.querySelectorAll<HTMLElement>('.rows.structure > li');
+    const last = rows().length - 1;
+    type(rows()[last], 'input[aria-label="Section name"]', 'Assumptions and risks');
+    type(rows()[last], 'input[aria-label="Section note"]', 'What is still unverified, and what could go wrong');
+    click(rows()[last], '↑');
+    click(root, 'Add section');
+    type(rows()[rows().length - 1], 'input[aria-label="Section name"]', 'Sample added section');
+    click(root, 'Save and regenerate');
+    await until(() => navigate.mock.calls.length > 0, 'the PRD view');
+
+    expect((await store.getStructure(project)).sections.map((section) => section.name).slice(-3)).toEqual([
+      'Assumptions and risks',
+      'Release order',
+      'Sample added section',
+    ]);
+    expect(starts).toEqual([
+      expect.objectContaining({ firstMessage: '/grillo-prd regenerate renamed: [["Assumptions","Assumptions and risks"]]' }),
+    ]);
   });
 
   it('keeps an unsaveable structure on screen with the reason, and Cancel goes back to the PRD view unsaved', async () => {

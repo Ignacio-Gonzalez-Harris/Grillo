@@ -76,8 +76,8 @@ map-done rule"), so this skill leaves `disable-model-invocation` off. Started to
 not done and writes nothing.
 
 Before anything else, every command runs grillo-wayfinder's Step 0 (`grillo-wayfinder`, "Step 0: check GitHub and the
-project folder"). When its `git pull --ff-only` is refused, say so in one line and stop: a version written on a stale
-`main` would miss what other laptops saved.
+project folder"). When its `git fetch origin` or `git merge --ff-only '@{upstream}'` is refused, say so in one line and
+stop: a version written on a stale `main` would miss what other laptops saved.
 
 ## The section check
 
@@ -86,6 +86,19 @@ heading with nothing decided under it.
 
 1. Read `.grillo/structure.json` and re-read, fresh from GitHub, the map (Settled, Fog) and every ticket with its
    state and its Why it matters.
+   **Renamed sections.** After a member renames sections in the structure editor, Grillo starts
+   `/grillo-prd regenerate renamed: <pairs>`, where `<pairs>` is a JSON list of `[old name, new name]` pairs. Read it
+   as JSON, never by splitting on commas or brackets: a name is free text and may hold any of them. A section renamed
+   and given a new note is still a rename. For each pair, before step 2:
+   - every ticket, open or closed, whose Why it matters starts with the old name and `: ` counts for the new name:
+     rewrite that prefix to the new name and `: ` on each such ticket (`grillo-wayfinder`, "Making and changing
+     issues"), and on a fog line that starts with the old name. Work out every ticket's and fog line's new name from
+     the names they had before any rewrite, then rewrite each once: in a chain or a swap (`[["A","B"],["B","C"]]`),
+     A's tickets become B's and B's become C's, never A's twice;
+   - the section's decision is those tickets' decision: open no ticket and add no fog line for it;
+   - when writing the version, the latest version's text of the section under its old name is that section's text:
+     keep its statements and codes, under the new name, and change only what new decisions change.
+   The rename alone never stops the version: once every section has a decision, write a new version.
 2. List the structure sections that have **no decision**.
 3. For each such section:
    - an open ticket's Why it matters or a fog line already starts with its name: nothing to add, it is on its way;
@@ -132,7 +145,8 @@ heading with nothing decided under it.
 A version takes the next free number read from `main`, and a number never changes once pushed: other laptops and
 other versions cite it.
 
-1. `git pull --ff-only`.
+1. `git fetch origin`, then `git merge --ff-only '@{upstream}'`. If either command fails, wait a second and run both
+   once more; only then treat the folder as not up to date.
 2. The number is the highest `n` among `.grillo/prd/v<n>.md`, plus one (`1` when there is none). Never write to a
    file name that exists.
 3. Set the `version:` line to that number and `date:` to now. Write the file without a byte-order mark, then

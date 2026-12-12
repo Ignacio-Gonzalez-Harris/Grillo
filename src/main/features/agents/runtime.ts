@@ -24,17 +24,22 @@ export const ECHO_WAIT_MS = 10_000;
 /** The terminal's size until the terminal view sends its own. */
 export const INITIAL_COLS = 120;
 export const INITIAL_ROWS = 30;
-/** Enough of the latest output to hold Claude Code's whole input box while looking for its prompt. */
-const PROMPT_SCAN_CHARS = 4000;
+/** Enough of the latest output to hold Claude Code's whole input box, or a whole choice menu, on its screen. */
+const SCREEN_SCAN_CHARS = 4000;
 /** How many characters of output per typed character an echo may take, escape codes and redraws included. */
 const ECHO_SCAN_FACTOR = 4;
+const PROMPT_GLYPH = '❯';
 /**
  * Claude Code's input box, once escape codes and spaces are removed: a horizontal rule followed directly by the
- * prompt glyph. Its startup questions (trust this folder, use this MCP server) show the same glyph beside an
- * option, never right after a rule, so the first message is never typed into one of them.
+ * prompt glyph. Its choice menus (trust this folder, use this MCP server, a question the agent asks) show the same
+ * glyph beside an option, never right after a rule, so nothing is typed into one of them by mistake.
  */
-const PROMPT_SIGNATURE = '─❯';
+const PROMPT_SIGNATURE = `─${PROMPT_GLYPH}`;
 const ENTER = '\r';
+/** The Esc key: closes a choice menu without picking an option. */
+const ESCAPE = '\x1b';
+/** A choice menu's option as its screen shows it with spaces removed: a number and a full stop (`1.Yes`). */
+const MENU_OPTION = /^\d+\./;
 const CLAUDE_COMMAND = 'claude';
 
 /** The part of a node-pty terminal the runtime uses. */
@@ -82,6 +87,15 @@ export interface AgentRuntime {
    * echo has appeared and the terminal has gone quiet.
    */
   send(id: AgentId, text: string): Promise<void>;
+  /** Whether the agent's screen shows a choice menu, which would take typed text as its answer. A chat agent has none. */
+  showsMenu(id: AgentId): boolean;
+  /**
+   * With a choice menu on the screen: presses Esc, then resolves once the screen has gone quiet. With none, sends
+   * nothing and resolves at once: Esc would interrupt the agent's running turn. Rejects if the agent ends first.
+   */
+  dismissMenu(id: AgentId): Promise<void>;
+  /** Resolves once no choice menu shows on the agent's screen, at once when none does. Rejects if the agent ends first. */
+  menuClosed(id: AgentId): Promise<void>;
   /**
    * Resolves once the agent takes input: on a terminal agent, once Claude Code's prompt is up and the first message
    * has been sent, never while a start-up question shows. Rejects if the agent ends first or is unknown.
@@ -105,11 +119,11 @@ export class ClaudeNotFoundError extends Error {
   }
 }
 
-/** Text typed into the terminal whose Enter waits for its echo to settle. */
-interface EchoWait {
-  /** Takes the agent's next output. */
+/** Something waiting on the agent's output: typed text's echo before Enter, the screen going quiet, a menu closing. */
+interface OutputWait {
+  /** Takes the agent's next output, once the screen scan holds it. */
   watch(data: string): void;
-  /** Stops waiting at once, without pressing Enter: the agent has gone. */
+  /** Stops waiting at once, pressing nothing: the agent has gone. */
   cancel(): void;
 }
 
@@ -117,10 +131,12 @@ interface RunningAgent {
   info: AgentInfo;
   pty: Pty;
   firstMessage: string;
-  /** The latest output, kept only until the prompt has appeared. */
-  promptScan: string | undefined;
-  /** Typed text waiting for its echo to settle before Enter: the first message's and each sent message's. */
-  echoWaits: Set<EchoWait>;
+  /** The latest output: what Claude Code's screen shows, for its prompt and its choice menus. */
+  screen: string;
+  /** True until the prompt has first appeared and the first message has been typed. */
+  awaitingPrompt: boolean;
+  /** What waits on the agent's output: typed text's echo (the first message's, each sent message's), a menu closing. */
+  outputWaits: Set<OutputWait>;
   waitingTimer: ReturnType<typeof setTimeout> | undefined;
   /** Settles once the agent takes input (`ready`). */
   readiness: { promise: Promise<void>; resolve(): void; reject(error: Error): void };
@@ -137,6 +153,17 @@ function visibleText(output: string): string {
 
 function showsPrompt(output: string): boolean {
   return visibleText(output).includes(PROMPT_SIGNATURE);
+}
+
+/**
+ * Whether the screen shows a choice menu (a question the agent asks, a permission prompt): its latest prompt glyph
+ * stands beside a numbered option, not right after the input box's rule. The glyph beside typed text in the input box,
+ * redrawn without its rule, is no menu: Esc there would interrupt the agent's running turn.
+ */
+function menuOnScreen(screen: string): boolean {
+  const visible = visibleText(screen);
+  const at = visible.lastIndexOf(PROMPT_GLYPH);
+  return at >= 0 && !visible.startsWith(PROMPT_SIGNATURE, at - 1) && MENU_OPTION.test(visible.slice(at + PROMPT_GLYPH.length));
 }
 
 function isNonEmptyText(value: unknown): value is string {
@@ -203,7 +230,7 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
 
   function forget(agent: RunningAgent): void {
     clearTimeout(agent.waitingTimer);
-    for (const wait of [...agent.echoWaits]) wait.cancel();
+    for (const wait of [...agent.outputWaits]) wait.cancel();
     agent.readiness.reject(gone(agent.info.id));
     agents.delete(agent.info.id);
   }
@@ -214,7 +241,7 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
    */
   function typeThenEnter(agent: RunningAgent, text: string, done: { entered(): void; cancelled(): void }): void {
     // The scan holds the whole echo, however long the text: Claude Code redraws its input box around it.
-    const scanChars = Math.max(PROMPT_SCAN_CHARS, ECHO_SCAN_FACTOR * text.length);
+    const scanChars = Math.max(SCREEN_SCAN_CHARS, ECHO_SCAN_FACTOR * text.length);
     const expected = visibleText(text);
     let scan = '';
     let echoed = false;
@@ -222,7 +249,7 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
     const stop = (): void => {
       clearTimeout(echoTimer);
       clearTimeout(quietTimer);
-      agent.echoWaits.delete(wait);
+      agent.outputWaits.delete(wait);
     };
     const enterOnceQuiet = (): void => {
       echoed = true;
@@ -235,7 +262,7 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       }, ENTER_AFTER_QUIET_MS);
     };
     const echoTimer = setTimeout(enterOnceQuiet, ECHO_WAIT_MS);
-    const wait: EchoWait = {
+    const wait: OutputWait = {
       watch(data) {
         if (echoed) {
           enterOnceQuiet();
@@ -249,19 +276,15 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
         done.cancelled();
       },
     };
-    agent.echoWaits.add(wait);
+    agent.outputWaits.add(wait);
     agent.pty.write(text);
   }
 
-  function typeFirstMessageOnPrompt(agent: RunningAgent, data: string): void {
-    if (agent.promptScan === undefined) {
+  function typeFirstMessageOnPrompt(agent: RunningAgent): void {
+    if (!agent.awaitingPrompt || !showsPrompt(agent.screen)) {
       return;
     }
-    agent.promptScan = (agent.promptScan + data).slice(-PROMPT_SCAN_CHARS);
-    if (!showsPrompt(agent.promptScan)) {
-      return;
-    }
-    agent.promptScan = undefined;
+    agent.awaitingPrompt = false;
     if (agent.firstMessage === '') {
       agent.readiness.resolve();
       return;
@@ -297,8 +320,9 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       info: { id, kind: request.kind, title: request.title, folder: request.folder, waiting: false },
       pty,
       firstMessage: request.firstMessage,
-      promptScan: '',
-      echoWaits: new Set(),
+      screen: '',
+      awaitingPrompt: true,
+      outputWaits: new Set(),
       waitingTimer: undefined,
       readiness: readiness(),
     };
@@ -309,8 +333,9 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
         return;
       }
       deps.events.output(id, data);
-      for (const wait of [...agent.echoWaits]) wait.watch(data);
-      typeFirstMessageOnPrompt(agent, data);
+      agent.screen = (agent.screen + data).slice(-SCREEN_SCAN_CHARS);
+      for (const wait of [...agent.outputWaits]) wait.watch(data);
+      typeFirstMessageOnPrompt(agent);
       restartWaitingTimer(agent);
     });
     pty.onExit(({ exitCode }) => {
@@ -338,13 +363,79 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
 
   /**
    * Types the message, then presses Enter as a write of its own (Claude Code reads both in one write as a paste),
-   * once the echo has settled: an Enter that arrives earlier, as on a long line, is swallowed.
+   * once the echo has settled: an Enter that arrives earlier, as on a long line, is swallowed. A choice menu on the
+   * screen is dismissed first, so the message is never taken as its answer.
    */
   function send(id: AgentId, text: string): Promise<void> {
     return new Promise((resolve, reject) => {
       const agent = find(id);
       assertSendableMessage(text);
-      typeThenEnter(agent, text, { entered: resolve, cancelled: () => reject(gone(id)) });
+      const type = (): void => typeThenEnter(agent, text, { entered: resolve, cancelled: () => reject(gone(id)) });
+      if (menuOnScreen(agent.screen)) escapeMenu(agent).then(type, reject);
+      else type();
+    });
+  }
+
+  /** Resolves once the agent's output has stopped for ENTER_AFTER_QUIET_MS, or after ECHO_WAIT_MS of steady output. */
+  function quiet(agent: RunningAgent): Promise<void> {
+    return new Promise((resolve, reject) => {
+      let quietTimer: ReturnType<typeof setTimeout> | undefined;
+      const stop = (): void => {
+        clearTimeout(quietTimer);
+        clearTimeout(limitTimer);
+        agent.outputWaits.delete(wait);
+      };
+      const settle = (): void => {
+        stop();
+        resolve();
+      };
+      const limitTimer = setTimeout(settle, ECHO_WAIT_MS);
+      const wait: OutputWait = {
+        watch() {
+          clearTimeout(quietTimer);
+          quietTimer = setTimeout(settle, ENTER_AFTER_QUIET_MS);
+        },
+        cancel() {
+          stop();
+          reject(gone(agent.info.id));
+        },
+      };
+      agent.outputWaits.add(wait);
+      wait.watch('');
+    });
+  }
+
+  /** Presses Esc on the menu the screen shows; resolves once the screen has gone quiet. */
+  function escapeMenu(agent: RunningAgent): Promise<void> {
+    const settled = quiet(agent);
+    agent.pty.write(ESCAPE);
+    return settled;
+  }
+
+  async function dismissMenu(id: AgentId): Promise<void> {
+    const agent = find(id);
+    if (menuOnScreen(agent.screen)) await escapeMenu(agent);
+  }
+
+  function menuClosed(id: AgentId): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const agent = find(id);
+      if (!menuOnScreen(agent.screen)) {
+        resolve();
+        return;
+      }
+      const wait: OutputWait = {
+        watch() {
+          if (menuOnScreen(agent.screen)) return;
+          agent.outputWaits.delete(wait);
+          resolve();
+        },
+        cancel() {
+          agent.outputWaits.delete(wait);
+          reject(gone(id));
+        },
+      };
+      agent.outputWaits.add(wait);
     });
   }
 
@@ -355,6 +446,11 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       find(id).pty.write(text);
     },
     send,
+    showsMenu(id) {
+      return menuOnScreen(find(id).screen);
+    },
+    dismissMenu,
+    menuClosed,
     ready(id) {
       const agent = agents.get(id);
       return agent ? agent.readiness.promise : Promise.reject(new Error(`No agent with id '${id}'`));

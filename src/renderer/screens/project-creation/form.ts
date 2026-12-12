@@ -5,7 +5,7 @@
 import { DEFAULT_PRD_STRUCTURE } from '../../../main/store/defaults';
 import type { Login, Permission, PrdStructure, ProjectId, RepositoryAccess, RepositoryRef, RepositoryVisibility } from '../../../main/store/types';
 import type { Attachment, ProjectDraft, RepositoryChoice } from './create';
-import { cleanDomains, type LastMembership } from './membership';
+import { cleanDomains, prefilledFrom, type LastMembership } from './membership';
 import { structureProblem } from './structure';
 
 export type RepositoryMode = 'new' | 'connect';
@@ -77,7 +77,7 @@ export function newProjectForm(organisations: readonly Login[], last: LastMember
     invites: [],
     role: last?.role ?? '',
     domains: [...(last?.domains ?? [])],
-    prefilledFrom: last?.project ?? null,
+    prefilledFrom: prefilledFrom(last),
     ideaFormat: 'text',
     ideaText: '',
     transcript: '',

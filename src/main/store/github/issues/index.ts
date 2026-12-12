@@ -410,13 +410,10 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
     return read;
   }
 
+  /** The ticket issues, each once in number order; the list of every kind is read at the same time. */
   async function listTicketIssues(ref: RepositoryRef, state: IssueState): Promise<IssueData[]> {
-    const found = new Map<number, IssueData>();
-    for (const kind of TICKET_KINDS) {
-      for (const issue of await api.listIssues(ref, state, kindLabel(kind))) {
-        found.set(issue.number, issue);
-      }
-    }
+    const byKind = await Promise.all(TICKET_KINDS.map((kind) => api.listIssues(ref, state, kindLabel(kind))));
+    const found = new Map(byKind.flat().map((issue) => [issue.number, issue]));
     return [...found.values()].filter(isListedTicketIssue).sort((a, b) => a.number - b.number);
   }
 

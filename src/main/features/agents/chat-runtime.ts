@@ -128,6 +128,17 @@ export function createChatAgentRuntime(deps: ChatAgentRuntimeDeps): AgentRuntime
       const sent = deps.driver.send(id, text);
       if (!sent.ok) throw new Error(sent.reason);
     },
+    /** A chat agent has no screen, so no choice menu ever takes a message meant for it. */
+    showsMenu(id) {
+      find(id);
+      return false;
+    },
+    async dismissMenu(id) {
+      find(id);
+    },
+    async menuClosed(id) {
+      find(id);
+    },
     /** A chat agent takes messages as soon as it is started: the driver hands them over in turn. */
     async ready(id) {
       find(id);

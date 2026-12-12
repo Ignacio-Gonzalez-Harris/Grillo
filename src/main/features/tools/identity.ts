@@ -1,4 +1,5 @@
 import type { GitHubIdentity, IdentityFailure } from '../../../shared/tools';
+import { withoutHiddenCharacters } from '../../store/github/repo/names';
 import type { ProcessRunner } from './process-runner';
 
 /** The one error `identity()` throws; `reason` says what the member must do about it. */
@@ -28,8 +29,10 @@ function isObject(value: unknown): value is JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** Text GitHub sent, without its hidden characters (the store's one list of them); null when nothing is left. */
 function nonEmptyText(value: unknown): string | null {
-  return typeof value === 'string' && value !== '' ? value : null;
+  const text = typeof value === 'string' ? withoutHiddenCharacters(value) : '';
+  return text !== '' ? text : null;
 }
 
 /** The primary address. GitHub lists it only to a sign-in allowed to read it; null otherwise. */

@@ -58,6 +58,7 @@ import {
   tagChoices,
   withoutTag,
   withTag,
+  withTicket,
   type TicketDetail,
   type TicketsView,
 } from './tickets-data';
@@ -130,6 +131,8 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   let agents: readonly AgentInfo[] = [];
   /** Bumped on every detail read, so a slower earlier read never overwrites a later one. */
   let detailRead = 0;
+  /** Bumped on every list read and every ticket a write shows, so a slower earlier read never overwrites either. */
+  let listRead = 0;
 
   function set(next: Phase): void {
     if (disposed) return;
@@ -170,9 +173,27 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     }
   }
 
+  /** Reads the list again; a read a newer one replaced neither shows nor fails, since the newer one decides. */
   async function reload(project: ProjectId): Promise<void> {
-    const view = await readTicketsView(store, project);
+    const read = ++listRead;
+    let view: TicketsView;
+    try {
+      view = await readTicketsView(store, project);
+    } catch (error) {
+      if (read !== listRead) return;
+      throw error;
+    }
+    if (read !== listRead) return;
     await loadDetail(pickSelected(view));
+    if (read !== listRead) return;
+    set({ name: 'ready', project, view });
+  }
+
+  /** Shows the ticket a write returned, in the list and on its card, without waiting for the list to be read again. */
+  function showTicket(project: ProjectId, ticket: unknown): void {
+    if (phase.name !== 'ready' || phase.project !== project) return;
+    const view = withTicket(phase.view, ticket);
+    listRead += 1;
     set({ name: 'ready', project, view });
   }
 
@@ -205,6 +226,21 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
       editor = null;
       await reload(project);
     });
+  }
+
+  /**
+   * A write that returns its ticket (Take, Release, a tag change): once it succeeded the ticket shows at once, and the
+   * list is read again in the background, whose failure shows above the list and leaves the shown state in place.
+   */
+  async function writeTicket(work: () => Promise<Ticket>): Promise<void> {
+    let shown = false;
+    await act(async (project) => {
+      const ticket = await work();
+      editor = null;
+      showTicket(project, ticket);
+      shown = true;
+    });
+    if (shown) await refresh();
   }
 
   /** A merge or close from this screen: the map-done rule's screen path starts the PRD writer. */
@@ -400,7 +436,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
         remove.type = 'button';
         remove.disabled = busy;
         remove.setAttribute('aria-label', `Remove ${names[index]}`);
-        remove.addEventListener('click', () => void write(() => store.tagTicketByHand(ticket.id, withoutTag(ticket, names[index]))));
+        remove.addEventListener('click', () => void writeTicket(() => store.tagTicketByHand(ticket.id, withoutTag(ticket, names[index]))));
         tag.append(remove);
       });
     }
@@ -411,7 +447,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
       add.disabled = busy;
       add.addEventListener('change', () => {
         const tag = add.value;
-        if (tag !== '') void write(() => store.tagTicketByHand(ticket.id, withTag(ticket, tag)));
+        if (tag !== '') void writeTicket(() => store.tagTicketByHand(ticket.id, withTag(ticket, tag)));
       });
       parts.push(add);
     }
@@ -452,7 +488,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
       const take = button('Take', {
         variant: launch.button ? undefined : 'primary',
         disabled: busy,
-        onClick: () => void write(() => store.claimTicket(ticket.id)),
+        onClick: () => void writeTicket(() => store.claimTicket(ticket.id)),
       });
       const send = memberAction('Send', 'Send to…', others, member, (login) => store.sendTicket(ticket.id, login));
       return [el('div', 'row', [...first, take, ...send, el('span', 'spacer'), ...manageActions(ticket, view)]), ...hint];
@@ -460,7 +496,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
 
     const rows: HTMLElement[] = [];
     if (isMine(ticket, member)) {
-      const release = button('Release', { disabled: busy, onClick: () => void write(() => store.releaseTicket(ticket.id)) });
+      const release = button('Release', { disabled: busy, onClick: () => void writeTicket(() => store.releaseTicket(ticket.id)) });
       rows.push(
         el('div', 'row', [
           ...first,

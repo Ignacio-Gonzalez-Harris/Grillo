@@ -20,6 +20,14 @@ export const WAYFINDER_COMMAND = '/grillo-wayfinder';
 /** Regenerates the PRD in the current structure (resources/skills/README.md, Commands). */
 export const REGENERATE_COMMAND = '/grillo-prd regenerate';
 
+/**
+ * The writer's first message after the structure was saved: the regenerate command, followed, when sections were
+ * renamed, by `renamed: ` and the `[old name, new name]` pairs as JSON, since section names are free text.
+ */
+export function regenerateMessage(renames: readonly (readonly [string, string])[]): string {
+  return renames.length === 0 ? REGENERATE_COMMAND : `${REGENERATE_COMMAND} renamed: ${JSON.stringify(renames)}`;
+}
+
 /** The idea's source file, relative to the project folder with `/` between folders (docs/store-layout.md). */
 export function sourcePath(code: string): string {
   return `.grillo/sources/${code}.md`;

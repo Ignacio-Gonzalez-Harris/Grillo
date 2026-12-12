@@ -16,6 +16,7 @@ const PROJECT = 'example-org/grilling-demo';
 const HOST = 'ada-example';
 const OTHER = 'ben-example';
 const ENTER = '\r';
+const ESCAPE = '\x1b';
 const START = new Date('2026-10-24T09:15:00.000Z');
 
 /** Every made-up slice carries its own number in its first sample, so the fake transcriber knows which it got. */
@@ -39,11 +40,15 @@ class FakeTranscriber implements Transcriber {
   }
 }
 
-/** Terminal agents: what was typed into each of them, write by write. The terminal path types; it never sends. */
+/**
+ * Terminal agents: what was typed into each of them, write by write. The terminal path types; it never sends. A test
+ * opens a choice menu on an agent's screen; Esc closes it, after a quiet moment.
+ */
 class FakeAgents {
   readonly choice = 'terminal';
   readonly typed = new Map<string, string[]>();
   private readonly running = new Set<string>();
+  private readonly menus = new Map<string, Array<() => void>>();
 
   add(...ids: string[]): void {
     for (const id of ids) {
@@ -76,6 +81,32 @@ class FakeAgents {
   text(id: string): string {
     return (this.typed.get(id) ?? []).join('');
   }
+
+  openMenu(id: string): void {
+    this.menus.set(id, []);
+  }
+
+  closeMenu(id: string): void {
+    const waiting = this.menus.get(id) ?? [];
+    this.menus.delete(id);
+    for (const closed of waiting) closed();
+  }
+
+  showsMenu(id: string): boolean {
+    return this.menus.has(id);
+  }
+
+  async dismissMenu(id: string): Promise<void> {
+    if (!this.menus.has(id)) return;
+    this.write(id, ESCAPE);
+    await new Promise((resolve) => setTimeout(resolve, ENTER_AFTER_QUIET_MS));
+    this.closeMenu(id);
+  }
+
+  menuClosed(id: string): Promise<void> {
+    const waiting = this.menus.get(id);
+    return waiting === undefined ? Promise.resolve() : new Promise((resolve) => waiting.push(resolve));
+  }
 }
 
 interface Rig {
@@ -88,7 +119,9 @@ interface Rig {
 
 let now: Date;
 
-async function rig(overrides: { store?: SessionStore; holds?: SessionHostDeps['holds'] } = {}): Promise<Rig> {
+async function rig(
+  overrides: Partial<Pick<SessionHostDeps, 'holds' | 'releaseTickets' | 'report'>> & { store?: SessionStore } = {},
+): Promise<Rig> {
   now = new Date(START);
   const store = createMemoryStore({ now: () => now });
   await store.createProject({ newRepository: { organisation: 'example-org', name: 'grilling-demo' } });
@@ -96,7 +129,7 @@ async function rig(overrides: { store?: SessionStore; holds?: SessionHostDeps['h
   const bus = createSliceBus();
   const transcriber = new FakeTranscriber();
   const agents = new FakeAgents();
-  const host = createSessionHost({ store: overrides.store ?? store, slices: bus, transcriber, agents, holds: overrides.holds });
+  const host = createSessionHost({ ...overrides, store: overrides.store ?? store, slices: bus, transcriber, agents });
   return { host, store, bus, transcriber, agents };
 }
 
@@ -318,6 +351,36 @@ describe("grilling session: each meeting agent's ticket at hand", () => {
   });
 });
 
+describe('grilling session: tickets the meeting agents still hold when it ends', () => {
+  it('are released on the store, those of every agent of the session; a hold folder it cannot read is reported, not thrown', async () => {
+    const released: [string, number[]][] = [];
+    const reports: string[] = [];
+    let readable = true;
+    const setup = await rig({
+      holds: async (_folder, sessionId) => {
+        if (!readable) throw new Error('EACCES: permission denied');
+        return sessionId === setup.host.state()?.id
+          ? [{ ticket: 3, agentId: 'tab-1', heldAt: 100 }, { ticket: 5, agentId: 'tab-2', heldAt: 200 }]
+          : [];
+      },
+      releaseTickets: async (project, tickets) => void released.push([project, [...tickets]]),
+      report: (message) => void reports.push(message),
+    });
+    setup.agents.add('tab-1', 'tab-2');
+
+    await setup.host.startSession(PROJECT);
+    await setup.host.endSession();
+    readable = false;
+    now = new Date(START.getTime() + 60_000);
+    await setup.host.startSession(PROJECT);
+    await setup.host.endSession();
+
+    expect(released).toEqual([[PROJECT, [3, 5]], [PROJECT, []]]);
+    expect(reports).toEqual(['Grillo could not read the tickets the meeting agents held, to release them: EACCES: permission denied']);
+    expect(setup.host.state()).toBeNull();
+  });
+});
+
 describe('grilling session: what the store hands back', () => {
   function storeAnswering(changes: Partial<SessionStore>, real: MemoryStore): SessionStore {
     return {
@@ -515,6 +578,7 @@ describe('grilling session: the recording switch and the transcript file', () =>
     ['empty text', () => Promise.resolve(''), 'silent'],
     ['only spaces and line breaks', () => Promise.resolve(' \r\n\t '), 'silent'],
     ['a non-speech marker', () => Promise.resolve(' [BLANK_AUDIO] '), 'silent'],
+    ['a filler the speech engine makes up for silence', () => Promise.resolve(' Thank you. '), 'silent'],
   ])('leaves %s out of the transcript and goes on', async (_case, answer, outcome) => {
     const { host, store, bus, transcriber } = await recordingRig();
     const { id } = host.state()!;
@@ -912,6 +976,92 @@ describe('grilling session: per-agent channels', () => {
 
     expect(await refusal(call()(host))).toBe('invalid');
     expect(agents.typed.get('a1')).toEqual([]);
+  });
+
+  describe('a choice menu on the agent\'s screen', () => {
+    const CONTROLS: [string, (host: SessionHost) => Promise<void>, string][] = [
+      ['use it', (host) => host.useIt('a1'), 'use it'],
+      ['skip', (host) => host.skip('a1'), 'skip'],
+      ['jump', (host) => host.jump('a1', 6), 'jump 6'],
+      ['the mode', (host) => host.typeMode('a1', 'listen'), 'mode: listen'],
+      ['the presence', (host) => host.typePresent('a1', [HOST]), `present: ${HOST}`],
+      ['the session file', (host) => host.tellSession('a1'), 'session: .grillo/sessions/2026-10-24-091500.md'],
+    ];
+
+    it.each(CONTROLS)('is dismissed with Esc before %s is typed, after a quiet moment; with none, no Esc is sent', async (_case, press, line) => {
+      const withMenu = await channelRig('a1');
+      withMenu.agents.openMenu('a1');
+
+      const pressing = press(withMenu.host);
+      await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS - 1);
+      expect(withMenu.agents.typed.get('a1')).toEqual([ESCAPE]);
+      await settle();
+      await pressing;
+      const withoutMenu = await channelRig('a1');
+      const pressingAgain = press(withoutMenu.host);
+      await settle();
+      await pressingAgain;
+
+      expect(withMenu.agents.typed.get('a1')).toEqual([ESCAPE, line, ENTER]);
+      expect(withoutMenu.agents.typed.get('a1')).toEqual([line, ENTER]);
+    });
+
+    it('holds the transcript lines heard while it shows, and types them in order once it has gone, none lost', async () => {
+      const { host, agents, bus } = await channelRig('a1');
+      await host.setChannel('a1', true);
+      await settle();
+      agents.typed.set('a1', []);
+      bus.publish(slice(0));
+      await settle();
+
+      agents.openMenu('a1');
+      bus.publish(slice(1));
+      bus.publish(slice(2));
+      await settle();
+      expect(agents.typed.get('a1')).toEqual(['Words 0.']);
+      agents.closeMenu('a1');
+      bus.publish(slice(3));
+      await settle();
+
+      expect(agents.typed.get('a1')).toEqual(['Words 0.', `${LINE_BREAK}Words 1.`, `${LINE_BREAK}Words 2.`, `${LINE_BREAK}Words 3.`]);
+    });
+
+    it('still types the lines it held once it has gone, even after the channel was closed meanwhile: none is lost', async () => {
+      const { host, agents, bus } = await channelRig('a1');
+      await host.setChannel('a1', true);
+      await settle();
+      agents.typed.set('a1', []);
+      agents.openMenu('a1');
+      bus.publish(slice(0));
+      await settle();
+
+      await host.setChannel('a1', false);
+      bus.publish(slice(1));
+      await settle();
+      agents.closeMenu('a1');
+      await settle();
+
+      expect(agents.typed.get('a1')).toEqual(['Words 0.']);
+    });
+
+    it('types the lines it held after Esc and before a control pressed while it shows, so they go with that control', async () => {
+      const { host, agents, bus } = await channelRig('a1');
+      await host.setChannel('a1', true);
+      await settle();
+      agents.typed.set('a1', []);
+      agents.openMenu('a1');
+      bus.publish(slice(0));
+      bus.publish(slice(1));
+      await settle();
+
+      const using = host.useIt('a1');
+      await settle();
+      await using;
+      bus.publish(slice(2));
+      await settle();
+
+      expect(agents.typed.get('a1')).toEqual([ESCAPE, 'Words 0.', `${LINE_BREAK}Words 1.`, `${LINE_BREAK}use it`, ENTER, 'Words 2.']);
+    });
   });
 
   it('types nothing into a terminal agent before its runtime reports it ready, so a start-up question is never answered', async () => {

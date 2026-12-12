@@ -116,8 +116,12 @@ The project screens arrive with their own stories. What already works underneath
   (`gh auth setup-git` once, plus `git config --global user.name` and `user.email`). Without that, a save stops
   with the error `git` printed.
 - **The project folder** is `~/Grillo/<owner>/<repo>`: cloned with `gh repo clone` the first time, brought up to
-  date with `git pull --ff-only` after that. Every agent runs there. If it holds changes that are not on GitHub,
-  opening the project stops and lists them; Grillo never resets or deletes them. Save or discard them yourself.
+  date with `git fetch origin`, then `git merge --ff-only @{upstream}` after that; a failed try is tried once more a
+  second later, as an agent's own git may be busy in the same folder. Every agent runs there. If it holds changes
+  that are not on GitHub, opening the project stops and lists them; Grillo never resets or deletes them. Save or
+  discard them yourself.
+- **Member names** read from GitHub lose any hidden zero-width characters a profile carries, so a name never shows
+  or saves an invisible character in front of it.
 - **A new project** is a new repository under the owner you pick, tagged with the topic `grillo-created`, with
   Grillo's labels and a `.grillo/` folder (`members.json`, `structure.json`) on main. In an organisation it is always
   private. Under your own GitHub account it is private unless you choose public.
@@ -151,7 +155,8 @@ The Project tab. It opens on **Your projects** (the projects opened on this lapt
 Open), the two ways in, **New project** and **Connect existing**, and **Pending invitations** (each with Accept).
 
 - **Accept** takes the GitHub repository invite in one click, then asks for your role (free text) and domains,
-  pre-filled from the last project you joined. "Save and open the project" saves them and opens the map.
+  pre-filled from the last project you joined; "Pre-filled from the last project you joined" shows only when that
+  project left a role or domains to fill in. "Save and open the project" saves them and opens the map.
 - **New project** and **Connect existing** walk the same four steps, one topic per page, each saying which step of
   four it is. Back keeps everything typed, and Cancel goes back to Your projects. Next is stopped only by that step's
   own problem, with the reason beside the control that caused it; the reason goes as soon as the control changes.
@@ -167,7 +172,8 @@ Open), the two ways in, **New project** and **Connect existing**, and **Pending 
      sections up or down, rename them, change their notes, remove them or add new ones. When connecting, it is
      folded until you press Edit, and it opens by itself if a section needs fixing.
   3. **People.** Type a GitHub login and press Invite; invites are sent when the project is created. Set your own
-     role and domains (pre-filled from the last project you joined). When connecting with write access only, inviting
+     role and domains (pre-filled from the last project you joined, with a line saying so only when that project left
+     a role or domains). When connecting with write access only, inviting
      is greyed out with the reason; admin access allows it.
   4. **Idea.** Write or paste text, with documents attached (text files), or paste or upload a transcript.
 - **The review page** lists each step's answers, with Change going back to that step and "Back to review" returning.
@@ -190,6 +196,10 @@ Open), the two ways in, **New project** and **Connect existing**, and **Pending 
 - **Editing the structure later.** The PRD view's "Edit structure and regenerate" opens this screen with the
   project (`{ project: '<owner>/<repo>' }`): edit the sections, then "Save and regenerate" saves
   `.grillo/structure.json` and starts a grilling agent with `/grillo-prd regenerate`; Cancel goes back unsaved.
+  When sections were renamed (each row is followed, so moving rows does not count), the first message names them:
+  `/grillo-prd regenerate renamed: [["Assumptions","Assumptions and risks"]]`, JSON `[old name, new name]` pairs.
+  The writer then moves the old name's tickets to the new name, keeps the section's text from the latest version,
+  opens no ticket for it and writes a new version. A section added and named is not a rename: it gets its ticket.
 - **Your last role and domains** are kept in the app data folder's `settings.json` under `lastMembership`.
 
 ## Map and tickets
@@ -197,7 +207,8 @@ Open), the two ways in, **New project** and **Connect existing**, and **Pending 
 The map and ticket screens arrive with their own stories. What already works underneath them, through `gh`:
 
 - **The map** is one issue titled "Map" with the label `wayfinder:map`. Its body holds five sections: destination,
-  notes, settled (one line per ticket, with its latest decision's gist), fog and out of scope. A ticket closed as out
+  notes, settled (one line per ticket, with its latest decision's gist, in ticket order), fog and out of scope. A
+  map an older Grillo wrote out of order is put in order by its next settled line. A ticket closed as out
   of scope shows only under Out of scope, even if it carried a decision. If two laptops change the map at the same
   moment Grillo writes its change again on the fresh map; if that keeps failing it says the map keeps changing, and
   trying again in a moment works.
@@ -250,8 +261,10 @@ project you opened last on this laptop; with neither it says to open a project f
 - **Map done:** when a close or merge from this screen leaves no open ticket and no fog, Grillo starts the PRD writer
   (a grilling agent typing `/grillo-prd`) and says so, with buttons to open it and the PRD tab.
 - **Sources** lists every source with its code, kind, who, the day and where; **Open** shows its full text.
-- **Close project** archives the repository; the map then shows "archived", greys out every change, and **Reopen**
-  unarchives it. Both need repository admin rights; without them the button is greyed out with the reason.
+- **Close project** asks first, in a card inside the Project card: "Close this project? It becomes read-only; you
+  can reopen it." **Close project** there archives the repository; **Cancel** changes nothing. The map then shows
+  "archived", greys out every change, and **Reopen** unarchives it in one click. Both need repository admin rights;
+  without them the button is greyed out with the reason.
 
 ### The tickets screen
 
@@ -269,6 +282,9 @@ built the map.
 - **Take** assigns the ticket to you, and **Send** to the member you pick. If someone else took it on another laptop
   first, the refusal shows and the ticket shows as locked to them. **Release** (on your own ticket) puts it back in
   the pool, unlocked. **Reassign** moves a held ticket to any member until it has an answer.
+- **Take, Release and a domain change show at once:** as soon as GitHub confirms the change, the ticket shows its new
+  state in the list and on its card, and the rest of the list is read again in the background. If that read fails,
+  the change stays on screen and the error shows above the list.
 - **Domains:** remove a tag with its ×, or add one from "Add a domain…" (the members' declared domains, and "no
   domain", which replaces every other tag). Every change here is a change by hand: it also writes the tags-by-hand
   comment, so no later tagging round changes those tags. Removing the last domain leaves "no domain"; removing "no
@@ -486,7 +502,10 @@ The meeting panel's controls arrive with their own story; the session logic unde
 - **Consent:** Record stays disabled until the host, the member signed in on this laptop, ticks "everyone here
   agreed". The file records who ticked and when; a second tick changes nothing.
 - **Recording** turns every 5-second slice into one line of the transcript, in the order spoken, and writes the
-  whole transcript to the file as it grows. Silence (`[BLANK_AUDIO]`) adds nothing. A slice that fails to
+  whole transcript to the file as it grows. Silence adds nothing: a slice too quiet to hold speech (below about
+  -50 dBFS, so an all-zero slice or room hiss) never reaches the speech model, and a line that is only `[BLANK_AUDIO]`
+  or a word the model makes up for silence ("you", "thank you", "thanks for watching", any case, with or without a
+  full stop) counts as silence. A longer sentence with "you" in it is kept. A slice that fails to
   transcribe, or takes more than 15 seconds once the speech model starts on it, is left out and the stream goes on.
   Switching the recording off returns once the file holds every slice heard; if that last write fails, the host
   is told and the text is kept for the next try. Switching it on again carries on in the same file.
@@ -523,7 +542,13 @@ drive it by typing the protocol messages (`resources/skills/README.md`).
   agent with `GRILLO_AGENT_ID`) into the folder's `tab` file, so the host's screen names the tab after it. A ticket another agent of the session holds is
   skipped (or a jump to it is refused); the agent removes its hold when it leaves the ticket. When a tab stops
   mid-ticket (closed, ended on its own, or stopped as Grillo quits), Grillo removes every hold whose `tab` file names
-  that tab, so the other agents can take the ticket at once.
+  that tab, so the other agents can take the ticket at once. When the tab is closed or ends on its own, Grillo also
+  releases on GitHub each ticket that tab held in the running session, back to the pool with its open questions.
+  When the session ends, the tickets its meeting agents still hold are released the same way. Quitting Grillo only
+  lets go of the holds on this laptop: a ticket held then stays assigned on GitHub until it is released on the
+  Tickets screen. A ticket already closed, back in the pool or held by another member is left
+  alone. A release that fails shows in red above the open screen, naming the ticket, until Dismiss: release it on the
+  Tickets screen. The skill's own release on Done, Skip and Jump is unchanged.
 - **The question at hand:** just before each question the agent writes `<n> of <m>` into the `question` file of its
   hold folder, and the host's question card shows it (see The meeting panel, below). The agent's only message to a
   screen is that file (`resources/skills/README.md`, Agent-to-screen protocol).
@@ -639,6 +664,12 @@ separate session screen. **Start meeting** on the Map tab starts one (see Starti
 - **Sending a message to a terminal agent** waits until Claude Code has shown the whole message and gone quiet before
   pressing Enter, so a long message is never left unsent in the input box. If the message never shows, Enter is
   pressed anyway after 10 seconds.
+- **A choice menu on the agent's screen** (a question with numbered options the agent asks, a permission prompt):
+  nothing is typed into it. A control (Use it, Skip, Jump, Listen / Type, a presence change, Done, an imported
+  transcript) presses Esc first, which closes the menu without picking an option, waits until the screen is quiet,
+  then types its line as a new message: the control wins over the menu. Live transcript lines heard while the menu
+  shows are held and typed in order once it has gone, none lost, even if the channel was closed meanwhile. With no menu showing, no Esc is sent, so a running
+  turn is never interrupted. `/exit` typed by hand in the tab is the member's own keystrokes and is not checked.
 
 ## Grilling engine
 
@@ -711,6 +742,7 @@ opens. A closed ticket, or one someone else holds, is shown with the reason and 
 - **In a form:** type under a question and press **Save answer**. Your words are saved word for word as an
   own-time source (`S<n>`, "Grillo, own-time form on ticket #<n>"), then as the answer citing it, and the question
   turns "Answered". **Edit** changes an answer the same way: the new answer is saved first, then the old one is
+  deleted. The earlier source stays as a record of what was said: sources are only ever added, never changed or
   deleted. A save that fails says why and keeps what you typed.
 - **With a grilling agent:** starts `/grillo-answer <ticket>` in the project folder and opens its tab: the ticket's
   heading above the terminal, the questions with their answered state in the column on its right. They refresh when the agent goes
@@ -720,8 +752,11 @@ opens. A closed ticket, or one someone else holds, is shown with the reason and 
   upload)**, paste it or press **Upload transcript file**, then **Use it**. Grillo types the transcript into the
   agent with `use it` on its last line, then Enter; the agent takes the answers from it (treated as Listen without
   the recording).
-- **Done:** in the form, every question answered closes the ticket ("All questions answered…"); questions still
-  open return it to the pool, unlocked, with the open ones listed. When closing it leaves no open ticket and no fog,
+- **Done:** in the form, every question answered first writes the ticket's decision, then closes the ticket, so its
+  line shows under Settled on the map ("All questions answered… its decision is on the map"). The decision has one
+  line per question (`<question code>: <answer>`, in question order), a gist of each answer's first line joined
+  with `; ` (cut to 160 characters, ending in `…`), and the answers' sources, each once. A ticket that already has a
+  decision gets no second one. Questions still open return it to the pool, unlocked, with the open ones listed. When closing it leaves no open ticket and no fog,
   Grillo starts the PRD writer (`/grillo-prd`) in a new tab. With an agent, Done only types `done`: the agent
   closes or releases the ticket and starts the PRD writer itself, and the panel shows the outcome once it has.
   The form's Done does the same while the agent it started for that ticket is still answering it, so the ticket
@@ -751,7 +786,8 @@ check, then the source file pushed to `main`, then the answer comment.
   as it is. A ticket left with every question answered is closed as Done does.
 - **Undo a picked-up answer:** delete its answer comment; the plain comment waits for the next pickup. When that
   pickup also closed the ticket, reopen the ticket too (on the map screen), which takes its line off Settled: the
-  pickup leaves closed tickets out, so the comment waits again only once the ticket is open.
+  pickup leaves closed tickets out, so the comment waits again only once the ticket is open. The next pickup reads
+  the comment afresh, so an edit made to it in GitHub since is what the new answer records.
 - **Run it by hand (developers):** in a clone of a made-up test project with a map, tickets and `.grillo/` on `main`,
   copy `resources/skills/grillo-wayfinder/`, `resources/skills/grillo-prd/` and `resources/skills/grillo-answer/` into
   `.claude/skills/`, start `claude` there and type `/grillo-answer <ticket number>` or `/grillo-answer pickup`. Never
@@ -972,6 +1008,9 @@ this laptop). A screen may open it on another project.
 - **Regenerate** starts `/grillo-prd regenerate` in a new "Grilling · PRD" tab and shows Writing; it is greyed while
   a writer is working. **Edit structure and regenerate** opens the structure editor on the Project tab.
   **Talk to an agent about this PRD** starts `/grillo-prd feedback` in a "Grilling · PRD feedback" tab and opens it.
+- **A closed (archived) project:** Talk to an agent, Edit structure and regenerate, Regenerate and the score's
+  **Rerun** are greyed out, with "Archived: reopen the project to change anything." under the heading. Reading,
+  **Open** on any version and every download still work. Reopen the project from the map.
 - **Score (release 3):** above the document, the score of the version on show: the overall mark out of 10, then one
   mark (a badge, green from 8, amber at 5 or below, and a bar) and one comment per quality criterion and per section of
   the PRD structure. Each version in the list shows "Score <n.n>" once scored; one not scored yet says so. **Rerun**

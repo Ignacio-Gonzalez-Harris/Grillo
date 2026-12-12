@@ -29,6 +29,8 @@
 .save-notices { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-5) 0; }
 .save-notices:empty { display: none; }
 .save-notices .note { padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-accent-soft); }
+/* The live session's failures outside any call, such as a ticket it could not release. */
+.save-notices .note.err { background: var(--color-danger-soft); }
 .save-notices .grow { flex: 1; min-width: 0; }
 .empty-screen p { margin: 0; }
 

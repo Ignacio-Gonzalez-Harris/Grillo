@@ -30,6 +30,8 @@ import { type AgentRuntime, ENTER_AFTER_QUIET_MS } from '../agents/runtime';
 import type { SliceListener } from '../audio/slices';
 import type { Transcriber } from '../transcription/transcriber';
 import type { TicketHold } from './holds';
+import { isSilenceFiller } from './silence';
+import type { ReleaseTickets } from './ticket-release';
 
 /**
  * How long the slice at the head of the stream may take to transcribe before it is left out, so one outlier never
@@ -55,8 +57,11 @@ export interface SessionHostDeps {
   /** Where captured slices arrive in main (`audioSlices`). */
   slices: { subscribe(listener: SliceListener): Unsubscribe };
   transcriber: Transcriber;
-  /** Nothing is typed or sent to an agent before its `ready` resolves. */
-  agents: Pick<AgentRuntime, 'choice' | 'write' | 'send' | 'list' | 'ready'>;
+  /**
+   * Nothing is typed or sent to an agent before its `ready` resolves, and nothing is typed into a choice menu on its
+   * screen: a control line dismisses the menu first, and transcript lines wait until it has gone.
+   */
+  agents: Pick<AgentRuntime, 'choice' | 'write' | 'send' | 'list' | 'ready' | 'showsMenu' | 'dismissMenu' | 'menuClosed'>;
   /**
    * Told the words a chat agent's channel holds each time they change, for its chat view's box: `''` once none are
    * held, with `sent` true when a protocol message took the whole box (the view then empties it).
@@ -66,6 +71,10 @@ export interface SessionHostDeps {
   sliceHeard?(): void;
   /** The tickets the session's grilling agents hold in a project folder (`readTicketHolds`); none when left out. */
   holds?(folder: string, sessionId: string): Promise<readonly TicketHold[]>;
+  /** Releases on the store the tickets the session's meeting agents still hold when it ends; none when left out. */
+  releaseTickets?: ReleaseTickets;
+  /** Told what went wrong outside any call, for the screens to show: the held tickets could not be read. */
+  report?(message: string): void;
 }
 
 /** One host's session. Every refusal is a `SessionError`. */
@@ -145,6 +154,8 @@ interface AgentBox {
   edited: { text: string; covers: number } | undefined;
   /** The session file this agent has been told about. */
   toldSession: string | undefined;
+  /** Transcript lines heard while a choice menu showed on a terminal agent's screen, typed in order once it has gone. */
+  heldLines: string[];
   /** Writes to this agent, one after another, so a control line is never overtaken by a slice. */
   queue: Promise<void>;
 }
@@ -161,7 +172,7 @@ function messageOf(error: unknown): string {
 function outcomeOf(text: unknown): SliceOutcome {
   if (typeof text !== 'string') return DROPPED;
   const line = text.replace(NON_SPEECH_MARKER, ' ').replace(CONTROL_CHARACTERS, ' ').replace(WHITESPACE, ' ').trim();
-  return line === '' ? { kind: 'silent' } : { kind: 'text', line };
+  return line === '' || isSilenceFiller(line) ? { kind: 'silent' } : { kind: 'text', line };
 }
 
 function isConsent(value: unknown): value is Consent {
@@ -301,6 +312,7 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
         draft: [],
         edited: undefined,
         toldSession: undefined,
+        heldLines: [],
         // Every write waits behind the agent's readiness, so nothing lands in a start-up question.
         queue: deps.agents.ready(agentId).catch(() => undefined),
       };
@@ -390,6 +402,12 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
         await sendChatMessage(box, controlLine);
         return;
       }
+      try {
+        await deps.agents.dismissMenu(box.id);
+      } catch (error) {
+        throw agentGone(box, error);
+      }
+      typeHeldLines(box);
       typeOrRefuse(box, box.holdsText ? LINE_BREAK + controlLine : controlLine);
       // Claude Code swallows an Enter that arrives before it has echoed the text typed just before it.
       await delay(ENTER_AFTER_QUIET_MS);
@@ -409,6 +427,68 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     sendSessionLine(box, current).catch(() => undefined);
   }
 
+  /** Types a transcript line into a terminal agent's input box, below the lines already there; false once it has gone. */
+  function typeLine(box: AgentBox, line: string): boolean {
+    try {
+      deps.agents.write(box.id, box.holdsText ? LINE_BREAK + line : line);
+      box.holdsText = true;
+      return true;
+    } catch {
+      closeChannel(box);
+      return false;
+    }
+  }
+
+  /**
+   * Types the lines held while a menu showed, in order. They were heard while the channel was open, so they go even if
+   * it has closed since: without the menu they would already be in the input box.
+   */
+  function typeHeldLines(box: AgentBox): void {
+    const held = box.heldLines;
+    box.heldLines = [];
+    for (const line of held) {
+      if (!typeLine(box, line)) return;
+    }
+  }
+
+  /** Once the menu has gone, the held lines are typed, in line with the box's other writes; a new menu holds them again. */
+  function typeHeldLinesOnceMenuCloses(box: AgentBox): void {
+    deps.agents.menuClosed(box.id).then(
+      () =>
+        inBox(box, () => {
+          if (box.heldLines.length === 0) return;
+          if (menuShows(box)) typeHeldLinesOnceMenuCloses(box);
+          else typeHeldLines(box);
+        }),
+      () => undefined,
+    );
+  }
+
+  function menuShows(box: AgentBox): boolean {
+    try {
+      return deps.agents.showsMenu(box.id);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * A transcript line for a terminal agent: typed into its input box, or, while a choice menu shows (or lines held for
+   * one still wait), held so it never lands in the menu as an answer.
+   */
+  function deliverLine(box: AgentBox, line: string): void {
+    if (box.heldLines.length > 0) {
+      box.heldLines.push(line);
+      return;
+    }
+    if (menuShows(box)) {
+      box.heldLines.push(line);
+      typeHeldLinesOnceMenuCloses(box);
+      return;
+    }
+    typeLine(box, line);
+  }
+
   function writeSliceToChannels(line: string): void {
     for (const id of [...channels]) {
       const box = boxes.get(id);
@@ -419,12 +499,7 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
           setDraft(box, [...box.draft, line]);
           return;
         }
-        try {
-          deps.agents.write(id, box.holdsText ? LINE_BREAK + line : line);
-          box.holdsText = true;
-        } catch {
-          closeChannel(box);
-        }
+        deliverLine(box, line);
       });
     }
   }
@@ -460,6 +535,25 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
       stopListening = undefined;
     }
     await saveTranscript(current);
+  }
+
+  /**
+   * The tickets the session's meeting agents still hold as it ends, released on the store: in each running agent's
+   * project folder, the holds of this session. A failure is reported, never thrown: the session ends all the same.
+   */
+  async function releaseLeftTickets(current: RunningSession): Promise<void> {
+    const { holds, releaseTickets } = deps;
+    if (!holds || !releaseTickets) return;
+    const folders = new Set(deps.agents.list().map((agent) => agent.folder));
+    const tickets: number[] = [];
+    for (const folder of folders) {
+      try {
+        tickets.push(...(await holds(folder, current.id)).map((hold) => hold.ticket));
+      } catch (error) {
+        deps.report?.(`Grillo could not read the tickets the meeting agents held, to release them: ${messageOf(error)}`);
+      }
+    }
+    await releaseTickets(current.project, tickets);
   }
 
   function snapshot(current: RunningSession): SessionState {
@@ -560,6 +654,7 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
         const box = boxes.get(id);
         if (box) closeChannel(box);
       }
+      await releaseLeftTickets(current);
       await storeQueue;
       session = undefined;
     },

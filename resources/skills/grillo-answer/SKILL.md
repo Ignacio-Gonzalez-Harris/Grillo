@@ -75,8 +75,8 @@ one line that the command takes a ticket number or `pickup`, and stop.
 ## The own-time chat: `/grillo-answer <ticket number>`
 
 1. Run grillo-wayfinder's Step 0 and its structure-section step (`grillo-wayfinder`, "Step 0: check GitHub and the
-   project folder" and "The structure-section step"). When the `git pull --ff-only` is refused, say so in one line and
-   stop: no answer can be recorded without saving its source to `main`.
+   project folder" and "The structure-section step"). When the `git fetch origin` or `git merge --ff-only '@{upstream}'`
+   is refused, say so in one line and stop: no answer can be recorded without saving its source to `main`.
 2. **Check the ticket**: `gh issue view <N> --json number,title,state,labels,assignees`. Not a ticket (no kind label,
    or the map itself): say so and stop. Closed: say so, with its settled gist when it has one, and stop; reopening is a
    screen action, never this skill's.
@@ -148,9 +148,9 @@ A member may answer from GitHub's web or phone app by writing a plain comment on
 it into the recorded answer, marked `via: github`, even on a ticket taken by or sent to someone else.
 
 1. Run grillo-wayfinder's Step 0 and its structure-section step (`grillo-wayfinder`, "Step 0: check GitHub and the
-   project folder" and "The structure-section step"), so a section added to the structure mid-project has a ticket
-   or a fog line before a close can make the map look done. When the `git pull --ff-only` is refused, say so in one
-   line and stop: no source can be saved.
+   project folder" and "The structure-section step"), so a section added to the structure mid-project has a ticket or a
+   fog line before a close can make the map look done. When the `git fetch origin` or
+   `git merge --ff-only '@{upstream}'` is refused, say so in one line and stop: no source can be saved.
 2. Read the runner's login and `.grillo/members.json`.
 3. **List every open ticket**, every page, of the four kinds (`grillo-wayfinder`, "Making and changing issues"), and
    read each one's body and every comment with the command Ground rules give for this repository. Closed
