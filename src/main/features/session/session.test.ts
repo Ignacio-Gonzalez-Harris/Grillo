@@ -1081,10 +1081,15 @@ describe('grilling session: per-agent channels', () => {
     return { runtime, ptys };
   }
 
-  it('types a transcript line starting with a number while the agent works with no Esc, and holds back no later line', async () => {
+  it.each([
+    ['a line starting with a number', ['2. The ground floor first.']],
+    ['two numbers on one line', ['2. Ground floor, then 3. top floor.']],
+    ['two numbered lines one after the other', ['1. The first floor.', '2. The ground floor.']],
+    ['a version-like start', ['1.2.3 is the version we ship.']],
+  ])('types the transcript while the agent works with no Esc, and holds back no later line: %s', async (_case, lines) => {
     const setup = await rig();
     const { runtime, ptys } = terminalRuntime();
-    setup.transcriber.answers.set(0, () => Promise.resolve('2. The ground floor first.'));
+    lines.forEach((line, at) => setup.transcriber.answers.set(at, () => Promise.resolve(line)));
     const host = createSessionHost({ store: setup.store, slices: setup.bus, transcriber: setup.transcriber, agents: runtime });
     await host.startSession(PROJECT);
     await host.tickConsent(HOST);
@@ -1097,19 +1102,22 @@ describe('grilling session: per-agent channels', () => {
     pty.print('──────\r\n❯ \r\n✻ Thinking…');
     const typedBefore = pty.written.length;
 
-    setup.bus.publish(slice(0));
-    await settle();
-    // Claude Code redraws its input box without the rule above it, the typed line beside the prompt glyph.
-    pty.print('\x1b[2K❯ 2. The ground floor first.');
-    setup.bus.publish(slice(1));
+    for (let at = 0; at < lines.length; at += 1) {
+      setup.bus.publish(slice(at));
+      await settle();
+      // Claude Code redraws its input box without the rule above it, the typed lines beside the prompt glyph.
+      pty.print(`\x1b[2K❯ ${lines.slice(0, at + 1).join('\r\n  ')}`);
+    }
+    setup.bus.publish(slice(lines.length));
     await settle();
     const using = host.useIt(agentId);
     await settle();
     await using;
 
     expect(pty.written.slice(typedBefore)).toEqual([
-      '2. The ground floor first.',
-      `${LINE_BREAK}Words 1.`,
+      lines[0],
+      ...lines.slice(1).map((line) => `${LINE_BREAK}${line}`),
+      `${LINE_BREAK}Words ${lines.length}.`,
       `${LINE_BREAK}use it`,
       ENTER,
     ]);

@@ -428,6 +428,47 @@ describe('agent runtime', () => {
       expect(runtime.showsMenu(id)).toBe(menu);
     });
 
+    it.each([
+      ['two numbers on one line', '2. Ground floor, then 3. top floor.'],
+      ['two numbered lines', '1. The first floor.\n2. The ground floor.'],
+      ['a version-like start', '1.2.3 is the version we ship.'],
+    ])('never takes the text it typed for one, still being echoed or whole, its box redrawn without its rule: %s', async (_case, text) => {
+      const { runtime, id, pty } = await readyAgent();
+      const shown = text.replace(/\n/g, '\r\n  ');
+      const half = Math.ceil(shown.length / 2);
+
+      runtime.write(id, text);
+      pty.print(`\x1b[2K❯ ${shown.slice(0, half)}`);
+      const whileEchoing = runtime.showsMenu(id);
+      pty.print(`${shown.slice(half)}\r\n  ? for shortcuts`);
+
+      expect([whileEchoing, runtime.showsMenu(id)]).toEqual([false, false]);
+    });
+
+    it.each([
+      ['a question with numbered options', QUESTION_MENU],
+      ['a question with described options', officeMenu(2)],
+      ['the folder-trust question', NUMBERED_TRUST_MENU],
+      ['a permission prompt', PERMISSION_PROMPT],
+    ])('still shows once the line it typed was entered: %s', async (_case, menu) => {
+      const { runtime, id, pty } = await readyAgent();
+
+      runtime.write(id, '1. Yes');
+      runtime.write(id, '\r');
+      pty.print(menu);
+
+      expect(runtime.showsMenu(id)).toBe(true);
+    });
+
+    it("still shows after the person's own keystrokes, which are never taken for text Grillo typed", async () => {
+      const { runtime, id, pty } = await readyAgent();
+
+      runtime.keystrokes(id, '1');
+      pty.print(QUESTION_MENU);
+
+      expect(runtime.showsMenu(id)).toBe(true);
+    });
+
     it('is dismissed with Esc, and the call resolves only once the screen has gone quiet', async () => {
       const { runtime, id, pty } = await readyAgent();
       pty.print(QUESTION_MENU);

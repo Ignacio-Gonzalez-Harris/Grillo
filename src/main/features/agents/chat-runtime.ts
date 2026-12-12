@@ -107,6 +107,12 @@ export function createChatAgentRuntime(deps: ChatAgentRuntimeDeps): AgentRuntime
     announce();
   }
 
+  /** A chat agent has no terminal: typing into one is refused. */
+  function refuseTyping(id: AgentId): never {
+    find(id);
+    throw new Error(`The agent '${id}' is a chat agent and has no terminal to type into: send it a message`);
+  }
+
   return {
     choice: 'chat',
     async startAgent(request: StartAgentRequest) {
@@ -118,10 +124,8 @@ export function createChatAgentRuntime(deps: ChatAgentRuntimeDeps): AgentRuntime
       announce();
       return id;
     },
-    write(id) {
-      find(id);
-      throw new Error(`The agent '${id}' is a chat agent and has no terminal to type into: send it a message`);
-    },
+    write: refuseTyping,
+    keystrokes: refuseTyping,
     async send(id, text) {
       find(id);
       assertSendableMessage(text);

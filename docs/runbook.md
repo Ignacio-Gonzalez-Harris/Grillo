@@ -671,8 +671,10 @@ separate session screen. **Start meeting** on the Map tab starts one (see Starti
   then types its line as a new message: the control wins over the menu. Live transcript lines heard while the menu
   shows are held and typed in order once it has gone, none lost, even if the channel was closed meanwhile. With no menu showing, no Esc is sent, so a running
   turn is never interrupted. Grillo takes the screen for a menu only when the option beside the prompt glyph has a
-  neighbouring numbered option (the next number or the one before), so a line in the input box that starts with a
-  number and a full stop ("2. ...") is no menu. `/exit` typed by hand in the tab is the member's own keystrokes and is not checked.
+  neighbouring numbered option (the next number or the one before), and never text Grillo itself typed into the input
+  box (a control, a transcript line, a message), whatever numbers it holds ("2. ...", "1.2.3 ...").
+  Not covered: a numbered line a person types by hand into the agent's terminal and leaves unsent may be taken for a
+  menu. `/exit` typed by hand in the tab is the member's own keystrokes and is not checked.
 
 ## Grilling engine
 
