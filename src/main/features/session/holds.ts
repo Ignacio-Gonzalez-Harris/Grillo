@@ -99,6 +99,32 @@ function tabOf(hold: string): string | undefined {
   }
 }
 
+/** A ticket folder in a session folder whose tab file names a tab. */
+interface TabHold {
+  ticket: number;
+  folder: string;
+  tab: string;
+}
+
+/** The ticket folders in a session folder whose tab file names a tab, read at once; none when it is missing. */
+function tabHoldsIn(sessionFolder: string): TabHold[] {
+  return foldersIn(sessionFolder).flatMap((entry) => {
+    if (!TICKET_NUMBER.test(entry.name)) return [];
+    const folder = join(sessionFolder, entry.name);
+    const tab = tabOf(folder);
+    return tab ? [{ ticket: Number(entry.name), folder, tab }] : [];
+  });
+}
+
+/**
+ * The tickets held in the session, by the rule `readTicketHolds` follows, read at once: as the app quits, which
+ * cannot wait on the file system to tell whether it has tickets to release first.
+ */
+export function heldTicketsIn(projectFolder: string, sessionId: string): number[] {
+  if (!isSessionId(sessionId)) throw new Error(`'${sessionId}' is not a session id`);
+  return tabHoldsIn(join(projectFolder, MEETING_HOLDS_FOLDER, sessionId)).map((hold) => hold.ticket);
+}
+
 /**
  * Lets go of every ticket the tab holds in the project folder, in every session folder and outside a session: its
  * agent has stopped, so it never will. Only holds whose tab file names exactly this tab go; a hold being made (no tab
@@ -111,12 +137,10 @@ export function releaseHoldsOf(projectFolder: string, agentId: AgentId): Release
   const root = join(projectFolder, MEETING_HOLDS_FOLDER);
   const released: ReleasedHold[] = [];
   for (const session of foldersIn(root)) {
-    const sessionFolder = join(root, session.name);
-    for (const entry of foldersIn(sessionFolder)) {
-      const hold = join(sessionFolder, entry.name);
-      if (!TICKET_NUMBER.test(entry.name) || tabOf(hold) !== id) continue;
-      rmSync(hold, { recursive: true, force: true });
-      released.push({ session: session.name, ticket: Number(entry.name) });
+    for (const hold of tabHoldsIn(join(root, session.name))) {
+      if (hold.tab !== id) continue;
+      rmSync(hold.folder, { recursive: true, force: true });
+      released.push({ session: session.name, ticket: hold.ticket });
     }
   }
   return released;

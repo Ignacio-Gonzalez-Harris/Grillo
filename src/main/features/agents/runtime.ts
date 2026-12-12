@@ -39,7 +39,7 @@ const ENTER = '\r';
 /** The Esc key: closes a choice menu without picking an option. */
 const ESCAPE = '\x1b';
 /** A choice menu's option as its screen shows it with spaces removed: a number and a full stop (`1.Yes`). */
-const MENU_OPTION = /^\d+\./;
+const MENU_OPTION = /^(\d+)\./;
 const CLAUDE_COMMAND = 'claude';
 
 /** The part of a node-pty terminal the runtime uses. */
@@ -80,8 +80,16 @@ export interface AgentRuntime {
   /** Which runtime this is: every agent tab it starts runs this way. */
   readonly choice: AgentRuntimeChoice;
   startAgent(request: StartAgentRequest): Promise<AgentId>;
-  /** Types raw text into the agent's terminal. A chat agent has no terminal and refuses it. */
+  /**
+   * Types raw text Grillo writes (a control, a transcript line) into the agent's terminal, remembered until Enter so
+   * its own numbers are never taken for a choice menu. A chat agent has no terminal and refuses it.
+   */
   write(id: AgentId, text: string): void;
+  /**
+   * Passes the person's own keystrokes from the terminal view to the agent's terminal, untouched and never remembered
+   * as Grillo's text. An Enter among them forgets the text Grillo typed and has not sent. Refused like `write`.
+   */
+  keystrokes(id: AgentId, text: string): void;
   /**
    * Sends one whole, non-empty message: a chat message, or on a terminal agent the text, then Enter once the text's
    * echo has appeared and the terminal has gone quiet.
@@ -133,6 +141,10 @@ interface RunningAgent {
   firstMessage: string;
   /** The latest output: what Claude Code's screen shows, for its prompt and its choice menus. */
   screen: string;
+  /** What Grillo typed into the input box since the last Enter: its numbers make no menu. */
+  typed: string;
+  /** The last line Grillo sent with Enter: its numbers make no menu either. */
+  sent: string;
   /** True until the prompt has first appeared and the first message has been typed. */
   awaitingPrompt: boolean;
   /** What waits on the agent's output: typed text's echo (the first message's, each sent message's), a menu closing. */
@@ -156,14 +168,65 @@ function showsPrompt(output: string): boolean {
 }
 
 /**
- * Whether the screen shows a choice menu (a question the agent asks, a permission prompt): its latest prompt glyph
- * stands beside a numbered option, not right after the input box's rule. The glyph beside typed text in the input box,
- * redrawn without its rule, is no menu: Esc there would interrupt the agent's running turn.
+ * Whether the text shows option `number` of a menu: the number and a full stop, neither the end of a longer number nor
+ * the start of a decimal ("2.1k tokens").
  */
-function menuOnScreen(screen: string): boolean {
+function showsOption(text: string, number: number): boolean {
+  return new RegExp(`(?<!\\d)${number}\\.(?!\\d)`).test(text);
+}
+
+/** Types Grillo's text into the agent's terminal and remembers it: the input box's until an Enter sends it, then the last sent. */
+function typeInto(agent: RunningAgent, text: string): void {
+  const box = agent.typed + text;
+  const entered = box.lastIndexOf(ENTER);
+  if (entered >= 0) {
+    agent.sent = box.slice(box.lastIndexOf(ENTER, entered - 1) + ENTER.length, entered);
+    agent.typed = box.slice(entered + ENTER.length);
+  } else {
+    agent.typed = box;
+  }
+  agent.pty.write(text);
+}
+
+/** What Grillo typed itself: the input box's text not sent yet, and the last line it sent. */
+type OwnText = Pick<RunningAgent, 'typed' | 'sent'>;
+
+/**
+ * What the screen shows past Grillo's own text, when the text beside the prompt glyph is that text in full, or (when
+ * `appearing` is allowed) a beginning of it still appearing, which nothing follows yet. Undefined otherwise.
+ */
+function pastOwnText(besideGlyph: string, text: string, appearing: boolean): string | undefined {
+  const own = visibleText(text);
+  if (own === '') return undefined;
+  if (appearing && own.startsWith(besideGlyph)) return '';
+  return besideGlyph.startsWith(own) ? besideGlyph.slice(own.length) : undefined;
+}
+
+/**
+ * Whether the text beside the prompt glyph is Grillo's own, with no next option (`next`) after it on the screen: its
+ * unsent text in full or a beginning of it still appearing, or the last line it sent, in full.
+ */
+function showsOwnText(besideGlyph: string, own: OwnText, next: number): boolean {
+  const past = [pastOwnText(besideGlyph, own.typed, true), pastOwnText(besideGlyph, own.sent, false)].filter(
+    (rest): rest is string => rest !== undefined,
+  );
+  return past.length > 0 && past.every((rest) => !showsOption(rest, next));
+}
+
+/**
+ * Whether the screen shows a choice menu (a question the agent asks, the folder-trust question, a permission prompt):
+ * its latest prompt glyph stands beside a number and a full stop, not right after the input box's rule. The one
+ * exception is text Grillo typed itself (`own`) beside the glyph with no next option after it, whatever numbers it
+ * holds: Esc there would interrupt the agent's running turn. A real menu always wins, since its next option follows
+ * whatever of it Grillo's text repeats.
+ */
+function menuOnScreen(screen: string, own: OwnText): boolean {
   const visible = visibleText(screen);
   const at = visible.lastIndexOf(PROMPT_GLYPH);
-  return at >= 0 && !visible.startsWith(PROMPT_SIGNATURE, at - 1) && MENU_OPTION.test(visible.slice(at + PROMPT_GLYPH.length));
+  if (at < 0 || visible.startsWith(PROMPT_SIGNATURE, at - 1)) return false;
+  const besideGlyph = visible.slice(at + PROMPT_GLYPH.length);
+  const option = MENU_OPTION.exec(besideGlyph);
+  return option !== null && !showsOwnText(besideGlyph, own, Number(option[1]) + 1);
 }
 
 function isNonEmptyText(value: unknown): value is string {
@@ -257,7 +320,7 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       clearTimeout(quietTimer);
       quietTimer = setTimeout(() => {
         stop();
-        agent.pty.write(ENTER);
+        typeInto(agent, ENTER);
         done.entered();
       }, ENTER_AFTER_QUIET_MS);
     };
@@ -277,7 +340,7 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       },
     };
     agent.outputWaits.add(wait);
-    agent.pty.write(text);
+    typeInto(agent, text);
   }
 
   function typeFirstMessageOnPrompt(agent: RunningAgent): void {
@@ -321,6 +384,8 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       pty,
       firstMessage: request.firstMessage,
       screen: '',
+      typed: '',
+      sent: '',
       awaitingPrompt: true,
       outputWaits: new Set(),
       waitingTimer: undefined,
@@ -371,7 +436,7 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       const agent = find(id);
       assertSendableMessage(text);
       const type = (): void => typeThenEnter(agent, text, { entered: resolve, cancelled: () => reject(gone(id)) });
-      if (menuOnScreen(agent.screen)) escapeMenu(agent).then(type, reject);
+      if (menuOnScreen(agent.screen, agent)) escapeMenu(agent).then(type, reject);
       else type();
     });
   }
@@ -414,19 +479,19 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
 
   async function dismissMenu(id: AgentId): Promise<void> {
     const agent = find(id);
-    if (menuOnScreen(agent.screen)) await escapeMenu(agent);
+    if (menuOnScreen(agent.screen, agent)) await escapeMenu(agent);
   }
 
   function menuClosed(id: AgentId): Promise<void> {
     return new Promise((resolve, reject) => {
       const agent = find(id);
-      if (!menuOnScreen(agent.screen)) {
+      if (!menuOnScreen(agent.screen, agent)) {
         resolve();
         return;
       }
       const wait: OutputWait = {
         watch() {
-          if (menuOnScreen(agent.screen)) return;
+          if (menuOnScreen(agent.screen, agent)) return;
           agent.outputWaits.delete(wait);
           resolve();
         },
@@ -443,11 +508,18 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
     choice: 'terminal',
     startAgent,
     write(id, text) {
-      find(id).pty.write(text);
+      typeInto(find(id), text);
+    },
+    keystrokes(id, text) {
+      const agent = find(id);
+      // An Enter sends the input box, so it no longer holds what Grillo typed; any other key or report changes nothing.
+      if (text.includes(ENTER)) agent.typed = '';
+      agent.pty.write(text);
     },
     send,
     showsMenu(id) {
-      return menuOnScreen(find(id).screen);
+      const agent = find(id);
+      return menuOnScreen(agent.screen, agent);
     },
     dismissMenu,
     menuClosed,
