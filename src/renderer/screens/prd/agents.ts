@@ -1,6 +1,7 @@
 /**
  * The PRD view's agents (resources/skills/README.md, Commands): Regenerate starts the PRD writer with
- * `/grillo-prd regenerate`, and "Talk to an agent about this PRD" starts a grilling agent with `/grillo-prd feedback`.
+ * `/grillo-prd regenerate` (followed by the section renames kept on this laptop, when a writer could not be started
+ * after they were saved), and "Talk to an agent about this PRD" starts a grilling agent with `/grillo-prd feedback`.
  *
  * A PRD is being written in two ways (resources/skills/README.md, The map-done rule): a writer started in its own tab
  * ("Grilling · PRD", by this screen or by a screen acting on `mapDone`), or `/grillo-prd` run inside the agent that
@@ -9,18 +10,21 @@
  * kept while an agent of the project's folder runs.
  */
 import { agentTitle, type AgentId, type AgentInfo } from '../../../shared/agents';
+import type { ProjectId } from '../../../main/store/types';
 import type { GrilloApi } from '../../../shared/ipc';
 import { PRD_COMMAND, PRD_WRITER_TITLE } from '../own-time/agents';
+import { readKeptRenames, startWriterWithRenames } from '../project-creation/renames';
 
-export const REGENERATE_COMMAND = `${PRD_COMMAND} regenerate`;
 export const FEEDBACK_COMMAND = `${PRD_COMMAND} feedback`;
 export { PRD_WRITER_TITLE };
 /** The feedback agent's tab name. */
 export const PRD_FEEDBACK_TITLE = agentTitle('grilling', 'PRD feedback');
 
 /** Starts the PRD writer on a new version from everything, in the current structure (PRD section 4.7 item 3). */
-export function startRegenerate(grillo: GrilloApi, folder: string): Promise<AgentId> {
-  return grillo.invoke('agents:start', { kind: 'grilling', folder, firstMessage: REGENERATE_COMMAND, title: PRD_WRITER_TITLE });
+export async function startRegenerate(grillo: GrilloApi, project: ProjectId, folder: string): Promise<AgentId> {
+  return startWriterWithRenames(grillo, project, await readKeptRenames(grillo, project), (firstMessage) =>
+    grillo.invoke('agents:start', { kind: 'grilling', folder, firstMessage, title: PRD_WRITER_TITLE }),
+  );
 }
 
 /** Starts the grilling agent the member tells what is wrong with the PRD (PRD section 4.7 item 6). */

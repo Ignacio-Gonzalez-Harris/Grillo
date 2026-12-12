@@ -10,6 +10,7 @@ import type { Store } from '../../../main/store/store';
 import { createGrilloApi } from '../../../preload/bridge';
 import type { AgentInfo, StartAgentRequest } from '../../../shared/agents';
 import { createStoreClient, StoreError } from '../../../shared/store';
+import { KEPT_RENAMES_KEY } from '../project-creation/renames';
 import { registerScreens, type ScreenModule } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
 import type { ExportFile } from './export';
@@ -51,7 +52,8 @@ async function app(options: { opened?: boolean; startFails?: string } = {}) {
   const fake = createFakeIpc();
   const ipc = createMainIpc(fake.main, () => [fake.window]);
   const store: MemoryStore = createMemoryStore({ now: () => new Date('2026-10-22T10:00:00.000Z') });
-  registerStoreIpc(ipc, store, createMemorySettings());
+  const settings = createMemorySettings();
+  registerStoreIpc(ipc, store, settings);
 
   let running: AgentInfo[] = [];
   const starts: StartAgentRequest[] = [];
@@ -107,6 +109,7 @@ async function app(options: { opened?: boolean; startFails?: string } = {}) {
   const content = () => root.querySelector('main') as HTMLElement;
   return {
     store,
+    settings,
     starts,
     saved,
     visited,
@@ -345,6 +348,51 @@ describe('PRD view: Versions list', () => {
     expect(text(content().querySelector('.prd-view > .card h3'))).toBe('Writing version 3');
     expect(text(content().querySelector('.split h3'))).toBe('PRD · version 2');
     expect(buttonNamed(content(), 'Regenerate')?.disabled).toBe(true);
+  });
+
+  describe('section renames kept after a refused writer start', () => {
+    const kept = [{ project: PROJECT, renames: [['Assumptions', 'Open risks']] }];
+
+    async function withKeptRenames(value: unknown, options: { startFails?: string } = {}) {
+      const context = await app(options);
+      context.settings.set(KEPT_RENAMES_KEY, value as never);
+      await context.store.createPrdVersion(PROJECT, V1);
+      await context.openPrdTab();
+      return context;
+    }
+
+    it('Regenerate sends the kept pairs once, and the next Regenerate the plain command', async () => {
+      const { content, starts, settings, setAgents } = await withKeptRenames(kept);
+
+      await click(content(), 'Regenerate');
+      expect(starts.map(({ firstMessage }) => firstMessage)).toEqual(['/grillo-prd regenerate renamed: [["Assumptions","Open risks"]]']);
+      expect(settings.get(KEPT_RENAMES_KEY, [])).toEqual([]);
+
+      setAgents([]);
+      await flush();
+      await click(content(), 'Regenerate');
+      expect(starts.map(({ firstMessage }) => firstMessage).at(-1)).toBe('/grillo-prd regenerate');
+    });
+
+    it('keeps the pairs when the writer\'s start is refused again', async () => {
+      const { content, settings } = await withKeptRenames(kept, { startFails: 'Claude Code is not installed on this laptop' });
+
+      await click(content(), 'Regenerate');
+
+      expect(settings.get(KEPT_RENAMES_KEY, [])).toEqual(kept);
+    });
+
+    it.each([
+      ['text', 'not a list'],
+      ['a null entry, a half record and a pair of three names', [null, { project: PROJECT }, { project: PROJECT, renames: [['A', 'B', 'C']] }]],
+      ['another project\'s pairs', [{ project: 'example-org/another', renames: [['Assumptions', 'Open risks']] }]],
+    ])('sends the plain command when the settings file holds %s', async (_case, value) => {
+      const { content, starts } = await withKeptRenames(value);
+
+      await click(content(), 'Regenerate');
+
+      expect(starts.map(({ firstMessage }) => firstMessage)).toEqual(['/grillo-prd regenerate']);
+    });
   });
 
   it('Talk to an agent starts a grilling agent with /grillo-prd feedback and opens its tab', async () => {

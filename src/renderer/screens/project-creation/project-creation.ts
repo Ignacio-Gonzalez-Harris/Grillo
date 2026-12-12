@@ -19,7 +19,7 @@ import type { GrilloApi } from '../../../shared/ipc';
 import { AGENT_SCREEN } from '../../app/navigation';
 import type { ScreenParams } from '../../app/screens';
 import { badge, button } from '../../theme/components';
-import { regenerateMessage, resumeCreation, startCreation, type Creation } from './create';
+import { resumeCreation, startCreation, type Creation } from './create';
 import { creatingPage } from './creating-page';
 import {
   FORM_STEPS,
@@ -34,6 +34,7 @@ import {
   type RepositoryMode,
 } from './form';
 import { cleanDomains, prefilledFrom, readLastMembership, saveLastMembership, type LastMembership } from './membership';
+import { joinRenames, keepRenames, readKeptRenames, startWriterWithRenames } from './renames';
 import { reviewHead, reviewList } from './review-page';
 import { startPage, type RecentRow, type StartData } from './start-page';
 import { ideaCard, ideaHead } from './step-idea';
@@ -623,18 +624,21 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
         return;
       }
       void act(async () => {
+        const { project } = current;
         const structure = {
           sections: current.structure.sections.map(({ name, note: line }) => ({ name: name.trim(), note: line.trim() })),
         };
-        await store.updateStructure(current.project, structure);
-        const folder = await store.openProjectFolder(current.project);
-        await grillo.invoke('agents:start', {
-          kind: 'grilling',
-          folder,
-          firstMessage: regenerateMessage(renamedSections(current.structure)),
-          title: agentTitle('grilling', 'PRD'),
-        });
-        if (!disposed) navigate(PRD_SCREEN, { project: current.project });
+        const sectionNames = structure.sections.map(({ name }) => name);
+        const renames = joinRenames(await readKeptRenames(grillo, project), renamedSections(current.structure), sectionNames);
+        await store.updateStructure(project, structure);
+        // Saved: the kept renames now carry this edit's, so a save again from here starts from the saved names.
+        current.structure = editedStructure(structure);
+        await keepRenames(grillo, project, renames).catch(() => undefined);
+        const folder = await store.openProjectFolder(project);
+        await startWriterWithRenames(grillo, project, renames, (firstMessage) =>
+          grillo.invoke('agents:start', { kind: 'grilling', folder, firstMessage, title: agentTitle('grilling', 'PRD') }),
+        );
+        if (!disposed) navigate(PRD_SCREEN, { project });
       });
     };
     return [
