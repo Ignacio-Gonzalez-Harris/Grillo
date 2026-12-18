@@ -276,8 +276,29 @@ export interface Organisation {
 export interface Invitation {
   id: number;
   repository: RepositoryRef;
+  /** The project's own name, read from the repository's GitHub description; the repository's name when it holds none. */
+  projectName: string;
   inviter: Login;
+  /** The inviter's real name on GitHub; their login when the account has none. */
+  inviterName: string;
   createdAt: IsoDateTime;
+}
+
+/**
+ * One row of "Find my projects": a Grillo project on GitHub the member's own account can already reach and that was
+ * never opened on this laptop. It is handed to the caller and kept nowhere (docs/store-layout.md, "Find my projects").
+ */
+export interface FoundProject {
+  /** `<owner>/<repo>`: what opening the project takes. */
+  id: ProjectId;
+  /** The project's own name; the repository's name when none is stored. */
+  name: string;
+  /** The account or organisation the repository sits under. */
+  owner: Login;
+  /** False only when GitHub says it is private. */
+  isPublic: boolean;
+  /** True for a closed project: its repository is archived. */
+  archived: boolean;
 }
 
 export interface RecentProject {

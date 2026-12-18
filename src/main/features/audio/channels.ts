@@ -22,6 +22,8 @@ export interface AudioChannelDeps {
   microphoneAccess(): Promise<MicrophoneAccess>;
   callAudioSupport(): CallAudioSupport;
   deliverSlice(slice: AudioSlice): void;
+  /** Plays the alert sound and flashes the icon once: a recording stopped by itself. */
+  alertRecordingStopped(): void;
 }
 
 function checkedSlice(value: unknown): AudioSlice {
@@ -57,4 +59,5 @@ export function registerAudioChannels(ipc: MainIpc, deps: AudioChannelDeps): voi
   ipc.handle('audio:slice', (slice) => deps.deliverSlice(checkedSlice(slice)));
   ipc.handle('audio:get-input-device', () => checkedDeviceIdOrDefault(deps.settings.get<unknown>(INPUT_DEVICE_SETTING, null)));
   ipc.handle('audio:set-input-device', (deviceId) => deps.settings.set(INPUT_DEVICE_SETTING, checkedDeviceId(deviceId)));
+  ipc.handle('audio:alert-recording-stopped', () => deps.alertRecordingStopped());
 }

@@ -186,7 +186,8 @@ The project screens arrive with their own stories. What already works underneath
 - **Invitations** are GitHub repository invitations: an admin in a repository Grillo created in an organisation,
   write access in a connected one. A repository under a personal account has only its owner and collaborators, so
   only the owner can invite, close and reopen; a collaborator sees those greyed out with the reason. Pending
-  invitations to you are listed and accepted inside Grillo.
+  invitations to you are listed and accepted inside Grillo. Accepting one that no longer works says so and tells you
+  to ask the person who invited you to invite you again.
 - **A public project exposes its data:** anyone can read its transcripts, answers and PRD. Anyone can also comment on
   it, so Grillo counts only comments from the repository's owner, a collaborator, or an organisation member listed in
   `.grillo/members.json`. Others, an organisation member with no place in the project included, are never answers,
@@ -540,6 +541,18 @@ The meeting screen's record button arrives with its own story; the capture under
   is unplugged, recording says so instead of silently using another one.
 - **Call audio on Windows** needs no permission and shows no picker; it captures every sound the computer plays,
   including notification sounds.
+- **Sound level:** while a recording runs, the capture reports how loud the sound is about ten times a second, as
+  one number from 0 (silence) to 1 (the loudest sound it can hold); it reads 0 once the recording stops. The level
+  rises in even steps of loudness, so quiet speech already moves it. The meeting bar that shows it arrives with the
+  live Meeting page.
+- **Sound check:** the capture can open the chosen source (the picked microphone, or the call audio) only to
+  measure that level. Nothing heard in a sound check is kept or sent anywhere: no sound leaves the window, only the
+  level number. Stopping it frees the microphone, so a recording can start right after; picking another microphone
+  while it runs restarts it on that one, and says why if that one cannot be opened. A recording and a sound check
+  never run together. On a Mac the call-audio sound check waits for the first sound frame, as a recording does. The
+  "Say something to test" step that shows it arrives with the get-ready checklist.
+- **Developers:** `npx vitest run src/renderer/audio src/main/features/audio` proves the level and the sound check
+  on a made-up tone; no test opens a real microphone.
 
 ### Mac call audio
 
@@ -721,9 +734,12 @@ separate session screen. **Start meeting** on the Map tab starts one (see Starti
 ### When spoken words could be lost
 
 - **Microphone unplugged, or call audio no longer shared:** the recording stops by itself, Record turns off, the red
-  banner goes, and the meeting panel says why in red. Everything heard before that is kept in the transcript; nothing
-  said after it is recorded. Listen falls back to Type. Plug the microphone back in (or pick the other source), then
-  turn Record on again; the session goes on in the same file.
+  banner goes, and the meeting panel says why in red. The computer also plays its own alert sound once, and Grillo's
+  icon asks for attention once: on Windows the taskbar icon flashes and stays lit until you click back into Grillo,
+  on a Mac the dock icon bounces one time. (A Mac does not bounce the icon while Grillo is the app in front; a muted
+  computer plays no sound.) Everything heard before that is kept in the transcript; nothing said after it is
+  recorded. Listen falls back to Type. Plug the microphone back in (or pick the other source), then turn Record on
+  again; the session goes on in the same file.
 - **Transcription behind:** when more than two slices wait for the speech model (a busy laptop can take longer than
   a slice lasts), a yellow line above the transcript strip says how many and about how many seconds of talk. Their
   words come late; a slice the model takes more than 15 seconds over is still left out (see the next point), and the

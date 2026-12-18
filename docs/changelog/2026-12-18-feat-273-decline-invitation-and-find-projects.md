@@ -1,0 +1,1 @@
+The store can decline an invitation, names the inviter and the project on one, and finds the member's Grillo projects on GitHub that are not on this laptop, only when asked and saving nothing, so the Projects page can offer Decline and "Find my projects".

@@ -303,11 +303,82 @@ describe('GitHub repository backend: members and invitations', () => {
     await store.acceptInvitation(7);
 
     expect(pending).toEqual([
-      { id: 7, repository: { owner: 'example-org', name: 'kickoff-notes' }, inviter: 'ben-example', createdAt: '2026-10-20T09:00:00.000Z' },
+      {
+        id: 7,
+        repository: { owner: 'example-org', name: 'kickoff-notes' },
+        projectName: 'kickoff-notes',
+        inviter: 'ben-example',
+        inviterName: 'Ben Example',
+        createdAt: '2026-10-20T09:00:00.000Z',
+      },
     ]);
-    expect(github.calls).toContain('gh api --method PATCH user/repository_invitations/7');
+    expect(github.calls).toContain('gh api --method PATCH user/repository_invitations/7 --hostname github.com');
     await expect(store.listPendingInvitations()).resolves.toEqual([]);
     expect((await refusal(store.acceptInvitation(7))).kind).toBe('not-found');
+  });
+
+  it('declines a pending invitation by deleting it on GitHub, and refuses one that is gone as not found', async () => {
+    const { store, github } = await setup();
+    github.invitations.push({ id: 7, repository: 'example-org/kickoff-notes', inviter: 'ben-example', createdAt: '2026-10-20T09:00:00.000Z' });
+    github.invitations.push({ id: 8, repository: 'example-org/team-docs', inviter: 'ben-example', createdAt: '2026-10-21T09:00:00.000Z' });
+
+    await store.declineInvitation(7);
+
+    expect(github.calls).toContain('gh api --method DELETE user/repository_invitations/7 --hostname github.com');
+    expect((await store.listPendingInvitations()).map((invitation) => invitation.id)).toEqual([8]);
+    expect((await refusal(store.declineInvitation(7))).kind).toBe('not-found');
+  });
+
+  it.each([
+    ['accepting', (store: Awaited<ReturnType<typeof setup>>['store']) => store.acceptInvitation(7)],
+    ['declining', (store: Awaited<ReturnType<typeof setup>>['store']) => store.declineInvitation(7)],
+  ])('answers %s an invitation that no longer works with words a page can show, never saying how long an invitation lasts', async (_case, answer) => {
+    const { store } = await setup();
+
+    const error = await refusal(answer(store));
+
+    expect(error).toMatchObject({ kind: 'not-found', message: expect.stringContaining('no longer works') });
+    expect(error.message).not.toMatch(/\d|day|week|hour/i);
+  });
+
+  it.each([
+    ['the real name of an inviter who has one', { inviter: 'ben-example' }, { inviterName: 'Ben Example' }],
+    ['the GitHub name of an inviter with no real name', { inviter: 'cy-example' }, { inviterName: 'cy-example' }],
+    ['the GitHub name of an inviter whose account is gone', { inviter: 'gone-example' }, { inviterName: 'gone-example' }],
+    ["the project's own name when the description holds one", { description: 'Grillo project: Kick-off notes' }, { projectName: 'Kick-off notes' }],
+    ['the folder name when the description is someone else\'s', { description: 'Notes of the kick-off' }, { projectName: 'kickoff-notes' }],
+    ['the folder name when there is no description', { description: null }, { projectName: 'kickoff-notes' }],
+    ['the folder name when the description is not text', { description: 42 as unknown as string }, { projectName: 'kickoff-notes' }],
+  ])('reads an invitation back with %s', async (_case, invitation, names) => {
+    const { store, github } = await setup();
+    github.users.set('cy-example', { login: 'cy-example', name: null, email: null });
+    github.invitations.push({ id: 7, repository: 'example-org/kickoff-notes', inviter: 'ben-example', createdAt: '2026-10-20T09:00:00.000Z', ...invitation });
+
+    await expect(store.listPendingInvitations()).resolves.toEqual([expect.objectContaining({ id: 7, ...names })]);
+  });
+
+  it('asks GitHub once for an inviter behind several invitations', async () => {
+    const { store, github } = await setup();
+    for (const id of [7, 8, 9]) {
+      github.invitations.push({ id, repository: `example-org/notes-${id}`, inviter: 'ben-example', createdAt: '2026-10-20T09:00:00.000Z' });
+    }
+
+    await store.listPendingInvitations();
+
+    expect(github.calls.filter((call) => call.includes('users/ben-example'))).toHaveLength(1);
+  });
+
+  it.each([
+    ['a list that is no list', { message: 'nope' }],
+    ['a null entry', [null]],
+    ['an entry with no repository', [{ id: 7, inviter: { login: 'ben-example' }, created_at: '2026-10-20T09:00:00.000Z' }]],
+    ['an entry with a null repository', [{ id: 7, repository: null, inviter: { login: 'ben-example' }, created_at: '2026-10-20T09:00:00.000Z' }]],
+    ['an inviter that is no GitHub login', [{ id: 7, repository: { name: 'notes', owner: { login: 'example-org' } }, inviter: { login: '../ben' }, created_at: '2026-10-20T09:00:00.000Z' }]],
+    ['an id that is no number', [{ id: '7', repository: { name: 'notes', owner: { login: 'example-org' } }, inviter: { login: 'ben-example' }, created_at: '2026-10-20T09:00:00.000Z' }]],
+  ])('refuses %s in the invitations GitHub lists as unexpected output, the one error the store gives for it', async (_case, answer) => {
+    const gh = createGh(async () => ({ exitCode: 0, stdout: JSON.stringify(answer), stderr: '' }));
+
+    await expect(createGithubApi(gh).invitations()).rejects.toMatchObject({ kind: 'backend', reason: 'invalid-output' });
   });
 
   it('lists every repository the member can reach, page by page, with the access GitHub gives, and no archived one', async () => {
@@ -326,8 +397,8 @@ describe('GitHub repository backend: members and invitations', () => {
     expect(listed).toContainEqual({ repository: { owner: 'example-org', name: 'owned' }, permission: 'admin', isPublic: false });
     expect(listed.map(({ repository }) => repository.name)).not.toContain('closed');
     expect(github.calls.filter((call) => call.includes('user/repos'))).toEqual([
-      'gh api user/repos?per_page=100&page=1',
-      'gh api user/repos?per_page=100&page=2',
+      'gh api user/repos?per_page=100&page=1 --hostname github.com',
+      'gh api user/repos?per_page=100&page=2 --hostname github.com',
     ]);
   });
 
@@ -771,7 +842,7 @@ describe('GitHub repository backend: untrusted input', () => {
 
   it('refuses every method called without its arguments as invalid, before running gh or git', async () => {
     const { store, github } = await setup();
-    const takingNone = ['signedInLogin', 'listOrganisations', 'listRepositories', 'listPendingInvitations', 'listProjects', 'listRecentProjects'];
+    const takingNone = ['signedInLogin', 'listOrganisations', 'listRepositories', 'listPendingInvitations', 'findMyProjects', 'listProjects', 'listRecentProjects'];
 
     for (const method of REPO_METHODS.filter((name) => !takingNone.includes(name))) {
       const error = await refusal((store[method] as () => Promise<unknown>)());

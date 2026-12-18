@@ -1,5 +1,6 @@
 import type { Settings } from '../../app/settings';
 import { DEFAULT_PRD_STRUCTURE } from '../defaults';
+import { INVITATION_GONE } from '../invitations';
 import { withClosedTicket, withLatestGist, withReopenedTicket, withSettledLine } from '../map-lines';
 import { joinedAtAfterSave, memberOf, NO_MEMBER_DATES, type MemberDates } from '../member-dates';
 import { checkPrdVersionWhy } from '../prd-version-why';
@@ -10,6 +11,7 @@ import type {
   Answer,
   Decision,
   Discussion,
+  FoundProject,
   GrillingSession,
   Invitation,
   Login,
@@ -48,12 +50,17 @@ export interface MemoryRepository {
   isPublic?: boolean;
 }
 
+/** A pending invitation; left out, the two names are the inviter's GitHub name and the repository's name. */
+export type MemoryInvitation = Omit<Invitation, 'inviterName' | 'projectName'> & Partial<Pick<Invitation, 'inviterName' | 'projectName'>>;
+
 /** The made-up GitHub surroundings the in-memory store starts from. */
 export interface MemorySeed {
   identity: MemoryIdentity;
   organisations: Organisation[];
   repositories: MemoryRepository[];
-  invitations: Invitation[];
+  invitations: MemoryInvitation[];
+  /** What "Find my projects" finds on GitHub: Grillo projects the member belongs to; those already here are left out. */
+  foundProjects: FoundProject[];
   /** Project folders are reported as `<folderRoot>/<owner>/<repo>`; nothing is written to disk. */
   folderRoot: string;
 }
@@ -85,10 +92,13 @@ export const DEFAULT_MEMORY_SEED: MemorySeed = {
     {
       id: 1,
       repository: { owner: 'example-org', name: 'kickoff-notes' },
+      projectName: 'Kick-off notes',
       inviter: 'ben-example',
+      inviterName: 'Ben Example',
       createdAt: '2026-10-20T09:00:00.000Z',
     },
   ],
+  foundProjects: [],
   folderRoot: '/memory/Grillo',
 };
 
@@ -327,11 +337,17 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
    * Accepting puts the member in the members file as the invitation says: invited then, by that person, and not
    * joined until their own first save. A repository with no project yet gets one, as if its admin had made it.
    */
-  function joinInvited({ repository, inviter, createdAt }: Invitation): void {
+  function joinInvited({ repository, inviter, createdAt }: MemoryInvitation): void {
     const record = projects.get(projectIdOf(repository)) ?? newProject(repository, { permission: 'write', isPublic: false }, DEFAULT_PRD_STRUCTURE, null);
     if (!record.members.some((entry) => entry.login === me())) {
       record.members.push(ownLine({ invitedAt: createdAt, invitedBy: inviter, joinedAt: null }));
     }
+  }
+
+  /** Takes a pending invitation off the list: accepting and declining both end it. */
+  function answerInvitation(id: number): MemoryInvitation {
+    const index = seed.invitations.findIndex((invitation) => invitation.id === id);
+    return index < 0 ? refuse('not-found', INVITATION_GONE) : seed.invitations.splice(index, 1)[0];
   }
 
   function session(record: ProjectRecord, sessionId: string): GrillingSession {
@@ -373,15 +389,22 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       return clone([...reachable.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, access]) => access));
     },
     async listPendingInvitations() {
-      return clone(seed.invitations);
+      return clone(
+        seed.invitations.map((invitation) => ({
+          ...invitation,
+          inviterName: invitation.inviterName ?? invitation.inviter,
+          projectName: invitation.projectName ?? invitation.repository.name,
+        })),
+      );
     },
     async acceptInvitation(id) {
-      const index = seed.invitations.findIndex((invitation) => invitation.id === id);
-      if (index < 0) {
-        refuse('not-found', `No pending invitation ${id}`);
-      }
-      const [invitation] = seed.invitations.splice(index, 1);
-      joinInvited(invitation);
+      joinInvited(answerInvitation(id));
+    },
+    async declineInvitation(id) {
+      answerInvitation(id);
+    },
+    async findMyProjects() {
+      return clone(seed.foundProjects.filter(({ id }) => !projects.has(id)));
     },
 
     async listProjects() {

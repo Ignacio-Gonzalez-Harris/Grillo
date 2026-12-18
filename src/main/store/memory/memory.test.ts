@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PRD_STRUCTURE } from '../defaults';
 import { PROJECT_NAME_MAX_LENGTH } from '../project-name';
 import { StoreError, type NewTicket, type Store, type StoreErrorKind } from '../store';
 import type { Score, TicketId } from '../types';
 import { createMemoryStore, type MemoryStore } from '.';
+import { createMemorySettings } from './settings';
 
 // Every test drives the store through the Store interface; only `addMemberComment` stages GitHub's side.
 const PROJECT = 'example-org/grilling-demo';
@@ -75,6 +76,43 @@ describe('in-memory store: the member and their GitHub surroundings', () => {
 
     expect(await store.listPendingInvitations()).toEqual([]);
     expect(await refusal(store.acceptInvitation(invitation.id))).toBe('not-found');
+  });
+
+  it('declines a pending invitation: it leaves the list, joins no project, and is refused as not found once gone', async () => {
+    const store = createMemoryStore();
+    const [invitation] = await store.listPendingInvitations();
+
+    await store.declineInvitation(invitation.id);
+
+    expect(await store.listPendingInvitations()).toEqual([]);
+    expect(await store.listProjects()).toEqual([]);
+    expect(await refusal(store.declineInvitation(invitation.id))).toBe('not-found');
+    expect(await refusal(store.acceptInvitation(invitation.id))).toBe('not-found');
+  });
+
+  it("names the inviter and the project on an invitation: the seeded names, else the inviter's GitHub name and the folder name", async () => {
+    const invitation = { repository: { owner: 'example-org', name: 'kickoff-notes' }, inviter: 'ben-example', createdAt: '2026-10-20T09:00:00.000Z' };
+    const store = createMemoryStore({
+      seed: { invitations: [{ id: 1, ...invitation, inviterName: 'Ben Example', projectName: 'Kick-off notes' }, { id: 2, ...invitation }] },
+    });
+
+    expect(await store.listPendingInvitations()).toEqual([
+      { id: 1, ...invitation, inviterName: 'Ben Example', projectName: 'Kick-off notes' },
+      { id: 2, ...invitation, inviterName: 'ben-example', projectName: 'kickoff-notes' },
+    ]);
+  });
+
+  it('finds the seeded projects that are not on this laptop, and saves nothing', async () => {
+    const elsewhere = { id: 'example-org/clinic-booking-app-2', name: 'Clinic booking app', owner: 'example-org', isPublic: false, archived: true };
+    const here = { id: 'example-org/grilling-demo', name: 'grilling-demo', owner: 'example-org', isPublic: false, archived: false };
+    const settings = createMemorySettings();
+    const store = createMemoryStore({ settings, seed: { foundProjects: [elsewhere, here] } });
+    await store.createProject({ newRepository: { organisation: 'example-org', name: 'grilling-demo' } });
+    const writes = vi.spyOn(settings, 'set');
+
+    expect(await store.findMyProjects()).toEqual([elsewhere]);
+    expect(writes).not.toHaveBeenCalled();
+    expect(await store.listRecentProjects()).toEqual([]);
   });
 
   it('answers the access level of a repository that is no project yet, and refuses one the member cannot reach', async () => {
