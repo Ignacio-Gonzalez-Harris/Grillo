@@ -3,12 +3,14 @@
  * and written. A file that does not match its format is refused as a `backend` error naming the file, so a
  * hand-edited or damaged file reaches callers as the one error type they handle.
  */
+import type { MemberDates } from '../../member-dates';
+import { PROJECT_NAME_RULE, projectNameIn } from '../../project-name';
 import { StoreError } from '../../store';
 import type { GrillingSession, PrdStructure, PrdVersion, Score, ScoreItem, Source, SourceKind } from '../../types';
 import { isLogin } from './names';
 
-/** One line of the members file; name and email come from GitHub. */
-export interface MemberLine {
+/** One line of the members file; name and email come from GitHub. A date not recorded is null here and left out of the file. */
+export interface MemberLine extends MemberDates {
   login: string;
   role: string;
   domains: string[];
@@ -17,6 +19,7 @@ export interface MemberLine {
 export const SOURCE_KINDS: readonly SourceKind[] = ['meeting', 'own-time-answer', 'pasted-text', 'document'];
 export const APPENDIX_MARKER = '<!-- grillo:appendix -->';
 const LIST_SEPARATOR = ', ';
+const ISO_UTC_MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 
 class MalformedFile extends Error {}
 
@@ -46,6 +49,21 @@ function text(value: unknown, field: string): string {
 
 function textList(value: unknown, field: string): string[] {
   return Array.isArray(value) && value.every((item) => typeof item === 'string') ? [...value] : malformed(`'${field}' must be a list of text`);
+}
+
+/** A field a record may leave out: absent or null is "not recorded"; anything else must pass `read`. */
+function optional<T>(value: unknown, read: (value: unknown) => T): T | null {
+  return value === undefined || value === null ? null : read(value);
+}
+
+/** A moment as docs/store-layout.md writes it: ISO 8601 in UTC, such as `2026-10-24T09:15:00.000Z`. */
+function moment(value: unknown, field: string): string {
+  const isMoment = typeof value === 'string' && ISO_UTC_MOMENT.test(value) && !Number.isNaN(Date.parse(value));
+  return isMoment ? value : malformed(`'${field}' must be a moment in ISO 8601, in UTC`);
+}
+
+function loginText(value: unknown, field: string): string {
+  return isLogin(value) ? value : malformed(`'${field}' must be a GitHub login`);
 }
 
 function finiteNumber(value: unknown, field: string): number {
@@ -93,8 +111,18 @@ export const splitList = (value: string): string[] => (value === '' ? [] : value
 
 // members.json
 
+/** A date that is not recorded is left out, so a line written before the dates is written back as it was. */
 export function formatMembers(lines: MemberLine[]): string {
-  return json(lines.map(({ login, role, domains }) => ({ login, role, domains })));
+  return json(
+    lines.map(({ login, role, domains, invitedAt, invitedBy, joinedAt }) => ({
+      login,
+      role,
+      domains,
+      ...(invitedAt === null ? {} : { invitedAt }),
+      ...(invitedBy === null ? {} : { invitedBy }),
+      ...(joinedAt === null ? {} : { joinedAt }),
+    })),
+  );
 }
 
 export function parseMembers(content: string, file: string): MemberLine[] {
@@ -111,12 +139,35 @@ export function parseMembers(content: string, file: string): MemberLine[] {
       if (!isLogin(login)) {
         malformed(`'${login}' is not a GitHub login`);
       }
-      return { login, role: text(entry.role, 'role'), domains: textList(entry.domains, 'domains') };
+      return {
+        login,
+        role: text(entry.role, 'role'),
+        domains: textList(entry.domains, 'domains'),
+        invitedAt: optional(entry.invitedAt, (value) => moment(value, 'invitedAt')),
+        invitedBy: optional(entry.invitedBy, (value) => loginText(value, 'invitedBy')),
+        joinedAt: optional(entry.joinedAt, (value) => moment(value, 'joinedAt')),
+      };
     });
     if (new Set(lines.map((line) => line.login.toLowerCase())).size !== lines.length) {
       malformed('a login appears twice');
     }
     return lines;
+  });
+}
+
+// project.json
+
+export function formatProjectName(name: string): string {
+  return json({ name });
+}
+
+export function parseProjectName(content: string, file: string): string {
+  return reading(file, () => {
+    const parsed: unknown = JSON.parse(content);
+    if (!isObject(parsed)) {
+      malformed("expected an object with a 'name'");
+    }
+    return projectNameIn(text(parsed.name, 'name')) ?? malformed(`'name' must be ${PROJECT_NAME_RULE}`);
   });
 }
 

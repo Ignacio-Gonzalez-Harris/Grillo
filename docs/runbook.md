@@ -581,6 +581,15 @@ The meeting panel's controls arrive with their own story; the session logic unde
   transcribe, or takes more than 15 seconds once the speech model starts on it, is left out and the stream goes on.
   Switching the recording off returns once the file holds every slice heard; if that last write fails, the host
   is told and the text is kept for the next try. Switching it on again carries on in the same file.
+- **Recording, paused or stopped by itself:** the session holds one state for the meeting, which every screen reads:
+  not started, recording, paused by a person, or stopped by itself (the microphone or the call sound stopped
+  arriving), with the moment that state began, when the meeting started, and the total time recorded with paused and
+  stopped stretches left out. A pause keeps each agent's Listen or Type and the words already in its box; resuming
+  carries on in the same file. Every transcript line keeps the time its slice arrived, and the session also knows when
+  speech was last heard and how many seconds of sound still wait for the speech model. Kept in memory only, never in
+  the session file: a marker for each pause, for each stretch not recorded after a stop by itself, and for each slice
+  that could not be transcribed. The sound source (room microphone or call audio) changes only while not recording.
+  The screens that show these facts (the meeting bar, the recording banner on other pages) come with their own stories.
 - **Open channel** on an agent writes each new line into that agent's input box without sending it. "Use it",
   Listen / Type, skip and jump each send one message: the protocol line on a line of its own under the transcript
   (`resources/skills/README.md`). While an agent is in Type mode no transcript goes into its box. An agent whose
@@ -674,7 +683,9 @@ separate session screen. **Start meeting** on the Map tab starts one (see Starti
   here agreed". Record stays disabled until the host ticks it;
   the card then says who ticked and when.
 - **Record** captures the source chosen above it (see Recording source, below) and shows the red Recording banner with the
-  time since Record went on. Switching it off saves the transcript file and goes back to Type. If the microphone
+  time since Record went on. Switching it off pauses the recording: the transcript file is saved, Listen or Type
+  stays as it was, and the words already in the agent's box stay there, unsent. Switching it on again resumes in the
+  same file, and Listen goes on adding to the box. If the microphone
   cannot be opened, the recording turns back off and the reason shows. The session has one microphone: every
   grilling agent's tab shows the same Record switch, and turning it off in any tab stops the capture, even one
   started in a tab whose agent has since stopped.

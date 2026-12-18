@@ -5,7 +5,17 @@ import type { AgentInfo } from '../../../../shared/agents';
 import { launchFor, launchState } from './launch';
 
 // Made-up members, tickets and agents only.
-const ME: Member = { login: 'ada-example', name: null, email: null, role: 'developer', domains: ['developer'] };
+const ME: Member = {
+  login: 'ada-example',
+  name: null,
+  email: null,
+  role: 'developer',
+  domains: ['developer'],
+  invitedAt: null,
+  invitedBy: null,
+  joinedAt: null,
+  status: 'joined',
+};
 
 function ticket(extra: Partial<Ticket> = {}): Ticket {
   return {

@@ -11,7 +11,17 @@ const PROJECT = 'example-org/sample-project-1';
 const FOLDER = '/made-up/Grillo/example-org/sample-project-1';
 const OTHER_FOLDER = '/made-up/Grillo/example-org/sample-project-2';
 
-const member = (login: string, domains: string[]): Member => ({ login, name: null, email: null, role: 'sample role', domains });
+const member = (login: string, domains: string[]): Member => ({
+  login,
+  name: null,
+  email: null,
+  role: 'sample role',
+  domains,
+  invitedAt: null,
+  invitedBy: null,
+  joinedAt: null,
+  status: 'joined',
+});
 const ME = member('ada-example', ['product', 'pricing']);
 const BEN = member('ben-example', ['engineering']);
 const CARLA = member('carla-example', ['legal']);
