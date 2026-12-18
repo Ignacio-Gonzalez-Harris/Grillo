@@ -1,0 +1,13 @@
+{
+  "run_id": "Grillo-20261218-043308-897e",
+  "issue": 287,
+  "title": "Every ticket says when and by whom it was taken, sent, settled or left out",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 374,
+  "merged_at": "2026-12-18T10:10:52Z",
+  "merge_commit": "bc1d02943e1d7ef4e1cc5f12fa9bec41f3205011",
+  "seam": "src/main/store/github/issues/",
+  "story": "Grillo now knows, for every ticket, when it was taken and by whom (or who sent it to whom), and when it was settled or left out and by whom. Nothing on screen shows this yet: the ticket list and the open ticket will use it in later stories.",
+  "checks": [],
+  "no_qa_reason": "No screen or control a person can drive changed; the new fields are drawn by the ticket list and open ticket stories (issues #289 and #290)."
+}

@@ -1,0 +1,64 @@
+{
+  "run_id": "Grillo-20261218-043308-897e",
+  "issue": 287,
+  "title": "Every ticket says when and by whom it was taken, sent, settled or left out",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-18T04:33:08Z",
+  "finished_at": "2026-12-18T10:10:52Z",
+  "outcome": "merged",
+  "pr": 374,
+  "summary": "The store now hands every ticket when and by whom it was taken or sent (read from the issue's timeline), and when and by whom it was settled or left out (GitHub's closed time and closer). Untrusted answers never refuse a list: a failed or odd read leaves the field empty. A give-back ends the claim, and a timeline is read ten pages at most. No screen shows the new fields yet.",
+  "agents": [
+    {
+      "name": "dev-287",
+      "model": "fable",
+      "tokens_total": 0,
+      "tokens_source": "none: stopped by the usage limit before it reported its second round; its fix was pushed"
+    },
+    {
+      "name": "review-287-r1",
+      "model": "fable",
+      "tokens_total": 255317,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-287-r2",
+      "model": "opus",
+      "tokens_total": 181580,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 3000,
+    "review_seconds": 1162,
+    "ci_seconds": 300
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "Every sub-agent of the run stopped at 06:47 UTC on the model's usage limit (HTTP 429, resetting days later); nothing moved for about three hours until the session moved to another model. A resumed agent keeps the model it was spawned on, so resuming failed at once: replacements had to be spawned on the new model, each told where the work stood. This story's dev had pushed its fix just before the stop.",
+    "The local full gate failed on the known 5-second limit in a real-git test the story does not touch; CI was the result of record."
+  ],
+  "lessons_learned": [
+    "When the orchestrator's model changes mid-run, every sub-agent needs a fresh spawn with an explicit model on its same worktree; SendMessage to an old agent reuses the old model. Keep the worktree state (commits, pushed head, uncommitted files) in the run notes so a replacement can start from it in one message"
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/main/store/github/issues/",
+      "what": "listTickets starts one comments read per commented ticket and one timeline read per held open ticket, all at once: 80 commented and 60 held tickets send 140 requests together, above the 100 simultaneous requests GitHub documents, and a refused comments read fails the whole list (a refused timeline read is forgiven).",
+      "why": "Needs one shared limit on simultaneous reads for the whole store, a design decision beyond this story.",
+      "owner": "none"
+    },
+    {
+      "severity": "medium",
+      "area": "docs/store-layout.md",
+      "what": "The new Ticket history section states as settled that an assigned event's actor is the sender when it differs from the assignee, and that GitHub gives no actor for an account that no longer exists. Neither was tried against real GitHub (a read-only look found only self-assignments). If the actor is not the sender, every sent ticket would read as taken by the member themself.",
+      "why": "Raised by the confirming review, so recorded rather than fixed; trying it needs two real accounts.",
+      "owner": "issues #289 (ticket list) and #290 (open ticket); hand-over comments sit on both"
+    }
+  ]
+}
