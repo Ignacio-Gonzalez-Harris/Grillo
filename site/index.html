@@ -3,17 +3,21 @@
   Grillo's download site, published to GitHub Pages from main by .github/workflows/pages.yml. It implements the UX
   prototype's screen `screen-download-site` (docs/ux/prototypes/grillo/index.html), states `pilot`, `mac` and `signed`:
   the prototype's shared rules the screen uses come first, then the screen's own style block as written there, without
-  the rules of the parts later stories build (the numbered install steps with the security-warning card, the card a
-  phone gets). A public web page, not a version of Grillo (PRD section 10 item 1).
+  the rules of the parts a later story builds (step 1 ticked after the download starts, the card a phone gets). A
+  public web page, not a version of Grillo (PRD section 10 item 1).
 
   The page states only the facts the owner confirmed (docs/ADRs/adr-ux-redesign.md, section 11): no Claude plan or
   price, no smallest Windows version, no installer size, no help address, no company and no install time.
 
   data-repository: the repository the installers are published to (electron-builder.yml, publish).
   data-installers: `unsigned` in the pilot; `signed` only if Grillo is one day registered with Microsoft and Apple,
-  which is not planned (the pilot line and the "Run anyway" and "Open Anyway" steps then give way to one line).
-  latest-release.js makes the visitor's own system the one filled download button and fills in the version, the
-  release day and where the downloads lead from the latest release.
+  which is not planned (the pilot line, the security-warning card and the step that confirms the warning then give
+  way to one line).
+  data-system: not written here. latest-release.js sets it to `windows` or `mac`, the system whose install steps are
+  shown; with no script it stays away and both systems' steps are readable.
+  latest-release.js makes the visitor's own system the one filled download button, shows that system's install steps
+  (the Windows | Mac switch changes them) and fills in the version, the release day, the installer's file name and
+  where the downloads lead from the latest release.
 -->
 <html lang="en" data-repository="Ignacio-Gonzalez-Harris/Grillo" data-installers="unsigned">
 <head>
@@ -83,6 +87,11 @@ a { color: var(--color-accent-text); }
 .badge { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-0) var(--space-2); border-radius: var(--radius-pill); border: var(--border-width) solid transparent; font-size: var(--font-size-s); font-weight: var(--font-weight-strong); background: var(--color-disabled-fill); color: var(--color-text-muted); white-space: nowrap; }
 .badge.info { background: var(--color-accent-soft); color: var(--color-accent-text); }
 .badge.ok { background: var(--color-success-soft); color: var(--color-success-text); }
+.badge.warn { background: var(--color-warning-soft); color: var(--color-warning-text); }
+
+.seg { display: inline-flex; justify-self: start; flex-wrap: wrap; padding: var(--space-0); gap: var(--space-0); border-radius: var(--radius-pill); background: var(--color-disabled-fill); border: var(--border-width) solid var(--color-divider); }
+.seg button, .seg a { font: inherit; text-decoration: none; display: inline-flex; align-items: center; gap: var(--space-2); border: 0; background: none; padding: 0 var(--space-4); border-radius: var(--radius-pill); color: var(--color-text-muted); cursor: pointer; min-height: var(--size-control-height-s); }
+.seg button[aria-pressed="true"], .seg a[aria-current="page"] { background: var(--color-glass-fill-strong-fallback); color: var(--color-text); font-weight: var(--font-weight-strong); box-shadow: 0 var(--border-width) var(--space-1) var(--color-glass-shadow); }
 
 summary { cursor: pointer; }
 details > summary { font-weight: var(--font-weight-strong); }
@@ -120,6 +129,7 @@ ol.steps li { margin-bottom: var(--space-1); }
 /* Forced colours (Windows contrast themes) drop every fill, so pills and cards get an edge to stay visible. */
 @media (forced-colors: active) {
   .badge, .card { border: var(--border-width) solid CanvasText; }
+  .seg button[aria-pressed="true"], .seg a[aria-current="page"] { border: var(--border-width) solid Highlight; outline: var(--border-width) solid Highlight; }
 }
 /* Narrow width (breakpoint-narrow in tokens.css). */
 @media (max-width: 760px) {
@@ -244,6 +254,7 @@ ol.steps li { margin-bottom: var(--space-1); }
 .dl-eyebrow { margin: 0; font-size: var(--font-size-m); font-weight: var(--font-weight-strong); color: var(--color-accent-text); text-transform: uppercase; }
 .dl-section-head h2 { margin: 0; font-size: var(--font-size-xl); }
 .dl-section-head p { margin: 0; color: var(--color-text-muted); }
+.dl-section-head .seg { justify-self: center; margin-top: var(--space-2); }
 .dl-card { display: grid; gap: var(--space-4); align-content: start; padding: var(--space-5); }
 .dl-card > p { margin: 0; }
 .dl-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
@@ -258,6 +269,30 @@ ol.steps li { margin-bottom: var(--space-1); }
 .dl-need-text p { margin: 0; color: var(--color-text-muted); }
 .dl-need-text .dl-cost, .dl-need-text .dl-line { color: var(--color-text); }
 .dl-need-text .dl-line { font-size: var(--font-size-l); }
+
+/* ---------- Install: the security-warning card, then one numbered sequence ---------- */
+.dl-install { display: grid; gap: var(--space-4); }
+/* Amber edge: this card is the one thing on the page that needs the visitor's attention. */
+.dl-warn { border-left: var(--focus-ring-width) solid var(--color-warning); }
+.dl-warn-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--size-side-column) * 0.8)), 1fr)); gap: var(--space-4); }
+.dl-warn-steps > li { display: grid; gap: var(--space-3); align-content: start; }
+.dl-warn-steps p { margin: 0; }
+/* A small drawing of a system dialog, so the visitor recognises it. The control to click is outlined in accent. */
+.dl-dialog { display: grid; gap: var(--space-2); align-content: start; padding: var(--space-3) var(--space-4); border-radius: var(--radius-s); border: var(--border-width) solid var(--color-input-border); background: var(--color-glass-fill-strong-fallback); font-size: var(--font-size-s); color: var(--color-text); }
+.dl-dialog.win { background: linear-gradient(var(--color-tag-1), var(--color-tag-1)), var(--color-glass-fill-strong-fallback); }   /* The real box is blue; the soft blue tint hints at it. */
+.dl-dialog-title { font-size: var(--font-size-m); font-weight: var(--font-weight-strong); }
+.dl-dialog-btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-1); }
+.dl-key { display: inline-flex; align-items: center; padding: var(--space-1) var(--space-3); border-radius: var(--radius-s); border: var(--border-width) solid var(--color-input-border); background: var(--color-glass-fill-strong-fallback); }
+.dl-click { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: var(--space-0); border-radius: var(--radius-s); font-weight: var(--font-weight-strong); }
+span.dl-click:not(.dl-key) { padding: 0 var(--space-1); text-decoration: underline; }
+/* The numbered sequence: a disc per step, joined by a dashed line. */
+.dl-seq { list-style: none; margin: 0; padding: 0; display: grid; }
+.dl-seq > li { position: relative; display: grid; grid-template-columns: var(--size-icon-disc) minmax(0, 1fr); gap: var(--space-4); padding-bottom: var(--space-5); }
+.dl-seq > li:last-child { padding-bottom: 0; }
+.dl-seq > li:not(:last-child)::before { content: ""; position: absolute; top: calc(var(--size-icon-disc) + var(--space-1)); bottom: var(--space-1); left: calc(var(--size-icon-disc) / 2); border-left: var(--border-width) dashed var(--color-accent); }
+.dl-seq-body { display: grid; gap: var(--space-2); justify-items: start; align-content: start; padding-top: var(--space-2); }
+.dl-seq-body h3 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.dl-seq-body p { margin: 0; color: var(--color-text-muted); }
 
 /* ---------- What Grillo is: three feature cards ---------- */
 .dl-features { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--size-side-column) * 0.75)), 1fr)); gap: var(--space-4); }
@@ -307,7 +342,8 @@ ol.steps li { margin-bottom: var(--space-1); }
 @media (forced-colors: active) {
   .dl-hero h1 { background: none; -webkit-text-fill-color: CanvasText; color: CanvasText; }
   .dl-glow { display: none; }
-  .dl-btn, .dl-disc, .dl-num { border: var(--border-width) solid CanvasText; }
+  .dl-btn, .dl-disc, .dl-dialog, .dl-key, .dl-num { border: var(--border-width) solid CanvasText; }
+  .dl-click { outline-color: Highlight; }
 }
 
 /* ---------- Motion: only when the visitor's system allows it; with reduced motion asked for, nothing moves ---------- */
@@ -326,12 +362,13 @@ ol.steps li { margin-bottom: var(--space-1); }
 html[data-installers="signed"] .unsigned-only, html:not([data-installers="signed"]) .signed-only { display: none; }
 /* Until the release day is read, the dot that follows it stays away too. */
 .dl-release [hidden] + [aria-hidden] { display: none; }
-/* Today's install steps, one card per system, until the next download page story builds the prototype's numbered
-   steps and security-warning card in their place. */
-.dl-install { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--size-side-column) * 0.8)), 1fr)); gap: var(--space-4); align-items: start; }
-.dl-card .steps { margin: 0; }
-.dl-card .steps li { margin-bottom: var(--space-2); }
-.dl-card .steps li:last-child { margin-bottom: 0; }
+/* The install steps of one system at a time: the page script marks the system on <html> (data-system) and the
+   Windows | Mac switch changes it. With no script nothing is marked, so both systems' steps stay readable, each under
+   its own name, and the switch, which could do nothing, stays away. */
+html[data-system="windows"] [data-install="mac"], html[data-system="mac"] [data-install="windows"] { display: none; }
+html[data-system] .dl-system-name, html:not([data-system]) .dl-section-head .seg { display: none; }
+/* The control a drawing outlines stays on one line, so its outline reads as one control. */
+.dl-click { white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -418,15 +455,154 @@ html[data-installers="signed"] .unsigned-only, html:not([data-installers="signed
   </section>
 
   <section class="dl-section" aria-labelledby="dl-install">
-    <div class="dl-section-head"><p class="dl-eyebrow">Install</p><h2 id="dl-install">Get Grillo running</h2><p class="unsigned-only">Three things first, then a few clicks on Windows or Mac.</p><p class="signed-only">Checked by Microsoft and Apple: no security warning.</p></div>
-    <div class="dl-install">
-      <div class="dl-card glass glass-strong" data-install="windows">
-        <div class="dl-card-head"><span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/></svg></span><h3>Install on Windows</h3></div>
-        <ol class="steps"><li>Run <span data-file="windows">the Grillo-Setup .exe file you downloaded</span>.</li><li class="unsigned-only">If Windows says it protected your PC, click "More info", then "Run anyway".</li><li>Open Grillo; its set-up page shows what is connected.</li></ol>
+    <div class="dl-section-head">
+      <p class="dl-eyebrow">Install</p>
+      <h2 id="dl-install" data-install-heading>Get Grillo running</h2>
+      <p class="unsigned-only">5 steps. One of them is a security warning you confirm.</p>
+      <p class="signed-only">4 steps. Checked by Microsoft and Apple: no security warning.</p>
+      <div class="seg" role="group" aria-label="Show the steps for">
+        <button type="button" data-show-system="windows" aria-pressed="false">Windows</button><button type="button" data-show-system="mac" aria-pressed="false">Mac</button>
       </div>
-      <div class="dl-card glass glass-strong" data-install="mac">
-        <div class="dl-card-head"><span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M3 19h18"/></svg></span><h3>Install on Mac</h3></div>
-        <ol class="steps"><li>Open <span data-file="mac">the Grillo .dmg file you downloaded</span> and drag Grillo into Applications.</li><li class="unsigned-only">If macOS says it cannot check the developer, open System Settings, Privacy and Security, and click "Open Anyway".</li><li>Open Grillo; its set-up page shows what is connected.</li></ol>
+    </div>
+
+    <div class="dl-install" data-install="windows">
+      <div class="dl-card-head dl-system-name"><span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/></svg></span><h3>On Windows</h3></div>
+      <div class="dl-card dl-warn glass glass-strong unsigned-only" id="dl-warning-windows">
+        <div class="dl-card-head"><span class="badge warn">Good to know</span><h3>You will see a security warning. That is expected.</h3></div>
+        <p>Windows and macOS warn about every app whose maker has not paid to register with Microsoft and Apple. Grillo has not, so you will be asked to confirm. Download it only from this page.</p>
+        <ol class="dl-warn-steps">
+          <li>
+            <p><strong>1.</strong> Your browser may say the file is not commonly downloaded: choose <strong>Keep</strong>.</p>
+            <div class="dl-dialog" aria-hidden="true">
+              <span class="dl-dialog-title"><span data-file="windows">The Grillo file</span> isn’t commonly downloaded</span>
+              <span>Make sure you trust the file before you open it.</span>
+              <span class="dl-dialog-btns"><span class="dl-key">Delete</span><span class="dl-key dl-click">Keep</span></span>
+            </div>
+          </li>
+          <li>
+            <p><strong>2.</strong> A blue box says “Windows protected your PC”: click <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+            <div class="dl-dialog win" aria-hidden="true">
+              <span class="dl-dialog-title">Windows protected your PC</span>
+              <span>Microsoft Defender SmartScreen prevented an unrecognised app from starting. <span class="dl-click">More info</span></span>
+              <span class="dl-dialog-btns"><span class="dl-key dl-click">Run anyway</span><span class="dl-key">Don’t run</span></span>
+            </div>
+          </li>
+        </ol>
+        <p><strong>Your company laptop refuses to run it?</strong> Stop here and tell the person who invited you.</p>
+      </div>
+      <div class="dl-card glass glass-strong">
+        <ol class="dl-seq">
+          <li>
+            <span class="dl-disc" aria-hidden="true">1</span>
+            <div class="dl-seq-body">
+              <h3><span class="visually-hidden">Step 1: </span>Download Grillo</h3>
+              <a class="dl-btn" data-download="windows" href="https://github.com/Ignacio-Gonzalez-Harris/Grillo/releases/latest"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg><span>Download for Windows<small data-version-line>Free</small></span></a>
+            </div>
+          </li>
+          <li>
+            <span class="dl-disc" aria-hidden="true">2</span>
+            <div class="dl-seq-body">
+              <h3><span class="visually-hidden">Step 2: </span>Open the file in your Downloads folder</h3>
+              <p><span data-file-called="windows">It is the file you just chose, ending in .exe.</span> Double-click it.</p>
+            </div>
+          </li>
+          <li class="unsigned-only">
+            <span class="dl-disc" aria-hidden="true">3</span>
+            <div class="dl-seq-body">
+              <h3><span class="visually-hidden">Step 3: </span>Confirm the security warning</h3>
+              <p>Click More info, then Run anyway. <a href="#dl-warning-windows">See the warning steps</a></p>
+            </div>
+          </li>
+          <li>
+            <span class="dl-disc" aria-hidden="true"><span class="unsigned-only">4</span><span class="signed-only">3</span></span>
+            <div class="dl-seq-body">
+              <h3><span class="visually-hidden">Step <span class="unsigned-only">4</span><span class="signed-only">3</span>: </span>Open Grillo from the Start menu</h3>
+              <p>The installer puts it there and on your desktop.</p>
+            </div>
+          </li>
+          <li>
+            <span class="dl-disc" aria-hidden="true"><span class="unsigned-only">5</span><span class="signed-only">4</span></span>
+            <div class="dl-seq-body">
+              <h3><span class="visually-hidden">Step <span class="unsigned-only">5</span><span class="signed-only">4</span>: </span>Look at the set-up page</h3>
+              <p>Open Grillo; its set-up page shows what is connected.</p>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </div>
+
+    <div class="dl-install" data-install="mac">
+      <div class="dl-card-head dl-system-name"><span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M3 19h18"/></svg></span><h3>On a Mac</h3></div>
+      <div class="dl-card dl-warn glass glass-strong unsigned-only" id="dl-warning-mac">
+        <div class="dl-card-head"><span class="badge warn">Good to know</span><h3>You will see a security warning. That is expected.</h3></div>
+        <p>Windows and macOS warn about every app whose maker has not paid to register with Microsoft and Apple. Grillo has not, so you will be asked to confirm. Download it only from this page.</p>
+        <ol class="dl-warn-steps">
+          <li>
+            <p><strong>1.</strong> Open Grillo once. macOS says it cannot check it: click <strong>Done</strong>.</p>
+            <div class="dl-dialog" aria-hidden="true">
+              <span class="dl-dialog-title">“Grillo” Not Opened</span>
+              <span>Apple could not verify “Grillo” is free of malware that may harm your Mac or compromise your privacy.</span>
+              <span class="dl-dialog-btns"><span class="dl-key dl-click">Done</span><span class="dl-key">Move to Bin</span></span>
+            </div>
+          </li>
+          <li>
+            <p><strong>2.</strong> Open <strong>System Settings</strong>, then <strong>Privacy &amp; Security</strong>, and scroll down to <strong>Security</strong>.</p>
+            <div class="dl-dialog" aria-hidden="true">
+              <span class="dl-dialog-title">System Settings</span>
+              <span>General</span>
+              <span>Appearance</span>
+              <span><span class="dl-click">Privacy &amp; Security</span></span>
+            </div>
+          </li>
+          <li>
+            <p><strong>3.</strong> Beside “Grillo was blocked”, click <strong>Open Anyway</strong> and enter your Mac password.</p>
+            <div class="dl-dialog" aria-hidden="true">
+              <span class="dl-dialog-title">Security</span>
+              <span>“Grillo” was blocked to protect your Mac.</span>
+              <span class="dl-dialog-btns"><span class="dl-key dl-click">Open Anyway</span></span>
+            </div>
+          </li>
+        </ol>
+        <p><strong>Your company laptop refuses to run it?</strong> Stop here and tell the person who invited you.</p>
+      </div>
+      <div class="dl-card glass glass-strong">
+        <ol class="dl-seq">
+          <li>
+            <span class="dl-disc" aria-hidden="true">1</span>
+            <div class="dl-seq-body">
+              <h3><span class="visually-hidden">Step 1: </span>Download Grillo</h3>
+              <a class="dl-btn" data-download="mac" href="https://github.com/Ignacio-Gonzalez-Harris/Grillo/releases/latest"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg><span>Download for Mac<small data-version-line>Free</small></span></a>
+            </div>
+          </li>
+          <li>
+            <span class="dl-disc" aria-hidden="true">2</span>
+            <div class="dl-seq-body">
+              <h3><span class="visually-hidden">Step 2: </span>Open the file in your Downloads folder and drag Grillo into Applications</h3>
+              <p><span data-file-called="mac">It is the file you just chose, ending in .dmg.</span> Double-click it, then drag Grillo into Applications.</p>
+            </div>
+          </li>
+          <li>
+            <span class="dl-disc" aria-hidden="true">3</span>
+            <div class="dl-seq-body">
+              <h3><span class="visually-hidden">Step 3: </span>Open Grillo from Applications</h3>
+              <p class="unsigned-only">The first time, macOS stops it: that is the warning of the next step.</p>
+            </div>
+          </li>
+          <li class="unsigned-only">
+            <span class="dl-disc" aria-hidden="true">4</span>
+            <div class="dl-seq-body">
+              <h3><span class="visually-hidden">Step 4: </span>Confirm the security warning</h3>
+              <p>Click Done, then allow Grillo under Privacy &amp; Security with Open Anyway. <a href="#dl-warning-mac">See the warning steps</a></p>
+            </div>
+          </li>
+          <li>
+            <span class="dl-disc" aria-hidden="true"><span class="unsigned-only">5</span><span class="signed-only">4</span></span>
+            <div class="dl-seq-body">
+              <h3><span class="visually-hidden">Step <span class="unsigned-only">5</span><span class="signed-only">4</span>: </span>Look at the set-up page</h3>
+              <p>Open Grillo; its set-up page shows what is connected.</p>
+            </div>
+          </li>
+        </ol>
       </div>
     </div>
   </section>

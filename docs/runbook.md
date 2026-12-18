@@ -1314,6 +1314,22 @@ that changes the app; the download site is published from `main`.
     (a GitHub account, personal or not, a Claude subscription, and the two helper programs the visitor installs
     themselves: Claude Code and the GitHub tool), the install steps, "What Grillo is", "How it works", "Where your
     data goes", "Stuck?" and the footer with "By Ignacio Gonzalez".
+  - **The install guide.** Under "Install" the page shows the steps of one system at a time: the visitor's own
+    (Windows on any other system), with a Windows | Mac switch that changes them in place. The heading reads "Get
+    Grillo running on Windows" or "Get Grillo running on your Mac". First comes the card "Good to know: You will see
+    a security warning. That is expected.", with a small drawing of each dialog and the control to click outlined
+    ("Keep" in the browser, then "More info" and "Run anyway" on Windows; "Done", "Privacy & Security" and "Open
+    Anyway" on a Mac) and the line "Your company laptop refuses to run it? Stop here and tell the person who invited
+    you." Then five numbered steps: download Grillo, open the file in the Downloads folder, confirm the security
+    warning, open Grillo, and look at the set-up page ("Open Grillo; its set-up page shows what is connected."). Once
+    the latest release is read, step 1 downloads the installer itself and step 2 names its file ("It is called
+    Grillo-Setup-1.0.0.exe."); before that step 2 says "It is the file you just chose, ending in .exe." No step has
+    Grillo sign anyone in or install anything. The drawings are text and boxes, not pictures, and a screen reader
+    skips them: the instruction beside each one says the same. In a browser with scripts switched off both systems'
+    steps show, one under the other ("On Windows", "On a Mac"), and the switch stays away.
+  - **The wording of the dialogs** is the UX prototype's. The Windows, browser and macOS dialogs change between
+    versions: when a tester sees a button that reads differently, the wording is corrected in the prototype first,
+    then in `site/index.html` (the instruction and its drawing, both).
   - **Facts the page may state** are fixed by the decision record for the UX redesign
     (`docs/ADRs/adr-ux-redesign.md`, "Facts the screens may state"): no Claude plan or price, no smallest Windows
     version, no installer size, no help e-mail address, no company name and no install time. A test fails when one
@@ -1322,8 +1338,9 @@ that changes the app; the download site is published from `main`.
   - **Windows contrast themes** get the name as solid text, no glow, and an edge around every button, pill and
     card.
 - **If Grillo is one day registered with Microsoft and Apple** (not planned), set `data-installers="signed"` on the
-  `<html>` element of `site/index.html`: the "Run anyway" and "Open Anyway" steps disappear, and the line "Pilot
-  version: shared with a small group first" gives way to "Checked by Microsoft and Apple: no security warning."
+  `<html>` element of `site/index.html`: the security-warning card and the step that confirms the warning disappear
+  (four steps, under "4 steps. Checked by Microsoft and Apple: no security warning."), and the line "Pilot version:
+  shared with a small group first" gives way to "Checked by Microsoft and Apple: no security warning."
 - Open `site/index.html` from disk to check its look. Choosing the visitor's own system and the latest-release
   lookup only run when it is served by a web server (any local static server will do); from disk the page stays
-  as it is written, with the Windows button.
+  as it is written, with the Windows button and both systems' install steps, one under the other.

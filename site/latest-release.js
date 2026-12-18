@@ -1,9 +1,10 @@
 // @ts-check
 /**
  * The download site's one script: it makes the visitor's own system the one filled download button (the other system
- * is a text link), asks GitHub for the latest release, points both downloads straight at its installers and writes its
- * version and release day. Without it (no JavaScript, no network, no release yet) both downloads keep their static
- * link to the releases page, so the page always works.
+ * is a text link), shows the install steps of that system and changes them on the Windows | Mac switch, asks GitHub
+ * for the latest release, points every download straight at its installers and writes its version, its release day
+ * and the installer's file name. Without it (no JavaScript, no network, no release yet) every download keeps its
+ * static link to the releases page and both systems' steps stay readable, so the page always works.
  *
  * The repository comes from the page's `data-repository` attribute and the signing state from `data-installers`
  * (`unsigned` in the pilot, `signed` only if Grillo is one day registered); the stylesheet shows or hides the parts
@@ -27,10 +28,13 @@ export class ReleaseDataError extends Error {
 
 /** The system whose download is the filled button when the visitor's own is not known, as the page is written. */
 const DEFAULT_SYSTEM = 'windows';
-/** The page's words for each system: on its download, and where it asks whether the visitor uses that system. */
+/**
+ * The page's words for each system: on its download, where it asks whether the visitor uses that system, and above
+ * its install steps.
+ */
 const SYSTEM_WORDS = {
-  windows: { download: 'Download for Windows', question: 'Using Windows?' },
-  mac: { download: 'Download for Mac', question: 'Using a Mac?' },
+  windows: { download: 'Download for Windows', question: 'Using Windows?', steps: 'Get Grillo running on Windows' },
+  mac: { download: 'Download for Mac', question: 'Using a Mac?', steps: 'Get Grillo running on your Mac' },
 };
 /** Phones and tablets: neither installer runs there, so the visitor's system counts as not known. */
 const PHONE_OR_TABLET = /iphone|ipad|ipod|android/i;
@@ -136,9 +140,9 @@ export function readLatestRelease(answer, repository) {
 }
 
 /**
- * Points both downloads at the release's installers, names the files in the install steps, and writes the version
- * under the button and the release day beside "Older versions". A system the release has no installer for keeps its
- * link to the releases page.
+ * Points every download at the release's installers, names the files in the install steps, and writes the version
+ * under each download button and the release day beside "Older versions". A system the release has no installer for
+ * keeps its link to the releases page. Whatever comes from the release is written as text, never as markup.
  * @param {Document} document
  * @param {LatestRelease} release
  */
@@ -146,11 +150,17 @@ export function showRelease(document, release) {
   for (const system of /** @type {const} */ (['windows', 'mac'])) {
     const installer = release[system];
     if (!installer) continue;
-    document.querySelector(`a[data-download="${system}"]`)?.setAttribute('href', installer.url);
+    for (const download of document.querySelectorAll(`a[data-download="${system}"]`)) {
+      download.setAttribute('href', installer.url);
+    }
     for (const name of document.querySelectorAll(`[data-file="${system}"]`)) name.textContent = installer.name;
+    for (const sentence of document.querySelectorAll(`[data-file-called="${system}"]`)) {
+      sentence.textContent = `It is called ${installer.name}.`;
+    }
   }
-  const versionLine = document.querySelector('[data-version-line]');
-  if (versionLine) versionLine.textContent = `Version ${release.version} · free`;
+  for (const versionLine of document.querySelectorAll('[data-version-line]')) {
+    versionLine.textContent = `Version ${release.version} · free`;
+  }
   const releaseDay = document.querySelector('[data-release-day]');
   if (releaseDay) {
     releaseDay.textContent = `Released ${dayInWords(release.date)}`;
@@ -197,6 +207,46 @@ export function showOwnSystemFirst(document, system) {
 }
 
 /**
+ * Shows the install steps of one system and hides the other's: the system is marked on the page (the stylesheet
+ * hides the other system's steps), named in the heading above the steps and pressed on the Windows | Mac switch.
+ * @param {Document} document
+ * @param {System} system
+ */
+export function showInstallSteps(document, system) {
+  document.documentElement.setAttribute('data-system', system);
+  const heading = document.querySelector('[data-install-heading]');
+  if (heading) heading.textContent = SYSTEM_WORDS[system].steps;
+  for (const choice of document.querySelectorAll('button[data-show-system]')) {
+    choice.setAttribute('aria-pressed', String(choice.getAttribute('data-show-system') === system));
+  }
+}
+
+/**
+ * Makes each choice of the Windows | Mac switch show its system's install steps, in place.
+ * @param {Document} document
+ */
+function listenToSystemSwitch(document) {
+  for (const choice of document.querySelectorAll('button[data-show-system]')) {
+    const system = choice.getAttribute('data-show-system');
+    if (system !== 'windows' && system !== 'mac') continue;
+    choice.addEventListener('click', () => showInstallSteps(document, system));
+  }
+}
+
+/**
+ * Fits the page to its visitor: their own system's download first and its install steps shown, the other system's
+ * steps one press away on the switch. With no system known, the page is fitted for Windows.
+ * @param {Document} document
+ * @param {NavigatorLike} navigator
+ */
+export function showForVisitor(document, navigator) {
+  const system = detectSystem(navigator);
+  showOwnSystemFirst(document, system);
+  showInstallSteps(document, system ?? DEFAULT_SYSTEM);
+  listenToSystemSwitch(document);
+}
+
+/**
  * Asks GitHub for the latest release of the page's repository and shows it; on any failure the page stays as it is.
  * @param {Document} document
  * @param {FetchLatest} fetchLatest
@@ -214,6 +264,6 @@ export async function start(document, fetchLatest) {
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-  showOwnSystemFirst(document, detectSystem(window.navigator));
+  showForVisitor(document, window.navigator);
   start(document, (url) => window.fetch(url));
 }
