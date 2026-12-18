@@ -74,6 +74,7 @@ interface SetUpOptions {
   channels?: Partial<AudioChannelDeps>;
   devices?: Partial<CaptureMediaDevices<FakeStream>>;
   open?: OpenSliceSource<FakeStream>;
+  openLevels?: OpenLevelSource<FakeStream>;
   firstLoopbackFrame?: AudioCaptureDeps<FakeStream>['firstLoopbackFrame'];
 }
 
@@ -111,7 +112,7 @@ function setUp(options: SetUpOptions = {}) {
     grillo: createGrilloApi(fake.renderer),
     mediaDevices,
     openSliceSource: options.open ?? playThroughSlicer,
-    openLevelSource: playThroughMeter,
+    openLevelSource: options.openLevels ?? playThroughMeter,
     firstLoopbackFrame: options.firstLoopbackFrame,
   });
   capture.onLevel((level) => levels.push(level));
@@ -268,6 +269,37 @@ describe('audio capture', () => {
 
     expect(slow.stream.audio[0].stop).toHaveBeenCalled();
     await expect(capture.startCapture({ source: 'microphone' })).resolves.toEqual({ ok: true });
+  });
+
+  it.each([
+    ['a recording', 'startCapture'],
+    ['a sound check', 'startSoundCheck'],
+  ] as const)('answers why and frees the device when the microphone goes away while %s is still opening', async (_what, start) => {
+    let graphOpens: () => void = () => undefined;
+    const graph = { stop: vi.fn(async () => undefined) };
+    const slowGraph = vi.fn(() => new Promise<typeof graph>((resolve) => (graphOpens = () => resolve(graph))));
+    const { capture, alerts, mediaDevices } = setUp({ open: slowGraph, openLevels: slowGraph });
+    const told: string[] = [];
+    capture.onEnded((message) => told.push(message));
+
+    const started = capture[start]({ source: 'microphone' });
+    await vi.waitFor(() => expect(slowGraph).toHaveBeenCalled());
+    const stream: FakeStream = await vi.mocked(mediaDevices.getUserMedia).mock.results[0].value;
+    stream.audio[0].end();
+    graphOpens();
+    const result = await started;
+    await settle();
+
+    expect(result).toMatchObject({ ok: false, reason: 'no-device' });
+    expect(!result.ok && result.message).toMatch(/stopped sending sound while it was being opened/);
+    expect(graph.stop).toHaveBeenCalled();
+    expect(stream.audio[0].stop).toHaveBeenCalled();
+    expect(told).toEqual([]);
+    expect(alerts).toEqual([]);
+    const again = capture.startCapture({ source: 'microphone' });
+    await vi.waitFor(() => expect(slowGraph).toHaveBeenCalledTimes(2));
+    graphOpens();
+    await expect(again).resolves.toEqual({ ok: true });
   });
 
   it('reports call audio as unsupported where main says so, without asking for the screen', async () => {

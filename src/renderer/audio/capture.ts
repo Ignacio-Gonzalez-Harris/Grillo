@@ -104,6 +104,17 @@ const ENDED: Record<CaptureSource, { message: string; reason: CaptureEndReason }
 
 type Failure = Extract<StartCaptureResult, { ok: false }>;
 
+/** What a start answers when its source went away before the capture was running. */
+const ENDED_WHILE_OPENING: Record<CaptureSource, Failure> = {
+  microphone: {
+    ok: false,
+    reason: 'no-device',
+    message:
+      'The microphone stopped sending sound while it was being opened (unplugged or switched off). Connect a microphone, then try again.',
+  },
+  call: { ok: false, reason: 'failed', message: 'The call audio stopped being shared while it was being opened. Try again.' },
+};
+
 function failure(reason: Failure['reason'], message: string): Failure {
   return { ok: false, reason, message };
 }
@@ -240,24 +251,28 @@ export function createAudioCapture<S extends CaptureStream>(deps: AudioCaptureDe
     const opened = source === 'microphone' ? await openMicrophone() : await openCallAudio();
     if (isFailure(opened)) return opened;
     const levels = levelReports();
+    // Watched from the moment the device opens: a track that ends while the graph is still opening is remembered.
+    let endedWhileOpening = false;
+    let trackEnded = (): void => {
+      endedWhileOpening = true;
+    };
+    const unwatch = watchTracks(opened, () => trackEnded());
     let graph: Graph;
     try {
       graph =
         purpose === 'recording' ? await openRecording(opened, source, levels.report) : await openSoundCheck(opened, levels.report);
     } catch (error) {
+      unwatch();
       stopAll(opened);
       levels.silence();
       return failure('failed', errorMessage(error));
     }
-    const current: Running<S> = {
-      ...graph,
-      purpose,
-      captured: source,
-      stream: opened,
-      unwatch: () => undefined,
-      silence: levels.silence,
-    };
-    current.unwatch = watchTracks(opened, () => void endedByItself(current));
+    const current: Running<S> = { ...graph, purpose, captured: source, stream: opened, unwatch, silence: levels.silence };
+    if (endedWhileOpening) {
+      await finish(current).catch(() => undefined);
+      return ENDED_WHILE_OPENING[source];
+    }
+    trackEnded = () => void endedByItself(current);
     running = current;
     return { ok: true };
   }
