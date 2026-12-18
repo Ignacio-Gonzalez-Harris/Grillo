@@ -382,13 +382,19 @@ describe('the header: the page title row', () => {
   });
 });
 
+/** The stylesheets the header runs under in the app: the tokens, the glass components and the shell's own. */
+const SHELL_STYLESHEETS = ['../theme/tokens.css', '../theme/glass.css', 'shell.css'].map((sheet) => resolve(__dirname, sheet));
+function useRealStylesheets(): void {
+  for (const sheet of SHELL_STYLESHEETS) {
+    const style = document.createElement('style');
+    style.textContent = readFileSync(sheet, 'utf8');
+    document.head.append(style);
+  }
+}
+
 describe('the header: the window drag area', () => {
   it('is the drag area at the height the main process gives the window buttons, its buttons clickable', () => {
-    for (const sheet of ['../theme/tokens.css', '../theme/glass.css', 'shell.css']) {
-      const style = document.createElement('style');
-      style.textContent = readFileSync(resolve(__dirname, sheet), 'utf8');
-      document.head.append(style);
-    }
+    useRealStylesheets();
     const root = start(registry(screen('map')), fakeGrillo().grillo);
     shell?.navigate('map', { project: PROJECT_A });
     const region = (el: Element) => getComputedStyle(el).getPropertyValue('app-region');
@@ -399,11 +405,7 @@ describe('the header: the window drag area', () => {
   });
 
   it('wraps to another line in a narrow window instead of overlapping: the pill keeps its words, the name shrinks to "…"', async () => {
-    for (const sheet of ['../theme/tokens.css', '../theme/glass.css', 'shell.css']) {
-      const style = document.createElement('style');
-      style.textContent = readFileSync(resolve(__dirname, sheet), 'utf8');
-      document.head.append(style);
-    }
+    useRealStylesheets();
     const root = start(registry(screen('map')), fakeGrillo({ 'store:isPublicRepository': () => stored(true) }).grillo);
     shell?.navigate('map', { project: PROJECT_A });
     await flush();
@@ -425,11 +427,7 @@ describe('the header: the window drag area', () => {
   });
 
   it('draws no part of the header that is not shown, the project button included', () => {
-    for (const sheet of ['../theme/tokens.css', '../theme/glass.css', 'shell.css']) {
-      const style = document.createElement('style');
-      style.textContent = readFileSync(resolve(__dirname, sheet), 'utf8');
-      document.head.append(style);
-    }
+    useRealStylesheets();
     const root = start(registry(screen('project-creation')), fakeGrillo().grillo);
     shell?.navigate('project-creation');
     const drawn = [...header(root).children].filter((part) => getComputedStyle(part).display !== 'none');
