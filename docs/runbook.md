@@ -30,8 +30,10 @@ and the screen below it.
   `document.body.classList.add('no-glass')`.
 - **Text size and keyboard focus.** Body text, labels and controls are 15 pixels; pills, dates and table headers
   are 13 pixels, and so is the terminal in an agent's tab. A control reached with the keyboard shows a solid green
-  ring, and text fields, checkboxes and buttons have a darker edge. These values come from the redesigned UX
-  prototype (December 2026). The screens keep their earlier layout until each one's redesign story lands, so until
+  ring, and text fields, checkboxes and buttons have a darker edge. A filled button (green or red) also shows a white
+  ring inside its edge while it has keyboard focus, so the focus is visible on the fill. The words in a coloured
+  status pill (blue, green, amber, red) and every link use a darker tone of that colour, readable on the pill's soft
+  fill. These values come from the redesigned UX prototype (December 2026). The screens keep their earlier layout until each one's redesign story lands, so until
   then the app does not look like the prototype, and a long ticket title in the Tickets list takes one line more.
 - **On a Mac, opened from the Dock or Finder.** Grillo finds Claude Code, `gh`, `git` and `node` exactly as your
   Terminal does, wherever they came from (the Claude Code installer's `~/.local/bin`, Homebrew, nvm, volta or fnm).
@@ -50,6 +52,18 @@ and the screen below it.
   exists. Every colour and spacing value is a `var(--...)` token from
   `src/renderer/theme/tokens.css`, an exact copy of the UX prototype's token file: the token lint test fails on a
   literal value, and on a copy that differs from the prototype.
+- **Developers: the shared building blocks.** `src/renderer/theme/components.ts` builds the blocks every screen
+  shares, and `src/renderer/theme/glass.css` draws them under the class names of the prototype's kit: error card
+  (what happened, what you can do, exactly one recovery button, folded Technical details), empty state, loading
+  line, step list (Waiting, Working…, Done, Failed), status pills (a pill without words cannot be built; the busy
+  one carries a spinner), banner, page title row, action row, filter and removable chips, journey, segmented
+  progress bar with its legend, question card, message box, quick replies, radio cards, and the quiet, icon and
+  split buttons. The reason line (`.reason`, with its lock), the field hint (`.hint`), the field error
+  (`.field-error`) and the plain progress bar (`.progress`) are one class each and have no builder. The spinner
+  turns only when the system allows motion and is three still dots otherwise. No screen uses the new blocks yet:
+  each screen's redesign story switches to them. Until then the Map, Tickets, Meeting, PRD, PRD score, project
+  creation and Setup screens keep their own reason line: the shared one stops at those screens' roots (the list in
+  the `@scope` rule of `glass.css`), and a screen's story takes its root off that list when it moves over.
 
 ## Setup
 
