@@ -1,7 +1,7 @@
 # Grillo's skills: commands, the screen-to-agent protocol and the map-done rule
 
 Every Grillo skill and every screen that starts or drives an agent follows this file. It holds four things:
-the command each skill answers to, the messages a screen types into a running agent, the message a running agent
+the command each skill answers to, the messages a screen types into a running agent, the messages a running agent
 leaves for a screen, and the rule every skill applies after closing a ticket. The records the skills read and write are in `docs/store-layout.md`; the
 product is the PRD (`docs/PRDs/PRD.md`). A change here is a change to every skill and screen that uses it.
 
@@ -89,14 +89,26 @@ are the messages a screen types, and what the agent must do with each.
 
 ## Agent-to-screen protocol
 
-A running agent tells a screen something by writing one small file beside its hold on the ticket
+A running agent tells a screen something by writing a small file under the meeting's hold folder
 (`grillo-meeting`, "Holding a ticket in this session"), inside the project folder's `.git`, so it is never committed.
 A file works on both agent runtimes, where a line of chat would reach a screen only from a chat agent, and the
-default runtime is the terminal. The screen reads it when the agent goes quiet.
+default runtime is the terminal. The main process reads the files when the agent goes quiet and offers the window
+what they say.
 
 | Message | Exact file | Written by | What the file holds | What the screen does |
 |---|---|---|---|---|
-| Question at hand | `.git/meeting-holds/<session id>/<ticket number>/question` | `/grillo-meeting`, just before it asks a question | One line, `<n> of <m>`: this question's place among the ticket's live questions in their order, answered ones counted, and how many there are (`2 of 3`) | The meeting screen's question card shows the ticket's title and domain tags from the store and `Question <n> of <m>`. A missing file or any other content shows the title and tags with no count. The file goes when the agent lets go of its hold. |
+| Question at hand | `.git/meeting-holds/<session id>/<ticket number>/question` | `/grillo-meeting`, just before it asks a question | Lines of plain text. Line 1: the question's code, `Q<ticket number>.<k>`, of the ticket whose hold folder the file is in. Line 2: `<n> of <m>`, this question's place among the ticket's live questions in their order, answered ones counted, and how many there are (`2 of 3`). Then the answers the agent offers, one short line each, four at most; none when it offers none. The older form, the one line `<n> of <m>` alone, is still read: it gives the place, with no code and no options. | The window gets the ticket, the code, the place, the options and the moment the main process first saw this question (for "Question 2 asked at 10:13"). The meeting screen's question card shows the ticket's title and domain tags from the store and `Question <n> of <m>`. A missing file or any other content (a code of another ticket, a place past the total, anything that is not these lines) is nothing said: the card shows the title and tags with no count, no question and no options. The file goes when the agent lets go of its hold. |
+| Outcomes | `.git/meeting-holds/<session id>/outcomes/<agent id>` | `/grillo-meeting`, right after it records an answer, finds it cannot record one, skips a question, or looks for the next ticket and finds none to take | One line for each thing that happened, added at the end of the file and never taken out, so the last line is what happened last. A line is exactly one of: `recorded Q<ticket number>.<k>` (the answer comment of that question is on the ticket), `not recorded: <one sentence why>`, `skipped Q<ticket number>.<k>`, `nothing fits` (no open ticket fits the people here), `everything answered` (every ticket for them is answered). | The window gets each line once, for the agent whose tab id names the file (the value of `GRILLO_AGENT_ID`), with the moment the main process first saw it, also when several lines were added since it last read; and the session's running counts of questions answered and skipped: a question counts once, and one answered after a skip is no longer skipped. The counts start at zero with each meeting and are not stored. A line that is anything else is nothing said, and so is `recorded` or `skipped` about a ticket that agent was never seen holding. `nothing fits` and `everything answered` count only as the last line, while the agent holds no ticket. A line still being written waits for its line break. |
+
+- **Everything in these files is untrusted.** An agent wrote it, from what a room said. The main process reads at most
+  the first 16 KB of a question file and the first 256 KB of an outcomes file (what is written past that is not
+  read), passes option text and reasons on as one line of plain text (control characters and the
+  marks that turn text around on screen become spaces), cuts an option at 80 characters and a reason at 200, each then
+  ending in `…`, keeps the first four options and reads a repeated option once. A screen shows that text as plain
+  text, never as markup. A file that cannot be read never stops the meeting: it is nothing said.
+- **The options live with the agent for now.** The agent owns a question's answer options and tells the screen at ask
+  time. Once a question's options are stored with the question on the ticket, the agent copies the stored options
+  into the same file, so the screen keeps one way of reading them.
 
 ## The map-done rule
 

@@ -92,8 +92,8 @@ line and carry on.
 | `session: <path to session file>` | Remember the path. From now on every answer cites a meeting source naming this session, and every discussion names this file in its `session:` line ([Recording an answer](#recording-an-answer)). |
 | `mode: listen` | From the question at hand on, wait for `use it`: the room talks, and the host presses "Use it" when the talk holds the answer. |
 | `mode: type` | From the question at hand on, the member's next plain message is the answer to the question at hand, recorded with no discussion. |
-| `use it` | The lines above it are the chunk. With the kept talk before it, it is the talk about the question at hand: [record it from the talk](#recording-an-answer). An empty chunk records nothing: say nothing was heard. |
-| `skip` | Leave the question at hand unanswered and ask the ticket's next open question. After its last one, [leave the ticket](#leaving-a-ticket) and pick the next ticket. |
+| `use it` | The lines above it are the chunk. With the kept talk before it, it is the talk about the question at hand: [record it from the talk](#recording-an-answer). An empty chunk records nothing: [tell the screen](#telling-the-screen-what-happened) it is not recorded, and say nothing was heard. |
+| `skip` | Leave the question at hand unanswered, [tell the screen](#telling-the-screen-what-happened) it was skipped, and ask the ticket's next open question. After its last one, [leave the ticket](#leaving-a-ticket) and pick the next ticket. |
 | `jump <ticket number>` | Re-read that ticket. Closed, not a Grillo ticket (no `wayfinder:grilling`, `wayfinder:research`, `wayfinder:prototype` or `wayfinder:task` label), or assigned to another login: refuse in one line, saying who holds it, and the ticket at hand goes on. Otherwise [hold it in this session](#holding-a-ticket-in-this-session) (held by another grilling agent of this session: refuse the same way), [leave the ticket at hand](#leaving-a-ticket), claim that one and walk its open questions, whatever its domains; an open blocker is named in one line and does not stop the jump. |
 | `done` | [Leave the ticket at hand](#leaving-a-ticket), then pick the next ticket. |
 
@@ -129,8 +129,9 @@ line and carry on.
    answer comment names yet), in plain words a newcomer would follow, as grillo-wayfinder grills
    (`grillo-wayfinder`, "The four kinds of ticket"). In Type mode offer clickable options (`AskUserQuestion`) with
    your recommendation marked; in Listen mode ask aloud in one short paragraph the host can read to the room.
-7. **Nothing matches:** say so in one line, naming how many open tickets wait for absent domains, and wait for the
-   next presence message or a `jump`.
+7. **Nothing matches:** [tell the screen](#telling-the-screen-what-happened) which of the two it is, `nothing fits`
+   or `everything answered`, say so in one line, naming how many open tickets wait for absent domains, and wait for
+   the next presence message or a `jump`.
 
 ## Holding a ticket in this session
 
@@ -163,17 +164,59 @@ apart. Before you claim any ticket, hold it in this session, so two grilling age
 
 ## Telling the screen the question at hand
 
-The host's question card shows the ticket, its tags and "Question 2 of 3". The screen knows the ticket from your hold;
-only you know the question. **Every time, just before you ask a question**, in the project folder:
+The host's question card shows the ticket, its tags, "Question 2 of 3", the question and the answers the room can
+pick from. The screen knows the ticket from your hold and finds the question's words on the ticket by its code; only
+you know which question you ask and which answers you offer. **Every time, just before you ask a question**, in the
+project folder:
 
 ```bash
-printf '%s' '<n> of <m>' > .git/meeting-holds/<session id>/<ticket number>/question
+cat > .git/meeting-holds/<session id>/<ticket number>/question <<'GRILLO'
+Q<ticket number>.<k>
+<n> of <m>
+<answer options>
+GRILLO
 ```
 
-`<session id>` and `<ticket number>` are those of your hold. `<m>` is how many live questions the ticket has now;
-`<n>` is the place of the question you are about to ask among them, in their order, answered ones counted. A question
-added by drift raises `<m>` the next time you write it. Letting go of the hold removes the file. If the write fails,
-carry on: the card just shows no count.
+- `<session id>` and `<ticket number>` are those of your hold.
+- `Q<ticket number>.<k>` is the code of the question you are about to ask, as its line under the ticket's Questions
+  has it.
+- `<m>` is how many live questions the ticket has now; `<n>` is the place of the question you are about to ask among
+  them, in their order, answered ones counted. A question added by drift raises `<m>` the next time you write it.
+- `<answer options>` is the answers you offer the room, **one per line, four at most**, each a short line of plain
+  words (80 characters at most): the ones you offer as clickable options in Type mode, and the ones you would offer
+  in Listen mode. A question with no short answers to offer has none: leave the line out, and the screen offers
+  typing only.
+
+The screen shows each option as plain text, cuts one that is too long and leaves out any after the fourth. A file
+that is not exactly these lines tells it nothing: the card then names the ticket and its tags only. Letting go of the
+hold removes the file. If the write fails, carry on: the card just shows no question.
+
+## Telling the screen what happened
+
+The screen tells the room what became of its answer, and counts the questions answered and skipped in the meeting. It
+cannot read what you say in your own window, so **right after each of the moments below**, in the project folder,
+add the one line that says what happened to your outcomes file:
+
+```bash
+mkdir -p .git/meeting-holds/<session id>/outcomes && cat >> .git/meeting-holds/<session id>/outcomes/"$GRILLO_AGENT_ID" <<'GRILLO'
+<outcome>
+GRILLO
+```
+
+`<session id>` is that of your holds. Before a `session:` message arrives no meeting is running: write nothing.
+`<outcome>` is exactly one of these lines, in lowercase, with nothing else on it:
+
+| Line | Add it right after |
+|---|---|
+| `recorded Q<ticket number>.<k>` | The answer comment of that question is on the ticket ([Recording an answer](#recording-an-answer)). Never earlier: the screen tells the room the answer is saved. |
+| `not recorded: <one sentence why>` | A `use it` or a typed answer you could not record: the talk does not answer the question at hand, nothing was heard, or a write failed and no answer comment is on the ticket. One plain sentence the host can read to the room, 200 characters at most. |
+| `skipped Q<ticket number>.<k>` | A `skip` left that question unanswered. |
+| `nothing fits` | You looked for the next ticket and found none to take, and you have asked no question since the latest presence message (or since you started). |
+| `everything answered` | You looked for the next ticket and found none to take, after asking the present members at least one question since the latest presence message. |
+
+The file is yours alone, named after your tab (Grillo starts you with `GRILLO_AGENT_ID`). Every line stays: the
+command adds to the file and never empties it, so the screen loses nothing you said while it was not looking, and
+passes each line on once. A line that is not exactly one of the five tells it nothing. If the write fails, carry on.
 
 ## Recording an answer
 
@@ -181,7 +224,8 @@ Every answer follows `.claude/skills/grillo-wayfinder/references/record-answer.m
 
 1. **Distil.** In Listen mode, read the talk (the kept talk, then the chunk) and write the answer to the question at
    hand in one or two plain sentences, using only what was said. The talk does not answer it: say so in one line,
-   record nothing, and keep the talk for the next `use it`. In Type mode the member's message is the answer.
+   record nothing, [tell the screen](#telling-the-screen-what-happened) it is not recorded and why, and keep the
+   talk for the next `use it`. In Type mode the member's message is the answer.
 2. **The contradiction check** (record-answer.md, Step 1). On a clash, ask the room one question at a time; their
    reply arrives as a plain message or a `use it` chunk, and it joins the same talk and the same answer.
 3. **The source file** (record-answer.md, Step 2), a **meeting** source:
@@ -223,15 +267,18 @@ Every answer follows `.claude/skills/grillo-wayfinder/references/record-answer.m
 6. **No `session:` message yet** (the host has not started the session): a `use it` chunk is pasted text, a source of
    its own (`pasted-text`, record-answer.md's table), and a typed answer is the member talking to you
    (`own-time-answer`). The discussion then leaves `session:` empty.
-7. **Drift.** Answer only the question at hand; what else was said may add a question to this ticket (the next `k`,
+7. **[Tell the screen](#telling-the-screen-what-happened) the answer is recorded**, once its answer comment is on
+   the ticket: `recorded` and the question's code. A write that failed and left no answer comment is
+   `not recorded:` and why, instead.
+8. **Drift.** Answer only the question at hand; what else was said may add a question to this ticket (the next `k`,
    asked after its other open questions), a new ticket, a fog line or an out-of-scope line, as grillo-wayfinder does
    (`grillo-wayfinder`, "Working a ticket" and "Ticket, fog or out of scope"), with its duplicate search first. A new
    ticket has no domain label: the next tagging round gives it one. Say in one line what you added.
-8. [Tell the screen](#telling-the-screen-the-question-at-hand) and ask the ticket's next open question after this
-   one. None left after it: re-read the ticket's answer comments
-   and count its live questions that still have no answer (the ones skipped). None: say every question is answered
-   and that the host may press "Done", which closes the ticket. Some: say how many stay open, naming their codes,
-   and that "Done" now releases the ticket with them open.
+9. [Tell the screen the question at hand](#telling-the-screen-the-question-at-hand) and ask the ticket's next open
+   question after this one. None left after it: re-read the ticket's answer comments and count its live questions
+   that still have no answer (the ones skipped). None: say every question is answered and that the host may press
+   "Done", which closes the ticket. Some: say how many stay open, naming their codes, and that "Done" now releases
+   the ticket with them open.
 
 ## Leaving a ticket
 
@@ -280,3 +327,5 @@ Then report in one line: the ticket's title, the decision (or how many questions
 | Claiming a ticket without holding it in this session first | Two grilling agents of one session, one login to GitHub, grill the same ticket. |
 | Letting go of a ticket left with questions open before marking it left | Another grilling agent of the session picks it, and the room hears its questions again. |
 | Closing a ticket without the map-done rule | Nobody starts the PRD writer, and the finished map waits for nothing. |
+| Asking a question without telling the screen first | The card still shows the last question and its answers while the room hears the next one. |
+| Telling the screen `recorded` before the answer comment is on the ticket | The room is told an answer is saved that is not there. |

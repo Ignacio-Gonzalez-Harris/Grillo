@@ -620,9 +620,23 @@ drive it by typing the protocol messages (`resources/skills/README.md`).
   tickets. A ticket already closed, back in the pool or held by another member is left
   alone. A release that fails shows in red above the open screen, naming the ticket, until Dismiss: release it on the
   Tickets screen. The skill's own release on Done, Skip and Jump is unchanged.
-- **The question at hand:** just before each question the agent writes `<n> of <m>` into the `question` file of its
-  hold folder, and the host's question card shows it (see The meeting panel, below). The agent's only message to a
-  screen is that file (`resources/skills/README.md`, Agent-to-screen protocol).
+- **The question at hand:** just before each question the agent writes three things into the `question` file of its
+  hold folder: the question's code (`Q3.2`), its place `<n> of <m>` and up to four short answers the room can pick
+  from, one per line. The host's question card shows the place (see The meeting panel, below); the code, the answers
+  and the moment Grillo first saw the question reach the window too, for the question card of the redesigned Meeting
+  page. The older one-line file, `<n> of <m>` alone, is still read.
+- **What happened:** right after it records an answer, cannot record one, skips a question, or finds no ticket to
+  take, the agent adds one line to its own file `meeting-holds/<session id>/outcomes/<its tab id>` inside `.git`:
+  `recorded Q3.2`, `not recorded: <one sentence why>`, `skipped Q3.2`, `nothing fits` or `everything answered`. The
+  lines stay in the file, so nothing is lost while the screen is not reading. Grillo passes each one on to the window
+  once and counts the questions answered and skipped in the meeting: a question counts once, and the counts start at
+  zero with every meeting and are not stored. No screen shows the outcomes or the counts yet.
+- **Both files are read with suspicion**, since the agent writes them from what a room said: only the first 16 KB of
+  a question file and 256 KB of an outcomes file, plain text only, an answer cut at 80 characters and a reason at 200,
+  four answers at most. A question file that is not exactly what the skill writes, and an outcome line that is none
+  of the five (or names a ticket that agent never held), count as nothing said: the question card then names the
+  ticket and its tags only, and the meeting goes on. These two files are the agent's only messages to a screen
+  (`resources/skills/README.md`, Agent-to-screen protocol).
 - **Drift:** what else the room says may add a question to the ticket, a new ticket (with no domain until the next
   tagging round), a fog line or an out-of-scope line. The agent says what it added.
 - **Run it by hand (developers):** in a clone of a made-up test project with a map and tagged tickets on `main`, copy

@@ -1,0 +1,1 @@
+The meeting agent now hands the screen its question's code, up to four answers to pick from and what happened to the answer (recorded, not recorded and why, skipped, nothing left to ask), and the meeting counts the questions answered and skipped, so the redesigned Meeting page can show the question, its answer buttons and the result without reading the agent's terminal.
