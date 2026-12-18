@@ -38,6 +38,14 @@ describe('findExecutable', () => {
       expected: 'C:\\Users\\member\\.local\\bin\\claude.EXE',
     },
     {
+      title: 'finds Git in its installer folder on Windows when PATH predates the install',
+      platform: 'win32',
+      env: { PATH: 'C:\\Windows', PATHEXT: '.EXE', ProgramFiles: 'C:\\Program Files' },
+      files: ['C:\\Program Files\\Git\\cmd\\git.EXE'],
+      name: 'git',
+      expected: 'C:\\Program Files\\Git\\cmd\\git.EXE',
+    },
+    {
       title: 'finds gh in the Homebrew folder on a Mac, where an app started from Finder gets a short PATH',
       platform: 'darwin',
       env: { PATH: '/usr/bin:/bin' },
