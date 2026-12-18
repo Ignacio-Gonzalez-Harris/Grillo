@@ -1,0 +1,48 @@
+{
+  "run_id": "Grillo-20261218-021351-7b67",
+  "issue": 215,
+  "title": "Ignore test files when deciding whether a merge changed the app",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-18T02:14:59Z",
+  "finished_at": "2026-12-18T02:42:44Z",
+  "outcome": "merged",
+  "pr": 357,
+  "summary": "The release check no longer counts a file ending in .test.ts as the app, so a merge that changes only tests publishes no version; a merge that also changes an app file, or moves one out of src, still publishes.",
+  "agents": [
+    {
+      "name": "dev-215",
+      "model": "fable",
+      "tokens_total": 131501,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-215-r1",
+      "model": "fable",
+      "tokens_total": 119731,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-215-r2",
+      "model": "fable",
+      "tokens_total": 125338,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1059,
+    "review_seconds": 472,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "four dev agents ran side by side on one PC and the local full gate failed at random on 5-second test limits (two extra gate runs here, three for issue 270, one for issue 266), about 30 minutes in all; CI was green every time"
+  ],
+  "lessons_learned": [
+    "On this PC run at most two or three dev agents at once: with four, the local gate times out at random while CI stays green"
+  ],
+  "deferred": []
+}

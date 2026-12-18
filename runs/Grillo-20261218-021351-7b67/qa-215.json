@@ -1,0 +1,32 @@
+{
+  "run_id": "Grillo-20261218-021351-7b67",
+  "issue": 215,
+  "title": "Ignore test files when deciding whether a merge changed the app",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 357,
+  "merged_at": "2026-12-18T02:42:44Z",
+  "merge_commit": "799cd058ad70e031d6cc94227ff93d5ffda7bc62",
+  "seam": "scripts/release/",
+  "story": "Before this change, any merge to main that touched a file under src/, resources/ or build/ published a new version, even when only test files changed, so installed apps got an update pop-up for nothing a user could see. Now a file whose name ends in .test.ts never counts as the app, wherever it sits, and the release check answers 'no app change' for a test-only merge. A merge that also changes a real app file still publishes, and so does a move of an app file out of src/. Only the release check command and the run-book's 'What counts as the app' text changed.",
+  "checks": [
+    {
+      "key": "scripts/release/test-only-change",
+      "criterion": "A merge changing only *.test.ts files under src/ publishes no version; the script says no app change.",
+      "steps": "With gh signed in, make a throwaway local clone of the repository and remove its remote. Check out the latest release's tag detached (gh release list shows which one is latest). Add a comment line to any src/**/*.test.ts file and commit locally; never push. In the clone, run the default branch's scripts/release/next-release.mts with node, passing HEAD and GH_REPO set to the repository.",
+      "expected": "No release: no app change since <latest tag>."
+    },
+    {
+      "key": "scripts/release/test-and-app-change",
+      "criterion": "A merge changing a test file and an app file publishes a version.",
+      "steps": "In the same clone, on top of the test-only commit, add a comment line to a src/ file that is not *.test.ts and to the test file again. Commit locally and run the same command.",
+      "expected": "Release v<latest + 1>: the app changed since <latest tag>."
+    },
+    {
+      "key": "scripts/release/moved-file",
+      "criterion": "A test file moved out of src/ counts as no app change, and an app file moved out of src/ still counts as one.",
+      "steps": "From the latest tag again, git mv a src/**/*.test.ts file to test/moved/moved.test.ts, commit locally and run the command. From the latest tag again, git mv a non-test src/ file to docs/moved/moved.ts, commit locally and run the command. Delete the clone.",
+      "expected": "The first run prints 'No release: no app change since <latest tag>.'; the second prints 'Release v<latest + 1>: the app changed since <latest tag>.'"
+    }
+  ],
+  "no_qa_reason": null
+}
