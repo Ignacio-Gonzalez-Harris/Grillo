@@ -1,0 +1,56 @@
+{
+  "run_id": "Grillo-20261218-063047-7293",
+  "issue": 288,
+  "title": "One store call returns every recorded answer of a project",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-18T10:26:24Z",
+  "finished_at": "2026-12-18T11:25:48Z",
+  "outcome": "merged",
+  "pr": 377,
+  "summary": "A new store call, listProjectAnswers, returns every answer of every open and settled ticket from one repository-wide comment listing, with the same parsing and trust rules as the single-ticket read (one test proves both give the same answers). A damaged answer comment is left out there, as its description says. The memory backend gives the same shape. No screen uses it yet.",
+  "agents": [
+    {
+      "name": "dev-288",
+      "model": "opus",
+      "tokens_total": 209891,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-288-r1",
+      "model": "opus",
+      "tokens_total": 190879,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-288-r2",
+      "model": "opus",
+      "tokens_total": 150117,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1465,
+    "review_seconds": 1449,
+    "ci_seconds": 600
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "The dev agent added a 100-page limit to the shared comment listing, as the orchestrator's brief asked; review showed it made the Tickets screen fail on a big connected repository, so it was removed again. The brief's own suggestion cost a review round."
+  ],
+  "lessons_learned": [
+    "Before asking for a limit on a shared read, list every screen that calls it and say what each must show when the limit is hit; a limit that refuses a read shared with a whole screen breaks that screen"
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/main/store/github/issues/",
+      "what": "On a connected existing repository the one repository-wide listing reads every comment of every older issue and pull request to find Grillo's (50,000 comments means about 500 calls one after another, minutes per read), with no limit.",
+      "why": "The issue binds the one repository-wide listing; a faster or bounded read needs its own design.",
+      "owner": "none"
+    }
+  ]
+}

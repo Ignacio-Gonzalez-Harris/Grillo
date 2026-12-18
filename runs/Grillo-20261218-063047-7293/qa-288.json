@@ -1,0 +1,13 @@
+{
+  "run_id": "Grillo-20261218-063047-7293",
+  "issue": 288,
+  "title": "One store call returns every recorded answer of a project",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 377,
+  "merged_at": "2026-12-18T11:25:48Z",
+  "merge_commit": "2925e9fa69e7eeffc6a19c22969ea18bee05e14e",
+  "seam": "src/main/store/",
+  "story": "Grillo can now read every recorded answer of a project in one go. Nothing on screen uses it yet: 'Used by N answers in M tickets' comes with a later Map story.",
+  "checks": [],
+  "no_qa_reason": "The story only adds a store call that no screen uses yet."
+}
