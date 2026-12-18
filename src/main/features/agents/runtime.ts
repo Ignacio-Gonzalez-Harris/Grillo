@@ -3,13 +3,19 @@ import { posix, win32 } from 'node:path';
 import {
   AGENT_ID_VARIABLE,
   AGENT_KINDS,
+  AGENT_PURPOSES,
   type AgentId,
   type AgentInfo,
+  type AgentKind,
   type AgentRuntimeChoice,
   type StartAgentRequest,
 } from '../../../shared/agents';
+import { goQuiet, resumeWork, startedAgent } from './agent-state';
 
-/** How long an agent must stay silent after output before its tab shows the waiting dot (issue 64 decision). */
+/**
+ * How long an agent must stay silent after output before it counts as quiet: it then needs the person or has
+ * finished, and its tab shows the waiting dot (issue 64 decision).
+ */
 export const WAITING_AFTER_MS = 3000;
 /**
  * After typing the first message, Enter is pressed only once its echo has appeared and the terminal has then been
@@ -41,6 +47,8 @@ const ESCAPE = '\x1b';
 /** A choice menu's option as its screen shows it with spaces removed: a number and a full stop (`1.Yes`). */
 const MENU_OPTION = /^(\d+)\./;
 const CLAUDE_COMMAND = 'claude';
+/** The one kind of agent a start request may give a purpose to. */
+const KIND_WITH_PURPOSE: AgentKind = 'generic';
 
 /** The part of a node-pty terminal the runtime uses. */
 export interface Pty {
@@ -233,7 +241,15 @@ function isNonEmptyText(value: unknown): value is string {
   return typeof value === 'string' && value !== '';
 }
 
-/** Throws unless the start request has a known kind, a folder, a title and a first message. */
+/** Whether the request names no purpose, or a known one on the kind of agent that may have one. */
+function hasValidPurpose({ kind, purpose }: StartAgentRequest): boolean {
+  return purpose === undefined || (kind === KIND_WITH_PURPOSE && (AGENT_PURPOSES as readonly unknown[]).includes(purpose));
+}
+
+/**
+ * Throws unless the start request has a known kind, a folder, a title and a first message, and names a purpose only
+ * as a known one on a generic agent.
+ */
 export function assertValidStartRequest(request: StartAgentRequest): void {
   const valid =
     typeof request === 'object' &&
@@ -241,9 +257,13 @@ export function assertValidStartRequest(request: StartAgentRequest): void {
     (AGENT_KINDS as readonly unknown[]).includes(request.kind) &&
     isNonEmptyText(request.folder) &&
     typeof request.title === 'string' &&
-    typeof request.firstMessage === 'string';
+    typeof request.firstMessage === 'string' &&
+    hasValidPurpose(request);
   if (!valid) {
-    throw new Error('Invalid agent start request: it needs a known kind, a folder, a title and a first message');
+    throw new Error(
+      'Invalid agent start request: it needs a known kind, a folder, a title and a first message, ' +
+        'and may name a purpose (filing or open) only for a generic agent',
+    );
   }
 }
 
@@ -355,15 +375,16 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
     typeThenEnter(agent, agent.firstMessage, { entered: () => agent.readiness.resolve(), cancelled: () => undefined });
   }
 
+  /**
+   * New output: the agent works, and counts as quiet once WAITING_AFTER_MS pass with no more of it. Quiet with a
+   * choice menu on its screen it asks for a choice; at its plain prompt it has finished if it said so, else it asks
+   * for text.
+   */
   function restartWaitingTimer(agent: RunningAgent): void {
-    if (agent.info.waiting) {
-      agent.info.waiting = false;
-      announce();
-    }
+    if (resumeWork(agent.info)) announce();
     clearTimeout(agent.waitingTimer);
     agent.waitingTimer = setTimeout(() => {
-      agent.info.waiting = true;
-      announce();
+      if (goQuiet(agent.info, menuOnScreen(agent.screen, agent))) announce();
     }, WAITING_AFTER_MS);
   }
 
@@ -380,7 +401,7 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       env: { ...deps.env, [AGENT_ID_VARIABLE]: id },
     });
     const agent: RunningAgent = {
-      info: { id, kind: request.kind, title: request.title, folder: request.folder, waiting: false },
+      info: startedAgent(id, request),
       pty,
       firstMessage: request.firstMessage,
       screen: '',

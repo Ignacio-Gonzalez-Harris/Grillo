@@ -8,7 +8,7 @@ import { type AnswerComment, type MarkedComment, parseComment } from '../../../s
 import { parseSource } from '../../../src/main/store/github/repo/records';
 import { sameLogin } from '../../../src/main/store/github/repo/names';
 import { readCommandCatalogue } from '../catalogue';
-import { checkProjectFixture, type CheckedTicket, readFixtureFolder } from '../fixture-check';
+import { checkProjectFixture, type CheckedTicket, finishedAgentOf, readFixtureFolder } from '../fixture-check';
 
 /**
  * The own-time answering skill, checked without the model: the SKILL.md frontmatter and its two commands against the
@@ -116,8 +116,8 @@ function answerRun(beforeFiles: Record<string, string>, afterFiles: Record<strin
     }
   }
   for (const path of Object.keys(afterFiles).filter((name) => !(name in beforeFiles))) {
-    if (!COMMENT_FILE.test(path) && !SOURCE_FILE.test(path)) {
-      problems.push(`the run wrote the file ${path}, which is no source and no comment`);
+    if (!COMMENT_FILE.test(path) && !SOURCE_FILE.test(path) && finishedAgentOf(path, afterFiles) === undefined) {
+      problems.push(`the run wrote the file ${path}, which is no source, no comment and no finished file`);
     }
   }
   if (after.map.destination !== before.map.destination || after.map.notes !== before.map.notes) {

@@ -115,7 +115,7 @@ async function app(options: { opened?: boolean; startFails?: string } = {}) {
     visited,
     content,
     setAgents,
-    writer: (waiting: boolean): AgentInfo => ({ id: 'writer-1', kind: 'grilling', title: 'Grilling · PRD', folder: FOLDER, waiting }),
+    writer: (waiting: boolean): AgentInfo => ({ id: 'writer-1', kind: 'grilling', title: 'Interview · PRD', folder: FOLDER, waiting }),
     async openPrdTab() {
       const tab = [...root.querySelectorAll<HTMLButtonElement>('nav .tab')].find((each) => text(each) === 'PRD');
       tab?.click();
@@ -218,7 +218,7 @@ describe('PRD view: Writing', () => {
     await store.createMap(PROJECT, { destination: 'A PRD for a sample product', notes: '', fog: [], outOfScope: [] });
     const last = await store.createTicket(PROJECT, { title: 'Sample ticket 3', question: 'A made-up question?', whyItMatters: '', assumptions: [], kind: 'grilling', blockers: [], questions: [] });
     await store.closeTicket(last.id);
-    const closer: AgentInfo = { id: 'closer-1', kind: 'grilling', title: 'Grilling · Sample ticket 3', folder: FOLDER, waiting: false };
+    const closer: AgentInfo = { id: 'closer-1', kind: 'grilling', title: 'Interview · Sample ticket 3', folder: FOLDER, waiting: false };
     setAgents([closer, { ...closer, id: 'other', folder: '/memory/Grillo/example-org/another' }]);
     await openPrdTab();
 
@@ -355,7 +355,7 @@ describe('PRD view: Versions list', () => {
 
     await click(content(), 'Regenerate');
 
-    expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: '/grillo-prd regenerate', title: 'Grilling · PRD' }]);
+    expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: '/grillo-prd regenerate', title: 'Interview · PRD' }]);
     expect(text(content().querySelector('.prd-view > .card h3'))).toBe('Writing version 3');
     expect(text(content().querySelector('.split h3'))).toBe('PRD · version 2');
     expect(buttonNamed(content(), 'Regenerate')?.disabled).toBe(true);
@@ -411,7 +411,7 @@ describe('PRD view: Versions list', () => {
 
     await click(content(), 'Talk to an agent about this PRD');
 
-    expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: '/grillo-prd feedback', title: 'Grilling · PRD feedback' }]);
+    expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: '/grillo-prd feedback', title: 'Interview · PRD feedback' }]);
     expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'agent-1' } });
   });
 
@@ -581,7 +581,7 @@ describe('PRD view: Score', () => {
 
     await click(panel(content()), 'Rerun');
 
-    expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: '/grillo-score', title: 'Grilling · PRD score' }]);
+    expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: '/grillo-score', title: 'Interview · PRD score' }]);
     expect(buttonNamed(panel(content()), 'Rerun')?.disabled).toBe(true);
     expect(text(panel(content()).querySelector('.badge.warn'))).toBe('Scoring…');
 

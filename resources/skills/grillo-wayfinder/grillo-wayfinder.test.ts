@@ -349,3 +349,45 @@ describe('holding a ticket on this laptop, outside a live session', () => {
     }
   });
 });
+
+describe('creating a ticket', () => {
+  /** The command the skill gives for a new ticket, with its three placeholders. */
+  async function createCommand(): Promise<{ command: string; rule: string }> {
+    const making = sectionOf(await read('SKILL.md'), 'Making and changing issues');
+    const rule = making.split(/\n(?=- \*\*)/).find((item) => item.startsWith('- **Create a ticket:**')) ?? '';
+    return { command: /`(gh issue create [^`]+)`/.exec(rule)?.[1] ?? '', rule: rule.replace(/\s+/g, ' ') };
+  }
+  /** The title as the skill tells the agent to write it: inside the command's single quotes, each `'` as `'\''`. */
+  const written = (title: string): string => title.replaceAll("'", "'\\''");
+  /** A stand-in for `gh` that only prints the words it was given, one per line. */
+  const FAKE_GH = 'gh() { printf \'%s\\n\' "$@"; }';
+
+  // A ticket's title comes from what people wrote (the idea, an answer, pasted material), and the agent puts it into
+  // a shell command: written as the skill says, it stays one word of the command whatever it holds.
+  it.each([
+    ['a command in dollar brackets', 'Who pays $(touch PWNED_BY_TITLE) for tools'],
+    ['a command in backticks', 'Who pays `touch PWNED_BY_TITLE` for tools'],
+    ['a quote that ends the word, then a command', "Who pays'; touch PWNED_BY_TITLE; '"],
+    ['the escape the skill teaches, written by a person', "Who pays'\\''; touch PWNED_BY_TITLE; '\\''"],
+    ['a double quote, then a command', 'Who pays"; touch PWNED_BY_TITLE; "'],
+    ['a command after an ampersand, a redirection and a pipe', 'Who pays && touch PWNED_BY_TITLE > PWNED_BY_TITLE | tee PWNED_BY_TITLE'],
+    ['a variable and a backslash at the end', '$HOME pays\\'],
+    ['another option of the command', '--body-file PWNED_BY_TITLE'],
+  ])('keeps a title from ending or escaping the command: %s', async (_case, title) => {
+    const { command, rule } = await createCommand();
+    const project = mkdtempSync(join(tmpdir(), 'grillo-create-ticket-'));
+    try {
+      const filled = command.replace('<title>', written(title)).replace('<kind>', 'grilling').replace('<file>', 'sample-body.md');
+
+      const words = await runInProject(`${FAKE_GH}\n${filled}`, project);
+
+      expect(command).toContain("--title '<title>'");
+      expect(words).toEqual(['issue', 'create', '--title', title, '--label', 'wayfinder:grilling', '--body-file', 'sample-body.md']);
+      expect(readdirSync(project)).toEqual([]);
+      expect(rule).toContain("`'\\''`");
+      expect(rule).toContain('one line, with no line break');
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
+  });
+});

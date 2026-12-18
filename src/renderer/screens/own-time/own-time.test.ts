@@ -280,7 +280,7 @@ describe('own-time answering: in a form', () => {
       );
       const folder = await store.openProjectFolder(PROJECT);
       expect(starts).toEqual(
-        prdWriterStarted ? [{ kind: 'grilling', folder, firstMessage: '/grillo-prd', title: 'Grilling · PRD' }] : [],
+        prdWriterStarted ? [{ kind: 'grilling', folder, firstMessage: '/grillo-prd', title: 'Interview · PRD' }] : [],
       );
       expect(buttonNamed(content(), 'Open the PRD writer') !== undefined).toBe(prdWriterStarted);
     },
@@ -467,7 +467,7 @@ describe('own-time answering: with a grilling agent', () => {
 
     const folder = await store.openProjectFolder(PROJECT);
     expect(starts).toEqual([
-      { kind: 'grilling', folder, firstMessage: `/grillo-answer ${ticket.id.number}`, title: 'Grilling · Sample ticket 4' },
+      { kind: 'grilling', folder, firstMessage: `/grillo-answer ${ticket.id.number}`, title: 'Interview · Sample ticket 4' },
     ]);
     const shown = panel(content()) as HTMLElement;
     expect(shown.hidden).toBe(false);
@@ -612,7 +612,7 @@ describe('own-time answering: with a grilling agent', () => {
 
   it('stays hidden on a grilling agent the screen did not start, leaving its tab without a side column', async () => {
     const { grillo, content } = await app();
-    const agentId = await grillo.invoke('agents:start', { kind: 'grilling', folder: '/projects/sample-1', firstMessage: '', title: 'Grilling · Sample idea' });
+    const agentId = await grillo.invoke('agents:start', { kind: 'grilling', folder: '/projects/sample-1', firstMessage: '', title: 'Interview · Sample idea' });
     shell?.navigate('agent-tab', { agentId });
     await flush();
 

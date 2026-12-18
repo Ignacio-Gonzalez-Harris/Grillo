@@ -17,7 +17,7 @@ and the screen below it.
   PRD while working in the other. Setup and the Project tab stand outside any project and show none, and so does
   an agent's tab, unless it says which project it works for (a meeting agent's tab does). Before you
   have opened a project, Map, Tickets and PRD fall back to the project opened last on this laptop.
-- **Agent tabs** are named "kind · ticket" (for example "Grilling · Sample ticket 1") and follow the agent when it
+- **Agent tabs** are named "kind · ticket": "Interview · Sample ticket 1" for an interview (grilling) agent, "Research · Sample ticket 5" and the like for the other kinds, and only the name you typed for a generic agent ("Sample customer email"). They follow the agent when it
   renames itself. A meeting agent's tab is named after the ticket it is grilling (see The meeting panel, below). An orange dot on a tab means that agent is waiting for you. Click the name to open the agent. Keyboard focus stays on an agent tab or its Channel switch when agents start or stop.
 - **"+"** opens the generic agent tab.
 - **The window frame is Grillo's own.** There is no separate system title bar: drag Grillo's title bar (the strip
@@ -419,6 +419,22 @@ Each agent shows in its own tab: click the agent's name on the tab bar.
   withdrawing the question; a tool that runs, or the agent thinking, after its turn ended counts as work too. A terminal agent counts
   as waiting once it has printed nothing for 3 seconds after printing something, and stops waiting as soon as it
   prints again.
+- **Working, Needs you, Finished:** behind the dot Grillo keeps, for every agent, one of three states and what the
+  agent waits for. No screen shows these words yet (the agents row and the agent page will); the dot is on exactly
+  for "Needs you" and "Finished".
+  - **Working:** the agent prints, or its chat turn runs. It waits for nothing.
+  - **Needs you:** the agent has gone quiet. It waits for a **choice** when a numbered list is on its terminal, or a
+    question or permission is open in the chat view; otherwise it waits for **text** at its prompt.
+  - **Finished:** the agent has gone quiet and has said itself that it finished, by leaving an empty file,
+    `.git/grillo-agents/<agent id>/finished`, in the project folder (never committed). Only the filing
+    (`/grillo-generic`), engine (`/grillo-wayfinder`) and interview (`/grillo-answer`) skills do this, as their last
+    step; an agent of any other skill reads "Needs you" when it goes quiet. A choice still open always reads "Needs
+    you", whatever the agent said.
+  - **Anything else at that path says nothing:** a folder, a link or a file with something in it reads "Needs you",
+    and Grillo never reads or shows what such a file holds.
+  - **New output takes the agent back to Working** and Grillo deletes the file, so the agent has to say "finished"
+    again for the work that followed. If a finished agent reads "Needs you" after you typed into it or its terminal
+    redrew, that is this rule at work: nothing is lost, and a wrong "Needs you" only costs a glance.
 
 ### The agent tab
 
@@ -512,6 +528,19 @@ an answer took it.
   code and the last lines of its stderr) and `error` (a line it could not read; the agent carries on). A withdrawal
   for a request Claude Code never sent, or one with no id, is an `error`; one for a request already answered is
   ignored. Every raw line also goes out on `agent-chat:raw`, for the "show terminal" switch.
+- **The kind of each step:** every `permission` message carries `reach`, Grillo's own sorting of the step into
+  `reads` (it only reads), `changes` (it changes the project) or `runs` (it runs something on the laptop), and a
+  `sentence` that is never empty: the agent's own description as one plain line, or Grillo's fixed sentence for that
+  kind when the agent gave none. The sorting is one strict table (`src/main/features/agent-chat/permission-table.ts`):
+  Claude Code's reading tools and the listed `gh` and `git` commands that only read are `reads`; file edits inside
+  the project folder and the listed `gh` and `git` commands that write are `changes`; everything else is `runs`,
+  including a known command with a pipe, a redirect, a second command or an unlisted flag, a file outside the
+  project folder, an edit inside its `.git` or `.claude` folder (programs can be started from there), a file named
+  like a Windows device (`CON`, `NUL`, `COM1`, `LPT1`, with any extension, on every system), a step that sends or
+  stages a secrets file (`.env` or `.env.<anything>`, except `.env.example`) or stages a folder or everything (`git
+  add .`, `-A`, `-u`), and every tool or subcommand the table does not name. The chat
+  view does not show the kind yet; the prompt still reads "Asks permission". Every step asks: nothing remembers an
+  answer, and a second equal step asks again.
 - **Answering:** `agent-chat:answer` with the question's id and the chosen label (or free text; with several
   questions, question text to answer), `agent-chat:allow` and `agent-chat:deny` with the permission's id. Deny also
   dismisses a question. Each id is answered once; a second answer, an unknown id or an empty answer comes back as
@@ -685,7 +714,7 @@ drive it by typing the protocol messages (`resources/skills/README.md`).
 The host starts a live session from the **Map** tab: **Start meeting** sits in the Tickets card's header, beside Add
 ticket and Run tagging round.
 
-- **Pressing it** starts a grilling agent in the project folder that types `/grillo-meeting`, named "Grilling · Live
+- **Pressing it** starts a grilling agent in the project folder that types `/grillo-meeting`, named "Interview · Live
   session", and opens its tab, where the meeting panel shows (below).
 - **One meeting agent at a time:** while this project's meeting agent is running, Start meeting opens its tab
   instead of starting a second one. Once that agent has stopped, it starts a new one.
@@ -740,9 +769,9 @@ separate session screen. **Start meeting** on the Map tab starts one (see Starti
   channel closed. Each agent receives the transcript only while its own Channel switch is on, and each takes a
   different ticket (see Meeting grilling skill, above). If the agent cannot start, the reason shows and you stay on
   this tab.
-- **The tab's name** follows the ticket the agent holds: "Grilling · Live session" until it takes one, then
-  "Grilling · <ticket title>" once it goes quiet after taking it (for example "Grilling · Sample ticket 3"), renamed
-  each time it moves to another ticket (Done, Skip past the last question, Jump), and back to "Grilling · Live
+- **The tab's name** follows the ticket the agent holds: "Interview · Live session" until it takes one, then
+  "Interview · <ticket title>" once it goes quiet after taking it (for example "Interview · Sample ticket 3"), renamed
+  each time it moves to another ticket (Done, Skip past the last question, Jump), and back to "Interview · Live
   session" while it holds none. The Grilling agents card lists the same names. A ticket added during the meeting is
   read afresh, and appears under Jump to ticket too.
 - **The title bar** names the meeting's project while its tab is open, and Map, Tickets and PRD then open on it.
@@ -983,7 +1012,7 @@ by hand.
 - **Name the tab:** type a name in "Tab name" (for example "Sample customer email"). "Open agent" stays locked
   while the name is empty or only spaces. Enter in the field does the same as "Open agent".
 - **Open agent** starts the agent in the folder of the current project (see App shell, above; with none, the
-  project opened last on this laptop), in a tab named "Generic · <your name>", and opens that tab. From there it is an ordinary agent tab: the
+  project opened last on this laptop), in a tab named exactly what you typed, and opens that tab. From there it is an ordinary agent tab: the
   agent's terminal and the box under it ("Type to the agent…"); paste the material and say where it came from.
 - **No project open:** the dialog says "Open a project from the Project tab to start a generic agent in it." and
   "Open agent" stays locked.
@@ -1002,7 +1031,7 @@ The Support tab (below) starts it with `/grillo-support` as the first message; a
   open, what an agent tab is for. It reads GitHub and the project folder fresh and **writes nothing**: no issue,
   comment, label or file.
 - **Pass a message to another agent tab on this laptop**: say what it should hear. The support agent shows the exact
-  message and the tab it goes to (`Grilling · Who may lend tools`) and asks Send, Change it or Cancel. Only after
+  message and the tab it goes to (`Interview · Who may lend tools`) and asks Send, Change it or Cancel. Only after
   Send does it write a relay request, and Grillo posts the message into that tab's chat as
   `[from Support, for <your login>] <message>`; the reply shows in that tab.
 - **The relay request** is a fenced block in the support agent's message: ` ```grillo-relay `, then `to: <tab name>`,
@@ -1138,7 +1167,7 @@ this laptop). A screen may open it on another project.
 
 - **No PRD yet:** says the PRD is written the moment the map is done, and what is still left (open tickets and fog
   items). **Open the map** goes to the map.
-- **Writing:** the screen shows "Writing version <n>" with **Open the writer** while a "Grilling · PRD" tab of this
+- **Writing:** the screen shows "Writing version <n>" with **Open the writer** while a "Interview · PRD" tab of this
   project is still working (no waiting dot), and also when the map is done, no version is kept yet and any agent of
   this project runs: the agent that closed the last ticket writes the PRD in its own tab. When an agent of the
   project goes quiet or stops, the screen reads the versions again and shows the new one. Earlier versions stay
@@ -1152,17 +1181,17 @@ this laptop). A screen may open it on another project.
   self-contained page (styles inlined from the liquid glass tokens, nothing fetched) that opens in any browser. Files
   are named `<repo>-prd-v<n>.md` and `.html`; Grillo asks where to save them.
 - **Regenerate** starts `/grillo-prd regenerate` (the plain command: a member asked for the version) in a new
-  "Grilling · PRD" tab and shows Writing; it is greyed while
+  "Interview · PRD" tab and shows Writing; it is greyed while
   a writer is working. Section renames kept after a refused writer start are sent with it, once (see the structure
   editor under The project screen). **Edit structure and regenerate** opens the structure editor on the Project tab.
-  **Talk to an agent about this PRD** starts `/grillo-prd feedback` in a "Grilling · PRD feedback" tab and opens it.
+  **Talk to an agent about this PRD** starts `/grillo-prd feedback` in a "Interview · PRD feedback" tab and opens it.
 - **A closed (archived) project:** Talk to an agent, Edit structure and regenerate, Regenerate and the score's
   **Rerun** are greyed out, with "Archived: reopen the project to change anything." under the heading. Reading,
   **Open** on any version and every download still work. Reopen the project from the map.
 - **Score (release 3):** above the document, the score of the version on show: the overall mark out of 10, then one
   mark (a badge, green from 8, amber at 5 or below, and a bar) and one comment per quality criterion and per section of
   the PRD structure. Each version in the list shows "Score <n.n>" once scored; one not scored yet says so. **Rerun**
-  starts `/grillo-score` in a new "Grilling · PRD score" tab and shows "Scoring…" until that tab goes quiet, then the
+  starts `/grillo-score` in a new "Interview · PRD score" tab and shows "Scoring…" until that tab goes quiet, then the
   new score. Rerun is offered only on the latest version, the only one `/grillo-score` scores. A score file with a
   mark outside 0 to 10 or an empty name shows as an error in the score panel, and the PRD stays readable. A score
   file that is not JSON, or lacks a field, is refused by the store while it reads the versions, so the whole PRD tab

@@ -1,5 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
+import { basename, join, relative, sep } from 'node:path';
+import { AGENT_FILES_FOLDER, FINISHED_FILE, isAgentFolderName } from '../../src/main/features/agents/finished-file';
 import { StoreError } from '../../src/main/store/store';
 import {
   type IssueComment,
@@ -34,8 +35,29 @@ import type { Source, TicketKind, TicketState } from '../../src/main/store/types
  * hand-set tags) are checked here.
  *
  * A fixture folder holds `issues.json` (the issues: number, title, labels, state, assignee, parent, native blockers,
- * and the paths of their bodies and comments), those body and comment files, and a `.grillo/` folder.
+ * and the paths of their bodies and comments), those body and comment files, and a `.grillo/` folder. What an agent
+ * left inside the project folder's `.git` is under `dot-git/`: a folder named `.git` cannot be committed.
  */
+
+/** The folder that stands for the project folder's `.git` in a fixture. */
+export const FIXTURE_GIT_FOLDER = 'dot-git';
+const FINISHED_FILE_PATH = new RegExp(`^${FIXTURE_GIT_FOLDER}/${basename(AGENT_FILES_FOLDER)}/([^/]+)/${FINISHED_FILE}$`);
+
+/**
+ * The agent whose finished file this is, when the fixture shows it at the path and in the shape Grillo reads
+ * (`resources/skills/README.md`, Agent-to-screen protocol): empty, in the folder of an id that may name one.
+ */
+export function finishedAgentOf(path: string, files: Record<string, string>): string | undefined {
+  const id = FINISHED_FILE_PATH.exec(path)?.[1];
+  return files[path] === '' && isAgentFolderName(id) ? id : undefined;
+}
+
+/** The agents a fixture shows as having said they finished, in path order. */
+export function finishedAgentsIn(files: Record<string, string>): string[] {
+  return Object.keys(files)
+    .sort()
+    .flatMap((path) => finishedAgentOf(path, files) ?? []);
+}
 
 /** The one error a malformed fixture raises. */
 export class FixtureError extends Error {

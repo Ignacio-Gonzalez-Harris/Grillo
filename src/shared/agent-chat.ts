@@ -42,6 +42,12 @@ export interface ChatQuestionItem {
   multiSelect: boolean;
 }
 
+/**
+ * How far a step a chat agent asks permission for reaches: it only reads, it changes the project, or it runs
+ * something on the laptop (the decision record for the UX redesign, section 7, Agents).
+ */
+export type PermissionReach = 'reads' | 'changes' | 'runs';
+
 /** Everything a chat agent says, in the order it said it. */
 export type ChatMessage =
   /** Claude Code started a turn (`system/init`). */
@@ -52,8 +58,22 @@ export type ChatMessage =
   | { type: 'user'; text: string }
   /** Clickable options waiting for `answer(id, option)` (or `deny(id)` to dismiss them). */
   | { type: 'question'; id: string; questions: ChatQuestionItem[] }
-  /** A tool waiting for `allow(id)` or `deny(id)`. */
-  | { type: 'permission'; id: string; toolName: string; input: Record<string, unknown>; description: string }
+  /**
+   * A tool waiting for `allow(id)` or `deny(id)`: one answer for this one request, never kept for another.
+   * `reach` is Grillo's own sorting of the step. `sentence` says what the step does and is never empty: the agent's
+   * own `description`, or Grillo's sentence for that reach when the agent gave none (`description` is then empty).
+   * Both texts are one plain line of the agent's words, cut to a length: show them as text, never as markup. The
+   * chat driver sets `reach` and `sentence` on every request; a reader that finds no reach treats the step as 'runs'.
+   */
+  | {
+      type: 'permission';
+      id: string;
+      toolName: string;
+      input: Record<string, unknown>;
+      description: string;
+      reach?: PermissionReach;
+      sentence?: string;
+    }
   /** The turn ended. */
   | { type: 'result'; isError: boolean; text: string }
   /** The member's answer, allow or deny for question or permission `id` went to Claude Code: the agent works on. */
