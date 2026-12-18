@@ -7,6 +7,7 @@ import { findLiteralValues } from '../src/renderer/theme/token-lint';
 import {
   ReleaseDataError,
   detectSystem,
+  isPhoneOrTablet,
   readLatestRelease,
   showForVisitor,
   showInstallSteps,
@@ -50,10 +51,16 @@ function sampleRelease() {
   };
 }
 
-/** The site page loaded into a browser-like window, optionally marked as a signed or an unsigned release. */
-function loadPage(installers?: 'signed' | 'unsigned'): Window {
+/** The made-up address the page is opened at. */
+const PAGE_ADDRESS = 'https://example-owner.github.io/grillo/';
+
+/**
+ * The site page loaded into a browser-like window, optionally marked as a signed or an unsigned release, and opened
+ * at `address`.
+ */
+function loadPage(installers?: 'signed' | 'unsigned', address = PAGE_ADDRESS): Window {
   const window = new Window({
-    url: 'https://example-owner.github.io/grillo/',
+    url: address,
     settings: { disableCSSFileLoading: true, disableJavaScriptFileLoading: true },
   });
   window.document.write(PAGE);
@@ -129,6 +136,66 @@ function loadPageShowing(system: System, installers: 'signed' | 'unsigned' = 'un
   const page = loadPage(installers);
   showInstallSteps(documentOf(page), system);
   return page;
+}
+
+/** What a browser says about itself on a phone or a tablet; the newer iPads say they are a Mac, with a touch screen. */
+const HANDHELDS = {
+  'an iPhone': { platform: 'iPhone', userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)', maxTouchPoints: 5 },
+  'an older iPad': { platform: 'iPad', userAgent: 'Mozilla/5.0 (iPad; CPU OS 12_5 like Mac OS X)', maxTouchPoints: 5 },
+  'an iPad that says it is a Mac': { platform: 'MacIntel', userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 5 },
+  'an Android phone': { userAgentData: { platform: 'Android', mobile: true }, platform: 'Linux armv8l', userAgent: 'Mozilla/5.0 (Linux; Android 14)' },
+  'an Android tablet': { userAgentData: { platform: 'Android', mobile: false }, platform: 'Linux armv8l', userAgent: 'Mozilla/5.0 (Linux; Android 14; Tablet)' },
+  'a phone that only says it is mobile': { userAgentData: { platform: 'Unknown', mobile: true }, platform: '', userAgent: 'Mozilla/5.0' },
+};
+const PHONE = HANDHELDS['an iPhone'];
+
+type VisitorNavigator = Parameters<typeof showForVisitor>[1];
+
+/** The page as its script fits it to a visitor, opened at `address`; the latest release is not read yet. */
+function loadPageFor(navigator: VisitorNavigator, installers: 'signed' | 'unsigned' = 'unsigned', address = PAGE_ADDRESS): Window {
+  const page = loadPage(installers, address);
+  showForVisitor(documentOf(page), navigator);
+  return page;
+}
+
+/** The page fitted to a visitor, once its script read the made-up latest release. */
+function loadPageWithReleaseFor(navigator: VisitorNavigator, installers: 'signed' | 'unsigned' = 'unsigned'): Window {
+  const page = loadPageFor(navigator, installers);
+  showRelease(documentOf(page), readLatestRelease(sampleRelease(), REPOSITORY));
+  return page;
+}
+
+/**
+ * Presses a link or a button as a visitor does. The test browser is kept from following a link: where it was asked
+ * to go is returned instead, with whether the page stopped the press from doing what a press does.
+ */
+function press(page: Window, control: PageElement | null | undefined): { followed: string[]; stopped: boolean } {
+  if (!control) throw new Error('there is nothing to press');
+  const open = vi.spyOn(page, 'open').mockReturnValue(null);
+  const click = new page.MouseEvent('click', { bubbles: true, cancelable: true });
+  control.dispatchEvent(click);
+  const followed = open.mock.calls.map(([link]) => String(link));
+  open.mockRestore();
+  return { followed, stopped: click.defaultPrevented };
+}
+
+/** Records every element the page scrolls to from now on (the test browser itself scrolls nowhere). */
+function recordScrolls(page: Window): PageElement[] {
+  const scrolledTo: PageElement[] = [];
+  page.Element.prototype.scrollIntoView = function (this: PageElement) {
+    scrolledTo.push(this);
+  };
+  return scrolledTo;
+}
+
+/** The first two install steps of `system`: the download, and opening the file. */
+function firstSteps(page: Window, system: System): PageElement[] {
+  return [...page.document.querySelectorAll(`[data-install="${system}"] .dl-seq > li`)].slice(0, 2);
+}
+
+/** The words of the pills a visitor sees in an install step. */
+function pillsOnScreen(page: Window, step: PageElement): string[] {
+  return [...step.querySelectorAll('.badge')].filter((pill) => isOnScreen(page, pill)).map(textOf);
 }
 
 /** Whether a visitor sees the element: neither it nor anything around it is hidden. */
@@ -741,33 +808,337 @@ describe('the install guide', () => {
   });
 });
 
+describe('after pressing Download', () => {
+  const STARTED_LINE = 'Your browser shows the download at the top or the bottom of its window. Nothing started? Download again';
+
+  /** The steps of the page that are ticked or marked as the one to do now. */
+  function markedSteps(page: Window): PageElement[] {
+    return [...page.document.querySelectorAll('.dl-seq > li.done, .dl-seq > li[aria-current]')];
+  }
+
+  it('until Download is pressed, ticks no step and marks none as the one to do now', () => {
+    const page = loadPageWithReleaseFor(NAVIGATORS.windows);
+
+    expect(markedSteps(page)).toEqual([]);
+    expect(firstSteps(page, 'windows').map((step) => pillsOnScreen(page, step))).toEqual([[], []]);
+    expect([...page.document.querySelectorAll('.dl-seq')].map((steps) => steps.getAttribute('aria-live'))).toEqual(['polite', 'polite']);
+  });
+
+  it.each([
+    ['a Windows visitor presses the download button', NAVIGATORS.windows, '.dl-hero a.dl-btn', 'windows'],
+    ['a Mac visitor presses the download button', NAVIGATORS.mac, '.dl-hero a.dl-btn', 'mac'],
+    ['a Windows visitor presses the button of step 1', NAVIGATORS.windows, '[data-install="windows"] .dl-seq a.dl-btn', 'windows'],
+    ['a Windows visitor presses “Download for Mac”', NAVIGATORS.windows, '.dl-hero a[data-other-system]', 'mac'],
+  ] as const)('when %s, starts the download and moves to the steps with step 1 done and step 2 current', (_case, navigator, pressed, system) => {
+    const page = loadPageWithReleaseFor(navigator);
+    const scrolledTo = recordScrolls(page);
+    const installer = `${DOWNLOADS}/${INSTALLER_FILES[system]}`;
+
+    const { followed, stopped } = press(page, page.document.querySelector(pressed));
+
+    // The press still does what a press on a link does: the browser fetches the installer.
+    expect(stopped).toBe(false);
+    expect(followed).toEqual([installer]);
+    expect(systemsOnScreen(page)).toEqual([system]);
+    expect(switchState(page)).toEqual({ Windows: String(system === 'windows'), Mac: String(system === 'mac') });
+    const [download, open] = firstSteps(page, system);
+    expect(markedSteps(page)).toEqual([download, open]);
+    // Step 1 is ticked and names the file; its button gave way to the line that offers the download again.
+    expect(wordsOnScreen(page, download.querySelector('.dl-disc'))).toBe('✓');
+    expect(wordsOnScreen(page, download.querySelector('h3 > .visually-hidden'))).toBe('Step 1, done: ');
+    expect(stepTitle(download)).toBe('Download Grillo');
+    expect(pillsOnScreen(page, download)).toEqual([`✓Downloading ${INSTALLER_FILES[system]}`]);
+    expect([...download.querySelectorAll('p')].filter((line) => isOnScreen(page, line)).map(textOf)).toEqual([STARTED_LINE]);
+    const links = [...download.querySelectorAll('a')].filter((link) => isOnScreen(page, link));
+    expect(links.map((link) => [textOf(link), link.getAttribute('href')])).toEqual([['Download again', installer]]);
+    // Step 2 is the one to do now.
+    expect(open.getAttribute('aria-current')).toBe('step');
+    expect(wordsOnScreen(page, open.querySelector('.dl-disc'))).toBe('2');
+    expect(pillsOnScreen(page, open)).toEqual(['Do this now']);
+    // The page moved to the numbered steps of that system.
+    expect(scrolledTo).toHaveLength(1);
+    expect(scrolledTo[0].contains(download)).toBe(true);
+    expect(scrolledTo[0].querySelector('.dl-warn')).toBeNull();
+    expect(scrolledTo[0].closest('[data-install]')?.getAttribute('data-install')).toBe(system);
+  });
+
+  it('shows the line once, however often the download is asked for again', () => {
+    const page = loadPageWithReleaseFor(NAVIGATORS.windows);
+    const button = page.document.querySelector('.dl-hero a.dl-btn');
+    press(page, button);
+    const [download] = firstSteps(page, 'windows');
+
+    const again = press(page, download.querySelector('p a'));
+    press(page, button);
+
+    expect(again).toEqual({ followed: [`${DOWNLOADS}/${INSTALLER_FILES.windows}`], stopped: false });
+    expect(download.querySelectorAll('p a')).toHaveLength(1);
+    expect(pillsOnScreen(page, download)).toEqual([`✓Downloading ${INSTALLER_FILES.windows}`]);
+    expect([...download.querySelectorAll('p')].filter((line) => isOnScreen(page, line)).map(textOf)).toEqual([STARTED_LINE]);
+  });
+
+  it.each([
+    ['before the newest version is read', (_page: Window) => undefined],
+    [
+      'when the newest version has no installer for the visitor’s system',
+      (page: Window) => {
+        const macOnly = sampleRelease().assets.filter((asset) => asset.name.endsWith('.dmg'));
+        showRelease(documentOf(page), readLatestRelease({ ...sampleRelease(), assets: macOnly }, REPOSITORY));
+      },
+    ],
+  ])('%s, pressing Download opens the list of versions and ticks no step', (_case, readRelease) => {
+    const page = loadPageFor(NAVIGATORS.windows);
+    readRelease(page);
+    const scrolledTo = recordScrolls(page);
+
+    const pressed = press(page, page.document.querySelector('.dl-hero a.dl-btn'));
+
+    expect(pressed).toEqual({ followed: [RELEASES_PAGE], stopped: false });
+    expect(markedSteps(page)).toEqual([]);
+    expect(scrolledTo).toEqual([]);
+  });
+
+  it.each([
+    ['another repository’s installer', `https://github.com/someone-else/Grillo/releases/download/v1.0.0/${INSTALLER_FILES.windows}`],
+    ['the other system’s installer', `${DOWNLOADS}/${INSTALLER_FILES.mac}`],
+    ['a file that is no installer', `${DOWNLOADS}/latest.yml`],
+    ['a file outside the release downloads', `https://github.com/${REPOSITORY}/releases/download/../${INSTALLER_FILES.windows}`],
+    ['a link with something after the file', `${DOWNLOADS}/${INSTALLER_FILES.windows}?then=elsewhere`],
+    ['a link a browser reads differently from how it is written', `https://github.com/${REPOSITORY}/releases/download\\v1.0.0\\${INSTALLER_FILES.windows}`],
+    ['a script', 'javascript:alert(1)'],
+    ['nothing', ''],
+  ])('ticks no step when the pressed link is %s', (_case, link) => {
+    const page = loadPageFor(NAVIGATORS.windows);
+    const button = page.document.querySelector('.dl-hero a.dl-btn');
+    button?.setAttribute('href', link);
+
+    press(page, button);
+
+    expect(markedSteps(page)).toEqual([]);
+    expect(page.document.querySelector('.dl-seq > li:first-child p a')).toBeNull();
+  });
+});
+
+describe('on a phone or tablet', () => {
+  const NOT_COPIED = 'The link could not be copied. Copy the address from the top of your browser.';
+
+  /** What the card's mail link asks the visitor's mail program to fill in. */
+  function mailLink(page: Window) {
+    const href = page.document.querySelector('.dl-phone-card a')?.getAttribute('href') ?? '';
+    const link = new URL(href);
+    return {
+      href,
+      sentTo: link.pathname,
+      fields: [...link.searchParams.keys()],
+      subject: link.searchParams.get('subject'),
+      body: link.searchParams.get('body'),
+    };
+  }
+
+  function copyStatus(page: Window): PageElement | null {
+    return page.document.querySelector('.dl-phone-card [role="status"]');
+  }
+
+  it.each(Object.entries(HANDHELDS))('counts %s as one, and as neither Windows nor a Mac', (_case, navigator) => {
+    expect(isPhoneOrTablet(navigator)).toBe(true);
+    expect(detectSystem(navigator)).toBeNull();
+  });
+
+  it.each([
+    ['a Windows laptop', NAVIGATORS.windows],
+    ['a Windows laptop with a touch screen', { ...NAVIGATORS.windows, maxTouchPoints: 10 }],
+    ['a Mac', { ...NAVIGATORS.mac, maxTouchPoints: 0 }],
+    ['a Linux computer', NAVIGATORS.linux],
+    ['a browser that says nothing', {}],
+  ])('counts %s as a computer', (_case, navigator) => {
+    expect(isPhoneOrTablet(navigator)).toBe(false);
+  });
+
+  it.each(Object.entries(HANDHELDS))('offers %s no download, and a card that sends the visitor to a computer', (_case, navigator) => {
+    const page = loadPageWithReleaseFor(navigator);
+
+    expect(onScreen(page, 'a[data-download]')).toEqual([]);
+    expect(onScreen(page, '.dl-hero .dl-phone-card > p').map(textOf)).toEqual([
+      'Grillo runs on Windows and Mac computers. Open this page on your laptop.',
+    ]);
+    expect(onScreen(page, '.dl-phone-card button, .dl-phone-card a').map(textOf)).toEqual(['Copy link', 'Email me this link']);
+    expect(onScreen(page, '.dl-cta > *').map(textOf)).toEqual([
+      'Works on Windows and Mac. Capturing the call audio on a Mac needs macOS 14.2 or later.',
+    ]);
+    expect(text(page, '.dl-release')).toBe('Released 22 Oct 2026·Older versions');
+    expect(text(page, '.dl-invited p')).toBe(
+      'You do three things: download Grillo on your laptop, open it and look at its set-up page, then accept the invitation inside Grillo. After that you only answer the questions about your own area.',
+    );
+  });
+
+  it.each([
+    [
+      'the pilot',
+      'unsigned',
+      'Five steps, on your computer',
+      'The install steps appear when you open this page on a Windows or Mac computer: download, open the file, confirm one security warning, then open Grillo; its set-up page shows what is connected.',
+    ],
+    [
+      'a registered version',
+      'signed',
+      'Four steps, on your computer',
+      'The install steps appear when you open this page on a Windows or Mac computer: download, open the file, then open Grillo; its set-up page shows what is connected.',
+    ],
+  ] as const)('for %s, says the install steps appear on a computer in place of the steps', (_case, installers, heading, line) => {
+    const page = loadPageFor(PHONE, installers);
+    const install = 'section[aria-labelledby="dl-install"]';
+    const words = (element: PageElement | null) => wordsOnScreen(page, element).replace(/\s+/g, ' ').trim();
+
+    expect(systemsOnScreen(page)).toEqual([]);
+    expect(onScreen(page, '.seg')).toEqual([]);
+    expect(words(page.document.querySelector('#dl-install'))).toBe(heading);
+    expect(onScreen(page, `${install} .dl-section-head p:not(.dl-eyebrow)`)).toEqual([]);
+    expect(onScreen(page, `${install} .dl-card`).map(words)).toEqual([line]);
+  });
+
+  it.each([
+    ['the page as it is written', () => loadPage()],
+    ['a Windows visitor', () => loadPageFor(NAVIGATORS.windows)],
+    ['a Mac visitor', () => loadPageFor(NAVIGATORS.mac)],
+    ['a visitor on neither', () => loadPageFor(NAVIGATORS.linux)],
+  ])('shows %s no such card, no mail link and the usual words', (_case, load) => {
+    const page = load();
+
+    expect(onScreen(page, '.phone-only')).toEqual([]);
+    expect(page.document.querySelector('a[href^="mailto:"]')).toBeNull();
+    expect(onScreen(page, '.dl-hero a.dl-btn')).toHaveLength(1);
+    expect(text(page, '.dl-invited p')).toContain('You do three things: download Grillo, open it');
+  });
+
+  it('“Copy link” copies the page address and says so in words', async () => {
+    const writeText = vi.fn(async (_text: string) => undefined);
+    const page = loadPageFor({ ...PHONE, clipboard: { writeText } });
+    const said = textOf(copyStatus(page));
+
+    press(page, page.document.querySelector('.dl-phone-card button'));
+
+    await vi.waitFor(() => expect(textOf(copyStatus(page))).toBe('Link copied.'));
+    expect(said).toBe('');
+    expect(writeText.mock.calls).toEqual([[PAGE_ADDRESS]]);
+    expect(isOnScreen(page, copyStatus(page) as PageElement)).toBe(true);
+    expect(page.document.querySelector('.dl-phone-card button')?.getAttribute('type')).toBe('button');
+  });
+
+  it.each([
+    ['the browser offers no way to copy', {}],
+    ['the browser refuses to copy', { clipboard: { writeText: async (_text: string) => Promise.reject(new Error('refused')) } }],
+    [
+      'copying breaks at once',
+      {
+        clipboard: {
+          writeText: (_text: string): Promise<void> => {
+            throw new Error('broken');
+          },
+        },
+      },
+    ],
+  ])('says the link was not copied when %s', async (_case, browser) => {
+    const page = loadPageFor({ ...PHONE, ...browser });
+
+    press(page, page.document.querySelector('.dl-phone-card button'));
+
+    await vi.waitFor(() => expect(textOf(copyStatus(page))).toBe(NOT_COPIED));
+  });
+
+  it('“Email me this link” is a mail link with the page address in its text and nobody to send it to', () => {
+    const link = mailLink(loadPageFor(PHONE));
+
+    expect(link.href.startsWith('mailto:?')).toBe(true);
+    expect(link).toMatchObject({ sentTo: '', fields: ['subject', 'body'], subject: 'Grillo download page', body: PAGE_ADDRESS });
+    expect(link.href).not.toContain('@');
+  });
+
+  it.each([
+    [
+      'a recipient and other mail fields in its query',
+      `${PAGE_ADDRESS}?to=someone@example.org&cc=other@example.org&bcc=third@example.org&subject=Urgent&body=Open%20https://other.example/`,
+    ],
+    ['mail fields in its fragment', `${PAGE_ADDRESS}#&to=someone@example.org&body=https://other.example/`],
+    ['markup in its query and fragment', `${PAGE_ADDRESS}?"><img src=x onerror=alert(1)>#<script>alert(1)</script>`],
+    ['line breaks in its query', `${PAGE_ADDRESS}?%0D%0ATo:%20someone@example.org%0D%0A`],
+    ['a name and password', 'https://someone:secret@example-owner.github.io/grillo/'],
+  ])('copies and mails only the page’s own address, as text, when the page is opened with %s', async (_case, address) => {
+    const writeText = vi.fn(async (_text: string) => undefined);
+    const page = loadPage('unsigned', address);
+    const elements = page.document.querySelectorAll('*').length;
+
+    showForVisitor(documentOf(page), { ...PHONE, clipboard: { writeText } });
+    press(page, page.document.querySelector('.dl-phone-card button'));
+
+    await vi.waitFor(() => expect(textOf(copyStatus(page))).toBe('Link copied.'));
+    expect(writeText.mock.calls).toEqual([[PAGE_ADDRESS]]);
+    expect(mailLink(page)).toMatchObject({ sentTo: '', fields: ['subject', 'body'], subject: 'Grillo download page', body: PAGE_ADDRESS });
+    expect(mailLink(page).href).not.toMatch(/@|example\.org|other\.example|secret|onerror/);
+    expect(page.document.querySelectorAll('*')).toHaveLength(elements);
+    expect(readableText(page)).not.toMatch(/example\.org|other\.example|secret|onerror/);
+  });
+});
+
+/** The page states none of the facts the owner did not approve: no plan, price, Windows version, size, time, address or company. */
+function expectOnlyApprovedFacts(words: string): void {
+  expect(words).not.toMatch(/\bany plan\b|\b(?:Pro|Max|Team|Enterprise|paid|free) (?:plan|tier)\b|Claude (?:Pro|Max|Team|Enterprise)\b/i);
+  expect(words).not.toMatch(/[$€£]|\b(?:USD|EUR|GBP)\b|\b(?:per|a) (?:month|year)\b/i);
+  expect(words).not.toMatch(/\bWindows (?:\d|XP|Vista)/i);
+  expect(words).not.toMatch(/\d\s*(?:bytes|[KMG]B)\b/i);
+  expect(words).not.toMatch(/\d\s*(?:seconds?|minutes?|mins?|hours?)\b/i);
+  expect(words).not.toMatch(/[\w.+-]+@[\w-]+\.\w/);
+  expect(words).not.toMatch(/\b(?:Inc|Ltd|LLC|GmbH|Corp|Corporation)\b/);
+}
+
 describe('the words and facts the page may state', () => {
-  const pages: [string, () => Window][] = [
+  const pages: [string, () => Window | Promise<Window>][] = [
     ['before a release is read', () => loadPage()],
     ['once a release is read', () => loadPageWithRelease()],
     ['for a registered version', () => loadPageWithRelease('signed')],
+    [
+      'after Download is pressed',
+      () => {
+        const page = loadPageWithReleaseFor(NAVIGATORS.windows);
+        press(page, page.document.querySelector('.dl-hero a.dl-btn'));
+        return page;
+      },
+    ],
+    [
+      'when the newest version is not found',
+      async () => {
+        const page = loadPageFor(NAVIGATORS.windows);
+        await start(documentOf(page), async () => ({ ok: false, json: async () => ({ message: 'Not Found' }) }));
+        return page;
+      },
+    ],
   ];
 
-  it.each(pages)('%s, uses none of the old words and calls Grillo’s first screen its set-up page', (_case, load) => {
-    const words = readableText(load());
+  /** The phone's page carries one mail link, so the check for mail links below has its own case for it. */
+  const pagesAndThePhone: typeof pages = [...pages, ['on a phone', () => loadPageWithReleaseFor(PHONE)]];
+
+  it.each(pagesAndThePhone)('%s, uses none of the old words and calls Grillo’s first screen its set-up page', async (_case, load) => {
+    const words = readableText(await load());
 
     expect(words).not.toMatch(/domain|grilling|tagging round|setup check|\bgh\b/i);
     expect(words).not.toMatch(/\bset ?up (?:check|screen)\b/i);
     expect(words).toContain('Grillo’s set-up page');
   });
 
-  it.each(pages)('%s, states no Claude plan or price, Windows version, size, install time, e-mail address or company', (_case, load) => {
-    const page = load();
-    const words = readableText(page);
+  it.each(pages)('%s, states no Claude plan or price, Windows version, size, install time, e-mail address or company', async (_case, load) => {
+    const page = await load();
 
-    expect(words).not.toMatch(/\bany plan\b|\b(?:Pro|Max|Team|Enterprise|paid|free) (?:plan|tier)\b|Claude (?:Pro|Max|Team|Enterprise)\b/i);
-    expect(words).not.toMatch(/[$€£]|\b(?:USD|EUR|GBP)\b|\b(?:per|a) (?:month|year)\b/i);
-    expect(words).not.toMatch(/\bWindows (?:\d|XP|Vista)/i);
-    expect(words).not.toMatch(/\d\s*(?:bytes|[KMG]B)\b/i);
-    expect(words).not.toMatch(/\d\s*(?:seconds?|minutes?|mins?|hours?)\b/i);
-    expect(words).not.toMatch(/[\w.+-]+@[\w-]+\.\w/);
+    expectOnlyApprovedFacts(readableText(page));
     expect(page.document.querySelector('a[href^="mailto:"]')).toBeNull();
-    expect(words).not.toMatch(/\b(?:Inc|Ltd|LLC|GmbH|Corp|Corporation)\b/);
+  });
+
+  it('on a phone, states none of those either, and its one mail link names nobody to write to', () => {
+    const page = loadPageWithReleaseFor(PHONE);
+    const mailLinks = [...page.document.querySelectorAll('a[href^="mailto:"]')].map((link) => link.getAttribute('href') ?? '');
+
+    expectOnlyApprovedFacts(readableText(page));
+    expect(mailLinks).toHaveLength(1);
+    expect(mailLinks[0].startsWith('mailto:?')).toBe(true);
+    expect(decodeURIComponent(mailLinks[0])).not.toContain('@');
   });
 
   it('says “your own Claude subscription” and nothing more about Claude accounts, and states the macOS line for call audio', () => {
@@ -844,18 +1215,89 @@ describe('starting the page', () => {
     expect(downloadLink(page, 'windows')).toBe(`${DOWNLOADS}/Grillo-Setup-1.0.0.exe`);
   });
 
+  const NOT_FOUND_LINE =
+    'We could not find the newest version automatically. On the page that opens, choose the file ending in .exe (Windows) or .dmg (Mac).';
+  const NOT_FOUND_BUTTON = 'Free · opens the list of versions';
+
+  /** The line of the hero that says the newest version was not found. */
+  function notFoundLine(page: Window): PageElement {
+    const line = page.document.querySelector('.dl-cta > [role="status"]');
+    if (!line) throw new Error('the hero has no line for a version that was not found');
+    return line;
+  }
+
+  /** Where every link of the page leads. */
+  function everyLink(page: Window): (string | null)[] {
+    return [...page.document.querySelectorAll('a')].map((link) => link.getAttribute('href'));
+  }
+
+  it('says nothing about a version that was not found once the newest one is read', async () => {
+    const page = loadPageFor(NAVIGATORS.windows);
+
+    await start(documentOf(page), async () => ({ ok: true, json: async () => sampleRelease() }));
+
+    expect(notFoundLine(page).hasAttribute('hidden')).toBe(true);
+    expect(textOf(notFoundLine(page))).toBe('');
+    expect(onScreen(page, '.no-release-only')).toEqual([]);
+    expect(page.document.documentElement.hasAttribute('data-release')).toBe(false);
+  });
+
   it.each([
     ['the network fails', async () => Promise.reject(new TypeError('Failed to fetch'))],
     ['there is no release yet', async () => ({ ok: false, json: async () => ({ message: 'Not Found' }) })],
     ['the answer is not JSON', async () => ({ ok: true, json: async () => Promise.reject(new SyntaxError('bad')) })],
     ['the answer is not a release', async () => ({ ok: true, json: async () => ({ tag_name: 42 }) })],
-  ])('leaves the releases page links in place when %s', async (_case, fetchLatest) => {
-    const page = loadPage('unsigned');
-    const before = page.document.body.innerHTML;
+  ])('leaves the releases page links in place, and says which file to pick there, when %s', async (_case, fetchLatest) => {
+    const page = loadPageFor(NAVIGATORS.windows);
+    const linksBefore = everyLink(page);
+    const bodyBefore = page.document.body.innerHTML;
 
     await start(documentOf(page), fetchLatest);
 
-    expect(page.document.body.innerHTML).toBe(before);
+    // Every link leads where it led: the downloads to the releases page, which is where the button still goes.
+    expect(everyLink(page)).toEqual(linksBefore);
+    const downloadsLeadTo = [...page.document.querySelectorAll('a[data-download]')].map((download) => download.getAttribute('href'));
+    expect(downloadsLeadTo).toEqual([RELEASES_PAGE, RELEASES_PAGE, RELEASES_PAGE, RELEASES_PAGE]);
+    expect(press(page, page.document.querySelector('.dl-hero a.dl-btn'))).toEqual({ followed: [RELEASES_PAGE], stopped: false });
+    // The page says so: on the button, in a line under it, and in step 1.
+    const line = notFoundLine(page);
+    expect(line.hasAttribute('hidden')).toBe(false);
+    expect(isOnScreen(page, line)).toBe(true);
+    expect(textOf(line)).toBe(NOT_FOUND_LINE);
+    expect([...line.querySelectorAll('strong')].map(textOf)).toEqual(['.exe', '.dmg']);
+    expect(text(page, '.dl-hero a.dl-btn')).toBe(`Download for Windows${NOT_FOUND_BUTTON}`);
+    const [download] = firstSteps(page, 'windows');
+    expect(textOf(download.querySelector('a.dl-btn'))).toBe(`Download for Windows${NOT_FOUND_BUTTON}`);
+    expect([...download.querySelectorAll('p')].filter((words) => isOnScreen(page, words)).map(textOf)).toEqual([
+      'On the page that opens, choose the file ending in .exe.',
+    ]);
+    expect(page.document.querySelector('[data-release-day]')?.hasAttribute('hidden')).toBe(true);
+    // With the words on the buttons and the line taken away again, the page is as it was: nothing else changed.
+    for (const versionLine of page.document.querySelectorAll('[data-version-line]')) versionLine.textContent = 'Free';
+    line.replaceChildren();
+    line.setAttribute('hidden', '');
+    expect(page.document.body.innerHTML).toBe(bodyBefore);
+  });
+
+  it('tells a Mac visitor to pick the file ending in .dmg when the newest version is not found', async () => {
+    const page = loadPageFor(NAVIGATORS.mac);
+
+    await start(documentOf(page), async () => Promise.reject(new TypeError('Failed to fetch')));
+
+    const [download] = firstSteps(page, 'mac');
+    expect(text(page, '.dl-hero a.dl-btn')).toBe(`Download for Mac${NOT_FOUND_BUTTON}`);
+    expect([...download.querySelectorAll('p')].filter((words) => isOnScreen(page, words)).map(textOf)).toEqual([
+      'On the page that opens, choose the file ending in .dmg.',
+    ]);
+  });
+
+  it('on a phone, where there is no button, says nothing about a version that was not found', async () => {
+    const page = loadPageFor(PHONE);
+
+    await start(documentOf(page), async () => Promise.reject(new TypeError('Failed to fetch')));
+
+    expect(isOnScreen(page, notFoundLine(page))).toBe(false);
+    expect(onScreen(page, 'a[data-download]')).toEqual([]);
   });
 });
 

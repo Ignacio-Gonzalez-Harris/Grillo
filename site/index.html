@@ -1,10 +1,9 @@
 <!doctype html>
 <!--
   Grillo's download site, published to GitHub Pages from main by .github/workflows/pages.yml. It implements the UX
-  prototype's screen `screen-download-site` (docs/ux/prototypes/grillo/index.html), states `pilot`, `mac` and `signed`:
-  the prototype's shared rules the screen uses come first, then the screen's own style block as written there, without
-  the rules of the parts a later story builds (step 1 ticked after the download starts, the card a phone gets). A
-  public web page, not a version of Grillo (PRD section 10 item 1).
+  prototype's screen `screen-download-site` (docs/ux/prototypes/grillo/index.html), states `pilot`, `mac`, `signed`,
+  `after-download`, `phone` and `no-release`: the prototype's shared rules the screen uses come first, then the
+  screen's own style block as written there. A public web page, not a version of Grillo (PRD section 10 item 1).
 
   The page states only the facts the owner confirmed (docs/ADRs/adr-ux-redesign.md, section 11): no Claude plan or
   price, no smallest Windows version, no installer size, no help address, no company and no install time.
@@ -15,9 +14,14 @@
   way to one line).
   data-system: not written here. latest-release.js sets it to `windows` or `mac`, the system whose install steps are
   shown; with no script it stays away and both systems' steps are readable.
+  data-device: not written here. latest-release.js sets it to `phone` on a phone or tablet, where neither installer
+  runs: the downloads and the install steps give way to the card that sends the visitor to a computer.
+  data-release: not written here. latest-release.js sets it to `not-found` when it could not read the latest release:
+  the downloads keep their link to the releases page and the page says which file to pick there.
   latest-release.js makes the visitor's own system the one filled download button, shows that system's install steps
   (the Windows | Mac switch changes them) and fills in the version, the release day, the installer's file name and
-  where the downloads lead from the latest release.
+  where the downloads lead from the latest release. Once a download is pressed it ticks step 1 and marks step 2 as
+  the one to do now.
 -->
 <html lang="en" data-repository="Ignacio-Gonzalez-Harris/Grillo" data-installers="unsigned">
 <head>
@@ -52,7 +56,9 @@ p { margin: 0 0 var(--space-2); }
 a { color: var(--color-accent-text); }
 /* Keyboard focus: a solid ring on everything; buttons with a coloured fill get a white inner ring as well. */
 :focus-visible { outline: var(--focus-ring-width) solid var(--color-focus-ring); outline-offset: var(--space-0); }
+.m0 { margin: 0; }
 .spacer { flex: 1; }
+.stack { display: grid; gap: var(--space-3); }
 .row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 /* Text for screen readers only: the word behind a glyph or a count. */
 .visually-hidden { position: absolute; width: var(--border-width); height: var(--border-width); margin: calc(var(--border-width) * -1); padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
@@ -81,6 +87,9 @@ a { color: var(--color-accent-text); }
 .btn { font: inherit; text-decoration: none; min-height: var(--size-control-height); padding: 0 var(--space-4); border-radius: var(--radius-pill); border: var(--border-width) solid var(--color-input-border); background: var(--color-glass-fill-strong); color: var(--color-text); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); white-space: nowrap; }
 .btn:hover { border-color: var(--color-accent); }
 .btn.primary { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-text-on-accent); font-weight: var(--font-weight-strong); }
+.btn.primary:hover { background: var(--color-accent-hover); }
+.btn.primary:focus-visible { box-shadow: inset 0 0 0 var(--space-0) var(--color-text-on-accent); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
 .btn.sm { min-height: var(--size-control-height-s); padding: 0 var(--space-3); }
 
 /* Status pills: the word is always there, colour only supports it. */
@@ -92,6 +101,8 @@ a { color: var(--color-accent-text); }
 .seg { display: inline-flex; justify-self: start; flex-wrap: wrap; padding: var(--space-0); gap: var(--space-0); border-radius: var(--radius-pill); background: var(--color-disabled-fill); border: var(--border-width) solid var(--color-divider); }
 .seg button, .seg a { font: inherit; text-decoration: none; display: inline-flex; align-items: center; gap: var(--space-2); border: 0; background: none; padding: 0 var(--space-4); border-radius: var(--radius-pill); color: var(--color-text-muted); cursor: pointer; min-height: var(--size-control-height-s); }
 .seg button[aria-pressed="true"], .seg a[aria-current="page"] { background: var(--color-glass-fill-strong-fallback); color: var(--color-text); font-weight: var(--font-weight-strong); box-shadow: 0 var(--border-width) var(--space-1) var(--color-glass-shadow); }
+
+.note { padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); border: var(--border-width) solid transparent; background: var(--color-accent-soft); }
 
 summary { cursor: pointer; }
 details > summary { font-weight: var(--font-weight-strong); }
@@ -126,9 +137,9 @@ ol.steps li { margin-bottom: var(--space-1); }
   .glass-strong, .card { border: calc(var(--border-width) * 2) solid var(--color-glass-border-fallback); }
   .btn { border-color: var(--color-text); }
 }
-/* Forced colours (Windows contrast themes) drop every fill, so pills and cards get an edge to stay visible. */
+/* Forced colours (Windows contrast themes) drop every fill, so pills, notes and cards get an edge to stay visible. */
 @media (forced-colors: active) {
-  .badge, .card { border: var(--border-width) solid CanvasText; }
+  .badge, .note, .card { border: var(--border-width) solid CanvasText; }
   .seg button[aria-pressed="true"], .seg a[aria-current="page"] { border: var(--border-width) solid Highlight; outline: var(--border-width) solid Highlight; }
 }
 /* Narrow width (breakpoint-narrow in tokens.css). */
@@ -221,6 +232,9 @@ ol.steps li { margin-bottom: var(--space-1); }
 .dl-btn:focus-visible { box-shadow: inset 0 0 0 var(--space-0) var(--color-text-on-accent); }
 .dl-btn small { display: block; font-size: var(--font-size-s); font-weight: var(--font-weight-regular); color: var(--color-text-on-accent); }
 .dl-release { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin: 0; color: var(--color-text-muted); }
+/* On a phone the button gives way to a card that sends the visitor to a computer. */
+.dl-phone-card { justify-self: stretch; }
+.dl-phone-card .actions { justify-content: flex-start; }
 
 /* The picture of the app in the hero: tokens and prototype parts only, no screenshot, no codes. */
 .dl-mock-wrap { position: relative; padding-bottom: calc(var(--space-7) * 2); }
@@ -293,6 +307,11 @@ span.dl-click:not(.dl-key) { padding: 0 var(--space-1); text-decoration: underli
 .dl-seq-body { display: grid; gap: var(--space-2); justify-items: start; align-content: start; padding-top: var(--space-2); }
 .dl-seq-body h3 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .dl-seq-body p { margin: 0; color: var(--color-text-muted); }
+.dl-seq > li.done .dl-disc { background: var(--color-success-soft); color: var(--color-success-text); }
+/* The step to do now, after the download started. */
+.dl-seq > li[aria-current="step"] .dl-seq-body { justify-self: stretch; padding: var(--space-4); border-radius: var(--radius-m); border: var(--border-width) solid var(--color-accent); background: var(--color-accent-soft); }
+.dl-seq > li[aria-current="step"] .dl-seq-body p { color: var(--color-text); }
+.dl-seq > li[aria-current="step"] .dl-disc { background: var(--color-accent); color: var(--color-text-on-accent); }
 
 /* ---------- What Grillo is: three feature cards ---------- */
 .dl-features { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--size-side-column) * 0.75)), 1fr)); gap: var(--space-4); }
@@ -369,6 +388,17 @@ html[data-system="windows"] [data-install="mac"], html[data-system="mac"] [data-
 html[data-system] .dl-system-name, html:not([data-system]) .dl-section-head .seg { display: none; }
 /* The control a drawing outlines stays on one line, so its outline reads as one control. */
 .dl-click { white-space: nowrap; }
+/* A phone or tablet (the page script marks it on <html>, data-device): the downloads, the lines about them and the
+   install steps stay away, and the card that sends the visitor to a computer shows. With no script nothing is marked. */
+html[data-device="phone"] .computer-only, html[data-device="phone"] [data-install], html:not([data-device="phone"]) .phone-only { display: none; }
+/* The newest version could not be read (data-release on <html>): step 1 says which file to pick on the releases page. */
+html:not([data-release="not-found"]) .no-release-only { display: none; }
+/* Once a download is pressed, step 1 is ticked: its number and its button give way to the tick, the file's name and
+   the line that offers the download again. Step 2 is then the one to do now. */
+.dl-seq > li:not(.done) .started-only, .dl-seq > li.done .not-started-only, .dl-seq > li.done .dl-btn { display: none; }
+.dl-seq > li:not([aria-current="step"]) .now-only { display: none; }
+/* The page moves to the numbered steps when a download is pressed: they keep a little air above them. */
+.dl-install > .dl-card { scroll-margin-top: var(--space-4); }
 </style>
 </head>
 <body>
@@ -380,12 +410,21 @@ html[data-system] .dl-system-name, html:not([data-system]) .dl-section-head .seg
       <div class="dl-brand"><img class="dl-logo" src="grillo-logo.png" alt=""><h1>Grillo</h1></div>
       <p class="dl-pitch">Grillo turns an idea into a clear written plan for a product.</p>
       <p class="dl-sub">It asks each expert only the questions they can answer, in a meeting or in their own time, and writes the plan from the answers. A free desktop app for Windows and Mac.</p>
+      <div class="card glass-strong stack dl-phone-card phone-only">
+        <p class="m0"><strong>Grillo runs on Windows and Mac computers.</strong> Open this page on your laptop.</p>
+        <div class="actions">
+          <button type="button" class="btn" data-copy-link>Copy link</button>
+          <a class="btn primary" data-email-link>Email me this link</a>
+          <span role="status" data-copy-status></span>
+        </div>
+      </div>
       <div class="dl-cta">
-        <a class="dl-btn" data-own-system data-download="windows" href="https://github.com/Ignacio-Gonzalez-Harris/Grillo/releases/latest"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg><span><span data-download-label>Download for Windows</span><small data-version-line>Free</small></span></a>
-        <p class="dl-fine"><span data-other-system-question>Using a Mac?</span> <a data-other-system data-download="mac" href="https://github.com/Ignacio-Gonzalez-Harris/Grillo/releases/latest">Download for Mac</a></p>
+        <a class="dl-btn computer-only" data-own-system data-download="windows" href="https://github.com/Ignacio-Gonzalez-Harris/Grillo/releases/latest"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg><span><span data-download-label>Download for Windows</span><small data-version-line>Free</small></span></a>
+        <p class="dl-fine computer-only"><span data-other-system-question>Using a Mac?</span> <a data-other-system data-download="mac" href="https://github.com/Ignacio-Gonzalez-Harris/Grillo/releases/latest">Download for Mac</a></p>
+        <p class="note computer-only" role="status" data-no-release-line hidden></p>
         <p class="dl-fine">Works on Windows and Mac. Capturing the call audio on a Mac needs macOS 14.2 or later.</p>
-        <span class="badge unsigned-only">Pilot version: shared with a small group first</span>
-        <p class="dl-fine signed-only">Checked by Microsoft and Apple: no security warning.</p>
+        <span class="badge unsigned-only computer-only">Pilot version: shared with a small group first</span>
+        <p class="dl-fine signed-only computer-only">Checked by Microsoft and Apple: no security warning.</p>
       </div>
       <p class="dl-release"><span data-release-day hidden></span><span aria-hidden="true">·</span><a data-all-releases href="https://github.com/Ignacio-Gonzalez-Harris/Grillo/releases">Older versions</a></p>
     </div>
@@ -413,7 +452,7 @@ html[data-system] .dl-system-name, html:not([data-system]) .dl-section-head .seg
     <span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg></span>
     <div class="dl-invited-text">
       <h2 id="dl-invited">Invited by a colleague?</h2>
-      <p>You do three things: download Grillo, open it and look at its set-up page, then accept the invitation inside Grillo. After that you only answer the questions about your own area.</p>
+      <p>You do three things: <span data-invited-download>download Grillo</span>, open it and look at its set-up page, then accept the invitation inside Grillo. After that you only answer the questions about your own area.</p>
     </div>
     <a class="btn" href="#dl-before">See what you need</a>
   </aside>
@@ -457,12 +496,16 @@ html[data-system] .dl-system-name, html:not([data-system]) .dl-section-head .seg
   <section class="dl-section" aria-labelledby="dl-install">
     <div class="dl-section-head">
       <p class="dl-eyebrow">Install</p>
-      <h2 id="dl-install" data-install-heading>Get Grillo running</h2>
-      <p class="unsigned-only">5 steps. One of them is a security warning you confirm.</p>
-      <p class="signed-only">4 steps. Checked by Microsoft and Apple: no security warning.</p>
+      <h2 id="dl-install"><span class="computer-only" data-install-heading>Get Grillo running</span><span class="phone-only"><span class="unsigned-only">Five</span><span class="signed-only">Four</span> steps, on your computer</span></h2>
+      <p class="unsigned-only computer-only">5 steps. One of them is a security warning you confirm.</p>
+      <p class="signed-only computer-only">4 steps. Checked by Microsoft and Apple: no security warning.</p>
       <div class="seg" role="group" aria-label="Show the steps for">
         <button type="button" data-show-system="windows" aria-pressed="false">Windows</button><button type="button" data-show-system="mac" aria-pressed="false">Mac</button>
       </div>
+    </div>
+
+    <div class="dl-card glass glass-strong phone-only">
+      <p>The install steps appear when you open this page on a Windows or Mac computer: download, open the file, <span class="unsigned-only">confirm one security warning, </span>then open Grillo; its set-up page shows what is connected.</p>
     </div>
 
     <div class="dl-install" data-install="windows">
@@ -491,18 +534,19 @@ html[data-system] .dl-system-name, html:not([data-system]) .dl-section-head .seg
         <p><strong>Your company laptop refuses to run it?</strong> Stop here and tell the person who invited you.</p>
       </div>
       <div class="dl-card glass glass-strong">
-        <ol class="dl-seq">
+        <ol class="dl-seq" aria-live="polite">
           <li>
-            <span class="dl-disc" aria-hidden="true">1</span>
+            <span class="dl-disc" aria-hidden="true"><span class="not-started-only">1</span><span class="started-only">✓</span></span>
             <div class="dl-seq-body">
-              <h3><span class="visually-hidden">Step 1: </span>Download Grillo</h3>
+              <h3><span class="visually-hidden">Step 1<span class="started-only">, done</span>: </span>Download Grillo<span class="badge ok started-only"><span aria-hidden="true">✓</span>Downloading <span data-file="windows"></span></span></h3>
               <a class="dl-btn" data-download="windows" href="https://github.com/Ignacio-Gonzalez-Harris/Grillo/releases/latest"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg><span>Download for Windows<small data-version-line>Free</small></span></a>
+              <p class="no-release-only">On the page that opens, choose the file ending in .exe.</p>
             </div>
           </li>
           <li>
             <span class="dl-disc" aria-hidden="true">2</span>
             <div class="dl-seq-body">
-              <h3><span class="visually-hidden">Step 2: </span>Open the file in your Downloads folder</h3>
+              <h3><span class="visually-hidden">Step 2: </span>Open the file in your Downloads folder<span class="badge info now-only">Do this now</span></h3>
               <p><span data-file-called="windows">It is the file you just chose, ending in .exe.</span> Double-click it.</p>
             </div>
           </li>
@@ -566,18 +610,19 @@ html[data-system] .dl-system-name, html:not([data-system]) .dl-section-head .seg
         <p><strong>Your company laptop refuses to run it?</strong> Stop here and tell the person who invited you.</p>
       </div>
       <div class="dl-card glass glass-strong">
-        <ol class="dl-seq">
+        <ol class="dl-seq" aria-live="polite">
           <li>
-            <span class="dl-disc" aria-hidden="true">1</span>
+            <span class="dl-disc" aria-hidden="true"><span class="not-started-only">1</span><span class="started-only">✓</span></span>
             <div class="dl-seq-body">
-              <h3><span class="visually-hidden">Step 1: </span>Download Grillo</h3>
+              <h3><span class="visually-hidden">Step 1<span class="started-only">, done</span>: </span>Download Grillo<span class="badge ok started-only"><span aria-hidden="true">✓</span>Downloading <span data-file="mac"></span></span></h3>
               <a class="dl-btn" data-download="mac" href="https://github.com/Ignacio-Gonzalez-Harris/Grillo/releases/latest"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg><span>Download for Mac<small data-version-line>Free</small></span></a>
+              <p class="no-release-only">On the page that opens, choose the file ending in .dmg.</p>
             </div>
           </li>
           <li>
             <span class="dl-disc" aria-hidden="true">2</span>
             <div class="dl-seq-body">
-              <h3><span class="visually-hidden">Step 2: </span>Open the file in your Downloads folder and drag Grillo into Applications</h3>
+              <h3><span class="visually-hidden">Step 2: </span>Open the file in your Downloads folder and drag Grillo into Applications<span class="badge info now-only">Do this now</span></h3>
               <p><span data-file-called="mac">It is the file you just chose, ending in .dmg.</span> Double-click it, then drag Grillo into Applications.</p>
             </div>
           </li>

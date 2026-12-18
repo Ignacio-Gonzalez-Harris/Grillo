@@ -1324,13 +1324,31 @@ that changes the app; the download site is published from `main`.
   3. Under Actions, run the `pages` workflow by hand once (or push to `main`).
 
   - **One download button.** The page shows one filled button, for the visitor's own system (Windows or Mac), and
-    the other system as a text link under it ("Using a Mac? Download for Mac"); on any other system, a phone
-    included, Windows is the button.
+    the other system as a text link under it ("Using a Mac? Download for Mac"); on any other computer Windows is
+    the button. A phone or tablet gets no download at all (see "On a phone or tablet" below).
   - **Version and release day.** The page asks GitHub for the latest release when it opens, points both downloads
     at its installers, and writes "Version 1.0.0 · free" under the button and "Released 22 Oct 2026" beside "Older
-    versions". Nothing is typed in by hand. Without an answer both downloads open the releases page, the button
-    says "Free" and no day is shown. The page never shows a file size, and file names appear only in the install
-    steps.
+    versions". Nothing is typed in by hand. Until the answer arrives, and in a browser with scripts switched off,
+    both downloads open the releases page, the button says "Free" and no day is shown. The page never shows a file
+    size, and file names appear only in the install steps.
+  - **When the newest version is not found** (no network, no release published yet, or an answer from GitHub the
+    page cannot read) the button stays and still opens the releases page. It then says "Free · opens the list of
+    versions", a line under it reads "We could not find the newest version automatically. On the page that opens,
+    choose the file ending in .exe (Windows) or .dmg (Mac).", and step 1 of the install steps says "On the page
+    that opens, choose the file ending in .exe." (.dmg on a Mac). No day is shown. Nothing needs fixing on the site:
+    check that a release is published and that GitHub answers, then reload the page.
+  - **After pressing Download.** A press on a download that leads straight to an installer (the button, the other
+    system's link or the button of step 1) starts the download and moves the page to the numbered steps of that
+    system: step 1 is ticked and reads "Downloading Grillo-Setup-1.0.0.exe", with "Your browser shows the download
+    at the top or the bottom of its window. Nothing started? Download again" in place of its button, and step 2 is
+    framed and marked "Do this now". A download that still opens the releases page marks nothing.
+  - **On a phone or tablet** (iPhone, iPad, Android) neither installer runs, so the page offers no download. In
+    place of the button a card reads "Grillo runs on Windows and Mac computers. Open this page on your laptop.",
+    with two controls. "Copy link" copies the page's address and answers "Link copied." (or "The link could not be
+    copied. Copy the address from the top of your browser." when the browser refuses). "Email me this link" opens
+    the visitor's own mail program with the address in the text and nobody filled in to send it to: the site sends
+    nothing itself. The address is the page's own, without anything added after it. Under "Install" the page says
+    "Five steps, on your computer" and that the steps appear on a Windows or Mac computer.
   - **What the page says.** In order: what Grillo does, the strip "Invited by a colleague?", "Before you start"
     (a GitHub account, personal or not, a Claude subscription, and the two helper programs the visitor installs
     themselves: Claude Code and the GitHub tool), the install steps, "What Grillo is", "How it works", "Where your
@@ -1364,4 +1382,6 @@ that changes the app; the download site is published from `main`.
   shared with a small group first" gives way to "Checked by Microsoft and Apple: no security warning."
 - Open `site/index.html` from disk to check its look. Choosing the visitor's own system and the latest-release
   lookup only run when it is served by a web server (any local static server will do); from disk the page stays
-  as it is written, with the Windows button and both systems' install steps, one under the other.
+  as it is written, with the Windows button and both systems' install steps, one under the other. Served that way,
+  the phone card shows when the browser's developer tools imitate a phone (reload after choosing one), and the
+  "newest version not found" words show when those tools block requests to `api.github.com`.
