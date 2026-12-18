@@ -1,0 +1,51 @@
+{
+  "run_id": "Grillo-20261218-034207-f3fc",
+  "issue": 328,
+  "title": "Every agent says in words what it is doing: Working, Needs you, Finished",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 373,
+  "merged_at": "2026-12-18T10:54:13Z",
+  "merge_commit": "f0b8c9d032dcc6abce1b6c0dd5b7cf60ec04f24e",
+  "seam": "src/main/features/agents/",
+  "story": "Grillo now keeps, for every agent, whether it is working, needs you (for a choice or for text) or has finished; no screen shows those words yet, and the orange dot behaves as before. Tabs of interview agents now read 'Interview · <ticket>' where they read 'Grilling · <ticket>', and a generic agent's tab reads only its name where it read 'Generic · <name>'.",
+  "checks": [
+    {
+      "key": "src/main/features/agents/interview-tab-name",
+      "criterion": "An interview agent's tab is named 'Interview · <ticket>'.",
+      "steps": [
+        "Open a made-up project with one open ticket, 'Sample ticket 1'.",
+        "On the ticket, choose to answer it with an agent in your own time.",
+        "Look at the new tab on the tab bar."
+      ],
+      "expected": "The tab reads 'Interview · Sample ticket 1', never 'Grilling · Sample ticket 1'."
+    },
+    {
+      "key": "src/main/features/agents/generic-tab-name",
+      "criterion": "A generic agent's tab is named only what the person typed.",
+      "steps": [
+        "In the open project, press '+' on the tab bar.",
+        "Type 'Sample customer email' as the name and open the agent."
+      ],
+      "expected": "The tab reads 'Sample customer email', with no 'Generic · ' before it."
+    },
+    {
+      "key": "src/main/features/agents/waiting-dot",
+      "criterion": "The waiting dot still appears when an agent goes quiet and goes when it works again.",
+      "steps": [
+        "Start any agent as above and wait until it has printed nothing for 3 seconds.",
+        "Type a message into it and press Enter."
+      ],
+      "expected": "An orange dot on the tab once it is quiet, and the dot gone as soon as it prints again."
+    },
+    {
+      "key": "src/main/features/agents/support-relay-by-name",
+      "criterion": "The support relay still finds an agent by the name its tab shows.",
+      "steps": [
+        "With the 'Interview · Sample ticket 1' tab open, open the Support agent.",
+        "Ask it to pass 'Sample message' to that tab, and confirm."
+      ],
+      "expected": "'Relayed to Interview · Sample ticket 1.' and the message arriving in that tab."
+    }
+  ],
+  "no_qa_reason": null
+}

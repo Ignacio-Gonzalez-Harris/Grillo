@@ -1,0 +1,78 @@
+{
+  "run_id": "Grillo-20261218-034207-f3fc",
+  "issue": 328,
+  "title": "Every agent says in words what it is doing: Working, Needs you, Finished",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-18T03:42:07Z",
+  "finished_at": "2026-12-18T10:54:13Z",
+  "outcome": "merged",
+  "pr": 373,
+  "summary": "Grillo now keeps, for every agent, whether it is working, needs you (for a choice or for text) or has finished; an agent of the filing, engine or interview skill says finished itself by leaving an empty file inside the project's .git, which Grillo reads only when both parent folders are real folders. Interview tabs read 'Interview · <ticket>' and a generic agent's tab only its name. Side fix: the engine skill puts a new ticket's title into its shell command in single quotes, so a title can no longer run a command.",
+  "agents": [
+    {
+      "name": "dev-328",
+      "model": "fable",
+      "tokens_total": 337155,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-328-r1",
+      "model": "fable",
+      "tokens_total": 306422,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "dev-328",
+      "model": "opus",
+      "tokens_total": 117104,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-328-r2",
+      "model": "opus",
+      "tokens_total": 200184,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 8172,
+    "review_seconds": 1755,
+    "ci_seconds": 900
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "The first dev agent's session hung three times (over two hours in total) on Bash calls that never returned: a here-document Python script, then an rm -rf whose target came from a command substitution chained with other commands. It was found by the transcript's last write time and resumed each time.",
+    "The first dev agent was then stopped by the model's usage limit before it started the review fixes; a replacement on another model did them from the worktree.",
+    "The first merge attempt stopped as red because GitHub cancelled the Mac job before it ran (no runner was given); only that job was re-run, and it passed."
+  ],
+  "lessons_learned": [
+    "A merge script must tell a cancelled job that never ran a step (no runner) apart from a failed one, and re-run it once, instead of stopping the merge as red"
+  ],
+  "deferred": [
+    {
+      "severity": "high",
+      "area": "src/main/features/agents/",
+      "what": "The finished file is taken away only when the agent leaves quiet, so a file written while the agent still prints survives work that starts before three quiet seconds pass: a follow-up typed or queued while the agent prints its closing words, then a plain question, and the agent reads 'Finished' with that question open. The skills' promise that Grillo takes the file away when the member writes again does not hold there.",
+      "why": "Needs a decision (the agent takes its word back when it takes up more work, or Grillo compares the file's time with the last input); no screen shows the word yet.",
+      "owner": "issue #265 (the agents row); a hand-over comment sits on it"
+    },
+    {
+      "severity": "medium",
+      "area": "src/main/features/agents/",
+      "what": "Any output after 'Finished' deletes the file and the agent reads 'Needs you' for good; a redraw when the terminal's size changes (opening the tab for the first time, resizing the window) may turn 'Finished' into 'Needs you' although nothing is asked (the redraw is assumed, not tried).",
+      "why": "Telling a redraw from real work needs a design decision.",
+      "owner": "issue #265 (the agents row)"
+    },
+    {
+      "severity": "medium",
+      "area": "resources/skills/grillo-support/",
+      "what": "The support skill still teaches the old tab names (Grilling · and Generic ·), so it may relay to a name no tab shows.",
+      "why": "Outside this story's folder.",
+      "owner": "issue #355"
+    }
+  ]
+}
