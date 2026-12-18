@@ -5,8 +5,8 @@
  * terminal). A terminal agent's tab (`GRILLO_AGENT_RUNTIME=terminal`) keeps the built-in terminal body.
  *
  * Everything goes through the agent chat protocol's channels (`agent-chat:*`) with the tab's id, which the chat
- * agent shares. While the agent's Open channel holds live transcript words, the box shows them and the meeting's
- * "Use it" sends them (the session holds them in main and sends them as one message).
+ * agent shares. While the session holds live transcript words for an agent that hears the meeting, the box shows
+ * them and the meeting's "Use it" sends them (the session holds them in main and sends them as one message).
  */
 import './chat-view.css';
 import { readRelayMark, type ChatActionResult, type ChatAnswer, type ChatMessage, type ChatQuestionItem } from '../../../shared/agent-chat';
@@ -101,7 +101,7 @@ function mountChatView(root: HTMLElement, { agent, grillo }: TabPanelContext, lo
   const stops: Unsubscribe[] = [];
   let disposed = false;
 
-  // The head: the agent's name, its ticket, the channel badge while the Open channel is on, and the switch.
+  // The head: the agent's name, its ticket, the "Hears the meeting" badge while the agent hears the meeting, and the switch.
   const channelBadge = el('span', 'row chat-channel', [badge('Hears the meeting', 'ok'), el('span', 'small muted', ['· receiving the transcript live'])]);
   channelBadge.hidden = true;
   const { root: terminalSwitch, input: terminalToggle } = toggle('Show terminal', {
