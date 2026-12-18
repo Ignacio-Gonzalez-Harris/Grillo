@@ -10,11 +10,12 @@
 
 /* ---------- Header (prototype screen-shell-kit, states shell-project and shell-variants) ---------- */
 /*
- * One line, always as tall as a control between its padding: the main process gives the Windows buttons the same
- * height (src/main/app/window-frame.ts). It never wraps: a long project name shrinks to an ellipsis instead, so Help
- * and Settings stay in the window.
+ * At least as tall as a control between its padding: the main process gives the Windows buttons the same height
+ * (src/main/app/window-frame.ts). As in the prototype, a window too narrow for one line wraps the header onto more
+ * lines, so no part of it ever overlaps another; the side padding keeps every line clear of the window buttons. A
+ * project button alone on a line still too narrow shrinks only its name, down to "…"; the pill keeps its words.
  */
-.app-header { box-sizing: border-box; flex: none; display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-2) var(--space-3); min-height: calc(var(--size-control-height) + var(--space-2) + var(--space-2)); padding: var(--space-2) var(--space-4); background: var(--color-glass-fill-strong); border-bottom: var(--border-width) solid var(--color-divider); }
+.app-header { box-sizing: border-box; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-height: calc(var(--size-control-height) + var(--space-2) + var(--space-2)); padding: var(--space-2) var(--space-4); background: var(--color-glass-fill-strong); border-bottom: var(--border-width) solid var(--color-divider); }
 /*
  * The header is the window's own title bar: dragging it moves the window, and the system window buttons sit in it
  * (the window-controls overlay). titlebar-area-x is where the Mac buttons on the left end; titlebar-area-width stops
@@ -31,12 +32,15 @@
 .app-header .app-name { font-weight: var(--font-weight-strong); flex: none; }
 .app-header .person { color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .app-header .btn { flex: none; }
-.app-header .popover-host { min-width: 0; display: inline-flex; }
-.app-header.slim .wizard-title { font-size: var(--font-size-l); font-weight: var(--font-weight-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* The project button's host shrinks no further than its content allows (the default minimum), never to nothing. */
+.app-header .popover-host { display: inline-flex; }
+.app-header.slim .wizard-title { font-size: var(--font-size-l); font-weight: var(--font-weight-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: var(--space-6); }
 .app-header.slim .wizard-step { color: var(--color-text-muted); white-space: nowrap; }
-.project-switcher { font: inherit; display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: var(--size-control-height); max-width: 100%; padding: 0 var(--space-3); border-radius: var(--radius-pill); border: var(--border-width) solid var(--color-divider); background: var(--color-glass-fill-strong); color: var(--color-text); text-decoration: none; cursor: pointer; }
+.project-switcher { font: inherit; display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--size-control-height); padding: 0 var(--space-3); border-radius: var(--radius-pill); border: var(--border-width) solid var(--color-divider); background: var(--color-glass-fill-strong); color: var(--color-text); text-decoration: none; cursor: pointer; }
 .project-switcher:hover, .project-switcher[aria-expanded="true"] { border-color: var(--color-accent); }
-.project-switcher .project-name { font-size: var(--font-size-l); font-weight: var(--font-weight-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* The name gives way first, keeping room for "…"; the pill and the caret never shrink. */
+.project-switcher .project-name { font-size: var(--font-size-l); font-weight: var(--font-weight-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: var(--space-6); }
+.project-switcher .badge, .project-switcher .caret { flex: none; }
 .project-switcher .caret { color: var(--color-text-muted); }
 /* Last, so a part of the header that is not shown stays hidden whatever its own display. */
 .app-header [hidden], .app-header .popover-host[hidden] { display: none; }

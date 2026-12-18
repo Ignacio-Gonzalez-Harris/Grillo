@@ -203,6 +203,18 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     return variant === 'project' && (project === null || unnamedAgent) ? 'app' : variant;
   }
 
+  /**
+   * The slim header's title, step and Close: what the screen asked for, or, for a screen that declares the slim header
+   * but never fills it, its own title and a Close to the project list, so there is always a way off the screen.
+   */
+  function wizardWords(): { title: string; step?: string; onClose: () => void } {
+    const closeToProjects = () => navigate(PROJECT_SCREEN);
+    if (headerRequest?.variant === 'wizard') {
+      return { title: headerRequest.title, step: headerRequest.step, onClose: headerRequest.onClose ?? closeToProjects };
+    }
+    return { title: titleFor(current.screenId, current.params), onClose: closeToProjects };
+  }
+
   function drawHeader(): void {
     const variant = headerVariant();
     if (variant === 'project' && project !== null && projectRead !== project) {
@@ -215,10 +227,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
       project: project === null || facts === null ? null : { name: facts.name ?? project, visibility: facts.visibility },
       member,
       current: navItemOf(current.screenId, screens.get(current.screenId)),
-      wizard:
-        headerRequest?.variant === 'wizard'
-          ? { title: headerRequest.title, step: headerRequest.step, onClose: headerRequest.onClose ?? (() => navigate(PROJECT_SCREEN)) }
-          : null,
+      wizard: variant === 'wizard' ? wizardWords() : null,
     });
     tabBar.el.hidden = WITHOUT_TAB_BAR.has(variant);
   }

@@ -153,6 +153,17 @@ describe('the header: its four variants', () => {
     expect(header(root).classList.contains('slim')).toBe(false);
   });
 
+  it('gives a screen that declares the New project header but never fills it its own title and a Close to the project list', () => {
+    const projects = screen('project-creation');
+    const root = start(registry(screen('sample-steps', { header: 'wizard' }), projects), fakeGrillo().grillo);
+
+    shell?.navigate('sample-steps');
+    expect(shown(root)).toEqual(['logo', 'Sample sample-steps', '|', 'Close']);
+
+    headerButton(root, 'Close').click();
+    expect(projects.mount).toHaveBeenCalledTimes(1);
+  });
+
   it('opens a screen with the header it declares, and ignores a header call from a screen already left', async () => {
     let leftContext: ShellContext | undefined;
     const first = screen('sample-first', { header: 'first-run', mount: vi.fn((_el, _params, context: ShellContext) => void (leftContext = context)) });
@@ -385,6 +396,30 @@ describe('the header: the window drag area', () => {
     expect(region(header(root))).toBe('drag');
     expect([...header(root).querySelectorAll('button')].map(region)).toEqual(['no-drag', 'no-drag', 'no-drag', 'no-drag']);
     expect(getComputedStyle(headerButton(root, 'Close')).display).toBe('none');
+  });
+
+  it('wraps to another line in a narrow window instead of overlapping: the pill keeps its words, the name shrinks to "…"', async () => {
+    for (const sheet of ['../theme/tokens.css', '../theme/glass.css', 'shell.css']) {
+      const style = document.createElement('style');
+      style.textContent = readFileSync(resolve(__dirname, sheet), 'utf8');
+      document.head.append(style);
+    }
+    const root = start(registry(screen('map')), fakeGrillo({ 'store:isPublicRepository': () => stored(true) }).grillo);
+    shell?.navigate('map', { project: PROJECT_A });
+    await flush();
+    const style = (selector: string) => getComputedStyle(root.querySelector(selector) as HTMLElement);
+    const tokens = getComputedStyle(document.documentElement);
+
+    expect(style('.app-header').flexWrap).toBe('wrap');
+    // The project button is never squeezed below what it holds: no shrinking past its content, no cap at the line's width.
+    expect(style('.app-header .popover-host').minWidth).not.toBe('0');
+    expect(style('.app-header .popover-host').minWidth).not.toBe('0px');
+    expect(style('.project-switcher').maxWidth).not.toBe('100%');
+    // The pill and the caret never shrink; the name keeps room for at least "…".
+    expect(style('.project-switcher .badge').flexShrink).toBe('0');
+    expect(style('.project-switcher .caret').flexShrink).toBe('0');
+    expect(style('.project-switcher .project-name').minWidth).toBe(tokens.getPropertyValue('--space-6').trim());
+    expect(style('.project-switcher .project-name').textOverflow).toBe('ellipsis');
   });
 
   it('draws no part of the header that is not shown, the project button included', () => {
