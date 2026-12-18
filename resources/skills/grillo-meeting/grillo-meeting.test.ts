@@ -1,14 +1,14 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, normalize, relative } from 'node:path';
+import { dirname, join, normalize, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import { domainOf, isDomainLabel, NO_DOMAIN_LABEL, parseComment } from '../../../src/main/store/github/issues/bodies';
 import { parseMembers, parseSession, parseSource } from '../../../src/main/store/github/repo/records';
 import { sameLogin } from '../../../src/main/store/github/repo/names';
-import { QUESTION_FILE, readTicketHolds } from '../../../src/main/features/session/holds';
+import { MEETING_HOLDS_FOLDER, outcomeFrom, OUTCOMES_FOLDER, QUESTION_FILE, readOutcomes, readTicketHolds, TAB_FILE } from '../../../src/main/features/session/holds';
 import { AGENT_ID_VARIABLE } from '../../../src/shared/agents';
 import { readCommandCatalogue } from '../catalogue';
 import { checkProjectFixture, type CheckedTicket, readFixtureFolder } from '../fixture-check';
@@ -17,8 +17,9 @@ import { runInProject } from '../project-shell';
 /**
  * The live session's skill file, checked without the model: the SKILL.md frontmatter and command against the
  * catalogue, the protocol messages it follows against the catalogue's protocol table, the records it shows against
- * the store's own parsers, and fixtures of a project before and after a live session against the store layout and
- * the rules of a session. Live behaviour with the model is the demo's job.
+ * the store's own parsers, fixtures of a project before and after a live session against the store layout and the
+ * rules of a session, and the two files it writes for the screen (the commands run in a shell, a fixture of both)
+ * against Grillo's own readers. No agent is started: live behaviour with the model is the demo's job.
  */
 
 const SKILL_FOLDER = dirname(fileURLToPath(import.meta.url));
@@ -410,6 +411,11 @@ describe('holding a ticket in a live session', () => {
   const EARLIER_SESSION = '2026-10-25-090000';
   const HOLDING = 'Holding a ticket in this session';
   const QUESTION_AT_HAND = 'Telling the screen the question at hand';
+  const WHAT_HAPPENED = 'Telling the screen what happened';
+  const QUESTION_LINK = '(#telling-the-screen-the-question-at-hand)';
+  const OUTCOME_LINK = '(#telling-the-screen-what-happened)';
+  /** The fixture of the two files the agent writes for the screen, laid out as the hold folder inside `.git`. */
+  const TOLD_THE_SCREEN = 'told-the-screen';
   const fill = (command: string, session: string, ticket: number) =>
     command.replaceAll('<session id>', session).replaceAll('<ticket number>', String(ticket));
 
@@ -519,37 +525,265 @@ describe('holding a ticket in a live session', () => {
     }
   });
 
-  it('tells the screen the question at hand with a command Grillo reads back, each time it asks', async () => {
+  /**
+   * The commands that tell the screen something: the first code block of each of the two sections, and the worked
+   * example of the question command, the second block of its section.
+   */
+  async function tellCommands(): Promise<{ question: string; example: string; outcome: string }> {
+    const skill = await read('SKILL.md');
+    const [question, example] = codeBlocksOf(sectionOf(skill, QUESTION_AT_HAND)).map((block) => block.trim());
+    const [outcome] = codeBlocksOf(sectionOf(skill, WHAT_HAPPENED)).map((block) => block.trim());
+    return { question, example, outcome };
+  }
+
+  /** How the skill has an apostrophe written inside single quotes. */
+  const APOSTROPHE_IN_QUOTES = "'\\''";
+  /** Words as the skill has the agent write them into a command: inside single quotes, every apostrophe as above. */
+  const quoted = (words: string) => `'${words.replaceAll("'", APOSTROPHE_IN_QUOTES)}'`;
+
+  /** The question command for one question of a ticket, with the answers offered, each in quotes of its own. */
+  const asking = (command: string, session: string, ticket: number, k: number, place: string, options: string[]) =>
+    fill(command, session, ticket)
+      .replaceAll('<k>', String(k))
+      .replaceAll('<n> of <m>', place)
+      .replaceAll('<answer options>', () => options.map(quoted).join(' '));
+
+  /** The outcome command for one of the lines the skill's table gives, about a question of a ticket. */
+  const saying = (command: string, session: string, line: string, ticket: number, k: number) =>
+    fill(command, session, ticket).replaceAll("'<outcome>'", () => quoted(fill(line, session, ticket).replaceAll('<k>', String(k))));
+
+  /** The lines the skill may write as an outcome: the first column of its table. */
+  async function outcomeLines(): Promise<string[]> {
+    return tableRows(sectionOf(await read('SKILL.md'), WHAT_HAPPENED)).flatMap((row) => codeSpans(row[0]));
+  }
+
+  it('tells the screen the question at hand, its code and the answers it offers with a command Grillo reads back, before every question', async () => {
     const { hold } = await holdCommands();
-    const section = sectionOf(await read('SKILL.md'), QUESTION_AT_HAND);
-    const [tell] = codeBlocksOf(section).map((block) => block.trim());
+    const { question } = await tellCommands();
+    // What a shell would mangle in a quoted string must arrive as written.
+    const options = ['Yes, up to 2 hours before', `I'd say "no": it costs $5 \`each\``, 'Only the shed keeper'];
     const project = mkdtempSync(join(tmpdir(), 'grillo-hold-'));
     mkdirSync(join(project, '.git'));
+    const asked = async () => (await readTicketHolds(project, SESSION)).map(({ ticket, agentId, question: read }) => ({ ticket, agentId, question: read }));
     try {
       await runInProject(`export ${AGENT_ID_VARIABLE}=tab-1; ${fill(hold, SESSION, 3)}`, project);
-      await runInProject(fill(tell, SESSION, 3).replaceAll('<n>', '2').replaceAll('<m>', '3'), project);
+      await runInProject(asking(question, SESSION, 3, 2, '2 of 3', options), project);
+      const withOptions = await asked();
+      await runInProject(asking(question, SESSION, 3, 4, '3 of 3', []), project);
 
-      expect((await readTicketHolds(project, SESSION)).map(({ ticket, agentId, question }) => ({ ticket, agentId, question }))).toEqual([
-        { ticket: 3, agentId: 'tab-1', question: { at: 2, of: 3 } },
-      ]);
+      expect(withOptions).toEqual([{ ticket: 3, agentId: 'tab-1', question: { at: 2, of: 3, code: 'Q3.2', options } }]);
+      expect(await asked()).toEqual([{ ticket: 3, agentId: 'tab-1', question: { at: 3, of: 3, code: 'Q3.4', options: [] } }]);
     } finally {
       rmSync(project, { recursive: true, force: true });
     }
-    const link = '(#telling-the-screen-the-question-at-hand)';
-    expect(sectionOf(await read('SKILL.md'), 'Picking the next ticket')).toContain(link);
-    expect(sectionOf(await read('SKILL.md'), 'Recording an answer')).toContain(link);
+    const skill = await read('SKILL.md');
+    expect(sectionOf(skill, 'Picking the next ticket')).toContain(QUESTION_LINK);
+    expect(sectionOf(skill, 'Recording an answer')).toContain(QUESTION_LINK);
   });
 
-  it("sends exactly the message the catalogue's agent-to-screen table gives it", async () => {
+  it('tells the screen what happened with a command Grillo reads back: a line added each time, each agent in a file of its own', async () => {
+    const { outcome } = await tellCommands();
+    const [recorded, notRecorded, skipped, nothingFits, everythingAnswered] = await outcomeLines();
+    const reason = `The room gave two answers: "yes" and "it's up to the keeper".`;
+    const project = mkdtempSync(join(tmpdir(), 'grillo-hold-'));
+    mkdirSync(join(project, '.git'));
+    const asTab = (tab: string, line: string) => `export ${AGENT_ID_VARIABLE}=${tab}; ${saying(outcome, SESSION, line, 3, 2)}`;
+    const said = async (tab: string) => ((await readOutcomes(project, SESSION, tab)) ?? '').split('\n').map(outcomeFrom);
+    try {
+      for (const line of [recorded, notRecorded.replace('<one sentence why>', reason), skipped, nothingFits, everythingAnswered]) {
+        await runInProject(asTab('tab-1', line), project);
+      }
+      await runInProject(asTab('tab-2', skipped), project);
+
+      // Every line is whole (the last one ends in a line break too) and in the order written.
+      expect(await said('tab-1')).toEqual([
+        { kind: 'recorded', question: 'Q3.2' },
+        { kind: 'not-recorded', reason },
+        { kind: 'skipped', question: 'Q3.2' },
+        { kind: 'nothing-fits' },
+        { kind: 'everything-answered' },
+        undefined,
+      ]);
+      expect(await said('tab-2')).toEqual([{ kind: 'skipped', question: 'Q3.2' }, undefined]);
+      // Beside the holds, inside .git, and never read as a hold.
+      expect(existsSync(join(project, MEETING_HOLDS_FOLDER, SESSION, OUTCOMES_FOLDER, 'tab-1'))).toBe(true);
+      expect(await readTicketHolds(project, SESSION)).toEqual([]);
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
+  });
+
+  it('writes whatever the room said as text: no answer option and no reason can end a command and run as one', async () => {
+    const { hold } = await holdCommands();
+    const { question, outcome } = await tellCommands();
+    const [, notRecorded] = await outcomeLines();
+    // Each list is one question's options; each name after `touch` is a file a command would leave behind.
+    const hostileOptions = [
+      // The end word of the document the command once was, then a command line of its own.
+      ['GRILLO', 'touch PWNED_BY_OPTION', 'Grillo'],
+      ["'; touch PWNED_BY_QUOTE; echo '", '"; touch PWNED_BY_DOUBLE_QUOTE; echo "', '$(touch PWNED_BY_DOLLAR)', '`touch PWNED_BY_BACKTICK`'],
+      ['EOF', '> PWNED_BY_REDIRECT', "It's the keeper's call'; touch PWNED_BY_APOSTROPHES; echo 'done", 'Ends in a backslash \\'],
+      ['Two lines\ntouch PWNED_BY_LINE_BREAK', "'", "''; touch PWNED_BY_EMPTY_QUOTES #", '%s %n \\n -n -- $0 !! ~ * && touch PWNED_BY_AND'],
+    ];
+    const hostileReasons = [
+      'GRILLO\ntouch PWNED_BY_REASON',
+      `It's "done"; $(touch PWNED_BY_REASON_DOLLAR) \`touch PWNED_BY_REASON_BACKTICK\` '; touch PWNED_BY_REASON_QUOTE; echo '`,
+    ];
+    const project = mkdtempSync(join(tmpdir(), 'grillo-hold-'));
+    mkdirSync(join(project, '.git'));
+    const holdFolder = join(project, MEETING_HOLDS_FOLDER, SESSION);
+    const asTab = (command: string) => `export ${AGENT_ID_VARIABLE}=tab-1; ${command}`;
+    try {
+      await runInProject(asTab(fill(hold, SESSION, 3)), project);
+      for (const options of hostileOptions) {
+        await runInProject(asking(question, SESSION, 3, 2, '2 of 3', options), project);
+
+        expect(readFileSync(join(holdFolder, '3', QUESTION_FILE), 'utf8')).toBe(['Q3.2', '2 of 3', ...options, ''].join('\n'));
+      }
+      for (const reason of hostileReasons) {
+        const line = notRecorded.replace('<one sentence why>', () => reason);
+        await runInProject(asTab(saying(outcome, SESSION, line, 3, 2)), project);
+      }
+
+      expect(readFileSync(join(holdFolder, OUTCOMES_FOLDER, 'tab-1'), 'utf8')).toBe(hostileReasons.map((reason) => `not recorded: ${reason}\n`).join(''));
+      // Nothing ran: the project folder holds its `.git` and nothing else, and the hold folder only what the skill writes.
+      expect(readdirSync(project)).toEqual(['.git']);
+      expect(readdirSync(join(project, '.git'))).toEqual([MEETING_HOLDS_FOLDER.split(sep).at(-1)]);
+      expect(readdirSync(join(project, MEETING_HOLDS_FOLDER))).toEqual([SESSION]);
+      expect(readdirSync(holdFolder).sort()).toEqual(['3', OUTCOMES_FOLDER]);
+      expect(readdirSync(join(holdFolder, '3')).sort()).toEqual([QUESTION_FILE, TAB_FILE].sort());
+      expect(readdirSync(join(holdFolder, OUTCOMES_FOLDER))).toEqual(['tab-1']);
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
+  });
+
+  it('says how the words go into both commands: inside single quotes and nowhere else, an apostrophe written out, one line each', async () => {
+    const skill = await read('SKILL.md');
+    const { question, example } = await tellCommands();
+    const answers = ['Yes, up to 2 hours before', "Only if the keeper's there"];
+    const project = mkdtempSync(join(tmpdir(), 'grillo-hold-'));
+    mkdirSync(join(project, MEETING_HOLDS_FOLDER, SESSION, '12'), { recursive: true });
+
+    for (const heading of [QUESTION_AT_HAND, WHAT_HAPPENED]) {
+      const section = sectionOf(skill, heading).replace(/\s+/g, ' ');
+      // No document a line could end, and no quotes in which the shell reads what the room said.
+      expect(codeBlocksOf(sectionOf(skill, heading)).join('\n')).not.toMatch(/<<|"</);
+      expect(section).toContain('inside single quotes, and nothing else');
+      expect(section).toContain(`written \`${APOSTROPHE_IN_QUOTES}\``);
+      expect(section).toContain('one line, with no line break');
+      // The quoting rule is bash's: in PowerShell the same quotes let an answer run as a command.
+      expect(section).toContain('in bash (Git Bash on Windows), never PowerShell');
+    }
+    try {
+      // The worked example is the command filled in, with an apostrophe in an answer: it runs and leaves those words.
+      expect(example).toBe(asking(question, SESSION, 12, 2, '2 of 3', answers));
+      await runInProject(example, project);
+
+      expect(readFileSync(join(project, MEETING_HOLDS_FOLDER, SESSION, '12', QUESTION_FILE), 'utf8')).toBe(['Q12.2', '2 of 3', ...answers, ''].join('\n'));
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
+  });
+
+  it('writes both files at the right moments: before asking, after recording, when it cannot record, after a skip, when nothing fits', async () => {
+    const skill = await read('SKILL.md');
+    const messages = Object.fromEntries(tableRows(sectionOf(skill, 'Messages from the meeting screen')).map(([control, does]) => [control, does]));
+    const outcomes = Object.fromEntries(tableRows(sectionOf(skill, WHAT_HAPPENED)).map(([line, moment]) => [line, moment]));
+    /** The numbered step of a section that holds the words, up to the next step, as one line. */
+    const stepWith = (heading: string, words: string) =>
+      sectionOf(skill, heading)
+        .split(/\n(?=\d+\. )/)
+        .map((step) => step.replace(/\s+/g, ' '))
+        .find((step) => step.includes(words)) ?? '';
+
+    // Before asking: the first question of a ticket, and the next one after an answer.
+    expect(stepWith('Picking the next ticket', 'ask its first open question')).toContain(QUESTION_LINK);
+    expect(stepWith('Recording an answer', "ask the ticket's next open question")).toContain(QUESTION_LINK);
+    expect(sectionOf(skill, QUESTION_AT_HAND)).toMatch(/\*\*Every time, just before you ask a question\*\*/);
+    // After recording, and when the talk holds no answer or nothing was heard.
+    expect(stepWith('Recording an answer', '`recorded`')).toContain(OUTCOME_LINK);
+    expect(stepWith('Recording an answer', 'The talk does not answer it')).toContain(OUTCOME_LINK);
+    expect(messages['`use it`']).toContain(OUTCOME_LINK);
+    expect(outcomes['`recorded Q<ticket number>.<k>`']).toMatch(/answer comment .* is on the ticket/);
+    // After a skip.
+    expect(messages['`skip`']).toContain(OUTCOME_LINK);
+    // When nothing fits the people present, or everything for them is answered.
+    const nothingToPick = stepWith('Picking the next ticket', '**Nothing matches:**');
+    expect(nothingToPick).toContain(OUTCOME_LINK);
+    expect(codeSpans(nothingToPick)).toEqual(expect.arrayContaining(['nothing fits', 'everything answered']));
+    expect(sectionOf(skill, WHAT_HAPPENED)).toMatch(/\*\*right after each of the moments below\*\*/);
+  });
+
+  it("sends exactly the messages the catalogue's agent-to-screen table gives it", async () => {
     const readme = unixLines(await readFile(join(SKILLS_ROOT, 'README.md'), 'utf8'));
     const rows = tableRows(sectionOf(readme, 'Agent-to-screen protocol'));
-    const [tell] = codeBlocksOf(sectionOf(await read('SKILL.md'), QUESTION_AT_HAND)).map((block) => block.trim());
-    const file = `.git/meeting-holds/<session id>/<ticket number>/${QUESTION_FILE}`;
+    const { question, outcome } = await tellCommands();
+    const holds = MEETING_HOLDS_FOLDER.split(sep).join('/');
+    const questionFile = `${holds}/<session id>/<ticket number>/${QUESTION_FILE}`;
+    const outcomeFile = `${holds}/<session id>/${OUTCOMES_FOLDER}/<agent id>`;
 
-    expect(rows.map((row) => row[0])).toEqual(['Question at hand', 'PRD writing progress']);
-    expect(rows[0].join(' ')).toContain(`\`${file}\``);
-    expect(rows[0].join(' ')).toContain('`<n> of <m>`');
-    expect(tell).toContain(file);
+    expect(rows.map((row) => row[0])).toEqual(['Question at hand', 'Outcomes', 'PRD writing progress']);
+    expect(codeSpans(rows[0][1])).toEqual([questionFile]);
+    expect(codeSpans(rows[0][3])).toEqual(expect.arrayContaining(['Q<ticket number>.<k>', '<n> of <m>']));
+    // One command with no document a line could end: every line is an argument in single quotes of its own.
+    expect(question).toBe(`printf '%s\\n' 'Q<ticket number>.<k>' '<n> of <m>' <answer options> > ${questionFile}`);
+    expect(codeSpans(rows[1][1])).toEqual([outcomeFile]);
+    expect(codeSpans(rows[1][3])).toEqual(await outcomeLines());
+    expect(await outcomeLines()).toEqual(['recorded Q<ticket number>.<k>', 'not recorded: <one sentence why>', 'skipped Q<ticket number>.<k>', 'nothing fits', 'everything answered']);
+    // Added to the file, never written over it.
+    const ownFile = outcomeFile.replace('<agent id>', `"$${AGENT_ID_VARIABLE}"`);
+    expect(outcome).toBe(`mkdir -p ${holds}/<session id>/${OUTCOMES_FOLDER} && printf '%s\\n' '<outcome>' >> ${ownFile}`);
+  });
+
+  it('shows both files as the agent writes them in the session of the fixtures: Grillo reads them back, and the commands write the same', async () => {
+    const { hold } = await holdCommands();
+    const { question, outcome } = await tellCommands();
+    const told = Object.fromEntries(Object.entries(await readFixtureFolder(join(FIXTURES, TOLD_THE_SCREEN))).map(([path, text]) => [path, unixLines(text)]));
+    const after = checkProjectFixture(fixtures['after-session']);
+    const ticket = after.tickets.find((candidate) => candidate.number === 6) as CheckedTicket;
+    const options = ['It goes on the repair shelf', 'The member who broke it pays for the repair', 'The shed keeper decides'];
+    const copied = mkdtempSync(join(tmpdir(), 'grillo-told-'));
+    const written = mkdtempSync(join(tmpdir(), 'grillo-told-'));
+    const filesOf = async (project: string) =>
+      Object.fromEntries(Object.entries(await readFixtureFolder(join(project, MEETING_HOLDS_FOLDER))).map(([path, text]) => [`meeting-holds/${path}`, unixLines(text)]));
+    try {
+      // The fixture as the hold folder of a project: the agent has recorded Q3.2 and Q6.1, and is about to ask Q6.2.
+      cpSync(join(FIXTURES, TOLD_THE_SCREEN, 'meeting-holds'), join(copied, MEETING_HOLDS_FOLDER), { recursive: true });
+      const [held] = await readTicketHolds(copied, SESSION);
+
+      expect(Object.keys(told).sort()).toEqual([`${SESSION}/6/${QUESTION_FILE}`, `${SESSION}/6/${TAB_FILE}`, `${SESSION}/${OUTCOMES_FOLDER}/tab-1`].map((path) => `meeting-holds/${path}`));
+      expect({ ticket: held.ticket, agentId: held.agentId, question: held.question }).toEqual({ ticket: 6, agentId: 'tab-1', question: { at: 2, of: 3, code: 'Q6.2', options } });
+      expect(((await readOutcomes(copied, SESSION, 'tab-1')) ?? '').split('\n').map(outcomeFrom)).toEqual([
+        { kind: 'recorded', question: 'Q3.2' },
+        { kind: 'recorded', question: 'Q6.1' },
+        undefined,
+      ]);
+      // What the files say is what the session of the fixtures did: Q6.2 is the second of ticket 6's three questions,
+      // and Q3.2 and Q6.1 have the answers the session recorded.
+      expect(ticket.body.questions.map((asked) => asked.k)).toEqual([1, 2, 3]);
+      expect(after.tickets.flatMap((worked) => worked.comments).flatMap((comment) => (comment.kind === 'answer' ? [comment.question] : []))).toEqual(
+        expect.arrayContaining(['Q3.2', 'Q6.1']),
+      );
+
+      mkdirSync(join(written, '.git'));
+      const [recorded] = await outcomeLines();
+      await runInProject(
+        [
+          `export ${AGENT_ID_VARIABLE}=tab-1`,
+          saying(outcome, SESSION, recorded, 3, 2),
+          fill(hold, SESSION, 6),
+          saying(outcome, SESSION, recorded, 6, 1),
+          asking(question, SESSION, 6, 2, '2 of 3', options),
+        ].join('\n'),
+        written,
+      );
+
+      expect(await filesOf(written)).toEqual(told);
+    } finally {
+      rmSync(copied, { recursive: true, force: true });
+      rmSync(written, { recursive: true, force: true });
+    }
   });
 
   it('holds before every claim (picking, jumping) and lets go on leaving a ticket', async () => {

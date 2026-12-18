@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentInfo } from '../../../shared/agents';
 import { type AudioSlice, type CaptureSource, SLICE_SECONDS } from '../../../shared/audio';
-import { SessionError, type SessionErrorKind } from '../../../shared/session';
+import { type SeenOutcome, SessionError, type SessionErrorKind } from '../../../shared/session';
 import { StoreError } from '../../../shared/store';
 import { FakePty } from '../agents/fake-pty';
 import { createAgentRuntime, ENTER_AFTER_QUIET_MS } from '../agents/runtime';
@@ -10,6 +10,7 @@ import { createTranscriber, type SliceControl, type Transcriber } from '../trans
 import { formatSession } from '../../store/github/repo/records';
 import { createMemoryStore, type MemoryStore } from '../../store/memory';
 import type { GrillingSession } from '../../store/types';
+import type { TicketHold } from './holds';
 import { createSessionHost, LINE_BREAK, OUTLIER_AFTER_MS, type SessionHost, type SessionHostDeps, type SessionStore } from './session';
 
 const PROJECT = 'example-org/grilling-demo';
@@ -120,7 +121,7 @@ interface Rig {
 let now: Date;
 
 async function rig(
-  overrides: Partial<Pick<SessionHostDeps, 'holds' | 'releaseTickets' | 'report'>> & { store?: SessionStore } = {},
+  overrides: Partial<Pick<SessionHostDeps, 'holds' | 'outcomes' | 'outcomeSeen' | 'releaseTickets' | 'report'>> & { store?: SessionStore } = {},
 ): Promise<Rig> {
   now = new Date(START);
   const store = createMemoryStore({ now: () => now });
@@ -347,7 +348,7 @@ describe("grilling session: each meeting agent's ticket at hand", () => {
 
     await setup.host.startSession(PROJECT);
 
-    expect(await setup.host.questionAtHand('tab-1')).toEqual({ ticket: 5, at: 2, of: 4 });
+    expect(await setup.host.questionAtHand('tab-1')).toEqual({ ticket: 5, at: 2, of: 4, options: [], askedAt: at(0) });
     expect(await setup.host.questionAtHand('tab-2')).toBeNull();
     expect(await setup.host.questionAtHand('tab-3')).toBeNull();
     expect(await refusal(setup.host.questionAtHand('tab-9'))).toBe('unknown-agent');
@@ -362,6 +363,246 @@ describe("grilling session: each meeting agent's ticket at hand", () => {
 
     expect(await refusal(setup.host.ticketAtHand('tab-9'))).toBe('unknown-agent');
     expect(await refusal(setup.host.ticketAtHand('tab-1'))).toBe('store');
+  });
+});
+
+describe('grilling session: what each meeting agent hands the screen', () => {
+  const WHY = 'The talk did not say who decides.';
+
+  /**
+   * The hold folders and outcomes files of the project folder as the test fills them in, standing for what the agents
+   * wrote, and every outcome the host announced. No agent runs: the readers of `holds.ts` have their own tests.
+   */
+  async function handOvers(...agentIds: string[]) {
+    const held: TicketHold[] = [];
+    const written = new Map<string, string>();
+    const announced: [string, SeenOutcome][] = [];
+    const setup = await rig({
+      holds: async () => [...held],
+      outcomes: async (_folder, _sessionId, agentId) => written.get(agentId),
+      outcomeSeen: (agentId, outcome) => void announced.push([agentId, outcome]),
+    });
+    setup.agents.add(...agentIds);
+    /** The agent adds lines to its outcomes file, as the skill's command does. */
+    const writes = (agentId: string, ...lines: string[]) => void written.set(agentId, `${written.get(agentId) ?? ''}${lines.map((line) => `${line}\n`).join('')}`);
+    return { ...setup, held, written, announced, writes };
+  }
+
+  it('gives the question at hand with its code, its options and the moment it first saw it; the older form gives the place alone', async () => {
+    const { host, held } = await handOvers('tab-1', 'tab-2');
+    held.push(
+      { ticket: 5, agentId: 'tab-1', heldAt: 200, question: { at: 2, of: 4, code: 'Q5.2', options: ['Yes, at any time', 'No'] } },
+      { ticket: 8, agentId: 'tab-2', heldAt: 100, question: { at: 1, of: 3 } },
+    );
+    await host.startSession(PROJECT);
+
+    moveTo(60);
+    expect(await host.questionAtHand('tab-1')).toEqual({ ticket: 5, at: 2, of: 4, code: 'Q5.2', options: ['Yes, at any time', 'No'], askedAt: at(60) });
+    expect(await host.questionAtHand('tab-2')).toEqual({ ticket: 8, at: 1, of: 3, options: [], askedAt: at(60) });
+
+    // The same question, read again after drift added one to the ticket: the moment it was first seen stays.
+    moveTo(90);
+    held[0] = { ticket: 5, agentId: 'tab-1', heldAt: 200, question: { at: 2, of: 5, code: 'Q5.2', options: ['Yes, at any time', 'No'] } };
+    expect(await host.questionAtHand('tab-1')).toMatchObject({ of: 5, askedAt: at(60) });
+
+    moveTo(120);
+    held[0] = { ticket: 5, agentId: 'tab-1', heldAt: 200, question: { at: 3, of: 5, code: 'Q5.3', options: [] } };
+    held[1] = { ticket: 8, agentId: 'tab-2', heldAt: 100, question: { at: 2, of: 3 } };
+    expect(await host.questionAtHand('tab-1')).toEqual({ ticket: 5, at: 3, of: 5, code: 'Q5.3', options: [], askedAt: at(120) });
+    expect(await host.questionAtHand('tab-2')).toEqual({ ticket: 8, at: 2, of: 3, options: [], askedAt: at(120) });
+  });
+
+  it('announces each outcome once, for the agent that wrote it, however often the screen reads', async () => {
+    const { host, held, announced, writes } = await handOvers('tab-1', 'tab-2', 'tab-3');
+    held.push({ ticket: 5, agentId: 'tab-1', heldAt: 1 }, { ticket: 8, agentId: 'tab-2', heldAt: 1 });
+    expect(await host.lastOutcome('tab-1')).toBeNull();
+    await host.startSession(PROJECT);
+    expect(await host.lastOutcome('tab-1')).toBeNull();
+
+    moveTo(30);
+    writes('tab-1', 'recorded Q5.1');
+    writes('tab-2', `not recorded: ${WHY}`);
+    const [ticket, , outcome] = await Promise.all([host.ticketAtHand('tab-1'), host.questionAtHand('tab-1'), host.lastOutcome('tab-1')]);
+    moveTo(40);
+    await host.ticketAtHand('tab-2');
+    moveTo(50);
+
+    expect(ticket).toBe(5);
+    expect(outcome).toEqual({ kind: 'recorded', question: 'Q5.1', at: at(30) });
+    expect(await host.lastOutcome('tab-1')).toEqual(outcome);
+    expect(await host.lastOutcome('tab-2')).toEqual({ kind: 'not-recorded', reason: WHY, at: at(40) });
+    expect(await host.lastOutcome('tab-3')).toBeNull();
+    expect(announced).toEqual([
+      ['tab-1', { kind: 'recorded', question: 'Q5.1', at: at(30) }],
+      ['tab-2', { kind: 'not-recorded', reason: WHY, at: at(40) }],
+    ]);
+
+    // The same words written again are said again, once.
+    writes('tab-2', `not recorded: ${WHY}`);
+    await host.ticketAtHand('tab-2');
+    await host.lastOutcome('tab-2');
+
+    expect(announced.slice(2)).toEqual([['tab-2', { kind: 'not-recorded', reason: WHY, at: at(50) }]]);
+    expect(await refusal(host.lastOutcome('tab-9'))).toBe('unknown-agent');
+  });
+
+  it('loses no outcome written between two readings: a skip of the last question, then nothing left to ask', async () => {
+    const { host, held, announced, writes } = await handOvers('tab-1');
+    held.push({ ticket: 5, agentId: 'tab-1', heldAt: 1 });
+    await host.startSession(PROJECT);
+    await host.ticketAtHand('tab-1');
+
+    // In one go the agent skips the question, lets go of the ticket, looks for the next one and finds none.
+    held.pop();
+    writes('tab-1', 'skipped Q5.3', 'everything answered');
+
+    expect(await host.lastOutcome('tab-1')).toEqual({ kind: 'everything-answered', at: at(0) });
+    expect(announced.map(([, outcome]) => outcome.kind)).toEqual(['skipped', 'everything-answered']);
+    expect(host.state()?.questions).toEqual({ answered: 0, skipped: 1 });
+  });
+
+  it('passes on "nothing fits" and "everything answered" while the agent holds no ticket, never a note left from before it took one', async () => {
+    const { host, held, announced, writes } = await handOvers('tab-1', 'tab-2');
+    await host.startSession(PROJECT);
+
+    writes('tab-1', 'nothing fits');
+    expect(await host.ticketAtHand('tab-1')).toBeNull();
+    expect(await host.lastOutcome('tab-1')).toEqual({ kind: 'nothing-fits', at: at(0) });
+
+    // The host ticks someone else present and the agent takes a ticket: the note no longer stands.
+    held.push({ ticket: 5, agentId: 'tab-1', heldAt: 1 });
+    expect(await host.lastOutcome('tab-1')).toBeNull();
+
+    // An agent first read while it holds a ticket: its note is from before, and is not passed on once it lets go either.
+    held.push({ ticket: 8, agentId: 'tab-2', heldAt: 1 });
+    writes('tab-2', 'everything answered');
+    expect(await host.lastOutcome('tab-2')).toBeNull();
+    held.pop();
+    expect(await host.lastOutcome('tab-2')).toBeNull();
+
+    // A note the agent wrote before something else is over too; said again as the last thing, it is passed on.
+    moveTo(70);
+    writes('tab-2', 'nothing fits', `not recorded: ${WHY}`);
+    expect(await host.lastOutcome('tab-2')).toMatchObject({ kind: 'not-recorded' });
+    writes('tab-2', 'everything answered');
+    expect(await host.lastOutcome('tab-2')).toEqual({ kind: 'everything-answered', at: at(70) });
+    expect(announced.map(([agentId, outcome]) => [agentId, outcome.kind])).toEqual([
+      ['tab-1', 'nothing-fits'],
+      ['tab-2', 'not-recorded'],
+      ['tab-2', 'everything-answered'],
+    ]);
+  });
+
+  it('counts the questions answered and skipped as the outcomes say, each question once, from zero in every meeting', async () => {
+    const { host, held, writes } = await handOvers('tab-1', 'tab-2');
+    held.push({ ticket: 5, agentId: 'tab-1', heldAt: 1 }, { ticket: 8, agentId: 'tab-2', heldAt: 1 });
+    const counted = async (agentId: string, line: string) => {
+      writes(agentId, line);
+      await host.ticketAtHand(agentId);
+      return host.state()?.questions;
+    };
+
+    expect((await host.startSession(PROJECT)).questions).toEqual({ answered: 0, skipped: 0 });
+    expect(await counted('tab-1', 'recorded Q5.1')).toEqual({ answered: 1, skipped: 0 });
+    expect(await counted('tab-1', 'recorded Q5.1')).toEqual({ answered: 1, skipped: 0 });
+    expect(await counted('tab-1', 'skipped Q5.2')).toEqual({ answered: 1, skipped: 1 });
+    expect(await counted('tab-1', `not recorded: ${WHY}`)).toEqual({ answered: 1, skipped: 1 });
+    expect(await counted('tab-2', 'skipped Q8.1')).toEqual({ answered: 1, skipped: 2 });
+    // The room comes back to a skipped question and answers it; a skip of an answered one changes nothing.
+    expect(await counted('tab-1', 'recorded Q5.2')).toEqual({ answered: 2, skipped: 1 });
+    expect(await counted('tab-1', 'skipped Q5.1')).toEqual({ answered: 2, skipped: 1 });
+    expect(await counted('tab-2', 'nothing fits')).toEqual({ answered: 2, skipped: 1 });
+
+    await host.endSession();
+    moveTo(3600);
+
+    expect((await host.startSession(PROJECT)).questions).toEqual({ answered: 0, skipped: 0 });
+  });
+
+  it('treats what cannot be true or read as nothing said: a ticket the agent was never seen holding, a line that is no outcome', async () => {
+    const { host, held, announced, writes } = await handOvers('tab-1', 'tab-2');
+    held.push({ ticket: 5, agentId: 'tab-1', heldAt: 1 }, { ticket: 8, agentId: 'tab-2', heldAt: 1 });
+    await host.startSession(PROJECT);
+    writes('tab-1', 'recorded Q5.1');
+    const recorded = await host.lastOutcome('tab-1');
+
+    // Ticket 8 is another agent's, and ticket 99 nobody's; the rest is no outcome at all.
+    writes('tab-1', 'recorded Q8.1', 'skipped Q99.1', 'null', '{"kind":"recorded","question":"Q5.2"}', 'recorded Q5.2 Q5.3', '', '\u0000');
+
+    expect(await host.lastOutcome('tab-1')).toEqual(recorded);
+    expect(host.state()?.questions).toEqual({ answered: 1, skipped: 0 });
+    expect(announced).toHaveLength(1);
+
+    // The last skip of a ticket is said after the agent let go of it: the agent was seen holding it, so it counts.
+    held.shift();
+    writes('tab-1', 'skipped Q5.2');
+    expect(await host.lastOutcome('tab-1')).toMatchObject({ kind: 'skipped', question: 'Q5.2' });
+    expect(host.state()?.questions).toEqual({ answered: 1, skipped: 1 });
+  });
+
+  it('waits for the line break of a line still being written, and says a file written anew again without counting twice', async () => {
+    const { host, held, written, announced } = await handOvers('tab-1');
+    held.push({ ticket: 5, agentId: 'tab-1', heldAt: 1 });
+    await host.startSession(PROJECT);
+
+    written.set('tab-1', 'recorded Q5.1\nskipped Q5');
+    expect(await host.lastOutcome('tab-1')).toMatchObject({ kind: 'recorded', question: 'Q5.1' });
+    written.set('tab-1', 'recorded Q5.1\nskipped Q5.2\n');
+    expect(await host.lastOutcome('tab-1')).toMatchObject({ kind: 'skipped', question: 'Q5.2' });
+
+    // The agent replaced its file instead of adding to it.
+    written.set('tab-1', 'skipped Q5.2\nrecorded Q5.3\n');
+    expect(await host.lastOutcome('tab-1')).toMatchObject({ kind: 'recorded', question: 'Q5.3' });
+
+    expect(announced.map(([, outcome]) => `${outcome.kind} ${'question' in outcome ? outcome.question : ''}`)).toEqual([
+      'recorded Q5.1',
+      'skipped Q5.2',
+      'skipped Q5.2',
+      'recorded Q5.3',
+    ]);
+    expect(host.state()?.questions).toEqual({ answered: 2, skipped: 1 });
+  });
+
+  it('leaves out a reading that arrives late: with less than one already read, or from a meeting that has ended meanwhile', async () => {
+    const readings: Array<(written: string) => void> = [];
+    const announced: SeenOutcome[] = [];
+    const setup = await rig({
+      holds: async () => [{ ticket: 5, agentId: 'tab-1', heldAt: 1 }],
+      outcomes: () => new Promise((resolve) => readings.push(resolve)),
+      outcomeSeen: (_agentId, outcome) => void announced.push(outcome),
+    });
+    setup.agents.add('tab-1');
+    await setup.host.startSession(PROJECT);
+
+    const [slow, quick] = [setup.host.lastOutcome('tab-1'), setup.host.lastOutcome('tab-1')];
+    await settle();
+    readings[1]('recorded Q5.1\nrecorded Q5.2\n');
+    readings[0]('recorded Q5.1\n');
+
+    expect([await slow, await quick]).toEqual([expect.objectContaining({ question: 'Q5.2' }), expect.objectContaining({ question: 'Q5.2' })]);
+    expect(announced).toEqual([expect.objectContaining({ question: 'Q5.1' }), expect.objectContaining({ question: 'Q5.2' })]);
+
+    const afterTheEnd = setup.host.lastOutcome('tab-1');
+    await settle();
+    await setup.host.endSession();
+    readings[2]('recorded Q5.1\nrecorded Q5.2\nskipped Q5.3\n');
+
+    expect(await afterTheEnd).toBeNull();
+    expect(announced).toHaveLength(2);
+  });
+
+  it('goes on with the ticket and its question when the outcomes cannot be read', async () => {
+    const setup = await rig({
+      holds: async () => [{ ticket: 5, agentId: 'tab-1', heldAt: 1, question: { at: 1, of: 2, code: 'Q5.1', options: [] } }],
+      outcomes: () => Promise.reject(new Error('EACCES: permission denied')),
+    });
+    setup.agents.add('tab-1');
+    await setup.host.startSession(PROJECT);
+
+    expect(await setup.host.ticketAtHand('tab-1')).toBe(5);
+    expect(await setup.host.questionAtHand('tab-1')).toMatchObject({ ticket: 5, code: 'Q5.1' });
+    expect(await setup.host.lastOutcome('tab-1')).toBeNull();
+    expect(setup.host.state()?.questions).toEqual({ answered: 0, skipped: 0 });
   });
 });
 
