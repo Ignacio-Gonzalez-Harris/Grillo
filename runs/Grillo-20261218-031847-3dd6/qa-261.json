@@ -1,0 +1,32 @@
+{
+  "run_id": "Grillo-20261218-031847-3dd6",
+  "issue": 261,
+  "title": "Shared building blocks for every screen",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 372,
+  "merged_at": "2026-12-18T10:24:55Z",
+  "merge_commit": "3943d8cd86b50d5c4f1ca989fc54345fba3db00a",
+  "seam": "src/renderer/theme/",
+  "story": "Grillo now has one shared set of building blocks for every screen, such as the error card, empty state, step list, banners, chips, question card and message box. No screen uses them yet and no existing screen changed its layout. What a user can see today is that the words in coloured status pills and all links are a darker, more readable tone, and that a filled button shows a white inner ring when reached with the keyboard. Before, pill words used the brighter fill colours and a filled button showed only the outer focus outline.",
+  "checks": [
+    {
+      "key": "src/renderer/theme/pill-text-tone",
+      "criterion": "Pill tones read their text colour from the four new text-tone tokens.",
+      "steps": [
+        "Start Grillo from a fresh start with no project and open Setup.",
+        "Look at the green pills beside the checks that passed."
+      ],
+      "expected": "The words in each green pill are dark green (rgb(20, 99, 58)) on the pale green fill, not the earlier brighter green (rgb(29, 138, 76)). Nothing else on Setup has moved or changed size."
+    },
+    {
+      "key": "src/renderer/theme/filled-button-focus-ring",
+      "criterion": "A filled button shows an inner ring on keyboard focus.",
+      "steps": [
+        "On any screen that shows a green or red filled button, press Tab until that button has focus.",
+        "Press Tab onto a plain outlined button."
+      ],
+      "expected": "The filled button shows a white ring just inside its edge together with the green focus outline. The plain button shows the green outline only."
+    }
+  ],
+  "no_qa_reason": null
+}

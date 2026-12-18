@@ -1,0 +1,57 @@
+{
+  "run_id": "Grillo-20261218-031847-3dd6",
+  "issue": 261,
+  "title": "Shared building blocks for every screen",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-18T03:18:47Z",
+  "finished_at": "2026-12-18T10:24:55Z",
+  "outcome": "merged",
+  "pr": 372,
+  "summary": "One shared set of screen building blocks (error card, empty state, step list, banners, chips, question card, radio cards, quick replies, split button, message box and others), all built from the token file, writing handed-in words as text only. No screen uses them yet; what a person sees today is darker pill and link text and an inner focus ring on filled buttons. The last round made every later need additive: one-line choices, disabled quick replies, a message box whose Enter respects a disabled Send and whose button word can change, and error advice and page subtitles that take elements.",
+  "agents": [
+    {
+      "name": "dev-261",
+      "model": "fable",
+      "tokens_total": 197221,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-261-r1",
+      "model": "fable",
+      "tokens_total": 347320,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-261-r2",
+      "model": "fable",
+      "tokens_total": 319976,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "dev-261",
+      "model": "opus",
+      "tokens_total": 122049,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 4500,
+    "review_seconds": 2055,
+    "ci_seconds": 500
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "The first dev agent's session hung for about 2 h 10 min on a Bash call that never returned, while still listed as running; found by the transcript's last write time and resumed.",
+    "The first dev agent was then stopped by the model's usage limit in the middle of the last fix round, with its edits uncommitted; a replacement on another model finished them from the worktree.",
+    "The confirming review raised four more fixes. One was a behaviour a person would see (Enter sent a message while the screen had disabled Send), so the round was allowed once; the three shape gaps rode along as additive-only changes because dozens of screen stories build on these blocks, and the pull request merged on green CI with no further review.",
+    "The local full gate failed on the known 5-second limit in a real-git test the story does not touch; CI was the result of record."
+  ],
+  "lessons_learned": [
+    "A shared-building-blocks story should be reviewed against the prototype's real uses of each block (count the variants in the prototype: one-line choices, disabled replies, other button words, links in advice), not only against the issue's list; gaps found late cost every screen story that follows"
+  ],
+  "deferred": []
+}
