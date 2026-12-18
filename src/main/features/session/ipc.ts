@@ -7,7 +7,7 @@ import { speechModelPathIn } from '../transcription/model';
 import { createTranscriber } from '../transcription/transcriber';
 import { createWhisperEngine } from '../transcription/whisper-engine';
 import { announcingTranscriber, registerSessionChannels } from './channels';
-import { heldTicketsIn, readTicketHolds, releaseHoldsOf, releasingHoldsOfStoppedTabs } from './holds';
+import { heldTicketsIn, readOutcomes, readTicketHolds, releaseHoldsOf, releasingHoldsOfStoppedTabs } from './holds';
 import { createSessionHost, type SessionHost } from './session';
 import { skippingQuietSlices } from './silence';
 import { releasingOnQuit, releasingStoppedTab, releasingTickets } from './ticket-release';
@@ -15,8 +15,10 @@ import { releasingOnQuit, releasingStoppedTab, releasingTickets } from './ticket
 /**
  * The live grilling session on IPC: the app's one store, the captured slices, whisper.cpp with the speech model the
  * transcription feature prepares (a slice too quiet to hold speech never reaches it), and the agent runtime the
- * session types or sends into. A tab that stops has its ticket holds let go of, and the tickets it held in the session
- * released on the store, as are those the meeting agents still hold when the session ends or Grillo quits.
+ * session types or sends into. What the meeting agents hand the screen is read from their hold folders, and each
+ * outcome they say is sent to the window once. A tab that stops has its ticket holds let go of, and the tickets it
+ * held in the session released on the store, as are those the meeting agents still hold when the session ends or
+ * Grillo quits.
  */
 export function register({ ipc, settings }: FeatureContext): void {
   const engine = createWhisperEngine({ modelPath: speechModelPathIn(app.getPath('userData')) });
@@ -49,6 +51,8 @@ export function register({ ipc, settings }: FeatureContext): void {
     held: (agentId, text, sent) => ipc.send('session:held', { agentId, text, sent }),
     sliceHeard: changed,
     holds: readTicketHolds,
+    outcomes: readOutcomes,
+    outcomeSeen: (agentId, outcome) => ipc.send('session:outcome', { agentId, outcome }),
     releaseTickets,
     report,
   });

@@ -3,10 +3,14 @@ import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentInfo } from '../../../shared/agents';
+import { MAX_ANSWER_OPTIONS, MAX_OPTION_LENGTH, MAX_REASON_LENGTH } from '../../../shared/session';
 import {
   heldTicketsIn,
   MEETING_HOLDS_FOLDER,
+  outcomeFrom,
+  OUTCOMES_FOLDER,
   QUESTION_FILE,
+  readOutcomes,
   readTicketHolds,
   releaseHoldsOf,
   releasingHoldsOfStoppedTabs,
@@ -69,6 +73,113 @@ describe('reading the tickets a live session holds', () => {
     expect(hold.question).toEqual(question);
   });
 
+  /** What the hold of ticket 3 says its agent asks, after the agent wrote `written` into its question file. */
+  async function questionRead(written: string | Buffer): Promise<unknown> {
+    const folder = projectWith({ '3': 'tab-1' });
+    writeFileSync(join(folder, MEETING_HOLDS_FOLDER, SESSION, '3', QUESTION_FILE), written);
+    const [hold] = await readTicketHolds(folder, SESSION);
+    expect([hold.ticket, hold.agentId]).toEqual([3, 'tab-1']);
+    return hold.question;
+  }
+
+  const OPTIONS = ['Yes, up to 2 hours before', 'Yes, at any time', 'No, only the clinic can cancel that late'];
+
+  it.each([
+    ['code, place and three options', `Q3.2\n2 of 3\n${OPTIONS.join('\n')}\n`, OPTIONS],
+    ['no options', 'Q3.2\n2 of 3\n', []],
+    ['no line break at the end', `Q3.2\n2 of 3\n${OPTIONS[0]}`, [OPTIONS[0]]],
+    ['Windows line breaks and a byte order mark', `\ufeffQ3.2\r\n2 of 3\r\n${OPTIONS.join('\r\n')}\r\n`, OPTIONS],
+    ['spaces around each line and empty lines between', `  Q3.2  \n\n 2 of 3 \n\n  ${OPTIONS[0]}  \n\n${OPTIONS[1]}\n\n`, OPTIONS.slice(0, 2)],
+  ])('reads a question file complete: %s', async (_case, written, options) => {
+    expect(await questionRead(written)).toEqual({ at: 2, of: 3, code: 'Q3.2', options });
+  });
+
+  it('cuts more options than a question may have to the first ones, and reads a repeated option once', async () => {
+    const six = ['One', 'Two', 'Two', 'Three', 'Four', 'Five', 'Six'];
+
+    expect(await questionRead(`Q3.1\n1 of 3\n${six.join('\n')}`)).toEqual({ at: 1, of: 3, code: 'Q3.1', options: ['One', 'Two', 'Three', 'Four'] });
+    expect(MAX_ANSWER_OPTIONS).toBe(4);
+  });
+
+  it.each([
+    ['terminal escape codes', 'Yes \u001b[31mnow\u001b[0m\u0007', 'Yes [31mnow [0m'],
+    ['a null byte and a tab', 'Yes\u0000,\tat any time', 'Yes , at any time'],
+    ['marks that turn the text around on screen', '\u202eoN\u202c \u2066sey\u2069', 'oN sey'],
+    ['a line separator that is no line break', 'Yes\u2028No', 'Yes No'],
+    ['markup, kept as the text it is', '<img src=x onerror=alert(1)> <b>Yes</b>', '<img src=x onerror=alert(1)> <b>Yes</b>'],
+    ['characters that show nothing inside a word', 'Y\u200be\u2060s\u00ad, at\ufeff any time', 'Yes, at any time'],
+  ])('passes an option on as one line of plain text: %s', async (_case, written, option) => {
+    expect(await questionRead(`Q3.2\n2 of 3\n${written}\n`)).toEqual({ at: 2, of: 3, code: 'Q3.2', options: [option] });
+  });
+
+  it.each([
+    ['a zero-width space', '\u200b'],
+    ['a word joiner', '\u2060'],
+    ['a soft hyphen', '\u00ad'],
+    ['a zero-width joiner and a zero-width non-joiner', '\u200d\u200c'],
+    ['a blank filler letter', '\u3164'],
+    ['a blank braille pattern', '\u2800'],
+    ['a left-to-right mark between spaces', ' \u200e \u00a0'],
+    ['a variation selector on nothing', '\ufe0f'],
+  ])('reads an option that shows nothing as not written, and one that only differs by it as the same answer: %s', async (_case, nothing) => {
+    expect(await questionRead(`Q3.2\n2 of 3\n${nothing}\nYes\nYes${nothing}\n${nothing}Yes\nNo\n`)).toEqual({ at: 2, of: 3, code: 'Q3.2', options: ['Yes', 'No'] });
+    expect(await questionRead(`Q3.2\n2 of 3\n${nothing}\n`)).toEqual({ at: 2, of: 3, code: 'Q3.2', options: [] });
+  });
+
+  it('cuts an option at a fixed length, marked as cut, without splitting a character', async () => {
+    const long = `${'a'.repeat(MAX_OPTION_LENGTH - 2)}😀😀 and ten thousand more ${'b'.repeat(10_000)}`;
+
+    const question = (await questionRead(`Q3.2\n2 of 3\n${long}\nShort\n`)) as { options: string[] };
+
+    expect(question.options).toEqual([`${'a'.repeat(MAX_OPTION_LENGTH - 2)}😀…`, 'Short']);
+    expect(Array.from(question.options[0])).toHaveLength(MAX_OPTION_LENGTH);
+  });
+
+  it('reads only the start of an oversized question file, so its size costs nothing', async () => {
+    const endless = `Q3.2\n2 of 3\n${Array.from({ length: 200_000 }, (_, at) => `Option ${at}`).join('\n')}`;
+
+    expect(await questionRead(endless)).toEqual({ at: 2, of: 3, code: 'Q3.2', options: ['Option 0', 'Option 1', 'Option 2', 'Option 3'] });
+    expect(await questionRead('x'.repeat(2_000_000))).toBeUndefined();
+  });
+
+  it.each([
+    ['the code of another ticket', 'Q8.2\n2 of 3\nYes\n'],
+    ['a code with no question number', 'Q3\n2 of 3\nYes\n'],
+    ['question zero', 'Q3.0\n2 of 3\n'],
+    ['a small letter', 'q3.2\n2 of 3\n'],
+    ['leading zeros in the code', 'Q03.2\n2 of 3\n'],
+    ['a question number too big to count', `Q3.${'9'.repeat(400)}\n2 of 3\n`],
+    ['a ticket number too big to count', `Q${'9'.repeat(400)}.1\n2 of 3\n`],
+    ['a code and no place', 'Q3.2\n'],
+    ['a code and an option, no place', 'Q3.2\nYes\n'],
+    ['the place before the code', '2 of 3\nQ3.2\nYes\n'],
+    ['a place past the total', 'Q3.2\n4 of 3\nYes\n'],
+    ['words where the code should be', 'the second one\n2 of 3\n'],
+    ['a code in brackets', '[Q3.2]\n2 of 3\n'],
+    ['a code with a colon after it', 'Q3.2:\n2 of 3\n'],
+    ['a hash for the Q', '#3.2\n2 of 3\n'],
+    ['an equals sign for the dot', 'Q3=2\n2 of 3\n'],
+    ['two codes on the line', 'Q3.2 Q3.3\n2 of 3\n'],
+    ['a line break inside the code', 'Q3.\n2\n2 of 3\n'],
+    ['code and place on one line', 'Q3.2: 2 of 3\n'],
+    ['the word null', 'null'],
+    ['null as the code', 'null\n2 of 3\n'],
+    ['JSON', '{"code":"Q3.2","at":2,"of":3,"options":["Yes"]}'],
+    ['JSON over several lines', '{\n"code": "Q3.2",\n"options": [null, 7]\n}'],
+    ['a null byte in the code', 'Q3.2\u0000\n2 of 3\n'],
+    ['bytes that are no text', Buffer.from([0xff, 0xfe, 0x51, 0x00, 0x33, 0x00, 0x0a, 0x00])],
+    ['only line breaks', '\n\r\n\n'],
+  ])('reads a malformed question file as nothing said, and still reads the hold: %s', async (_case, written) => {
+    expect(await questionRead(written)).toBeUndefined();
+  });
+
+  it('reads a folder where the question file should be as nothing said, and still reads the hold', async () => {
+    const folder = projectWith({ '3': 'tab-1' });
+    mkdirSync(join(folder, MEETING_HOLDS_FOLDER, SESSION, '3', QUESTION_FILE));
+
+    expect(await readTicketHolds(folder, SESSION)).toEqual([{ ticket: 3, agentId: 'tab-1', heldAt: expect.any(Number) }]);
+  });
+
   it('finds no holds in a session that holds nothing yet, and refuses what is no session id', async () => {
     const folder = projectWith({});
 
@@ -76,6 +187,114 @@ describe('reading the tickets a live session holds', () => {
     expect(heldTicketsIn(folder, SESSION)).toEqual([]);
     await expect(readTicketHolds(folder, '../..')).rejects.toThrow("'../..' is not a session id");
     expect(() => heldTicketsIn(folder, '../..')).toThrow("'../..' is not a session id");
+  });
+});
+
+describe('reading what a meeting agent says happened', () => {
+  /** A project where each of the agents wrote its outcomes file; a Buffer is written as it is, null makes a folder there. */
+  function projectWithOutcomes(outcomes: Record<string, string | Buffer | null>): string {
+    const folder = projectWith({});
+    const said = join(folder, MEETING_HOLDS_FOLDER, SESSION, OUTCOMES_FOLDER);
+    mkdirSync(said, { recursive: true });
+    for (const [agentId, written] of Object.entries(outcomes)) {
+      if (written === null) mkdirSync(join(said, agentId));
+      else writeFileSync(join(said, agentId), written);
+    }
+    return folder;
+  }
+
+  it.each([
+    ['an answer recorded', 'recorded Q3.2', { kind: 'recorded', question: 'Q3.2' }],
+    ['a Windows line break and a byte order mark around it', '\ufeffskipped Q12.1\r', { kind: 'skipped', question: 'Q12.1' }],
+    ['an answer not recorded, and why', 'not recorded: The talk did not say who decides.', { kind: 'not-recorded', reason: 'The talk did not say who decides.' }],
+    ['a reason with a colon and markup in it', 'not recorded: Two answers: <b>yes</b> and no.', { kind: 'not-recorded', reason: 'Two answers: <b>yes</b> and no.' }],
+    ['a question skipped', 'skipped Q3.2', { kind: 'skipped', question: 'Q3.2' }],
+    ['no ticket fits the people here', 'nothing fits', { kind: 'nothing-fits' }],
+    ['every ticket for them is answered', '  everything answered  ', { kind: 'everything-answered' }],
+  ])('reads an outcome line: %s', (_case, line, outcome) => {
+    expect(outcomeFrom(line)).toEqual(outcome);
+  });
+
+  it('passes the reason on as one line of plain text, cut at a fixed length and marked as cut', () => {
+    expect(outcomeFrom('not recorded: \u001b[31mNo\u0000 single\tanswer\u202e was\u200b heard.\u2060')).toEqual({ kind: 'not-recorded', reason: '[31mNo single answer was heard.' });
+    const cut = outcomeFrom(`not recorded: ${'why '.repeat(50_000)}`) as { reason: string };
+    expect(Array.from(cut.reason)).toHaveLength(MAX_REASON_LENGTH);
+    expect(cut.reason.endsWith('why…')).toBe(true);
+  });
+
+  it.each([
+    ['an empty line', ''],
+    ['recorded, with no question', 'recorded'],
+    ['recorded, with half a code', 'recorded Q3'],
+    ['recorded, with two questions', 'recorded Q3.2 Q3.3'],
+    ['recorded, with a question number too big to count', `recorded Q3.${'9'.repeat(400)}`],
+    ['a capital letter', 'Recorded Q3.2'],
+    ['recorded, with a colon', 'recorded: Q3.2'],
+    ['recorded, with an equals sign', 'recorded=Q3.2'],
+    ['recorded, with the code in brackets', 'recorded [Q3.2]'],
+    ['recorded, with a hash for the Q', 'recorded #3.2'],
+    ['recorded, with a line break before the code', 'recorded\nQ3.2'],
+    ['recorded, with a line break inside the code', 'recorded Q3.\n2'],
+    ['skipped, with no question', 'skipped'],
+    ['skipped, with question zero', 'skipped Q3.0'],
+    ['not recorded, with no reason', 'not recorded:'],
+    ['not recorded, with a reason of spaces and control characters', 'not recorded: \u0000 \t'],
+    ['not recorded, with a zero-width space for a reason', 'not recorded: \u200b'],
+    ['not recorded, with a word joiner for a reason', 'not recorded:\u2060'],
+    ['not recorded, with a soft hyphen for a reason', 'not recorded: \u00ad'],
+    ['not recorded, with blank fillers for a reason', 'not recorded: \u3164 \u2800 \u200d'],
+    ['not recorded, with no colon', 'not recorded'],
+    ['a note with more words', 'nothing fits the people here'],
+    ['two outcomes', 'recorded Q3.1\nskipped Q3.2'],
+    ['the word null', 'null'],
+    ['JSON', '{"kind":"recorded","question":"Q3.2"}'],
+    ['a list', '[null, "recorded Q3.2"]'],
+    ['a null byte in the line', 'recorded Q3.2\u0000'],
+    ['bytes that are no text', Buffer.from([0xff, 0xfe, 0x72, 0x00]).toString('utf8')],
+    ['an endless line', 'recorded Q3.2 '.repeat(200_000)],
+  ])('reads a malformed outcome line as nothing said: %s', (_case, line) => {
+    expect(outcomeFrom(line)).toBeUndefined();
+  });
+
+  it("reads each agent's own outcomes file as it wrote it, and nothing for an agent that wrote none or whose file is a folder", async () => {
+    const folder = projectWithOutcomes({ 'tab-1': 'recorded Q3.1\nskipped Q3.2\n', 'tab-2': 'not recorded: Nothing was heard.\n', 'tab-4': null });
+
+    expect(await readOutcomes(folder, SESSION, 'tab-1')).toBe('recorded Q3.1\nskipped Q3.2\n');
+    expect(await readOutcomes(folder, SESSION, 'tab-2')).toBe('not recorded: Nothing was heard.\n');
+    expect(await readOutcomes(folder, SESSION, 'tab-3')).toBeUndefined();
+    expect(await readOutcomes(folder, SESSION, 'tab-4')).toBeUndefined();
+    expect(await readOutcomes(projectWith({}), SESSION, 'tab-1')).toBeUndefined();
+  });
+
+  it('reads only the start of an endless outcomes file, so its size costs nothing', async () => {
+    const folder = projectWithOutcomes({ 'tab-1': 'recorded Q3.1\n'.repeat(1_000_000) });
+
+    const read = (await readOutcomes(folder, SESSION, 'tab-1')) ?? '';
+
+    expect(read.startsWith('recorded Q3.1\nrecorded Q3.1\n')).toBe(true);
+    expect(read.length).toBe(256 * 1024);
+  });
+
+  it.each([['../tab-1'], ['..'], ['tab-1/../tab-1'], ['a\\b'], ['tab:1'], ['tab#1'], ['tab=1'], ['[tab-1]'], ['tab-1\n'], [''], [' '], [null], [7]])(
+    'reads nothing for an agent id that is no file name (%j), and never leaves the outcomes folder',
+    async (agentId) => {
+      const folder = projectWithOutcomes({ 'tab-1': 'recorded Q3.2\n' });
+      writeFileSync(join(folder, MEETING_HOLDS_FOLDER, SESSION, 'tab-1'), 'recorded Q9.9\n');
+
+      expect(await readOutcomes(folder, SESSION, agentId as string)).toBeUndefined();
+    },
+  );
+
+  it('refuses what is no session id', async () => {
+    await expect(readOutcomes(projectWithOutcomes({}), '../..', 'tab-1')).rejects.toThrow("'../..' is not a session id");
+  });
+
+  it('never reads an outcomes file as a ticket hold', async () => {
+    const folder = projectWithOutcomes({ 'tab-1': 'recorded Q3.2\n' });
+
+    expect(await readTicketHolds(folder, SESSION)).toEqual([]);
+    expect(heldTicketsIn(folder, SESSION)).toEqual([]);
+    expect(releaseHoldsOf(folder, 'tab-1')).toEqual([]);
   });
 });
 
