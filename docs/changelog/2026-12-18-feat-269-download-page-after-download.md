@@ -1,0 +1,1 @@
+The download page now answers three missing moments: after Download is pressed it ticks step 1 and points at step 2, a phone or tablet gets a card that sends the link to a computer, and a version that cannot be found is said plainly with the file to pick.
