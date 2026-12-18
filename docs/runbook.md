@@ -12,7 +12,8 @@ Every screen sits in one window: the header, the tab bar, the screen's title, an
   - **The project button** opens the project list (where you open, create or join a project). It shows the name the
     store gives the project; until the store answers, or when it cannot, it shows `<owner>/<repo>` and no pill, so a
     pill is only ever one the store confirmed. A very long name is cut short with "…". In a narrow window the
-    header wraps onto a second line rather than letting anything overlap; the pill always keeps its words. Each project's answers are kept for that project: switching project never shows the
+    header wraps onto more lines rather than letting anything overlap; the pill always keeps its words. The window
+    cannot be made narrower than 480 pixels. Each project's answers are kept for that project: switching project never shows the
     previous project's pill.
   - **Settings** opens the setup check (until the Settings page is built) and **Help** opens the support agent
     (until the Help panel is built). Each is marked as the current page while its screen is open.
