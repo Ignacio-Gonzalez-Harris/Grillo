@@ -4,25 +4,40 @@ How to use each part of Grillo, one section per feature. Each feature's story ed
 
 ## App shell
 
-Every screen sits in one window: the title bar ("Grillo", where you are and the project you are in), the tab bar,
-and the screen below it.
+Every screen sits in one window: the header, the tab bar, the screen's title, and the screen below it.
 
-- **The tab bar**, left to right: Project; then Map, Tickets and PRD; then one tab per running agent; then "+"; and
-  Setup at the far right. With many agent tabs the tabs scroll sideways, but Setup stays where it is, always in reach.
-  A screen whose own story has not landed yet says "<name> is not built yet."
+- **The header**, left to right: the Grillo logo and "Grillo"; in a project, a button with the project's name and
+  one pill, "Private", "Public · anyone can read it" or "Closed · read-only" (a closed project reads closed whatever
+  its visibility); then, on the right, your name (hover over it for your GitHub name), Help and Settings.
+  - **The project button** opens the project list (where you open, create or join a project). It shows the name the
+    store gives the project; until the store answers, or when it cannot, it shows `<owner>/<repo>` and no pill, so a
+    pill is only ever one the store confirmed. A very long name is cut short with "…", so Help and Settings always
+    stay in the window. Each project's answers are kept for that project: switching project never shows the
+    previous project's pill.
+  - **Settings** opens the setup check (until the Settings page is built) and **Help** opens the support agent
+    (until the Help panel is built). Each is marked as the current page while its screen is open.
+  - **Four headers.** On the very first start, until set-up is finished: the logo and "Grillo" only, and no tab bar.
+    With no project open (the project list, the setup check, an agent's page that names no project): your name,
+    Help and Settings, but no project button. In the New project steps, once that screen uses it: a slim header
+    with the title, "Step n of 4" and Close, and no tab bar. In a project: everything.
+- **The tab bar**, left to right: Map, Tickets and PRD; then one tab per running agent; then "+". With many agent
+  tabs the tabs scroll sideways. The Project and Setup tabs are gone: where this run-book says "the Project tab",
+  use the project button in the header (or, with no project open, Settings and then Continue); for Setup, press
+  Settings. A screen whose own story has not landed yet says "<name> is not built yet."
+- **The screen's title** sits in a row above the screen, no longer in the header.
 - **Which screen Grillo opens on** is explained under Setup, Where Grillo opens, below.
-- **The current project** is the one you opened last in this window: opening a project (from the Project tab, a
-  link such as Open the map, or a meeting agent's tab) makes it current. The title bar names it (`<owner>/<repo>`),
+- **The current project** is the one you opened last in this window: opening a project (from the project list, a
+  link such as Open the map, or a meeting agent's tab) makes it current. The header's project button names it,
   and Map, Tickets, PRD and "+" open on it, so with two projects open you never see one project's map, tickets or
-  PRD while working in the other. Setup and the Project tab stand outside any project and show none, and so does
-  an agent's tab, unless it says which project it works for (a meeting agent's tab does). Before you
+  PRD while working in the other. The setup check and the project list stand outside any project and show none, and
+  so does an agent's page, unless it says which project it works for (a meeting agent's page does). Before you
   have opened a project, Map, Tickets and PRD fall back to the project opened last on this laptop.
 - **Agent tabs** are named "kind · ticket" (for example "Grilling · Sample ticket 1") and follow the agent when it
   renames itself. A meeting agent's tab is named after the ticket it is grilling (see The meeting panel, below). An orange dot on a tab means that agent is waiting for you. Click the name to open the agent. Keyboard focus stays on an agent tab or its Channel switch when agents start or stop.
 - **"+"** opens the generic agent tab.
-- **The window frame is Grillo's own.** There is no separate system title bar: drag Grillo's title bar (the strip
-  with the logo and "Grillo") to move the window, and double-click it to maximise or restore. The system window
-  buttons sit inside that title bar: minimise, maximise and close at the top right on Windows (hover over maximise
+- **The window frame is Grillo's own.** There is no separate system title bar: drag Grillo's header (the strip
+  with the logo and "Grillo", anywhere but on its buttons) to move the window, and double-click it to maximise or
+  restore. The system window buttons sit inside that header: minimise, maximise and close at the top right on Windows (hover over maximise
   for the snap layouts), the red, yellow and green buttons at the top left on Mac. Drag any window edge to resize.
 - **Windows fallback.** The panels are frosted glass. Where the blur is unavailable, or the system asks for less
   transparency (on Windows: Settings, Personalisation, Colours, Transparency effects off), they turn nearly opaque so
@@ -50,7 +65,13 @@ and the screen below it.
   `mount(el, params, shell)`; no shared file changes. It may also export `start(shell)`, run once when the shell
   starts (for work that outlives the screen; it may return a cleanup function), and `shell.onAgentTabs(listener)`
   tells it the agent tabs now and after every change, once each tab's header slot (`shell.agentTabHeader(id)`)
-  exists. Every colour and spacing value is a `var(--...)` token from
+  exists. A screen may also export `header` (`first-run`, `app`, `wizard` or `project`; default `app` for the
+  project list and the setup check, `project` for the rest), `navItem` (such as `settings` or `help`, which marks
+  that header button current) and `ownPageTitle: true` once it draws its own page title row (until then the shell
+  draws one). While open, `shell.setHeader?.(...)` changes its header, such as
+  `{ variant: 'wizard', title: 'New project', step: 'Step 1 of 4', onClose }`; a call after the member left the
+  screen is ignored. Screens registered as `settings` and `help` are opened by those header buttons, with no edit to
+  the shell. Every colour and spacing value is a `var(--...)` token from
   `src/renderer/theme/tokens.css`, an exact copy of the UX prototype's token file: the token lint test fails on a
   literal value, and on a copy that differs from the prototype.
 - **Developers: the shared building blocks.** `src/renderer/theme/components.ts` builds the blocks every screen
@@ -81,7 +102,8 @@ is on GitHub. It holds no credentials: it only asks each tool about its own sign
   Project. Anything failing opens the setup check, which shows what is wrong; that includes a check that itself fails.
   The setting stays stored, so the next passing start opens Project again.
 - **A tab you press while the check runs** stays open: the check's answer does not move you.
-- **To see the setup check again**, press Setup at the far right of the tab bar. It behaves as on a first launch.
+- **To see the setup check again**, press Settings at the right of the header. It behaves as on a first launch,
+  under the full header.
 - **To start over as a first launch**, close Grillo and delete `setupFinished` from `settings.json`.
 
 ### The setup check screen
