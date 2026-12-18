@@ -22,10 +22,20 @@ function findBash(): string {
   return existsSync(bundled) ? bundled : 'bash';
 }
 
-/** Runs a script in the project folder, as an agent's shell would, and gives back what it printed, one line each. */
-export function runInProject(script: string, cwd: string): Promise<string[]> {
+/**
+ * Runs a script in the project folder, as an agent's shell would, and gives back what it printed, one line each.
+ * `variables` are set in the shell's environment, the way Grillo hands an agent its `GRILLO_AGENT_ID`: their values
+ * are never written into the script's text. A variable given as undefined is taken out of the shell's environment, so
+ * one the test run itself was started with (inside a Grillo agent tab, say) never reaches the script.
+ */
+export function runInProject(script: string, cwd: string, variables: Record<string, string | undefined> = {}): Promise<string[]> {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const [name, value] of Object.entries(variables)) {
+    if (value === undefined) delete env[name];
+    else env[name] = value;
+  }
   return new Promise((resolve, reject) => {
-    execFile(findBash(), ['-c', script], { cwd }, (error, stdout) => {
+    execFile(findBash(), ['-c', script], { cwd, env }, (error, stdout) => {
       if (error) reject(error);
       else resolve(stdout.split('\n').filter((line) => line !== ''));
     });

@@ -275,7 +275,7 @@ const typedAfterCommand = (pty: FakePty) => pty.written.slice(pty.written.indexO
 describe('meeting screen: where the panels show', () => {
   it('shows the meeting controls on a meeting agent only, and the Open channel switch inside every agent tab', async () => {
     const { grillo, folder, panel, startMeeting } = await app();
-    await grillo.invoke('agents:start', { kind: 'grilling', folder, firstMessage: '/grillo-tagging', title: 'Grilling · Tagging round' });
+    await grillo.invoke('agents:start', { kind: 'grilling', folder, firstMessage: '/grillo-tagging', title: 'Interview · Tagging round' });
     await settle();
 
     const { id } = await startMeeting();
@@ -283,7 +283,7 @@ describe('meeting screen: where the panels show', () => {
     expect(meetingPanelOf(panel()).hidden).toBe(false);
     expect(visible(panel().querySelector('.agent-tab-above .meeting-head'))).toBe(true);
     const tabs = [...document.querySelectorAll<HTMLElement>('nav .tab[data-agent-id]')];
-    expect(tabs.map((tab) => text(tab.querySelector('.tab-name')))).toEqual(['Grilling · Tagging round', 'Grilling · Live session']);
+    expect(tabs.map((tab) => text(tab.querySelector('.tab-name')))).toEqual(['Interview · Tagging round', 'Interview · Live session']);
     for (const tab of tabs) {
       const channel = tab.querySelector<HTMLInputElement>('.tab-header .switch input[aria-label="Open channel"]');
       expect(text(channel?.closest('label'))).toBe('Channel');
@@ -619,7 +619,7 @@ describe('meeting screen: another grilling agent', () => {
     await tickConsent(panel());
 
     const card = cardNamed(panel(), 'Grilling agents');
-    expect(agentRows(panel()).map(text)).toEqual(['Grilling · Live sessionChannel closed']);
+    expect(agentRows(panel()).map(text)).toEqual(['Interview · Live sessionChannel closed']);
     expect(agentRows(panel())[0].classList.contains('selected')).toBe(true);
     expect(buttonNamed(card, OPEN_ANOTHER).disabled).toBe(false);
     expect(text(card.querySelector('p'))).toBe(HINT_PARALLEL);
@@ -648,7 +648,7 @@ describe('meeting screen: another grilling agent', () => {
     // One session for both: the new agent hears the same session file and who is present, in Type until it listens.
     expect(host.state()?.id).toBe(sessionBefore?.id);
     expect(typedAfterCommand(second)).toEqual([`session: ${sessionBefore!.file}`, ENTER, `present: ${HOST}`, ENTER, 'mode: type', ENTER]);
-    expect(agentRows(panel()).map(text)).toEqual(['Grilling · Live sessionChannel closed', 'Grilling · Live session NewChannel closed']);
+    expect(agentRows(panel()).map(text)).toEqual(['Interview · Live sessionChannel closed', 'Interview · Live session NewChannel closed']);
     expect(agentRows(panel()).map((row) => row.classList.contains('selected'))).toEqual([false, true]);
     expect(text(cardNamed(panel(), 'Grilling agents').querySelector('p'))).toBe(HINT_CHANNELS);
   });
@@ -675,7 +675,7 @@ describe('meeting screen: another grilling agent', () => {
     await settle();
     expect(first.pty.written).toEqual(['Sample words 1.']);
     expect(second.written).toEqual([]);
-    expect(agentRows(panel()).map(text)).toEqual(['Grilling · Live sessionChannel open', 'Grilling · Live session NewChannel closed']);
+    expect(agentRows(panel()).map(text)).toEqual(['Interview · Live sessionChannel open', 'Interview · Live session NewChannel closed']);
 
     await click(buttonNamed(panel(), 'Listen'));
     expect(channelOf(secondId).checked).toBe(true);
@@ -687,7 +687,7 @@ describe('meeting screen: another grilling agent', () => {
 
     expect(first.pty.written).toEqual([]);
     expect(second.written).toEqual(['Sample words 2.']);
-    expect(agentRows(panel()).map(text)).toEqual(['Grilling · Live sessionChannel closed', 'Grilling · Live sessionChannel open']);
+    expect(agentRows(panel()).map(text)).toEqual(['Interview · Live sessionChannel closed', 'Interview · Live sessionChannel open']);
   });
 
   /** Opens another grilling agent from the panel on show and lets its Claude Code take the command and go quiet. */
@@ -789,16 +789,16 @@ describe("meeting screen: each meeting agent's tab names its ticket", () => {
     await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS + ENTER_AFTER_QUIET_MS);
     await settle();
     const secondId = [...document.querySelectorAll<HTMLElement>('nav .tab[data-agent-id]')][1].dataset['agentId'] ?? '';
-    expect(tabNames()).toEqual(['Grilling · Live session', 'Grilling · Live session']);
+    expect(tabNames()).toEqual(['Interview · Live session', 'Interview · Live session']);
 
     held.push({ ticket: one.id.number, agentId: first.id, heldAt: 1 }, { ticket: five.id.number, agentId: secondId, heldAt: 1 });
     await talkThenWait(first.pty);
     await talkThenWait(second);
 
-    expect(tabNames()).toEqual(['Grilling · Sample ticket 1', 'Grilling · Sample ticket 5']);
+    expect(tabNames()).toEqual(['Interview · Sample ticket 1', 'Interview · Sample ticket 5']);
     expect([...cardNamed(panel(), 'Grilling agents').querySelectorAll('li > span:first-child')].map(text)).toEqual([
-      'Grilling · Sample ticket 1',
-      'Grilling · Sample ticket 5 New',
+      'Interview · Sample ticket 1',
+      'Interview · Sample ticket 5 New',
     ]);
 
     // The first agent closes its ticket and takes one added during the meeting, which the panel has not read yet.
@@ -814,13 +814,13 @@ describe("meeting screen: each meeting agent's tab names its ticket", () => {
     held.splice(0, 1, { ticket: added.id.number, agentId: first.id, heldAt: 2 });
     await talkThenWait(first.pty);
 
-    expect(tabNames()).toEqual(['Grilling · Sample ticket 7', 'Grilling · Sample ticket 5']);
+    expect(tabNames()).toEqual(['Interview · Sample ticket 7', 'Interview · Sample ticket 5']);
 
     // Nothing left that matches who is present: the agent holds no ticket, and its tab says so again.
     held.splice(0, 1);
     await talkThenWait(first.pty);
 
-    expect(tabNames()).toEqual(['Grilling · Live session', 'Grilling · Sample ticket 5']);
+    expect(tabNames()).toEqual(['Interview · Live session', 'Interview · Sample ticket 5']);
   });
 
   it('never shows the red Recording banner while nothing records, by the real stylesheet', async () => {
@@ -1054,7 +1054,7 @@ describe('meeting screen: the controls call the session', () => {
 
     expect(host.state()?.id).toBe(sessionId);
     expect([...cardNamed(panel(), 'Grilling agents').querySelectorAll('li')].map(text)).toEqual([
-      'Grilling · Live session NewChannel closed',
+      'Interview · Live session NewChannel closed',
     ]);
   });
 

@@ -216,7 +216,7 @@ describe('the map screen: engine building the map', () => {
 
   it('reads the store again when an agent goes quiet, so the first tickets appear as the engine creates them', async () => {
     const { store, project, grillo, ptys, content, open } = await app();
-    await grillo.invoke('agents:start', { kind: 'grilling', folder: FOLDER, firstMessage: '', title: 'Grilling · Map' });
+    await grillo.invoke('agents:start', { kind: 'grilling', folder: FOLDER, firstMessage: '', title: 'Interview · Map' });
     await open();
     expect(text(card(content(), 'Destination')?.querySelector('p'))).toBe('A PRD for Sample project 1.');
     expect(text(card(content(), 'Tickets')?.querySelector('.note'))).toContain('building the map');
@@ -258,7 +258,7 @@ describe('the map screen: tickets untagged', () => {
     await click(content(), 'Run tagging round');
 
     expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: TAGGING_COMMAND, title: TAGGING_TITLE }]);
-    expect(TAGGING_TITLE).toBe('Grilling · Tagging round');
+    expect(TAGGING_TITLE).toBe('Interview · Tagging round');
     expect(text(card(content(), 'Tickets')?.querySelector('.note'))).toContain('The tagging round runs in its own tab.');
     await click(content(), 'Open the tagging round');
     expect(document.querySelector('.tab.active')?.textContent).toContain(TAGGING_TITLE);
