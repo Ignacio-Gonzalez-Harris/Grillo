@@ -411,10 +411,12 @@ describe('the header: the window drag area', () => {
     const tokens = getComputedStyle(document.documentElement);
 
     expect(style('.app-header').flexWrap).toBe('wrap');
-    // The project button is never squeezed below what it holds: no shrinking past its content, no cap at the line's width.
+    // The project button is never squeezed to nothing beside other parts (it wraps instead), and never runs wider than
+    // its line, so a long name gives way inside it.
     expect(style('.app-header .popover-host').minWidth).not.toBe('0');
     expect(style('.app-header .popover-host').minWidth).not.toBe('0px');
-    expect(style('.project-switcher').maxWidth).not.toBe('100%');
+    expect(style('.app-header .popover-host').maxWidth).toBe('100%');
+    expect(style('.project-switcher').maxWidth).toBe('100%');
     // The pill and the caret never shrink; the name keeps room for at least "…".
     expect(style('.project-switcher .badge').flexShrink).toBe('0');
     expect(style('.project-switcher .caret').flexShrink).toBe('0');

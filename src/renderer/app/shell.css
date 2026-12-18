@@ -32,11 +32,14 @@
 .app-header .app-name { font-weight: var(--font-weight-strong); flex: none; }
 .app-header .person { color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .app-header .btn { flex: none; }
-/* The project button's host shrinks no further than its content allows (the default minimum), never to nothing. */
-.app-header .popover-host { display: inline-flex; }
+/*
+ * The project button keeps its default minimum, so it wraps to its own line rather than shrinking beside other parts;
+ * it never runs wider than that line, so a long name gives way inside it.
+ */
+.app-header .popover-host { display: inline-flex; max-width: 100%; }
 .app-header.slim .wizard-title { font-size: var(--font-size-l); font-weight: var(--font-weight-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: var(--space-6); }
 .app-header.slim .wizard-step { color: var(--color-text-muted); white-space: nowrap; }
-.project-switcher { font: inherit; display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--size-control-height); padding: 0 var(--space-3); border-radius: var(--radius-pill); border: var(--border-width) solid var(--color-divider); background: var(--color-glass-fill-strong); color: var(--color-text); text-decoration: none; cursor: pointer; }
+.project-switcher { font: inherit; display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--size-control-height); max-width: 100%; padding: 0 var(--space-3); border-radius: var(--radius-pill); border: var(--border-width) solid var(--color-divider); background: var(--color-glass-fill-strong); color: var(--color-text); text-decoration: none; cursor: pointer; }
 .project-switcher:hover, .project-switcher[aria-expanded="true"] { border-color: var(--color-accent); }
 /* The name gives way first, keeping room for "…"; the pill and the caret never shrink. */
 .project-switcher .project-name { font-size: var(--font-size-l); font-weight: var(--font-weight-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: var(--space-6); }

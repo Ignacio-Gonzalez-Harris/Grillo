@@ -14,9 +14,16 @@ const TITLE_BAR_HEIGHT = 8 + 36 + 8;
 /** --space-4: the Mac buttons sit as far in from the window's corner as the header's own side padding. */
 const MAC_BUTTONS_INSET = 16;
 
+/**
+ * The narrowest the window may be. Measured in the running app on Windows: the header's widest project button (a
+ * public project, its name cut to "…") still fits on its own line between the header's padding and the Windows
+ * buttons at this width; narrower, the pill would run past the button's edge.
+ */
+const MIN_WINDOW_WIDTH = 480;
+
 export type WindowFrameOptions = Pick<
   BrowserWindowConstructorOptions,
-  'titleBarStyle' | 'titleBarOverlay' | 'trafficLightPosition'
+  'titleBarStyle' | 'titleBarOverlay' | 'trafficLightPosition' | 'minWidth'
 >;
 
 /** The frame options of the app window on `platform`. */
@@ -27,10 +34,12 @@ export function windowFrameOptions(platform: NodeJS.Platform): WindowFrameOption
       titleBarStyle: 'hidden',
       titleBarOverlay: true,
       trafficLightPosition: { x: MAC_BUTTONS_INSET, y: MAC_BUTTONS_INSET },
+      minWidth: MIN_WINDOW_WIDTH,
     };
   }
   return {
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: GLASS_FILL, symbolColor: TEXT, height: TITLE_BAR_HEIGHT },
+    minWidth: MIN_WINDOW_WIDTH,
   };
 }

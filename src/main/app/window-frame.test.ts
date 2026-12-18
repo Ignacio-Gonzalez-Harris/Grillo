@@ -36,6 +36,10 @@ describe('the app window frame', () => {
     expect(headerRule).toContain('box-sizing: border-box;');
   });
 
+  it.each(['win32', 'darwin'] as const)('cannot be made narrower than the header needs on %s', (platform) => {
+    expect(windowFrameOptions(platform).minWidth).toBe(480);
+  });
+
   it("keeps the Mac buttons, placed inside Grillo's title bar, and tells the page where they are", () => {
     const options = windowFrameOptions('darwin');
 
