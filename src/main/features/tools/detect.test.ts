@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { CLAUDE_INSTALL_URL, CLAUDE_SIGN_IN_COMMAND, createToolChecker, GH_INSTALL_URL, GH_SIGN_IN_COMMAND } from './detect';
+import { isLaptopReady } from '../../../shared/tools';
+import {
+  CLAUDE_INSTALL_URL,
+  CLAUDE_SIGN_IN_COMMAND,
+  createToolChecker,
+  GH_INSTALL_URL,
+  GH_SIGN_IN_COMMAND,
+  GIT_INSTALL_URL,
+} from './detect';
 import { createFakeRunner, exited, type FakeAnswers, NOT_FOUND } from './fake-runner';
+import type { RunResult } from './process-runner';
 
 const CLAUDE_SIGNED_IN = JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email: 'ada@example.test' });
 const CLAUDE_SIGNED_OUT = JSON.stringify({ loggedIn: false, authMethod: 'none' });
@@ -10,11 +19,37 @@ const READY: FakeAnswers = {
   'claude auth status --json': exited(0, CLAUDE_SIGNED_IN),
   'gh --version': exited(0, 'gh version 2.60.1 (2024-10-01)\nhttps://github.com/cli/cli/releases/tag/v2.60.1\n'),
   'gh auth status --hostname github.com --active': exited(0, '', 'github.com\n  Logged in to github.com account ada-example (keyring)\n'),
+  'git --version': exited(0, 'git version 2.47.0.windows.1\n'),
 };
 
-function checker(answers: FakeAnswers, clock = { now: 0 }) {
+const GH_STATUS = 'gh auth status --hostname github.com --active';
+const GH_STATUS_OLD = 'gh auth status --hostname github.com';
+/**
+ * The question the check asks next when gh's own status says no: only this tells "refused" from "no answer". It names
+ * github.com, because gh otherwise asks its default host, which is another server for some members.
+ */
+const GH_ASK_GITHUB = 'gh api user --hostname github.com';
+
+/** What gh 2.74.0 printed for each case when these fixtures were written; the login is made up. */
+const GH_NO_SIGN_IN_STATUS = exited(1, '', 'You are not logged into any GitHub hosts. To log in, run: gh auth login\n');
+const GH_NO_SIGN_IN = exited(4, '', 'To get started with GitHub CLI, please run:  gh auth login\n');
+/** gh words a sign-in GitHub refused and a GitHub it could not reach the same way. */
+const GH_STATUS_SAYS_INVALID = exited(
+  1,
+  '',
+  'github.com\n  X Failed to log in to github.com account ada-example (keyring)\n  - Active account: true\n  - The token in keyring is invalid.\n',
+);
+const GH_REFUSED = exited(1, '{"message":"Bad credentials","status":"401"}', 'gh: Bad credentials (HTTP 401)\n');
+/** gh signed in to another GitHub server only: its status knows no github.com account, and github.com refuses a question with no sign-in. */
+const GH_OTHER_SERVER_ONLY_STATUS = exited(1, '', 'You are not logged into any accounts on github.com\n');
+const GH_NO_SIGN_IN_SENT = exited(1, '{"message":"Requires authentication","status":"401"}', 'gh: Requires authentication (HTTP 401)\n');
+const GH_NO_INTERNET = exited(1, '', 'error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com\n');
+const STOPPED: RunResult = { found: true, exitCode: null, stdout: '', stderr: '' };
+
+/** Windows unless a test says otherwise, so the answers needed do not depend on the machine running the suite. */
+function checker(answers: FakeAnswers, { clock = { now: 0 }, platform = 'win32' as NodeJS.Platform } = {}) {
   const runner = createFakeRunner(answers);
-  return { runner, clock, tools: createToolChecker({ runner, now: () => clock.now }) };
+  return { runner, clock, tools: createToolChecker({ runner, now: () => clock.now, platform }) };
 }
 
 describe('checkTools', () => {
@@ -24,26 +59,34 @@ describe('checkTools', () => {
     await expect(tools.checkTools()).resolves.toEqual({
       claude: { installed: true, signedIn: true, version: '2.1.0', guidance: null },
       gh: { installed: true, signedIn: true, version: '2.60.1', guidance: null },
+      git: { installed: true, version: '2.47.0.windows.1', guidance: null },
+      githubReach: 'reached',
+      failures: [],
     });
   });
 
   it('points to the exact install guide for a tool that is not installed, without asking it about sign-in', async () => {
-    const { tools, runner } = checker({ 'claude --version': NOT_FOUND, 'gh --version': NOT_FOUND });
+    const { tools, runner } = checker({ 'claude --version': NOT_FOUND, 'gh --version': NOT_FOUND, 'git --version': NOT_FOUND });
 
     await expect(tools.checkTools()).resolves.toEqual({
       claude: { installed: false, signedIn: false, version: null, guidance: { action: 'install', url: CLAUDE_INSTALL_URL } },
       gh: { installed: false, signedIn: false, version: null, guidance: { action: 'install', url: GH_INSTALL_URL } },
+      git: { installed: false, version: null, guidance: { action: 'install', url: GIT_INSTALL_URL } },
+      githubReach: 'not-checked',
+      failures: [],
     });
     expect(CLAUDE_INSTALL_URL).toBe('https://code.claude.com/docs/en/setup');
     expect(GH_INSTALL_URL).toBe('https://cli.github.com/');
-    expect(runner.calls).toEqual(['claude --version', 'gh --version']);
+    expect(GIT_INSTALL_URL).toBe('https://git-scm.com/downloads');
+    expect(runner.calls).toEqual(['claude --version', 'gh --version', 'git --version']);
   });
 
   it('gives the exact sign-in command for a tool that is installed but signed out', async () => {
     const { tools } = checker({
       ...READY,
       'claude auth status --json': exited(1, CLAUDE_SIGNED_OUT),
-      'gh auth status --hostname github.com --active': exited(1, '', 'You are not logged into any GitHub hosts. To log in, run: gh auth login\n'),
+      [GH_STATUS]: GH_NO_SIGN_IN_STATUS,
+      [GH_ASK_GITHUB]: GH_NO_SIGN_IN,
     });
 
     const report = await tools.checkTools();
@@ -60,6 +103,7 @@ describe('checkTools', () => {
       version: '2.60.1',
       guidance: { action: 'sign-in', command: GH_SIGN_IN_COMMAND },
     });
+    expect(report.githubReach).toBe('not-checked');
     expect(CLAUDE_SIGN_IN_COMMAND).toBe('claude auth login');
     expect(GH_SIGN_IN_COMMAND).toBe('gh auth login --web');
   });
@@ -84,8 +128,9 @@ describe('checkTools', () => {
       checker({
         ...READY,
         'gh --version': exited(0, 'gh version 2.56.0 (2024-09-01)\n'),
-        'gh auth status --hostname github.com --active': unknownFlag,
-        'gh auth status --hostname github.com': hostAnswer,
+        [GH_STATUS]: unknownFlag,
+        [GH_STATUS_OLD]: hostAnswer,
+        [GH_ASK_GITHUB]: GH_NO_SIGN_IN,
       });
 
     const signedIn = await oldGh(exited(0)).tools.checkTools();
@@ -99,7 +144,7 @@ describe('checkTools', () => {
     const { tools } = checker({
       ...READY,
       'claude --version': exited(0, 'Claude Code\n'),
-      'gh --version': { found: true, exitCode: null, stdout: '', stderr: '' },
+      'gh --version': STOPPED,
     });
 
     const report = await tools.checkTools();
@@ -117,6 +162,136 @@ describe('checkTools', () => {
       'claude --version',
       'claude auth status --json',
     ]);
+  });
+
+  it.each<[string, RunResult, RunResult]>([
+    ['refuses the stored sign-in', GH_STATUS_SAYS_INVALID, GH_REFUSED],
+    ["answers a question after gh's own status said no", GH_STATUS_SAYS_INVALID, exited(0, JSON.stringify({ login: 'ada-example' }))],
+    ['is asked by name while gh is signed in to another GitHub server only', GH_OTHER_SERVER_ONLY_STATUS, GH_NO_SIGN_IN_SENT],
+  ])('reports gh as signed out, and GitHub as reached, when GitHub %s', async (_what, status, githubAnswer) => {
+    const { tools } = checker({ ...READY, [GH_STATUS]: status, [GH_ASK_GITHUB]: githubAnswer });
+
+    const report = await tools.checkTools();
+
+    expect(report.gh).toMatchObject({ signedIn: false, guidance: { action: 'sign-in', command: GH_SIGN_IN_COMMAND } });
+    expect(report.githubReach).toBe('reached');
+  });
+
+  it.each<[string, FakeAnswers]>([
+    ['no internet on a current gh', { [GH_STATUS]: GH_STATUS_SAYS_INVALID, [GH_ASK_GITHUB]: GH_NO_INTERNET }],
+    [
+      'no internet on a gh too old for --active',
+      {
+        'gh --version': exited(0, 'gh version 2.56.0 (2024-09-01)\n'),
+        [GH_STATUS]: exited(1, '', 'unknown flag: --active\n\nUsage:  gh auth status [flags]\n'),
+        [GH_STATUS_OLD]: GH_STATUS_SAYS_INVALID,
+        [GH_ASK_GITHUB]: GH_NO_INTERNET,
+      },
+    ],
+    [
+      'a connection that is refused',
+      {
+        [GH_STATUS]: GH_STATUS_SAYS_INVALID,
+        [GH_ASK_GITHUB]: exited(
+          1,
+          '',
+          'Get "https://api.github.com/user": proxyconnect tcp: dial tcp 127.0.0.1:9: connectex: No connection could be made because the target machine actively refused it.\n',
+        ),
+      },
+    ],
+    ['GitHub answering with a server error', { [GH_STATUS]: GH_STATUS_SAYS_INVALID, [GH_ASK_GITHUB]: exited(1, '', 'gh: HTTP 503\n') }],
+    ['a gh status that never answers', { [GH_STATUS]: STOPPED }],
+    ['a question to GitHub that never answers', { [GH_STATUS]: GH_STATUS_SAYS_INVALID, [GH_ASK_GITHUB]: STOPPED }],
+  ])('says GitHub cannot be reached, and reports neither tool as signed out, with %s', async (_what, answers) => {
+    const { tools } = checker({ ...READY, ...answers });
+
+    const report = await tools.checkTools();
+
+    expect(report.githubReach).toBe('unreachable');
+    expect(report.gh).toMatchObject({ installed: true, signedIn: true, guidance: null });
+    expect(report.claude).toMatchObject({ installed: true, signedIn: true, guidance: null });
+  });
+
+  it('names each command that ran out of time, check by check', async () => {
+    const { tools } = checker({ ...READY, 'claude auth status --json': STOPPED, [GH_STATUS]: STOPPED, 'git --version': STOPPED });
+
+    const report = await tools.checkTools();
+
+    expect(report.failures).toEqual([
+      { check: 'claude', command: 'claude auth status --json' },
+      { check: 'gh', command: GH_STATUS },
+      { check: 'git', command: 'git --version' },
+    ]);
+  });
+
+  it("reports Git missing on a Mac without Apple's developer tools, and never runs the placeholder that opens their installer", async () => {
+    const noTools = exited(2, '', 'xcode-select: error: unable to get active developer directory\n');
+    const { tools, runner } = checker({ ...READY, 'xcode-select -p': noTools }, { platform: 'darwin' });
+
+    const report = await tools.checkTools();
+
+    expect(report.git).toEqual({ installed: false, version: null, guidance: { action: 'install', url: GIT_INSTALL_URL } });
+    expect(runner.calls).not.toContain('git --version');
+  });
+
+  it('reports a Git that answers its version question with an error as not installed', async () => {
+    const brokenTools = exited(1, '', 'xcrun: error: invalid active developer path\n');
+    const { tools } = checker(
+      { ...READY, 'xcode-select -p': exited(0, '/Library/Developer/CommandLineTools\n'), 'git --version': brokenTools },
+      { platform: 'darwin' },
+    );
+
+    const report = await tools.checkTools();
+
+    expect(report.git).toEqual({ installed: false, version: null, guidance: { action: 'install', url: GIT_INSTALL_URL } });
+    expect(isLaptopReady(report)).toBe(false);
+  });
+
+  it('keeps Git installed, with no version, when its version question ran out of time', async () => {
+    const { tools } = checker({ ...READY, 'git --version': STOPPED });
+
+    const report = await tools.checkTools();
+
+    expect(report.git).toEqual({ installed: true, version: null, guidance: null });
+  });
+
+  it('reads Git on a Mac that has the developer tools', async () => {
+    const { tools } = checker(
+      {
+        ...READY,
+        'xcode-select -p': exited(0, '/Library/Developer/CommandLineTools\n'),
+        'git --version': exited(0, 'git version 2.39.5 (Apple Git-154)\n'),
+      },
+      { platform: 'darwin' },
+    );
+
+    const report = await tools.checkTools();
+
+    expect(report.git).toEqual({ installed: true, version: '2.39.5', guidance: null });
+  });
+
+  it('only ever asks questions: no command signs in, installs or changes anything, whatever the state', async () => {
+    const questions = [
+      'claude --version',
+      'claude auth status --json',
+      'gh --version',
+      GH_STATUS,
+      GH_STATUS_OLD,
+      GH_ASK_GITHUB,
+      'git --version',
+      'xcode-select -p',
+    ];
+    const states = [
+      checker(READY),
+      checker({ ...READY, 'claude auth status --json': exited(1, CLAUDE_SIGNED_OUT), [GH_STATUS]: GH_NO_SIGN_IN_STATUS, [GH_ASK_GITHUB]: GH_NO_SIGN_IN }),
+      checker({ ...READY, [GH_STATUS]: GH_STATUS_SAYS_INVALID, [GH_ASK_GITHUB]: GH_NO_INTERNET }),
+      checker({ ...READY, 'xcode-select -p': exited(2) }, { platform: 'darwin' }),
+    ];
+
+    for (const { tools, runner } of states) {
+      await tools.checkTools();
+      expect(runner.calls.filter((line) => !questions.includes(line))).toEqual([]);
+    }
   });
 
   it('answers from a 10-second cache, and asks the tools again after it or when forced', async () => {
