@@ -1,0 +1,32 @@
+{
+  "run_id": "Grillo-20261218-034207-f3fc",
+  "issue": 321,
+  "title": "Each PRD version says why it was written and who asked; the writer says how far it is",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 369,
+  "merged_at": "2026-12-18T05:15:05Z",
+  "merge_commit": "7b2f5d2f05989d8c764b41bc65530122e3de6d78",
+  "seam": "resources/skills/grillo-prd/",
+  "story": "Each new PRD version now records why it was written (every question answered, a member asked, the sections changed, or feedback) and which member asked, in two hidden lines that name their own version. While it writes, the PRD writer keeps a small progress file that Grillo's main process reads. Nothing changes on screen yet. The one visible difference is that the structure editor's 'Save and regenerate' now starts the writer with '/grillo-prd regenerate sections-changed' instead of plain '/grillo-prd regenerate'. Versions written before this change still open and export unchanged.",
+  "checks": [
+    {
+      "key": "prd/version-says-why-and-who",
+      "criterion": "A version written by the new writer carries the two lines, and Markdown export equals the stored file.",
+      "steps": "Open a made-up test project whose map is done and which already has a PRD version. On the PRD tab press 'Regenerate' and wait for the new version (say it is version 3). Press 'Download Markdown' on the new version and open the file in a text editor.",
+      "expected": "After 'version: 3', 'date:' and one empty line, the file has '[//]: # (grillo:v3:asked-by: <your login>)' then '[//]: # (grillo:v3:reason: asked)', then an empty line, then the title. The number in both lines equals the version's number. The PRD page shows neither line."
+    },
+    {
+      "key": "prd/older-version-still-reads",
+      "criterion": "A version file without the two lines still reads and is not flagged as damaged.",
+      "steps": "Open a made-up test project whose map is done and which already has a PRD version. Press 'Open' on a version written before this change. Press 'Download Markdown' on it.",
+      "expected": "The version opens as before with no 'Damaged' notice, and the downloaded file has no 'grillo:' comment line after its header."
+    },
+    {
+      "key": "project-creation/structure-editor-regenerate",
+      "criterion": "The writer sets 'sections-changed' when the command says so.",
+      "steps": "Open a made-up test project whose map is done and which already has a PRD version. On the PRD tab press 'Edit structure and regenerate'. Rename one section and press 'Save and regenerate'. Open the writer's tab and read its first message. When the version is saved, download its Markdown.",
+      "expected": "The first message starts with '/grillo-prd regenerate sections-changed', and the file's second comment line ends with ':reason: sections-changed)'."
+    }
+  ],
+  "no_qa_reason": null
+}

@@ -1,0 +1,62 @@
+{
+  "run_id": "Grillo-20261218-034207-f3fc",
+  "issue": 321,
+  "title": "Each PRD version says why it was written and who asked; the writer says how far it is",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-18T04:04:07Z",
+  "finished_at": "2026-12-18T05:15:05Z",
+  "outcome": "merged",
+  "pr": 369,
+  "summary": "Each new PRD version now records why it was written and which member asked, in two hidden Markdown comment lines that name their own version, and the PRD writer keeps a small progress file that the main process reads. A pair that is copied, repeated, malformed or names another version reads as not recorded with every byte kept. Older versions and older Grillo versions read the files unchanged.",
+  "agents": [
+    {
+      "name": "dev-321",
+      "model": "fable",
+      "tokens_total": 265555,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-321-r1",
+      "model": "fable",
+      "tokens_total": 258719,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-321-r2",
+      "model": "fable",
+      "tokens_total": 271212,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 2325,
+    "review_seconds": 1623,
+    "ci_seconds": 250
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [
+    "A stored fact that travels inside a file other versions of the app copy must name what it belongs to (here the version number, checked against the header and the file name); decide that before the first merge, because the stored format is final afterwards",
+    "A compatibility criterion is proven by a tests-only first commit run against the unchanged reader; when the format changes during review, the proof must be redone for the final form"
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "docs/ADRs/adr-ux-redesign.md",
+      "what": "The decision record (section 10, New stored facts) and the issue text say 'two more header lines'; the build stores two Markdown comment lines after the header that name their version, because the reader on older Grillo versions refuses a version file with extra header lines.",
+      "why": "A pull request on the decision record is merged by a person.",
+      "owner": "none"
+    },
+    {
+      "severity": "medium",
+      "area": "resources/skills/grillo-prd/",
+      "what": "The writer's command that records its progress is safe only while the agent follows the skill's quoting rule; a section name placed unquoted would run as a command. A test replays ten attacks against the quoted form.",
+      "why": "No form of the command that content cannot break was found at no cost.",
+      "owner": "none"
+    }
+  ]
+}
