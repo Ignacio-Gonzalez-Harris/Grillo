@@ -76,11 +76,50 @@ export interface SliceCounts {
   dropped: number;
 }
 
-/** The question a meeting agent says it asks: number `at` of the `of` questions of its ticket at hand. */
+/** How many answer options a meeting agent may hand the screen for one question; the ones after are left out. */
+export const MAX_ANSWER_OPTIONS = 4;
+/** How long an answer option may be, in characters; a longer one is cut and ends in `…`. */
+export const MAX_OPTION_LENGTH = 80;
+/** How long the reason of an answer not recorded may be, in characters; a longer one is cut and ends in `…`. */
+export const MAX_REASON_LENGTH = 200;
+
+/**
+ * The question a meeting agent says it asks: number `at` of the `of` questions of its ticket at hand. The agent wrote
+ * all of it, so a screen shows `options` as plain text, never as markup.
+ */
 export interface QuestionAtHand {
   ticket: number;
   at: number;
   of: number;
+  /** The question's code on its ticket (`Q12.2`), by which a screen finds its words; left out when the agent said only the place. */
+  code?: string;
+  /** The short answers the agent offers, at most `MAX_ANSWER_OPTIONS`; none means the room types or talks. */
+  options: string[];
+  /** The ISO moment Grillo first saw the agent ask this question. */
+  askedAt: string;
+}
+
+/** Something a meeting agent says happened (`resources/skills/README.md`, Agent-to-screen protocol). */
+export type AgentOutcome =
+  /** The answer to that question is on its ticket. */
+  | { kind: 'recorded'; question: string }
+  /** Nothing was written down; `reason` is the agent's one sentence why, as plain text. */
+  | { kind: 'not-recorded'; reason: string }
+  /** That question was left unanswered. */
+  | { kind: 'skipped'; question: string }
+  /** The agent holds no ticket: no open ticket fits the people here. */
+  | { kind: 'nothing-fits' }
+  /** The agent holds no ticket: every ticket for the people here is answered. */
+  | { kind: 'everything-answered' };
+
+/** An outcome with the ISO moment Grillo first saw it. */
+export type SeenOutcome = AgentOutcome & { at: string };
+
+/** How many questions the meeting has answered and skipped so far, as its agents said. */
+export interface QuestionCounts {
+  answered: number;
+  /** Questions skipped and not answered since. */
+  skipped: number;
 }
 
 /** Whether the meeting records, in words (decision record for the UX redesign, section 6 · Meetings). */
@@ -151,4 +190,6 @@ export interface SessionState {
   lastSpeechAt: string | null;
   /** Seconds of sound heard that still wait for speech-to-text. */
   waitingSeconds: number;
+  /** The questions answered and skipped in this meeting, both zero when it starts; kept for the running meeting only. */
+  questions: QuestionCounts;
 }
