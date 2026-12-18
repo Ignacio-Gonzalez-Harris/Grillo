@@ -409,12 +409,13 @@ describe('the side panel', () => {
 });
 
 describe('the undo strip', () => {
-  function stripIn(onUndo: () => void = () => undefined): { list: HTMLElement; strip: ReturnType<typeof openUndoStrip>; next: HTMLButtonElement } {
+  /** A page with a control at its top, the Remove button, and the list the strip shows in, which holds no control. */
+  function stripIn(onUndo: () => void = () => undefined): { list: HTMLElement; strip: ReturnType<typeof openUndoStrip>; remove: HTMLButtonElement } {
     const list = document.createElement('div');
-    const next = button('Add a section');
-    list.append(next);
-    document.body.append(list);
-    return { list, next, strip: openUndoStrip({ within: list, message: '“Design system” is removed.', onUndo }) };
+    list.append('Payments');
+    const remove = button('Remove “Design system”');
+    document.body.append(button('Settings'), remove, list, button('Add a section'));
+    return { list, remove, strip: openUndoStrip({ within: list, message: '“Design system” is removed.', onUndo }) };
   }
 
   it('states what just happened and offers Undo, as the kit draws it, without taking focus', () => {
@@ -434,9 +435,9 @@ describe('the undo strip', () => {
     expect(focused()).toBe(before);
   });
 
-  it('takes the change back once on Undo and goes, handing focus to the nearest control left', () => {
+  it('takes the change back once on Undo and goes, handing focus to the nearest control before it', () => {
     const onUndo = vi.fn();
-    const { strip, next } = stripIn(onUndo);
+    const { strip, remove } = stripIn(onUndo);
     const undo = buttonsOf(strip.root)[0];
     undo.focus();
 
@@ -445,7 +446,7 @@ describe('the undo strip', () => {
 
     expect(onUndo).toHaveBeenCalledOnce();
     expect(strip.root.isConnected).toBe(false);
-    expect(focused()).toBe(next);
+    expect(focused()).toBe(remove);
   });
 
   it('goes without undoing when it is hidden, and only one strip shows in a place', () => {

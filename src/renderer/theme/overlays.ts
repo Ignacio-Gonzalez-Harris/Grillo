@@ -77,9 +77,17 @@ function uniqueId(kind: string): string {
   return `grillo-${kind}-${nextId}`;
 }
 
+/** The control nearest to `block` in page order outside it: the last one before it, or else the first one after it. */
+function nearestControl(block: Element): HTMLElement[] {
+  const controls = focusablesIn(document.body).filter((control) => !block.contains(control));
+  const before = controls.filter((control) => block.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_PRECEDING).at(-1);
+  const after = controls.find((control) => block.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING);
+  return [before ?? after].filter((control) => control !== undefined);
+}
+
 interface Closing {
-  /** Where focus goes back to, first choice first (see `returnFocus`). */
-  trail: Element[];
+  /** Where focus goes back to, first choice first (see `returnFocus`); worked out just before the block goes when a function. */
+  trail: Element[] | (() => Element[]);
   /** Undoes, once the block is gone, what opening it did outside it. */
   afterRemove: () => void;
   onClose?: () => void;
@@ -99,9 +107,10 @@ function handleFor<T extends HTMLElement>(root: T, closing: Closing): OverlayHan
       const active = document.activeElement;
       const focusWasLost = !closing.onlyFromInside && (active === null || active === document.body);
       const focusWasInside = active !== null && root.contains(active);
+      const trail = typeof closing.trail === 'function' ? closing.trail() : closing.trail;
       root.remove();
       closing.afterRemove();
-      if (focusWasInside || focusWasLost) returnFocus(closing.trail);
+      if (focusWasInside || focusWasLost) returnFocus(trail);
       closing.onClose?.();
     },
   };
@@ -435,7 +444,7 @@ const stripIn = new WeakMap<HTMLElement, OverlayHandle>();
 
 /**
  * Shows an undo strip: what just happened, Undo, and a button that hides it. A screen reader announces it; focus stays
- * where it is. Undo takes the change back once and the strip goes.
+ * where it is. Undo takes the change back once and the strip goes; focus that was on it moves to the nearest control.
  */
 export function openUndoStrip(options: UndoStripOptions): OverlayHandle<HTMLDivElement> {
   const { within } = options;
@@ -452,7 +461,7 @@ export function openUndoStrip(options: UndoStripOptions): OverlayHandle<HTMLDivE
   hide.setAttribute('aria-label', 'Hide this message');
   const root = element('div', ['undo-strip'], [element('span', ['fill'], [options.message]), undo, hide]);
   root.setAttribute('role', 'status');
-  const handle = handleFor(root, { trail: trailFrom(within), afterRemove: () => stripIn.delete(within), onlyFromInside: true });
+  const handle = handleFor(root, { trail: () => [...nearestControl(root), ...trailFrom(within)], afterRemove: () => stripIn.delete(within), onlyFromInside: true });
   within.append(root);
   stripIn.set(within, handle);
   return handle;
