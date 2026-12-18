@@ -23,6 +23,7 @@ function connect(overrides: Partial<AudioChannelDeps> = {}) {
     microphoneAccess: async () => ({ granted: true, instruction: 'Allow it in settings.' }),
     callAudioSupport: () => ({ supported: true }),
     deliverSlice: vi.fn(),
+    alertRecordingStopped: vi.fn(),
     ...overrides,
   };
   const fake = createFakeIpc();
@@ -66,6 +67,15 @@ describe('audio IPC channels', () => {
 
     await expect(grillo.invoke('audio:slice', slice as AudioSlice)).rejects.toThrow(/audio slice|capture source/);
     expect(deliverSlice).not.toHaveBeenCalled();
+  });
+
+  it('raises the alert once for each message that a recording stopped by itself', async () => {
+    const alertRecordingStopped = vi.fn();
+    const { grillo } = connect({ alertRecordingStopped });
+
+    await grillo.invoke('audio:alert-recording-stopped', undefined);
+
+    expect(alertRecordingStopped).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the picked microphone in the settings file, the system default until one is picked', async () => {
