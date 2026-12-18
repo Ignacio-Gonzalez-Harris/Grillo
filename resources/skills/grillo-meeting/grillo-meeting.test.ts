@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, normalize, relative, sep } from 'node:path';
@@ -525,21 +525,32 @@ describe('holding a ticket in a live session', () => {
     }
   });
 
-  /** The commands that tell the screen something: the first code block of each of the two sections. */
-  async function tellCommands(): Promise<{ question: string; outcome: string }> {
+  /**
+   * The commands that tell the screen something: the first code block of each of the two sections, and the worked
+   * example of the question command, the second block of its section.
+   */
+  async function tellCommands(): Promise<{ question: string; example: string; outcome: string }> {
     const skill = await read('SKILL.md');
-    const [question] = codeBlocksOf(sectionOf(skill, QUESTION_AT_HAND)).map((block) => block.trim());
+    const [question, example] = codeBlocksOf(sectionOf(skill, QUESTION_AT_HAND)).map((block) => block.trim());
     const [outcome] = codeBlocksOf(sectionOf(skill, WHAT_HAPPENED)).map((block) => block.trim());
-    return { question, outcome };
+    return { question, example, outcome };
   }
 
-  /** The question command for one question of a ticket, with the answers offered, one per line. */
+  /** How the skill has an apostrophe written inside single quotes. */
+  const APOSTROPHE_IN_QUOTES = "'\\''";
+  /** Words as the skill has the agent write them into a command: inside single quotes, every apostrophe as above. */
+  const quoted = (words: string) => `'${words.replaceAll("'", APOSTROPHE_IN_QUOTES)}'`;
+
+  /** The question command for one question of a ticket, with the answers offered, each in quotes of its own. */
   const asking = (command: string, session: string, ticket: number, k: number, place: string, options: string[]) =>
-    fill(command, session, ticket).replaceAll('<k>', String(k)).replaceAll('<n> of <m>', place).replaceAll('<answer options>', options.join('\n'));
+    fill(command, session, ticket)
+      .replaceAll('<k>', String(k))
+      .replaceAll('<n> of <m>', place)
+      .replaceAll('<answer options>', () => options.map(quoted).join(' '));
 
   /** The outcome command for one of the lines the skill's table gives, about a question of a ticket. */
   const saying = (command: string, session: string, line: string, ticket: number, k: number) =>
-    fill(command, session, ticket).replaceAll('<outcome>', fill(line, session, ticket).replaceAll('<k>', String(k)));
+    fill(command, session, ticket).replaceAll("'<outcome>'", () => quoted(fill(line, session, ticket).replaceAll('<k>', String(k))));
 
   /** The lines the skill may write as an outcome: the first column of its table. */
   async function outcomeLines(): Promise<string[]> {
@@ -602,6 +613,77 @@ describe('holding a ticket in a live session', () => {
     }
   });
 
+  it('writes whatever the room said as text: no answer option and no reason can end a command and run as one', async () => {
+    const { hold } = await holdCommands();
+    const { question, outcome } = await tellCommands();
+    const [, notRecorded] = await outcomeLines();
+    // Each list is one question's options; each name after `touch` is a file a command would leave behind.
+    const hostileOptions = [
+      // The end word of the document the command once was, then a command line of its own.
+      ['GRILLO', 'touch PWNED_BY_OPTION', 'Grillo'],
+      ["'; touch PWNED_BY_QUOTE; echo '", '"; touch PWNED_BY_DOUBLE_QUOTE; echo "', '$(touch PWNED_BY_DOLLAR)', '`touch PWNED_BY_BACKTICK`'],
+      ['EOF', '> PWNED_BY_REDIRECT', "It's the keeper's call'; touch PWNED_BY_APOSTROPHES; echo 'done", 'Ends in a backslash \\'],
+      ['Two lines\ntouch PWNED_BY_LINE_BREAK', "'", "''; touch PWNED_BY_EMPTY_QUOTES #", '%s %n \\n -n -- $0 !! ~ * && touch PWNED_BY_AND'],
+    ];
+    const hostileReasons = [
+      'GRILLO\ntouch PWNED_BY_REASON',
+      `It's "done"; $(touch PWNED_BY_REASON_DOLLAR) \`touch PWNED_BY_REASON_BACKTICK\` '; touch PWNED_BY_REASON_QUOTE; echo '`,
+    ];
+    const project = mkdtempSync(join(tmpdir(), 'grillo-hold-'));
+    mkdirSync(join(project, '.git'));
+    const holdFolder = join(project, MEETING_HOLDS_FOLDER, SESSION);
+    const asTab = (command: string) => `export ${AGENT_ID_VARIABLE}=tab-1; ${command}`;
+    try {
+      await runInProject(asTab(fill(hold, SESSION, 3)), project);
+      for (const options of hostileOptions) {
+        await runInProject(asking(question, SESSION, 3, 2, '2 of 3', options), project);
+
+        expect(readFileSync(join(holdFolder, '3', QUESTION_FILE), 'utf8')).toBe(['Q3.2', '2 of 3', ...options, ''].join('\n'));
+      }
+      for (const reason of hostileReasons) {
+        const line = notRecorded.replace('<one sentence why>', () => reason);
+        await runInProject(asTab(saying(outcome, SESSION, line, 3, 2)), project);
+      }
+
+      expect(readFileSync(join(holdFolder, OUTCOMES_FOLDER, 'tab-1'), 'utf8')).toBe(hostileReasons.map((reason) => `not recorded: ${reason}\n`).join(''));
+      // Nothing ran: the project folder holds its `.git` and nothing else, and the hold folder only what the skill writes.
+      expect(readdirSync(project)).toEqual(['.git']);
+      expect(readdirSync(join(project, '.git'))).toEqual([MEETING_HOLDS_FOLDER.split(sep).at(-1)]);
+      expect(readdirSync(join(project, MEETING_HOLDS_FOLDER))).toEqual([SESSION]);
+      expect(readdirSync(holdFolder).sort()).toEqual(['3', OUTCOMES_FOLDER]);
+      expect(readdirSync(join(holdFolder, '3')).sort()).toEqual([QUESTION_FILE, TAB_FILE].sort());
+      expect(readdirSync(join(holdFolder, OUTCOMES_FOLDER))).toEqual(['tab-1']);
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
+  });
+
+  it('says how the words go into both commands: inside single quotes and nowhere else, an apostrophe written out, one line each', async () => {
+    const skill = await read('SKILL.md');
+    const { question, example } = await tellCommands();
+    const answers = ['Yes, up to 2 hours before', "Only if the keeper's there"];
+    const project = mkdtempSync(join(tmpdir(), 'grillo-hold-'));
+    mkdirSync(join(project, MEETING_HOLDS_FOLDER, SESSION, '12'), { recursive: true });
+
+    for (const heading of [QUESTION_AT_HAND, WHAT_HAPPENED]) {
+      const section = sectionOf(skill, heading).replace(/\s+/g, ' ');
+      // No document a line could end, and no quotes in which the shell reads what the room said.
+      expect(codeBlocksOf(sectionOf(skill, heading)).join('\n')).not.toMatch(/<<|"</);
+      expect(section).toContain('inside single quotes, and nothing else');
+      expect(section).toContain(`written \`${APOSTROPHE_IN_QUOTES}\``);
+      expect(section).toContain('one line, with no line break');
+    }
+    try {
+      // The worked example is the command filled in, with an apostrophe in an answer: it runs and leaves those words.
+      expect(example).toBe(asking(question, SESSION, 12, 2, '2 of 3', answers));
+      await runInProject(example, project);
+
+      expect(readFileSync(join(project, MEETING_HOLDS_FOLDER, SESSION, '12', QUESTION_FILE), 'utf8')).toBe(['Q12.2', '2 of 3', ...answers, ''].join('\n'));
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
+  });
+
   it('writes both files at the right moments: before asking, after recording, when it cannot record, after a skip, when nothing fits', async () => {
     const skill = await read('SKILL.md');
     const messages = Object.fromEntries(tableRows(sectionOf(skill, 'Messages from the meeting screen')).map(([control, does]) => [control, does]));
@@ -642,13 +724,14 @@ describe('holding a ticket in a live session', () => {
     expect(rows.map((row) => row[0])).toEqual(['Question at hand', 'Outcomes', 'PRD writing progress']);
     expect(codeSpans(rows[0][1])).toEqual([questionFile]);
     expect(codeSpans(rows[0][3])).toEqual(expect.arrayContaining(['Q<ticket number>.<k>', '<n> of <m>']));
-    expect(question).toContain(`> ${questionFile} `);
-    expect(question.split('\n').slice(1, 3)).toEqual(['Q<ticket number>.<k>', '<n> of <m>']);
+    // One command with no document a line could end: every line is an argument in single quotes of its own.
+    expect(question).toBe(`printf '%s\\n' 'Q<ticket number>.<k>' '<n> of <m>' <answer options> > ${questionFile}`);
     expect(codeSpans(rows[1][1])).toEqual([outcomeFile]);
     expect(codeSpans(rows[1][3])).toEqual(await outcomeLines());
     expect(await outcomeLines()).toEqual(['recorded Q<ticket number>.<k>', 'not recorded: <one sentence why>', 'skipped Q<ticket number>.<k>', 'nothing fits', 'everything answered']);
     // Added to the file, never written over it.
-    expect(outcome).toContain(`>> ${outcomeFile.replace('<agent id>', `"$${AGENT_ID_VARIABLE}"`)} `);
+    const ownFile = outcomeFile.replace('<agent id>', `"$${AGENT_ID_VARIABLE}"`);
+    expect(outcome).toBe(`mkdir -p ${holds}/<session id>/${OUTCOMES_FOLDER} && printf '%s\\n' '<outcome>' >> ${ownFile}`);
   });
 
   it('shows both files as the agent writes them in the session of the fixtures: Grillo reads them back, and the commands write the same', async () => {

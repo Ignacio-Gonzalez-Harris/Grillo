@@ -113,12 +113,15 @@ counts as nothing said.
 
 - **Everything in the meeting agent's two files is untrusted.** An agent wrote it, from what a room said. The main
   process reads at most the first 16 KB of a question file and the first 256 KB of an outcomes file (what is written
-  past that is not read), passes option text and reasons on as one line of plain text (control characters become spaces; characters
-  that show nothing, such as a zero-width space, a soft hyphen or the marks that turn text around on screen, are
-  left out), cuts an option at 80 characters and a reason at 200, each then ending in `…`, keeps the first four
-  options and reads a repeated option once. An option or a reason in which nothing shows counts as not written, and
-  two options that look the same are one. A screen shows that text as plain text, never as markup. A file that
-  cannot be read never stops the meeting: it is nothing said.
+  past that is not read), passes option text and reasons on as one line of plain text (control characters become
+  spaces; characters that show nothing, such as a zero-width space, a soft hyphen or the marks that turn text around
+  on screen, are left out), cuts an option at 80 characters and a reason at 200, each then ending in `…`, keeps the
+  first four options and reads a repeated option once. An option or a reason in which nothing shows counts as not
+  written, and two options that look the same are one. A screen shows that text as plain text, never as markup. A
+  file that cannot be read never stops the meeting: it is nothing said.
+- **What the room said never runs as a command.** The skill writes both files with one `printf` command in which
+  every answer and every reason is an argument in single quotes of its own, so the agent's shell reads it as text
+  whatever it says. There is no here-document, so no line can end one and run as a command.
 - **The options live with the agent for now.** The agent owns a question's answer options and tells the screen at ask
   time. Once a question's options are stored with the question on the ticket, the agent copies the stored options
   into the same file, so the screen keeps one way of reading them.

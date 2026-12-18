@@ -170,22 +170,27 @@ you know which question you ask and which answers you offer. **Every time, just 
 project folder:
 
 ```bash
-cat > .git/meeting-holds/<session id>/<ticket number>/question <<'GRILLO'
-Q<ticket number>.<k>
-<n> of <m>
-<answer options>
-GRILLO
+printf '%s\n' 'Q<ticket number>.<k>' '<n> of <m>' <answer options> > .git/meeting-holds/<session id>/<ticket number>/question
 ```
 
+For the second of three questions of ticket 12, with two answers on offer:
+
+```bash
+printf '%s\n' 'Q12.2' '2 of 3' 'Yes, up to 2 hours before' 'Only if the keeper'\''s there' > .git/meeting-holds/2026-10-26-140000/12/question
+```
+
+- **What the room said never runs as a command.** Every answer goes inside single quotes, and nothing else does: the
+  shell then reads it as text, whatever it says. An apostrophe inside the quotes is written `'\''` (the example's
+  `keeper'\''s`). Never use double quotes here, and never a here-document (`<<`).
 - `<session id>` and `<ticket number>` are those of your hold.
 - `Q<ticket number>.<k>` is the code of the question you are about to ask, as its line under the ticket's Questions
   has it.
 - `<m>` is how many live questions the ticket has now; `<n>` is the place of the question you are about to ask among
   them, in their order, answered ones counted. A question added by drift raises `<m>` the next time you write it.
-- `<answer options>` is the answers you offer the room, **one per line, four at most**, each a short line of plain
-  words (80 characters at most): the ones you offer as clickable options in Type mode, and the ones you would offer
-  in Listen mode. A question with no short answers to offer has none: leave the line out, and the screen offers
-  typing only.
+- `<answer options>` is the answers you offer the room, **four at most, each in single quotes of its own with a
+  space between them**: the ones you offer as clickable options in Type mode, and the ones you would offer in Listen
+  mode. Each is a short answer in your own plain words (80 characters at most) on one line, with no line break
+  inside it. A question with no short answers to offer has none: leave them out, and the screen offers typing only.
 
 The screen shows each option as plain text, cuts one that is too long and leaves out any after the fourth. A file
 that is not exactly these lines tells it nothing: the card then names the ticket and its tags only. Letting go of the
@@ -198,13 +203,14 @@ cannot read what you say in your own window, so **right after each of the moment
 add the one line that says what happened to your outcomes file:
 
 ```bash
-mkdir -p .git/meeting-holds/<session id>/outcomes && cat >> .git/meeting-holds/<session id>/outcomes/"$GRILLO_AGENT_ID" <<'GRILLO'
-<outcome>
-GRILLO
+mkdir -p .git/meeting-holds/<session id>/outcomes && printf '%s\n' '<outcome>' >> .git/meeting-holds/<session id>/outcomes/"$GRILLO_AGENT_ID"
 ```
 
 `<session id>` is that of your holds. Before a `session:` message arrives no meeting is running: write nothing.
-`<outcome>` is exactly one of these lines, in lowercase, with nothing else on it:
+**What happened never runs as a command:** the outcome goes inside single quotes, and nothing else does, so the shell
+reads it as text. It is one line, with no line break inside it, and an apostrophe in it is written `'\''`
+(`'not recorded: The room didn'\''t settle on one answer.'`). Never use double quotes here, and never a
+here-document (`<<`). `<outcome>` is exactly one of these lines, in lowercase, with nothing else on it:
 
 | Line | Add it right after |
 |---|---|
