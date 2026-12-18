@@ -955,6 +955,33 @@ describe('in-memory store: sources, structure, PRD versions and scores', () => {
     expect(await refusal(store.getPrdVersion(PROJECT, 3))).toBe('not-found');
   });
 
+  it('keeps why a PRD version was written and who asked, and leaves both out when the caller gives none', async () => {
+    const { store } = await projectWithTicket();
+
+    const asked = await store.createPrdVersion(PROJECT, { body: '# PRD v1', appendix: '', why: { reason: 'sections-changed', askedBy: 'ben-example' } });
+    const byItself = await store.createPrdVersion(PROJECT, { body: '# PRD v2', appendix: '', why: { reason: 'all-answered', askedBy: null } });
+    const notRecorded = await store.createPrdVersion(PROJECT, { body: '# PRD v3', appendix: '' });
+
+    expect(asked.why).toEqual({ reason: 'sections-changed', askedBy: 'ben-example' });
+    expect(byItself.why).toEqual({ reason: 'all-answered', askedBy: null });
+    expect(notRecorded).not.toHaveProperty('why');
+    expect(await store.getPrdVersion(PROJECT, 1)).toEqual(asked);
+    expect(await store.listPrdVersions(PROJECT)).toEqual([asked, byItself, notRecorded]);
+  });
+
+  it.each([
+    ['an unknown reason', { reason: 'because', askedBy: 'ben-example' }],
+    ['a member asked, with nobody named', { reason: 'asked', askedBy: null }],
+    ['every question answered, with someone named', { reason: 'all-answered', askedBy: 'ben-example' }],
+    ['a name that is no login', { reason: 'feedback', askedBy: 'Ben Example' }],
+    ['null', null],
+  ])('refuses a new PRD version whose why is not a pair Grillo writes: %s', async (_case, why) => {
+    const { store } = await projectWithTicket();
+
+    expect(await refusal(store.createPrdVersion(PROJECT, { body: '# PRD', appendix: '', why: why as never }))).toBe('invalid');
+    expect(await store.listPrdVersions(PROJECT)).toEqual([]);
+  });
+
   it('stores a score with its PRD version, replaces it on a rerun, and clears it', async () => {
     const { store } = await projectWithTicket();
     await store.createPrdVersion(PROJECT, { body: '# PRD', appendix: '' });

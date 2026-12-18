@@ -6,7 +6,8 @@
 import type { MemberDates } from '../../member-dates';
 import { PROJECT_NAME_RULE, projectNameIn } from '../../project-name';
 import { StoreError } from '../../store';
-import type { GrillingSession, PrdStructure, PrdVersion, Score, ScoreItem, Source, SourceKind } from '../../types';
+import { prdVersionWhyOf } from '../../prd-version-why';
+import type { GrillingSession, PrdStructure, PrdVersion, PrdVersionWhy, Score, ScoreItem, Source, SourceKind } from '../../types';
 import { isLogin } from './names';
 
 /** One line of the members file; name and email come from GitHub. A date not recorded is null here and left out of the file. */
@@ -237,8 +238,43 @@ export function parseSession(content: string, id: string, file: string): Grillin
 
 const VERSION_HEADER = ['version', 'date'] as const;
 
-export function formatPrdVersion({ number, date, body, appendix }: Pick<PrdVersion, 'number' | 'date' | 'body' | 'appendix'>): string {
-  return formatHeader([['version', String(number)], ['date', date]], `${body}\n${APPENDIX_MARKER}\n${appendix}`);
+// Why the version was written and who asked: two lines at the start of the long text, then one empty line. Each is a
+// Markdown comment (a link definition nothing links to), so a Grillo from before these lines reads them as part of the
+// body and shows nothing of them; as header lines they would make that Grillo refuse the whole file.
+/** How each of the two lines begins: a checker tells a line that tries to be one of them by it. */
+export const WHY_LINE_START = '[//]: # (grillo:';
+const ASKED_BY_LINE = /^\[\/\/\]: # \(grillo:asked-by:(?: (\S+))?\)$/;
+const REASON_LINE = /^\[\/\/\]: # \(grillo:reason: (\S+)\)$/;
+const WHY_LINE_COUNT = 2;
+
+function whyLine(name: string, value: string): string {
+  return value === '' ? `${WHY_LINE_START}${name}:)` : `${WHY_LINE_START}${name}: ${value})`;
+}
+
+function formatWhy(why: PrdVersionWhy | undefined): string {
+  return why === undefined ? '' : `${whyLine('asked-by', why.askedBy ?? '')}\n${whyLine('reason', why.reason)}\n\n`;
+}
+
+/**
+ * The pair at the start of a version's long text and the text after it. The writer is an agent, so only the exact two
+ * lines, in order, followed by an empty line and holding a pair Grillo writes, are read as the pair; anything else
+ * stays in the text, untouched, and the version reads as "not recorded".
+ */
+function splitWhy(text: string): { why?: PrdVersionWhy; rest: string } {
+  const lines = text.split('\n');
+  const askedBy = ASKED_BY_LINE.exec(lines[0] ?? '');
+  const reason = REASON_LINE.exec(lines[1] ?? '');
+  const why = askedBy !== null && reason !== null && lines[WHY_LINE_COUNT] === '' ? prdVersionWhyOf(reason[1], askedBy[1] ?? null) : null;
+  return why === null ? { rest: text } : { why, rest: lines.slice(WHY_LINE_COUNT + 1).join('\n') };
+}
+
+/** True when the text starts with lines that would be read as why a version was written and who asked. */
+export function startsWithWhyLines(text: string): boolean {
+  return splitWhy(unixLines(text)).why !== undefined;
+}
+
+export function formatPrdVersion({ number, date, body, appendix, why }: Pick<PrdVersion, 'number' | 'date' | 'body' | 'appendix' | 'why'>): string {
+  return formatHeader([['version', String(number)], ['date', date]], `${formatWhy(why)}${body}\n${APPENDIX_MARKER}\n${appendix}`);
 }
 
 /** True when the text holds a line that would be read as the start of the appendix. */
@@ -248,13 +284,14 @@ export function holdsAppendixMarker(text: string): boolean {
 
 export function parsePrdVersion(content: string, file: string): PrdVersion {
   return reading(file, () => {
-    const { values, body: text } = parseHeader(content, VERSION_HEADER);
+    const { values, body: longText } = parseHeader(content, VERSION_HEADER);
     const number = /^[1-9]\d*$/.test(values.version) ? Number(values.version) : malformed("'version' must be a whole number");
-    const lines = text.split('\n');
+    const { why, rest } = splitWhy(longText);
+    const lines = rest.split('\n');
     const marker = lines.indexOf(APPENDIX_MARKER);
-    const body = marker < 0 ? text : lines.slice(0, marker).join('\n');
+    const body = marker < 0 ? rest : lines.slice(0, marker).join('\n');
     const appendix = marker < 0 ? '' : lines.slice(marker + 1).join('\n');
-    return { number, date: values.date, body, appendix, score: null };
+    return { number, date: values.date, body, appendix, score: null, ...(why === undefined ? {} : { why }) };
   });
 }
 

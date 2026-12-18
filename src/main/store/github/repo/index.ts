@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { runProcess } from '../../gh';
 import { DEFAULT_PRD_STRUCTURE } from '../../defaults';
 import { joinedAtAfterSave, memberOf, NO_MEMBER_DATES } from '../../member-dates';
+import { checkPrdVersionWhy } from '../../prd-version-why';
 import { checkProjectName, projectDescriptionOf } from '../../project-name';
 import { readRecentProjects, recordRecentProject } from '../../recent-projects';
 import { StoreError, type NewMember, type Store, type StoreMethod } from '../../store';
@@ -41,6 +42,7 @@ import {
   parseSource,
   parseStructure,
   SOURCE_KINDS,
+  startsWithWhyLines,
   type MemberLine,
 } from './records';
 
@@ -563,12 +565,16 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
       const fields = fieldsOf(input, 'a new PRD version');
       const body = checkText(fields.body, 'body');
       const appendix = checkText(fields.appendix, 'appendix');
+      const why = checkPrdVersionWhy(fields.why);
       if (holdsAppendixMarker(body)) {
         refuse('invalid', 'A PRD body cannot hold the appendix marker line');
       }
+      if (startsWithWhyLines(body)) {
+        refuse('invalid', 'A PRD body cannot start with the lines that say why the version was written');
+      }
       return save(id, async (files) => {
         const number = await nextNumber(files, GRILLO_FILES.prd, 'v', '.md');
-        const version: PrdVersion = { number, date: timestamp(), body, appendix, score: null };
+        const version: PrdVersion = { number, date: timestamp(), body, appendix, score: null, ...(why === undefined ? {} : { why }) };
         return { changes: [{ path: GRILLO_FILES.version(number), content: formatPrdVersion(version) }], message: `grillo: add PRD version ${number}`, result: version };
       });
     },

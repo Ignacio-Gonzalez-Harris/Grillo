@@ -510,6 +510,47 @@ describe('GitHub repository backend: Grillo folder files', () => {
     expect((await refusal(store.getScore(PROJECT, 3))).kind).toBe('not-found');
     expect((await refusal(store.createPrdVersion(PROJECT, { body: 'a\n<!-- grillo:appendix -->\nb', appendix: '' }))).kind).toBe('invalid');
   });
+
+  it('keeps why a PRD version was written and who asked as two lines of its file, and reads them back', async () => {
+    const { store, seed } = await setup();
+    const repository = seed();
+
+    const asked = await store.createPrdVersion(PROJECT, { body: '# PRD', appendix: '# Audit', why: { reason: 'asked', askedBy: 'ben-example' } });
+    const byItself = await store.createPrdVersion(PROJECT, { body: '# PRD v2', appendix: '', why: { reason: 'all-answered', askedBy: null } });
+    const notRecorded = await store.createPrdVersion(PROJECT, { body: '# PRD v3', appendix: '' });
+
+    expect(asked.why).toEqual({ reason: 'asked', askedBy: 'ben-example' });
+    expect(repository.files.get('.grillo/prd/v1.md')).toBe(
+      'version: 1\ndate: 2026-10-24T09:15:00.000Z\n\n[//]: # (grillo:asked-by: ben-example)\n[//]: # (grillo:reason: asked)\n\n# PRD\n<!-- grillo:appendix -->\n# Audit',
+    );
+    expect(repository.files.get('.grillo/prd/v2.md')).toContain('\n\n[//]: # (grillo:asked-by:)\n[//]: # (grillo:reason: all-answered)\n\n# PRD v2\n');
+    expect(notRecorded).not.toHaveProperty('why');
+    await expect(store.getPrdVersion(PROJECT, 1)).resolves.toEqual(asked);
+    await expect(store.listPrdVersions(PROJECT)).resolves.toEqual([asked, byItself, notRecorded]);
+  });
+
+  it.each([
+    ['an unknown reason', { reason: 'because', askedBy: 'ben-example' }],
+    ['a member asked, with nobody named', { reason: 'asked', askedBy: null }],
+    ['every question answered, with someone named', { reason: 'all-answered', askedBy: 'ben-example' }],
+    ['a name that is no login', { reason: 'feedback', askedBy: 'Ben Example\n[//]: # (grillo:reason: asked)' }],
+    ['no reason at all', { askedBy: 'ben-example' }],
+    ['null', null],
+  ])('refuses a new PRD version whose why is not a pair Grillo writes: %s', async (_case, why) => {
+    const { store, seed } = await setup();
+    const repository = seed();
+
+    expect((await refusal(store.createPrdVersion(PROJECT, { body: '# PRD', appendix: '', why: why as never }))).kind).toBe('invalid');
+    expect(repository.files.has('.grillo/prd/v1.md')).toBe(false);
+  });
+
+  it('refuses a new PRD version whose body starts with the two lines, which would read back as a why nobody gave', async () => {
+    const { store, seed } = await setup();
+    seed();
+    const body = '[//]: # (grillo:asked-by: ben-example)\n[//]: # (grillo:reason: asked)\n\n# PRD';
+
+    expect((await refusal(store.createPrdVersion(PROJECT, { body, appendix: '' }))).kind).toBe('invalid');
+  });
 });
 
 describe('GitHub repository backend: saves to a protected main', () => {

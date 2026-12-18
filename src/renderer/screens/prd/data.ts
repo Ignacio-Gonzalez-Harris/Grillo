@@ -5,6 +5,7 @@
  * Store results are checked before they are drawn. Anything Grillo cannot read is refused with one `StoreError`
  * (`backend`), the only error the screen handles; it shows that error's message.
  */
+import { prdVersionWhyIn } from '../../../main/store/prd-version-why';
 import type { Store } from '../../../main/store/store';
 import type { PrdVersion, ProjectId } from '../../../main/store/types';
 import { StoreError } from '../../../shared/store';
@@ -62,13 +63,23 @@ function isVersion(value: unknown): value is PrdVersion {
   );
 }
 
+/**
+ * The version with its why kept only when it is a pair Grillo writes. Why a version was written is the writing agent's
+ * own report: a slip there reads as "not recorded", so it never hides the version and is never shown as a fact.
+ */
+function withCheckedWhy(version: PrdVersion): PrdVersion {
+  const { why: reported, ...rest } = version;
+  const why = prdVersionWhyIn(reported);
+  return why === null ? rest : { ...rest, why };
+}
+
 /** Every kept version, newest first, each number once. */
 export async function readVersions(store: Store, project: ProjectId): Promise<PrdVersion[]> {
   const listed: unknown = await store.listPrdVersions(project);
   if (!Array.isArray(listed) || !listed.every(isVersion)) unreadable(`the PRD versions of ${project}`);
   const byNumber = new Map<number, PrdVersion>();
   for (const version of listed) {
-    if (!byNumber.has(version.number)) byNumber.set(version.number, version);
+    if (!byNumber.has(version.number)) byNumber.set(version.number, withCheckedWhy(version));
   }
   return [...byNumber.values()].sort((a, b) => b.number - a.number);
 }

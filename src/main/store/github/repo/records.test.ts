@@ -167,6 +167,77 @@ describe('Grillo folder records', () => {
   });
 
   it.each([
+    ['a member asked', { reason: 'asked', askedBy: 'ada-example' }, '[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason: asked)'],
+    ['the sections changed', { reason: 'sections-changed', askedBy: 'ben-example' }, '[//]: # (grillo:asked-by: ben-example)\n[//]: # (grillo:reason: sections-changed)'],
+    ['feedback', { reason: 'feedback', askedBy: 'ada-example' }, '[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason: feedback)'],
+    ['every question was answered, so nobody asked', { reason: 'all-answered', askedBy: null }, '[//]: # (grillo:asked-by:)\n[//]: # (grillo:reason: all-answered)'],
+  ] as const)('writes why a PRD version was written and who asked as two lines after the header, and reads them back: %s', (_case, why, lines) => {
+    const version: PrdVersion = { number: 3, date: '2026-10-27T09:00:00.000Z', body: '# PRD\n\nBody [S1, Q2.1]', appendix: '# Audit', score: null, why };
+
+    const file = formatPrdVersion(version);
+
+    expect(file).toBe(`version: 3\ndate: 2026-10-27T09:00:00.000Z\n\n${lines}\n\n# PRD\n\nBody [S1, Q2.1]\n<!-- grillo:appendix -->\n# Audit`);
+    expect(parsePrdVersion(file, FILE)).toEqual(version);
+  });
+
+  it('reads the two lines of a version another Grillo wrote: the body starts after them', () => {
+    expect(parsePrdVersion(VERSION_WITH_WHY, FILE)).toMatchObject({
+      why: { reason: 'asked', askedBy: 'ada-example' },
+      body: '# Elm Street tool share\n\n## Flows\n\n- A member borrows at the shed with their garden key card. [S2, Q2.1]\n',
+    });
+  });
+
+  it('reads a version written before the two lines as "not recorded": no why, and nothing added when written back', () => {
+    const before = 'version: 1\ndate: 2026-10-24T11:00:00.000Z\n\n# PRD\n\n<!-- grillo:appendix -->\n# Audit';
+
+    const version = parsePrdVersion(before, FILE);
+
+    expect(version).toEqual({ number: 1, date: '2026-10-24T11:00:00.000Z', body: '# PRD\n', appendix: '# Audit', score: null });
+    expect(formatPrdVersion(version)).toBe(before);
+  });
+
+  // What the writing agent put there is never taken on trust: anything but the exact pair is body text, not a fact.
+  it.each([
+    ['an unknown reason word', '[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason: because)\n'],
+    ['an empty reason', '[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason:)\n'],
+    ['a reason in capitals', '[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason: Asked)\n'],
+    ['two reason words', '[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason: asked feedback)\n'],
+    ['a member asked, with nobody named', '[//]: # (grillo:asked-by:)\n[//]: # (grillo:reason: asked)\n'],
+    ['every question answered, with someone named', '[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason: all-answered)\n'],
+    ['a name that is no login', '[//]: # (grillo:asked-by: Ada Example)\n[//]: # (grillo:reason: asked)\n'],
+    ['a login that is a path', '[//]: # (grillo:asked-by: ../ada)\n[//]: # (grillo:reason: asked)\n'],
+    ['a login holding markup', '[//]: # (grillo:asked-by: <b>ada</b>)\n[//]: # (grillo:reason: asked)\n'],
+    ['a login with a bracket', '[//]: # (grillo:asked-by: ada)example)\n[//]: # (grillo:reason: asked)\n'],
+    ['a login with a colon', '[//]: # (grillo:asked-by: ada:example)\n[//]: # (grillo:reason: asked)\n'],
+    ['a login with a hash', '[//]: # (grillo:asked-by: #ada)\n[//]: # (grillo:reason: asked)\n'],
+    ['a login with an equals sign', '[//]: # (grillo:asked-by: ada=example)\n[//]: # (grillo:reason: asked)\n'],
+    ['two logins', '[//]: # (grillo:asked-by: ada-example, ben-example)\n[//]: # (grillo:reason: asked)\n'],
+    ['the two lines the other way round', '[//]: # (grillo:reason: asked)\n[//]: # (grillo:asked-by: ada-example)\n'],
+    ['only who asked', '[//]: # (grillo:asked-by: ada-example)\n'],
+    ['only the reason', '[//]: # (grillo:reason: asked)\n'],
+    ['who asked written twice', '[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:asked-by: ben-example)\n[//]: # (grillo:reason: asked)\n'],
+    ['the reason written twice', '[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason: asked)\n[//]: # (grillo:reason: feedback)\n'],
+    ['no empty line after them', '[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason: asked)'],
+    ['spaces before a line', ' [//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason: asked)\n'],
+    ['HTML comments', '<!-- grillo:asked-by: ada-example -->\n<!-- grillo:reason: asked -->\n'],
+    ['the lines below the title', '# Elm Street tool share\n\n[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason: asked)\n'],
+  ])('reads a version whose two lines are not the pair Grillo writes as "not recorded", every byte kept: %s', (_case, start) => {
+    const file = `version: 2\ndate: 2026-10-26T15:00:00.000Z\n\n${start}\n# Elm Street tool share\n\n<!-- grillo:appendix -->\n# Audit`;
+
+    const version = parsePrdVersion(file, FILE);
+
+    expect(version).not.toHaveProperty('why');
+    expect(version.body).toBe(`${start}\n# Elm Street tool share\n`);
+    expect(formatPrdVersion(version)).toBe(file);
+  });
+
+  it('refuses the two facts written as header lines: no Grillo reads a version file with more than its two header lines', () => {
+    const asHeaderLines = 'version: 2\ndate: 2026-10-26T15:00:00.000Z\nasked-by: ada-example\nreason: asked\n\n# PRD';
+
+    expect(refusal(() => parsePrdVersion(asHeaderLines, FILE)).kind).toBe('backend');
+  });
+
+  it.each([
     ['not JSON', '{'],
     ['not a list', '{"login":"ada-example"}'],
     ['a null entry', '[null]'],
