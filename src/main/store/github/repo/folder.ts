@@ -11,7 +11,7 @@ import type { Gh, ProcessRunner, RunResult } from '../../gh';
 import { StoreError, type PullRequestNotice } from '../../store';
 import type { ProjectId, RepositoryRef } from '../../types';
 import type { GithubApi } from './github-api';
-import { projectIdOf } from './names';
+import { projectIdOf, SAVE_BRANCH_OPENING } from './names';
 
 /** One file a save writes; null content deletes it. Paths are relative to the repository, with forward slashes. */
 export interface FileChange {
@@ -332,7 +332,7 @@ export function createProjectFolders({ gh, api, git, root, now, onPullRequest, p
 
   /** A branch name no save of this run has used: the save's moment, plus a count when two share a millisecond. */
   function newHead(): string {
-    const base = `grillo/save-${now().getTime()}`;
+    const base = `${SAVE_BRANCH_OPENING}${now().getTime()}`;
     let head = base;
     for (let count = 2; usedHeads.has(head); count++) {
       head = `${base}-${count}`;

@@ -199,6 +199,101 @@ describe('in-memory store: the member and their GitHub surroundings', () => {
   });
 });
 
+describe('in-memory store: places, waiting saves and people', () => {
+  const ADA = { login: 'ada-example', name: 'Ada Example' };
+  const BEN = { login: 'ben-example', name: 'Ben Example' };
+  /** What the store says of a seeded repository nobody changed, in an organisation, with write access. */
+  const SEEDED = {
+    permission: 'write',
+    personal: false,
+    createdByGrillo: false,
+    isPublic: false,
+    archived: false,
+    issuesEnabled: true,
+    holdsProject: false,
+    mainProtected: false,
+    createdAt: '2026-10-01T08:00:00.000Z',
+    managers: [],
+  };
+  const place = (name: string, more: object = {}) => ({ repository: { owner: 'example-org', name }, permission: 'write' as const, issuesEnabled: true, ...more });
+
+  it('describes a seeded place as its seed says: its access, whether it is public or protected, Issues, when it was created and the admins GitHub returns', async () => {
+    const store = createMemoryStore({
+      seed: {
+        repositories: [
+          place('plain'),
+          place('read-only', { permission: 'read' }),
+          place('no-issues', { issuesEnabled: false }),
+          place('guarded', { mainProtected: true, isPublic: true, createdAt: '2025-03-04T05:06:07.000Z', admins: [BEN] }),
+          { ...place('garden-plan'), repository: { owner: 'ben-example', name: 'garden-plan' } },
+        ],
+      },
+    });
+
+    expect(await store.describePlace('example-org/plain')).toEqual(SEEDED);
+    expect(await store.describePlace('example-org/read-only')).toEqual({ ...SEEDED, permission: 'read' });
+    expect(await store.describePlace('example-org/no-issues')).toEqual({ ...SEEDED, issuesEnabled: false });
+    expect(await store.describePlace('example-org/guarded')).toEqual({ ...SEEDED, mainProtected: true, isPublic: true, createdAt: '2025-03-04T05:06:07.000Z', managers: [BEN] });
+    expect(await store.describePlace('ben-example/garden-plan')).toEqual({ ...SEEDED, personal: true, managers: [BEN] });
+    expect(await refusal(store.describePlace('example-org/kickoff-notes'))).toBe('not-found');
+  });
+
+  it('describes a project it created as created by Grillo and already holding a project, managed by its creator, and closed once it is closed', async () => {
+    const { now } = clock();
+    const store = createMemoryStore({ now });
+    await store.createProject({ newRepository: { organisation: 'example-org', name: 'grilling-demo' } });
+    await store.createProject({ newRepository: { organisation: 'ada-example', name: 'garden-plan', visibility: 'public' } });
+    await store.createProject({ connectRepository: { owner: 'example-org', name: 'team-code' } });
+    await store.archiveProject(PROJECT);
+    const created = { ...SEEDED, permission: 'admin', createdByGrillo: true, holdsProject: true, createdAt: START.toISOString(), managers: [ADA] };
+
+    expect(await store.describePlace(PROJECT)).toEqual({ ...created, archived: true });
+    expect(await store.describePlace('ada-example/garden-plan')).toEqual({ ...created, personal: true, isPublic: true });
+    expect(await store.describePlace('example-org/team-code')).toEqual({ ...SEEDED, holdsProject: true });
+  });
+
+  it('lists no waiting save unless one is seeded for the project: it never saves through a pull request itself', async () => {
+    const waiting = { project: PROJECT, url: `https://github.com/${PROJECT}/pull/7`, title: 'grillo: add source S1' };
+    const elsewhere = { project: 'example-org/other', url: 'https://github.com/example-org/other/pull/2', title: 'grillo: add source S2' };
+    const store = createMemoryStore({ seed: { waitingSaves: [waiting, elsewhere] } });
+    const plain = createMemoryStore();
+    for (const each of [store, plain]) await each.createProject({ newRepository: { organisation: 'example-org', name: 'grilling-demo' } });
+
+    expect(await store.listWaitingSaves(PROJECT)).toEqual([waiting]);
+    expect(await plain.listWaitingSaves(PROJECT)).toEqual([]);
+    expect(await refusal(store.listWaitingSaves('example-org/missing'))).toBe('not-found');
+  });
+
+  it('finds the people of the given organisation by real name or GitHub name, ten at most, nobody for fewer than two letters, and saves nothing', async () => {
+    const crowd = Array.from({ length: 12 }, (_, index) => ({ login: `member-${index}-example`, name: `Member ${index}`, organisation: 'example-org' }));
+    const outsider = { login: 'ben-outside-example', name: 'Ben Outside', organisation: null };
+    const settings = createMemorySettings();
+    const store = createMemoryStore({ settings, seed: { people: [{ ...BEN, organisation: 'example-org' }, outsider, ...crowd] } });
+    const writes = vi.spyOn(settings, 'set');
+
+    expect(await store.findPeople('example-org', 'BEN')).toEqual([BEN]);
+    expect(await store.findPeople('example-org', 'n-exam')).toEqual([BEN]);
+    expect(await store.findPeople('example-org', 'b')).toEqual([]);
+    expect(await store.findPeople('other-org', 'ben')).toEqual([]);
+    expect(await store.findPeople('example-org', 'member')).toHaveLength(10);
+    expect(await refusal(store.findPeople('example-org', 42 as unknown as string))).toBe('invalid');
+    expect(writes).not.toHaveBeenCalled();
+  });
+
+  it('tells a known account from an unknown one for several typed names, the signed-in member and people outside every organisation included', async () => {
+    const store = createMemoryStore();
+
+    expect(await store.checkAccounts(['BEN-example', 'nobody-example', ' @cleo-example ', 'ada-example'])).toEqual([
+      { asked: 'BEN-example', account: BEN },
+      { asked: 'nobody-example', account: null },
+      { asked: '@cleo-example', account: { login: 'cleo-example', name: 'Cleo Example' } },
+      { asked: 'ada-example', account: ADA },
+    ]);
+    expect(await refusal(store.checkAccounts(Array.from({ length: 21 }, () => 'ben-example')))).toBe('invalid');
+    expect(await refusal(store.checkAccounts('ben-example' as unknown as string[]))).toBe('invalid');
+  });
+});
+
 describe('in-memory store: projects', () => {
   it('creates a project in a new repository with the default structure and the creator as its member', async () => {
     const store = createMemoryStore();
