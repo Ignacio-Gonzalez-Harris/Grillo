@@ -830,7 +830,17 @@ describe('the tickets screen: archived project and what it cannot read', () => {
 });
 
 describe('tickets data: grouping, tags and what the store answers', () => {
-  const member: Member = { login: 'Ada-Example', name: null, email: null, role: '', domains: ['developer'] };
+  const member: Member = {
+    login: 'Ada-Example',
+    name: null,
+    email: null,
+    role: '',
+    domains: ['developer'],
+    invitedAt: null,
+    invitedBy: null,
+    joinedAt: null,
+    status: 'joined',
+  };
   const base: Ticket = {
     id: { project: 'example-org/sample-project-1', number: 1 },
     title: 'Sample ticket 1',

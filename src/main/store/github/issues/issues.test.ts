@@ -12,9 +12,10 @@ type IssuesStore = ReturnType<typeof createIssuesStore>;
 const PROJECT = 'example-org/demo';
 const OTHER = 'ben-example';
 const START = new Date('2026-10-24T09:15:00.000Z');
+/** The creator and a member invited from Grillo who has joined, with the dates the members file keeps (docs/store-layout.md). */
 const MEMBERS = [
-  { login: 'ada-example', role: 'developer', domains: ['platform'] },
-  { login: OTHER, role: 'product owner', domains: ['product'] },
+  { login: 'ada-example', role: 'developer', domains: ['platform'], joinedAt: '2026-10-20T09:00:00.000Z' },
+  { login: OTHER, role: 'product owner', domains: ['product'], invitedAt: '2026-10-20T09:05:00.000Z', invitedBy: 'ada-example', joinedAt: '2026-10-21T08:00:00.000Z' },
 ];
 
 function newTicket(overrides: Partial<NewTicket> = {}): NewTicket {
