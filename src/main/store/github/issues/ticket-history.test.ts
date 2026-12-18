@@ -151,6 +151,8 @@ describe('ticket history on the GitHub backend: what GitHub answers is never tru
 
   /** An `assigned` event of ticket 2 as GitHub's timeline lists it: sent to the signed-in member by the other one. */
   const assigned = (change: Record<string, unknown> = {}) => ({ event: 'assigned', assignee: { login: ME }, actor: { login: OTHER }, created_at: ASSIGNED, ...change });
+  /** The signed-in member giving ticket 2 back, at the same moment unless `change` says when. */
+  const unassigned = (change: Record<string, unknown> = {}) => ({ ...assigned({ actor: { login: ME } }), event: 'unassigned', ...change });
 
   it('reads who did the assigning from the event, whoever is signed in', async () => {
     const { store, at, github, ticket } = await projectWithTicket();
@@ -178,6 +180,10 @@ describe('ticket history on the GitHub backend: what GitHub answers is never tru
     ['no claim when the time is not in UTC', [assigned({ created_at: '2026-11-02T08:30:00+01:00' })], null],
     ['no claim when the time is a day that does not exist', [assigned({ created_at: '2026-02-30T08:30:00Z' })], null],
     ['no claim when the latest assignment has no time, never an older one', [assigned(), assigned({ created_at: null })], null],
+    ['no claim when the newest event of the holder gives the ticket back, never the hold that ended', [assigned(), unassigned({ created_at: LATER })], null],
+    ['no claim when a give-back of the holder has no time: it could be the newest', [assigned(), unassigned({ created_at: null })], null],
+    ['the assignment that follows a give-back, in whatever order they are listed', [assigned({ created_at: LATER }), unassigned()], { since: LATER, by: OTHER }],
+    ['the assignment of the holder, not a later give-back of someone else', [assigned(), unassigned({ assignee: { login: OTHER }, created_at: LATER })], { since: ASSIGNED, by: OTHER }],
     ['no claim when no event assigns the holder', [assigned({ assignee: { login: OTHER } })], null],
     ['no claim from an empty timeline', [], null],
     ['the same claim when the event is listed twice', [assigned(), assigned()], { since: ASSIGNED, by: OTHER }],
@@ -201,7 +207,7 @@ describe('ticket history on the GitHub backend: what GitHub answers is never tru
         { event: 'assigned' },
         { event: 'assigned', assignee: null, actor: null, created_at: LATER },
         { event: 'assigned', assignee: { login: 'ada example' }, created_at: LATER },
-        { event: 'unassigned', assignee: { login: ME }, created_at: LATER },
+        { event: 'unassigned', assignee: null, actor: null, created_at: LATER },
         assigned(),
       ],
       { since: ASSIGNED, by: OTHER },
@@ -298,6 +304,25 @@ describe('ticket history on the GitHub backend: what GitHub answers is never tru
     expect(github.calls.filter((call) => !call.includes('/timeline'))).toHaveLength(6);
   });
 
+  it.each<[string, number, TicketClaim | null]>([
+    ['reads the claim at the end of a timeline of 999 events, the longest it reads', 999, { since: TAKEN, by: ME }],
+    ['stops at a timeline of 1,000 events, with no claim', 1000, null],
+    ['stops at a timeline that never ends, with no claim', 2500, null],
+  ])('%s: ten calls for that ticket at most', async (_case, length, claim) => {
+    const { store, at, github, ticket } = await projectWithTicket();
+    const earlier = { event: 'assigned', assignee: 'kim-example', actor: 'kim-example', createdAt: '2026-10-25T00:00:00.000Z' } as const;
+    // The made-up GitHub lists one `labeled` event before the assignments, and the take below adds the last one.
+    github.repositories.get(PROJECT)!.issues.get(2)!.events.push(...Array.from({ length: length - 2 }, () => ({ ...earlier })));
+    at(TAKEN);
+    await store.claimTicket(ticket);
+    github.calls.length = 0;
+
+    const listed = await store.listTickets(PROJECT);
+
+    expect(listed.map((entry) => [entry.id.number, entry.assignee, entry.claim, entry.damaged ?? null])).toEqual([[2, ME, claim, null]]);
+    expect(timelineCalls(github)).toHaveLength(10);
+  });
+
   describe('a closed ticket', () => {
     const body = '### Question\n\n### Why it matters\n\n### Assumptions\n\n### Questions\n- Q2.1 Which provider?\n\n### Blocked by\n';
     const closedIssue = {
@@ -316,7 +341,7 @@ describe('ticket history on the GitHub backend: what GitHub answers is never tru
 
     it.each<[string, Record<string, unknown>, Pick<Ticket, 'closedAt' | 'closedBy'>]>([
       ['when and by whom, exactly as GitHub wrote them', {}, { closedAt: CLOSED_AT, closedBy: OTHER }],
-      ['nobody when the answer names no closer, as a list answer may', { closed_by: undefined }, { closedAt: CLOSED_AT, closedBy: null }],
+      ['nobody when the answer names no closer', { closed_by: undefined }, { closedAt: CLOSED_AT, closedBy: null }],
       ['nobody when the closer is null, as for a deleted account', { closed_by: null }, { closedAt: CLOSED_AT, closedBy: null }],
       ['a company-managed closer, whose name has an underscore', { closed_by: { login: 'ben_example' } }, { closedAt: CLOSED_AT, closedBy: 'ben_example' }],
       ['nobody when the closer name is no GitHub name', { closed_by: { login: 'ben example' } }, { closedAt: CLOSED_AT, closedBy: null }],

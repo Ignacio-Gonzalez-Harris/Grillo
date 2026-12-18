@@ -56,6 +56,11 @@ export type IssueState = 'open' | 'closed' | 'all';
 
 /** GitHub's largest page; a list of fewer items is the last page. */
 const PAGE_SIZE = 100;
+/**
+ * How many pages of a timeline a ticket's history reads: 999 events, comments included, is far more than a ticket
+ * has, and a timeline that goes on past it would otherwise be asked for without end.
+ */
+const HISTORY_TIMELINE_PAGES = 10;
 const MEMBERS_FILE = '.grillo/members.json';
 /** GitHub's name for an account that no longer exists. */
 const GHOST = 'ghost';
@@ -288,8 +293,11 @@ const json = (value: unknown): { input: string } => ({ input: JSON.stringify(val
 export type IssuesApi = ReturnType<typeof createIssuesApi>;
 
 export function createIssuesApi(gh: Gh) {
-  /** Every page of a list, `PAGE_SIZE` items at a time. */
-  async function paged<T>(path: string, parse: (value: unknown) => T[]): Promise<T[]> {
+  /**
+   * Every page of a list, `PAGE_SIZE` items at a time. With `maxPages`, a list still not at its end after that many
+   * pages is refused as a backend error instead of being read on: no further call is made.
+   */
+  async function paged<T>(path: string, parse: (value: unknown) => T[], maxPages = Number.POSITIVE_INFINITY): Promise<T[]> {
     const items: T[] = [];
     for (let page = 1; ; page++) {
       const separator = path.includes('?') ? '&' : '?';
@@ -300,6 +308,9 @@ export function createIssuesApi(gh: Gh) {
       items.push(...batch.items);
       if (batch.size < PAGE_SIZE) {
         return items;
+      }
+      if (page >= maxPages) {
+        throw new StoreError('backend', `${path} did not end after ${maxPages} pages of ${PAGE_SIZE}: it is not read further`);
       }
     }
   }
@@ -381,10 +392,11 @@ export function createIssuesApi(gh: Gh) {
 
     /**
      * The assignment events of the issue's timeline that can be read, oldest first, for the ticket's history: one
-     * call per 100 timeline events, each made once. A failure is the caller's to turn into "not known".
+     * call per 100 timeline events, each made once, and `HISTORY_TIMELINE_PAGES` calls at most: a longer timeline is
+     * refused, since its newest events are the ones not read. A failure is the caller's to turn into "not known".
      */
     readableAssignmentEvents(ref: RepositoryRef, number: number): Promise<AssignmentEvent[]> {
-      return paged(`${issuePath(ref, number)}/timeline`, parseReadableAssignmentEvents);
+      return paged(`${issuePath(ref, number)}/timeline`, parseReadableAssignmentEvents, HISTORY_TIMELINE_PAGES);
     },
 
     comments(ref: RepositoryRef, number: number): Promise<RawComment[]> {

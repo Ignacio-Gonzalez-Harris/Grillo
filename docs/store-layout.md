@@ -400,20 +400,24 @@ section 10, New stored facts).
 
 | Field of the ticket | Where it comes from |
 |---|---|
-| `claim.since` | `created_at` of the holder's `assigned` event in the issue's timeline: of their assignments, the one with the latest time |
+| `claim.since` | `created_at` of the holder's `assigned` event in the issue's timeline, when it is the newest of the holder's `assigned` and `unassigned` events |
 | `claim.by` | `actor.login` of that same event: the holder when they took the ticket, another member when it was sent to them |
 | `closedAt` | `closed_at` of the issue |
-| `closedBy` | `closed_by.login` of the issue |
+| `closedBy` | `closed_by.login` of the issue, which a list answer carries on every row too |
 
 - **When the claim is read:** by `getTicket` and `listTickets` only, for an open ticket that has an assignee: one more
-  GitHub call for each such ticket (one per 100 events of its timeline). A free ticket and a closed one have
-  `claim: null` and cost no call. The ticket a change hands back (`claimTicket`, `updateTicket` and the like) leaves
+  GitHub call for each such ticket (one per 100 events of its timeline, ten calls at most). A free ticket and a
+  closed one have `claim: null` and cost no call. The ticket a change hands back (`claimTicket`, `updateTicket` and the like) leaves
   `claim` out: read the ticket again for it.
 - **Times** are passed on exactly as GitHub wrote them (ISO 8601, UTC), never converted.
 - **What GitHub does not say stays null.** An event with no actor (an account that no longer exists) or with an actor
   whose name is no GitHub name (an app) gives `by: null`; a closed issue that names no closer gives `closedBy: null`.
-  An assignment of the holder with no time GitHub wrote as a moment in UTC gives `claim: null`, even when an older
-  assignment has one: it could be the latest. No time and no name is ever made up.
+  An `assigned` or `unassigned` event of the holder with no time GitHub wrote as a moment in UTC gives `claim: null`,
+  even when an older assignment has one: it could be the newest. No time and no name is ever made up.
+- **A hold the record does not show.** When the newest event of the holder is an `unassigned` one, the timeline does
+  not show the hold the issue says they have: `claim: null`, never the assignment of a hold that ended.
+- **A timeline of 1,000 events or more** (comments count) is not read past its tenth page: `claim: null`, since the
+  newest events are the ones not read.
 - **Names that are only passed on** (`claim.by`, `closedBy`) may hold the underscore of a company-managed account.
   The assignee of an event is checked as a GitHub login before it is compared with the holder, so a look-alike
   letter never reads as a member.
@@ -421,7 +425,7 @@ section 10, New stored facts).
   gives `claim: null`. The call is not made again, the ticket is not flagged as damaged, and a list still returns
   every ticket.
 - **Odd timelines.** Events of other kinds, of kinds added later, or of no readable shape are passed over. Events
-  listed twice or out of order change nothing: the latest time wins.
+  listed twice or out of order change nothing: the newest time wins.
 - **Open tickets** have `closedAt` and `closedBy` null, reopened ones included, whatever the issue still carries.
 - **The in-memory backend** keeps the same facts itself, at the moment of each change, and answers the same way.
 - **Not recorded:** who left a fog item out, and when. A fog or out-of-scope line is one line of text with no author

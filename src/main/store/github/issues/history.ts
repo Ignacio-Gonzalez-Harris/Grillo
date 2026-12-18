@@ -7,21 +7,21 @@ import { sameLogin } from '../repo/names';
 import type { AssignmentEvent } from './issues-api';
 
 /**
- * Since when the holder holds the ticket and who gave it to them: their `assigned` event with the latest time, in
- * whatever order and however often the timeline lists the events. Null when no event assigns the holder, and when
- * one of their assignments has no time: it could be the latest, so an older time is never given in its place.
+ * Since when the holder holds the ticket and who gave it to them: the newest of their events, when it assigns them,
+ * in whatever order and however often the timeline lists the events. Null when no event assigns the holder, when
+ * their newest event gives the ticket back (the record does not show the hold the issue says they have), and when
+ * one of their events has no time: it could be the newest, so an older assignment is never given in its place.
  */
 export function claimFrom(events: AssignmentEvent[], holder: Login): TicketClaim | null {
-  const assignments = events.filter(({ event, assignee }) => event === 'assigned' && sameLogin(assignee, holder));
-  let latest: (TicketClaim & { time: number }) | null = null;
-  for (const { at, by } of assignments) {
+  let newest: (TicketClaim & { assigns: boolean; time: number }) | null = null;
+  for (const { event, at, by } of events.filter(({ assignee }) => sameLogin(assignee, holder))) {
     if (at === null) {
       return null;
     }
     const time = Date.parse(at);
-    if (latest === null || time >= latest.time) {
-      latest = { since: at, by, time };
+    if (newest === null || time >= newest.time) {
+      newest = { since: at, by, assigns: event === 'assigned', time };
     }
   }
-  return latest === null ? null : { since: latest.since, by: latest.by };
+  return newest?.assigns ? { since: newest.since, by: newest.by } : null;
 }
