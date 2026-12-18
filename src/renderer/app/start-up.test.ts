@@ -92,8 +92,12 @@ function startGrillo(modules: ScreenRegistry, grillo: GrilloApi): HTMLElement {
 }
 
 const activeTab = (root: HTMLElement) => root.querySelector('nav [aria-current="page"]')?.textContent;
+/** The open screen's title, in the page title row the shell draws above it. */
+const openScreen = (root: HTMLElement) => root.querySelector('.page-head h3')?.textContent;
 const tab = (root: HTMLElement, label: string) =>
   [...root.querySelectorAll<HTMLElement>('nav .tab')].find((candidate) => candidate.textContent === label) as HTMLElement;
+const headerButton = (root: HTMLElement, label: string) =>
+  [...root.querySelectorAll<HTMLElement>('.app-header button')].find((candidate) => candidate.textContent === label) as HTMLElement;
 const checkingNote = (root: HTMLElement) => root.querySelector('main [role="status"]');
 
 afterEach(() => {
@@ -121,7 +125,7 @@ describe('which screen Grillo opens on', () => {
 
     expect(modules.setup.mount).toHaveBeenCalledTimes(1);
     expect(modules.project.mount).not.toHaveBeenCalled();
-    expect(activeTab(root)).toBe('Setup');
+    expect(openScreen(root)).toBe('setup-check');
     expect(checkingNote(root)).toBeNull();
     expect(fake.calls('tools:check')).toEqual([]);
   });
@@ -147,7 +151,7 @@ describe('which screen Grillo opens on', () => {
     expect(checkingNote(root)?.textContent).toBe('Checking your setup…');
     expect(checkingNote(root)?.classList.contains('card')).toBe(true);
     expect(activeTab(root)).toBeUndefined();
-    expect(root.querySelector('.titlebar .context')?.textContent).toBe('');
+    expect(openScreen(root)).toBeUndefined();
     expect(modules.setup.mount).not.toHaveBeenCalled();
     expect(modules.project.mount).not.toHaveBeenCalled();
 
@@ -156,10 +160,11 @@ describe('which screen Grillo opens on', () => {
 
     expect(modules.project.mount).toHaveBeenCalledTimes(1);
     expect(modules.setup.mount).not.toHaveBeenCalled();
-    expect(activeTab(root)).toBe('Project');
+    expect(openScreen(root)).toBe('project-creation');
     expect(checkingNote(root)).toBeNull();
     expect(fake.calls('tools:check').map(([, payload]) => payload)).toEqual([{ force: false }]);
-    expect(fake.calls('tools:identity')).toHaveLength(1);
+    // Once for the check, once for the member's name in the header.
+    expect(fake.calls('tools:identity')).toHaveLength(2);
   });
 
   it('opens Project when GitHub shares no email, as Continue does not ask for one either', async () => {
@@ -193,7 +198,7 @@ describe('which screen Grillo opens on', () => {
 
     expect(modules.setup.mount).toHaveBeenCalledTimes(1);
     expect(modules.project.mount).not.toHaveBeenCalled();
-    expect(activeTab(root)).toBe('Setup');
+    expect(openScreen(root)).toBe('setup-check');
     expect(fake.calls('settings:set')).toEqual([]);
     expect(stored[SETUP_FINISHED]).toBe(true);
   });
@@ -293,21 +298,39 @@ describe('from a first launch to later starts, through the real setup check', ()
     expect(again.setup.mount).not.toHaveBeenCalled();
   });
 
-  it('lets a member open Setup by hand after a passing start, and Continue there goes to Project', async () => {
+  it('lets a member open the setup check from Settings after a passing start, and Continue there goes to Project', async () => {
     const stored = { [SETUP_FINISHED]: true };
     const modules = realScreens();
     const root = startGrillo(modules.registry, fakeGrillo(stored).grillo);
     await flush();
 
-    tab(root, 'Setup').click();
+    headerButton(root, 'Settings').click();
     await flush();
 
-    expect(activeTab(root)).toBe('Setup');
+    expect(headerButton(root, 'Settings').getAttribute('aria-current')).toBe('page');
     expect(root.querySelector('main .update-card')).not.toBeNull();
     continueButton(root).click();
     await flush();
-    expect(activeTab(root)).toBe('Project');
+    expect(headerButton(root, 'Settings').hasAttribute('aria-current')).toBe(false);
+    expect(openScreen(root)).toBe('project-creation');
     expect(modules.project.mount).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the first-run header, with no Help, Settings or tab bar, until set-up is finished', async () => {
+    const stored: Record<string, unknown> = {};
+    const modules = realScreens();
+    const root = startGrillo(modules.registry, fakeGrillo(stored).grillo);
+    await flush();
+    const visible = (selector: string) => !(root.querySelector<HTMLElement>(selector)?.hidden ?? true);
+
+    expect([visible('.app-header .app-name'), visible('.app-header .person'), headerButton(root, 'Settings').hidden]).toEqual([true, false, true]);
+    expect(root.querySelector<HTMLElement>('nav.tabbar')?.hidden).toBe(true);
+
+    continueButton(root).click();
+    await flush();
+
+    expect(headerButton(root, 'Settings').hidden).toBe(false);
+    expect(root.querySelector<HTMLElement>('nav.tabbar')?.hidden).toBe(false);
   });
 });
 
@@ -328,26 +351,24 @@ describe('the tab bar', () => {
     waiting: false,
   }));
 
-  it('has Project first and Setup last, after "+" and every agent tab, outside the strip that scrolls', async () => {
+  it('has Map first and "+" last, after every agent tab, in a strip that scrolls, with Settings in the header', async () => {
     useRealStylesheets();
     const fake = fakeGrillo({}, { 'agents:list': () => manyAgents });
     const root = startGrillo(screens().registry, fake.grillo);
+    shells[0].navigate('map');
     await flush();
 
     const nav = root.querySelector('nav') as HTMLElement;
     const tabs = [...nav.querySelectorAll<HTMLElement>('.tab')];
-    expect(tabs[0].textContent).toBe('Project');
-    expect(tabs.at(-1)?.textContent).toBe('Setup');
-    expect(tabs.at(-2)?.textContent).toBe('+');
-    expect(tabs).toHaveLength(manyAgents.length + 6);
+    expect(tabs[0].textContent).toBe('Map');
+    expect(tabs.at(-1)?.textContent).toBe('+');
+    expect(tabs).toHaveLength(manyAgents.length + 4);
 
     const strip = nav.querySelector('.tab-strip') as HTMLElement;
-    const setup = tab(root, 'Setup');
-    expect(setup.parentElement).toBe(nav);
-    expect(strip.contains(setup)).toBe(false);
     expect(strip.contains(nav.querySelector('.agent-tabs'))).toBe(true);
     expect(strip.contains(nav.querySelector('.add'))).toBe(true);
     expect(getComputedStyle(strip).overflowX).toBe('auto');
     expect(getComputedStyle(nav).overflowX).not.toBe('auto');
+    expect(nav.contains(headerButton(root, 'Settings'))).toBe(false);
   });
 });

@@ -18,13 +18,22 @@ describe('the app window frame', () => {
     expect(windowFrameOptions(platform).titleBarStyle).toBe('hidden');
   });
 
-  it("draws the Windows minimise, maximise and close buttons inside Grillo's title bar, in token colours", () => {
+  it("draws the Windows minimise, maximise and close buttons inside Grillo's header, in its fill and at its height", () => {
     expect(windowFrameOptions('win32').titleBarOverlay).toEqual({
-      color: token('color-glass-fill'),
+      color: token('color-glass-fill-strong'),
       symbolColor: token('color-text'),
-      // The title bar's height: the logo between its top and bottom padding.
-      height: pixels('space-3') + pixels('size-logo') + pixels('space-3'),
+      // The header's height: a control between its top and bottom padding.
+      height: pixels('space-2') + pixels('size-control-height') + pixels('space-2'),
     });
+  });
+
+  it('copies the height and fill the header itself is drawn with', () => {
+    const shellCss = readFileSync(resolve('src/renderer/app/shell.css'), 'utf8');
+    const headerRule = /^\.app-header \{([^}]*)\}/m.exec(shellCss)?.[1] ?? '';
+
+    expect(headerRule).toContain('min-height: calc(var(--size-control-height) + var(--space-2) + var(--space-2));');
+    expect(headerRule).toContain('background: var(--color-glass-fill-strong);');
+    expect(headerRule).toContain('box-sizing: border-box;');
   });
 
   it("keeps the Mac buttons, placed inside Grillo's title bar, and tells the page where they are", () => {

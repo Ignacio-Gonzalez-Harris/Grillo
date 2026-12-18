@@ -331,7 +331,7 @@ describe('the map screen: starting a live meeting', () => {
 
     expect(document.querySelector('.tab.active')?.textContent).toContain(MEETING_AGENT_TITLE);
     expect(meetingPanel()?.hidden).toBe(false);
-    expect(text(document.querySelector('.titlebar .project'))).toBe(PROJECT);
+    expect(text(document.querySelector('.app-header .project-name'))).toBe((await store.getProject(PROJECT)).name);
   });
 });
 
