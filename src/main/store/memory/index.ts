@@ -792,6 +792,10 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
     async listAnswers(id) {
       return clone(ticket(id, false).answers);
     },
+    async listProjectAnswers(id) {
+      const tickets = [...project(id).tickets.values()].sort((a, b) => a.ticket.id.number - b.ticket.id.number);
+      return clone(tickets.flatMap((entry) => entry.answers));
+    },
     async updateAnswer(id, answerId, text) {
       const answer = comment(ticket(id).answers, answerId);
       answer.text = text;

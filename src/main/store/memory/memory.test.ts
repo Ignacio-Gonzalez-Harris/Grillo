@@ -971,6 +971,27 @@ describe('in-memory store: answers, discussions and decisions', () => {
     expect(await store.listProjectPickupComments(PROJECT)).toEqual([first, later]);
   });
 
+  it('lists every answer of the open and closed tickets of the project once in one call, in ticket order, as each ticket gives them', async () => {
+    const { store, ticket } = await projectWithTicket();
+    const other = await store.createTicket(PROJECT, newTicket({ title: 'Pricing' }));
+    const unanswered = await store.createTicket(PROJECT, newTicket({ title: 'Hosting' }));
+    const settled = await store.createAnswer(other.id, { question: 'Q3.1', text: 'Paid', sources: ['S2'], via: null, fromComment: null });
+    const typed = await store.createAnswer(ticket, { question: 'Q2.1', text: 'GitHub', sources: ['S1', 'S4'], via: 'generic-agent', fromComment: null });
+    const later = await store.createAnswer(ticket, { question: 'Q2.2', text: 'No', sources: [], via: null, fromComment: null });
+    await store.createDiscussion(ticket, { question: 'Q2.1', transcript: 'We talked', sessionFile: null, sources: ['S1'], via: null });
+    await store.closeTicket(other.id);
+
+    const answers = await store.listProjectAnswers(PROJECT);
+
+    expect(answers).toEqual([typed, later, settled]);
+    expect(answers).toEqual([...(await store.listAnswers(ticket)), ...(await store.listAnswers(other.id)), ...(await store.listAnswers(unanswered.id))]);
+    expect(answers.map(({ ticket: { number }, question, sources }) => [number, question, sources])).toEqual([
+      [2, 'Q2.1', ['S1', 'S4']],
+      [2, 'Q2.2', []],
+      [3, 'Q3.1', ['S2']],
+    ]);
+  });
+
   it.each([
     ['an answer', (store: Store, ticket: TicketId) =>
       store.createAnswer(ticket, { question: 'Q2.9', text: 'x', sources: [], via: null, fromComment: null })],

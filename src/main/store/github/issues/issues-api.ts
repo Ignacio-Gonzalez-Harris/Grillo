@@ -403,7 +403,11 @@ export function createIssuesApi(gh: Gh) {
       return refusing(paged(`${issuePath(ref, number)}/comments`, parseComments), noIssue(ref, number));
     },
 
-    /** Every comment on every issue of the repository, oldest first: one listing instead of one per issue. */
+    /**
+     * Every comment on every issue and pull request of the repository, oldest first: one listing instead of one per
+     * issue, read to its last page however long. A page GitHub fails to give refuses the whole listing: no part of it
+     * is ever handed back as if it were all.
+     */
     repositoryComments(ref: RepositoryRef): Promise<RepositoryComment[]> {
       return refusing(paged(`${repoPath(ref)}/issues/comments`, parseRepositoryComments), `No repository ${projectIdOf(ref)}`);
     },

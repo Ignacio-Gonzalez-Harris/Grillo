@@ -80,6 +80,7 @@ export const STORE_METHODS = [
   'removeQuestion',
   'createAnswer',
   'listAnswers',
+  'listProjectAnswers',
   'updateAnswer',
   'deleteAnswer',
   'createDiscussion',
