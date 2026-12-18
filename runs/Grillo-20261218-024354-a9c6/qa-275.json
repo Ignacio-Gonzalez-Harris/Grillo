@@ -1,0 +1,13 @@
+{
+  "run_id": "Grillo-20261218-024354-a9c6",
+  "issue": 275,
+  "title": "One reading of where a project stands and what waits for you, for Home and the navigation",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 361,
+  "merged_at": "2026-12-18T03:24:51Z",
+  "merge_commit": "29c92e57f04fbf018bd09e830614da3084e2645f",
+  "seam": "src/renderer/project-summary/",
+  "story": "This story adds a module that reads where the open project stands and what waits for the person: its stage, ticket counts, what is new. No screen, command or request changed; nothing in the running app calls it until the Home, navigation and People stories use it.",
+  "checks": [],
+  "no_qa_reason": "The story adds a module with no screen, command or request; nothing in the running app calls it yet."
+}

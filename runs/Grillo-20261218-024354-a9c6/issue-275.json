@@ -1,0 +1,53 @@
+{
+  "run_id": "Grillo-20261218-024354-a9c6",
+  "issue": 275,
+  "title": "One reading of where a project stands and what waits for you, for Home and the navigation",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-18T02:43:54Z",
+  "finished_at": "2026-12-18T03:24:51Z",
+  "outcome": "merged",
+  "pr": 361,
+  "summary": "A new module with no screen gives one reading of the open project: its stage, the ticket counts (settled, with someone, free, waiting), what waits for the person, and markers for a new PRD version and new members. Home, the navigation row and People will read from it.",
+  "agents": [
+    {
+      "name": "dev-275",
+      "model": "fable",
+      "tokens_total": 277197,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-275-r1",
+      "model": "fable",
+      "tokens_total": 226265,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1047,
+    "review_seconds": 559,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/project-summary/",
+      "what": "The 'building' stage ends at the first ticket, so Home could offer 'Sort the tickets' while the building agent is still writing them.",
+      "why": "No stored fact says the builder has finished until agents report 'Finished' themselves (decision record, the agents section).",
+      "owner": "unowned — next harvest"
+    },
+    {
+      "severity": "medium",
+      "area": "src/renderer/project-summary/",
+      "what": "A member who is only invited, not yet joined, reads as 'new' once they appear after the laptop's first look, so Home could say someone joined who has not; and a person invited before the first look never reads as new when they do join.",
+      "why": "'Joined when' was not stored yet; issue #272 (project name and member dates) stores it.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
