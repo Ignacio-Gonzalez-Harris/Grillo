@@ -63,6 +63,8 @@ The mark stored on a change, `(<login>, via generic agent, <date>)`, keeps its w
   a new version installs by itself at the next restart. Ask: Grillo asks first. A new laptop starts on **Ask**. It
   replaces the on/off auto-update setting (a stored "on" reads as Auto, anything else as Ask). On a Mac, Auto asks
   too and the member installs by hand, because the Mac build is not signed (owner's decision, 2026-12-18).
+- **Speech-to-text updates follow the same Updates choice**; the separate setting for them (automatic, ask, never)
+  goes away, and its stored value is no longer read.
 - An update is offered as a pill in the header with a small card, never as a pop-up over the work. Downloading and
   restarting are two separate acts.
 - **Speech-to-text is downloaded in the background right after set-up**, not at the first recording (owner's
