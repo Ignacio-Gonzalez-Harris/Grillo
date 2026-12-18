@@ -7,7 +7,7 @@ import { parse as parseYaml } from 'yaml';
 import { type IssueComment, parseComment } from '../../../src/main/store/github/issues/bodies';
 import { parseSource } from '../../../src/main/store/github/repo/records';
 import { readCommandCatalogue } from '../catalogue';
-import { checkProjectFixture, readFixtureFolder } from '../fixture-check';
+import { checkProjectFixture, finishedAgentOf, readFixtureFolder } from '../fixture-check';
 
 /**
  * The generic agent's skill file, checked without the model: the SKILL.md frontmatter and command against the
@@ -80,13 +80,14 @@ function genericRunProblems(beforeFiles: Record<string, string>, afterFiles: Rec
   const after = checkProjectFixture(afterFiles);
   const mark = markOf(member);
 
-  // Files: sources are only added, and nothing else in the Grillo folder changes.
+  // Files: sources are only added, the run's closing step adds its finished file, and nothing else changes.
   for (const path of new Set([...Object.keys(beforeFiles), ...Object.keys(afterFiles)])) {
     const isRecordFile = path === MANIFEST || path.startsWith('issues/') || path.startsWith('comments/');
     if (isRecordFile || beforeFiles[path] === afterFiles[path]) {
       continue;
     }
-    if (beforeFiles[path] !== undefined || !path.startsWith(SOURCES_FOLDER)) {
+    const mayBeAdded = path.startsWith(SOURCES_FOLDER) || finishedAgentOf(path, afterFiles) !== undefined;
+    if (beforeFiles[path] !== undefined || !mayBeAdded) {
       problems.push(`the run changed or removed the file ${path}`);
     }
   }

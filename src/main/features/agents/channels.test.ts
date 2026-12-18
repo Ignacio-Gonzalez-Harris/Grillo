@@ -46,7 +46,7 @@ describe('agent IPC channels', () => {
     ptys[0].print('claude says hi');
 
     expect(output).toEqual([{ id, data: 'claude says hi' }]);
-    expect(lists.at(-1)).toEqual([{ id, kind: 'task', title: request.title, folder: request.folder, waiting: false }]);
+    expect(lists.at(-1)).toEqual([{ id, kind: 'task', title: request.title, folder: request.folder, waiting: false, state: 'working' }]);
     await expect(grillo.invoke('agents:list', undefined)).resolves.toEqual(lists.at(-1));
   });
 
@@ -159,7 +159,7 @@ describe('agent IPC channels over the chosen runtime', () => {
     expect(chats).toHaveLength(2);
     expect(ptys).toEqual([]);
     await expect(grillo.invoke('agents:list', undefined)).resolves.toEqual(
-      ids.map((id) => ({ id, kind: 'task', title: request.title, folder: request.folder, waiting: false, runtime: 'chat' })),
+      ids.map((id) => ({ id, kind: 'task', title: request.title, folder: request.folder, waiting: false, state: 'working', runtime: 'chat' })),
     );
   });
 

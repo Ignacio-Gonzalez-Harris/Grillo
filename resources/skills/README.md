@@ -1,7 +1,7 @@
 # Grillo's skills: commands, the screen-to-agent protocol and the map-done rule
 
 Every Grillo skill and every screen that starts or drives an agent follows this file. It holds four things:
-the command each skill answers to, the messages a screen types into a running agent, the message a running agent
+the command each skill answers to, the messages a screen types into a running agent, the messages a running agent
 leaves for a screen, and the rule every skill applies after closing a ticket. The records the skills read and write are in `docs/store-layout.md`; the
 product is the PRD (`docs/PRDs/PRD.md`). A change here is a change to every skill and screen that uses it.
 
@@ -89,14 +89,17 @@ are the messages a screen types, and what the agent must do with each.
 
 ## Agent-to-screen protocol
 
-A running agent tells a screen something by writing one small file beside its hold on the ticket
-(`grillo-meeting`, "Holding a ticket in this session"), inside the project folder's `.git`, so it is never committed.
+A running agent tells a screen something by writing one small file inside the project folder's `.git`, so it is
+never committed: beside its hold on the ticket (`grillo-meeting`, "Holding a ticket in this session"), or in its own
+folder, `.git/grillo-agents/<agent id>/`, where `<agent id>` is the `GRILLO_AGENT_ID` it was started with.
 A file works on both agent runtimes, where a line of chat would reach a screen only from a chat agent, and the
-default runtime is the terminal. The screen reads it when the agent goes quiet.
+default runtime is the terminal. The screen reads it when the agent goes quiet. An agent writes these files, so Grillo
+reads each as untrusted: anything but the exact shape below says nothing, and none of it is ever shown as it stands.
 
 | Message | Exact file | Written by | What the file holds | What the screen does |
 |---|---|---|---|---|
 | Question at hand | `.git/meeting-holds/<session id>/<ticket number>/question` | `/grillo-meeting`, just before it asks a question | One line, `<n> of <m>`: this question's place among the ticket's live questions in their order, answered ones counted, and how many there are (`2 of 3`) | The meeting screen's question card shows the ticket's title and domain tags from the store and `Question <n> of <m>`. A missing file or any other content shows the title and tags with no count. The file goes when the agent lets go of its hold. |
+| Finished | `.git/grillo-agents/<agent id>/finished` | `/grillo-generic`, `/grillo-wayfinder <path to source file>`, `/grillo-answer <ticket number>` and `/grillo-answer pickup`, as their closing step ("Telling Grillo you have finished" in each skill), once everything the agent was started for is done and it waits for nothing from the member | Nothing: the file is empty, and its being there is the message | Every screen that shows an agent's state: an agent that goes quiet with no choice open reads "Finished" when the file is there, and "Needs you" without it. A folder or a link in its place, or a file with anything in it, reads "Needs you", and its content is never read. New output takes the agent back to "Working" and Grillo deletes the file, so the agent writes it again when that work is done too. An agent of any other skill reads "Needs you" when it goes quiet. |
 
 ## The map-done rule
 

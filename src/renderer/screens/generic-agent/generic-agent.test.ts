@@ -139,7 +139,7 @@ describe('generic agent tab: Naming the new tab', () => {
 
     expect(GENERIC_COMMAND).toBe('/grillo-generic');
     expect(starts).toEqual([
-      { kind: 'generic', folder: folderOf(PROJECT), firstMessage: GENERIC_COMMAND, title: 'Generic · Sample customer email' },
+      { kind: 'generic', folder: folderOf(PROJECT), firstMessage: GENERIC_COMMAND, title: 'Sample customer email' },
     ]);
     expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'agent-1' } });
   });
@@ -157,7 +157,7 @@ describe('generic agent tab: Naming the new tab', () => {
 
     typeName(dialog(), 'Sample hallway note');
     await pressEnter();
-    expect(starts.map((start) => start.title)).toEqual(['Generic · Sample hallway note']);
+    expect(starts.map((start) => start.title)).toEqual(['Sample hallway note']);
   });
 
   it('starts the agent in the project the screen was opened with', async () => {

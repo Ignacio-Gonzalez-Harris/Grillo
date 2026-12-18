@@ -571,7 +571,7 @@ describe('holding a ticket in a live session', () => {
     const [tell] = codeBlocksOf(sectionOf(await read('SKILL.md'), QUESTION_AT_HAND)).map((block) => block.trim());
     const file = `.git/meeting-holds/<session id>/<ticket number>/${QUESTION_FILE}`;
 
-    expect(rows.map((row) => row[0])).toEqual(['Question at hand']);
+    expect(rows.map((row) => row[0])).toEqual(['Question at hand', 'Finished']);
     expect(rows[0].join(' ')).toContain(`\`${file}\``);
     expect(rows[0].join(' ')).toContain('`<n> of <m>`');
     expect(tell).toContain(file);

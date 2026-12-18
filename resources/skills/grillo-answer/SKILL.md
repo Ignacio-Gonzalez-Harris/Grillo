@@ -140,7 +140,8 @@ Re-read the ticket and every comment, fresh from GitHub, then:
 - **Either way**, then let go of its hold (`grillo-wayfinder`, "Holding a ticket on this laptop"), so another
   grilling agent on this laptop may take it; a ticket you never claimed here has no hold of yours to let go of.
 
-After done, **an own-time agent stops**: report, and take no other ticket.
+After done, **an own-time agent stops**: report, take no other ticket, and take the closing step
+([Telling Grillo you have finished](#telling-grillo-you-have-finished)).
 
 ## The comment pickup: `/grillo-answer pickup`
 
@@ -229,6 +230,26 @@ Short, one fact per line, tickets by title:
    its open questions; then whether the map is done.
 2. **Pickup:** each comment turned into an answer, with its author and the question it answered; each ticket closed,
    with its gist; the comments left waiting and why; whether the map is done.
+
+After the report of either, with nothing left to ask the runner, take the closing step:
+[Telling Grillo you have finished](#telling-grillo-you-have-finished).
+
+## Telling Grillo you have finished
+
+Grillo shows the member in one word what you are doing: Working, Needs you or Finished. Whenever you go quiet it reads
+"Needs you", unless you have said you finished. Say it only once everything you were started for is done and you wait
+for nothing from the member: no question asked, no yes pending, no choice on the screen. Then, after your report and
+as the very last thing you do, run this command in the project folder, in bash (Git Bash on Windows):
+
+```bash
+case "$GRILLO_AGENT_ID" in ''|*[!A-Za-z0-9_-]*) ;; *) mkdir -p ".git/grillo-agents/$GRILLO_AGENT_ID" && : > ".git/grillo-agents/$GRILLO_AGENT_ID/finished" ;; esac
+```
+
+Run it exactly as written: it takes no name, no ticket and no words of yours or anyone else's, so put nothing into it.
+It writes one empty file inside `.git`, which is never committed, under the id Grillo started you with
+(`GRILLO_AGENT_ID`); started any other way it writes nothing. Never run it while you wait for an answer: a wrong
+"Finished" makes the member walk away from an open question, and a wrong "Needs you" only costs them a glance. When the
+member writes to you again Grillo takes the file away, so run the command again once that work is done too.
 
 ## Mistakes to avoid
 

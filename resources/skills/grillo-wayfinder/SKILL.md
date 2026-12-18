@@ -234,7 +234,8 @@ the map, the tickets and their questions **alone**: no conversation is needed be
    `when:`, `where:`, an empty line, then the idea word for word; its code is its file name (`S1`). If the file is
    missing or not in that shape, say so and stop.
 3. **If the map already exists**, never create a second one: work this source into the existing map (steps 5 and 7
-   against the tickets already there, with the duplicate search), then run the structure-section step and stop.
+   against the tickets already there, with the duplicate search), then run the structure-section step and stop as
+   step 9 does.
 4. Read `.grillo/structure.json`.
 5. **Survey wide before deep.** For every structure section, list the decisions the PRD still needs from this idea.
    Sort each into a ticket (with its questions), a fog line or out of scope. Group questions on one topic into one
@@ -246,7 +247,8 @@ the map, the tickets and their questions **alone**: no conversation is needed be
    with no open blocker form the frontier.
 8. Run the structure-section step.
 9. **Stop.** Settle nothing in this session. Report the map's title with its link, the frontier tickets by title, and
-   how many fog lines remain. The member's next step is the tagging round on the map screen.
+   how many fog lines remain. The member's next step is the tagging round on the map screen. Then take the closing
+   step: [Telling Grillo you have finished](#telling-grillo-you-have-finished).
 
 ## Working a ticket (the engine every grilling skill follows)
 
@@ -351,6 +353,23 @@ the agent's job, never left to the screen.
 ## Reporting back
 
 Short, one fact per line: what changed first; tickets by title; anything blocked and on whom; then the one next step.
+
+## Telling Grillo you have finished
+
+Grillo shows the member in one word what you are doing: Working, Needs you or Finished. Whenever you go quiet it reads
+"Needs you", unless you have said you finished. Say it only once everything you were started for is done and you wait
+for nothing from the member: no question asked, no yes pending, no choice on the screen. Then, after your report and
+as the very last thing you do, run this command in the project folder, in bash (Git Bash on Windows):
+
+```bash
+case "$GRILLO_AGENT_ID" in ''|*[!A-Za-z0-9_-]*) ;; *) mkdir -p ".git/grillo-agents/$GRILLO_AGENT_ID" && : > ".git/grillo-agents/$GRILLO_AGENT_ID/finished" ;; esac
+```
+
+Run it exactly as written: it takes no name, no ticket and no words of yours or anyone else's, so put nothing into it.
+It writes one empty file inside `.git`, which is never committed, under the id Grillo started you with
+(`GRILLO_AGENT_ID`); started any other way it writes nothing. Never run it while you wait for an answer: a wrong
+"Finished" makes the member walk away from an open question, and a wrong "Needs you" only costs them a glance. When the
+member writes to you again Grillo takes the file away, so run the command again once that work is done too.
 
 ## Mistakes to avoid
 

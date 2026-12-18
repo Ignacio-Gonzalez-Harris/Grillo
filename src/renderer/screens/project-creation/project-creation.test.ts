@@ -271,7 +271,7 @@ describe('project creation: a new repository', () => {
         kind: 'grilling',
         folder: '/memory/Grillo/example-org/sample-project-1',
         firstMessage: '/grillo-wayfinder .grillo/sources/S1.md',
-        title: 'Grilling · Sample project 1',
+        title: 'Interview · Sample project 1',
       },
     ]);
     expect(settings.get(LAST_MEMBERSHIP_KEY, null)).toEqual({ project, role: 'Sample role A', domains: ['product'] });
@@ -445,7 +445,7 @@ describe('project creation: connecting an existing repository', () => {
       where: 'a transcript, given when the project was created',
       text: 'Sample transcript line 1: a made-up kick-off remark.',
     });
-    expect(starts[0]).toMatchObject({ firstMessage: '/grillo-wayfinder .grillo/sources/S1.md', title: 'Grilling · example-org/team-code' });
+    expect(starts[0]).toMatchObject({ firstMessage: '/grillo-wayfinder .grillo/sources/S1.md', title: 'Interview · example-org/team-code' });
   });
 
   it('offers to open a repository that already holds a Grillo project instead of starting a second one', async () => {
@@ -806,7 +806,7 @@ describe('project creation: starting the grilling agent again', () => {
       kind: 'grilling',
       folder: '/memory/Grillo/example-org/sample-project-1',
       firstMessage: '/grillo-wayfinder .grillo/sources/S1.md',
-      title: 'Grilling · Sample project 1',
+      title: 'Interview · Sample project 1',
     });
     expect((await store.listSources(PROJECT)).map((source) => source.code)).toEqual(['S1']);
 
@@ -921,7 +921,7 @@ describe('project creation: editing the structure of an existing project', () =>
 
     expect((await store.getStructure(project)).sections.at(-1)).toEqual({ name: 'Sample added section', note: '' });
     expect(starts).toEqual([
-      { kind: 'grilling', folder: '/memory/Grillo/example-org/sample-project-1', firstMessage: '/grillo-prd regenerate', title: 'Grilling · PRD' },
+      { kind: 'grilling', folder: '/memory/Grillo/example-org/sample-project-1', firstMessage: '/grillo-prd regenerate', title: 'Interview · PRD' },
     ]);
     expect(navigate).toHaveBeenCalledWith('prd', { project });
   });
