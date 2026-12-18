@@ -27,6 +27,27 @@ const MEMBERS_WITH_DATES = JSON.stringify([
   { login: 'ben-example', role: 'product', domains: [], invitedAt: '2026-10-24T09:20:00.000Z', invitedBy: 'ada-example' },
 ]);
 
+/**
+ * A PRD version file that says why it was written and who asked (docs/store-layout.md): two Markdown comment lines
+ * after the header's empty line, where a Grillo that knows nothing of them reads them as part of the body.
+ */
+const VERSION_WITH_WHY = [
+  'version: 2',
+  'date: 2026-10-26T15:00:00.000Z',
+  '',
+  '[//]: # (grillo:asked-by: ada-example)',
+  '[//]: # (grillo:reason: asked)',
+  '',
+  '# Elm Street tool share',
+  '',
+  '## Flows',
+  '',
+  '- A member borrows at the shed with their garden key card. [S2, Q2.1]',
+  '',
+  '<!-- grillo:appendix -->',
+  '# Audit appendix',
+].join('\n');
+
 function refusal(read: () => unknown): StoreError {
   try {
     read();
@@ -135,6 +156,14 @@ describe('Grillo folder records', () => {
     expect(parsePrdVersion(twoMarkers, FILE)).toMatchObject({ body: 'Body', appendix: `Appendix\n${marker}\nmore` });
     expect(parsePrdVersion('version: 1\ndate: d\n\nOnly a body', FILE)).toMatchObject({ body: 'Only a body', appendix: '' });
     expect(parsePrdVersion(`version: 1\ndate: d\n\n${marker}\nAppendix`, FILE)).toMatchObject({ body: '', appendix: 'Appendix' });
+  });
+
+  it('reads a PRD version that says why it was written and who asked without an error, and writes it back byte for byte', () => {
+    const version = parsePrdVersion(VERSION_WITH_WHY, FILE);
+
+    expect(version).toMatchObject({ number: 2, date: '2026-10-26T15:00:00.000Z', appendix: '# Audit appendix' });
+    expect(version.body.endsWith('# Elm Street tool share\n\n## Flows\n\n- A member borrows at the shed with their garden key card. [S2, Q2.1]\n')).toBe(true);
+    expect(formatPrdVersion(version)).toBe(VERSION_WITH_WHY);
   });
 
   it.each([

@@ -623,6 +623,20 @@ describe('GitHub repository backend: lists that survive one damaged record', () 
     await expect(store.listPrdVersions(PROJECT)).resolves.toEqual([{ ...first, score: SCORE }, second]);
   });
 
+  it('reads a PRD version that says why it was written and who asked, and does not flag it as damaged', async () => {
+    const { store, seed } = await setup();
+    const file = 'version: 1\ndate: 2026-10-26T15:00:00.000Z\n\n[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason: asked)\n\n# PRD\n\n<!-- grillo:appendix -->\n# Audit';
+    seed(PROJECT, {}, undefined, { '.grillo/prd/v1.md': file });
+
+    const [listed] = await store.listPrdVersions(PROJECT);
+    const read = await store.getPrdVersion(PROJECT, 1);
+
+    expect(listed.damaged).toBeUndefined();
+    expect(listed).toMatchObject({ number: 1, date: '2026-10-26T15:00:00.000Z', appendix: '# Audit', score: null });
+    expect(listed.body.endsWith('# PRD\n')).toBe(true);
+    expect(read).toEqual(listed);
+  });
+
   it('flags a PRD version whose own file is damaged with nothing but its number', async () => {
     const { store, seed } = await setup();
     const repository = seed();
