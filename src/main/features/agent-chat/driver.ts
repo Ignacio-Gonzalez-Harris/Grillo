@@ -8,6 +8,7 @@ import type {
   StartChatAgentRequest,
 } from '../../../shared/agent-chat';
 import { AGENT_ID_VARIABLE, AGENT_KINDS } from '../../../shared/agents';
+import { plainLine, REACH_SENTENCES, sortPermission } from './permission-reach';
 import { createLineSplitter, parseEventLine, type StreamEvent } from './stream';
 
 /**
@@ -107,6 +108,8 @@ interface PendingRequest {
 
 interface RunningChatAgent {
   id: ChatAgentId;
+  /** The project folder the agent was started in: what "inside the project" means for its permission requests. */
+  folder: string;
   process: ChatProcess;
   /** Every control request id Claude Code has sent, so a repeated one is caught. */
   seenRequestIds: Set<string>;
@@ -143,6 +146,25 @@ function assertValidRequest(request: StartChatAgentRequest): void {
   if (!valid) {
     throw new Error('Invalid chat agent start request: it needs a known kind, a folder and a first message');
   }
+}
+
+/**
+ * A tool request as the window gets it: sorted by Grillo into its kind of step, with a sentence that is never empty.
+ * The agent's own words stay one plain line, and Grillo's sentence comes from the kind alone. Whatever Claude Code
+ * suggests for remembering an answer is left behind: every step asks (the decision record for the UX redesign).
+ */
+function permissionMessage(agent: RunningChatAgent, event: Extract<StreamEvent, { kind: 'permission' }>): ChatMessage {
+  const reach = sortPermission(event.toolName, event.input, { folder: agent.folder });
+  const description = plainLine(event.description);
+  return {
+    type: 'permission',
+    id: event.requestId,
+    toolName: event.toolName,
+    input: event.input,
+    description,
+    reach,
+    sentence: description === '' ? REACH_SENTENCES[reach] : description,
+  };
 }
 
 /** The `answers` field Claude Code expects: question text → chosen label, for every question asked. */
@@ -243,13 +265,7 @@ export function createClaudeChatDriver(deps: ChatDriverDeps): ChatDriver {
       case 'permission':
         if (!claimRequestId(agent, event.requestId)) return;
         pending.set(event.requestId, { agentId: agent.id, kind: 'permission', input: event.input, questions: [] });
-        tell({
-          type: 'permission',
-          id: event.requestId,
-          toolName: event.toolName,
-          input: event.input,
-          description: event.description,
-        });
+        tell(permissionMessage(agent, event));
         return;
       case 'refused-request':
         if (!claimRequestId(agent, event.requestId)) return;
@@ -289,6 +305,7 @@ export function createClaudeChatDriver(deps: ChatDriverDeps): ChatDriver {
     const process = deps.spawnProcess(claude, CHAT_FLAGS, { cwd: request.folder, env: { ...deps.env, [AGENT_ID_VARIABLE]: id } });
     const agent: RunningChatAgent = {
       id,
+      folder: request.folder,
       process,
       seenRequestIds: new Set(),
       awaitingResponses: new Set(),

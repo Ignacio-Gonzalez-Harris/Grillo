@@ -530,6 +530,19 @@ an answer took it.
   code and the last lines of its stderr) and `error` (a line it could not read; the agent carries on). A withdrawal
   for a request Claude Code never sent, or one with no id, is an `error`; one for a request already answered is
   ignored. Every raw line also goes out on `agent-chat:raw`, for the "show terminal" switch.
+- **The kind of each step:** every `permission` message carries `reach`, Grillo's own sorting of the step into
+  `reads` (it only reads), `changes` (it changes the project) or `runs` (it runs something on the laptop), and a
+  `sentence` that is never empty: the agent's own description as one plain line, or Grillo's fixed sentence for that
+  kind when the agent gave none. The sorting is one strict table (`src/main/features/agent-chat/permission-table.ts`):
+  Claude Code's reading tools and the listed `gh` and `git` commands that only read are `reads`; file edits inside
+  the project folder and the listed `gh` and `git` commands that write are `changes`; everything else is `runs`,
+  including a known command with a pipe, a redirect, a second command or an unlisted flag, a file outside the
+  project folder, an edit inside its `.git` or `.claude` folder (programs can be started from there), a file named
+  like a Windows device (`CON`, `NUL`, `COM1`, `LPT1`, with any extension, on every system), a step that sends or
+  stages a secrets file (`.env` or `.env.<anything>`, except `.env.example`) or stages a folder or everything (`git
+  add .`, `-A`, `-u`), and every tool or subcommand the table does not name. The chat
+  view does not show the kind yet; the prompt still reads "Asks permission". Every step asks: nothing remembers an
+  answer, and a second equal step asks again.
 - **Answering:** `agent-chat:answer` with the question's id and the chosen label (or free text; with several
   questions, question text to answer), `agent-chat:allow` and `agent-chat:deny` with the permission's id. Deny also
   dismisses a question. Each id is answered once; a second answer, an unknown id or an empty answer comes back as
