@@ -1,0 +1,46 @@
+{
+  "run_id": "Grillo-20261218-034207-f3fc",
+  "issue": 268,
+  "title": "The download page's install guide: numbered steps for your system, the warning explained",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-18T04:00:30Z",
+  "finished_at": "2026-12-18T04:32:12Z",
+  "outcome": "merged",
+  "pr": 368,
+  "summary": "The download page's Install section now shows five numbered steps for the visitor's own system, a Windows | Mac switch for the other, and a card that draws each security dialog and outlines the button to click. A registered version would show four steps and no warning card. The installer's file name reaches the page as text only and the installer-link check is unchanged.",
+  "agents": [
+    {
+      "name": "dev-268",
+      "model": "fable",
+      "tokens_total": 273930,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-268-r1",
+      "model": "fable",
+      "tokens_total": 215510,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1168,
+    "review_seconds": 544,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "site/",
+      "what": "The wording of the real Windows SmartScreen box, the browser's download prompt and the macOS dialogs in the install guide was never compared with real machines; it is the prototype's. One Mac label may read 'Move to Trash' on US English where the page draws 'Move to Bin'.",
+      "why": "No Mac and no unsigned installer download were available to the run; the pull request says so.",
+      "owner": "none"
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "run_id": "Grillo-20261218-034207-f3fc",
+  "issue": 268,
+  "title": "The download page's install guide: numbered steps for your system, the warning explained",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 368,
+  "merged_at": "2026-12-18T04:32:12Z",
+  "merge_commit": "8dc3e0b1cb57e64b7223a9709db21529f6d0ef58",
+  "seam": "site/",
+  "story": "The download page's Install section used to be two small cards, 'Install on Windows' and 'Install on Mac', with three short steps each and one line about the security warning. It now shows five numbered steps for the visitor's own system only, with a Windows | Mac switch for the other. Above them, a 'Good to know' card draws each security dialog and outlines the button to click. A registered version would show four steps and no warning card. Step 1 has its own download button, so the page now has two filled download buttons: one at the top and one in the steps.",
+  "checks": [
+    {
+      "key": "site/install-steps-own-system",
+      "criterion": "Only one system's steps are visible at a time, for the visitor's own system.",
+      "steps": "All checks start the same way: from a fresh checkout of the default branch, serve the folder site/ with a local static server (for example python -m http.server 5441 --directory site). In the browser's developer tools, block requests to api.github.com before loading http://127.0.0.1:5441/. Never click a download. Then: load the page on a Windows computer and scroll to 'Install'.",
+      "expected": "The heading 'Get Grillo running on Windows', '5 steps. One of them is a security warning you confirm.', 'Windows' pressed on the switch, and five steps numbered 1 to 5: 'Download Grillo', 'Open the file in your Downloads folder', 'Confirm the security warning', 'Open Grillo from the Start menu' and 'Look at the set-up page'. No Mac steps show."
+    },
+    {
+      "key": "site/install-steps-switch",
+      "criterion": "The switch changes the steps without reloading.",
+      "steps": "All checks start the same way: from a fresh checkout of the default branch, serve the folder site/ with a local static server (for example python -m http.server 5441 --directory site). In the browser's developer tools, block requests to api.github.com before loading http://127.0.0.1:5441/. Never click a download. Then: press 'Mac' on the Windows | Mac switch, then press 'Windows'.",
+      "expected": "After 'Mac', the heading 'Get Grillo running on your Mac' and five Mac steps (step 2 ends '…and drag Grillo into Applications', step 3 'Open Grillo from Applications', step 4 'Confirm the security warning'). The page does not reload and the big button at the top still says 'Download for Windows'. After 'Windows', the Windows steps are back."
+    },
+    {
+      "key": "site/install-last-step",
+      "criterion": "The last step sends the visitor to the set-up page, and no step says Grillo signs in or installs anything.",
+      "steps": "All checks start the same way: from a fresh checkout of the default branch, serve the folder site/ with a local static server (for example python -m http.server 5441 --directory site). In the browser's developer tools, block requests to api.github.com before loading http://127.0.0.1:5441/. Never click a download. Then: read the steps for Windows, press 'Mac' and read them again.",
+      "expected": "The last step of each is 'Look at the set-up page' with 'Open Grillo; its set-up page shows what is connected.' No step mentions signing in, a one-time code or Grillo installing a helper program."
+    },
+    {
+      "key": "site/install-security-warning",
+      "criterion": "The warning is explained before it appears, with a drawing of each dialog beside its instruction.",
+      "steps": "All checks start the same way: from a fresh checkout of the default branch, serve the folder site/ with a local static server (for example python -m http.server 5441 --directory site). In the browser's developer tools, block requests to api.github.com before loading http://127.0.0.1:5441/. Never click a download. Then: read the card above the steps for Windows, then press 'Mac'.",
+      "expected": "Windows: 'Good to know', 'You will see a security warning. That is expected.', and two instructions, each with a small drawn dialog; 'Keep' is outlined in the first, 'More info' and 'Run anyway' in the second. Mac: three instructions with drawings, outlining 'Done', 'Privacy & Security' and 'Open Anyway'. Both: 'Your company laptop refuses to run it? Stop here and tell the person who invited you.' The link 'See the warning steps' in the confirm step jumps to this card."
+    },
+    {
+      "key": "site/install-file-name",
+      "criterion": "The steps name the real installer file once the release is read.",
+      "steps": "All checks start the same way: from a fresh checkout of the default branch, serve the folder site/ with a local static server (for example python -m http.server 5441 --directory site). In the browser's developer tools, block requests to api.github.com before loading http://127.0.0.1:5441/. Never click a download. Then: read step 2. Then paste this in the developer tools console and read steps 1 and 2 again: const site = await import('./latest-release.js'); const base = 'https://github.com/Ignacio-Gonzalez-Harris/Grillo/releases/download/v1.0.0/'; const assets = ['Grillo-Setup-1.0.0.exe', 'Grillo-1.0.0-universal.dmg'].map((name) => ({ name, browser_download_url: base + name })); site.showRelease(document, site.readLatestRelease({ tag_name: 'v1.0.0', published_at: '2026-10-22T09:30:00Z', assets }, 'Ignacio-Gonzalez-Harris/Grillo'));",
+      "expected": "Before, step 2 reads 'It is the file you just chose, ending in .exe. Double-click it.' After, step 1's button reads 'Download for Windows, Version 1.0.0 · free', step 2 reads 'It is called Grillo-Setup-1.0.0.exe. Double-click it.' and the first drawing is titled 'Grillo-Setup-1.0.0.exe isn't commonly downloaded'. On 'Mac', step 2 names 'Grillo-1.0.0-universal.dmg'."
+    },
+    {
+      "key": "site/install-signed",
+      "criterion": "A signed page shows no warning card and four steps.",
+      "steps": "All checks start the same way: from a fresh checkout of the default branch, serve the folder site/ with a local static server (for example python -m http.server 5441 --directory site). In the browser's developer tools, block requests to api.github.com before loading http://127.0.0.1:5441/. Never click a download. Then: in the developer tools console run document.documentElement.setAttribute('data-installers', 'signed'), then look at both systems.",
+      "expected": "'4 steps. Checked by Microsoft and Apple: no security warning.', no 'Good to know' card, and four steps numbered 1 to 4 with no 'Confirm the security warning' step."
+    },
+    {
+      "key": "site/install-no-script",
+      "criterion": "With no script both systems' steps are readable.",
+      "steps": "All checks start the same way: from a fresh checkout of the default branch, serve the folder site/ with a local static server (for example python -m http.server 5441 --directory site). In the browser's developer tools, block requests to api.github.com before loading http://127.0.0.1:5441/. Never click a download. Then: switch JavaScript off in the browser and reload.",
+      "expected": "The heading 'Get Grillo running', no Windows | Mac switch, and both sets of five steps, one under the other, under 'On Windows' and 'On a Mac'."
+    }
+  ],
+  "no_qa_reason": null
+}
