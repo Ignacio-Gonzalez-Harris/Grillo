@@ -38,6 +38,14 @@ get write access. **A personal repository** (GitHub's `owner.type` is `User`), c
 owner and collaborators: an invite sends no `permission` value, a collaborator reads as write access, and only the
 owner can invite, close and reopen. The Grillo folder lives on the repository's default branch, called `main` in this document.
 
+**The project's own name** is apart from the repository's name: the member types it (one line of 1 to 100
+characters, kept without the spaces around it) and it lives in `.grillo/project.json` (below). A project with no
+such file goes by its repository's name. A repository Grillo creates also carries the name as its GitHub
+description, always in the form `Grillo project: <name>`, so the name can be read without opening the repository.
+Only a description that starts with exactly `Grillo project: ` and holds a name after it is read as a name; any
+other description was written by someone else and is never shown as the project's name. Grillo writes the
+description once, when it creates the repository, and never touches the description of a connected repository.
+
 ## Header lines
 
 Source files, session files, PRD version files and Grillo's comments share one way of keeping fields
@@ -57,18 +65,45 @@ Everything long lives as files in `.grillo/` on `main` of the project repository
 
 | File | Holds |
 |---|---|
-| `.grillo/members.json` | One entry per member: `login`, `role`, `domains`. Name and email come from GitHub. |
+| `.grillo/project.json` | The project's own name. No file when no name was typed: the project goes by its repository's name. |
+| `.grillo/members.json` | One entry per member: `login`, `role`, `domains`, and the dates `invitedAt`, `invitedBy`, `joinedAt` when recorded. Name and email come from GitHub. |
 | `.grillo/structure.json` | The PRD structure. |
 | `.grillo/sources/S<n>.md` | One source. |
 | `.grillo/sessions/<date>-<time>.md` | One grilling session. |
 | `.grillo/prd/v<n>.md` | One PRD version: its body, then its audit appendix. |
 | `.grillo/prd/v<n>.score.json` | The score of PRD version `n`; no file until the version is scored. |
 
+**`project.json`**, one object holding the name:
+
+```json
+{ "name": "Clinic booking app" }
+```
+
 **`members.json`**, a JSON list in members-file order:
 
 ```json
-[{ "login": "ada-example", "role": "developer", "domains": ["platform"] }]
+[
+  { "login": "ada-example", "role": "developer", "domains": ["platform"], "joinedAt": "2026-10-24T09:15:00.000Z" },
+  { "login": "ben-example", "role": "product", "domains": [], "invitedAt": "2026-10-24T09:20:00.000Z", "invitedBy": "ada-example" },
+  { "login": "cy-example", "role": "", "domains": [] }
+]
 ```
+
+`login`, `role` and `domains` are always there. The three dates are each left out when not recorded (a `null`
+reads the same):
+
+- `invitedAt`: the moment the member was invited from Grillo, and `invitedBy`: the login of who invited them.
+  Both are written when the line is added. The project's creator has neither.
+- `joinedAt`: the moment the member first saved their own role and subjects in Grillo. The creator's line gets it
+  when the project is created; an invited member's line gets it at their own first save, and no later save moves
+  it. A save by anyone else never sets it.
+
+A member with `invitedAt` and no `joinedAt` is **invited**; every other member is **joined**. A line with no dates
+(the third above: every line written before the dates were kept) reads as joined with the dates not recorded, and
+is written back as it was: no date is ever added to it, not even at that member's own save. An older Grillo reads
+a file with the dates, since it reads `login`, `role` and `domains` and ignores the rest; when it saves the
+members file it writes those three fields only, so the dates of every member are lost and the members read as
+joined with the dates not recorded.
 
 **`structure.json`**, the sections in order:
 

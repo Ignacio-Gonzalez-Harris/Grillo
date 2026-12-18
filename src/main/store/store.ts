@@ -36,12 +36,13 @@ export { STORE_METHODS, StoreError, type StoreErrorKind, type StoreMethod } from
 /**
  * Two ways in (PRD section 4.2 item 1). The structure defaults to the 13 shipped sections. `organisation` is the new
  * repository's owner: one of the member's organisations or their own account. `visibility` defaults to private, and
- * public is refused for any owner but the signed-in account.
+ * public is refused for any owner but the signed-in account. `projectName` is the project's own name, apart from the
+ * repository's: one line of 1 to 100 characters, kept as typed; left out, the project goes by its repository's name.
  */
 export type CreateProjectInput = (
   | { newRepository: { organisation: Login; name: string; visibility?: RepositoryVisibility } }
   | { connectRepository: RepositoryRef }
-) & { structure?: PrdStructure };
+) & { structure?: PrdStructure; projectName?: string };
 
 export interface NewMember {
   login: Login;
@@ -173,7 +174,7 @@ export interface Store {
   // Projects. A project is never deleted: closing it archives its repository, and any member unarchives it.
   listProjects(): Promise<Project[]>;
   getProject(project: ProjectId): Promise<Project>;
-  /** A connected repository that already holds a Grillo project returns that project instead. */
+  /** A connected repository that already holds a Grillo project returns that project instead, under the name it has. */
   createProject(input: CreateProjectInput): Promise<Project>;
   /** Admin only. */
   archiveProject(project: ProjectId): Promise<void>;
@@ -187,8 +188,9 @@ export interface Store {
   // Members: repository access plus one line each in the members file.
   listMembers(project: ProjectId): Promise<Member[]>;
   getMember(project: ProjectId, login: Login): Promise<Member>;
-  /** Invites the login to the repository and writes their line in the members file. Admin only. */
+  /** Invites the login to the repository and writes their line in the members file, with when and by whom. Admin only. */
   addMember(project: ProjectId, member: NewMember): Promise<Member>;
+  /** An invited member's own first save is the moment they joined; no later save moves that date. */
   updateMember(project: ProjectId, login: Login, patch: MemberPatch): Promise<Member>;
   /** Admin only. */
   removeMember(project: ProjectId, login: Login): Promise<void>;

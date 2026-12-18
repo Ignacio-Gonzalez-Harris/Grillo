@@ -19,6 +19,8 @@ export interface FakeRepository {
   defaultBranch: string;
   permission: 'admin' | 'write' | 'read';
   topics: string[];
+  /** The text GitHub shows under the repository's name; null when nobody wrote one. */
+  description: string | null;
   visibility: 'private' | 'public';
   /** The default branch's files. */
   files: Map<string, string>;
@@ -115,6 +117,8 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
   let failing: { step: 'add' | 'commit'; stderr: string } | null = null;
   /** GitHub logins ignore case: `users/BEN-example` answers with the account `ben-example`. */
   const account = (login: string): FakeUser | undefined => [...users.values()].find((user) => user.login.toLowerCase() === login.toLowerCase());
+  /** The account signed in on this laptop: `me` until `signInAs` names another. */
+  let signedIn = me;
 
   function addRepository(id: string, options: Partial<Omit<FakeRepository, 'files'>> & { files?: Record<string, string> } = {}): FakeRepository {
     const repository: FakeRepository = {
@@ -123,6 +127,7 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
       defaultBranch: 'main',
       permission: 'admin',
       topics: [],
+      description: null,
       visibility: 'private',
       version: 1,
       protected: false,
@@ -169,6 +174,7 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
       has_issues: repository.hasIssues,
       default_branch: repository.defaultBranch,
       topics: repository.topics,
+      description: repository.description,
       permissions: { admin: permission === 'admin', push: permission !== 'read', pull: true },
     };
   }
@@ -183,8 +189,8 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
     };
     const route = `${method} ${path}`;
     let match: RegExpExecArray | null;
-    if (route === 'GET user') return json(me);
-    if (route === 'GET user/emails') return json(me.email ? [{ email: me.email, primary: true }] : []);
+    if (route === 'GET user') return json(signedIn);
+    if (route === 'GET user/emails') return json(signedIn.email ? [{ email: signedIn.email, primary: true }] : []);
     if (route === 'GET user/orgs?per_page=100') return json(organisations.map((login) => ({ login })));
     if ((match = /^GET user\/repos\?per_page=(\d+)&page=(\d+)$/.exec(route))) {
       const [size, page] = [Number(match[1]), Number(match[2])];
@@ -244,12 +250,13 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
     if (group === 'api') return api(args.slice(1));
     if (group === 'repo' && action === 'create') {
       if (repositories.has(target)) return failed('GraphQL: Name already exists on this account (createRepository)');
-      if (!organisations.includes(target.split('/')[0]) && account(target.split('/')[0])?.login !== me.login) {
+      if (!organisations.includes(target.split('/')[0]) && account(target.split('/')[0])?.login !== signedIn.login) {
         return failed('GraphQL: Could not resolve to a Repository owner (HTTP 404)');
       }
       const chosen = (['private', 'public'] as const).filter((choice) => args.includes(`--${choice}`));
       if (chosen.length !== 1) return failed('--public, --private, or --internal required when not running interactively');
-      addRepository(target, { visibility: chosen[0] });
+      const description = args.includes('--description') ? args[args.indexOf('--description') + 1] : null;
+      addRepository(target, { visibility: chosen[0], description });
       return ok(`https://github.com/${target}\n`);
     }
     if (group === 'repo' && action === 'edit') {
@@ -419,6 +426,10 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
     addRepository,
     pushFromElsewhere,
     settlePullRequest,
+    /** Another account, already in `users`, signs in on this laptop: every later `gh api user` answers as them. */
+    signInAs(login: string) {
+      signedIn = account(login)!;
+    },
     failNext(step: 'add' | 'commit', stderr: string) {
       failing = { step, stderr };
     },

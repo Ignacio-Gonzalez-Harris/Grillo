@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_PRD_STRUCTURE } from '../../defaults';
 import { createGh } from '../../gh';
 import { createMemorySettings } from '../../memory/settings';
+import { PROJECT_NAME_MAX_LENGTH, projectNameOfDescription } from '../../project-name';
 import { StoreError, type NewSource } from '../../store';
 import type { Score } from '../../types';
 import { createRepoStore, REPO_METHODS } from '.';
@@ -15,6 +16,8 @@ import { createGithubApi, GRILLO_LABELS } from './github-api';
 
 const PROJECT = 'example-org/demo';
 const START = new Date('2026-10-24T09:15:00.000Z');
+/** What a line of the members file reads as when it was written before the dates were kept. */
+const NO_DATES = { invitedAt: null, invitedBy: null, joinedAt: null, status: 'joined' };
 const STRUCTURE = { sections: [{ name: 'Problem', note: 'What goes wrong today' }] };
 const SOURCE: NewSource = { kind: 'pasted-text', who: 'Ben Example, product', when: '2026-10-23T10:00:00.000Z', where: 'email to Ada', text: 'We need a PRD.' };
 const SCORE: Score = { overall: 6.5, criteria: [{ name: 'Clear', mark: 7, comment: 'Plain words' }], sections: [] };
@@ -41,13 +44,19 @@ async function setup() {
     now: () => clock,
     onPullRequest: (notice) => notices.push(notice),
   });
-  const seed = (id = PROJECT, options: Partial<FakeRepository> = {}, members = [{ login: 'ada-example', role: 'developer', domains: ['platform'] }]) =>
+  const seed = (
+    id = PROJECT,
+    options: Partial<FakeRepository> = {},
+    members: object[] = [{ login: 'ada-example', role: 'developer', domains: ['platform'] }],
+    more: Record<string, string> = {},
+  ) =>
     github.addRepository(id, {
       ...options,
       files: {
         'README.md': '# Demo\n',
         '.grillo/members.json': JSON.stringify(members),
         '.grillo/structure.json': JSON.stringify(STRUCTURE),
+        ...more,
       },
     });
   return {
@@ -83,14 +92,27 @@ describe('GitHub repository backend: createProject', () => {
     expect(github.calls).toContain('gh repo create example-org/demo --private --add-readme');
     expect(repository.topics).toEqual(['grillo-created']);
     expect([...repository.labels.keys()]).toEqual(GRILLO_LABELS.map((label) => label.name));
-    expect(remoteJson(repository, '.grillo/members.json')).toEqual([{ login: 'ada-example', role: '', domains: [] }]);
+    expect(repository.description).toBeNull();
+    expect(remoteJson(repository, '.grillo/members.json')).toEqual([{ login: 'ada-example', role: '', domains: [], joinedAt: START.toISOString() }]);
     expect(remoteJson(repository, '.grillo/structure.json')).toEqual(DEFAULT_PRD_STRUCTURE);
     expect(project).toEqual({
       id: PROJECT,
       name: 'demo',
       repository: { owner: 'example-org', name: 'demo' },
       structure: DEFAULT_PRD_STRUCTURE,
-      members: [{ login: 'ada-example', name: 'Ada Example', email: 'ada@example.com', role: '', domains: [] }],
+      members: [
+        {
+          login: 'ada-example',
+          name: 'Ada Example',
+          email: 'ada@example.com',
+          role: '',
+          domains: [],
+          invitedAt: null,
+          invitedBy: null,
+          joinedAt: START.toISOString(),
+          status: 'joined',
+        },
+      ],
       archived: false,
     });
     expect(existsSync(join(folder(), '.grillo', 'members.json'))).toBe(true);
@@ -180,38 +202,43 @@ describe('GitHub repository backend: createProject', () => {
 });
 
 describe('GitHub repository backend: members and invitations', () => {
-  it('reads members.json with each name and email from GitHub, and the signed-in member', async () => {
+  it('reads members.json, written before the dates, with each name and email from GitHub: everyone joined, no dates, nothing rewritten', async () => {
     const { store, seed } = await setup();
-    seed(PROJECT, {}, [
+    const repository = seed(PROJECT, {}, [
       { login: 'ada-example', role: 'developer', domains: ['platform'] },
       { login: 'ben-example', role: 'product', domains: [] },
     ]);
+    const before = { version: repository.version, text: repository.files.get('.grillo/members.json') };
 
     const members = await store.listMembers(PROJECT);
 
     expect(members).toEqual([
-      { login: 'ada-example', name: 'Ada Example', email: 'ada@example.com', role: 'developer', domains: ['platform'] },
-      { login: 'ben-example', name: 'Ben Example', email: null, role: 'product', domains: [] },
+      { login: 'ada-example', name: 'Ada Example', email: 'ada@example.com', role: 'developer', domains: ['platform'], ...NO_DATES },
+      { login: 'ben-example', name: 'Ben Example', email: null, role: 'product', domains: [], ...NO_DATES },
     ]);
     await expect(store.getMember(PROJECT, 'ben-example')).resolves.toEqual(members[1]);
     await expect(store.currentMember(PROJECT)).resolves.toEqual(members[0]);
+    expect((await store.getProject(PROJECT)).members).toEqual(members);
     expect((await refusal(store.getMember(PROJECT, 'cy-example'))).kind).toBe('not-found');
+    expect({ version: repository.version, text: repository.files.get('.grillo/members.json') }).toEqual(before);
   });
 
   it.each([
     ['a repository Grillo created', ['grillo-created'], 'permission=admin'],
     ['a connected repository', [], 'permission=push'],
-  ])('invites a member to %s as a repository collaborator and writes their line', async (_case, topics, permission) => {
+  ])('invites a member to %s as a repository collaborator and writes their line, with when and by whom', async (_case, topics, permission) => {
     const { store, seed } = await setup();
     const repository = seed(PROJECT, { topics });
+    const invited = { invitedAt: START.toISOString(), invitedBy: 'ada-example' };
 
     const added = await store.addMember(PROJECT, { login: 'ben-example', role: 'product', domains: ['billing'] });
 
-    expect(added).toEqual({ login: 'ben-example', name: 'Ben Example', email: null, role: 'product', domains: ['billing'] });
+    expect(added).toEqual({ login: 'ben-example', name: 'Ben Example', email: null, role: 'product', domains: ['billing'], ...invited, joinedAt: null, status: 'invited' });
+    await expect(store.getMember(PROJECT, 'ben-example')).resolves.toEqual(added);
     expect(repository.invitations.map((invitation) => `permission=${invitation.permission}`)).toEqual([permission]);
     expect(remoteJson(repository, '.grillo/members.json')).toEqual([
       { login: 'ada-example', role: 'developer', domains: ['platform'] },
-      { login: 'ben-example', role: 'product', domains: ['billing'] },
+      { login: 'ben-example', role: 'product', domains: ['billing'], ...invited },
     ]);
     expect((await refusal(store.addMember(PROJECT, { login: 'ben-example', role: '', domains: [] }))).kind).toBe('conflict');
     expect((await refusal(store.addMember(PROJECT, { login: 'ben/../x', role: '', domains: [] }))).kind).toBe('invalid');
@@ -893,24 +920,156 @@ describe('GitHub repository backend: hidden characters in what GitHub says of a 
   });
 });
 
-describe("GitHub repository backend: the project's own name and the members' dates", () => {
-  it('opens a project whose Grillo folder holds the name file and a members file with dates', async () => {
-    const { store, github } = await setup();
-    github.addRepository(PROJECT, {
-      files: {
-        '.grillo/project.json': JSON.stringify({ name: 'Clinic booking app' }),
-        '.grillo/members.json': JSON.stringify([
-          { login: 'ada-example', role: 'developer', domains: ['platform'], joinedAt: '2026-10-24T09:15:00.000Z' },
-          { login: 'ben-example', role: 'product', domains: [], invitedAt: '2026-10-24T09:20:00.000Z', invitedBy: 'ada-example' },
-        ]),
-        '.grillo/structure.json': JSON.stringify(STRUCTURE),
-      },
-    });
+describe("GitHub repository backend: the project's own name", () => {
+  const TYPED = 'Clinic booking app';
+  const FOLDER = 'clinic-booking-app-2';
+  const NAMED = `example-org/${FOLDER}`;
+
+  // First run against the store as it stood before the name file (it ignored the file, and passed): an older Grillo
+  // keeps opening a project a newer one wrote.
+  it('reads a project whose Grillo folder holds the name file and a members file with dates, as docs/store-layout.md shows them', async () => {
+    const { store, seed } = await setup();
+    seed(
+      PROJECT,
+      {},
+      [
+        { login: 'ada-example', role: 'developer', domains: ['platform'], joinedAt: '2026-10-24T09:15:00.000Z' },
+        { login: 'ben-example', role: 'product', domains: [], invitedAt: '2026-10-24T09:20:00.000Z', invitedBy: 'ada-example' },
+      ],
+      { '.grillo/project.json': JSON.stringify({ name: TYPED }) },
+    );
 
     const project = await store.getProject(PROJECT);
 
+    expect(project.name).toBe(TYPED);
     expect(project.structure).toEqual(STRUCTURE);
-    expect(project.members.map((member) => member.login)).toEqual(['ada-example', 'ben-example']);
+    expect(project.members.map((member) => [member.login, member.status])).toEqual([
+      ['ada-example', 'joined'],
+      ['ben-example', 'invited'],
+    ]);
     await expect(store.listSources(PROJECT)).resolves.toEqual([]);
+  });
+
+  it('keeps the name its creator typed apart from the folder name: in the name file, and in the description of the repository it creates', async () => {
+    const { store, github } = await setup();
+
+    const created = await store.createProject({ newRepository: { organisation: 'example-org', name: FOLDER }, projectName: `  ${TYPED} ` });
+    await store.openProjectFolder(NAMED);
+
+    const repository = github.repositories.get(NAMED)!;
+    expect(created).toMatchObject({ id: NAMED, name: TYPED, repository: { owner: 'example-org', name: FOLDER } });
+    await expect(store.getProject(NAMED)).resolves.toEqual(created);
+    await expect(store.listProjects()).resolves.toEqual([created]);
+    expect(remoteJson(repository, '.grillo/project.json')).toEqual({ name: TYPED });
+    expect(repository.description).toBe('Grillo project: Clinic booking app');
+    expect(projectNameOfDescription(repository.description)).toBe(TYPED);
+  });
+
+  it('keeps the name typed for a connected repository in the name file, and leaves the description its owners wrote', async () => {
+    const { store, github } = await setup();
+    const repository = github.addRepository(NAMED, { permission: 'write', description: 'Booking system for the clinics' });
+
+    const connected = await store.createProject({ connectRepository: { owner: 'example-org', name: FOLDER }, projectName: TYPED });
+    await store.openProjectFolder(NAMED);
+
+    expect(connected.name).toBe(TYPED);
+    await expect(store.getProject(NAMED)).resolves.toEqual(connected);
+    await expect(store.listProjects()).resolves.toEqual([connected]);
+    expect(remoteJson(repository, '.grillo/project.json')).toEqual({ name: TYPED });
+    expect(repository.description).toBe('Booking system for the clinics');
+    expect(projectNameOfDescription(repository.description)).toBeNull();
+  });
+
+  it('names a project with no name file after its folder', async () => {
+    const { store, seed } = await setup();
+    seed(NAMED);
+    await store.openProjectFolder(NAMED);
+
+    await expect(store.getProject(NAMED)).resolves.toMatchObject({ name: FOLDER });
+    await expect(store.listProjects()).resolves.toMatchObject([{ name: FOLDER }]);
+  });
+
+  it('keeps the name a project already has when its repository is connected again under another name', async () => {
+    const { store, seed } = await setup();
+    const repository = seed(NAMED, {}, undefined, { '.grillo/project.json': JSON.stringify({ name: TYPED }) });
+    const before = repository.version;
+
+    const project = await store.createProject({ connectRepository: { owner: 'example-org', name: FOLDER }, projectName: 'Another name' });
+
+    expect(project.name).toBe(TYPED);
+    expect(repository.version).toBe(before);
+  });
+
+  it.each<[string, unknown]>([
+    ['an empty name', ''],
+    ['a name of spaces only', '   '],
+    ['a name on two lines', 'Clinic\nbooking app'],
+    ['a name with a tab', 'Clinic\tbooking app'],
+    ['a name longer than allowed', 'a'.repeat(PROJECT_NAME_MAX_LENGTH + 1)],
+    ['a name that is not text', 42],
+    ['a null name', null],
+  ])('refuses %s as invalid before anything is created on GitHub', async (_case, projectName) => {
+    const { store, github } = await setup();
+    const repository = github.addRepository('example-org/team-code', { permission: 'write' });
+    const input = (choice: object) => ({ ...choice, projectName }) as Parameters<typeof store.createProject>[0];
+
+    expect((await refusal(store.createProject(input({ newRepository: { organisation: 'example-org', name: FOLDER } })))).kind).toBe('invalid');
+    expect((await refusal(store.createProject(input({ connectRepository: { owner: 'example-org', name: 'team-code' } })))).kind).toBe('invalid');
+    expect(github.repositories.has(NAMED)).toBe(false);
+    expect(repository.version).toBe(1);
+  });
+
+  it('refuses a project whose name file is damaged, naming the file, and lists it flagged', async () => {
+    const { store, seed } = await setup();
+    seed(PROJECT, {}, undefined, { '.grillo/project.json': '{ "name": 42 }' });
+    await store.openProjectFolder(PROJECT);
+
+    expect(await refusal(store.getProject(PROJECT))).toMatchObject({ kind: 'backend', message: expect.stringContaining('.grillo/project.json') });
+    await expect(store.listProjects()).resolves.toMatchObject([{ id: PROJECT, name: 'demo', damaged: expect.stringContaining('.grillo/project.json') }]);
+  });
+});
+
+describe("GitHub repository backend: the members' dates", () => {
+  const INVITED = { invitedAt: START.toISOString(), invitedBy: 'ada-example' };
+
+  it("marks an invited member joined at their own first save, and no later save moves that date", async () => {
+    const { store, github, seed, later } = await setup();
+    const repository = seed();
+    await store.addMember(PROJECT, { login: 'ben-example', role: '', domains: [] });
+    github.signInAs('ben-example');
+    const joinedAt = later(300).toISOString();
+
+    const joined = await store.updateMember(PROJECT, 'ben-example', { role: 'product', domains: ['billing'] });
+    later(60);
+    const again = await store.updateMember(PROJECT, 'BEN-example', { role: 'product owner' });
+
+    expect(joined).toMatchObject({ login: 'ben-example', role: 'product', ...INVITED, joinedAt, status: 'joined' });
+    expect(again).toEqual({ ...joined, role: 'product owner' });
+    await expect(store.currentMember(PROJECT)).resolves.toEqual(again);
+    expect(remoteJson(repository, '.grillo/members.json')).toEqual([
+      { login: 'ada-example', role: 'developer', domains: ['platform'] },
+      { login: 'ben-example', role: 'product owner', domains: ['billing'], ...INVITED, joinedAt },
+    ]);
+  });
+
+  it('leaves a member invited when someone else saves their line', async () => {
+    const { store, seed, later } = await setup();
+    seed();
+    await store.addMember(PROJECT, { login: 'ben-example', role: '', domains: [] });
+    later(300);
+
+    const updated = await store.updateMember(PROJECT, 'ben-example', { role: 'product' });
+
+    expect(updated).toMatchObject({ role: 'product', ...INVITED, joinedAt: null, status: 'invited' });
+  });
+
+  it('adds no date to a line written before the dates when its member saves it: it stays "not recorded"', async () => {
+    const { store, seed } = await setup();
+    const repository = seed();
+
+    const updated = await store.updateMember(PROJECT, 'ada-example', { role: 'lead' });
+
+    expect(updated).toMatchObject({ role: 'lead', ...NO_DATES });
+    expect(remoteJson(repository, '.grillo/members.json')).toEqual([{ login: 'ada-example', role: 'lead', domains: ['platform'] }]);
   });
 });

@@ -4,16 +4,19 @@ import type { GrillingSession, PrdVersion, Score, Source } from '../../types';
 import {
   formatMembers,
   formatPrdVersion,
+  formatProjectName,
   formatScore,
   formatSession,
   formatSource,
   formatStructure,
   parseMembers,
   parsePrdVersion,
+  parseProjectName,
   parseScore,
   parseSession,
   parseSource,
   parseStructure,
+  type MemberLine,
 } from './records';
 
 const FILE = '.grillo/example';
@@ -35,17 +38,23 @@ function refusal(read: () => unknown): StoreError {
 }
 
 describe('Grillo folder records', () => {
-  it('gives an older Grillo, which knows only login, role and domains, every member of a members file that carries the dates', () => {
+  // First run against the reader as it stood before the dates (it read login, role and domains, and passed): an older
+  // Grillo keeps reading a members file a newer one wrote.
+  it('reads a members file that carries the dates, under the field names docs/store-layout.md gives', () => {
     const lines = parseMembers(MEMBERS_WITH_DATES, FILE);
 
-    expect(lines).toMatchObject([
-      { login: 'ada-example', role: 'developer', domains: ['platform'] },
-      { login: 'ben-example', role: 'product', domains: [] },
+    expect(lines).toEqual([
+      { login: 'ada-example', role: 'developer', domains: ['platform'], invitedAt: null, invitedBy: null, joinedAt: '2026-10-24T09:15:00.000Z' },
+      { login: 'ben-example', role: 'product', domains: [], invitedAt: '2026-10-24T09:20:00.000Z', invitedBy: 'ada-example', joinedAt: null },
     ]);
   });
 
   it('round-trips every record through its file format, as docs/store-layout.md shows it', () => {
-    const members = [{ login: 'ada-example', role: 'developer', domains: ['platform'] }];
+    const members: MemberLine[] = [
+      { login: 'ada-example', role: 'developer', domains: ['platform'], invitedAt: null, invitedBy: null, joinedAt: '2026-10-24T09:15:00.000Z' },
+      { login: 'ben-example', role: 'product', domains: [], invitedAt: '2026-10-24T09:20:00.000Z', invitedBy: 'ada-example', joinedAt: null },
+      { login: 'cy-example', role: '', domains: [], invitedAt: '2026-10-24T09:21:00.000Z', invitedBy: 'ada-example', joinedAt: '2026-10-25T08:00:00.000Z' },
+    ];
     const structure = { sections: [{ name: 'Problem', note: 'What goes wrong today' }] };
     const source: Source = {
       code: 'S2',
@@ -76,6 +85,8 @@ describe('Grillo folder records', () => {
     };
 
     expect(parseMembers(formatMembers(members), FILE)).toEqual(members);
+    expect(parseProjectName(formatProjectName('Clinic booking app'), FILE)).toBe('Clinic booking app');
+    expect(JSON.parse(formatProjectName('Clinic booking app'))).toEqual({ name: 'Clinic booking app' });
     expect(parseStructure(formatStructure(structure), FILE)).toEqual(structure);
     expect(parseSource(formatSource(source), 'S2', FILE)).toEqual(source);
     expect(parseSession(formatSession(session), session.id, FILE)).toEqual(session);
@@ -84,6 +95,21 @@ describe('Grillo folder records', () => {
     expect(formatSource(source)).toBe(
       'kind: pasted-text\nwho: Ben Example, product\nwhen: 2026-10-23T10:00:00.000Z\nwhere: email to Ada\n\n' + source.text,
     );
+  });
+
+  it('reads a members file written before the dates as lines with no dates, and writes it back with nothing added', () => {
+    const before = [{ login: 'ada-example', role: 'developer', domains: ['platform'] }];
+
+    const lines = parseMembers(JSON.stringify(before), FILE);
+
+    expect(lines).toEqual([{ ...before[0], invitedAt: null, invitedBy: null, joinedAt: null }]);
+    expect(JSON.parse(formatMembers(lines))).toEqual(before);
+  });
+
+  it('reads a date written as null like a date left out', () => {
+    const line = { login: 'ada-example', role: '', domains: [], invitedAt: null, invitedBy: null, joinedAt: null };
+
+    expect(parseMembers(JSON.stringify([line]), FILE)).toEqual([line]);
   });
 
   it('writes a line break inside a header value as a space, and an empty list or consent as an empty value', () => {
@@ -119,10 +145,32 @@ describe('Grillo folder records', () => {
     ['a login that is not a GitHub login', '[{"login":"../ada","role":"","domains":[]}]'],
     ['domains that are not a list of text', '[{"login":"ada-example","role":"","domains":[null]}]'],
     ['a role that is not text', '[{"login":"ada-example","role":3,"domains":[]}]'],
+    ['an invited date that is not text', '[{"login":"ada-example","role":"","domains":[],"invitedAt":1761297300000}]'],
+    ['an invited date that is no moment', '[{"login":"ada-example","role":"","domains":[],"invitedAt":"last week"}]'],
+    ['an invited date that is not in UTC', '[{"login":"ada-example","role":"","domains":[],"invitedAt":"2026-10-24T09:15:00+02:00"}]'],
+    ['an invited date on a day that does not exist', '[{"login":"ada-example","role":"","domains":[],"invitedAt":"2026-13-45T09:15:00.000Z"}]'],
+    ['a joined date that is no moment', '[{"login":"ada-example","role":"","domains":[],"joinedAt":""}]'],
+    ['a joined date that is a list', '[{"login":"ada-example","role":"","domains":[],"joinedAt":["2026-10-24T09:15:00.000Z"]}]'],
+    ['an inviter that is not a GitHub login', '[{"login":"ada-example","role":"","domains":[],"invitedBy":"../ben"}]'],
+    ['an inviter that is not text', '[{"login":"ada-example","role":"","domains":[],"invitedBy":{"login":"ben-example"}}]'],
     ['the same login twice', '[{"login":"ada-example","role":"","domains":[]},{"login":"ada-example","role":"","domains":[]}]'],
     ['the same login twice in different case', '[{"login":"ada-example","role":"","domains":[]},{"login":"Ada-Example","role":"","domains":[]}]'],
   ])('refuses a members file with %s as a backend error naming the file', (_case, text) => {
     expect(refusal(() => parseMembers(text, FILE))).toMatchObject({ kind: 'backend', message: expect.stringContaining(FILE) });
+  });
+
+  it.each([
+    ['not JSON', '{'],
+    ['null', 'null'],
+    ['a list', '["Clinic booking app"]'],
+    ['no name', '{}'],
+    ['a null name', '{"name":null}'],
+    ['a name that is not text', '{"name":42}'],
+    ['a blank name', '{"name":"  "}'],
+    ['a name on two lines', '{"name":"Clinic\\nbooking app"}'],
+    ['a name longer than Grillo allows', JSON.stringify({ name: 'a'.repeat(101) })],
+  ])('refuses a name file with %s as a backend error naming the file', (_case, text) => {
+    expect(refusal(() => parseProjectName(text, FILE))).toMatchObject({ kind: 'backend', message: expect.stringContaining(FILE) });
   });
 
   it.each([
