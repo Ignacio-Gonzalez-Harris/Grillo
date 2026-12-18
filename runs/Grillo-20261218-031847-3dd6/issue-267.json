@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261218-031847-3dd6",
+  "issue": 267,
+  "title": "The download page says plainly what Grillo is: one download button and what you need",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-18T03:18:47Z",
+  "finished_at": "2026-12-18T03:58:56Z",
+  "outcome": "merged",
+  "pr": 365,
+  "summary": "The download page was rebuilt to the redesigned prototype: plain words, one download button for the visitor's own system, what you need before installing, and only the facts the owner approved. The check on the installer link was hardened so a forged release answer cannot point the button outside this repository's release files.",
+  "agents": [
+    {
+      "name": "dev-267",
+      "model": "fable",
+      "tokens_total": 297679,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-267-r1",
+      "model": "fable",
+      "tokens_total": 220560,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-267-r2",
+      "model": "fable",
+      "tokens_total": 214701,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1363,
+    "review_seconds": 939,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}

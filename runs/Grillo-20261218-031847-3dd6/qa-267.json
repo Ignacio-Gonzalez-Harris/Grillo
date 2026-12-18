@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261218-031847-3dd6",
+  "issue": 267,
+  "title": "The download page says plainly what Grillo is: one download button and what you need",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 365,
+  "merged_at": "2026-12-18T03:58:56Z",
+  "merge_commit": "e5f60fa895fa5b9f137a9f92d0d10296c477a563",
+  "seam": "site/",
+  "story": "The download page was rebuilt to the redesigned prototype. It now says in two plain lines what Grillo does, shows one filled download button for my own system (the other system is a small text link), and tells me before I install what I need: a GitHub account, a Claude subscription, and two helper programs I install myself. It replaces the old page, which had two download buttons with file names, an amber 'Pilot release' badge, a 'What you need first' card mentioning 'gh' and 'any plan', and words like 'grilling', 'domain' and 'tagging round'. The install steps per system are still the old two cards; the numbered steps with the security-warning card come in the next download page story.",
+  "checks": [
+    {
+      "key": "site/one-download-button",
+      "criterion": "Exactly one filled download button; the visitor's own system is the button and the other is a link; with an unknown system Windows is the button.",
+      "steps": "Serve the site/ folder with any local static server and open it in a browser on Windows; then in a browser that reports a Mac (or on a Mac); then in one that reports Linux.",
+      "expected": "On Windows and on Linux, one filled button 'Download for Windows' with the text link 'Using a Mac? Download for Mac' under it. On a Mac, one filled button 'Download for Mac' with 'Using Windows? Download for Windows' under it. Never two filled buttons."
+    },
+    {
+      "key": "site/version-and-release-day",
+      "criterion": "Version and release day come from the fetched release; before it is read the button still leads to the releases page; no file size anywhere.",
+      "steps": "Open site/index.html from disk (double-click); then open it through a local static server with internet on.",
+      "expected": "From disk, the button says 'Free', leads to the GitHub releases page, and no release day stands beside 'Older versions'. Served, the button says 'Version <number> · free' and leads straight to the installer file under this repository's release downloads, and 'Released <day> <Mon> <year>' stands before 'Older versions'. No size (MB) anywhere; no file name in the top part."
+    },
+    {
+      "key": "site/allowed-facts-and-words",
+      "criterion": "No Claude plan or price, no smallest Windows version, no installer size, no help e-mail address, no company name, no install time; 'your own Claude subscription' and nothing more; the macOS 14.2 line; the footer keeps the author line; the old words are gone; the first screen is called the 'set-up page'.",
+      "steps": "Open the page, open all three 'Stuck?' fold-outs, and search the page (Ctrl+F) for: domain, grilling, tagging, setup check, gh as a word, plan, MB, @, 'Windows 1', minutes.",
+      "expected": "No hit for the five old words, MB, @, 'Windows 1' or minutes; 'plan' only as 'written plan' or 'the plan' (never a Claude plan); 'Capturing the call audio on a Mac needs macOS 14.2 or later.' under the button; 'your own Claude subscription' in 'Before you start'; the author line in the footer; 'set-up page' wherever Grillo's first screen is named."
+    },
+    {
+      "key": "site/before-you-start",
+      "criterion": "'Before you start' has three rows, each with why, and the third says the visitor installs the two helper programs themselves.",
+      "steps": "Open the page, press 'See what you need' in the strip 'Invited by a colleague?'.",
+      "expected": "The page jumps to 'Three things Grillo needs' with three rows: '1. A GitHub account' (button 'Create a GitHub account'), '2. A Claude subscription' (button 'Open claude.com'), '3. Two helper programs: Claude Code and the GitHub tool' with 'You install them yourself…' and the pill 'You install these' (no link on this row)."
+    },
+    {
+      "key": "site/widths-and-contrast-theme",
+      "criterion": "The page works at desktop and phone width and with a Windows contrast theme.",
+      "steps": "Open site/index.html from disk in a wide window; narrow the window to phone width (about 390 px); then turn on a Windows contrast theme (Settings, Accessibility, Contrast themes) and reload.",
+      "expected": "Wide, the text and the picture of the app sit side by side; narrow, everything is one column, the button is as wide as the page and nothing scrolls sideways. With the contrast theme, 'Grillo' is plain solid text, the coloured glow is gone, and every button, pill and card has a visible edge."
+    }
+  ],
+  "no_qa_reason": null
+}
