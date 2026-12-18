@@ -186,8 +186,8 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
   /**
    * Answers a GraphQL question (sent as the request's body) about files on the default branch of several
    * repositories, each asked under an alias (`r0: repository(owner: "o", name: "n")`) with the files as
-   * `<alias>: object(expression: "HEAD:<path>") { ... }`. As on GitHub, one repository that cannot be read fails the
-   * whole question.
+   * `<alias>: object(expression: "HEAD:<path>") { ... }`. One repository that cannot be read fails the whole
+   * question, as gh does when GitHub's answer holds an error.
    */
   function graphql(query: string): RunResult {
     const files = [...query.matchAll(/(\w+): object\(expression: "HEAD:([^"]+)"\) \{([^{}]*(?:\{[^{}]*\})?[^{}]*)\}/g)];

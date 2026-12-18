@@ -442,8 +442,12 @@ public and whether it is closed (archived), and nothing more.
   forty.
 - **The name** is the one in `.grillo/project.json`; the repository's name when there is no such file or it cannot be
   read.
-- **A place that cannot be read is left out** and the rest is still listed: GitHub fails a whole question over one
-  unreadable repository, so a question GitHub refused is asked again in halves until that repository stands alone.
-  Only when no place at all could be read is the call refused. A connection or a GitHub server that failed says
-  nothing of any one place: the call is refused at once and nothing is asked again.
+- **A place that cannot be read is left out** and the rest is still listed. GitHub answers the readable repositories
+  and null for the other, but `gh` then fails the whole question, so such a question is asked again in halves until
+  that repository stands alone. This happens only when GitHub's own words say it will not read a repository
+  (`Could not resolve to a Repository`, `Resource protected by organization SAML enforcement`,
+  `Resource not accessible`). Only when no place at all could be read is the call refused.
+- **Every other failure ends the look-up at once**, and nothing is asked again: a connection or a GitHub server that
+  failed, a spent rate limit (which GitHub answers as a success with an error in it), or words not listed above say
+  nothing of any one place.
 - Every question of the look-up names its host (`--hostname github.com`).

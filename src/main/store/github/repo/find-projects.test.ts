@@ -105,6 +105,27 @@ describe('GitHub repository backend: find my projects', () => {
     expect(found.map((entry) => entry.id)).toEqual(['example-org/alpha', 'example-org/beta', 'example-org/gamma']);
   });
 
+  it.each([
+    ['a repository that is gone or out of reach', "gh: Could not resolve to a Repository with the name 'example-org/beta'."],
+    ["an organisation that wants its own sign-in", 'gh: Resource protected by organization SAML enforcement. You must grant your OAuth token access to this organization.'],
+    ['a token that may not read it', 'gh: Resource not accessible by personal access token'],
+  ])("leaves out the one place GitHub will not read, in GitHub's words for %s", async (_case, stderr) => {
+    const gh = createGh(async (_command, args, options) => {
+      if (!args.includes('graphql')) {
+        return { exitCode: 0, stdout: JSON.stringify([listed('alpha'), listed('beta'), listed('gamma')]), stderr: '' };
+      }
+      const { query } = JSON.parse(options?.input ?? '') as { query: string };
+      if (query.includes('"beta"')) {
+        return { exitCode: 1, stdout: '', stderr };
+      }
+      const asked = [...query.matchAll(/(r\d+): repository/g)].map(([, alias]) => [alias, holdsProject]);
+      return { exitCode: 0, stdout: JSON.stringify({ data: Object.fromEntries(asked) }), stderr: '' };
+    });
+    const store = createRepoStore({ gh, settings: createMemorySettings(), folderRoot: 'no-folder-is-opened' });
+
+    expect((await store.findMyProjects()).map((entry) => entry.id)).toEqual(['example-org/alpha', 'example-org/gamma']);
+  });
+
   it('refuses as a backend error, never as an empty list, when no place at all can be read', async () => {
     const { store, github, project } = await setup();
     for (const name of ['alpha', 'beta']) {
@@ -118,6 +139,9 @@ describe('GitHub repository backend: find my projects', () => {
   it.each([
     ['a connection that failed', 'error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com'],
     ['a GitHub server that failed', 'gh: Bad Gateway (HTTP 502)'],
+    ['a GitHub server that failed with an answer gh cannot read', 'gh: HTTP 502'],
+    ['a spent rate limit, which GitHub answers as a success with an error in it', 'gh: API rate limit exceeded for user ID 1.'],
+    ['a refusal in words Grillo does not know', 'gh: Something went wrong while executing your query.'],
   ])('ends the check at once after %s: it says nothing of any one place, so nothing is asked again', async (_case, stderr) => {
     const asked: string[] = [];
     const gh = createGh(async (_command, args) => {

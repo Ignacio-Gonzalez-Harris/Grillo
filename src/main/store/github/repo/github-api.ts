@@ -48,8 +48,11 @@ const GITHUB_HOST = ['--hostname', 'github.com'] as const;
 /** How many repositories one check asks about: forty places are one read, and one question stays quick to answer. */
 const FOLDER_CHECK_BATCH = 50;
 
-/** How gh starts the line that repeats what GitHub answered; a connection that failed has no such line. */
-const GITHUB_ANSWERED = /^gh: /m;
+/**
+ * GitHub's words, in the answer to a GraphQL question, for a repository it will not read: gone or out of reach, kept
+ * behind an organisation's own sign-in, or closed to the token. Only these are about one repository.
+ */
+const REPOSITORY_UNREADABLE = /Could not resolve to a Repository|Resource protected by organization SAML enforcement|Resource not accessible/i;
 
 /** What the check reads of each repository's default branch: whether the structure file is there, and the name file's text. */
 const FOLDER_CHECK_FIELDS =
@@ -92,11 +95,12 @@ function statusOf(error: GhError): number | null {
 }
 
 /**
- * True when GitHub took a GraphQL question and refused it over what it asks, as it does for a repository it will not
- * read: an answer with no HTTP failure in it. A connection or a server that failed says nothing of any repository.
+ * True when gh failed a GraphQL question because GitHub would not read one of the repositories it asks about. Every
+ * other failure (no connection, a server error, a spent rate limit, words not known here) says nothing of any one
+ * repository, so asking again in parts could only fail more often.
  */
-function refusedOverContent(error: unknown): error is GhError {
-  return error instanceof GhError && error.reason === 'api-error' && statusOf(error) === null && GITHUB_ANSWERED.test(error.stderr);
+function refusedOverARepository(error: unknown): error is GhError {
+  return error instanceof GhError && error.reason === 'api-error' && REPOSITORY_UNREADABLE.test(error.stderr);
 }
 
 /** Turns the refusals GitHub gives into store refusals with a message the member can act on. */
@@ -317,16 +321,16 @@ export function createGithubApi(gh: Gh) {
   }
 
   /**
-   * One read for all of `refs`, the question sent as the request's body. GitHub refuses the whole question when it
-   * cannot read one repository, so a refused question is asked again in two halves until the unreadable one stands
-   * alone: it answers null, and `failures` keeps why. Any other failure (no connection, a server error) ends the check.
+   * One read for all of `refs`, the question sent as the request's body. When GitHub will not read one repository it
+   * still answers the others, but gh fails the whole question, so such a question is asked again in two halves until
+   * the unreadable repository stands alone: it answers null, and `failures` keeps why. Any other failure ends the check.
    */
   async function folderChecks(refs: RepositoryRef[], failures: GhError[]): Promise<(GrilloFolderCheck | null)[]> {
     try {
       const question = { input: JSON.stringify({ query: folderCheckQuery(refs) }) };
       return await gh.json(['api', 'graphql', ...GITHUB_HOST, '--input', '-'], (value) => parseFolderChecks(value, refs.length), question);
     } catch (error) {
-      if (!refusedOverContent(error)) {
+      if (!refusedOverARepository(error)) {
         throw error;
       }
       failures.push(error);
