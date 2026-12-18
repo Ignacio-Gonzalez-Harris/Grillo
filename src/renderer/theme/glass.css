@@ -8,13 +8,17 @@ h1, h2, h3, h4 { font-weight: var(--font-weight-strong); line-height: 1.25; }
 h3 { font-size: var(--font-size-l); margin: 0 0 var(--space-3); }
 h4 { font-size: var(--font-size-m); margin: 0 0 var(--space-2); }
 p { margin: 0 0 var(--space-2); }
-a { color: var(--color-accent); }
+a { color: var(--color-accent-text); }
+/* Keyboard focus: a solid ring on everything; a button with a coloured fill gets a light inner ring as well. */
 :focus-visible { outline: var(--focus-ring-width) solid var(--color-focus-ring); outline-offset: var(--space-0); }
+.btn.primary:focus-visible, .btn.danger:focus-visible { box-shadow: inset 0 0 0 var(--space-0) var(--color-text-on-accent); }
 .muted { color: var(--color-text-muted); }
 .small { font-size: var(--font-size-s); }
 .spacer { flex: 1; }
 .stack { display: grid; gap: var(--space-3); }
 .row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+/* Text for screen readers only: the word behind a glyph or a count. */
+.visually-hidden { position: absolute; width: var(--border-width); height: var(--border-width); margin: calc(var(--border-width) * -1); padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 
 /* ---------- Glass panel ---------- */
 .glass {
@@ -44,13 +48,21 @@ a { color: var(--color-accent); }
 @supports not ((backdrop-filter: none) or (-webkit-backdrop-filter: none)) {
   .glass { background: var(--color-glass-fill-fallback); border-color: var(--color-glass-border-fallback); }
   .glass-strong, .card { background: var(--color-glass-fill-strong-fallback); border-color: var(--color-glass-border-fallback); }
+  .question-card, .choice { background-color: var(--color-glass-fill-strong-fallback); }
+  .question-card { border-color: var(--color-glass-border-fallback); }
 }
 @media (prefers-reduced-transparency: reduce) {
   .glass { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--color-glass-fill-fallback); border-color: var(--color-glass-border-fallback); }
   .glass-strong, .card { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--color-glass-fill-strong-fallback); border-color: var(--color-glass-border-fallback); }
+  .question-card, .choice { background-color: var(--color-glass-fill-strong-fallback); }
+  .question-card { border-color: var(--color-glass-border-fallback); }
 }
 body.no-glass .glass { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--color-glass-fill-fallback); border-color: var(--color-glass-border-fallback); }
 body.no-glass .glass-strong, body.no-glass .card { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--color-glass-fill-strong-fallback); border-color: var(--color-glass-border-fallback); }
+body.no-glass .question-card, body.no-glass .choice { background-color: var(--color-glass-fill-strong-fallback); }
+body.no-glass .question-card { border-color: var(--color-glass-border-fallback); }
+body.no-glass .choice:has(input:checked) { background-color: var(--color-accent-soft); }
+body.no-glass .choice:has(input:disabled) { background-color: var(--color-disabled-fill); }
 
 /* ---------- Button ---------- */
 .btn { font: inherit; text-decoration: none; min-height: var(--size-control-height); padding: 0 var(--space-4); border-radius: var(--radius-pill); border: var(--border-width) solid var(--color-input-border); background: var(--color-glass-fill-strong); color: var(--color-text); cursor: pointer; display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
@@ -59,7 +71,19 @@ body.no-glass .glass-strong, body.no-glass .card { -webkit-backdrop-filter: none
 .btn.primary:hover { background: var(--color-accent-hover); }
 .btn.danger { background: var(--color-danger); border-color: var(--color-danger); color: var(--color-text-on-danger); font-weight: var(--font-weight-strong); }
 .btn.sm { min-height: 0; padding: var(--space-1) var(--space-3); font-size: var(--font-size-s); }
+.btn.quiet { background: none; border-color: transparent; }
+.btn.quiet:hover, .btn.quiet[aria-current="page"] { background: var(--color-accent-soft); border-color: transparent; }
+.btn.quiet[aria-current="page"] { color: var(--color-accent-text); font-weight: var(--font-weight-strong); border-color: var(--color-accent); }
+.btn.icon { padding: 0; min-width: var(--size-control-height); justify-content: center; }
+.btn.sm.icon { min-width: var(--size-control-height-s); min-height: var(--size-control-height-s); }
 .btn:disabled { background: var(--color-disabled-fill); color: var(--color-text-disabled); border-color: var(--color-divider); cursor: not-allowed; }
+/* Split button: the main action and a caret that opens a menu, drawn as one control. */
+.split-btn { display: inline-flex; }
+.split-btn > .btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.split-btn > .btn + .btn { border-top-left-radius: 0; border-bottom-left-radius: 0; padding: 0 var(--space-3); border-left-color: var(--color-glass-border); }
+/* Action row: the buttons of a page, a card or a dialog. One primary, last on the right. */
+.actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
+.actions .start { margin-right: auto; }
 
 /* ---------- Toggle (switch) ---------- */
 .switch { display: inline-flex; align-items: center; gap: var(--space-2); cursor: pointer; }
@@ -106,14 +130,187 @@ body.no-glass .glass-strong, body.no-glass .card { -webkit-backdrop-filter: none
 :where(input[type="file"]):disabled { color: var(--color-text-disabled); }
 :where(input[type="file"]):disabled::file-selector-button { background: var(--color-disabled-fill); color: var(--color-text-disabled); border-color: var(--color-divider); cursor: not-allowed; }
 
-/* ---------- Badge ---------- */
+/*
+ * ---------- Status pill ----------
+ * Six tones with fixed meanings: none (nothing needed from you), info (yours, or a plain fact), busy (Grillo or an
+ * agent is working), ok (finished and fine), warn (something waits for a person), err (an error, or the microphone
+ * is on). The word is always there; the colour only supports it.
+ */
 .badge { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-0) var(--space-2); border-radius: var(--radius-pill); font-size: var(--font-size-s); font-weight: var(--font-weight-strong); background: var(--color-disabled-fill); color: var(--color-text-muted); white-space: nowrap; }
-.badge.ok { background: var(--color-success-soft); color: var(--color-success); }
-.badge.warn { background: var(--color-warning-soft); color: var(--color-warning); }
-.badge.err { background: var(--color-danger-soft); color: var(--color-danger); }
-.badge.info { background: var(--color-accent-soft); color: var(--color-accent); }
+.badge.info, .badge.busy { background: var(--color-accent-soft); color: var(--color-accent-text); }
+.badge.ok { background: var(--color-success-soft); color: var(--color-success-text); }
+.badge.warn { background: var(--color-warning-soft); color: var(--color-warning-text); }
+.badge.err { background: var(--color-danger-soft); color: var(--color-danger-text); }
+/* Status dot: never shown without words. It weighs nothing, so a screen that still draws its own dot keeps it. */
+:where(.sdot) { display: inline-block; width: var(--size-dot); height: var(--size-dot); border-radius: var(--radius-pill); background: var(--color-text-muted); flex: none; }
+:where(.sdot.ok) { background: var(--color-success); }
+:where(.sdot.err) { background: var(--color-danger); }
+:where(.sdot.warn) { background: var(--color-attention-dot); }
+/* Spinner: "working, not stuck". It turns only when the system allows motion (end of this sheet); otherwise it is a still "…". */
+.spinner { display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--size-switch-knob); height: var(--size-switch-knob); line-height: 1; font-weight: var(--font-weight-strong); }
+.spinner::before { content: "\2026"; }
+
+/* ---------- Chips: a filter that is on or off (a button), or a picked value with its own remove button ---------- */
+.chip { font: inherit; display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--size-control-height-s); padding: 0 var(--space-3); border-radius: var(--radius-pill); border: var(--border-width) solid var(--color-input-border); background: var(--color-glass-fill-strong); color: var(--color-text); white-space: nowrap; }
+button.chip { cursor: pointer; }
+button.chip:hover { border-color: var(--color-accent); }
+button.chip[aria-pressed="true"], button.chip[aria-expanded="true"] { background: var(--color-accent-soft); border-color: var(--color-accent); color: var(--color-accent-text); font-weight: var(--font-weight-strong); }
+button.chip[aria-pressed="true"]::before { content: "\2713"; content: "\2713" / ""; }
+.chip:has(> .chip-x) { padding-right: 0; }
+.chip-x { font: inherit; font-size: var(--font-size-l); line-height: 1; display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: var(--size-control-height-s); min-height: var(--size-control-height-s); padding: 0; border: 0; border-radius: var(--radius-pill); background: none; color: var(--color-text-muted); cursor: pointer; }
+.chip-x:hover { background: var(--color-disabled-fill); color: var(--color-text); }
+
+/*
+ * ---------- Reason ----------
+ * Why the control above it is blocked: muted body-size text behind a lock, never amber, never an error. Write only
+ * the words; the lock is drawn here. The screens named after `to` still draw their own, older reason line: this
+ * rule stops at their edge, so nothing of it reaches them. A story that moves a screen to the shared line deletes
+ * that screen's own `.reason` rule and takes its name off this list (a test fails while the two disagree).
+ */
+@scope (:root) to (.map-screen, .tickets-screen, .meeting, .prd-view, .prd-score, .project-creation, .setup-check) {
+  .reason { font-size: var(--font-size-m); font-weight: var(--font-weight-regular); color: var(--color-text-muted); margin: 0; }
+  .reason::before { content: "\1F512\FE0E"; content: "\1F512\FE0E" / ""; margin-right: var(--space-1); }
+  .actions + .reason { text-align: right; }
+  @media (prefers-contrast: more) {
+    .reason { color: var(--color-text); }
+  }
+}
+
+/* ---------- Fields: the hint and the error under a field, and radio cards ---------- */
+/* Hints and errors are body size: people read them to act. */
+.hint { margin: 0; font-weight: var(--font-weight-regular); color: var(--color-text-muted); }
+.field-error { margin: 0; font-weight: var(--font-weight-regular); color: var(--color-danger-text); }
+[aria-invalid="true"] { border-color: var(--color-danger); }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+legend { padding: 0; margin: 0 0 var(--space-2); font-weight: var(--font-weight-strong); }
+/* One of several: a radio button with a title and a line of explanation, as a card that can be picked. */
+.choices { display: grid; gap: var(--space-2); }
+.choice { display: flex; gap: var(--space-3); align-items: flex-start; padding: var(--space-3); border-radius: var(--radius-m); border: var(--border-width) solid var(--color-input-border); background: var(--color-glass-fill-strong); cursor: pointer; }
+.choice input { margin: var(--space-0) 0 0; }
+.choice:hover { border-color: var(--color-accent); }
+.choice:has(input:checked) { border-color: var(--color-accent); background: var(--color-accent-soft); }
+.choice:has(input:disabled) { background: var(--color-disabled-fill); border-color: var(--color-divider); cursor: not-allowed; }
+
+/* ---------- Banner: a page-wide message with its buttons ---------- */
+.banner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-3) var(--space-4); border: var(--border-width) solid transparent; border-left: var(--focus-ring-width) solid var(--color-accent); border-radius: var(--radius-m); background: var(--color-accent-soft); }
+.banner.warn { background: var(--color-warning-soft); border-left-color: var(--color-warning); }
+.banner.err { background: var(--color-danger-soft); border-left-color: var(--color-danger); }
+.banner.ok { background: var(--color-success-soft); border-left-color: var(--color-success); }
+/* The recording band: red while the microphone is on, dark once it is off, so "off" differs by more than its hue. */
+.banner.rec { background: var(--color-danger); border-color: transparent; color: var(--color-text-on-danger); font-weight: var(--font-weight-strong); }
+.banner.stopped { background: var(--color-banner-stopped); border-color: transparent; color: var(--color-text-on-danger); font-weight: var(--font-weight-strong); }
+.banner p { margin: 0; }
+.banner > .fill { flex: 1; min-width: 0; display: grid; gap: var(--space-1); }
+.banner .clock { font-variant-numeric: tabular-nums; }
+.banner.rec .sdot, .banner.stopped .sdot { background: var(--color-text-on-danger); }
+.banner.rec a:not(.btn), .banner.stopped a:not(.btn) { color: inherit; }
+.banner.rec :focus-visible, .banner.stopped :focus-visible { outline-color: var(--color-text-on-danger); }
+
+/* ---------- Error card: what happened, what you can do, one recovery button, folded technical details ---------- */
+.error-card { display: grid; gap: var(--space-2); padding: var(--space-4); border-radius: var(--radius-m); border: var(--border-width) solid transparent; border-left: var(--focus-ring-width) solid var(--color-danger); background: var(--color-danger-soft); }
+.error-card p { margin: 0; }
+.error-card .error-title { font-weight: var(--font-weight-strong); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.error-card .actions { justify-content: flex-start; margin-top: var(--space-1); }
+/* "Technical details" is the only home of file names, commands and numbers. */
+details.tech > summary { cursor: pointer; color: var(--color-text-muted); }
+details.tech[open] > summary { margin-bottom: var(--space-2); }
+details.tech pre { font-family: var(--font-family-mono); font-size: var(--font-size-s); background: var(--color-disabled-fill); padding: var(--space-3); border-radius: var(--radius-s); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+
+/* ---------- Empty state: what will be here, why it is empty now, one button ---------- */
+.empty { display: grid; gap: var(--space-2); justify-items: center; text-align: center; padding: var(--space-6) var(--space-5); border-radius: var(--radius-m); border: var(--border-width) dashed var(--color-input-border); }
+.empty h4, .empty p { margin: 0; }
+.empty p { color: var(--color-text-muted); max-width: var(--size-doc-measure); }
+.empty .btn { margin-top: var(--space-2); }
+
+/* ---------- Loading line: a short wait, the spinner and a sentence that says what is being done ---------- */
+.loading-line { display: flex; align-items: center; gap: var(--space-2); margin: 0; }
+
+/* ---------- Step list: long work, one row per step, each Waiting, Working…, Done or Failed ---------- */
+.step-list { list-style: none; margin: 0; padding: 0; }
+.step-list > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); padding: var(--space-3) 0; border-bottom: var(--border-width) solid var(--color-divider); }
+.step-list > li:last-child { border-bottom: 0; }
+.step-list > li.waiting { color: var(--color-text-muted); }
+.step-list > li.working { font-weight: var(--font-weight-strong); }
+.step-list > li > .fill { flex: 1; min-width: 0; }
+.step-list > li .detail { flex-basis: 100%; font-weight: var(--font-weight-regular); color: var(--color-text-muted); }
+
+/* ---------- Journey: the steps from idea to PRD; a step is a button when it leads somewhere ---------- */
+.journey { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(var(--size-side-column) / 2), 1fr)); gap: var(--space-2); }
+.journey li > a, .journey li > button, .journey li > span { display: flex; align-items: center; gap: var(--space-2); height: 100%; padding: var(--space-2) var(--space-3); border-radius: var(--radius-m); border: var(--border-width) solid transparent; background: var(--color-disabled-fill); color: var(--color-text-muted); text-decoration: none; }
+.journey li > button { font: inherit; width: 100%; text-align: left; cursor: pointer; }
+.journey li > a:hover, .journey li > button:hover { border-color: var(--color-accent); }
+.journey .n { display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--size-icon); height: var(--size-icon); border-radius: var(--radius-pill); background: var(--color-glass-fill-strong-fallback); color: var(--color-text); font-size: var(--font-size-s); font-weight: var(--font-weight-strong); }
+.journey li.done > a, .journey li.done > button, .journey li.done > span { background: var(--color-success-soft); color: var(--color-success-text); }
+.journey li.done .n { color: var(--color-success-text); }
+.journey li[aria-current="step"] > a, .journey li[aria-current="step"] > button, .journey li[aria-current="step"] > span { background: var(--color-accent); color: var(--color-text-on-accent); font-weight: var(--font-weight-strong); }
+.journey li[aria-current="step"] .n { color: var(--color-accent-text); }
+
+/* ---------- Progress: a bar in parts (always with its legend in words), and a plain bar for one task ---------- */
+.seg-bar { display: flex; gap: var(--space-0); height: var(--space-3); border-radius: var(--radius-pill); overflow: hidden; }
+.seg-bar > * { min-width: var(--space-1); border: var(--border-width) solid transparent; }
+.seg-bar > .settled, .key.settled { background: var(--color-success); }
+.seg-bar > .with, .key.with { background: var(--color-accent-soft); border-color: var(--color-accent); }
+.seg-bar > .free, .key.free { background: var(--color-tag-none); border-color: var(--color-input-border); }
+.seg-bar > .waiting, .key.waiting { background: var(--color-warning-soft); border-color: var(--color-warning); }
+.seg-legend { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
+.seg-legend li { display: inline-flex; align-items: center; gap: var(--space-2); }
+.key { display: inline-block; flex: none; width: var(--space-3); height: var(--space-3); border-radius: var(--space-0); border: var(--border-width) solid transparent; }
+.progress { width: 100%; height: var(--size-dot); accent-color: var(--color-accent); }
+
+/* ---------- Page title row: the first thing in every page body ---------- */
+.page-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.page-title h3 { flex: 1; min-width: 0; margin: 0; font-size: var(--font-size-xl); }
+.page-title .back { flex-basis: 100%; text-decoration: none; }
+.page-title button.back { font: inherit; padding: 0; border: 0; background: none; color: var(--color-accent-text); text-align: left; cursor: pointer; }
+.page-title .back:hover { text-decoration: underline; }
+.page-title .sub { flex-basis: 100%; margin: 0; color: var(--color-text-muted); }
+
+/* ---------- Question card: the current question, readable from across a room ---------- */
+.question-card { display: grid; gap: var(--space-3); padding: var(--space-5); border-radius: var(--radius-m); border: var(--border-width) solid var(--color-glass-border); background: var(--color-glass-fill-strong); }
+.question-card p { margin: 0; }
+.question-card .q-meta { color: var(--color-text-muted); }
+.question-card .question { font-size: var(--font-size-question); font-weight: var(--font-weight-strong); line-height: 1.2; }
+
+/* ---------- Agent views: quick replies, and the message box with its growing text field ---------- */
+/* Quick reply: buttons that send the key the agent is asking for, so nobody types a digit and presses Enter. */
+.quick-reply { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.quick-reply .label { color: var(--color-text-muted); margin-right: var(--space-1); }
+.quick-reply .btn { min-width: var(--size-control-height); justify-content: center; }
+.msgbox { display: flex; gap: var(--space-2); align-items: flex-end; }
+.msgbox textarea { flex: 1; min-width: 0; min-height: var(--size-control-height); max-height: calc(var(--size-textarea-min) * 2); resize: none; field-sizing: content; }
 
 /* ---------- List ---------- */
 .rows { list-style: none; margin: 0; padding: 0; }
 .rows > li { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: flex-start; justify-content: space-between; padding: var(--space-3) 0; border-bottom: var(--border-width) solid var(--color-divider); }
 .rows > li:last-child { border-bottom: 0; }
+
+/* ---------- More contrast asked for: the see-through blocks turn solid, and edges and quiet text darken ---------- */
+@media (prefers-contrast: more) {
+  .question-card, .choice { background-color: var(--color-glass-fill-strong-fallback); }
+  .question-card { border: calc(var(--border-width) * 2) solid var(--color-glass-border-fallback); }
+  .chip, .choice { border-color: var(--color-text); }
+  .hint { color: var(--color-text); }
+}
+
+/* ---------- Forced colours (Windows contrast themes) drop every fill, so pills, banners and bars get an edge ---------- */
+@media (forced-colors: active) {
+  /* A pill has no border of its own, so its edge is drawn inside it and its size stays the same. */
+  .badge { outline: var(--border-width) solid CanvasText; outline-offset: calc(var(--border-width) * -1); }
+  .banner, .error-card, .chip, .journey li > a, .journey li > button, .journey li > span, .seg-bar > *, .key, .question-card { border: var(--border-width) solid CanvasText; }
+  .journey li[aria-current="step"] > a, .journey li[aria-current="step"] > button, .journey li[aria-current="step"] > span { border: var(--border-width) solid Highlight; outline: var(--border-width) solid Highlight; }
+  .banner .sdot, .badge .sdot, .seg-bar > .settled, .key.settled { forced-color-adjust: none; }
+}
+
+/* ---------- Motion: only when the system allows it ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes spin { to { transform: rotate(1turn); } }
+  .spinner { border: calc(var(--border-width) * 2) solid var(--color-input-border); border-top-color: transparent; border-radius: var(--radius-pill); animation: spin var(--duration-spin) linear infinite; }
+  .spinner::before { content: none; }
+}
+
+/* ---------- Narrow width (breakpoint-narrow in tokens.css) ---------- */
+@media (max-width: 760px) {
+  .page-title h3 { flex-basis: 100%; }
+  .actions { justify-content: flex-start; }
+  .question-card .question { font-size: var(--font-size-xl); }
+}
