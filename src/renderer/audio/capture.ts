@@ -47,7 +47,10 @@ export interface AudioCaptureDeps<S extends CaptureStream> {
 export interface AudioCapture {
   /** Starts capturing; every 5 seconds a slice goes to main on `audio:slice`. Refused while a sound check runs. */
   startCapture(options: { source: CaptureSource }): Promise<StartCaptureResult>;
-  /** Stops capturing once the last slice has reached main. Rejects if a slice could not be delivered. */
+  /**
+   * Stops capturing once the last slice has reached main. Rejects if a slice could not be delivered. Called while
+   * a capture is still opening its source, it waits for that capture to start and then stops it.
+   */
   stopCapture(): Promise<void>;
   /**
    * Tells the listener, with the reason in the host's words and as a value, when a capture stopped by itself because
@@ -58,8 +61,8 @@ export interface AudioCapture {
   listInputDevices(): Promise<InputDevice[]>;
   /**
    * Picks the microphone for the next capture; null means the system default. A sound check running on the
-   * microphone restarts on the picked one, and the result of that restart is returned: when it fails the sound
-   * check is over. With no such sound check running nothing is opened and nothing is returned.
+   * microphone, or still opening it, restarts on the picked one, and the result of that restart is returned: when
+   * it fails the sound check is over. With no such sound check nothing is opened and nothing is returned.
    */
   selectInputDevice(deviceId: string | null): Promise<StartCaptureResult | undefined>;
   selectedInputDevice(): Promise<string | null>;
@@ -77,7 +80,10 @@ export interface SoundLevels {
 export interface SoundCheck {
   /** Starts measuring the source. Refused while a recording or another sound check runs. */
   startSoundCheck(options: { source: CaptureSource }): Promise<StartCaptureResult>;
-  /** Stops the sound check and frees the device, so a recording can start right after. */
+  /**
+   * Stops the sound check and frees the device, so a recording can start right after. Called while a sound check is
+   * still opening its source, it waits for that sound check to start and then stops it.
+   */
   stopSoundCheck(): Promise<void>;
 }
 
@@ -298,11 +304,31 @@ export function createAudioCapture<S extends CaptureStream>(deps: AudioCaptureDe
     if (running?.purpose === purpose) await finish(running);
   }
 
+  /** Saves the pick, then moves a sound check running on the microphone over to it. */
+  async function pickMicrophone(deviceId: string | null): Promise<StartCaptureResult | undefined> {
+    await grillo.invoke('audio:set-input-device', deviceId);
+    if (running?.purpose !== 'sound-check' || running.captured !== 'microphone') return undefined;
+    await finish(running);
+    return begin('microphone', 'sound-check');
+  }
+
+  /**
+   * Runs the host's starts, stops and picks one after another, in the order asked. A stop or a pick that arrives
+   * while a start is still opening its source therefore waits for it and then acts on what it opened, instead of
+   * finding nothing to stop and leaving a microphone open, or nothing to move to the picked microphone.
+   */
+  let lastAsked: Promise<unknown> = Promise.resolve();
+  function inTurn<T>(act: () => Promise<T>): Promise<T> {
+    const done = lastAsked.then(act);
+    lastAsked = done.catch(() => undefined);
+    return done;
+  }
+
   return {
-    startCapture: ({ source }) => begin(source, 'recording'),
-    stopCapture: () => finishIf('recording'),
-    startSoundCheck: ({ source }) => begin(source, 'sound-check'),
-    stopSoundCheck: () => finishIf('sound-check'),
+    startCapture: ({ source }) => inTurn(() => begin(source, 'recording')),
+    stopCapture: () => inTurn(() => finishIf('recording')),
+    startSoundCheck: ({ source }) => inTurn(() => begin(source, 'sound-check')),
+    stopSoundCheck: () => inTurn(() => finishIf('sound-check')),
 
     onEnded(listener) {
       endedListeners.add(listener);
@@ -320,13 +346,7 @@ export function createAudioCapture<S extends CaptureStream>(deps: AudioCaptureDe
       return inputs.map((device, i) => ({ deviceId: device.deviceId, label: device.label || `Microphone ${i + 1}` }));
     },
 
-    async selectInputDevice(deviceId) {
-      await grillo.invoke('audio:set-input-device', deviceId);
-      if (running?.purpose !== 'sound-check' || running.captured !== 'microphone') return undefined;
-      await finish(running);
-      return begin('microphone', 'sound-check');
-    },
-
+    selectInputDevice: (deviceId) => inTurn(() => pickMicrophone(deviceId)),
     selectedInputDevice: () => grillo.invoke('audio:get-input-device', undefined),
   };
 }

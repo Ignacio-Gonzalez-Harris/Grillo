@@ -123,6 +123,16 @@ async function settle(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+/** A device that takes its time: the stream is handed over only when the test calls `open`. */
+function slowDevice() {
+  const stream = new FakeStream(STREAM_SECONDS);
+  let open: () => void = () => undefined;
+  const opening = new Promise<FakeStream>((resolve) => {
+    open = () => resolve(stream);
+  });
+  return { stream, opening, open };
+}
+
 function domError(name: string): DOMException {
   return new DOMException('refused', name);
 }
@@ -235,6 +245,29 @@ describe('audio capture', () => {
     await expect(capture.startCapture({ source: 'call' })).resolves.toMatchObject({ ok: false, reason: 'already-capturing' });
     await capture.stopCapture();
     await expect(capture.startCapture({ source: 'call' })).resolves.toEqual({ ok: true });
+  });
+
+  it.each([
+    ['a recording', 'startCapture', 'stopCapture'],
+    ['a sound check', 'startSoundCheck', 'stopSoundCheck'],
+  ] as const)('frees the device when %s is stopped while its microphone is still opening', async (_what, start, stop) => {
+    const slow = slowDevice();
+    const getUserMedia = vi
+      .fn<CaptureMediaDevices<FakeStream>['getUserMedia']>()
+      .mockReturnValueOnce(slow.opening)
+      .mockResolvedValue(new FakeStream(STREAM_SECONDS));
+    const { capture } = setUp({ devices: { getUserMedia } });
+
+    const started = capture[start]({ source: 'microphone' });
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalled());
+    const stopped = capture[stop]();
+    await settle();
+    slow.open();
+    await started;
+    await stopped;
+
+    expect(slow.stream.audio[0].stop).toHaveBeenCalled();
+    await expect(capture.startCapture({ source: 'microphone' })).resolves.toEqual({ ok: true });
   });
 
   it('reports call audio as unsupported where main says so, without asking for the screen', async () => {
@@ -395,6 +428,74 @@ describe('sound check', () => {
     expect(second.audio[0].stop).not.toHaveBeenCalled();
     await capture.stopSoundCheck();
     expect(second.audio[0].stop).toHaveBeenCalled();
+  });
+
+  it('frees the device when stopped while the picked microphone is still opening', async () => {
+    const slow = slowDevice();
+    const getUserMedia = vi
+      .fn<CaptureMediaDevices<FakeStream>['getUserMedia']>()
+      .mockResolvedValueOnce(new FakeStream(STREAM_SECONDS))
+      .mockReturnValueOnce(slow.opening)
+      .mockResolvedValue(new FakeStream(STREAM_SECONDS));
+    const { capture } = setUp({ devices: { getUserMedia } });
+    await capture.startSoundCheck({ source: 'microphone' });
+
+    const restarted = capture.selectInputDevice('usb-2');
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
+    const stopped = capture.stopSoundCheck();
+    await settle();
+    slow.open();
+    await restarted;
+    await stopped;
+
+    expect(slow.stream.audio[0].stop).toHaveBeenCalled();
+    await expect(capture.startCapture({ source: 'microphone' })).resolves.toEqual({ ok: true });
+  });
+
+  it('ends on the microphone picked last when a second one is picked while the first is still opening', async () => {
+    const slowA = slowDevice();
+    const onB = new FakeStream(STREAM_SECONDS);
+    const getUserMedia = vi
+      .fn<CaptureMediaDevices<FakeStream>['getUserMedia']>()
+      .mockResolvedValueOnce(new FakeStream(STREAM_SECONDS))
+      .mockReturnValueOnce(slowA.opening)
+      .mockResolvedValue(onB);
+    const { capture } = setUp({ devices: { getUserMedia } });
+    await capture.startSoundCheck({ source: 'microphone' });
+
+    const pickedA = capture.selectInputDevice('usb-A');
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
+    const pickedB = capture.selectInputDevice('usb-B');
+    await settle();
+    slowA.open();
+
+    await expect(pickedA).resolves.toEqual({ ok: true });
+    await expect(pickedB).resolves.toEqual({ ok: true });
+    expect(getUserMedia).toHaveBeenNthCalledWith(2, { audio: { deviceId: { exact: 'usb-A' } } });
+    expect(getUserMedia).toHaveBeenLastCalledWith({ audio: { deviceId: { exact: 'usb-B' } } });
+    expect(slowA.stream.audio[0].stop).toHaveBeenCalled();
+    expect(onB.audio[0].stop).not.toHaveBeenCalled();
+    await capture.stopSoundCheck();
+    expect(onB.audio[0].stop).toHaveBeenCalled();
+  });
+
+  it('restarts on the microphone picked while the sound check itself is still opening', async () => {
+    const slow = slowDevice();
+    const onPicked = new FakeStream(STREAM_SECONDS);
+    const getUserMedia = vi.fn<CaptureMediaDevices<FakeStream>['getUserMedia']>().mockReturnValueOnce(slow.opening).mockResolvedValue(onPicked);
+    const { capture } = setUp({ devices: { getUserMedia } });
+
+    const started = capture.startSoundCheck({ source: 'microphone' });
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalled());
+    const picked = capture.selectInputDevice('usb-2');
+    await settle();
+    slow.open();
+
+    await expect(started).resolves.toEqual({ ok: true });
+    await expect(picked).resolves.toEqual({ ok: true });
+    expect(getUserMedia).toHaveBeenLastCalledWith({ audio: { deviceId: { exact: 'usb-2' } } });
+    expect(slow.stream.audio[0].stop).toHaveBeenCalled();
+    expect(onPicked.audio[0].stop).not.toHaveBeenCalled();
   });
 
   it('says why when the picked microphone cannot be opened, and is then over', async () => {
