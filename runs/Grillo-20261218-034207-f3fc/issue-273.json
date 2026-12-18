@@ -1,0 +1,63 @@
+{
+  "run_id": "Grillo-20261218-034207-f3fc",
+  "issue": 273,
+  "title": "The store can decline an invitation, name who invited you, and find your projects",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-18T03:42:07Z",
+  "finished_at": "2026-12-18T04:22:35Z",
+  "outcome": "merged",
+  "pr": 366,
+  "summary": "The store can now decline an invitation by its id, tell who sent an invitation and what the project is called, and look up the member's own Grillo projects on request. The look-up is done by the app, returns its result to the caller only, and stops after one check on any failure it does not recognise. No screen changed.",
+  "agents": [
+    {
+      "name": "dev-273",
+      "model": "fable",
+      "tokens_total": 284029,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-273-r1",
+      "model": "fable",
+      "tokens_total": 199621,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-273-r2",
+      "model": "fable",
+      "tokens_total": 202964,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1144,
+    "review_seconds": 1201,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "The local full gate failed twice on one 5-second limit in a real-git test the story does not touch: the suite alone holds every processor at 100 %, so with other agents working that test's git processes wait (4.1 s in a green full run against 0.75 s alone). The dev stopped to investigate before being told CI is the result of record."
+  ],
+  "lessons_learned": [
+    "A rule that reads a tool's error text should list the wordings that mean the one recoverable case and treat everything else as final, never the reverse: matching the failure patterns let two real failures retry in halves, 257 calls for 130 places"
+  ],
+  "deferred": [
+    {
+      "severity": "high",
+      "area": "src/main/store/github/repo/names.ts",
+      "what": "The login rule refuses an underscore, and every Enterprise Managed Users account on GitHub.com has one. For such a member the signed-in account read is refused as unexpected output, so they cannot use Grillo; an inviter or repository owner with such a login refuses the whole invitation list or the whole look-up.",
+      "why": "Older than this pull request and wider than the story; changing the login rule touches every place a login is checked.",
+      "owner": "none"
+    },
+    {
+      "severity": "medium",
+      "area": "src/main/store/github/repo/github-api.ts",
+      "what": "GitHub documents an invitation's inviter as null or a user. One invitation with a null inviter makes the store refuse the whole invitation list, so the member can see, accept or decline none of their invitations while it is pending.",
+      "why": "Older than this pull request; the fix needs a decision on what the invitation's inviter field is when GitHub gives none.",
+      "owner": "none"
+    }
+  ]
+}

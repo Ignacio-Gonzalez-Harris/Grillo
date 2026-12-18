@@ -1,0 +1,13 @@
+{
+  "run_id": "Grillo-20261218-034207-f3fc",
+  "issue": 273,
+  "title": "The store can decline an invitation, name who invited you, and find your projects",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 366,
+  "merged_at": "2026-12-18T04:22:35Z",
+  "merge_commit": "7f1d4ad0a3188f5d1d1ce55575027049cc0bebf6",
+  "seam": "src/main/store/github/repo/",
+  "story": "Under the screens, Grillo can now decline an invitation, say who sent it and what the project is called, and look up the projects a member already belongs to when asked. Nothing a person can see changed yet: the Projects page story draws the Decline button and 'Find my projects'. The only visible difference is the message for an invitation that no longer works.",
+  "checks": [],
+  "no_qa_reason": "The two new store calls and the invitation's names have no screen yet; the one visible change, the message for an invitation that no longer works, cannot be reached from a fresh start without a real GitHub invitation that was withdrawn."
+}
