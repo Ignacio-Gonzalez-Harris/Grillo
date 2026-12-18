@@ -1,0 +1,1 @@
+One reading of where the open project stands (stage, counts, latest PRD version, what waits for you), with the laptop's markers for what is new and the last reading kept for when GitHub cannot be reached, so Home and the navigation will show the same numbers (issue #275).
