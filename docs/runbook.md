@@ -539,6 +539,18 @@ The meeting screen's record button arrives with its own story; the capture under
   is unplugged, recording says so instead of silently using another one.
 - **Call audio on Windows** needs no permission and shows no picker; it captures every sound the computer plays,
   including notification sounds.
+- **Sound level:** while a recording runs, the capture reports how loud the sound is about ten times a second, as
+  one number from 0 (silence) to 1 (the loudest sound it can hold); it reads 0 once the recording stops. The level
+  rises in even steps of loudness, so quiet speech already moves it. The meeting bar that shows it arrives with the
+  live Meeting page.
+- **Sound check:** the capture can open the chosen source (the picked microphone, or the call audio) only to
+  measure that level. Nothing heard in a sound check is kept or sent anywhere: no sound leaves the window, only the
+  level number. Stopping it frees the microphone, so a recording can start right after; picking another microphone
+  while it runs restarts it on that one, and says why if that one cannot be opened. A recording and a sound check
+  never run together. On a Mac the call-audio sound check waits for the first sound frame, as a recording does. The
+  "Say something to test" step that shows it arrives with the get-ready checklist.
+- **Developers:** `npx vitest run src/renderer/audio src/main/features/audio` proves the level and the sound check
+  on a made-up tone; no test opens a real microphone.
 
 ### Mac call audio
 
@@ -720,9 +732,12 @@ separate session screen. **Start meeting** on the Map tab starts one (see Starti
 ### When spoken words could be lost
 
 - **Microphone unplugged, or call audio no longer shared:** the recording stops by itself, Record turns off, the red
-  banner goes, and the meeting panel says why in red. Everything heard before that is kept in the transcript; nothing
-  said after it is recorded. Listen falls back to Type. Plug the microphone back in (or pick the other source), then
-  turn Record on again; the session goes on in the same file.
+  banner goes, and the meeting panel says why in red. The computer also plays its own alert sound once, and Grillo's
+  icon asks for attention once: on Windows the taskbar icon flashes and stays lit until you click back into Grillo,
+  on a Mac the dock icon bounces one time. (A Mac does not bounce the icon while Grillo is the app in front; a muted
+  computer plays no sound.) Everything heard before that is kept in the transcript; nothing said after it is
+  recorded. Listen falls back to Type. Plug the microphone back in (or pick the other source), then turn Record on
+  again; the session goes on in the same file.
 - **Transcription behind:** when more than two slices wait for the speech model (a busy laptop can take longer than
   a slice lasts), a yellow line above the transcript strip says how many and about how many seconds of talk. Their
   words come late; a slice the model takes more than 15 seconds over is still left out (see the next point), and the
@@ -1287,12 +1302,28 @@ that changes the app; the download site is published from `main`.
   2. Settings, Secrets and variables, Actions, Variables: add the repository variable `PAGES_ENABLED` = `true`.
   3. Under Actions, run the `pages` workflow by hand once (or push to `main`).
 
-  The page asks GitHub for the latest release when it opens and points the download buttons at its installers;
-  without an answer they open the releases page. It also puts the download button for the visitor's own system
-  (Windows or Mac) first and fills only it; on any other system both stay filled, Windows first. Its "What you need
-  first" list asks for a GitHub account, not a company one: a personal account works too.
-- **Once the installers are signed**, set `data-installers="signed"` on the `<html>` element of `site/index.html`:
-  the "Run anyway" and "Open Anyway" steps disappear, and the hero badge and the
-  install section say the installers are signed.
-- Open `site/index.html` from disk to check its look; putting the visitor's own system first and the latest-release
-  lookup only run when it is served by a web server (any local static server will do).
+  - **One download button.** The page shows one filled button, for the visitor's own system (Windows or Mac), and
+    the other system as a text link under it ("Using a Mac? Download for Mac"); on any other system, a phone
+    included, Windows is the button.
+  - **Version and release day.** The page asks GitHub for the latest release when it opens, points both downloads
+    at its installers, and writes "Version 1.0.0 · free" under the button and "Released 22 Oct 2026" beside "Older
+    versions". Nothing is typed in by hand. Without an answer both downloads open the releases page, the button
+    says "Free" and no day is shown. The page never shows a file size, and file names appear only in the install
+    steps.
+  - **What the page says.** In order: what Grillo does, the strip "Invited by a colleague?", "Before you start"
+    (a GitHub account, personal or not, a Claude subscription, and the two helper programs the visitor installs
+    themselves: Claude Code and the GitHub tool), the install steps, "What Grillo is", "How it works", "Where your
+    data goes", "Stuck?" and the footer with "By Ignacio Gonzalez".
+  - **Facts the page may state** are fixed by the decision record for the UX redesign
+    (`docs/ADRs/adr-ux-redesign.md`, "Facts the screens may state"): no Claude plan or price, no smallest Windows
+    version, no installer size, no help e-mail address, no company name and no install time. A test fails when one
+    of them, or one of the old words ("domain", "grilling", "tagging round", "setup check", "gh"), reaches the
+    page.
+  - **Windows contrast themes** get the name as solid text, no glow, and an edge around every button, pill and
+    card.
+- **If Grillo is one day registered with Microsoft and Apple** (not planned), set `data-installers="signed"` on the
+  `<html>` element of `site/index.html`: the "Run anyway" and "Open Anyway" steps disappear, and the line "Pilot
+  version: shared with a small group first" gives way to "Checked by Microsoft and Apple: no security warning."
+- Open `site/index.html` from disk to check its look. Choosing the visitor's own system and the latest-release
+  lookup only run when it is served by a web server (any local static server will do); from disk the page stays
+  as it is written, with the Windows button.
