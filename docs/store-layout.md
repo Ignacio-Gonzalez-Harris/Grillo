@@ -21,7 +21,9 @@ others. The records themselves are PRD section 6.1; the interface over them is `
 13. [Recent projects](#recent-projects)
 14. [Invitations](#invitations)
 15. [Find my projects](#find-my-projects)
-16. [The PRD writer's progress file](#the-prd-writers-progress-file)
+16. [Describing a place](#describing-a-place)
+17. [People look-ups](#people-look-ups)
+18. [The PRD writer's progress file](#the-prd-writers-progress-file)
 
 ## One project, one repository
 
@@ -411,6 +413,18 @@ While that pull request is open, the save is **waiting**:
 - **Only for this run of the app.** The app remembers its waiting saves in memory. After a restart it reads
   `main` alone again, so a save then can take a number an unmerged pull request also uses; GitHub then shows
   the two pull requests in conflict, and one of them is renumbered by hand.
+- **The list of waiting saves comes from GitHub, not from that memory.** `listWaitingSaves` asks GitHub each time
+  for the repository's open pull requests (`gh pr list --repo github.com/<owner>/<repo> --state open --json
+  url,title,headRefName,isCrossRepository --limit 500`) and answers with those that hold a Grillo save, oldest
+  first, each with its address and title. So a save made before a restart is still listed, and one whose pull
+  request was merged or closed is not. Nothing of the list is kept in the settings file, and the project folder is
+  not opened for it. A pull request holds a Grillo save when its branch is named `grillo/save-<digits>` (with
+  `-<digits>` after it, or not), it sits in the repository itself and not in a stranger's copy of it
+  (`isCrossRepository` is false), and its address is a pull request of this repository: `github.com`, the two names
+  in GitHub's own characters and equal to this repository's but for capitals, and a whole number. Any other row is
+  left out. The address handed on is written from those checked parts, never passed on as GitHub sent it.
+  The title is free text anyone with access may have changed: it is passed on as one plain line of at most 200
+  characters, without line breaks, control characters or characters that cannot be seen, and never as markup.
 
 ## Merging and reopening tickets
 
@@ -479,6 +493,103 @@ public and whether it is closed (archived), and nothing more.
   failed, a spent rate limit (which GitHub answers as a success with an error in it), or words not listed above say
   nothing of any one place.
 - Every question of the look-up names its host (`--hostname github.com`).
+
+## Describing a place
+
+A look-up, not a record: `describePlace` says in one answer what a place on GitHub (`<owner>/<repo>`) is like
+before the member uses it. It only reads GitHub through `gh`, every question names its host
+(`--hostname github.com`), no project folder is opened and nothing is kept.
+
+| Fact | Read from |
+|---|---|
+| The member's permission (`admin`, `write` or `read`) | `permissions` of `repos/<owner>/<repo>` |
+| A person or an organisation owns it (`personal`) | `owner.type` of the same read: `User` or `Organization` |
+| Grillo created it | the topic `grillo-created` in the same read |
+| It is public | `private` of the same read; false only when GitHub says it is private |
+| It is closed | `archived` of the same read |
+| Issues are switched on | `has_issues` of the same read |
+| When it was created | `created_at` of the same read |
+| GitHub says its main branch has a protection rule (`mainProtected`), so saves may have to wait for approval | `protected` of `repos/<owner>/<repo>/branches/<main>` |
+| It already holds a Grillo project | `.grillo/structure.json` on its main branch, asked as in [Find my projects](#find-my-projects) |
+| Who can manage the project | below |
+
+- **Who can manage the project.** For a personal-account project it is the owner, always, with the real name from
+  `users/<owner>`. For an organisation's it is the admins GitHub lists in
+  `repos/<owner>/<repo>/collaborators?permission=admin&affiliation=all`: at most the first ten rows that are a person
+  (`type` is `User`) with `permissions.admin` true and a GitHub name, each once, each with the real name from one
+  `users/<login>` read. GitHub lists collaborators only to someone who can change the repository, so with read
+  access the list is not even asked for and is empty. It is also empty when GitHub answers "not found" or in its
+  own words for a list it will not show (`Must have push access`, `Resource protected by organization SAML
+  enforcement`, `Resource not accessible`). The screens then say "an admin of (project)". The list is never stored.
+- **A bounded number of questions.** One for the place, then at most three more at once (the main branch, the
+  Grillo folder, the owner or the admins), then at most ten for the admins' real names: fourteen at most, four for
+  a personal-account project. Nothing is asked twice.
+- **When GitHub does not answer, the call is refused and nothing is guessed.** A connection or a GitHub server that
+  failed, a spent rate limit, a refusal in words not listed above, or an answer that is not shaped as expected (no
+  creation date, an owner that is neither a person nor an organisation, a branch that does not say whether it is
+  protected) refuses the whole description with one error. A place that does not exist, or that the member cannot
+  see, is refused as `not-found`.
+- **`mainProtected` says only that a rule is there**, not what it asks: an admin who may bypass it, or a rule that
+  asks for no pull request, still saves straight in. Whether this member's save waits is known only when the save
+  is tried ([Saves to a protected main](#saves-to-a-protected-main)), so a screen says "may have to wait", never
+  "will wait".
+- **A repository with no commit** has no main branch yet: GitHub answers "not found" for the branch, and the place
+  reads as not protected.
+- **The main branch's name is text GitHub sent**: it goes into the question as one encoded word, so a name with a
+  slash, a question mark or braces reaches no other question. A name that cannot be written that way (it holds
+  half of a character that takes two parts) refuses the description as an answer not shaped as expected.
+- **A real name is free text a stranger wrote**: it is passed on as one plain line of at most 100 characters,
+  without line breaks, control characters or characters that cannot be seen, and never as markup; null when the
+  account has none, or when the account is gone or is not a person's.
+
+## People look-ups
+
+Two look-ups, not records. Each runs only when its call is made, by the app itself through `gh`, never by an
+agent; its result goes back to the caller alone and is kept nowhere: not in the settings file, not in a cache, not
+in a log. Each person is `{ login, name }`: the GitHub name as GitHub spells it and the real name as one plain line
+(see [Describing a place](#describing-a-place)), or null when the account has none.
+
+**`findPeople(organisation, text)`** answers with the people of one organisation whose real name or GitHub name
+holds the typed text, by name.
+
+- **Nobody for fewer than two letters.** A text with fewer than two letters or digits, or longer than 100
+  characters, finds nobody and asks GitHub nothing.
+- **Only the organisation's members, as GitHub lists them to this member.** The members come from one GraphQL
+  question, `organization(login: …) { membersWithRole(first: 100, after: …) { nodes { login name } } }`, sent as the
+  body of `gh api graphql --hostname github.com --input -` with the organisation and the place to go on from as
+  values beside the question. GitHub shows a member of the organisation all its members and anyone else only the
+  public ones, so the look-up says nothing GitHub would not show. People outside the organisation are never found
+  by name: they are reached by their full GitHub name (below).
+- **The typed text never leaves the laptop.** The match is made in the app, without regard to capitals, accents or
+  the spaces around, against each member's real name and GitHub name.
+- **Bounded.** One search hands back ten people at most and asks GitHub five times at most, so it looks through an
+  organisation's first 500 members and no further, and stops asking as soon as it has ten. A search can therefore
+  never list an organisation.
+- **An organisation GitHub will not read finds nobody**, without an error: an account that is no organisation (the
+  member's own), or GitHub's own words `Could not resolve to an Organization`, `Resource protected by organization
+  SAML enforcement`, `Resource not accessible`. Every other failure refuses the search at once, and nothing is asked
+  again: a connection or a GitHub server that failed, a spent rate limit, or words not listed here.
+- **A row with no GitHub name is left out** (null, a wrong type, characters no GitHub name has), and a person is
+  listed once.
+
+**`checkAccounts(logins)`** says, for each GitHub name typed in full, the person's account with the real name, or
+"no such account" (`account` is null), in the order typed.
+
+- **Twenty names at most** in one call; more are refused as `invalid`. One `users/<name>` read per different name
+  (compared without regard to case), one after the other.
+- **A leading `@`** is not part of the name. A text that can be no GitHub name (a space, a slash, more than 39
+  characters) is "no such account" without asking GitHub, so no typed character reaches another question.
+- **Only a person's account counts.** An organisation's or a program's account (`type` is not `User`) is "no such
+  account": it cannot be invited.
+- **When GitHub does not answer, the whole check is refused**, at the first read that fails, and no name is called
+  unknown: only GitHub's "not found" means "no such account". So does an answer that is about another account than
+  the one asked for, or that does not say of what kind the account is.
+
+**A company-managed GitHub name** (one with an underscore, such as `ada_acme`) is passed on by both look-ups, and
+by the list of admins, as GitHub spells it. Inviting such a person is still refused by `addMember`, whose check of
+a GitHub name does not take the underscore yet.
+
+In the in-memory store both look-ups answer from its made-up people (`people` of its seed).
 
 ## The PRD writer's progress file
 
