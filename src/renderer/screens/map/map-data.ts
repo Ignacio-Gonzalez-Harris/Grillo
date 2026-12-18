@@ -15,6 +15,7 @@ import type {
   SettledLine,
   Source,
   Ticket,
+  TicketClaim,
   TicketId,
   TicketKind,
 } from '../../../main/store/types';
@@ -109,6 +110,16 @@ function checkedMap(value: unknown, id: ProjectId): ProjectMap {
   return value as ProjectMap;
 }
 
+/** A fact of a ticket's history that the store may leave out or not know: text, null or not there. */
+const isTextOrUnknown = (value: unknown): boolean => value === undefined || value === null || isText(value);
+
+/** Who holds a ticket since when: left out by a ticket a change handed back, null for a free or a closed one. */
+function isClaimOrUnknown(value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  const claim = value as Partial<Record<keyof TicketClaim, unknown>>;
+  return typeof claim === 'object' && isText(claim.since) && (claim.by === null || isText(claim.by));
+}
+
 export function checkedTicket(value: unknown, id: ProjectId): Ticket {
   const ticket = value as Partial<Record<keyof Ticket, unknown>> | null;
   const number = (ticket?.id as { number?: unknown } | undefined)?.number;
@@ -124,7 +135,10 @@ export function checkedTicket(value: unknown, id: ProjectId): Ticket {
     typeof ticket.noDomain !== 'boolean' ||
     !Array.isArray(ticket.blockers) ||
     !ticket.blockers.every(isIssueNumber) ||
-    !(ticket.damaged === undefined || isText(ticket.damaged))
+    !(ticket.damaged === undefined || isText(ticket.damaged)) ||
+    !isClaimOrUnknown(ticket.claim) ||
+    !isTextOrUnknown(ticket.closedAt) ||
+    !isTextOrUnknown(ticket.closedBy)
   ) {
     unreadable(`the tickets of ${id}`);
   }

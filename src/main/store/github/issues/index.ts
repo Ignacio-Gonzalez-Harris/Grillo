@@ -1,5 +1,5 @@
 import { StoreError, type CloseResult, type CommentInput, type Store, type StoreMethod, type TicketTags } from '../../store';
-import type { Answer, Decision, Discussion, Login, PickupComment, ProjectMap, RepositoryRef, Ticket, TicketId, TicketKind } from '../../types';
+import type { Answer, Decision, Discussion, Login, PickupComment, ProjectMap, RepositoryRef, Ticket, TicketClaim, TicketId, TicketKind } from '../../types';
 import type { GithubDeps } from '..';
 import { damageOf } from '../damage';
 import { createGithubApi } from '../repo/github-api';
@@ -41,6 +41,7 @@ import {
   type RawComment,
   type TicketBody,
 } from './bodies';
+import { claimFrom } from './history';
 import { createIssuesApi, type IssueData, type IssueState } from './issues-api';
 
 /**
@@ -255,6 +256,8 @@ function toTicket(ref: RepositoryRef, issue: IssueData, comments: IssueComment[]
         const code = questionCode(issue.number, k);
         return { code, text: text ?? '', answered: answered.has(code) };
       }),
+    closedAt: issue.closedAt,
+    closedBy: issue.closedBy,
   };
 }
 
@@ -278,6 +281,8 @@ function damagedTicket(ref: RepositoryRef, issue: IssueData, damaged: string): T
     state: issue.state,
     duplicateOf: null,
     questions: [],
+    closedAt: issue.closedAt,
+    closedBy: issue.closedBy,
     damaged,
   };
 }
@@ -417,13 +422,40 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
     return [...found.values()].filter(isListedTicketIssue).sort((a, b) => a.number - b.number);
   }
 
-  /** A ticket for a list: one whose issue or comments are damaged is flagged, never fails the list. */
-  async function listedTicket(ref: RepositoryRef, issue: IssueData, gate: CommentGate): Promise<Ticket> {
+  /**
+   * Since when and through whom the holder holds an open ticket, read from the issue's timeline (docs/store-layout.md,
+   * "Ticket history"): one more GitHub call for an open ticket someone holds, none for a free or a closed one. A
+   * timeline GitHub refuses, fails to give or gives in another shape leaves the claim null: the call is made once,
+   * and the ticket is read as if nothing had happened, never flagged as damaged.
+   */
+  async function claimOf(ref: RepositoryRef, issue: IssueData): Promise<TicketClaim | null> {
+    const holder = issue.assignees.at(0);
+    if (issue.state === 'closed' || holder === undefined) {
+      return null;
+    }
+    try {
+      return claimFrom(await api.readableAssignmentEvents(ref, issue.number), holder);
+    } catch (error) {
+      if (error instanceof StoreError) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  /** A ticket for a list, without its claim: one whose issue or comments are damaged is flagged, never fails the list. */
+  async function listedTicketRecord(ref: RepositoryRef, issue: IssueData, gate: CommentGate): Promise<Ticket> {
     try {
       return toTicket(ref, issue, await commentsOf(ref, issue, gate));
     } catch (error) {
       return damagedTicket(ref, issue, damageOf(error));
     }
+  }
+
+  /** A ticket for a list, its comments and its timeline read at the same time. */
+  async function listedTicket(ref: RepositoryRef, issue: IssueData, gate: CommentGate): Promise<Ticket> {
+    const [ticket, claim] = await Promise.all([listedTicketRecord(ref, issue, gate), claimOf(ref, issue)]);
+    return { ...ticket, claim };
   }
 
   /**
@@ -683,7 +715,8 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
       return toTicket(ref, issue, []);
     },
     async getTicket(id) {
-      return (await readTicket(id, false)).ticket;
+      const { ref, issue, ticket } = await readTicket(id, false);
+      return { ...ticket, claim: await claimOf(ref, issue) };
     },
     async listTickets(project, filter = {}) {
       const ref = repositoryOf(project);

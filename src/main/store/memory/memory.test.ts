@@ -587,6 +587,9 @@ describe('in-memory store: tickets', () => {
         { code: 'Q2.1', text: 'Which provider?', answered: false },
         { code: 'Q2.2', text: 'Is single sign-on needed?', answered: false },
       ],
+      claim: null,
+      closedAt: null,
+      closedBy: null,
     });
   });
 

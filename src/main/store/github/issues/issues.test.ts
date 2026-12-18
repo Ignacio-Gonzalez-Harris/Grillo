@@ -150,6 +150,9 @@ describe('GitHub issues backend: tickets', () => {
         { code: 'Q2.1', text: 'Which provider?', answered: false },
         { code: 'Q2.2', text: 'Is single sign-on needed?', answered: false },
       ],
+      claim: null,
+      closedAt: null,
+      closedBy: null,
     });
     expect(issue(2).labels).toEqual(['wayfinder:grilling']);
     expect(issue(1).subIssues).toEqual([issue(2).id]);
@@ -786,10 +789,10 @@ describe('GitHub issues backend: the claim rule', () => {
     expect(await refusal(store.claimTicket(ticket))).toBe('conflict');
 
     expect(issue(2).assignees).toEqual([OTHER]);
-    expect(issue(2).events).toEqual([
-      { event: 'assigned', assignee: OTHER },
-      { event: 'assigned', assignee: 'ada-example' },
-      { event: 'unassigned', assignee: 'ada-example' },
+    expect(issue(2).events.map(({ event, assignee, actor }) => ({ event, assignee, actor }))).toEqual([
+      { event: 'assigned', assignee: OTHER, actor: OTHER },
+      { event: 'assigned', assignee: 'ada-example', actor: 'ada-example' },
+      { event: 'unassigned', assignee: 'ada-example', actor: 'ada-example' },
     ]);
   });
 

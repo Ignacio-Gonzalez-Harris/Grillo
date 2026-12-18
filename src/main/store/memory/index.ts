@@ -33,6 +33,7 @@ import type {
   Score,
   Source,
   Ticket,
+  TicketClaim,
   TicketId,
 } from '../types';
 import { createMemorySettings } from './settings';
@@ -138,7 +139,11 @@ const VISIBILITIES: readonly unknown[] = ['private', 'public'] satisfies Reposit
 
 interface TicketRecord {
   /** `duplicateOf` is not kept: it is read from the merge decision (docs/store-layout.md). */
-  ticket: Omit<Ticket, 'questions' | 'duplicateOf'>;
+  ticket: Omit<Ticket, 'questions' | 'duplicateOf' | 'claim' | 'closedAt' | 'closedBy'>;
+  /** Since when and through whom the assignee holds it; null while nobody does. */
+  claim: TicketClaim | null;
+  /** When it was closed and by whom; null while it is open. */
+  closed: { at: IsoDateTime; by: Login } | null;
   questions: { code: string; text: string }[];
   nextQuestion: number;
   answers: Answer[];
@@ -265,6 +270,7 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
     return ticketIn(write ? writable(id.project) : project(id.project), id.number);
   }
 
+  /** The ticket as a change hands it back: without its claim, which only a read says (types.ts, `Ticket.claim`). */
   function toTicket(record: TicketRecord): Ticket {
     const answered = new Set(record.answers.map((answer) => answer.question));
     const merge = MERGE_POINTER.exec(record.decisions.at(-1)?.text ?? '');
@@ -272,7 +278,14 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       ...record.ticket,
       duplicateOf: record.ticket.state === 'closed' && merge ? Number(merge[1]) : null,
       questions: record.questions.map(({ code, text }) => ({ code, text, answered: answered.has(code) })),
+      closedAt: record.closed?.at ?? null,
+      closedBy: record.closed?.by ?? null,
     });
+  }
+
+  /** The ticket as `getTicket` and `listTickets` read it: with its claim, which a closed ticket does not have. */
+  function readTicket(record: TicketRecord): Ticket {
+    return { ...toTicket(record), claim: record.ticket.state === 'closed' ? null : clone(record.claim) };
   }
 
   function toProject(record: ProjectRecord): Project {
@@ -327,8 +340,20 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
     if (entry.ticket.state === 'closed') {
       refuse('invalid', `Ticket ${entry.ticket.id.number} is closed`);
     }
+    // A holder who is given the ticket again keeps the time they first got it: nothing changed hands.
+    if (login !== entry.ticket.assignee) {
+      entry.claim = login === null ? null : { since: timestamp(), by: me() };
+    }
     entry.ticket.assignee = login;
     return toTicket(entry);
+  }
+
+  /** Closes the ticket, keeping when and by whom; one already closed keeps what it says. */
+  function close(entry: TicketRecord): void {
+    if (entry.ticket.state === 'open') {
+      entry.closed = { at: timestamp(), by: me() };
+    }
+    entry.ticket.state = 'closed';
   }
 
   function addDecision(record: ProjectRecord, entry: TicketRecord, decision: Decision): Decision {
@@ -623,6 +648,8 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
           assignee: null,
           state: 'open',
         },
+        claim: null,
+        closed: null,
         questions: input.questions.map((text, index) => ({ code: `Q${number}.${index + 1}`, text })),
         nextQuestion: input.questions.length + 1,
         answers: [],
@@ -635,12 +662,12 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       return toTicket(entry);
     },
     async getTicket(id) {
-      return toTicket(ticket(id, false));
+      return readTicket(ticket(id, false));
     },
     async listTickets(id, filter = {}) {
       const wanted = filter.domains === undefined ? null : new Set(filter.domains);
       return [...project(id).tickets.values()]
-        .map(toTicket)
+        .map(readTicket)
         .filter((entry) => filter.state === undefined || entry.state === filter.state)
         .filter(
           (entry) =>
@@ -672,7 +699,7 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
     async closeTicket(id) {
       const record = writable(id.project);
       const entry = ticketIn(record, id.number);
-      entry.ticket.state = 'closed';
+      close(entry);
       record.map = withClosedTicket(map(record), id.number, entry.decisions.at(-1)?.gist);
       return mapDone(record);
     },
@@ -685,13 +712,14 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       }
       const pointer = mergePointer(into.number);
       addDecision(record, entry, { ...header(id, { sources: [], via: null }), text: pointer, gist: pointer });
-      entry.ticket.state = 'closed';
+      close(entry);
       return mapDone(record);
     },
     async reopenTicket(id) {
       const record = writable(id.project);
       const entry = ticketIn(record, id.number);
       entry.ticket.state = 'open';
+      entry.closed = null;
       record.map = withReopenedTicket(map(record), id.number);
       return toTicket(entry);
     },
