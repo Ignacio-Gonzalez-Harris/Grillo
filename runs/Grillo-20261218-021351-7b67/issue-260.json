@@ -1,0 +1,49 @@
+{
+  "run_id": "Grillo-20261218-021351-7b67",
+  "issue": 260,
+  "title": "The redesigned prototype replaces the old one; text is larger and clearer on every screen",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-18T02:14:59Z",
+  "finished_at": "2026-12-18T03:17:58Z",
+  "outcome": "merged",
+  "pr": 359,
+  "summary": "The repository's UX prototype is now the redesign of December 2026 (15 screens, 263 states); its token file was copied to the app and the download site, so text is larger and keyboard focus clearer, and the tests that pin the tokens and the download page were repaired. No screen was rebuilt.",
+  "agents": [
+    {
+      "name": "dev-260",
+      "model": "fable",
+      "tokens_total": 287260,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-260-r1",
+      "model": "fable",
+      "tokens_total": 178543,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-260-r2",
+      "model": "fable",
+      "tokens_total": 169444,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1953,
+    "review_seconds": 929,
+    "ci_seconds": 600
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "to look at screens with content the dev agent opened an archived private test project read-only in the real app and started its Support agent twice (two short Claude Code sessions on the owner's subscription); nothing was written to GitHub, and later briefs of this run forbid it",
+    "the Mac runner sat in GitHub's queue for about ten minutes before the merge, holding the machine's merge slot while two approved pull requests waited"
+  ],
+  "lessons_learned": [
+    "A dev brief for a story that changes a screen must say up front: never open a real project and never start a Claude Code session from the app to try the screen; say what could not be reached instead"
+  ],
+  "deferred": []
+}

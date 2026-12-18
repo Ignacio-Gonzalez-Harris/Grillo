@@ -1,0 +1,32 @@
+{
+  "run_id": "Grillo-20261218-021351-7b67",
+  "issue": 260,
+  "title": "The redesigned prototype replaces the old one; text is larger and clearer on every screen",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 359,
+  "merged_at": "2026-12-18T03:17:58Z",
+  "merge_commit": "4a2e1e85830d0a3f38a14064655cdebaf33d0aeb",
+  "seam": "docs/ux/prototypes/grillo/",
+  "story": "The repository's UX prototype is now the redesign of December 2026, with 15 screens instead of 11. Its token file was copied to the app and to the download site, so body text grew from 14 to 15 pixels and small text from 12 to 13 (the terminal in an agent's tab too). Keyboard focus now shows a solid green ring, and fields and buttons have a darker edge. No screen was rebuilt, so the app does not look like the prototype yet, and long ticket titles in the Tickets list take one more line than before.",
+  "checks": [
+    {
+      "key": "theme/text-size-and-focus",
+      "criterion": "The app carries the new token values (body text 15 pixels, small text 13 pixels, a solid green focus ring).",
+      "steps": "Start Grillo; it opens on the Setup check screen. Press Tab until 'Check again' is focused. Open the developer tools console and run: getComputedStyle(document.body).fontSize",
+      "expected": "A solid green ring around 'Check again' (not a faint see-through one); the console answers \"15px\"; the 'Installed' and 'Signed in' pills are smaller than the row names and fully readable."
+    },
+    {
+      "key": "tickets/list-titles-wrap",
+      "criterion": "The larger text cuts nothing off on the existing screens.",
+      "steps": "Open a project with at least ten tickets and press the Tickets tab. Read the list on the left, then pick a ticket with a long title.",
+      "expected": "Every title is shown in full (long ones on two or three lines, none ending in an ellipsis or cut at the edge); the page does not scroll sideways."
+    },
+    {
+      "key": "docs/ux/prototypes/grillo/open-prototype",
+      "criterion": "The prototype folder holds the redesigned page and nothing of the old one.",
+      "steps": "Double-click docs/ux/prototypes/grillo/index.html. Press 'Download site' in the list on the left, then each of the six pills above the screen.",
+      "expected": "15 screens in the left list (Home, People and 'Shell and shared components' among them); the Download site shows six states: Windows visitor, Mac visitor, After pressing Download, On a phone or tablet, Newest version not found, Registered version."
+    }
+  ],
+  "no_qa_reason": null
+}
