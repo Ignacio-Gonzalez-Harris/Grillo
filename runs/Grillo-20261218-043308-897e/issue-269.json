@@ -1,0 +1,46 @@
+{
+  "run_id": "Grillo-20261218-043308-897e",
+  "issue": 269,
+  "title": "Download page: after you press Download, on a phone, or when no newest version is found",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-18T04:33:08Z",
+  "finished_at": "2026-12-18T05:07:49Z",
+  "outcome": "merged",
+  "pr": 370,
+  "summary": "The download page now answers three moments it used to ignore: after Download is pressed it jumps to the steps with step 1 ticked and step 2 current; on a phone or tablet it offers no download and a card to copy or e-mail the page's link; and when the newest version cannot be read it says so and which file to choose. The installer-link check lost nothing.",
+  "agents": [
+    {
+      "name": "dev-269",
+      "model": "fable",
+      "tokens_total": 286703,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-269-r1",
+      "model": "fable",
+      "tokens_total": 256532,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1089,
+    "review_seconds": 933,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "site/latest-release.js",
+      "what": "An Android phone or tablet whose browser asks for the desktop site says it is a Linux computer, so it is counted as a computer and still gets the 'Download for Windows' button and the Windows steps, which the story's decision says a tablet never gets.",
+      "why": "Telling such a tablet from a touch-screen Linux laptop or a Chromebook needs a decision on what those visitors see, and no real tablet could be tried; before this story every phone got that button.",
+      "owner": "none"
+    }
+  ]
+}

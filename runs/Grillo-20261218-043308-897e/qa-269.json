@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261218-043308-897e",
+  "issue": 269,
+  "title": "Download page: after you press Download, on a phone, or when no newest version is found",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 370,
+  "merged_at": "2026-12-18T05:07:49Z",
+  "merge_commit": "68964ac365c848ed38d5ce0b3e1b21b654c43e0a",
+  "seam": "site/",
+  "story": "The download page used to stay the same after I pressed Download; now it jumps to the install steps, ticks step 1 with the file's name and tells me to do step 2. On my phone it used to offer me a Windows button; now it offers no download and gives me a card to copy or e-mail the link to my laptop. When the page could not read the newest version it used to say nothing; now the button says it opens the list of versions and a line tells me which file to pick.",
+  "checks": [
+    {
+      "key": "site/after-download",
+      "criterion": "Pressing Download starts the download and moves to the steps with step 1 done and step 2 current.",
+      "steps": "Serve the site/ folder of the default branch from a local static server and open it in a desktop browser. Use the browser's developer tools to refuse every request to github.com. Never let a real download start. Then: make the request to https://api.github.com/repos/Ignacio-Gonzalez-Harris/Grillo/releases/latest answer with a made-up release: tag v1.0.0, published_at 2026-10-22T09:30:00Z, and assets Grillo-Setup-1.0.0.exe and Grillo-1.0.0-universal.dmg whose browser_download_url is https://github.com/Ignacio-Gonzalez-Harris/Grillo/releases/download/v1.0.0/<name>. Reload as a Windows visitor. Press 'Download for Windows'.",
+      "expected": "The browser asks for the .exe link. The page jumps to the numbered steps. Step 1 shows a tick and 'Downloading Grillo-Setup-1.0.0.exe'; in place of its button it reads 'Your browser shows the download at the top or the bottom of its window. Nothing started? Download again', and that link leads to the same .exe. Step 2 is framed and marked 'Do this now'. Pressing again adds no second line."
+    },
+    {
+      "key": "site/phone-card",
+      "criterion": "On a phone or tablet no download button is offered; 'Copy link' copies the page address and confirms it in words.",
+      "steps": "Serve the site/ folder of the default branch from a local static server and open it in a desktop browser. Use the browser's developer tools to refuse every request to github.com. Never let a real download start. Then: in the developer tools, imitate a phone (an iPhone) and reload. Press 'Copy link'. Paste somewhere.",
+      "expected": "No 'Download for …' button or link anywhere. A card 'Grillo runs on Windows and Mac computers. Open this page on your laptop.' with 'Copy link' and 'Email me this link'. Under 'Install': 'Five steps, on your computer' and one line saying the steps appear on a Windows or Mac computer, with no numbered steps and no Windows | Mac switch. After the press: 'Link copied.', and the pasted text is the page's address with nothing after the path."
+    },
+    {
+      "key": "site/phone-email-link",
+      "criterion": "'Email me this link' is a mail link with the page address in its text and no address of a recipient.",
+      "steps": "Serve the site/ folder of the default branch from a local static server and open it in a desktop browser. Use the browser's developer tools to refuse every request to github.com. Never let a real download start. Then: as a phone, open the page with ?to=someone@example.org&body=x#frag added to its address. Inspect the link 'Email me this link' without sending anything.",
+      "expected": "It starts with mailto:?subject=Grillo%20download%20page&body= followed by the page's own address, encoded. There is no recipient, and nothing of the added query or fragment."
+    },
+    {
+      "key": "site/newest-version-not-found",
+      "criterion": "A failed or malformed release answer shows the 'could not find the newest version' line and keeps a working link to the releases page.",
+      "steps": "Serve the site/ folder of the default branch from a local static server and open it in a desktop browser. Use the browser's developer tools to refuse every request to github.com. Never let a real download start. Then: refuse the request to api.github.com (or make it answer {\"tag_name\": 42}). Reload as a Windows visitor.",
+      "expected": "The button reads 'Download for Windows' and 'Free · opens the list of versions', and leads to https://github.com/Ignacio-Gonzalez-Harris/Grillo/releases/latest. Under it: 'We could not find the newest version automatically. On the page that opens, choose the file ending in .exe (Windows) or .dmg (Mac).' Step 1 adds 'On the page that opens, choose the file ending in .exe.' No release day is shown, and no step is ticked after a press."
+    }
+  ],
+  "no_qa_reason": null
+}
