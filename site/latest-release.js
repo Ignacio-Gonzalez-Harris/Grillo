@@ -70,6 +70,29 @@ function dayInWords(date) {
 }
 
 /**
+ * Whether `link` is the file `name` under the repository's release downloads, as a browser reads the link: a browser
+ * turns a backslash into a slash, steps out of a folder on `..` or `%2e%2e` and drops a tab or a line break, so the
+ * link is read the way a browser does, and one that reads differently from how it is written is refused too.
+ * @param {string} link
+ * @param {string} repository `owner/repo`
+ * @param {string} name
+ */
+function isRepositoryDownload(link, repository, name) {
+  let read;
+  try {
+    read = new URL(link);
+  } catch {
+    return false;
+  }
+  if (read.href !== link || read.origin !== 'https://github.com') return false;
+  if (read.username !== '' || read.password !== '' || read.search !== '' || read.hash !== '') return false;
+  const downloads = `/${repository}/releases/download/`;
+  if (!read.pathname.startsWith(downloads)) return false;
+  const [tag, file, ...deeper] = read.pathname.slice(downloads.length).split('/');
+  return tag !== '' && file === name && deeper.length === 0;
+}
+
+/**
  * The first asset whose name ends with `ending` and whose link is that very file under the repository's release
  * downloads; any other asset is skipped.
  * @param {unknown[]} assets
@@ -78,14 +101,11 @@ function dayInWords(date) {
  * @returns {Installer | null}
  */
 function installerEndingWith(assets, repository, ending) {
-  const downloads = `https://github.com/${repository}/releases/download/`;
   for (const asset of assets) {
     if (!isRecord(asset)) continue;
     const { name, browser_download_url: url } = asset;
     if (typeof name !== 'string' || typeof url !== 'string') continue;
-    if (!ASSET_NAME.test(name) || !name.endsWith(ending) || !url.startsWith(downloads)) continue;
-    const tagAndFile = url.slice(downloads.length).split('/');
-    if (tagAndFile.length !== 2 || tagAndFile[0] === '..' || tagAndFile[1] !== name) continue;
+    if (!ASSET_NAME.test(name) || !name.endsWith(ending) || !isRepositoryDownload(url, repository, name)) continue;
     return { name, url };
   }
   return null;

@@ -183,6 +183,26 @@ describe('reading the latest release from GitHub', () => {
 
   it('skips assets that are empty, unnamed, or link anywhere but this repository’s release downloads', () => {
     const elsewhere = 'https://github.com/someone-else/Grillo/releases/download/v1.0.0/Grillo-Setup-1.0.0.exe';
+    const file = 'Grillo-Setup-1.0.0.exe';
+    const path = `${REPOSITORY}/releases/download/v1.0.0/${file}`;
+    // Links a browser reads differently from how they are written, or that only look like this repository's.
+    const leavingTheRepository = [
+      `https://github.com/${REPOSITORY}/releases/download/..\\..\\..\\..\\other-owner\\other-repo\\releases\\download\\v1/${file}`,
+      `https://github.com/${REPOSITORY}/releases/download/%2e%2e/${file}`,
+      `https://github.com/${REPOSITORY}/releases/download/%2E%2E/${file}`,
+      `https://github.com/${REPOSITORY}/releases/download/v1.0.0/x/../${file}`,
+      `https://github.com/${REPOSITORY}/releases/download//${file}`,
+      `https://github.com@other.example/${path}`,
+      `https://someone:secret@github.com/${path}`,
+      `https://github.com:8443/${path}`,
+      `https://github.com.other.example/${path}`,
+      `https://xgithub.com/${path}`,
+      `https://github.com/${REPOSITORY}/releases/down\tload/v1.0.0/${file}`,
+      `https://github.com/${REPOSITORY}/releases/download/v1.0.0/\n${file}`,
+      `https://github.com/${path}?file=${file}`,
+      `https://github.com/${path}#${file}`,
+      ` https://github.com/${path}`,
+    ];
     const release = {
       ...sampleRelease(),
       assets: [
@@ -193,6 +213,7 @@ describe('reading the latest release from GitHub', () => {
         { name: 'Grillo-Setup-1.0.0.exe', browser_download_url: 'javascript:alert(1)' },
         { name: 'Grillo-Setup-1.0.0.exe', browser_download_url: elsewhere },
         { name: 'Grillo-Setup-1.0.0.exe', browser_download_url: `https://github.com/${REPOSITORY}/../x/Grillo-Setup-1.0.0.exe` },
+        ...leavingTheRepository.map((link) => ({ name: file, browser_download_url: link })),
         { name: 'Grillo-1.0.0-universal.dmg', browser_download_url: `http://github.com/${REPOSITORY}/releases/download/v1.0.0/Grillo-1.0.0-universal.dmg` },
         { name: 'Grillo-1.0.0-universal.dmg', browser_download_url: `${DOWNLOADS}/Grillo-1.0.0-universal.dmg` },
         { name: 'Grillo-1.0.0-universal.dmg', browser_download_url: `${DOWNLOADS}/Grillo-1.0.0-universal.dmg` },
