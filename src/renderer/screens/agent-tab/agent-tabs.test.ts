@@ -102,7 +102,7 @@ describe('agent tab', () => {
     expect(pty.written).toEqual(['2']);
     expect(pty.sizes).toEqual([[100, 30]]);
     expect(views[0].focusCount).toBe(1);
-    expect(root.querySelector('.titlebar .context')?.textContent).toBe('Grilling · Sample ticket 3');
+    expect(root.querySelector('.page-head h3')?.textContent).toBe('Grilling · Sample ticket 3');
   });
 
   it('keeps the same terminal, with the output it missed, when the member comes back to the tab', async () => {

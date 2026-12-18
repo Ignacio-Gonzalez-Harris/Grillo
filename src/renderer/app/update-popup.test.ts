@@ -94,7 +94,8 @@ const dialog = (root: HTMLElement) => popup(root)?.querySelector<HTMLElement>('[
 const buttonNamed = (root: HTMLElement, label: string) =>
   [...(popup(root)?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((b) => b.textContent === label);
 const screenBehind = (root: HTMLElement) => root.querySelector<HTMLElement>('main.window-body');
-const activeTab = (root: HTMLElement) => root.querySelector('nav [aria-current="page"]')?.textContent;
+/** The open screen's name, in the page title row the shell draws above it. */
+const openScreen = (root: HTMLElement) => root.querySelector('.page-head h3')?.textContent;
 
 afterEach(() => {
   shells.splice(0).forEach((shell) => shell.dispose());
@@ -290,7 +291,7 @@ describe('update pop-up over any screen', () => {
     it('offers a version found after the start through the pop-up', async () => {
       const fake = fakeGrillo(LATER_START);
       const root = await start(fake.grillo);
-      expect(activeTab(root)).toBe('Project');
+      expect(openScreen(root)).toBe('Projects');
       expect(isShown(root)).toBe(false);
 
       fake.emit('updates:update-available', { version: '1.1.0' });
@@ -301,7 +302,7 @@ describe('update pop-up over any screen', () => {
     it('offers a version found before the window was listening', async () => {
       const root = await start(fakeGrillo({ ...LATER_START, 'updates:get-state': () => OFFER }).grillo);
 
-      expect(activeTab(root)).toBe('Project');
+      expect(openScreen(root)).toBe('Projects');
       expect(isShown(root)).toBe(true);
       expect(dialog(root)?.textContent).toContain('Grillo 1.1.0 is available.');
     });
@@ -323,7 +324,7 @@ describe('update pop-up over any screen', () => {
       answerCheck({ claude: READY_TOOL, gh: READY_TOOL });
       await flush();
 
-      expect(activeTab(root)).toBe('Project');
+      expect(openScreen(root)).toBe('Projects');
       expect(isShown(root)).toBe(true);
     });
   });
@@ -341,7 +342,7 @@ describe('update pop-up over any screen', () => {
       shells.push(shell);
       await flush();
 
-      expect(activeTab(root)).toBe('Setup');
+      expect(openScreen(root)).toBe('Settings');
       expect(isShown(root)).toBe(false);
 
       shell.navigate('map');

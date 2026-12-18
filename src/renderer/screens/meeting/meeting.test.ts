@@ -928,12 +928,12 @@ describe("meeting screen: each meeting agent's tab names its ticket", () => {
     warn.mockRestore();
   });
 
-  it("names the meeting's project in the title bar while its tab is open", async () => {
-    const { startMeeting } = await app();
+  it("names the meeting's project in the header while its tab is open", async () => {
+    const { store, startMeeting } = await app();
 
     await startMeeting();
 
-    expect(text(document.querySelector('.titlebar .project'))).toBe(PROJECT);
+    expect(text(document.querySelector('.app-header .project-name'))).toBe((await store.getProject(PROJECT)).name);
   });
 });
 

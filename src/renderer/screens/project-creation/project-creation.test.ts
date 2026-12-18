@@ -8,7 +8,7 @@ import { createMemoryStore, type MemoryStore, type MemoryStoreOptions } from '..
 import { createMemorySettings } from '../../../main/store/memory/settings';
 import { createGrilloApi } from '../../../preload/bridge';
 import type { StartAgentRequest } from '../../../shared/agents';
-import { APP_TABS } from '../../app/navigation';
+import { PROJECT_SCREEN } from '../../app/navigation';
 import type { ScreenParams, ShellContext } from '../../app/screens';
 import * as screen from './index';
 import { LAST_MEMBERSHIP_KEY } from './membership';
@@ -1017,8 +1017,8 @@ describe('project creation: editing the structure of an existing project', () =>
 });
 
 describe('project creation: registration', () => {
-  it('registers as the screen the Project tab opens', () => {
-    expect(APP_TABS.find((tab) => tab.label === 'Project')?.screenId).toBe(screen.id);
+  it("registers as the screen the header's project button opens", () => {
+    expect(PROJECT_SCREEN).toBe(screen.id);
   });
 });
 
