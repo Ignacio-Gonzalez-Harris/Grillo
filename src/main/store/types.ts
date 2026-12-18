@@ -59,6 +59,9 @@ export interface PrdStructure {
   sections: PrdSection[];
 }
 
+/** Invited until the member's own first save of their role and subjects in Grillo; joined from then on. */
+export type MemberStatus = 'invited' | 'joined';
+
 export interface Member {
   login: Login;
   /** From GitHub; null when the account has not set one. */
@@ -69,11 +72,20 @@ export interface Member {
   role: string;
   /** Free-text subject tags, kept by Grillo in the members file. */
   domains: string[];
+  /** When they were invited from Grillo; null when not recorded: the creator, or a line written before the dates. */
+  invitedAt: IsoDateTime | null;
+  /** Who invited them; null when not recorded. */
+  invitedBy: Login | null;
+  /** When they first saved their own role and subjects in Grillo; null until then, or when not recorded. */
+  joinedAt: IsoDateTime | null;
+  /** `invited` while `invitedAt` is set and `joinedAt` is not; otherwise `joined`, a line with no dates included. */
+  status: MemberStatus;
 }
 
 export interface Project extends Damage {
   /** `<owner>/<repo>`. */
   id: ProjectId;
+  /** The name its creator typed; the repository's name when none is stored. */
   name: string;
   repository: RepositoryRef;
   structure: PrdStructure;

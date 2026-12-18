@@ -295,10 +295,14 @@ export function createGithubApi(gh: Gh) {
       });
     },
 
-    /** A new repository with a first commit on its default branch, marked as created by Grillo. */
-    async createRepository(ref: RepositoryRef, visibility: RepositoryVisibility): Promise<void> {
+    /**
+     * A new repository with a first commit on its default branch, marked as created by Grillo. `description` is the
+     * project's own name in the form Grillo reads back (docs/store-layout.md); null writes none.
+     */
+    async createRepository(ref: RepositoryRef, visibility: RepositoryVisibility, description: string | null): Promise<void> {
       const id = projectIdOf(ref);
-      await refusing(gh.text(['repo', 'create', id, visibility === 'public' ? '--public' : '--private', '--add-readme']), {
+      const described = description === null ? [] : ['--description', description];
+      await refusing(gh.text(['repo', 'create', id, visibility === 'public' ? '--public' : '--private', '--add-readme', ...described]), {
         conflict: `Repository ${id} already exists`,
         notFound: `No account or organisation ${ref.owner}, or you cannot create repositories under it`,
         forbidden: `You may not create repositories under ${ref.owner}`,

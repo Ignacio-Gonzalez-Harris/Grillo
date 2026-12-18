@@ -162,6 +162,16 @@ describe('checkProjectFixture', () => {
     expect(fixture.mapDone).toBe(false);
   });
 
+  it("reads a snapshot whose members file carries the members' dates and whose Grillo folder holds the name file", () => {
+    const members = [
+      { login: 'ada-example', role: 'product', domains: ['product'], joinedAt: '2026-10-24T09:15:00.000Z' },
+      { login: 'ben-example', role: 'developer', domains: [], invitedAt: '2026-10-24T09:20:00.000Z', invitedBy: 'ada-example' },
+    ];
+    const files = { ...withFile('.grillo/members.json', JSON.stringify(members)), '.grillo/project.json': JSON.stringify({ name: 'Tool library' }) };
+
+    expect(checkProjectFixture(files).tickets).toHaveLength(2);
+  });
+
   it('reads Windows line endings as the same snapshot', () => {
     const files = Object.fromEntries(Object.entries(validFixture()).map(([path, text]) => [path, text.replace(/\n/g, '\r\n')]));
 
