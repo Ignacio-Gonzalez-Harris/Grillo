@@ -209,7 +209,12 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
   let nextCommentId = 1;
 
   const me = (): Login => seed.identity.login;
-  const sameAccount = (a: Login, b: Login): boolean => a.toLowerCase() === b.toLowerCase();
+  /**
+   * GitHub takes the capitals A to Z of a name as its small letters and nothing else. Only those are lowered here, so
+   * no other letter reads as one of a name's letters (lowering the Kelvin sign gives a k).
+   */
+  const withoutCapitals = (name: Login): string => name.replace(/[A-Z]/g, (capital) => capital.toLowerCase());
+  const sameAccount = (a: Login, b: Login): boolean => withoutCapitals(a) === withoutCapitals(b);
   /** Everyone with a GitHub account, the signed-in member first, each once. */
   const accounts = (): Person[] => {
     const others = (seed.people ?? []).filter((person) => !sameAccount(person.login, me()));

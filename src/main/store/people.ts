@@ -9,6 +9,11 @@ import type { Person } from './types';
 const PEOPLE_SEARCH_MIN_LETTERS = 2;
 /** Longer than any real name or GitHub name a person would type: such a text finds nobody. */
 const PEOPLE_SEARCH_MAX_LENGTH = 100;
+/**
+ * Far longer than any name with the spaces and accents a person may type around it: a typed text longer than this
+ * finds nobody and is never taken apart, which can make a text many times longer.
+ */
+const PEOPLE_SEARCH_MAX_TYPED_LENGTH = 1000;
 /** How many people one search hands back at most, so a search never lists an organisation. */
 export const PEOPLE_SEARCH_LIMIT = 10;
 /** How many GitHub names one check takes at most. */
@@ -30,6 +35,9 @@ function comparable(text: string): string {
 export function searchTextOf(typed: unknown): string | null {
   if (typeof typed !== 'string') {
     throw new StoreError('invalid', 'The text to find people by must be text');
+  }
+  if (typed.length > PEOPLE_SEARCH_MAX_TYPED_LENGTH) {
+    return null;
   }
   const wanted = comparable(typed);
   const letters = wanted.match(LETTER_OR_DIGIT)?.length ?? 0;

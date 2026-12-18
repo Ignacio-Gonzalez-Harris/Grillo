@@ -267,6 +267,13 @@ describe('GitHub repository backend: finding people of an organisation', () => {
     await expect(store.findPeople(ORGANISATION, 'ben'.repeat(40))).resolves.toEqual([]);
     expect(github.calls).toEqual([]);
   });
+
+  it('finds nobody for a text of millions of characters that each grow when taken apart, without taking it apart', async () => {
+    const { store, github } = setup();
+
+    await expect(store.findPeople(ORGANISATION, '\uFDFA'.repeat(30_000_000))).resolves.toEqual([]);
+    expect(github.calls).toEqual([]);
+  });
 });
 
 describe('GitHub repository backend: checking GitHub names typed in full', () => {
@@ -323,6 +330,20 @@ describe('GitHub repository backend: checking GitHub names typed in full', () =>
       expect(github.calls).toEqual([]);
     },
   );
+
+  it.each([
+    ['before the real name', true],
+    ['after the real name', false],
+  ])('never takes a name written with a look-alike letter (the Kelvin sign for a k) for the account it reads like, typed %s', async (_case, lookAlikeFirst) => {
+    const { store, github, person } = setup();
+    person('kate-example', 'Kate Example', null);
+    const real = { asked: 'kate-example', account: { login: 'kate-example', name: 'Kate Example' } };
+    const lookAlike = { asked: '\u212Aate-example', account: null };
+    const answers = lookAlikeFirst ? [lookAlike, real] : [real, lookAlike];
+
+    await expect(store.checkAccounts(answers.map(({ asked }) => asked))).resolves.toEqual(answers);
+    expect(github.calls).toEqual(['gh api users/kate-example --hostname github.com']);
+  });
 
   it('passes on the account behind a company-managed name, which holds an underscore', async () => {
     const { store, person } = setup();

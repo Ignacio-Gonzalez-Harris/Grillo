@@ -39,15 +39,20 @@ export async function findPeople(api: Pick<GithubApi, 'organisationMembers'>, or
 
 /**
  * What GitHub says of each typed name, in the order typed: one read per different name, one after the other, so the
- * first read GitHub does not answer ends the check. A text that can be no GitHub name is "no such account" unasked.
+ * first read GitHub does not answer ends the check. A text that can be no GitHub name is "no such account" unasked,
+ * and is answered on its own: only texts that can be a GitHub name are taken as one name whatever their capitals,
+ * since lowering any other text can turn it into a name it is not (the Kelvin sign lowers to a k).
  */
 export async function checkAccounts(api: Pick<GithubApi, 'person'>, typed: string[]): Promise<AccountCheck[]> {
   const accounts = new Map<string, Person | null>();
-  for (const name of typed.map(accountNameIn)) {
+  for (const name of typed.map(accountNameIn).filter(isListedLogin)) {
     const key = name.toLowerCase();
     if (!accounts.has(key)) {
-      accounts.set(key, isListedLogin(name) ? await api.person(name) : null);
+      accounts.set(key, await api.person(name));
     }
   }
-  return typed.map((asked) => ({ asked, account: accounts.get(accountNameIn(asked).toLowerCase()) ?? null }));
+  return typed.map((asked) => {
+    const name = accountNameIn(asked);
+    return { asked, account: isListedLogin(name) ? (accounts.get(name.toLowerCase()) ?? null) : null };
+  });
 }

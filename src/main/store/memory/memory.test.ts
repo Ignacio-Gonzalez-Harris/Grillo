@@ -292,6 +292,16 @@ describe('in-memory store: places, waiting saves and people', () => {
     expect(await refusal(store.checkAccounts(Array.from({ length: 21 }, () => 'ben-example')))).toBe('invalid');
     expect(await refusal(store.checkAccounts('ben-example' as unknown as string[]))).toBe('invalid');
   });
+
+  it('never takes a name written with a look-alike letter (the Kelvin sign for a k) for the account it reads like', async () => {
+    const kate = { login: 'kate-example', name: 'Kate Example' };
+    const store = createMemoryStore({ seed: { people: [{ ...kate, organisation: null }] } });
+
+    expect(await store.checkAccounts(['\u212Aate-example', 'KATE-example'])).toEqual([
+      { asked: '\u212Aate-example', account: null },
+      { asked: 'KATE-example', account: kate },
+    ]);
+  });
 });
 
 describe('in-memory store: projects', () => {
