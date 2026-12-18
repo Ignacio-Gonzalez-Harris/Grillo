@@ -1,0 +1,13 @@
+{
+  "run_id": "Grillo-20261218-043308-897e",
+  "issue": 346,
+  "title": "Each permission request is sorted into one of three kinds of step",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 375,
+  "merged_at": "2026-12-18T10:45:35Z",
+  "merge_commit": "24289029210f3b0e2604c2cf341556b85c91f5a4",
+  "seam": "src/main/features/agent-chat/",
+  "story": "Grillo now sorts every permission request an agent makes into one of three kinds: it only reads, it changes the project, or it runs something on your laptop. Nothing on screen shows the kind yet; the permission card that will show it is a later story.",
+  "checks": [],
+  "no_qa_reason": "No screen shows the kind yet (the chat window drops it until the permission card story, issue #350)."
+}

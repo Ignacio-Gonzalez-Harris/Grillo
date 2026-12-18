@@ -1,0 +1,90 @@
+{
+  "run_id": "Grillo-20261218-043308-897e",
+  "issue": 346,
+  "title": "Each permission request is sorted into one of three kinds of step",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-18T04:33:08Z",
+  "finished_at": "2026-12-18T10:45:35Z",
+  "outcome": "merged",
+  "pr": 375,
+  "summary": "Every permission request an agent makes is sorted by one fixed, strict table into 'only reads', 'changes the project' or 'runs something on your laptop'; anything not plainly on the table is 'runs'. Hostile texts (about 40,000 across two reviews) never reached 'reads' wrongly. After review, Windows device names in a path and any step that sends or stages a secrets file (.env, .env.*) are 'runs'. The card that shows the kind is a later story.",
+  "agents": [
+    {
+      "name": "dev-346",
+      "model": "fable",
+      "tokens_total": 289982,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-346-r1",
+      "model": "fable",
+      "tokens_total": 0,
+      "tokens_source": "none: stopped by the usage limit before it posted anything; replaced"
+    },
+    {
+      "name": "review-346-r1",
+      "model": "opus",
+      "tokens_total": 229350,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "dev-346",
+      "model": "opus",
+      "tokens_total": 155194,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-346-r2",
+      "model": "opus",
+      "tokens_total": 215742,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 2026,
+    "review_seconds": 1649,
+    "ci_seconds": 400
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "The first reviewer was stopped by the model's usage limit before it posted; nothing moved for about three hours until the session moved to another model and a fresh reviewer started.",
+    "The orchestrator fixed a reviewer's deferred finding in this pull request instead of deferring it: a step that publishes a project's secrets file (gh --body-file .env, git add .env) was labelled 'changes the project'. A person must never be shown a mild label for a step that publishes a secret."
+  ],
+  "lessons_learned": [
+    "For a safety label, ask the reviewer to probe what a step can send off the machine, not only what it can run or change: the secrets-file case was invisible to a 'reads/changes/runs' view of commands"
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/main/features/agent-chat/",
+      "what": "git commit, merge, pull and push are 'changes', but in a project whose hooks live in the project folder (.husky, pre-commit config) they run programs an agent wrote earlier with a 'changes' step, and a merge or pull can bring in a .claude/settings.json; the pull request's claim that settings change only through a 'runs' step is not true there.",
+      "why": "Which git steps count as 'runs' is a design decision beyond this table.",
+      "owner": "none"
+    },
+    {
+      "severity": "medium",
+      "area": "src/main/features/agent-chat/",
+      "what": "The sorter cannot see the folder a command runs in, so after an allowed cd a later git status is still 'reads' wherever it runs.",
+      "why": "The permission request carries no working folder.",
+      "owner": "none"
+    },
+    {
+      "severity": "medium",
+      "area": "resources/skills/",
+      "what": "Grillo's own skills chain commands in one shell line and keep files inside .git, so their routine saves are labelled 'runs something on your laptop'; the card will show 'runs' far more often than the prototype suggests.",
+      "why": "Changing the skills is outside this story's folder.",
+      "owner": "issue #350 (the permission card); hand-over comments sit on it"
+    },
+    {
+      "severity": "medium",
+      "area": "src/main/features/agent-chat/project-path.ts",
+      "what": "The device-name check also runs over the project folder's own path steps, so on a Mac whose project sits under a folder named con, aux or nul every read and edit is labelled 'runs' (the safe side, but every step then looks dangerous to that person).",
+      "why": "Raised by the confirming review, so recorded rather than fixed; check only the steps below the project folder.",
+      "owner": "none"
+    }
+  ]
+}
