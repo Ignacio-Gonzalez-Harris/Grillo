@@ -813,9 +813,23 @@ describe('the look of the shared building blocks: every block takes it from glas
     }
   });
 
+  // The test browser knows neither "less transparency" nor a missing blur, so these two read where the rules sit.
+  it.each([
+    ['the system asks for less transparency', '@media (prefers-reduced-transparency: reduce) {'],
+    ['the frosted blur is unavailable', '@supports not ((backdrop-filter: none) or (-webkit-backdrop-filter: none)) {'],
+  ])('turns the see-through blocks solid when %s, in a rule after their own look so that it wins', (_when, opening) => {
+    const sheet = sharedRules();
+    const ownLook = Math.max(sheet.indexOf('\n.question-card {'), sheet.indexOf('\n.choice {'));
+    const lastRule = sheet.slice(sheet.lastIndexOf(opening));
+
+    expect(ownLook).toBeGreaterThan(-1);
+    expect(sheet.lastIndexOf(opening)).toBeGreaterThan(ownLook);
+    expect(lastRule.slice(0, lastRule.indexOf('\n}'))).toContain('.question-card, .choice { background-color: var(--color-glass-fill-strong-fallback); }');
+  });
+
   // The test browser can switch on neither a contrast theme's colours nor "more contrast", so these two read the rules.
   it.each([
-    ['a Windows contrast theme, which drops every fill', 'forced-colors: active', ['.badge', '.banner', '.error-card', '.chip', '.journey li', '.seg-bar', '.key', '.question-card']],
+    ['a Windows contrast theme, which drops every fill', 'forced-colors: active', ['.badge', '.banner', '.banner.rec .sdot, .banner.stopped .sdot { background-color: CanvasText; }', '.error-card', '.chip', '.journey li', '.seg-bar', '.key', '.question-card']],
     ['"more contrast"', 'prefers-contrast: more', ['.question-card', '.choice', '.chip', '.hint', '.reason']],
   ])('covers the new blocks in the rule for %s', (_preference, media, blocks) => {
     const rules = rulesFor(media);

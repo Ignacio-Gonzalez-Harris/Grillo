@@ -48,14 +48,10 @@ a { color: var(--color-accent-text); }
 @supports not ((backdrop-filter: none) or (-webkit-backdrop-filter: none)) {
   .glass { background: var(--color-glass-fill-fallback); border-color: var(--color-glass-border-fallback); }
   .glass-strong, .card { background: var(--color-glass-fill-strong-fallback); border-color: var(--color-glass-border-fallback); }
-  .question-card, .choice { background-color: var(--color-glass-fill-strong-fallback); }
-  .question-card { border-color: var(--color-glass-border-fallback); }
 }
 @media (prefers-reduced-transparency: reduce) {
   .glass { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--color-glass-fill-fallback); border-color: var(--color-glass-border-fallback); }
   .glass-strong, .card { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--color-glass-fill-strong-fallback); border-color: var(--color-glass-border-fallback); }
-  .question-card, .choice { background-color: var(--color-glass-fill-strong-fallback); }
-  .question-card { border-color: var(--color-glass-border-fallback); }
 }
 body.no-glass .glass { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--color-glass-fill-fallback); border-color: var(--color-glass-border-fallback); }
 body.no-glass .glass-strong, body.no-glass .card { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--color-glass-fill-strong-fallback); border-color: var(--color-glass-border-fallback); }
@@ -284,6 +280,20 @@ details.tech pre { font-family: var(--font-family-mono); font-size: var(--font-s
 .rows > li { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: flex-start; justify-content: space-between; padding: var(--space-3) 0; border-bottom: var(--border-width) solid var(--color-divider); }
 .rows > li:last-child { border-bottom: 0; }
 
+/*
+ * ---------- Solid panels for the question card and the radio cards ----------
+ * The same two switches as the glass panels at the top of this sheet. They sit down here because these rules weigh
+ * the same as the blocks' own look, and of two rules that weigh the same the later one wins.
+ */
+@supports not ((backdrop-filter: none) or (-webkit-backdrop-filter: none)) {
+  .question-card, .choice { background-color: var(--color-glass-fill-strong-fallback); }
+  .question-card { border-color: var(--color-glass-border-fallback); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .question-card, .choice { background-color: var(--color-glass-fill-strong-fallback); }
+  .question-card { border-color: var(--color-glass-border-fallback); }
+}
+
 /* ---------- More contrast asked for: the see-through blocks turn solid, and edges and quiet text darken ---------- */
 @media (prefers-contrast: more) {
   .question-card, .choice { background-color: var(--color-glass-fill-strong-fallback); }
@@ -298,7 +308,9 @@ details.tech pre { font-family: var(--font-family-mono); font-size: var(--font-s
   .badge { outline: var(--border-width) solid CanvasText; outline-offset: calc(var(--border-width) * -1); }
   .banner, .error-card, .chip, .journey li > a, .journey li > button, .journey li > span, .seg-bar > *, .key, .question-card { border: var(--border-width) solid CanvasText; }
   .journey li[aria-current="step"] > a, .journey li[aria-current="step"] > button, .journey li[aria-current="step"] > span { border: var(--border-width) solid Highlight; outline: var(--border-width) solid Highlight; }
-  .banner .sdot, .badge .sdot, .seg-bar > .settled, .key.settled { forced-color-adjust: none; }
+  .badge .sdot, .seg-bar > .settled, .key.settled { forced-color-adjust: none; }
+  /* The recording dot is drawn in the banner's text colour, which a contrast theme replaces: it follows the theme's text. */
+  .banner.rec .sdot, .banner.stopped .sdot { background-color: CanvasText; }
 }
 
 /* ---------- Motion: only when the system allows it ---------- */
