@@ -421,8 +421,8 @@ do-not-build list) is untouched.
 
 Each state is one `<div class="window" data-shell="…">`. A small script at the end of the page draws the header, the navigation row, the agents row and the banners into every window from its `data-` attributes, so no state repeats them and they cannot drift apart. Screen 15 shows every shared part. The attributes:
 
-An app window is `<div class="window glass" data-shell="…">` with a `<div class="window-body">` inside. The script in
-`99-tail-script.html` **injects the header, banners, nav row and agents row** at load from the attributes below, so
+An app window is `<div class="window glass" data-shell="…">` with a `<div class="window-body">` inside. The one `<script>` block at
+the end of `index.html` **injects the header, banners, nav row and agents row** at load from the attributes below, so
 a state never repeats that markup. Attributes on `.window`:
 
 - `data-shell`: `first-run` (logo and "Grillo" only) · `app` (no project open: logo, "Grillo", person, Help,

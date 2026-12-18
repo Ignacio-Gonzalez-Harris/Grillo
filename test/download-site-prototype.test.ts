@@ -39,6 +39,10 @@ const STATES: StateFacts[] = [
 ];
 const STATE_NAMES = STATES.map(({ state }) => state);
 const DOWNLOAD_STATES = STATES.filter((facts): facts is StateFacts & { system: System } => facts.system !== null);
+/** Every state but the one where the page could not read the newest version. */
+const STATES_THAT_KNOW_THE_VERSION = STATE_NAMES.filter((state) => state !== 'no-release');
+const VERSION_LINE = /^Version \d+\.\d+\.\d+ · free$/;
+const RELEASE_DAY = /^Released \d{1,2} [A-Z][a-z]+ \d{4}\b/;
 const PILOT_LINE = 'Pilot version: shared with a small group first';
 const REGISTERED_LINE = 'Checked by Microsoft and Apple: no security warning.';
 
@@ -190,6 +194,18 @@ describe('the download-site prototype screen', () => {
       expect(texts(panel, '.seg [aria-current="page"]')).toEqual([system]);
       expect(panel.querySelectorAll('.dl-warn')).toHaveLength(warningSteps > 0 ? 1 : 0);
       expect(panel.querySelectorAll('.dl-warn .dl-warn-steps > li')).toHaveLength(warningSteps);
+    },
+  );
+
+  it.each(STATES_THAT_KNOW_THE_VERSION)(
+    'in the %s state, names the version on offer on every download button, and the day it was released',
+    (state) => {
+      const panel = screenState(state);
+      const versionLines = texts(panel, '.dl-btn small');
+
+      expect(versionLines).toHaveLength(panel.querySelectorAll('.dl-btn').length);
+      for (const line of versionLines) expect(line).toMatch(VERSION_LINE);
+      expect(texts(panel, '.dl-release')).toEqual([expect.stringMatching(RELEASE_DAY)]);
     },
   );
 
