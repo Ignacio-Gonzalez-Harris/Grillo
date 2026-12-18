@@ -16,14 +16,15 @@ others. The records themselves are PRD section 6.1; the interface over them is `
 8. [Tags set by hand](#tags-set-by-hand)
 9. [Codes: S, Q and v](#codes-s-q-and-v)
 10. [The claim rule](#the-claim-rule)
-11. [Saves to a protected main](#saves-to-a-protected-main)
-12. [Merging and reopening tickets](#merging-and-reopening-tickets)
-13. [Recent projects](#recent-projects)
-14. [Invitations](#invitations)
-15. [Find my projects](#find-my-projects)
-16. [Describing a place](#describing-a-place)
-17. [People look-ups](#people-look-ups)
-18. [The PRD writer's progress file](#the-prd-writers-progress-file)
+11. [Ticket history](#ticket-history)
+12. [Saves to a protected main](#saves-to-a-protected-main)
+13. [Merging and reopening tickets](#merging-and-reopening-tickets)
+14. [Recent projects](#recent-projects)
+15. [Invitations](#invitations)
+16. [Find my projects](#find-my-projects)
+17. [Describing a place](#describing-a-place)
+18. [People look-ups](#people-look-ups)
+19. [The PRD writer's progress file](#the-prd-writers-progress-file)
 
 ## One project, one repository
 
@@ -244,8 +245,8 @@ covered.
 ## Ticket issues
 
 Every ticket is a native sub-issue of the map. Its title is the ticket's title; its kind and domains are
-labels; its assignee is its claim; its state is the issue's state. Its body holds these sections, in this
-order:
+labels; its assignee is its claim; its state is the issue's state. Since when it is held and when it was closed
+are read from the issue's own record (see "Ticket history"). Its body holds these sections, in this order:
 
 ```
 ### Question
@@ -390,6 +391,41 @@ Agents follow the same rule through `gh`. The grilling agents of one live sessio
 each first holds the ticket on the laptop (`grillo-meeting`, "Holding a ticket in this session"): a folder inside
 the project folder's `.git`, never committed and never on GitHub, whose `tab` file holds the id of the agent's tab
 (`GRILLO_AGENT_ID`), so Grillo can name each tab after its ticket.
+
+## Ticket history
+
+Who holds a ticket since when, who gave it to them, and when and by whom a ticket was closed are read from GitHub's
+own record of the issue. Grillo stores none of it and writes nothing for it (the decision record for the UX redesign,
+section 10, New stored facts).
+
+| Field of the ticket | Where it comes from |
+|---|---|
+| `claim.since` | `created_at` of the holder's `assigned` event in the issue's timeline: of their assignments, the one with the latest time |
+| `claim.by` | `actor.login` of that same event: the holder when they took the ticket, another member when it was sent to them |
+| `closedAt` | `closed_at` of the issue |
+| `closedBy` | `closed_by.login` of the issue |
+
+- **When the claim is read:** by `getTicket` and `listTickets` only, for an open ticket that has an assignee: one more
+  GitHub call for each such ticket (one per 100 events of its timeline). A free ticket and a closed one have
+  `claim: null` and cost no call. The ticket a change hands back (`claimTicket`, `updateTicket` and the like) leaves
+  `claim` out: read the ticket again for it.
+- **Times** are passed on exactly as GitHub wrote them (ISO 8601, UTC), never converted.
+- **What GitHub does not say stays null.** An event with no actor (an account that no longer exists) or with an actor
+  whose name is no GitHub name (an app) gives `by: null`; a closed issue that names no closer gives `closedBy: null`.
+  An assignment of the holder with no time GitHub wrote as a moment in UTC gives `claim: null`, even when an older
+  assignment has one: it could be the latest. No time and no name is ever made up.
+- **Names that are only passed on** (`claim.by`, `closedBy`) may hold the underscore of a company-managed account.
+  The assignee of an event is checked as a GitHub login before it is compared with the holder, so a look-alike
+  letter never reads as a member.
+- **A timeline that cannot be read** (GitHub refuses it, fails, has no rate limit left, or answers in another shape)
+  gives `claim: null`. The call is not made again, the ticket is not flagged as damaged, and a list still returns
+  every ticket.
+- **Odd timelines.** Events of other kinds, of kinds added later, or of no readable shape are passed over. Events
+  listed twice or out of order change nothing: the latest time wins.
+- **Open tickets** have `closedAt` and `closedBy` null, reopened ones included, whatever the issue still carries.
+- **The in-memory backend** keeps the same facts itself, at the moment of each change, and answers the same way.
+- **Not recorded:** who left a fog item out, and when. A fog or out-of-scope line is one line of text with no author
+  and no date.
 
 ## Saves to a protected main
 
