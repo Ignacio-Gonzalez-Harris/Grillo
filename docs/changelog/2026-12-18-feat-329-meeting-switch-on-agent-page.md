@@ -1,0 +1,1 @@
+The switch that lets an agent hear a recorded meeting is now "Hears the meeting" on the agent's own page, there only while a meeting is recorded and off until turned on, so nothing is drawn inside an agent's tab any more and the words "Channel" and "Open channel" are gone.
