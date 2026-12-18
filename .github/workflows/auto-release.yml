@@ -4,8 +4,8 @@
 #
 # 1. decide: scripts/release/next-release.mts compares the commit CI passed with the latest published release's tag.
 #    Only src/, resources/, build/, package.json, package-lock.json, electron-builder.yml, electron.vite.config.mts
-#    and .nvmrc count as the app. The version is the latest release's last number plus one, or package.json's when a
-#    person raised its major or minor.
+#    and .nvmrc count as the app; a test file (*.test.ts) never does, wherever it sits (issue 215). The version is the
+#    latest release's last number plus one, or package.json's when a person raised its major or minor.
 # 2. draft: a draft release with that tag, aimed at the commit CI passed, notes generated from the merged pull requests.
 # 3. installers: release.yml, called with the tag and version, builds and uploads both installers and the update files.
 #    It writes the version into package.json on its runners only: no workflow ever commits or pushes to main.
