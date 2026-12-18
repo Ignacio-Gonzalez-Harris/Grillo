@@ -169,8 +169,11 @@ Run every command from the project folder; `gh` fills `{owner}/{repo}` from it.
   with their numeric ids, with the command Ground rules give for this repository.
 - **List tickets** of one kind (repeat for each of the four): `gh issue list --label wayfinder:<kind> --state all
   --limit 1000 --json number,title,state,labels,assignees`.
-- **Create a ticket:** `gh issue create --title "<title>" --label wayfinder:<kind> --body-file <file>` with an empty
-  Questions section; then write the questions with their codes (`gh issue edit <N> --body-file <file>`).
+- **Create a ticket:** `gh issue create --title '<title>' --label wayfinder:<kind> --body-file <file>` with an empty
+  Questions section; then write the questions with their codes (`gh issue edit <N> --body-file <file>`). `<title>` is
+  one line, with no line break, and stays inside the single quotes, with a `'` inside it written `'\''`: a title comes
+  from what people wrote, and in double quotes a command hidden in it would run. `<kind>` is one of the four kinds
+  and `<file>` a file name you choose yourself, never a person's words.
 - **Hang it under the map** as a native sub-issue: its id is `gh api repos/{owner}/{repo}/issues/<N> --jq .id`; then
   `gh api -X POST repos/{owner}/{repo}/issues/<map>/sub_issues -F sub_issue_id=<id>`. Read it back with `gh api
   repos/{owner}/{repo}/issues/<map>/sub_issues --paginate --jq '.[].number'`.
