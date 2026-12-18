@@ -1,0 +1,1 @@
+Every permission request of a chat agent now carries its kind (only reads, changes the project, or runs something on the laptop), sorted by one strict list where anything unknown counts as "runs", so the coming permission card can say plainly what a step does.
