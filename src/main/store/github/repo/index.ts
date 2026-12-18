@@ -9,6 +9,7 @@ import { StoreError, type NewMember, type Store, type StoreMethod } from '../../
 import type { Member, PrdStructure, PrdVersion, Project, ProjectId, RepositoryRef, RepositoryVisibility, Score } from '../../types';
 import type { GithubDeps } from '..';
 import { damageOf } from '../damage';
+import { findProjects } from './find-projects';
 import { createProjectFolders, type FolderReader, type SavePlan } from './folder';
 import { createGithubApi, type GithubIdentity, type RepositoryInfo } from './github-api';
 import {
@@ -57,6 +58,8 @@ export const REPO_METHODS = [
   'listRepositories',
   'listPendingInvitations',
   'acceptInvitation',
+  'declineInvitation',
+  'findMyProjects',
   'listProjects',
   'getProject',
   'createProject',
@@ -145,6 +148,10 @@ function checkScore(score: Score): void {
   if (marks.some((mark) => typeof mark !== 'number' || !Number.isFinite(mark) || mark < LOWEST_MARK || mark > HIGHEST_MARK)) {
     refuse('invalid', `Every mark must be a number from ${LOWEST_MARK} to ${HIGHEST_MARK}`);
   }
+}
+
+function checkInvitationId(id: unknown): number {
+  return typeof id === 'number' && Number.isSafeInteger(id) ? id : refuse('invalid', `'${String(id)}' is not an invitation id`);
 }
 
 function checkDomains(domains: unknown): string[] {
@@ -313,10 +320,15 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
     listRepositories: () => api.repositories(),
     listPendingInvitations: () => api.invitations(),
     async acceptInvitation(id) {
-      if (!Number.isSafeInteger(id)) {
-        refuse('invalid', `'${String(id)}' is not an invitation id`);
-      }
-      await api.acceptInvitation(id);
+      await api.acceptInvitation(checkInvitationId(id));
+    },
+    async declineInvitation(id) {
+      await api.declineInvitation(checkInvitationId(id));
+    },
+    /** Only reads: the recent projects say what is already on this laptop, and nothing is written back. */
+    async findMyProjects() {
+      const opened = readRecentProjects(settings).map(({ project }) => project);
+      return findProjects(api, opened);
     },
 
     /**

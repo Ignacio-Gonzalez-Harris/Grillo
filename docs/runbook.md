@@ -186,7 +186,8 @@ The project screens arrive with their own stories. What already works underneath
 - **Invitations** are GitHub repository invitations: an admin in a repository Grillo created in an organisation,
   write access in a connected one. A repository under a personal account has only its owner and collaborators, so
   only the owner can invite, close and reopen; a collaborator sees those greyed out with the reason. Pending
-  invitations to you are listed and accepted inside Grillo.
+  invitations to you are listed and accepted inside Grillo. Accepting one that no longer works says so and tells you
+  to ask the person who invited you to invite you again.
 - **A public project exposes its data:** anyone can read its transcripts, answers and PRD. Anyone can also comment on
   it, so Grillo counts only comments from the repository's owner, a collaborator, or an organisation member listed in
   `.grillo/members.json`. Others, an organisation member with no place in the project included, are never answers,

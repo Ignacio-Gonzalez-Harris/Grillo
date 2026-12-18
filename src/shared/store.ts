@@ -42,6 +42,8 @@ export const STORE_METHODS = [
   'listRepositories',
   'listPendingInvitations',
   'acceptInvitation',
+  'declineInvitation',
+  'findMyProjects',
   'listProjects',
   'getProject',
   'createProject',

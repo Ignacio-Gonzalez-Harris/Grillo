@@ -19,6 +19,8 @@ others. The records themselves are PRD section 6.1; the interface over them is `
 11. [Saves to a protected main](#saves-to-a-protected-main)
 12. [Merging and reopening tickets](#merging-and-reopening-tickets)
 13. [Recent projects](#recent-projects)
+14. [Invitations](#invitations)
+15. [Find my projects](#find-my-projects)
 
 ## One project, one repository
 
@@ -400,3 +402,52 @@ While that pull request is open, the save is **waiting**:
 
 Not in GitHub: a list in the app's settings file under the key `recentProjects`, one entry per project,
 `{ "project": "<owner>/<repo>", "lastOpened": "<ISO 8601>" }`, last opened first.
+
+## Invitations
+
+An invitation is GitHub's own repository invitation; Grillo keeps no copy. The store reads the pending ones from
+`user/repository_invitations` (`listPendingInvitations`) and answers one in two ways:
+
+- **Accept** (`acceptInvitation`): `PATCH user/repository_invitations/<id>`.
+- **Decline** (`declineInvitation`): `DELETE user/repository_invitations/<id>`. The pending invitation is deleted on
+  GitHub and nothing else changes, so the inviter can invite again.
+
+An invitation that no longer works (withdrawn, already answered, or run out) is refused as `not-found` by both, with
+one message a page can show. The message never says how long an invitation lasts.
+
+Each invitation is read back with two names beside the logins:
+
+- `inviterName`: the inviter's real name from their GitHub account, read once per inviter; their login when the
+  account has no real name or is gone.
+- `projectName`: the project's own name, read from the repository's description in the invitation
+  (`Grillo project: <name>`, see [One project, one repository](#one-project-one-repository)); the repository's name
+  when the description holds none. An invited person cannot read `.grillo/project.json` yet, so the description is the
+  only place the name can come from.
+
+## Find my projects
+
+A look-up, not a record: `findMyProjects` answers with the Grillo projects on GitHub that the signed-in account can
+already reach and that are not among the [recent projects](#recent-projects) of this laptop (compared without
+regard to case), closed ones included. Each carries its id (`<owner>/<repo>`), its own name, its owner, whether it is
+public and whether it is closed (archived), and nothing more.
+
+- **It runs only when the call is made**, by the app itself through `gh`, never by an agent. No other store call
+  starts it.
+- **Nothing is kept.** The result goes back to the caller alone: nothing is written to the settings file, to the
+  recent projects or to any cache, and no project folder is cloned. Opening a found project is the ordinary open.
+- **The reachable places** are the pages of `user/repos`, archived repositories included.
+- **A place holds a Grillo project** when `.grillo/structure.json` is on its default branch. The check is batched:
+  one GraphQL question, sent as the body of `gh api graphql --input -`, asks up to 50 repositories at once for that
+  file and for `.grillo/project.json`, so forty places cost two reads (one page of the list, one check) instead of
+  forty.
+- **The name** is the one in `.grillo/project.json`; the repository's name when there is no such file or it cannot be
+  read.
+- **A place that cannot be read is left out** and the rest is still listed. GitHub answers the readable repositories
+  and null for the other, but `gh` then fails the whole question, so such a question is asked again in halves until
+  that repository stands alone. This happens only when GitHub's own words say it will not read a repository
+  (`Could not resolve to a Repository`, `Resource protected by organization SAML enforcement`,
+  `Resource not accessible`). Only when no place at all could be read is the call refused.
+- **Every other failure ends the look-up at once**, and nothing is asked again: a connection or a GitHub server that
+  failed, a spent rate limit (which GitHub answers as a success with an error in it), or words not listed above say
+  nothing of any one place.
+- Every question of the look-up names its host (`--hostname github.com`).
