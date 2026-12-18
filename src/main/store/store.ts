@@ -278,6 +278,13 @@ export interface Store {
   // Answers, discussions and decisions: comments on their ticket. Deleting one is how a member undoes it.
   createAnswer(id: TicketId, answer: NewAnswer): Promise<Answer>;
   listAnswers(id: TicketId): Promise<Answer[]>;
+  /**
+   * Every answer of every ticket of the project, open or closed, in ticket order and each ticket's in its own order:
+   * one call for the whole project, such as to count the answers that use each source. A damaged answer comment
+   * (Grillo's marker with a broken header) is left out here, while `listAnswers` refuses that ticket, so a count
+   * from this list may miss it.
+   */
+  listProjectAnswers(project: ProjectId): Promise<Answer[]>;
   updateAnswer(id: TicketId, answerId: string, text: string): Promise<Answer>;
   deleteAnswer(id: TicketId, answerId: string): Promise<void>;
   createDiscussion(id: TicketId, discussion: NewDiscussion): Promise<Discussion>;
