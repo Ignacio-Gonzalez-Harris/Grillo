@@ -51,7 +51,7 @@ const SOURCE_CHOICES: ReadonlyArray<{ source: CaptureSource; label: string }> = 
 ];
 export const OPEN_ANOTHER = 'Open another grilling agent';
 export const HINT_PARALLEL = 'Grills one more ticket in parallel, in this session. Each agent takes a different ticket.';
-export const HINT_CHANNELS = 'Each agent receives the transcript only while its own Channel switch is on.';
+export const HINT_CHANNELS = 'Each agent gets what is said only while "Hears the meeting" is on, on its own page.';
 const TRANSCRIPT_SENT = 'Transcript sent with "use it": the agent takes the answer from it.';
 const TRANSCRIPT_FILES = '.txt,.md,.vtt,.srt,text/plain';
 /** More slices than this waiting for the speech model, and the panel says transcription is behind. */
@@ -364,7 +364,7 @@ export function meetingPanels({ agents, capture, now = () => new Date() }: Meeti
             const isOpen = open.has(tab.id);
             const isNew = agents.isExtra(tab.id) && !isOpen;
             const name = el('span', '', [tab.title, ...(isNew ? [' ', badge('New', 'info')] : [])]);
-            const channel = isOpen ? badge('Channel open', 'ok') : badge('Channel closed');
+            const channel = isOpen ? badge('Hears the meeting', 'ok') : badge('Does not hear the meeting');
             return el('li', tab.id === agent.id ? 'selected' : '', [name, channel]);
           }),
         );

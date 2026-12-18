@@ -102,7 +102,7 @@ function mountChatView(root: HTMLElement, { agent, grillo }: TabPanelContext, lo
   let disposed = false;
 
   // The head: the agent's name, its ticket, the channel badge while the Open channel is on, and the switch.
-  const channelBadge = el('span', 'row chat-channel', [badge('Channel open', 'ok'), el('span', 'small muted', ['· receiving the transcript live'])]);
+  const channelBadge = el('span', 'row chat-channel', [badge('Hears the meeting', 'ok'), el('span', 'small muted', ['· receiving the transcript live'])]);
   channelBadge.hidden = true;
   const { root: terminalSwitch, input: terminalToggle } = toggle('Show terminal', {
     onChange: (on) => {
