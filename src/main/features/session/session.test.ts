@@ -1255,6 +1255,42 @@ describe('grilling session: recording, paused or stopped, and since when', () =>
     expect(host.state()?.lines).toEqual([{ kind: 'not-recorded', from: at(20), to: at(50), reason: 'microphone' }]);
   });
 
+  it('refuses to resume before the host ticks consent, and says not started still', async () => {
+    const { host } = await rig();
+    await host.startSession(PROJECT);
+
+    expect(await refusal(host.resume())).toBe('no-consent');
+    expect(host.state()).toMatchObject({ recording: false, recordingState: 'not-started', startedAt: null });
+  });
+
+  it('answers resume at once while slices still wait for the speech model, and marks the stretch after their lines', async () => {
+    const { host, bus, transcriber } = await recordingRig();
+    transcriber.answers.set(0, () => new Promise((resolve) => setTimeout(() => resolve('Slow words.'), 10_000)));
+    moveTo(5);
+    bus.publish(slice(0));
+    moveTo(20);
+    const stopping = host.captureStopped('microphone');
+
+    moveTo(30);
+    let answered = false;
+    void host.resume().then(() => {
+      answered = true;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(answered).toBe(true);
+    expect(host.state()).toMatchObject({ recording: true, recordingState: 'recording', recordingSince: at(30), stopReason: null });
+    moveTo(35);
+    bus.publish(slice(1));
+    await vi.advanceTimersByTimeAsync(10_000);
+    await stopping;
+
+    expect(host.state()?.lines).toEqual([
+      { kind: 'line', text: 'Slow words.', at: at(5) },
+      { kind: 'not-recorded', from: at(20), to: at(30), reason: 'microphone' },
+      { kind: 'line', text: 'Words 1.', at: at(35) },
+    ]);
+  });
+
   it('keeps the first halt: a capture that reports its end during a pause, and a pause after a stop by itself, change nothing', async () => {
     const { host } = await recordingRig();
     moveTo(10);

@@ -102,7 +102,8 @@ export interface SessionHost {
   pause(): Promise<void>;
   /**
    * Recording goes on after a pause or a stop by itself (or starts, only after consent): slices are transcribed into
-   * the file again, and the stretch not recorded becomes a marker in the line list.
+   * the file again, and the stretch not recorded becomes a marker in the line list. Answers at once, even while
+   * slices heard before the halt still wait for the speech model.
    */
   resume(): Promise<void>;
   /**
@@ -569,10 +570,12 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
   }
 
   /**
-   * Recording starts, or goes on after a pause or a stop by itself: slices are heard again, numbered from 0, and the
-   * stretch not recorded becomes a marker in the line list, after every line heard before it.
+   * Recording starts, or goes on after a pause or a stop by itself: slices are heard again at once, numbered from 0.
+   * The stretch not recorded becomes a marker in the line list, behind every line heard before it; slices from before
+   * the halt may still be with the speech model, and the window opens its capture on this answer, so it never waits
+   * for them.
    */
-  async function record(current: RunningSession): Promise<void> {
+  function record(current: RunningSession): void {
     if (!current.consent) {
       throw new SessionError('no-consent', 'Record stays disabled until the host ticks "everyone here agreed"');
     }
@@ -581,9 +584,7 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     current.recording = recording;
     heardThisRecording = new Set();
     stopListening = deps.slices.subscribe((slice) => hear(current, slice));
-    if (marker === undefined) return;
-    stream = stream.then(() => void current.entries.push(marker));
-    await stream;
+    if (marker !== undefined) stream = stream.then(() => void current.entries.push(marker));
   }
 
   /** Recording halts, by a person or by itself; resolves once the file holds every slice heard. */
@@ -702,7 +703,8 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     async setRecording(on) {
       const current = running();
       if (typeof on !== 'boolean') throw new SessionError('invalid', 'The recording switch is on or off');
-      await (on ? record(current) : halt(current, PAUSED));
+      if (on) record(current);
+      else await halt(current, PAUSED);
     },
 
     async pause() {
@@ -710,7 +712,7 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     },
 
     async resume() {
-      await record(running());
+      record(running());
     },
 
     async captureStopped(reason) {
