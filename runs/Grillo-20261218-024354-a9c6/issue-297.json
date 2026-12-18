@@ -1,0 +1,52 @@
+{
+  "run_id": "Grillo-20261218-024354-a9c6",
+  "issue": 297,
+  "title": "The meeting knows whether it is recording, paused or stopped, and since when",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-18T02:57:30Z",
+  "finished_at": "2026-12-18T03:37:37Z",
+  "outcome": "merged",
+  "pr": 363,
+  "summary": "The meeting's session now keeps a recording state (recording, paused, stopped by itself) with its start time, reason and sound source; turning Record off is a pause that keeps the answer mode and the words held for the agent, and Record on again resumes at once in the same transcript.",
+  "agents": [
+    {
+      "name": "dev-297",
+      "model": "fable",
+      "tokens_total": 237666,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-297-r1",
+      "model": "fable",
+      "tokens_total": 237826,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-297-r2",
+      "model": "fable",
+      "tokens_total": 237817,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 788,
+    "review_seconds": 1238,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/meeting/",
+      "what": "When the capture stops by itself in Listen, the panel falls back to Type at once, before the last slice is transcribed, so that slice's words never reach the agent's box although the session file holds them.",
+      "why": "Already so before this story, which keeps the fall back to Type on purpose; the ordering belongs to the story that holds heard words until 'Record this answer'.",
+      "owner": "issue #312 (one press records the answer); a hand-over comment sits on it"
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261218-024354-a9c6",
+  "issue": 297,
+  "title": "The meeting knows whether it is recording, paused or stopped, and since when",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 363,
+  "merged_at": "2026-12-18T03:37:37Z",
+  "merge_commit": "ca41b5d8d3645355de3279b60751cc82927c8c13",
+  "seam": "src/main/features/session/",
+  "story": "Turning Record off in a meeting is now a pause. Listen or Type stays as it was and the words already in the agent's box stay there unsent; before, a pause switched the agent back to Type and sent the box. Turning Record on again resumes in the same transcript, at once, even while earlier sound is still being turned into text. The room-microphone or call-audio choice is now kept by the meeting itself, so every agent tab shows the same one. No new screen: the meeting bar and the recording banner that show 'paused since' and 'stopped by itself' come with later stories.",
+  "checks": [
+    {
+      "key": "src/main/features/session/pause-and-resume-keeps-listen",
+      "criterion": "Pause then resume keeps the answer mode and the words held for the agent.",
+      "steps": "Open a made-up project and start a meeting, so a meeting agent's tab opens. Wait for the speech model, tick 'Everyone here agreed', and turn Record on. Press Listen and say one sentence; wait until it shows in the transcript strip and in the agent's box. Turn Record off. Turn Record on again, say a second sentence, then press 'Use it'.",
+      "expected": "After Record is turned off, Listen is still pressed, the first sentence is still in the agent's box unsent, and no 'mode: type' line was typed. After 'Use it' both sentences go to the agent."
+    },
+    {
+      "key": "src/main/features/session/source-locked-while-recording",
+      "criterion": "The sound source can change while paused or stopped and is refused while recording.",
+      "steps": "In a meeting with consent ticked, pick 'Call audio', then 'Room microphone'. Turn Record on and try to pick 'Call audio'. Turn Record off and pick 'Call audio'. Open another grilling agent and look at its tab.",
+      "expected": "Before recording, the pressed choice switches. While recording, both choices are greyed out with 'Turn Record off to change the source.' After Record is off, the choice switches to Call audio. The new agent's tab also shows Call audio pressed."
+    },
+    {
+      "key": "src/main/features/session/stopped-by-itself-then-record-again",
+      "criterion": "A capture that stops by itself sets the state to stopped with its reason; resume clears it.",
+      "steps": "In a meeting recording the room microphone, unplug or switch off the microphone. Plug it back in and turn Record on.",
+      "expected": "After the unplugging, Record turns off, the red banner goes, and the panel says in red that the microphone stopped sending sound. After Record is on again the red message is gone and recording goes on in the same transcript."
+    },
+    {
+      "key": "src/main/features/session/record-again-while-transcription-is-behind",
+      "criterion": "Resume answers at once, without waiting for sound still being turned into text.",
+      "steps": "In a meeting recording the room microphone on a busy laptop, talk until the yellow 'Transcription is behind' line shows. Unplug the microphone, plug it back in, and turn Record on straight away. Say one sentence at once.",
+      "expected": "The red Recording banner shows and the new sentence appears in the transcript strip, after the late lines from before the unplugging."
+    }
+  ],
+  "no_qa_reason": null
+}
