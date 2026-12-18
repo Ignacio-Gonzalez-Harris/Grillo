@@ -6,7 +6,7 @@
 import type { SessionHost } from '../main/features/session/session';
 import type { AgentId } from './agents';
 import type { GrilloApi } from './ipc';
-import { SessionError, type SessionErrorKind, type SessionState } from './session';
+import { type SeenOutcome, SessionError, type SessionErrorKind, type SessionState } from './session';
 
 export const SESSION_METHODS = [
   'startSession',
@@ -32,6 +32,7 @@ export const SESSION_METHODS = [
   'state',
   'ticketAtHand',
   'questionAtHand',
+  'lastOutcome',
 ] as const satisfies readonly (keyof SessionHost)[];
 
 export type SessionMethod = (typeof SESSION_METHODS)[number];
@@ -68,6 +69,11 @@ declare module './ipc' {
      * `sent` true when a protocol message (Use it, skip, …) took the whole message box.
      */
     'session:held': { agentId: AgentId; text: string; sent: boolean };
+    /**
+     * Something a meeting agent says happened (an answer recorded or not, a question skipped, nothing left to ask),
+     * sent once, the first time main reads it. The agent wrote it: a screen shows its text as plain text only.
+     */
+    'session:outcome': { agentId: AgentId; outcome: SeenOutcome };
     /**
      * Something the session's own work got wrong outside any call, for the member to act on: a ticket a meeting agent
      * held when it stopped could not be released.
