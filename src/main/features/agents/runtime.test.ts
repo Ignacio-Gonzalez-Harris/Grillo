@@ -1,6 +1,10 @@
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_ID_VARIABLE, type AgentInfo, type StartAgentRequest } from '../../../shared/agents';
 import { FakePty } from './fake-pty';
+import { finishedFileOf } from './finished-file';
 import {
   ClaudeNotFoundError,
   createAgentRuntime,
@@ -72,7 +76,7 @@ describe('agent runtime', () => {
     expect(ptys[0].args).toEqual([]);
     // The agent's skills read the id to say which tab holds what (grillo-meeting, "Holding a ticket in this session").
     expect(ptys[0].options.env).toEqual({ PATH: '/opt/made-up/bin', [AGENT_ID_VARIABLE]: id });
-    const expected = { id, kind: 'grilling', title: 'Grilling · Login flow', folder: request.folder, waiting: false };
+    const expected = { id, kind: 'grilling', title: 'Grilling · Login flow', folder: request.folder, waiting: false, state: 'working' };
     expect(runtime.list()).toEqual([expected]);
     expect(lists.at(-1)).toEqual([expected]);
   });
@@ -195,6 +199,150 @@ describe('agent runtime', () => {
     ptys[0].print('more output');
     expect(waiting()).toBe(false);
     expect(lists.at(-1)?.[0].waiting).toBe(false);
+  });
+
+  describe('what the agent says it is doing', () => {
+    /** A question the agent asks, as Claude Code draws it: a numbered list, the glyph beside the first option. */
+    const NUMBERED_LIST = `${RULE}\r\n Which colour should the sample app use?\r\n ❯ 1. Red\r\n   2. Blue\r\n Enter to select · Esc to cancel`;
+    /** A made-up project folder: only its .git folder matters to the finished file. */
+    let project: string;
+
+    beforeEach(() => {
+      project = mkdtempSync(join(tmpdir(), 'grillo-agent-state-'));
+      mkdirSync(join(project, '.git'));
+    });
+    afterEach(() => {
+      rmSync(project, { recursive: true, force: true });
+    });
+
+    async function agentIn(extra: Partial<StartAgentRequest> = {}) {
+      const started = setup();
+      const id = await started.runtime.startAgent({ ...request, folder: project, firstMessage: '', ...extra });
+      const finishedFile = finishedFileOf(project, id) ?? '';
+      return {
+        ...started,
+        pty: started.ptys[0],
+        finishedFile,
+        /** What the agent's record says, as the list and the latest list-changed event both carry it. */
+        says() {
+          const { state, asks, waiting } = started.runtime.list()[0];
+          expect(started.lists.at(-1)?.[0]).toMatchObject({ state, waiting });
+          expect(started.lists.at(-1)?.[0].asks).toBe(asks);
+          return { state, asks, waiting };
+        },
+        /** The agent says it has finished, as its skill's closing step does. */
+        sayFinished(content = '') {
+          mkdirSync(dirname(finishedFile), { recursive: true });
+          writeFileSync(finishedFile, content);
+        },
+        goQuiet: () => vi.advanceTimersByTime(WAITING_AFTER_MS),
+      };
+    }
+
+    it('is working from the start and while it prints, asking nothing', async () => {
+      const { pty, says } = await agentIn();
+
+      expect(says()).toEqual({ state: 'working', asks: undefined, waiting: false });
+      pty.print(READY_PROMPT);
+      vi.advanceTimersByTime(WAITING_AFTER_MS - 1);
+      expect(says()).toEqual({ state: 'working', asks: undefined, waiting: false });
+    });
+
+    it('needs the person, asking for text, once it is quiet at the plain prompt', async () => {
+      const { pty, says, goQuiet } = await agentIn();
+
+      pty.print(READY_PROMPT);
+      goQuiet();
+
+      expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+    });
+
+    it('needs the person, asking for a choice, once it is quiet with a numbered list on the screen', async () => {
+      const { pty, says, goQuiet } = await agentIn();
+
+      pty.print(READY_PROMPT + NUMBERED_LIST);
+      goQuiet();
+
+      expect(says()).toEqual({ state: 'needs-you', asks: 'choice', waiting: true });
+    });
+
+    it('has finished when its finished file is there as it goes quiet, even one written while it still printed', async () => {
+      const { pty, says, sayFinished, goQuiet, finishedFile } = await agentIn();
+
+      pty.print(READY_PROMPT);
+      sayFinished();
+      pty.print('Sample closing words.');
+      expect(existsSync(finishedFile)).toBe(true);
+      goQuiet();
+
+      expect(says()).toEqual({ state: 'finished', asks: undefined, waiting: true });
+    });
+
+    it('needs the person, not finished, when a numbered list is on the screen beside the finished file', async () => {
+      const { pty, says, sayFinished, goQuiet } = await agentIn();
+
+      pty.print(READY_PROMPT + NUMBERED_LIST);
+      sayFinished();
+      goQuiet();
+
+      expect(says()).toEqual({ state: 'needs-you', asks: 'choice', waiting: true });
+    });
+
+    it.each([
+      ['a word', 'finished'],
+      ['markup', '<img src=x onerror=alert(1)>'],
+      ['control and invisible characters', '\u0000\u001b[2J\u200b'],
+    ])('needs the person, not finished, when the finished file holds %s, and shows none of it', async (_what, content) => {
+      const { pty, says, sayFinished, goQuiet, runtime, output } = await agentIn();
+
+      pty.print(READY_PROMPT);
+      sayFinished(content);
+      goQuiet();
+
+      expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+      expect(JSON.stringify([runtime.list(), output])).not.toContain(JSON.stringify(content).slice(1, -1));
+    });
+
+    it.each([
+      ['finished', true, 'finished'],
+      ['needs-you', false, 'needs-you'],
+    ] as const)('goes back to working on new output after %s, and the finished file is gone', async (_from, finishedFirst, state) => {
+      const { pty, says, sayFinished, goQuiet, finishedFile } = await agentIn();
+      pty.print(READY_PROMPT);
+      if (finishedFirst) sayFinished();
+      goQuiet();
+      expect(says().state).toBe(state);
+      // Written, or still there, while the agent is quiet: the work that follows is not the work it spoke of.
+      sayFinished();
+
+      pty.print('Sample new output.');
+
+      expect(says()).toEqual({ state: 'working', asks: undefined, waiting: false });
+      expect(existsSync(finishedFile)).toBe(false);
+      goQuiet();
+      expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+    });
+
+    it("repeats a generic agent's purpose in its record, and leaves it out when the request names none", async () => {
+      const filing = await agentIn({ kind: 'generic', title: 'Sample customer email', purpose: 'filing' });
+      const plain = await agentIn({ kind: 'generic', title: 'Sample note' });
+
+      expect(filing.runtime.list()[0]).toMatchObject({ kind: 'generic', purpose: 'filing' });
+      expect(filing.lists.at(-1)?.[0].purpose).toBe('filing');
+      expect('purpose' in plain.runtime.list()[0]).toBe(false);
+    });
+
+    it.each([
+      ['an unknown purpose', { kind: 'generic', purpose: 'no-such-purpose' }],
+      ['a purpose that is no text', { kind: 'generic', purpose: 7 }],
+      ['a null purpose', { kind: 'generic', purpose: null }],
+      ['a purpose on an agent that is not generic', { kind: 'grilling', purpose: 'filing' }],
+    ])('refuses a start request with %s, starting nothing', async (_what, extra) => {
+      const { runtime, ptys } = setup();
+
+      await expect(runtime.startAgent({ ...request, ...extra } as unknown as StartAgentRequest)).rejects.toThrow('Invalid agent start request');
+      expect(ptys).toEqual([]);
+    });
   });
 
   it('renames an agent with setTitle', async () => {

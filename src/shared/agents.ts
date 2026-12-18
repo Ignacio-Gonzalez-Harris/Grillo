@@ -23,6 +23,21 @@ export const AGENT_ID_VARIABLE = 'GRILLO_AGENT_ID';
 export const AGENT_RUNTIME_CHOICES = ['chat', 'terminal'] as const;
 export type AgentRuntimeChoice = (typeof AGENT_RUNTIME_CHOICES)[number];
 
+/**
+ * What an agent is doing, in the three words the agents row shows (decision record for the UX redesign, section 7):
+ * `working`, `needs-you` once it has gone quiet, or `finished` once it has gone quiet having said so itself.
+ */
+export const AGENT_STATES = ['working', 'needs-you', 'finished'] as const;
+export type AgentState = (typeof AGENT_STATES)[number];
+
+/** What an agent that needs the person waits for: one of the choices it shows, or text at its plain prompt. */
+export const AGENT_ASKS = ['choice', 'text'] as const;
+export type AgentAsks = (typeof AGENT_ASKS)[number];
+
+/** What a generic agent was opened for: to file pasted material, or for an open task. */
+export const AGENT_PURPOSES = ['filing', 'open'] as const;
+export type AgentPurpose = (typeof AGENT_PURPOSES)[number];
+
 export interface StartAgentRequest {
   kind: AgentKind;
   /** The project folder: Claude Code starts here and the skills are shipped here. */
@@ -31,6 +46,8 @@ export interface StartAgentRequest {
   firstMessage: string;
   /** The tab's name, usually `agentTitle(kind, ticket)`. */
   title: string;
+  /** For a generic agent only: what it was opened for. The agent's record repeats it. */
+  purpose?: AgentPurpose;
 }
 
 /** One running agent, as the tab bar shows it. */
@@ -39,15 +56,40 @@ export interface AgentInfo {
   kind: AgentKind;
   title: string;
   folder: string;
-  /** True once the agent has gone quiet after output: the tab's dot (it is waiting for the member). */
+  /**
+   * The tab's dot: true exactly when `state` is `needs-you` or `finished`. Derived from `state` by the runtime and
+   * kept so a screen that only knows the dot needs no change.
+   */
   waiting: boolean;
+  /**
+   * What the agent is doing. Both runtimes always send it; it is optional only so a record built by hand in today's
+   * shape (a test's, a screen's own) still reads.
+   */
+  state?: AgentState;
+  /** What the agent waits for, set only while `state` is `needs-you`. */
+  asks?: AgentAsks;
+  /** What a generic agent was opened for, repeated from its start request. */
+  purpose?: AgentPurpose;
   /** `chat` on a chat agent, whose tab shows the chat view; a terminal agent leaves it out (the release-1 shape). */
   runtime?: AgentRuntimeChoice;
 }
 
-/** The tab name "<kind> · <ticket>", as in "Grilling · Login flow". */
+/** Whether an agent in this state waits for the person: the tab's dot. */
+export function waitsForPerson(state: AgentState): boolean {
+  return state !== 'working';
+}
+
+/** The word the tab name opens with, for the kinds whose word on screen is not the kind's own (decision record, section 1). */
+const INTERVIEW_TITLE_WORD = 'Interview';
+
+/**
+ * The tab name: "Interview · <ticket>" for a grilling agent, only the given name for a generic agent, and
+ * "<Kind> · <ticket>" for every other kind, as in "Research · Opening hours".
+ */
 export function agentTitle(kind: AgentKind, ticket: string): string {
-  return `${kind.charAt(0).toUpperCase()}${kind.slice(1)} · ${ticket}`;
+  if (kind === 'generic') return ticket;
+  const word = kind === 'grilling' ? INTERVIEW_TITLE_WORD : `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`;
+  return `${word} · ${ticket}`;
 }
 
 declare module './ipc' {
@@ -64,7 +106,7 @@ declare module './ipc' {
   interface EventChannels {
     /** Terminal output of one agent, as raw text for the terminal view. */
     'agents:output': { id: AgentId; data: string };
-    /** The whole agent list, sent whenever an agent starts, stops, is renamed or its waiting flag changes. */
+    /** The whole agent list, sent whenever an agent starts, stops, is renamed, or its state or what it asks changes. */
     'agents:list-changed': AgentInfo[];
     /** An agent's Claude Code process ended on its own (not through stop). */
     'agents:exited': { id: AgentId; exitCode: number };
