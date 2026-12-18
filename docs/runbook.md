@@ -96,20 +96,23 @@ Grillo only checks. It runs no sign-in and no installer, and every command below
 |---|---|---|---|
 | Claude Code | `claude --version` runs | `claude auth status --json` prints `"loggedIn": true` | Install: <https://code.claude.com/docs/en/setup>. Sign in: `claude auth login` |
 | GitHub command-line tool | `gh --version` runs | `gh auth status --hostname github.com --active` exits with 0 (only the account Grillo uses); a gh older than 2.57.0, which lacks `--active`, is asked `gh auth status --hostname github.com` | Install: <https://cli.github.com/>. Sign in: `gh auth login --web` |
-| Git | `git --version` runs | Not checked: Git has no sign-in that Grillo reads, and whether it can save to GitHub is not checked | Get it yourself: <https://git-scm.com/downloads> |
+| Git | `git --version` runs and answers without an error | Not checked: Git has no sign-in that Grillo reads, and whether it can save to GitHub is not checked | Get it yourself: <https://git-scm.com/downloads> |
 
 - **Git is checked too**, with its version. No screen shows it yet: the set-up list and the Settings page that show
   it arrive with their own stories, and until then the setup check keeps its three rows and its own rule.
 - **Git on a Mac:** a Mac without Apple's developer tools has a `git` command that only opens Apple's installer.
   Grillo never runs it: it first asks `xcode-select -p`, which only prints where the developer tools are, and
-  reports Git as not installed when they are missing.
+  reports Git as not installed when they are missing. A Git that answers `git --version` with an error, as on a Mac
+  whose developer tools broke after a system upgrade, is reported as not installed too; one stopped at the time limit
+  stays installed, without a version, and is named as a failed check.
 - **"No internet" is told apart from "signed out".** gh says "the token is invalid" both for a sign-in GitHub refused
-  and for a GitHub it could not reach. So when gh's status says no, Grillo asks GitHub one harmless question
-  (`gh api user`) and reads the answer:
+  and for a GitHub it could not reach. So when gh's status says no, Grillo asks github.com one harmless question
+  (`gh api user --hostname github.com`) and reads the answer. The question names github.com because gh otherwise asks
+  its default server, which is a company GitHub server for some members:
 
-  | What `gh api user` gives | GitHub | gh is reported as |
+  | What `gh api user --hostname github.com` gives | GitHub | gh is reported as |
   |---|---|---|
-  | GitHub answers and refuses (`HTTP 401`, or any `HTTP 4xx`) | Reached | Signed out |
+  | GitHub answers and refuses (`HTTP 401`, or any `HTTP 4xx`): the stored sign-in is no longer accepted, or gh is signed in to another GitHub server only and sent none | Reached | Signed out |
   | gh stops with exit code 4: it holds no sign-in, so it asked nothing | Not checked | Signed out |
   | Anything else: no connection, a time limit, or GitHub in trouble (`HTTP 5xx`) | Could not be reached | Not signed out: the stored sign-in is only not confirmed |
 
@@ -137,7 +140,8 @@ Grillo only checks. It runs no sign-in and no installer, and every command below
 
 - **No model usage is spent.** `claude auth status` reads Claude Code's own local sign-in and prints it; it starts no
   session and sends no prompt. Grillo never reads the credentials file or the keychain itself.
-- Any status answer Grillo cannot read counts as signed out, so the member sees the sign-in command.
+- Any status answer of Claude Code that Grillo cannot read counts as signed out, so the member sees the sign-in
+  command. For gh, the table above says what each answer means.
 - Grillo looks for each tool on the PATH first, then in the folders installers use even when the PATH does not list
   them yet: `~/.local/bin` on every system; `/opt/homebrew/bin` and `/usr/local/bin` on a Mac; the GitHub CLI, Git
   and WinGet folders on Windows. So a tool installed while Grillo is open is found by "Check again", without a restart.

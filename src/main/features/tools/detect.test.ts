@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { isLaptopReady } from '../../../shared/tools';
 import {
   CLAUDE_INSTALL_URL,
   CLAUDE_SIGN_IN_COMMAND,
@@ -23,8 +24,11 @@ const READY: FakeAnswers = {
 
 const GH_STATUS = 'gh auth status --hostname github.com --active';
 const GH_STATUS_OLD = 'gh auth status --hostname github.com';
-/** The question the check asks next when gh's own status says no: only this tells "refused" from "no answer". */
-const GH_ASK_GITHUB = 'gh api user';
+/**
+ * The question the check asks next when gh's own status says no: only this tells "refused" from "no answer". It names
+ * github.com, because gh otherwise asks its default host, which is another server for some members.
+ */
+const GH_ASK_GITHUB = 'gh api user --hostname github.com';
 
 /** What gh 2.74.0 printed for each case when these fixtures were written; the login is made up. */
 const GH_NO_SIGN_IN_STATUS = exited(1, '', 'You are not logged into any GitHub hosts. To log in, run: gh auth login\n');
@@ -36,6 +40,9 @@ const GH_STATUS_SAYS_INVALID = exited(
   'github.com\n  X Failed to log in to github.com account ada-example (keyring)\n  - Active account: true\n  - The token in keyring is invalid.\n',
 );
 const GH_REFUSED = exited(1, '{"message":"Bad credentials","status":"401"}', 'gh: Bad credentials (HTTP 401)\n');
+/** gh signed in to another GitHub server only: its status knows no github.com account, and github.com refuses a question with no sign-in. */
+const GH_OTHER_SERVER_ONLY_STATUS = exited(1, '', 'You are not logged into any accounts on github.com\n');
+const GH_NO_SIGN_IN_SENT = exited(1, '{"message":"Requires authentication","status":"401"}', 'gh: Requires authentication (HTTP 401)\n');
 const GH_NO_INTERNET = exited(1, '', 'error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com\n');
 const STOPPED: RunResult = { found: true, exitCode: null, stdout: '', stderr: '' };
 
@@ -157,11 +164,12 @@ describe('checkTools', () => {
     ]);
   });
 
-  it.each<[string, RunResult]>([
-    ['refuses the stored sign-in', GH_REFUSED],
-    ["answers a question after gh's own status said no", exited(0, JSON.stringify({ login: 'ada-example' }))],
-  ])('reports gh as signed out, and GitHub as reached, when GitHub %s', async (_what, githubAnswer) => {
-    const { tools } = checker({ ...READY, [GH_STATUS]: GH_STATUS_SAYS_INVALID, [GH_ASK_GITHUB]: githubAnswer });
+  it.each<[string, RunResult, RunResult]>([
+    ['refuses the stored sign-in', GH_STATUS_SAYS_INVALID, GH_REFUSED],
+    ["answers a question after gh's own status said no", GH_STATUS_SAYS_INVALID, exited(0, JSON.stringify({ login: 'ada-example' }))],
+    ['is asked by name while gh is signed in to another GitHub server only', GH_OTHER_SERVER_ONLY_STATUS, GH_NO_SIGN_IN_SENT],
+  ])('reports gh as signed out, and GitHub as reached, when GitHub %s', async (_what, status, githubAnswer) => {
+    const { tools } = checker({ ...READY, [GH_STATUS]: status, [GH_ASK_GITHUB]: githubAnswer });
 
     const report = await tools.checkTools();
 
@@ -224,6 +232,27 @@ describe('checkTools', () => {
 
     expect(report.git).toEqual({ installed: false, version: null, guidance: { action: 'install', url: GIT_INSTALL_URL } });
     expect(runner.calls).not.toContain('git --version');
+  });
+
+  it('reports a Git that answers its version question with an error as not installed', async () => {
+    const brokenTools = exited(1, '', 'xcrun: error: invalid active developer path\n');
+    const { tools } = checker(
+      { ...READY, 'xcode-select -p': exited(0, '/Library/Developer/CommandLineTools\n'), 'git --version': brokenTools },
+      { platform: 'darwin' },
+    );
+
+    const report = await tools.checkTools();
+
+    expect(report.git).toEqual({ installed: false, version: null, guidance: { action: 'install', url: GIT_INSTALL_URL } });
+    expect(isLaptopReady(report)).toBe(false);
+  });
+
+  it('keeps Git installed, with no version, when its version question ran out of time', async () => {
+    const { tools } = checker({ ...READY, 'git --version': STOPPED });
+
+    const report = await tools.checkTools();
+
+    expect(report.git).toEqual({ installed: true, version: null, guidance: null });
   });
 
   it('reads Git on a Mac that has the developer tools', async () => {
