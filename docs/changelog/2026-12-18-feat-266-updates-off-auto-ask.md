@@ -1,0 +1,1 @@
+Updates follow one choice with three values (Off, Auto, Ask): download and restart-to-install are separate, a download can be stopped and a check asked for, so the header pill and the Settings page can be built on it.
