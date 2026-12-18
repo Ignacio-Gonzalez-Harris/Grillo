@@ -18,6 +18,12 @@ import {
 
 const FILE = '.grillo/example';
 
+/** A members file as this version writes it (docs/store-layout.md): the creator, then a member invited and not yet joined. */
+const MEMBERS_WITH_DATES = JSON.stringify([
+  { login: 'ada-example', role: 'developer', domains: ['platform'], joinedAt: '2026-10-24T09:15:00.000Z' },
+  { login: 'ben-example', role: 'product', domains: [], invitedAt: '2026-10-24T09:20:00.000Z', invitedBy: 'ada-example' },
+]);
+
 function refusal(read: () => unknown): StoreError {
   try {
     read();
@@ -29,6 +35,15 @@ function refusal(read: () => unknown): StoreError {
 }
 
 describe('Grillo folder records', () => {
+  it('gives an older Grillo, which knows only login, role and domains, every member of a members file that carries the dates', () => {
+    const lines = parseMembers(MEMBERS_WITH_DATES, FILE);
+
+    expect(lines).toMatchObject([
+      { login: 'ada-example', role: 'developer', domains: ['platform'] },
+      { login: 'ben-example', role: 'product', domains: [] },
+    ]);
+  });
+
   it('round-trips every record through its file format, as docs/store-layout.md shows it', () => {
     const members = [{ login: 'ada-example', role: 'developer', domains: ['platform'] }];
     const structure = { sections: [{ name: 'Problem', note: 'What goes wrong today' }] };

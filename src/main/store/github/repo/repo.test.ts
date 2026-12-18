@@ -892,3 +892,25 @@ describe('GitHub repository backend: hidden characters in what GitHub says of a 
     await expect(api.profile('ben-example')).resolves.toEqual({ name: 'Ben Example', email: 'ben@example.com' });
   });
 });
+
+describe("GitHub repository backend: the project's own name and the members' dates", () => {
+  it('opens a project whose Grillo folder holds the name file and a members file with dates', async () => {
+    const { store, github } = await setup();
+    github.addRepository(PROJECT, {
+      files: {
+        '.grillo/project.json': JSON.stringify({ name: 'Clinic booking app' }),
+        '.grillo/members.json': JSON.stringify([
+          { login: 'ada-example', role: 'developer', domains: ['platform'], joinedAt: '2026-10-24T09:15:00.000Z' },
+          { login: 'ben-example', role: 'product', domains: [], invitedAt: '2026-10-24T09:20:00.000Z', invitedBy: 'ada-example' },
+        ]),
+        '.grillo/structure.json': JSON.stringify(STRUCTURE),
+      },
+    });
+
+    const project = await store.getProject(PROJECT);
+
+    expect(project.structure).toEqual(STRUCTURE);
+    expect(project.members.map((member) => member.login)).toEqual(['ada-example', 'ben-example']);
+    await expect(store.listSources(PROJECT)).resolves.toEqual([]);
+  });
+});
