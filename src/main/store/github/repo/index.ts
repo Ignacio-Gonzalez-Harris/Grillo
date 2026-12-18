@@ -279,7 +279,7 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
   async function unscoredVersionIn(files: FolderReader, number: number): Promise<PrdVersion> {
     const path = GRILLO_FILES.version(number);
     const content = isVersionNumber(number) ? await files.read(path) : null;
-    return { ...parsePrdVersion(content ?? refuse('not-found', `No PRD version ${String(number)}`), path), number, score: null };
+    return { ...parsePrdVersion(content ?? refuse('not-found', `No PRD version ${String(number)}`), path, number), number, score: null };
   }
 
   async function versionIn(files: FolderReader, number: number): Promise<PrdVersion> {

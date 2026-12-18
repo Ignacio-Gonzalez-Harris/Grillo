@@ -213,6 +213,34 @@ describe('Grillo folder records', () => {
     expect(formatPrdVersion(copied)).toBe(ofVersion(4));
   });
 
+  it('takes the two lines only when the number in the file name is the version they name', () => {
+    const file = `version: 3\ndate: 2026-10-27T09:00:00.000Z\n\n[//]: # (grillo:v3:asked-by: ada-example)\n[//]: # (grillo:v3:reason: feedback)\n\n# PRD\n<!-- grillo:appendix -->\n# Audit`;
+
+    const copiedWhole = parsePrdVersion(file, '.grillo/prd/v4.md', 4);
+
+    expect(parsePrdVersion(file, '.grillo/prd/v3.md', 3).why).toEqual({ reason: 'feedback', askedBy: 'ada-example' });
+    expect(copiedWhole).not.toHaveProperty('why');
+    expect(copiedWhole.body).toBe('[//]: # (grillo:v3:asked-by: ada-example)\n[//]: # (grillo:v3:reason: feedback)\n\n# PRD');
+    expect(formatPrdVersion(copiedWhole)).toBe(file);
+  });
+
+  // No writer leaves a version without a body, and such a file would not be written back as it was read.
+  it('reads the two lines with no body after them as "not recorded", every byte kept', () => {
+    const noBody = `version: 2\ndate: 2026-10-26T15:00:00.000Z\n\n${PAIR_OF_V2}\n\n<!-- grillo:appendix -->\n# Audit`;
+    const nothingAfter = `version: 2\ndate: 2026-10-26T15:00:00.000Z\n\n${PAIR_OF_V2}\n`;
+    const emptyBody = `version: 2\ndate: 2026-10-26T15:00:00.000Z\n\n${PAIR_OF_V2}\n\n\n<!-- grillo:appendix -->\n# Audit`;
+
+    const version = parsePrdVersion(noBody, FILE);
+
+    expect(version).not.toHaveProperty('why');
+    expect(version.body).toBe(`${PAIR_OF_V2}\n`);
+    expect(formatPrdVersion(version)).toBe(noBody);
+    expect(parsePrdVersion(nothingAfter, FILE)).not.toHaveProperty('why');
+    // An empty body as the store itself writes it keeps its line, so it still reads with its why and is written back unchanged.
+    expect(parsePrdVersion(emptyBody, FILE)).toMatchObject({ why: { reason: 'asked', askedBy: 'ada-example' }, body: '' });
+    expect(formatPrdVersion(parsePrdVersion(emptyBody, FILE))).toBe(emptyBody);
+  });
+
   it('reads a version written before the two lines as "not recorded": no why, and nothing added when written back', () => {
     const before = 'version: 1\ndate: 2026-10-24T11:00:00.000Z\n\n# PRD\n\n<!-- grillo:appendix -->\n# Audit';
 

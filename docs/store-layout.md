@@ -172,11 +172,12 @@ them as part of the body, shows nothing of them, and exports the file byte for b
 Each line names its version because that older Grillo, editing version 3 into version 4, copies the two lines with
 the body: without the number, version 4 would say version 3's reason and asker as its own.
 
-Only the exact pair is read: the two lines in this order, both naming the file's own version, a reason from the list,
-a login (39 characters at most, GitHub's limit) when someone asked and none when nobody did, then the empty line, and
-no other line in the file that starts like one of the two (`[//]: # (grillo:`, also in from the margin). Anything
-else stays part of the body and the version reads as **not recorded**: a pair copied from another version, a pair
-written twice, and every version written before the lines were kept. A version is never rewritten to add them. A new
+Only the exact pair is read: the two lines in this order, both naming the file's own version (the number in its file
+name and on its `version:` line, which must agree), a reason from the list, a login (39 characters at most, GitHub's
+limit) when someone asked and none when nobody did, then the empty line and at least one line of body, and no other
+line in the file that starts like one of the two (`[//]: # (grillo:`, also in from the margin). Anything
+else stays part of the body and the version reads as **not recorded**: a pair copied from another version, a file
+copied whole under another number, a pair written twice, and every version written before the lines were kept. A version is never rewritten to add them. A new
 version's body and appendix may not hold a line that starts like one of the two.
 
 **`prd/v<n>.score.json`**: every mark is a number from 0 to 10.

@@ -13,6 +13,7 @@ import { createRepoStore, REPO_METHODS } from '.';
 import { createFakeGithub, readTree, type FakeRepository } from './fake-github';
 import type { PullRequestNotice } from './folder';
 import { createGithubApi, GRILLO_LABELS } from './github-api';
+import { formatPrdVersion } from './records';
 
 const PROJECT = 'example-org/demo';
 const START = new Date('2026-10-24T09:15:00.000Z');
@@ -756,6 +757,27 @@ describe('GitHub repository backend: lists that survive one damaged record', () 
     expect(listed).toMatchObject({ number: 1, date: '2026-10-26T15:00:00.000Z', appendix: '# Audit', score: null });
     expect(listed.body.endsWith('# PRD\n')).toBe(true);
     expect(read).toEqual(listed);
+  });
+
+  // The store numbers a version by its file name. A file copied whole keeps the header and the two lines of the version
+  // it was copied from: those lines name that version, so they say nothing about the copy.
+  it('reads a version file copied whole from the version before as "not recorded", its two lines kept as they are', async () => {
+    const { store, seed } = await setup();
+    const file = 'version: 1\ndate: 2026-10-26T15:00:00.000Z\n\n[//]: # (grillo:v1:asked-by: ada-example)\n[//]: # (grillo:v1:reason: feedback)\n\n# PRD\n\n<!-- grillo:appendix -->\n# Audit';
+    seed(PROJECT, {}, undefined, { '.grillo/prd/v1.md': file, '.grillo/prd/v2.md': file });
+
+    const [original, copy] = await store.listPrdVersions(PROJECT);
+
+    expect(original).toMatchObject({ number: 1, why: { reason: 'feedback', askedBy: 'ada-example' }, body: '# PRD\n' });
+    expect(copy.number).toBe(2);
+    expect(copy.damaged).toBeUndefined();
+    expect(copy).not.toHaveProperty('why');
+    expect(copy.body).toBe('[//]: # (grillo:v1:asked-by: ada-example)\n[//]: # (grillo:v1:reason: feedback)\n\n# PRD\n');
+    await expect(store.getPrdVersion(PROJECT, 2)).resolves.toEqual(copy);
+    // What the Markdown export writes: every byte of the file after its `version:` line, which carries the number the
+    // store gives the version; the two lines are never rewritten to name the copy.
+    expect(formatPrdVersion(copy)).toBe(file.replace('version: 1', 'version: 2'));
+    expect(formatPrdVersion(original)).toBe(file);
   });
 
   it('flags a PRD version whose own file is damaged with nothing but its number', async () => {
