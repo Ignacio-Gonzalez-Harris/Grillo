@@ -1,0 +1,57 @@
+{
+  "run_id": "Grillo-20261218-024354-a9c6",
+  "issue": 272,
+  "title": "A project keeps the name its creator typed, and members carry invited and joined dates",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-18T02:43:54Z",
+  "finished_at": "2026-12-18T03:41:21Z",
+  "outcome": "merged",
+  "pr": 362,
+  "summary": "The store now keeps the project name its creator typed in a small file (with the folder name as fallback) and optional invited-at, invited-by and joined-at facts on each member line; an older reader still reads the new files without an error. No screen changed.",
+  "agents": [
+    {
+      "name": "dev-272",
+      "model": "fable",
+      "tokens_total": 269514,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-272-r1",
+      "model": "fable",
+      "tokens_total": 205102,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-272-r2",
+      "model": "fable",
+      "tokens_total": 172750,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1447,
+    "review_seconds": 887,
+    "ci_seconds": 560
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 2
+  },
+  "friction": [
+    "CI went red once after the default branch was merged in: the story added required fields to the shared Member type while another story, merged meanwhile, built a Member by hand in a test; one extra dev round and a second CI run, about 15 minutes",
+    "a full confirming review round was spent on a one-line comment fix (the Fix now loop): about 170 thousand tokens for a comment's wording"
+  ],
+  "lessons_learned": [
+    "A story that adds fields to a type other stories build by hand should expect a typecheck failure after merging the default branch; run the typecheck right after that merge, before queueing for the merge slot"
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/main/store/",
+      "what": "An older Grillo that saves the members file (member added, changed or removed) writes only login, role and domains, so every member's dates are lost and invited members then read as joined.",
+      "why": "Nothing in this version can stop an older writer, and the decision record fixes the members file as the home of these facts.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

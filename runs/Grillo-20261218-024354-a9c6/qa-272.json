@@ -1,0 +1,13 @@
+{
+  "run_id": "Grillo-20261218-024354-a9c6",
+  "issue": 272,
+  "title": "A project keeps the name its creator typed, and members carry invited and joined dates",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 362,
+  "merged_at": "2026-12-18T03:41:21Z",
+  "merge_commit": "9d2106bb87639b78879b824082f2ce640c7f04cf",
+  "seam": "src/main/store/",
+  "story": "The store can now keep the name a project's creator typed and when each member was invited, by whom, and when they joined. Nothing a person sees changed: no screen sends the name or shows the dates yet; later stories (the new project steps, People) use them.",
+  "checks": [],
+  "no_qa_reason": "Store-only story: no screen, command or output a person sees changed."
+}
