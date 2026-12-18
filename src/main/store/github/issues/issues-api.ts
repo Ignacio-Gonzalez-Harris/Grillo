@@ -61,11 +61,6 @@ const PAGE_SIZE = 100;
  * has, and a timeline that goes on past it would otherwise be asked for without end.
  */
 const HISTORY_TIMELINE_PAGES = 10;
-/**
- * How many pages the repository-wide comment listing reads: 10,000 comments, pull requests' included, is far more
- * than a Grillo project holds, and a listing that goes on past it would otherwise be asked for without end.
- */
-const REPOSITORY_COMMENT_PAGES = 100;
 const MEMBERS_FILE = '.grillo/members.json';
 /** GitHub's name for an account that no longer exists. */
 const GHOST = 'ghost';
@@ -410,11 +405,11 @@ export function createIssuesApi(gh: Gh) {
 
     /**
      * Every comment on every issue and pull request of the repository, oldest first: one listing instead of one per
-     * issue, and `REPOSITORY_COMMENT_PAGES` calls at most. A longer listing, or a page GitHub fails to give, refuses
-     * the whole listing: no part of it is ever handed back as if it were all.
+     * issue, read to its last page however long. A page GitHub fails to give refuses the whole listing: no part of it
+     * is ever handed back as if it were all.
      */
     repositoryComments(ref: RepositoryRef): Promise<RepositoryComment[]> {
-      return refusing(paged(`${repoPath(ref)}/issues/comments`, parseRepositoryComments, REPOSITORY_COMMENT_PAGES), `No repository ${projectIdOf(ref)}`);
+      return refusing(paged(`${repoPath(ref)}/issues/comments`, parseRepositoryComments), `No repository ${projectIdOf(ref)}`);
     },
 
     createComment(ref: RepositoryRef, number: number, body: string): Promise<RawComment> {

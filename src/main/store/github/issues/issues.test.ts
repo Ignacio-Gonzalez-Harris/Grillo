@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { createGh } from '../../gh';
 import { createMemorySettings } from '../../memory/settings';
 import { StoreError, type NewTicket, type Store, type StoreErrorKind } from '../../store';
 import type { TicketId } from '../../types';
 import { createIssuesStore } from '.';
 import { formatComment, formatTagsByHand, parseTagsByHand } from './bodies';
 import { createFakeIssues } from './fake-issues';
-import { createIssuesApi } from './issues-api';
 
 // Every test drives the store through the Store interface; the fake GitHub stands in for `gh`.
 type IssuesStore = ReturnType<typeof createIssuesStore>;
@@ -1141,28 +1139,19 @@ describe('GitHub issues backend: lists that survive one damaged ticket', () => {
     expect(await store.listProjectAnswers(PROJECT)).toHaveLength(1);
   });
 
-  it('stops a comment listing that never ends after 100 pages and refuses it, instead of reading part of it as complete', async () => {
-    const pages: string[] = [];
-    const fullPage = Array.from({ length: 100 }, (_, index) => ({
-      id: index + 1,
-      body: 'Remark',
-      user: { login: OTHER },
-      created_at: START.toISOString(),
-      issue_url: `https://api.github.com/repos/${PROJECT}/issues/2`,
-    }));
-    const api = createIssuesApi(
-      createGh(async (_command, args) => {
-        pages.push(args.join(' '));
-        return { exitCode: 0, stdout: JSON.stringify(fullPage), stderr: '' };
-      }),
-    );
+  it('reads a connected repository of more than 10,000 comments to its end: the answers and waiting comments after them are all there', async () => {
+    const { store, github, ticket } = await projectWithTicket();
+    const older = github.addIssue(PROJECT, { title: 'An issue from before Grillo' });
+    for (let count = 0; count < 10_100; count++) {
+      github.addComment(PROJECT, older.number, OTHER, 'An old remark');
+    }
+    const answer = await store.createAnswer(ticket, plainAnswer());
+    const waiting = github.addComment(PROJECT, 2, OTHER, 'Use GitHub');
+    github.calls.length = 0;
 
-    const error = await api.repositoryComments({ owner: 'example-org', name: 'demo' }).catch((thrown: unknown) => thrown);
-
-    expect(error).toBeInstanceOf(StoreError);
-    expect((error as StoreError).kind).toBe('backend');
-    expect(pages).toHaveLength(100);
-    expect(pages.at(-1)).toBe(`api repos/${PROJECT}/issues/comments?per_page=100&page=100`);
+    expect(await store.listProjectAnswers(PROJECT)).toEqual([answer]);
+    expect((await store.listProjectPickupComments(PROJECT)).map((comment) => comment.id)).toEqual([String(waiting.id)]);
+    expect(github.calls.filter((call) => call.includes('/issues/comments?'))).toHaveLength(2 * 102);
   });
 });
 

@@ -280,7 +280,9 @@ export interface Store {
   listAnswers(id: TicketId): Promise<Answer[]>;
   /**
    * Every answer of every ticket of the project, open or closed, in ticket order and each ticket's in its own order:
-   * one call for the whole project, such as to count the answers that use each source.
+   * one call for the whole project, such as to count the answers that use each source. A damaged answer comment
+   * (Grillo's marker with a broken header) is left out here, while `listAnswers` refuses that ticket, so a count
+   * from this list may miss it.
    */
   listProjectAnswers(project: ProjectId): Promise<Answer[]>;
   updateAnswer(id: TicketId, answerId: string, text: string): Promise<Answer>;
