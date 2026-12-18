@@ -2,6 +2,7 @@ import type {
   Answer,
   Decision,
   Discussion,
+  FoundProject,
   GrillingSession,
   Invitation,
   IsoDateTime,
@@ -12,6 +13,7 @@ import type {
   PickupComment,
   PrdStructure,
   PrdVersion,
+  PrdVersionWhy,
   Project,
   ProjectId,
   ProjectMap,
@@ -132,6 +134,8 @@ export interface NewSource {
 export interface NewPrdVersion {
   body: string;
   appendix: string;
+  /** Why it is written and who asked; left out, the version keeps neither ("not recorded"). */
+  why?: PrdVersionWhy;
 }
 
 /**
@@ -170,7 +174,16 @@ export interface Store {
   /** Every repository the member can reach, except archived ones, which cannot be connected. */
   listRepositories(): Promise<RepositoryAccess[]>;
   listPendingInvitations(): Promise<Invitation[]>;
+  /** An invitation that no longer works is refused with `not-found`, in words a page can show. */
   acceptInvitation(id: number): Promise<void>;
+  /** Deletes the pending invitation on GitHub; the inviter can invite again. One that is gone is refused with `not-found`. */
+  declineInvitation(id: number): Promise<void>;
+  /**
+   * "Find my projects": every Grillo project the member's own account can already reach on GitHub that was never
+   * opened on this laptop, closed ones included, by name. It runs only when called, and its result goes to the
+   * caller alone: nothing is written to the settings file, the recent projects or any cache.
+   */
+  findMyProjects(): Promise<FoundProject[]>;
 
   // Projects. A project is never deleted: closing it archives its repository, and any member unarchives it.
   listProjects(): Promise<Project[]>;

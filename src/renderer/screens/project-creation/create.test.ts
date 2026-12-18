@@ -113,6 +113,15 @@ describe('the PRD writer\'s first message after a structure edit', () => {
     expect(regenerateMessage([])).toBe(REGENERATE_COMMAND);
   });
 
+  it('says why the new version is asked for: nothing more when the member asked, one word when the sections were just saved', () => {
+    const renames: [string, string][] = [['Assumptions', 'Assumptions and risks']];
+
+    expect(regenerateMessage([], 'asked')).toBe('/grillo-prd regenerate');
+    expect(regenerateMessage([], 'sections-changed')).toBe('/grillo-prd regenerate sections-changed');
+    expect(regenerateMessage(renames, 'asked')).toBe('/grillo-prd regenerate renamed: [["Assumptions","Assumptions and risks"]]');
+    expect(regenerateMessage(renames, 'sections-changed')).toBe('/grillo-prd regenerate sections-changed renamed: [["Assumptions","Assumptions and risks"]]');
+  });
+
   it.each([
     ['plain words', 'Assumptions', 'Assumptions and risks'],
     ['double and single quotes', 'The "core" flow', "The member's flow"],

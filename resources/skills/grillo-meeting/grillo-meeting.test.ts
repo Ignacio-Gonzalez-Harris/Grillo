@@ -1,4 +1,3 @@
-import { execFile, execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -13,6 +12,7 @@ import { MEETING_HOLDS_FOLDER, outcomeFrom, OUTCOMES_FOLDER, QUESTION_FILE, read
 import { AGENT_ID_VARIABLE } from '../../../src/shared/agents';
 import { readCommandCatalogue } from '../catalogue';
 import { checkProjectFixture, type CheckedTicket, readFixtureFolder } from '../fixture-check';
+import { runInProject } from '../project-shell';
 
 /**
  * The live session's skill file, checked without the model: the SKILL.md frontmatter and command against the
@@ -405,31 +405,6 @@ describe('the fixtures of a live session', () => {
   });
 });
 
-/** Where Git for Windows puts its bash by default. */
-const GIT_BASH = 'C:\\Program Files\\Git\\bin\\bash.exe';
-
-/**
- * Bash as the agents run it: Git for Windows' own on Windows (the `bash` on PATH may be another one there), found
- * beside git when it is not in its default place; the system's elsewhere.
- */
-function findBash(): string {
-  if (process.platform !== 'win32') return 'bash';
-  if (existsSync(GIT_BASH)) return GIT_BASH;
-  const gitRoot = join(execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim(), '..', '..', '..');
-  const bundled = join(gitRoot, 'bin', 'bash.exe');
-  return existsSync(bundled) ? bundled : 'bash';
-}
-
-/** Runs a script in the project folder, as an agent's shell would, and gives back what it printed, one line each. */
-function runInProject(script: string, cwd: string): Promise<string[]> {
-  return new Promise((resolve, reject) => {
-    execFile(findBash(), ['-c', script], { cwd }, (error, stdout) => {
-      if (error) reject(error);
-      else resolve(stdout.split('\n').filter((line) => line !== ''));
-    });
-  });
-}
-
 describe('holding a ticket in a live session', () => {
   // Every grilling agent of one session acts for the host's login, so to GitHub they are one member.
   const SESSION = '2026-10-26-140000';
@@ -664,7 +639,7 @@ describe('holding a ticket in a live session', () => {
     const questionFile = `${holds}/<session id>/<ticket number>/${QUESTION_FILE}`;
     const outcomeFile = `${holds}/<session id>/${OUTCOMES_FOLDER}/<agent id>`;
 
-    expect(rows.map((row) => row[0])).toEqual(['Question at hand', 'Outcomes']);
+    expect(rows.map((row) => row[0])).toEqual(['Question at hand', 'Outcomes', 'PRD writing progress']);
     expect(codeSpans(rows[0][1])).toEqual([questionFile]);
     expect(codeSpans(rows[0][3])).toEqual(expect.arrayContaining(['Q<ticket number>.<k>', '<n> of <m>']));
     expect(question).toContain(`> ${questionFile} `);

@@ -1,8 +1,8 @@
 /**
  * Grillo's records (PRD section 6.1), as every screen and backend sees them. Where each one lives in
  * GitHub is pinned in docs/store-layout.md. A field that may have no value is typed `| null`; nothing is
- * optional by omission, except `damaged`, which only a list item that could not be read carries. Every record
- * survives a structured clone, so it crosses IPC unchanged.
+ * optional by omission, except `damaged`, which only a list item that could not be read carries, and a PRD version's
+ * `why`, left out when its file does not say. Every record survives a structured clone, so it crosses IPC unchanged.
  */
 
 /**
@@ -241,6 +241,20 @@ export interface Score {
   sections: ScoreItem[];
 }
 
+/**
+ * Why a PRD version was written, one fixed word (docs/store-layout.md, `prd/v<n>.md`): every question was answered
+ * (`all-answered`), a member asked for a new one (`asked`), the sections were changed (`sections-changed`), or a
+ * member said what was wrong with the PRD (`feedback`).
+ */
+export type PrdVersionReason = 'all-answered' | 'asked' | 'sections-changed' | 'feedback';
+
+/** Why a PRD version was written and who asked for it. */
+export interface PrdVersionWhy {
+  reason: PrdVersionReason;
+  /** The member who asked; null exactly when the reason is `all-answered`: Grillo wrote it by itself. */
+  askedBy: Login | null;
+}
+
 export interface PrdVersion extends Damage {
   number: number;
   date: IsoDateTime;
@@ -250,6 +264,8 @@ export interface PrdVersion extends Damage {
   appendix: string;
   /** Null until the version is scored. */
   score: Score | null;
+  /** Left out when the version's file does not say, as one written before Grillo kept it: "not recorded". */
+  why?: PrdVersionWhy;
 }
 
 export interface Organisation {
@@ -260,8 +276,29 @@ export interface Organisation {
 export interface Invitation {
   id: number;
   repository: RepositoryRef;
+  /** The project's own name, read from the repository's GitHub description; the repository's name when it holds none. */
+  projectName: string;
   inviter: Login;
+  /** The inviter's real name on GitHub; their login when the account has none. */
+  inviterName: string;
   createdAt: IsoDateTime;
+}
+
+/**
+ * One row of "Find my projects": a Grillo project on GitHub the member's own account can already reach and that was
+ * never opened on this laptop. It is handed to the caller and kept nowhere (docs/store-layout.md, "Find my projects").
+ */
+export interface FoundProject {
+  /** `<owner>/<repo>`: what opening the project takes. */
+  id: ProjectId;
+  /** The project's own name; the repository's name when none is stored. */
+  name: string;
+  /** The account or organisation the repository sits under. */
+  owner: Login;
+  /** False only when GitHub says it is private. */
+  isPublic: boolean;
+  /** True for a closed project: its repository is archived. */
+  archived: boolean;
 }
 
 export interface RecentProject {

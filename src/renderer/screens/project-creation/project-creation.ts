@@ -635,7 +635,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
         current.structure = editedStructure(structure);
         await keepRenames(grillo, project, renames).catch(() => undefined);
         const folder = await store.openProjectFolder(project);
-        await startWriterWithRenames(grillo, project, renames, (firstMessage) =>
+        await startWriterWithRenames(grillo, project, { renames, reason: 'sections-changed' }, (firstMessage) =>
           grillo.invoke('agents:start', { kind: 'grilling', folder, firstMessage, title: agentTitle('grilling', 'PRD') }),
         );
         if (!disposed) navigate(PRD_SCREEN, { project });

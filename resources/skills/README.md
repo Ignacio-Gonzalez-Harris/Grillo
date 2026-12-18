@@ -25,9 +25,9 @@ does, types nothing: it follows that skill in the same agent.
 | `/grillo-answer <ticket number>` | `grillo-answer` | grilling | 1 | Own-time answering with an agent (screen 6) | A grilling chat on one ticket in the member's own time; ends at `done` (PRD 4.4 items 2-3). |
 | `/grillo-answer pickup` | `grillo-answer` | grilling | 1 | "Pick up GitHub comments" on ticket management (screen 4) | Turns members' plain comments written in GitHub's own apps into recorded answers marked "via GitHub" (PRD 4.4 item 5). |
 | `/grillo-generic` | `grillo-generic` | generic | 1 | "+" on the tab bar, after the member names the tab (screen 7) | Any task outside the wayfinder flow, from pasted material and where it came from (PRD 4.6 item 9). |
-| `/grillo-prd` | `grillo-prd` | grilling | 1 | A `mapDone` result on a screen (screens 3, 4 and 6), and every skill through the map-done rule | Writes the next PRD version the moment the map is done (PRD 4.7 items 1-5). |
-| `/grillo-prd regenerate` | `grillo-prd` | grilling | 1 | "Regenerate" on the PRD view (screen 8), also after editing the structure | Writes a new version from everything, in the current structure; a section with no decision gets tickets or fog instead (PRD 4.7 item 3). |
-| `/grillo-prd feedback` | `grillo-prd` | grilling | 1 | "Talk to an agent about this PRD" on the PRD view (screen 8) | The member says what is wrong; the agent edits the PRD or opens tickets (PRD 4.7 item 6). |
+| `/grillo-prd` | `grillo-prd` | grilling | 1 | A `mapDone` result on a screen (screens 3, 4 and 6), and every skill through the map-done rule | Writes the next PRD version the moment the map is done (PRD 4.7 items 1-5). The version says it was written because every question was answered (`all-answered`), with nobody asking. |
+| `/grillo-prd regenerate` | `grillo-prd` | grilling | 1 | "Regenerate" on the PRD view (screen 8); the structure editor after saving the sections, with the word `sections-changed` added | Writes a new version from everything, in the current structure; a section with no decision gets tickets or fog instead (PRD 4.7 item 3). The version says why and who asked: the plain command means the member asked for it (`asked`), the added word means the sections were changed (`sections-changed`). |
+| `/grillo-prd feedback` | `grillo-prd` | grilling | 1 | "Talk to an agent about this PRD" on the PRD view (screen 8) | The member says what is wrong; the agent edits the PRD or opens tickets (PRD 4.7 item 6). A version holding the edits says `feedback` and who gave it. |
 | `/grillo-support` | `grillo-support` | support | 2 | The support agent tab | Relays a member's message into another agent's chat, marked `from Support, for <member>` (PRD 4.6 item 7). |
 | `/grillo-score` | `grillo-score` | grilling | 3 | `/grillo-prd` after it writes a version, and "Rerun" on the PRD view (screen 8) | Scores a PRD version from 0 to 10, as guidance and never a gate (PRD 4.7 item 7). |
 | `/grillo-research <ticket number>` | `grillo-research` | research | 3 | Launch from a research ticket on ticket management (screen 4) | Works a research ticket as wayfinder does and records the finding as an answer with its sources. |
@@ -42,6 +42,13 @@ does, types nothing: it follows that skill in the same agent.
   number in digits, with no `#`: `/grillo-answer 12`. After the structure editor saved renamed sections,
   `/grillo-prd regenerate` ends in ` renamed: <pairs>`, where `<pairs>` is a JSON list of `[old name, new name]`
   pairs: `/grillo-prd regenerate renamed: [["Assumptions","Assumptions and risks"]]`.
+- **Why a PRD version is written.** The command says it, so the writer never guesses: `/grillo-prd` is
+  `all-answered`, `/grillo-prd feedback` is `feedback`, and plain `/grillo-prd regenerate` is `asked`. The structure
+  editor, after saving the sections, types the word `sections-changed` right after `regenerate`, before any
+  ` renamed: <pairs>`: `/grillo-prd regenerate sections-changed` or
+  `/grillo-prd regenerate sections-changed renamed: [["Assumptions","Assumptions and risks"]]`. The writer keeps the
+  reason and the login of the member who asked in the version file, in two lines that name the version they belong
+  to (`docs/store-layout.md`, `prd/v<n>.md`).
 - **Agent kinds** are the six of PRD section 3. The engine's own passes that belong to no ticket kind (the
   tagging round, the comment pickup, writing and scoring the PRD) open a grilling agent, the kind that runs
   the engine.
@@ -89,20 +96,24 @@ are the messages a screen types, and what the agent must do with each.
 
 ## Agent-to-screen protocol
 
-A running agent tells a screen something by writing a small file under the meeting's hold folder
-(`grillo-meeting`, "Holding a ticket in this session"), inside the project folder's `.git`, so it is never committed.
+A running agent tells a screen something by writing a small file inside the project folder's `.git`, so it is
+never committed: under the meeting's hold folder (`grillo-meeting`, "Holding a ticket in this session") when it is
+about a meeting, and straight inside `.git` when it is about the whole project.
 A file works on both agent runtimes, where a line of chat would reach a screen only from a chat agent, and the
-default runtime is the terminal. The main process reads the files when the agent goes quiet and offers the window
-what they say.
+default runtime is the terminal. The main process reads the meeting agent's files when the agent goes quiet and
+offers the window what they say; it reads the PRD writer's file every two seconds for the window
+(`src/shared/prd-writing.ts`). Whatever a file holds is the agent's own report: anything but the exact content below
+counts as nothing said.
 
 | Message | Exact file | Written by | What the file holds | What the screen does |
 |---|---|---|---|---|
 | Question at hand | `.git/meeting-holds/<session id>/<ticket number>/question` | `/grillo-meeting`, just before it asks a question | Lines of plain text. Line 1: the question's code, `Q<ticket number>.<k>`, of the ticket whose hold folder the file is in. Line 2: `<n> of <m>`, this question's place among the ticket's live questions in their order, answered ones counted, and how many there are (`2 of 3`). Then the answers the agent offers, one short line each, four at most; none when it offers none. The older form, the one line `<n> of <m>` alone, is still read: it gives the place, with no code and no options. | The window gets the ticket, the code, the place, the options and the moment the main process first saw this question (for "Question 2 asked at 10:13"). The meeting screen's question card shows the ticket's title and domain tags from the store and `Question <n> of <m>`. A missing file or any other content (a code of another ticket, a place past the total, anything that is not these lines) is nothing said: the card shows the title and tags with no count, no question and no options. The file goes when the agent lets go of its hold. |
 | Outcomes | `.git/meeting-holds/<session id>/outcomes/<agent id>` | `/grillo-meeting`, right after it records an answer, finds it cannot record one, skips a question, or looks for the next ticket and finds none to take | One line for each thing that happened, added at the end of the file and never taken out, so the last line is what happened last. A line is exactly one of: `recorded Q<ticket number>.<k>` (the answer comment of that question is on the ticket), `not recorded: <one sentence why>`, `skipped Q<ticket number>.<k>`, `nothing fits` (no open ticket fits the people here), `everything answered` (every ticket for them is answered). | The window gets each line once, for the agent whose tab id names the file (the value of `GRILLO_AGENT_ID`), with the moment the main process first saw it, also when several lines were added since it last read; and the session's running counts of questions answered and skipped: a question counts once, and one answered after a skip is no longer skipped. The counts start at zero with each meeting and are not stored. A line that is anything else is nothing said, and so is `recorded` or `skipped` about a ticket that agent was never seen holding. `nothing fits` and `everything answered` count only as the last line, while the agent holds no ticket. A line still being written waits for its line break. |
+| PRD writing progress | `.git/prd-writing` | `/grillo-prd`, `/grillo-prd regenerate` and `/grillo-prd feedback`, at the start of each of the four steps of writing a version and before each section; removed once the version is saved | Four lines: `tab: <the agent's GRILLO_AGENT_ID>`, `version: <n>` (the number the version is to get), `step: <step>` (`reading-answers`, `reading-discussions`, `writing-sections` or `adding-sources`) and `section: <section name>` (as the structure spells it; empty outside `writing-sections`) | The main process answers `prd-writing:read` and sends `prd-writing:changed`: the step and the section while the tab named in the file runs; "stopped" when the file is left behind and that tab no longer runs; no progress for a missing file, any other content, a section named at another step than `writing-sections`, a section the project does not have, or a path that is not a plain file (a link or a pipe is never opened). No screen shows it yet. |
 
-- **Everything in these files is untrusted.** An agent wrote it, from what a room said. The main process reads at most
-  the first 16 KB of a question file and the first 256 KB of an outcomes file (what is written past that is not
-  read), passes option text and reasons on as one line of plain text (control characters become spaces; characters
+- **Everything in the meeting agent's two files is untrusted.** An agent wrote it, from what a room said. The main
+  process reads at most the first 16 KB of a question file and the first 256 KB of an outcomes file (what is written
+  past that is not read), passes option text and reasons on as one line of plain text (control characters become spaces; characters
   that show nothing, such as a zero-width space, a soft hyphen or the marks that turn text around on screen, are
   left out), cuts an option at 80 characters and a reason at 200, each then ending in `…`, keeps the first four
   options and reads a repeated option once. An option or a reason in which nothing shows counts as not written, and

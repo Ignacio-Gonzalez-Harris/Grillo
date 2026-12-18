@@ -16,6 +16,26 @@ describe('markdownExport', () => {
   });
 });
 
+describe('a version file that says why it was written and who asked', () => {
+  // The two Markdown comment lines the PRD writer adds after the header's empty line, each naming the version
+  // (docs/store-layout.md).
+  const WHY_LINES = '[//]: # (grillo:v1:asked-by: ada-example)\n[//]: # (grillo:v1:reason: asked)\n\n';
+  const storedWithWhy = stored.replace('\n\n', `\n\n${WHY_LINES}`);
+  const versionWithWhy = parsePrdVersion(storedWithWhy, STORED_FILE);
+
+  it('exports as Markdown byte for byte, the two lines included', () => {
+    expect(storedWithWhy.split('\n').slice(2, 6)).toEqual(['', ...WHY_LINES.split('\n').slice(0, 2), '']);
+    expect(markdownExport(PROJECT, versionWithWhy).content).toBe(storedWithWhy);
+  });
+
+  it('shows the PRD as it shows one without them: the two lines are not part of what a reader sees', () => {
+    const shown = (file: string) => /<article class="prd-doc">[\s\S]*<\/article>/.exec(file)?.[0];
+
+    expect(shown(htmlExport(PROJECT, versionWithWhy).content)).toBe(shown(htmlExport(PROJECT, version).content));
+    expect(shown(htmlExport(PROJECT, version).content)).toContain('<h1>');
+  });
+});
+
 describe('htmlExport', () => {
   const file = htmlExport(PROJECT, version);
 
