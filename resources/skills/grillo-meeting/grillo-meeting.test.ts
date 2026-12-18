@@ -672,6 +672,8 @@ describe('holding a ticket in a live session', () => {
       expect(section).toContain('inside single quotes, and nothing else');
       expect(section).toContain(`written \`${APOSTROPHE_IN_QUOTES}\``);
       expect(section).toContain('one line, with no line break');
+      // The quoting rule is bash's: in PowerShell the same quotes let an answer run as a command.
+      expect(section).toContain('in bash (Git Bash on Windows), never PowerShell');
     }
     try {
       // The worked example is the command filled in, with an apostrophe in an answer: it runs and leaves those words.

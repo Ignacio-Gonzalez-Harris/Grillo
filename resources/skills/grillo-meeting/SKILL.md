@@ -167,7 +167,8 @@ apart. Before you claim any ticket, hold it in this session, so two grilling age
 The host's question card shows the ticket, its tags, "Question 2 of 3", the question and the answers the room can
 pick from. The screen knows the ticket from your hold and finds the question's words on the ticket by its code; only
 you know which question you ask and which answers you offer. **Every time, just before you ask a question**, in the
-project folder:
+project folder, in bash (Git Bash on Windows), never PowerShell (the quoting below is bash's: in PowerShell an answer
+could run as a command):
 
 ```bash
 printf '%s\n' 'Q<ticket number>.<k>' '<n> of <m>' <answer options> > .git/meeting-holds/<session id>/<ticket number>/question
@@ -200,7 +201,8 @@ hold removes the file. If the write fails, carry on: the card just shows no ques
 
 The screen tells the room what became of its answer, and counts the questions answered and skipped in the meeting. It
 cannot read what you say in your own window, so **right after each of the moments below**, in the project folder,
-add the one line that says what happened to your outcomes file:
+add the one line that says what happened to your outcomes file, in bash (Git Bash on Windows), never PowerShell (the
+quoting below is bash's: in PowerShell a reason could run as a command):
 
 ```bash
 mkdir -p .git/meeting-holds/<session id>/outcomes && printf '%s\n' '<outcome>' >> .git/meeting-holds/<session id>/outcomes/"$GRILLO_AGENT_ID"
