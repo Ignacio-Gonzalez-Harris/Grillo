@@ -26,6 +26,10 @@ function withChange(path: string, from: string, to: string): Record<string, stri
   return { ...fixture, [path]: fixture[path].replace(from, to) };
 }
 
+/** The two lines of version 2, written by itself once every question was answered, and the same two for a member asking. */
+const WHY_V2 = '[//]: # (grillo:asked-by:)\n[//]: # (grillo:reason: all-answered)\n';
+const askedBy = (login: string): string => `[//]: # (grillo:asked-by: ${login})\n[//]: # (grillo:reason: asked)\n`;
+
 const BORROW = '- A member borrows at the shed by holding their garden key card to the reader.';
 const KEEP = '- A member keeps a tool for at most a week.';
 const S1_ENTRY = [
@@ -50,6 +54,12 @@ const S8_ENTRY = [
 describe('checkPrdFixture', () => {
   it('passes the fixture as it is', () => {
     expect(checkPrdFixture(fixture).versions.map((version) => version.number)).toEqual([1, 2]);
+  });
+
+  it('passes a version a member of the project asked for', () => {
+    const files = { ...fixture, [V2]: fixture[V2].replace(WHY_V2, askedBy('ben-example')) };
+
+    expect(checkPrdFixture(files).versions[1].why).toEqual({ reason: 'asked', askedBy: 'ben-example' });
   });
 
   it.each<[string, string, RegExp]>([
@@ -127,6 +137,12 @@ describe('checkPrdFixture', () => {
     ['no title', (files) => ({ ...files, [V2]: files[V2].replace('# Elm Street tool share\n', '') }), /does not start with a '# ' title/],
     ['a file in the PRD folder that is no version', (files) => ({ ...files, '.grillo/prd/v2-draft.md': files[V2] }), /neither v<n>\.md nor v<n>\.score\.json/],
     ['a missing header line', (files) => ({ ...files, [V2]: files[V2].replace('version: 2\n', '') }), /not in the format Grillo writes/],
+    ['a reason that is none of the four words', (files) => ({ ...files, [V2]: files[V2].replace(WHY_V2, WHY_V2.replace('all-answered', 'finished')) }), /not the two lines that say why the version was written/],
+    ['who asked without the reason', (files) => ({ ...files, [V2]: files[V2].replace(WHY_V2, '[//]: # (grillo:asked-by:)\n') }), /not the two lines that say why the version was written/],
+    ['the reason before who asked', (files) => ({ ...files, [V2]: files[V2].replace(WHY_V2, '[//]: # (grillo:reason: all-answered)\n[//]: # (grillo:asked-by:)\n') }), /not the two lines that say why the version was written/],
+    ['a member asking, with nobody named', (files) => ({ ...files, [V2]: files[V2].replace(WHY_V2, WHY_V2.replace('all-answered', 'asked')) }), /not the two lines that say why the version was written/],
+    ['a version asked for by someone who is no member', (files) => ({ ...files, [V2]: files[V2].replace(WHY_V2, askedBy('zed-example')) }), /asked for by zed-example, who is no member/],
+    ['a version that does not say why after one that does', (files) => ({ ...files, [V1]: files[V1].replace('\n\n', `\n\n${WHY_V2}\n`), [V2]: files[V2].replace(`${WHY_V2}\n`, '') }), /v2 does not say why it was written, though v1 does/],
   ])('refuses %s', (_, change, why) => {
     expect(() => checkPrdFixture(change(fixture))).toThrow(why);
   });

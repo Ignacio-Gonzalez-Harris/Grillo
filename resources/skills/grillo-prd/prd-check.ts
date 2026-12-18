@@ -1,13 +1,14 @@
 import { parseQuestionCode, type AnswerComment, type DecisionComment } from '../../../src/main/store/github/issues/bodies';
-import { sourceNumberOf } from '../../../src/main/store/github/repo/names';
-import { APPENDIX_MARKER, holdsAppendixMarker, parsePrdVersion } from '../../../src/main/store/github/repo/records';
+import { sameLogin, sourceNumberOf } from '../../../src/main/store/github/repo/names';
+import { APPENDIX_MARKER, holdsAppendixMarker, parseMembers, parsePrdVersion, WHY_LINE_START } from '../../../src/main/store/github/repo/records';
 import { StoreError } from '../../../src/main/store/store';
-import type { Source } from '../../../src/main/store/types';
+import type { PrdVersionWhy, Source } from '../../../src/main/store/types';
 import { type CheckedFixture, type CheckedTicket, checkProjectFixture, FixtureError } from '../fixture-check';
 
 /**
  * Checks the PRD versions in a skill's fixture, `.grillo/prd/v<n>.md`, against `docs/store-layout.md` and the rules
- * `grillo-prd` writes by (its `references/prd-format.md`): numbered from v1 with no gap, every statement ending with
+ * `grillo-prd` writes by (its `references/prd-format.md`): numbered from v1 with no gap, saying why it was written
+ * and which member asked from the first version that does so on, every statement ending with
  * its codes or `[no source]`, every code naming a source and an answered question of a settled ticket as they stood
  * when the version was written, every written section resting on a decision, and an audit appendix that lists every
  * cited code word for word, and every `[no source]` statement, and nothing else. The project around the versions is
@@ -55,6 +56,8 @@ export interface UnsourcedEntry {
 export interface ReadPrdVersion {
   number: number;
   date: string;
+  /** Why it was written and who asked; null for a version written before Grillo kept that. */
+  why: PrdVersionWhy | null;
   title: string;
   sections: WrittenSection[];
   sources: SourceEntry[];
@@ -69,6 +72,7 @@ export interface CheckedPrdFixture {
 }
 
 const PRD_FOLDER = '.grillo/prd/';
+const MEMBERS_FILE = '.grillo/members.json';
 const VERSION_FILE = /^\.grillo\/prd\/v([1-9]\d*)\.md$/;
 const SCORE_FILE = /^\.grillo\/prd\/v([1-9]\d*)\.score\.json$/;
 const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
@@ -135,6 +139,10 @@ function readStatement(line: string, file: string): Statement {
 
 function readBody(body: string, file: string): { title: string; sections: WrittenSection[] } {
   const lines = body.split('\n').filter((line) => line.trim() !== '');
+  // The store reads only the exact pair; lines that try to be it and are not were left in the body.
+  if (lines.some((line) => line.startsWith(WHY_LINE_START))) {
+    fail(`${file}: its '${WHY_LINE_START}' lines are not the two lines that say why the version was written and who asked, right after the header`);
+  }
   const title = TITLE.exec(lines[0] ?? '')?.[1] ?? fail(`${file}: the body does not start with a '# ' title`);
   const sections: WrittenSection[] = [];
   for (const line of lines.slice(1)) {
@@ -282,7 +290,7 @@ export function readPrdVersion(content: string, file: string): ReadPrdVersion {
           const match = UNSOURCED_LINE.exec(line) ?? fail(`${file}: '${line}' under Unsourced is not '- <section>: <statement>'; an empty part reads '${NONE}'`);
           return { section: match[1], text: match[2] };
         });
-  return { number: version.number, date: version.date, title, sections, sources, questions, unsourced };
+  return { number: version.number, date: version.date, why: version.why ?? null, title, sections, sources, questions, unsourced };
 }
 
 // The versions against the project they were written from.
@@ -407,9 +415,17 @@ export function checkPrdFixture(input: Record<string, string>): CheckedPrdFixtur
       }
       return version;
     });
+  const members = parseMembers(files[MEMBERS_FILE], MEMBERS_FILE).map((member) => member.login);
   versions.forEach((version, index) => {
     if (index > 0 && Date.parse(version.date) <= Date.parse(versions[index - 1].date)) {
       fail(`v${version.number} is dated ${version.date}, not after v${index}: a new version is always the latest`);
+    }
+    if (index > 0 && version.why === null && versions[index - 1].why !== null) {
+      fail(`v${version.number} does not say why it was written, though v${index} does: a writer that keeps the two lines always writes them`);
+    }
+    const asker = version.why?.askedBy ?? null;
+    if (asker !== null && !members.some((login) => sameLogin(login, asker))) {
+      fail(`v${version.number} was asked for by ${asker}, who is no member of the project`);
     }
     checkVersion(version, project, versionFiles.get(version.number) as string);
   });

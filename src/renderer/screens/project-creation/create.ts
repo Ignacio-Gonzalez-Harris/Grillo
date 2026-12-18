@@ -9,7 +9,7 @@
  * idea and the grilling agent follow, since the member can invite them later.
  */
 import type { Store } from '../../../main/store/store';
-import type { Login, Member, PrdStructure, ProjectId, RepositoryRef, RepositoryVisibility, SourceKind } from '../../../main/store/types';
+import type { Login, Member, PrdStructure, PrdVersionReason, ProjectId, RepositoryRef, RepositoryVisibility, SourceKind } from '../../../main/store/types';
 import { agentTitle, type AgentId } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
 import { StoreError } from '../../../shared/store';
@@ -21,11 +21,19 @@ export const WAYFINDER_COMMAND = '/grillo-wayfinder';
 export const REGENERATE_COMMAND = '/grillo-prd regenerate';
 
 /**
- * The writer's first message after the structure was saved: the regenerate command, followed, when sections were
- * renamed, by `renamed: ` and the `[old name, new name]` pairs as JSON, since section names are free text.
+ * Why a new version is asked for, which the writer keeps with the version: the member pressed "Regenerate" (`asked`),
+ * or saved the sections in the structure editor (`sections-changed`).
  */
-export function regenerateMessage(renames: readonly (readonly [string, string])[]): string {
-  return renames.length === 0 ? REGENERATE_COMMAND : `${REGENERATE_COMMAND} renamed: ${JSON.stringify(renames)}`;
+export type RegenerateReason = Extract<PrdVersionReason, 'asked' | 'sections-changed'>;
+
+/**
+ * The writer's first message: the regenerate command, alone when the member asked for a new version and followed by
+ * the word `sections-changed` when the sections were just saved (resources/skills/README.md, Commands). Then, when
+ * sections were renamed, `renamed: ` and the `[old name, new name]` pairs as JSON, since section names are free text.
+ */
+export function regenerateMessage(renames: readonly (readonly [string, string])[], reason: RegenerateReason = 'asked'): string {
+  const command = reason === 'asked' ? REGENERATE_COMMAND : `${REGENERATE_COMMAND} ${reason}`;
+  return renames.length === 0 ? command : `${command} renamed: ${JSON.stringify(renames)}`;
 }
 
 /** The idea's source file, relative to the project folder with `/` between folders (docs/store-layout.md). */

@@ -19,6 +19,7 @@ others. The records themselves are PRD section 6.1; the interface over them is `
 11. [Saves to a protected main](#saves-to-a-protected-main)
 12. [Merging and reopening tickets](#merging-and-reopening-tickets)
 13. [Recent projects](#recent-projects)
+14. [The PRD writer's progress file](#the-prd-writers-progress-file)
 
 ## One project, one repository
 
@@ -70,7 +71,7 @@ Everything long lives as files in `.grillo/` on `main` of the project repository
 | `.grillo/structure.json` | The PRD structure. |
 | `.grillo/sources/S<n>.md` | One source. |
 | `.grillo/sessions/<date>-<time>.md` | One grilling session. |
-| `.grillo/prd/v<n>.md` | One PRD version: its body, then its audit appendix. |
+| `.grillo/prd/v<n>.md` | One PRD version: why it was written and who asked, its body, then its audit appendix. |
 | `.grillo/prd/v<n>.score.json` | The score of PRD version `n`; no file until the version is scored. |
 
 **`project.json`**, one object holding the name:
@@ -136,19 +137,39 @@ consent-at: 2026-10-24T09:16:00.000Z
 The transcript, as spoken.
 ```
 
-**`prd/v<n>.md`**: header lines `version:` and `date:`, then the Markdown body with its `[S<n>, Q<n>.<k>]`
-codes. The audit appendix starts at the first line that reads exactly `<!-- grillo:appendix -->`; the body
-is everything before that line and never contains it, the appendix everything after it.
+**`prd/v<n>.md`**: header lines `version:` and `date:`, then two lines saying who asked for the version and why
+it was written, an empty line, then the Markdown body with its `[S<n>, Q<n>.<k>]` codes. The audit appendix starts
+at the first line that reads exactly `<!-- grillo:appendix -->`; the body is everything before that line and never
+contains it, the appendix everything after it.
 
 ```
 version: 2
 date: 2026-10-24T11:00:00.000Z
+
+[//]: # (grillo:asked-by: ada-example)
+[//]: # (grillo:reason: asked)
 
 # The PRD body ...
 
 <!-- grillo:appendix -->
 # Audit appendix ...
 ```
+
+- `asked-by`: the GitHub login of the member who asked for the version. Empty (`[//]: # (grillo:asked-by:)`) exactly
+  when the reason is `all-answered`: Grillo wrote the version by itself.
+- `reason`: one fixed word. `all-answered`: every question was answered, so the map-done rule wrote it. `asked`: a
+  member asked for a new version. `sections-changed`: a member saved the sections. `feedback`: a member said what was
+  wrong with the PRD, and the version holds the edits.
+
+The two lines are not header lines: they are the first lines after the header's empty line, each a Markdown comment (a
+link definition nothing links to), followed by one empty line. A Grillo older than these lines refuses a version
+file with more than its two header lines, and would show every new version as damaged; written this way it reads
+them as part of the body, shows nothing of them, and exports the file byte for byte. The format is final.
+
+Only the exact pair is read: the two lines in this order, a reason from the list, a login when someone asked and
+none when nobody did, then the empty line. Anything else stays part of the body and the version reads as **not
+recorded**, as does every version written before the lines were kept; a version is never rewritten to add them. A new
+body may not start with the two lines.
 
 **`prd/v<n>.score.json`**: every mark is a number from 0 to 10.
 
@@ -400,3 +421,25 @@ While that pull request is open, the save is **waiting**:
 
 Not in GitHub: a list in the app's settings file under the key `recentProjects`, one entry per project,
 `{ "project": "<owner>/<repo>", "lastOpened": "<ISO 8601>" }`, last opened first.
+
+## The PRD writer's progress file
+
+While it writes a version, the PRD writer keeps one small file, `.git/prd-writing`, in the project folder
+(`grillo-prd`, "Telling the screen how far you are"). Like a hold, it lives inside `.git`: never committed, never on
+GitHub, and not part of the store. Four lines, in this order:
+
+```
+tab: <the writer's tab id, GRILLO_AGENT_ID>
+version: 3
+step: writing-sections
+section: Flows
+```
+
+`version` is the number the version is to get. `step` is one of `reading-answers`, `reading-discussions`,
+`writing-sections` and `adding-sources`. `section` is the section being written, as `structure.json` spells it, and
+is empty outside `writing-sections`. The writer rewrites the file at each step and before each section, and removes
+it once the version is saved.
+
+The main process reads it for the window (`src/shared/prd-writing.ts`): the step and the section while the tab
+named in it runs; "stopped" when the file is left behind and that tab no longer runs; and no progress for a missing
+file, for anything but these four lines, and for a section the project does not have.

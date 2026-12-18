@@ -7,11 +7,15 @@ code in it must lead a reader to who said what, when and where. A version is one
 
 ## The file
 
-Two header lines, an empty line, the body, the appendix marker line, then the audit appendix:
+Two header lines, an empty line, the two lines that say why the version was written and who asked, an empty line,
+the body, the appendix marker line, then the audit appendix:
 
 ```
 version: 2
 date: 2026-10-26T15:00:00.000Z
+
+[//]: # (grillo:asked-by: ada-example)
+[//]: # (grillo:reason: asked)
 
 # Elm Street tool share
 
@@ -54,6 +58,21 @@ date: 2026-10-26T15:00:00.000Z
 version was written, ISO 8601 in UTC with milliseconds. Every line `<name>: <value>`, in this order, then one empty
 line.
 
+**Why and who.** Right after the header's empty line come exactly two lines, in this order, then one empty line:
+
+```
+[//]: # (grillo:asked-by: <login>)
+[//]: # (grillo:reason: <reason>)
+```
+
+`<reason>` is one fixed word, `all-answered`, `asked`, `sections-changed` or `feedback`, and `<login>` is the GitHub
+login of the member who asked: SKILL.md, "Why a version is written", says which, from the command you were started
+with. With `all-answered` nobody asked, and the first line reads `[//]: # (grillo:asked-by:)`, with nothing after the
+colon. Each line is a Markdown comment, so it shows nowhere the PRD is read, and a Grillo older than these lines still
+reads the file; written as header lines they would make that Grillo refuse it. Write them character for character:
+anything else is read as part of the body, and the version shows as "not recorded". A version written before Grillo
+kept these lines has none, and is never rewritten to add them.
+
 **The appendix marker** is a line reading exactly `<!-- grillo:appendix -->`. It appears once: the body is everything
 before it, the appendix everything after it. Neither the body nor the appendix ever holds that line.
 
@@ -61,7 +80,7 @@ Write the file as Unix lines (a line break is `\n`), UTF-8 **without a byte-orde
 
 ## The body
 
-1. **A title**: the first line, `# ` and the project's name.
+1. **A title**: the body's first line, `# ` and the project's name.
 2. **One `## ` section per structure section**, in the order of `.grillo/structure.json`, its name spelled exactly
    as there. A structure section is written only when it rests on a decision (SKILL.md, "The section check"); every
    written section holds at least one statement.
@@ -121,7 +140,8 @@ statement, without its tag>`.
 
 Read the file once more, top to bottom, and fix it until every line holds:
 
-1. The header lines read `version: <n>` and `date: <now>`; the marker line appears once.
+1. The header lines read `version: <n>` and `date: <now>`; the two lines after their empty line say who asked and
+   why, exactly as "Why and who" writes them, with an empty line after them; the marker line appears once.
 2. Every line under a section is a statement ending with codes or `[no source]`, or a `### ` sub-heading.
 3. Every question code is a live question of a ticket closed with a decision, and has an answer; every source code
    has its file in `.grillo/sources/`; every source in a tag is named by one of the tag's answers.
