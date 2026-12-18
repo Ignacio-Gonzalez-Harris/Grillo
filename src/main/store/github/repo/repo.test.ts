@@ -705,6 +705,133 @@ describe('GitHub repository backend: saves to a protected main', () => {
 
     expect(github.calls.filter((call) => call.startsWith('gh pr'))).toEqual([]);
   });
+
+  const waiting = (number: number, title: string, project = PROJECT) => ({ project: PROJECT, url: `https://github.com/${project}/pull/${number}`, title });
+
+  it('lists a save made before a restart of Grillo with its title and address, oldest first, and drops one whose pull request was merged or closed', async () => {
+    const { store, github, seed, root } = await setup();
+    seed(PROJECT, { protected: true });
+    await store.createSource(PROJECT, SOURCE);
+    await store.createSource(PROJECT, { ...SOURCE, text: 'Second' });
+    await store.createSource(PROJECT, { ...SOURCE, text: 'Third' });
+    const restarted = createRepoStore({ gh: github.gh, git: github.git, settings: createMemorySettings(), folderRoot: root });
+
+    await expect(restarted.listWaitingSaves(PROJECT)).resolves.toEqual([
+      waiting(1, 'grillo: add source S1'),
+      waiting(2, 'grillo: add source S2'),
+      waiting(3, 'grillo: add source S3'),
+    ]);
+
+    github.settlePullRequest(PROJECT, 1, 'merge');
+    github.settlePullRequest(PROJECT, 3, 'close');
+
+    await expect(restarted.listWaitingSaves(PROJECT)).resolves.toEqual([waiting(2, 'grillo: add source S2')]);
+  });
+
+  it('lists only the open pull requests that hold Grillo saves, with one question that names its host and without opening the project folder', async () => {
+    const { store, github, seed } = await setup();
+    const repository = seed();
+    repository.pullRequests.push(
+      { base: 'main', head: 'feature/new-login', title: 'Add a login page' },
+      { base: 'main', head: 'grillo/save-1790000000000', title: 'grillo: add source S1' },
+      { base: 'main', head: 'grillo/save-1790000000000-2', title: 'grillo: add source S2' },
+      { base: 'main', head: 'grillo/save-1790000000001', title: "A stranger's copy under a save's branch name", fromFork: true },
+      { base: 'main', head: 'grillo/save-me', title: 'Not a save' },
+      { base: 'main', head: 'my/grillo/save-1790000000002', title: 'Not a save either' },
+    );
+
+    await expect(store.listWaitingSaves(PROJECT)).resolves.toEqual([waiting(2, 'grillo: add source S1'), waiting(3, 'grillo: add source S2')]);
+    expect(github.calls).toEqual([`gh pr list --repo github.com/${PROJECT} --state open --json url,title,headRefName,isCrossRepository --limit 500`]);
+  });
+
+  /** A store whose `gh` answers the question about open pull requests with `answer`. */
+  const storeAnsweringPullRequests = (answer: unknown) =>
+    createRepoStore({
+      gh: createGh(async () => ({ exitCode: 0, stdout: JSON.stringify(answer), stderr: '' })),
+      settings: createMemorySettings(),
+      folderRoot: 'no-folder-is-opened',
+    });
+
+  it('leaves out every row that is no waiting save of this project, lists a pull request once, and passes its title on as one plain line', async () => {
+    const save = (more: object = {}) => ({ ...waiting(7, 'grillo: add source S1'), headRefName: 'grillo/save-1790000000000', isCrossRepository: false, ...more });
+    const store = storeAnsweringPullRequests([
+      null,
+      'grillo/save-1790000000000',
+      42,
+      [],
+      {},
+      save({ url: null }),
+      save({ url: 7 }),
+      save({ url: waiting(7, '', 'example-org/other').url }),
+      save({ url: `https://example.com/${PROJECT}/pull/7` }),
+      save({ url: `https://github.com/${PROJECT}/issues/7` }),
+      save({ url: `https://github.com/${PROJECT}/pull/7/files` }),
+      save({ url: `https://github.com/${PROJECT}/pull/0` }),
+      save({ url: `javascript:alert(1)//https://github.com/${PROJECT}/pull/7` }),
+      save({ url: `${waiting(7, '').url}\n` }),
+      save({ url: `${waiting(7, '').url}#issuecomment-1` }),
+      save({ url: `${waiting(7, '').url}?diff=split` }),
+      save({ url: `https://github.com/${PROJECT}:x/pull/7` }),
+      save({ url: `https://github.com/[${PROJECT}]/pull/7` }),
+      save({ title: null }),
+      save({ title: 42 }),
+      save({ title: ' \n\u200B ' }),
+      save({ headRefName: null }),
+      save({ headRefName: 'main' }),
+      save({ headRefName: 'grillo/save-1790000000000\n' }),
+      save({ headRefName: 'grillo/save-1790000000000:main' }),
+      save({ headRefName: 'grillo/save-1790000000000#1' }),
+      save({ headRefName: 'grillo/save-1790000000000=1' }),
+      save({ headRefName: 'grillo/save-[1790000000000]' }),
+      save({ headRefName: 'grillo/save-1790000000000-2-3' }),
+      save({ isCrossRepository: true }),
+      save({ isCrossRepository: null }),
+      save({ isCrossRepository: 'false' }),
+      save({ url: `https://github.com/${PROJECT}/pull/${'7'.repeat(400)}` }),
+      save({ url: `https://github.com/${PROJECT}/pull/9007199254740993` }),
+      save({ url: `https://github.com/${PROJECT}/pull/\u0667` }),
+      save({ url: waiting(10, '', 'Example-Org/Demo').url, title: 'grillo:\r\nadd\u202E <b>source</b>\u0000 S4' }),
+      save({ url: waiting(8, '').url, title: 'x'.repeat(5000) }),
+      save(),
+      save({ title: 'the same pull request once more' }),
+    ]);
+
+    await expect(store.listWaitingSaves(PROJECT)).resolves.toEqual([
+      waiting(7, 'grillo: add source S1'),
+      waiting(8, 'x'.repeat(200)),
+      waiting(10, 'grillo: add <b>source</b> S4'),
+    ]);
+  });
+
+  it('leaves out an address whose names only read like this project\'s once lowered, such as one written with the Kelvin sign for a k', async () => {
+    const project = 'kate-example/desk-book';
+    const row = (url: string, title: string) => ({ url, title, headRefName: 'grillo/save-1790000000000', isCrossRepository: false });
+    const store = storeAnsweringPullRequests([
+      row('https://github.com/\u212Aate-example/desk-book/pull/7', 'Owner written with the Kelvin sign'),
+      row('https://github.com/kate-example/des\u212A-book/pull/8', 'Folder written with the Kelvin sign'),
+      row('https://github.com/KATE-example/Desk-Book/pull/9', 'grillo: add source S1'),
+    ]);
+
+    await expect(store.listWaitingSaves(project)).resolves.toEqual([{ project, url: `https://github.com/${project}/pull/9`, title: 'grillo: add source S1' }]);
+  });
+
+  it.each([
+    ['an answer that is no list', { message: 'nope' }],
+    ['null', null],
+  ])('refuses open pull requests answered with %s as unexpected output, never as "nothing waits"', async (_case, answer) => {
+    const store = storeAnsweringPullRequests(answer);
+
+    expect(await refusal(store.listWaitingSaves(PROJECT))).toMatchObject({ kind: 'backend', reason: 'invalid-output' });
+  });
+
+  it('refuses the list when GitHub does not answer, asking once', async () => {
+    const { store, github, seed } = await setup();
+    seed();
+    github.refuse('gh pr list', 'gh: HTTP 502');
+
+    expect((await refusal(store.listWaitingSaves(PROJECT))).kind).toBe('backend');
+    expect(github.calls).toHaveLength(1);
+  });
 });
 
 describe('GitHub repository backend: lists that survive one damaged record', () => {

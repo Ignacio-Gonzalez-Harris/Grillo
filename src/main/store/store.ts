@@ -1,4 +1,5 @@
 import type {
+  AccountCheck,
   Answer,
   Decision,
   Discussion,
@@ -10,7 +11,9 @@ import type {
   Member,
   Organisation,
   Permission,
+  Person,
   PickupComment,
+  PlaceDescription,
   PrdStructure,
   PrdVersion,
   PrdVersionWhy,
@@ -184,6 +187,27 @@ export interface Store {
    * caller alone: nothing is written to the settings file, the recent projects or any cache.
    */
   findMyProjects(): Promise<FoundProject[]>;
+  /**
+   * What a place on GitHub says before the member uses it, in one answer: their permission, who owns it, whether it
+   * is public, closed, protected or already a Grillo project, and who can manage it. Read from GitHub when called and
+   * kept nowhere; when GitHub does not answer, the call is refused and nothing is guessed.
+   */
+  describePlace(project: ProjectId): Promise<PlaceDescription>;
+  /**
+   * The project's saves that still wait for approval: the open pull requests that hold Grillo saves, oldest first.
+   * Read from GitHub on every call, so a save made before a restart of Grillo is still listed.
+   */
+  listWaitingSaves(project: ProjectId): Promise<PullRequestNotice[]>;
+  /**
+   * The people of one organisation whose real name or GitHub name holds the typed text, ten at most, and nobody for
+   * fewer than two letters. It runs only when called, and its result goes to the caller alone: nothing is saved.
+   */
+  findPeople(organisation: Login, text: string): Promise<Person[]>;
+  /**
+   * For each GitHub name typed in full, twenty at most: the person's account with their real name, or no such
+   * account. It runs only when called, and its result goes to the caller alone: nothing is saved.
+   */
+  checkAccounts(logins: string[]): Promise<AccountCheck[]>;
 
   // Projects. A project is never deleted: closing it archives its repository, and any member unarchives it.
   listProjects(): Promise<Project[]>;

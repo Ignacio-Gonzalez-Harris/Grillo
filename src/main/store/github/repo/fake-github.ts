@@ -33,9 +33,15 @@ export interface FakeRepository {
   /** `permission` is left out of an invite to a personal repository, where GitHub takes none. */
   invitations: { id: number; invitee: string; permission: string | undefined }[];
   branches: Map<string, Map<string, string>>;
-  pullRequests: { base: string; head: string; title: string }[];
+  /** `fromFork` marks a pull request a stranger opened from their own copy of the repository. */
+  pullRequests: { base: string; head: string; title: string; fromFork?: boolean }[];
   /** The numbers of the pull requests merged or closed; every other one is open. */
   settledPullRequests: Set<number>;
+  createdAt: string;
+  /** The logins GitHub lists as the repository's admins. */
+  admins: string[];
+  /** True when GitHub refuses to list the collaborators to this person; it always refuses someone with read access. */
+  collaboratorsHidden: boolean;
 }
 
 export interface FakeInvitation {
@@ -70,6 +76,8 @@ const ok = (stdout = ''): RunResult => ({ exitCode: 0, stdout, stderr: '' });
 const failed = (stderr: string): RunResult => ({ exitCode: 1, stdout: '', stderr });
 const notFound = (): RunResult => failed('gh: Not Found (HTTP 404)');
 const json = (value: unknown): RunResult => ok(`${JSON.stringify(value)}\n`);
+/** How many members GitHub lists in one answer. */
+const MEMBERS_PAGE = 100;
 
 export function readTree(folder: string): Map<string, string> {
   const files = new Map<string, string>();
@@ -111,6 +119,10 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
   const users = new Map<string, FakeUser>([[me.login, me]]);
   const organisations: string[] = ['example-org'];
   const invitations: FakeInvitation[] = [];
+  /** Per organisation, the logins GitHub lists to this person as its members; a login of no account stands for a member it hides. */
+  const members = new Map<string, string[]>();
+  /** Every later `gh` call holding the words fails with the error, as when GitHub does not answer. */
+  const refused: { words: string; stderr: string }[] = [];
   /** Repositories (`<owner>/<repo>`) GitHub refuses to read through GraphQL, as an organisation that wants its own sign-in does. */
   const unreadable = new Set<string>();
   const clones = new Map<string, Clone>();
@@ -141,6 +153,9 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
       branches: new Map(),
       pullRequests: [],
       settledPullRequests: new Set(),
+      createdAt: '2026-10-01T08:00:00Z',
+      admins: [],
+      collaboratorsHidden: false,
       ...options,
       files: new Map(Object.entries(options.files ?? { 'README.md': '# Readme\n' })),
     };
@@ -179,8 +194,21 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
       default_branch: repository.defaultBranch,
       topics: repository.topics,
       description: repository.description,
+      created_at: repository.createdAt,
       permissions: { admin: permission === 'admin', push: permission !== 'read', pull: true },
     };
+  }
+
+  /** One page of an organisation's members, a hundred at a time; the cursor is the place of the next one. */
+  function organisationMembers(organisation: string, start: number): RunResult {
+    if (!organisations.includes(organisation)) return failed(`gh: Could not resolve to an Organization with the login of '${organisation}'.`);
+    const logins = members.get(organisation) ?? [];
+    const end = start + MEMBERS_PAGE;
+    const nodes = logins.slice(start, end).map((login) => {
+      const user = account(login);
+      return user ? { login: user.login, name: user.name } : null;
+    });
+    return json({ data: { organization: { membersWithRole: { pageInfo: { hasNextPage: end < logins.length, endCursor: String(end) }, nodes } } } });
   }
 
   /**
@@ -189,7 +217,8 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
    * `<alias>: object(expression: "HEAD:<path>") { ... }`. One repository that cannot be read fails the whole
    * question, as gh does when GitHub's answer holds an error.
    */
-  function graphql(query: string): RunResult {
+  function graphql(query: string, variables: Record<string, unknown> = {}): RunResult {
+    if (query.includes('membersWithRole')) return organisationMembers(String(variables.organisation), Number(variables.after ?? 0));
     const files = [...query.matchAll(/(\w+): object\(expression: "HEAD:([^"]+)"\) \{([^{}]*(?:\{[^{}]*\})?[^{}]*)\}/g)];
     const data: Record<string, unknown> = {};
     for (const [, alias, owner, name] of query.matchAll(/(\w+): repository\(owner: "([^"]+)", name: "([^"]+)"\)/g)) {
@@ -218,7 +247,10 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
     };
     const route = `${method} ${path}`;
     let match: RegExpExecArray | null;
-    if (path === 'graphql' && args.includes('--input')) return graphql((JSON.parse(input ?? '') as { query: string }).query);
+    if (path === 'graphql' && args.includes('--input')) {
+      const question = JSON.parse(input ?? '') as { query: string; variables?: Record<string, unknown> };
+      return graphql(question.query, question.variables);
+    }
     if (route === 'GET user') return json(signedIn);
     if (route === 'GET user/emails') return json(signedIn.email ? [{ email: signedIn.email, primary: true }] : []);
     if (route === 'GET user/orgs?per_page=100') return json(organisations.map((login) => ({ login })));
@@ -244,7 +276,8 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
     }
     if ((match = /^GET users\/(.+)$/.exec(route))) {
       const user = account(match[1]);
-      return user ? json(user) : notFound();
+      if (user) return json({ ...user, type: 'User' });
+      return organisations.includes(match[1]) ? json({ login: match[1], name: null, email: null, type: 'Organization' }) : notFound();
     }
     if ((match = /^(\w+) repos\/([^/]+\/[^/?]+)(.*)$/.exec(route))) {
       const [, verb, id, rest] = match;
@@ -254,6 +287,17 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
       if (rest === '' && verb === 'PATCH') {
         repository.archived = field('-F') === 'true';
         return ok();
+      }
+      if ((match = /^\/branches\/(.+)$/.exec(rest)) && verb === 'GET') {
+        const branch = decodeURIComponent(match[1]);
+        const exists = branch === repository.defaultBranch && repository.version > 0;
+        return exists ? json({ name: branch, protected: repository.protected }) : failed('gh: Branch not found (HTTP 404)');
+      }
+      if (rest === '/collaborators?permission=admin&affiliation=all&per_page=100' && verb === 'GET') {
+        if (repository.collaboratorsHidden || repository.permission === 'read') {
+          return failed('gh: Must have push access to view repository collaborators. (HTTP 403)');
+        }
+        return json(repository.admins.map((login) => ({ login, type: 'User', permissions: { admin: true, push: true, pull: true } })));
       }
       if ((match = /^\/collaborators\/(.+)$/.exec(rest))) {
         const login = match[1];
@@ -320,6 +364,19 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
       const repository = repositories.get(id)!;
       const open = repository.pullRequests.map((_pull, index) => index + 1).filter((number) => !repository.settledPullRequests.has(number));
       return json(open.map((number) => ({ url: `https://github.com/${id}/pull/${number}` })));
+    }
+    if (group === 'pr' && action === 'list' && args.join(' ').endsWith('--state open --json url,title,headRefName,isCrossRepository --limit 500')) {
+      const id = args[args.indexOf('--repo') + 1].replace(/^github\.com\//, '');
+      const repository = repositories.get(id)!;
+      const open = repository.pullRequests.map((pull, index) => ({ pull, number: index + 1 })).filter(({ number }) => !repository.settledPullRequests.has(number));
+      return json(
+        open.map(({ pull, number }) => ({
+          url: `https://github.com/${id}/pull/${number}`,
+          title: pull.title,
+          headRefName: pull.head,
+          isCrossRepository: pull.fromFork === true,
+        })),
+      );
     }
     throw new Error(`The fake GitHub has no answer for 'gh ${args.join(' ')}'`);
   }
@@ -436,8 +493,10 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
   }
 
   const ghRunner: ProcessRunner = async (command, args, options) => {
-    calls.push([command, ...args].join(' '));
-    return ghCommand([...args], options?.input);
+    const call = [command, ...args].join(' ');
+    calls.push(call);
+    const refusal = refused.find(({ words }) => call.includes(words));
+    return refusal ? failed(refusal.stderr) : ghCommand([...args], options?.input);
   };
 
   const git: ProcessRunner = async (command, args, options) => {
@@ -453,6 +512,7 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
     users,
     organisations,
     invitations,
+    members,
     unreadable,
     repositories,
     addRepository,
@@ -461,6 +521,10 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
     /** Another account, already in `users`, signs in on this laptop: every later `gh api user` answers as them. */
     signInAs(login: string) {
       signedIn = account(login)!;
+    },
+    /** From now on every `gh` call holding `words` fails with `stderr`. */
+    refuse(words: string, stderr: string) {
+      refused.push({ words, stderr });
     },
     failNext(step: 'add' | 'commit', stderr: string) {
       failing = { step, stderr };
