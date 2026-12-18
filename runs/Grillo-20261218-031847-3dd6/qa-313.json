@@ -1,0 +1,20 @@
+{
+  "run_id": "Grillo-20261218-031847-3dd6",
+  "issue": 313,
+  "title": "A sound check before the meeting and a sound level while it runs",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 364,
+  "merged_at": "2026-12-18T04:07:19Z",
+  "merge_commit": "cd423e7b5768708f1fb33c83c95abaea8e83ca98",
+  "seam": "src/renderer/audio/",
+  "story": "When a recording stops by itself (microphone unplugged, or call audio no longer shared), the computer now plays its alert sound once and Grillo's icon flashes (Windows) or bounces once (Mac), on top of the red sentence the meeting panel already showed. Under the screens, the capture can now run a sound check that measures loudness and keeps or sends no sound, and it reports a level from 0 to 1 ten times a second during a check and during a recording. No screen changed and nothing was removed.",
+  "checks": [
+    {
+      "key": "src/renderer/audio/recording-stops-by-itself-alert",
+      "criterion": "A capture that ends by itself reports its reason, and the alert fires exactly once.",
+      "steps": "Use a Windows laptop with a USB or headset microphone plugged in and the sound on. Start Grillo, open a made-up test project and start a meeting from the Map tab. On the meeting panel leave 'Room microphone' chosen, tick 'Everyone here agreed' and turn Record on. Click another app so Grillo is not in front, then unplug the microphone.",
+      "expected": "The computer plays its alert sound once. Grillo's taskbar icon flashes and stays lit until you click back into Grillo. Record is off, the red Recording banner is gone, and the panel says in red 'Recording stopped: the microphone stopped sending sound (unplugged or switched off)…'. Plugging the microphone back in and turning Record on works, with no second alert."
+    }
+  ],
+  "no_qa_reason": null
+}
