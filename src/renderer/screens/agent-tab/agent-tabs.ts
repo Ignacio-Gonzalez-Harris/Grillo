@@ -15,8 +15,10 @@ export interface AgentTabs {
 interface Session {
   root: HTMLElement;
   mounted: MountedPanel[];
-  headerSlots: HTMLElement[];
 }
+
+/** The slots around the body, and how each lays out its parts: a row for `status`, a column for the others. */
+const AROUND_LAYOUT = { above: 'stack', status: 'row', aside: 'stack' } as const satisfies Partial<Record<PanelSlot, string>>;
 
 type PanelHook = keyof MountedPanel;
 
@@ -72,8 +74,8 @@ function element(tag: 'div' | 'span', className: string): HTMLElement {
 
 /**
  * Follows the agent tabs: when a tab appears it mounts that agent's panels (the body, the controls to its left, what
- * goes above it and to its right, and the header panels inside the tab itself), and when it goes away it takes them
- * down.
+ * goes above it, the status row directly above it, and what goes to its right), and when it goes away it takes them
+ * down. Nothing is mounted inside the tab in the tab bar.
  */
 export function createAgentTabs(shell: ShellContext, panels: TabPanels): AgentTabs {
   const sessions = new Map<AgentId, Session>();
@@ -111,10 +113,10 @@ export function createAgentTabs(shell: ShellContext, panels: TabPanels): AgentTa
     }
 
     /** One slot around the body, there only when a panel of this kind fills it. */
-    function around(slot: Exclude<PanelSlot, 'body' | 'controls' | 'header'>): HTMLElement[] {
+    function around(slot: keyof typeof AROUND_LAYOUT): HTMLElement[] {
       const slotPanels = panels.panelsFor(agent.kind, slot);
       if (slotPanels.length === 0) return [];
-      const holder = element('div', `agent-tab-${slot} stack`);
+      const holder = element('div', `agent-tab-${slot} ${AROUND_LAYOUT[slot]}`);
       for (const panel of slotPanels) {
         const part = element('div', 'agent-tab-part');
         holder.append(part);
@@ -122,19 +124,9 @@ export function createAgentTabs(shell: ShellContext, panels: TabPanels): AgentTa
       }
       return [holder];
     }
-    root.append(...around('above'), bodySlot, ...around('aside'));
+    root.append(...around('above'), ...around('status'), bodySlot, ...around('aside'));
 
-    const header = shell.agentTabHeader(agent.id);
-    const headerSlots = header
-      ? panels.panelsFor(agent.kind, 'header').map((panel) => {
-          const slot = element('span', 'tab-panel');
-          header.append(slot);
-          mounted.push(mountPanel(agent, panel, slot, context));
-          return slot;
-        })
-      : [];
-
-    return { root, mounted, headerSlots };
+    return { root, mounted };
   }
 
   function close(agentId: AgentId, session: Session): void {
@@ -142,7 +134,6 @@ export function createAgentTabs(shell: ShellContext, panels: TabPanels): AgentTa
       .map((panel) => safely(agentId, 'say why it ended', () => panel.endNote?.()))
       .filter((note): note is string => typeof note === 'string' && note !== '');
     session.mounted.forEach((panel) => safely(agentId, 'close', () => panel.dispose?.()));
-    session.headerSlots.forEach((slot) => slot.remove());
     // An agent that stops while its tab is open leaves the message, never an empty screen.
     if (session.root.isConnected) session.root.replaceWith(notRunning(notes));
     else session.root.remove();
