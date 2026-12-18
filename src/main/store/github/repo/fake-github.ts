@@ -43,6 +43,8 @@ export interface FakeInvitation {
   repository: string;
   inviter: string;
   createdAt: string;
+  /** The description of the repository the invitation is to; none when left out. */
+  description?: string | null;
 }
 
 interface Commit {
@@ -109,6 +111,8 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
   const users = new Map<string, FakeUser>([[me.login, me]]);
   const organisations: string[] = ['example-org'];
   const invitations: FakeInvitation[] = [];
+  /** Repositories (`<owner>/<repo>`) GitHub refuses to read through GraphQL, as an organisation that wants its own sign-in does. */
+  const unreadable = new Set<string>();
   const clones = new Map<string, Clone>();
   const calls: string[] = [];
   /** Runs once, just before the next push to a default branch: someone else saving first. */
@@ -179,7 +183,32 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
     };
   }
 
-  function api(args: string[]): RunResult {
+  /**
+   * Answers a GraphQL question (sent as the request's body) about files on the default branch of several
+   * repositories, each asked under an alias (`r0: repository(owner: "o", name: "n")`) with the files as
+   * `<alias>: object(expression: "HEAD:<path>") { ... }`. As on GitHub, one repository that cannot be read fails the
+   * whole question.
+   */
+  function graphql(query: string): RunResult {
+    const files = [...query.matchAll(/(\w+): object\(expression: "HEAD:([^"]+)"\) \{([^{}]*(?:\{[^{}]*\})?[^{}]*)\}/g)];
+    const data: Record<string, unknown> = {};
+    for (const [, alias, owner, name] of query.matchAll(/(\w+): repository\(owner: "([^"]+)", name: "([^"]+)"\)/g)) {
+      const id = `${owner}/${name}`;
+      const repository = repositories.get(id);
+      if (unreadable.has(id)) return failed('gh: Resource protected by organization SAML enforcement. You must grant your OAuth token access to this organization.');
+      if (!repository) return failed(`gh: Could not resolve to a Repository with the name '${id}'.`);
+      data[alias] = Object.fromEntries(
+        files.map(([, file, path, selection]) => {
+          const content = repository.files.get(path);
+          const asked = { ...(selection.includes('__typename') && { __typename: 'Blob' }), ...(/\btext\b/.test(selection) && { text: content }) };
+          return [file, content === undefined ? null : asked];
+        }),
+      );
+    }
+    return json({ data });
+  }
+
+  function api(args: string[], input: string | undefined): RunResult {
     const methodAt = args.indexOf('--method');
     const method = methodAt >= 0 ? args[methodAt + 1] : 'GET';
     const path = args.find((arg, index) => !arg.startsWith('-') && !args[index - 1]?.startsWith('-'))!;
@@ -189,6 +218,7 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
     };
     const route = `${method} ${path}`;
     let match: RegExpExecArray | null;
+    if (path === 'graphql' && args.includes('--input')) return graphql((JSON.parse(input ?? '') as { query: string }).query);
     if (route === 'GET user') return json(signedIn);
     if (route === 'GET user/emails') return json(signedIn.email ? [{ email: signedIn.email, primary: true }] : []);
     if (route === 'GET user/orgs?per_page=100') return json(organisations.map((login) => ({ login })));
@@ -201,11 +231,12 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
       return json(
         invitations.map((invitation) => {
           const [owner, name] = invitation.repository.split('/');
-          return { id: invitation.id, repository: { name, owner: { login: owner } }, inviter: { login: invitation.inviter }, created_at: invitation.createdAt };
+          const repository = { name, owner: { login: owner }, description: invitation.description ?? null };
+          return { id: invitation.id, repository, inviter: { login: invitation.inviter }, created_at: invitation.createdAt };
         }),
       );
     }
-    if ((match = /^PATCH user\/repository_invitations\/(\d+)$/.exec(route))) {
+    if ((match = /^(?:PATCH|DELETE) user\/repository_invitations\/(\d+)$/.exec(route))) {
       const index = invitations.findIndex((invitation) => invitation.id === Number(match![1]));
       if (index < 0) return notFound();
       invitations.splice(index, 1);
@@ -245,9 +276,9 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
     throw new Error(`The fake GitHub has no answer for 'gh ${args.join(' ')}'`);
   }
 
-  function ghCommand(args: string[]): RunResult {
+  function ghCommand(args: string[], input?: string): RunResult {
     const [group, action, target] = args;
-    if (group === 'api') return api(args.slice(1));
+    if (group === 'api') return api(args.slice(1), input);
     if (group === 'repo' && action === 'create') {
       if (repositories.has(target)) return failed('GraphQL: Name already exists on this account (createRepository)');
       if (!organisations.includes(target.split('/')[0]) && account(target.split('/')[0])?.login !== signedIn.login) {
@@ -404,9 +435,9 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
     throw new Error(`The fake git has no answer for 'git ${line}'`);
   }
 
-  const ghRunner: ProcessRunner = async (command, args) => {
+  const ghRunner: ProcessRunner = async (command, args, options) => {
     calls.push([command, ...args].join(' '));
-    return ghCommand([...args]);
+    return ghCommand([...args], options?.input);
   };
 
   const git: ProcessRunner = async (command, args, options) => {
@@ -422,6 +453,7 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
     users,
     organisations,
     invitations,
+    unreadable,
     repositories,
     addRepository,
     pushFromElsewhere,
