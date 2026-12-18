@@ -1,0 +1,64 @@
+{
+  "run_id": "Grillo-20261218-063047-7293",
+  "issue": 329,
+  "title": "The meeting switch moves from the tab onto the agent's page as 'Hears the meeting'",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 376,
+  "merged_at": "2026-12-18T11:08:03Z",
+  "merge_commit": "9a9e8f543cd66cf0ad65da2ea39550e98b7365b7",
+  "seam": "src/renderer/screens/agent-tab/",
+  "story": "The 'Channel' / 'Open channel' switch that sat inside every agent's tab in the tab bar is gone. It is replaced by a 'Hears the meeting' switch on the agent's own page, shown only while a meeting is being recorded and off until turned on. The Meeting page's agent list now reads 'Hears the meeting' / 'Does not hear the meeting', and the chat view's badge reads 'Hears the meeting'. Every agent starts each new meeting switched off.",
+  "checks": [
+    {
+      "key": "src/renderer/screens/agent-tab/hears-meeting-visibility",
+      "criterion": "While no meeting is recorded the switch is not in the page; it appears when recording starts and goes when it stops, without reopening the page.",
+      "steps": [
+        "Open a made-up project and start any agent.",
+        "Open its page: there is no 'Hears the meeting'.",
+        "Start a meeting, tick consent, turn Record on.",
+        "Look at the agent's page.",
+        "Pause the recording."
+      ],
+      "expected": "After step 4, 'Hears the meeting' sits at the end of the row above the terminal or chat, and it is off. After step 5 it is gone."
+    },
+    {
+      "key": "src/renderer/screens/agent-tab/hears-meeting-toggle",
+      "criterion": "Turning it on or off changes who hears the meeting, and it shows as on when the page is opened again.",
+      "steps": [
+        "While recording, Tab to 'Hears the meeting' and press Space.",
+        "Say a sentence.",
+        "Open another agent's page, then come back.",
+        "Press Space again."
+      ],
+      "expected": "After step 2, the words reach only this agent. After step 3, the switch shows on. After step 4 it is off and no new words arrive. A visible focus ring is shown throughout."
+    },
+    {
+      "key": "src/renderer/screens/agent-tab/off-at-next-meeting",
+      "criterion": "An agent turned on in one meeting is off when the next meeting starts.",
+      "steps": [
+        "Turn an agent on during a recorded meeting.",
+        "End the meeting.",
+        "Start and record a new meeting."
+      ],
+      "expected": "The switch shows off, and nothing said reaches that agent until it is turned on again. 'Hears the meeting' left the agent's page as soon as the first meeting ended."
+    },
+    {
+      "key": "src/renderer/screens/agent-tab/next-meeting-own-transcript",
+      "criterion": "A new meeting's words land in its own transcript.",
+      "steps": [
+        "End a meeting.",
+        "Start and record a new one, and say a sentence."
+      ],
+      "expected": "The sentence is in the new meeting's transcript only, and its Record shows recording on."
+    },
+    {
+      "key": "src/renderer/screens/agent-tab/tab-bar-plain",
+      "criterion": "No panel is drawn inside an agent's tab.",
+      "steps": [
+        "Start two agents and look at their tabs in the tab bar."
+      ],
+      "expected": "Each tab shows only its name and its waiting dot. No switch and no word 'Channel'."
+    }
+  ],
+  "no_qa_reason": null
+}

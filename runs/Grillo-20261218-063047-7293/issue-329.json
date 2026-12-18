@@ -1,0 +1,62 @@
+{
+  "run_id": "Grillo-20261218-063047-7293",
+  "issue": 329,
+  "title": "The meeting switch moves from the tab onto the agent's page as 'Hears the meeting'",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-18T06:30:48Z",
+  "finished_at": "2026-12-18T11:08:03Z",
+  "outcome": "merged",
+  "pr": 376,
+  "summary": "The 'Channel' switch inside every agent tab is gone; a 'Hears the meeting' switch sits on the agent's own page, shown only while a meeting records, always showing what the session says. Review found privacy leaks in the session itself, fixed here: every agent is switched off when a meeting starts, the window hears at once that a meeting ended, turning an agent on is refused unless the meeting records, recording cannot restart while a meeting ends, and the sound is always disconnected before a meeting is forgotten.",
+  "agents": [
+    {
+      "name": "dev-329",
+      "model": "fable",
+      "tokens_total": 0,
+      "tokens_source": "none: stopped by the usage limit before it reported"
+    },
+    {
+      "name": "dev-329",
+      "model": "opus",
+      "tokens_total": 193158,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-329-r1",
+      "model": "opus",
+      "tokens_total": 237882,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "dev-329",
+      "model": "opus",
+      "tokens_total": 221802,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-329-r2",
+      "model": "opus",
+      "tokens_total": 213117,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 3200,
+    "review_seconds": 1679,
+    "ci_seconds": 600
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "The first dev agent was stopped by the model's usage limit mid-build and left the app it had started running for over three hours; the replacement stopped it by process id. Whether that app had started a Claude Code session could not be told afterwards.",
+    "Round 1's high privacy finding sat outside the story's folder (session code); the orchestrator had it fixed in this pull request because it broke the story's own criterion that every agent starts each recording switched off. The confirming review then found an older leak in the same code (recording restarted while a meeting ends sent the next meeting's words into the previous transcript), fixed under the one-more-round exception and merged on green CI without further review.",
+    "The first merge attempt conflicted with the story merged just before it (run-book and the Meeting screen's tests); the dev agent kept both sides."
+  ],
+  "lessons_learned": [
+    "A switch that is a privacy control must be reviewed together with the session lifecycle it reads (start, pause, end, the seconds while an end is still running), not only the window: the leaks were in the gaps between those states"
+  ],
+  "deferred": []
+}
