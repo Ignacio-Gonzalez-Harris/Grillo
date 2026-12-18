@@ -1,0 +1,13 @@
+{
+  "run_id": "Grillo-20261218-063047-7293",
+  "issue": 262,
+  "title": "Blocks that sit over a page: confirm box, side panel, pop-over, menu and undo strip",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 378,
+  "merged_at": "2026-12-18T11:17:21Z",
+  "merge_commit": "dfcc4c42991b7088faabe12379dc91434d84d7e7",
+  "seam": "src/renderer/theme/",
+  "story": "Grillo now has the blocks that sit over a page: a confirm box near the top of the window over a dimmed page, a side panel on the right, a pop-over and a menu under the control that opened them, and an undo strip. No screen opens them yet; each later screen story uses the block it needs.",
+  "checks": [],
+  "no_qa_reason": "No existing screen opens these blocks yet (the issue's Out list), so a person cannot reach them in the app."
+}

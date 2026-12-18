@@ -1,0 +1,46 @@
+{
+  "run_id": "Grillo-20261218-063047-7293",
+  "issue": 262,
+  "title": "Blocks that sit over a page: confirm box, side panel, pop-over, menu and undo strip",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-18T10:26:04Z",
+  "finished_at": "2026-12-18T11:17:21Z",
+  "outcome": "merged",
+  "pr": 378,
+  "summary": "One open function per overlay block (confirm box, side panel, pop-over, menu, undo strip) with the prototype kit's class names and tokens only: focus moves in and is held, Escape closes the top block (also after a click on its words or the dim layer), the page behind is inert, focus returns to the opener, menus work by keys, words are written as text. No screen opens them yet; the old dialog helper is untouched.",
+  "agents": [
+    {
+      "name": "dev-262",
+      "model": "opus",
+      "tokens_total": 278397,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-262-r1",
+      "model": "opus",
+      "tokens_total": 189804,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-262-r2",
+      "model": "opus",
+      "tokens_total": 155857,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1259,
+    "review_seconds": 1147,
+    "ci_seconds": 500
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [
+    "Keyboard behaviour of an overlay must be tried after a mouse click inside it: in Chromium a click on text that cannot take focus moves focus to the page, which the test browser never does by itself; a test must move focus the way Chromium does"
+  ],
+  "deferred": []
+}
