@@ -69,6 +69,9 @@ is on GitHub. It holds no credentials: it only asks each tool about its own sign
   first, then green when it is ready.
 - **A tool not found** shows the install steps and "Open install guide", which opens the guide in your browser.
 - **A tool signed out** shows the exact sign-in command to run in a terminal, such as `gh auth login --web`.
+- **No internet** is no longer shown as "Signed out". The gh row stays "Installed" and "Signed in", because nothing
+  says you are signed out, and the GitHub account row reads "Could not read": connect this laptop to the internet,
+  then press "Check again". Running `gh auth login` does not help here.
 - **"Check again"** asks the tools afresh (it skips the 10-second cache) once you have installed or signed in.
 - **Your GitHub account** shows your login, name and email once gh is signed in. No email means gh may not read it
   yet: the row shows `gh auth refresh -h github.com -s user:email`; run it once in a terminal, approve it in your
@@ -85,19 +88,59 @@ is on GitHub. It holds no credentials: it only asks each tool about its own sign
 - **On a Mac that cannot install updates itself** (an unsigned build), "Download and install" opens the latest
   release page on GitHub instead: download the new version there and drag it into Applications.
 
-### How Grillo checks the tools
+### How Grillo checks this laptop
+
+Grillo only checks. It runs no sign-in and no installer, and every command below only asks a question.
 
 | Tool | Installed when | Signed in when | What Grillo tells the member when it is missing |
 |---|---|---|---|
 | Claude Code | `claude --version` runs | `claude auth status --json` prints `"loggedIn": true` | Install: <https://code.claude.com/docs/en/setup>. Sign in: `claude auth login` |
 | GitHub command-line tool | `gh --version` runs | `gh auth status --hostname github.com --active` exits with 0 (only the account Grillo uses); a gh older than 2.57.0, which lacks `--active`, is asked `gh auth status --hostname github.com` | Install: <https://cli.github.com/>. Sign in: `gh auth login --web` |
+| Git | `git --version` runs | Not checked: Git has no sign-in that Grillo reads, and whether it can save to GitHub is not checked | Get it yourself: <https://git-scm.com/downloads> |
+
+- **Git is checked too**, with its version. No screen shows it yet: the set-up list and the Settings page that show
+  it arrive with their own stories, and until then the setup check keeps its three rows and its own rule.
+- **Git on a Mac:** a Mac without Apple's developer tools has a `git` command that only opens Apple's installer.
+  Grillo never runs it: it first asks `xcode-select -p`, which only prints where the developer tools are, and
+  reports Git as not installed when they are missing.
+- **"No internet" is told apart from "signed out".** gh says "the token is invalid" both for a sign-in GitHub refused
+  and for a GitHub it could not reach. So when gh's status says no, Grillo asks GitHub one harmless question
+  (`gh api user`) and reads the answer:
+
+  | What `gh api user` gives | GitHub | gh is reported as |
+  |---|---|---|
+  | GitHub answers and refuses (`HTTP 401`, or any `HTTP 4xx`) | Reached | Signed out |
+  | gh stops with exit code 4: it holds no sign-in, so it asked nothing | Not checked | Signed out |
+  | Anything else: no connection, a time limit, or GitHub in trouble (`HTTP 5xx`) | Could not be reached | Not signed out: the stored sign-in is only not confirmed |
+
+  A `gh auth status` that never answers counts as "could not be reached" too: with no stored sign-in gh answers at
+  once, so it was waiting for GitHub. Claude Code's status is read from the laptop alone and does not need the internet.
+- **This laptop is ready** when both tools are installed and signed in, Git is installed and GitHub was reached. This
+  one rule is ready for the set-up list and the Settings page; the setup check of today does not use it yet.
+- **A check that runs out of time is named.** A command stopped at the 15-second limit is listed with its check and
+  its exact command line, such as gh and `gh auth status --hostname github.com --active`, for Technical details.
+- **Details to copy for help.** Grillo can hand over a short text: the Grillo version, the operating system with its
+  version and processor (never the laptop's own name), each tool's version and state, whether GitHub was reached and
+  every check that ran out of time. It is built from those facts alone: no token, no password, no login, no e-mail
+  address and nothing from a project. No screen offers it yet; "Copy" and "Copy details for help" arrive with the
+  Settings page. A sample:
+
+  ```
+  Grillo 0.1.0
+  System: Windows 10.0.26200 (x64)
+  Claude Code: 2.1.0, signed in
+  GitHub tool (gh): 2.60.1, sign-in not confirmed
+  Git: 2.47.0.windows.1, installed
+  GitHub: could not be reached
+  Failed check (gh): 'gh auth status --hostname github.com --active' did not answer in time
+  ```
 
 - **No model usage is spent.** `claude auth status` reads Claude Code's own local sign-in and prints it; it starts no
   session and sends no prompt. Grillo never reads the credentials file or the keychain itself.
 - Any status answer Grillo cannot read counts as signed out, so the member sees the sign-in command.
 - Grillo looks for each tool on the PATH first, then in the folders installers use even when the PATH does not list
-  them yet: `~/.local/bin` on every system; `/opt/homebrew/bin` and `/usr/local/bin` on a Mac; the GitHub CLI and
-  WinGet folders on Windows. So a tool installed while Grillo is open is found by "Check again", without a restart.
+  them yet: `~/.local/bin` on every system; `/opt/homebrew/bin` and `/usr/local/bin` on a Mac; the GitHub CLI, Git
+  and WinGet folders on Windows. So a tool installed while Grillo is open is found by "Check again", without a restart.
 - A tool that does not answer within 15 seconds is stopped and reported without a version.
 - Results are kept for 10 seconds; "Check again" asks the tools afresh.
 

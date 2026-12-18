@@ -10,8 +10,8 @@ export class IdentityError extends Error {
   }
 }
 
-/** gh's own exit code for "you must sign in first". */
-const GH_AUTH_REQUIRED_EXIT = 4;
+/** gh's own exit code for "you must sign in first": it holds no sign-in and asked GitHub nothing. */
+export const GH_AUTH_REQUIRED_EXIT = 4;
 /** GitHub refused the stored sign-in (revoked or expired). */
 const UNAUTHORIZED = /HTTP 401/;
 

@@ -42,7 +42,9 @@ function pathSeparator(platform: NodeJS.Platform): string {
 function installFolders(platform: NodeJS.Platform, env: Env, home: string): string[] {
   if (platform === 'win32') {
     const folders = [win32.join(home, '.local', 'bin')];
-    if (env['ProgramFiles']) folders.push(win32.join(env['ProgramFiles'], 'GitHub CLI'));
+    if (env['ProgramFiles']) {
+      folders.push(win32.join(env['ProgramFiles'], 'GitHub CLI'), win32.join(env['ProgramFiles'], 'Git', 'cmd'));
+    }
     if (env['LOCALAPPDATA']) folders.push(win32.join(env['LOCALAPPDATA'], 'Microsoft', 'WinGet', 'Links'));
     return folders;
   }
