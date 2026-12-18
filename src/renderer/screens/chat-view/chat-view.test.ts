@@ -21,7 +21,7 @@ import { createMainIpc } from '../../../main/ipc/bridge';
 import { createFakeIpc } from '../../../main/ipc/fake-ipc';
 import { createMemoryStore } from '../../../main/store/memory';
 import { createGrilloApi } from '../../../preload/bridge';
-import type { AgentKind, AgentRuntimeChoice } from '../../../shared/agents';
+import { agentTitle, type AgentKind, type AgentRuntimeChoice } from '../../../shared/agents';
 import { registerScreens, type ScreenModule } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
 import { FakeTerminalView } from '../../components/terminal/fake-terminal-view';
@@ -158,8 +158,7 @@ async function app(choice: AgentRuntimeChoice = 'chat') {
       })),
     /** Starts an agent, lets its tab appear and opens it. */
     async startAgent(kind: AgentKind, ticket: string, firstMessage = '') {
-      const title = `${kind.charAt(0).toUpperCase()}${kind.slice(1)} · ${ticket}`;
-      const id = await grillo.invoke('agents:start', { kind, folder: FOLDER, firstMessage, title });
+      const id = await grillo.invoke('agents:start', { kind, folder: FOLDER, firstMessage, title: agentTitle(kind, ticket) });
       await flush();
       shell?.navigate('agent-tab', { agentId: id });
       await flush();
@@ -225,6 +224,15 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(reply.querySelector('.badge')).toBeNull();
     expect(mine.querySelector('.badge')).toBeNull();
     expect(mine.querySelector('.chat-text')?.textContent).toBe('A sample remark');
+  });
+
+  it("names a generic agent in the head by the name its tab was given, which is the whole tab name", async () => {
+    const view = await app();
+    await view.startAgent('generic', 'Sample customer email');
+
+    const head = view.chat().querySelector('.chat-head')?.textContent;
+    expect(head).toContain('Generic agent');
+    expect(head).toContain('· Sample customer email');
   });
 
   it('answers a clickable-options question with one click on an option', async () => {
@@ -739,6 +747,10 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
       getComputedStyle(view.chat().querySelector(selector) as HTMLElement).display;
     const closed = ['.chat-channel', 'pre.terminal', '.chat-hint'].map(display);
 
+    // An agent is turned on to hear a meeting only while it is recorded.
+    await view.host.startSession(PROJECT);
+    await view.host.tickConsent(HOST);
+    await view.host.setRecording(true);
     await view.host.setChannel(id, true);
     // The session channels announce a change after each call; the test called the host directly, so it announces.
     view.ipc.send('session:changed', null);

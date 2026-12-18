@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AgentInfo, StartAgentRequest } from '../../../shared/agents';
 import type { ChatMessage } from '../../../shared/agent-chat';
 import { CHAT_FLAGS, createClaudeChatDriver } from '../agent-chat/driver';
@@ -7,6 +10,7 @@ import { FakeChatProcess } from '../agent-chat/fake-process';
 import { PERMISSION_REQUEST_ID, QUESTION_REQUEST_ID, recorded } from '../agent-chat/recorded-events';
 import { relay } from '../agent-chat/relay';
 import { createChatAgentRuntime, NO_EXIT_CODE } from './chat-runtime';
+import { finishedFileOf } from './finished-file';
 import { ClaudeNotFoundError } from './runtime';
 
 // Made-up paths, titles and messages only.
@@ -73,8 +77,8 @@ describe('chat agent runtime', () => {
       [CLAUDE_PATH, CHAT_FLAGS, request.folder],
     ]);
     expect(runtime.list()).toEqual([
-      { id: first, kind: 'grilling', title: request.title, folder: request.folder, waiting: false, runtime: 'chat' },
-      { id: second, kind: 'task', title: 'Task · Sample export', folder: request.folder, waiting: false, runtime: 'chat' },
+      { id: first, kind: 'grilling', title: request.title, folder: request.folder, waiting: false, state: 'working', runtime: 'chat' },
+      { id: second, kind: 'task', title: 'Task · Sample export', folder: request.folder, waiting: false, state: 'working', runtime: 'chat' },
     ]);
     expect(lists.at(-1)).toEqual(runtime.list());
     expect(chatMessages.map(({ id }) => id)).toEqual([first, second]);
@@ -176,6 +180,115 @@ describe('chat agent runtime', () => {
     processes[0].emit(recorded.questionRequest, recorded.cancelRequest(QUESTION_REQUEST_ID));
 
     expect(runtime.list()[0].waiting).toBe(false);
+  });
+
+  describe('what the agent says it is doing', () => {
+    /** A made-up project folder: only its .git folder matters to the finished file. */
+    let project: string;
+
+    beforeEach(() => {
+      project = mkdtempSync(join(tmpdir(), 'grillo-chat-state-'));
+      mkdirSync(join(project, '.git'));
+    });
+    afterEach(() => {
+      rmSync(project, { recursive: true, force: true });
+    });
+
+    async function agentIn(extra: Partial<StartAgentRequest> = {}) {
+      const started = setup();
+      const id = await started.runtime.startAgent({ ...request, folder: project, ...extra });
+      const finishedFile = finishedFileOf(project, id) ?? '';
+      return {
+        ...started,
+        id,
+        claude: started.processes[0],
+        finishedFile,
+        /** What the agent's record says, as the list and the latest list-changed event both carry it. */
+        says() {
+          const { state, asks, waiting } = started.runtime.list()[0];
+          expect(started.lists.at(-1)?.[0]).toMatchObject({ state, waiting });
+          expect(started.lists.at(-1)?.[0].asks).toBe(asks);
+          return { state, asks, waiting };
+        },
+        /** The agent says it has finished, as its skill's closing step does. */
+        sayFinished(content = '') {
+          mkdirSync(dirname(finishedFile), { recursive: true });
+          writeFileSync(finishedFile, content);
+        },
+      };
+    }
+
+    it('is working while it talks, needs a choice with a question or permission open, and needs text after a turn that ended with nothing open', async () => {
+      const { claude, says, driver } = await agentIn();
+
+      claude.emit(recorded.init, recorded.assistantText('Sample reply'));
+      expect(says()).toEqual({ state: 'working', asks: undefined, waiting: false });
+
+      claude.emit(recorded.questionRequest);
+      expect(says()).toEqual({ state: 'needs-you', asks: 'choice', waiting: true });
+      driver.answer(QUESTION_REQUEST_ID, 'Blue');
+      expect(says()).toEqual({ state: 'working', asks: undefined, waiting: false });
+
+      claude.emit(recorded.permissionRequest);
+      expect(says()).toEqual({ state: 'needs-you', asks: 'choice', waiting: true });
+      driver.allow(PERMISSION_REQUEST_ID);
+
+      claude.emit(recorded.result('Sample turn end'));
+      expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+    });
+
+    it('has finished when its finished file is there as its turn ends, and needs a choice instead while a question is open', async () => {
+      const { claude, says, sayFinished } = await agentIn();
+
+      claude.emit(recorded.init, recorded.assistantText('Sample closing words.'));
+      sayFinished();
+      claude.emit(recorded.result('Sample closing words.'));
+      expect(says()).toEqual({ state: 'finished', asks: undefined, waiting: true });
+
+      claude.emit(recorded.questionRequest);
+      expect(says()).toEqual({ state: 'needs-you', asks: 'choice', waiting: true });
+    });
+
+    it.each([
+      ['a word', 'finished'],
+      ['markup', '<img src=x onerror=alert(1)>'],
+    ])('needs the person, not finished, when the finished file holds %s, and shows none of it', async (_what, content) => {
+      const { claude, says, sayFinished, runtime, output } = await agentIn();
+
+      sayFinished(content);
+      claude.emit(recorded.result('Sample turn end'));
+
+      expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+      expect(JSON.stringify([runtime.list(), output])).not.toContain(JSON.stringify(content).slice(1, -1));
+    });
+
+    it.each([
+      ['finished', true, 'finished'],
+      ['needs-you', false, 'needs-you'],
+    ] as const)('goes back to working when it talks again after %s, and the finished file is gone', async (_from, finishedFirst, state) => {
+      const { claude, says, sayFinished, finishedFile, runtime, id } = await agentIn();
+      if (finishedFirst) sayFinished();
+      claude.emit(recorded.result('Sample turn end'));
+      expect(says().state).toBe(state);
+      sayFinished();
+
+      await runtime.send(id, 'Sample follow-up');
+
+      expect(says()).toEqual({ state: 'working', asks: undefined, waiting: false });
+      expect(existsSync(finishedFile)).toBe(false);
+      claude.emit(recorded.result('Sample second turn end'));
+      expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+    });
+
+    it("repeats a generic agent's purpose in its record, and refuses one that is unknown or on another kind of agent", async () => {
+      const { runtime, processes } = await agentIn({ kind: 'generic', title: 'Sample customer email', purpose: 'open' });
+
+      expect(runtime.list()[0]).toMatchObject({ kind: 'generic', purpose: 'open', runtime: 'chat' });
+      for (const bad of [{ kind: 'generic', purpose: 'no-such-purpose' }, { kind: 'grilling', purpose: 'filing' }]) {
+        await expect(runtime.startAgent({ ...request, ...bad } as unknown as StartAgentRequest)).rejects.toThrow('Invalid agent start request');
+      }
+      expect(processes).toHaveLength(1);
+    });
   });
 
   it('shows every raw event line on the tab, as lines of terminal output', async () => {
@@ -286,13 +399,16 @@ describe('chat agent runtime', () => {
       expect(runtime.list()).toEqual([expect.objectContaining({ id, waiting: false })]);
     });
 
-    it('announces the dot once for a repeated turn end or question, and ignores events after the tab ended', async () => {
+    it('announces a repeated turn end once and a repeated question once, and ignores events after the tab ended', async () => {
       const { runtime, processes, lists, output } = setup();
       await runtime.startAgent({ ...request, firstMessage: '' });
       const announced = lists.length;
 
-      processes[0].emit(recorded.result('Sample'), recorded.result('Sample'), recorded.questionRequest, recorded.questionRequest);
+      processes[0].emit(recorded.result('Sample'), recorded.result('Sample'));
       expect(lists).toHaveLength(announced + 1);
+      // The question changes what the agent asks for, from text to a choice: one more list, and none for its repeat.
+      processes[0].emit(recorded.questionRequest, recorded.questionRequest);
+      expect(lists).toHaveLength(announced + 2);
 
       processes[0].exit(0);
       const afterExit = { lists: lists.length, output: output.length };

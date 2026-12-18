@@ -50,6 +50,7 @@ export function register({ ipc, settings }: FeatureContext): void {
     },
     held: (agentId, text, sent) => ipc.send('session:held', { agentId, text, sent }),
     sliceHeard: changed,
+    changed,
     holds: readTicketHolds,
     outcomes: readOutcomes,
     outcomeSeen: (agentId, outcome) => ipc.send('session:outcome', { agentId, outcome }),

@@ -9,20 +9,22 @@ import './glass.css';
 /** What a status pill supports its words with; no tone means nothing is needed from the person. */
 export type BadgeTone = 'info' | 'busy' | 'ok' | 'warn' | 'err';
 
-type Content = Array<Node | string>;
+/** What a block holds, in order: words are given as text, never as markup. */
+export type Content = Array<Node | string>;
 
 /** One line given as plain words, or as words and elements (a link, a pill, bold words) in order. */
-type Line = string | Content;
+export type Line = string | Content;
 
-function contentOf(line: Line): Content {
+export function contentOf(line: Line): Content {
   return typeof line === 'string' ? [line] : line;
 }
 
 const TICK = '✓';
 const CARET = '▾';
-const CROSS = '×';
+export const CROSS = '×';
 
-function element<K extends keyof HTMLElementTagNameMap>(
+/** An element with the given classes (the falsy ones left out) and children. */
+export function element<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   classes: Array<string | false | undefined>,
   children: Content = [],
@@ -40,7 +42,7 @@ function decorative<T extends HTMLElement>(el: T): T {
 }
 
 /** A button that never submits a form; the classes decide its look. */
-function plainButton(classes: Array<string | false | undefined>, children: Content, onClick?: (event: MouseEvent) => void): HTMLButtonElement {
+export function plainButton(classes: Array<string | false | undefined>, children: Content, onClick?: (event: MouseEvent) => void): HTMLButtonElement {
   const el = element('button', classes, children);
   el.type = 'button';
   if (onClick) el.addEventListener('click', onClick);

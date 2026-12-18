@@ -13,10 +13,10 @@ const panels: TabPanel[] = [
   },
   {
     kinds: 'all',
-    slot: 'header',
+    slot: 'status',
     priority: 1,
     mount(el) {
-      el.textContent = 'Fixture header';
+      el.textContent = 'Fixture status';
     },
   },
 ];

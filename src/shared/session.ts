@@ -51,6 +51,8 @@ export type SessionErrorKind =
   | 'unknown-agent'
   /** The call needs the recording off: the sound source cannot change while the meeting records. */
   | 'recording'
+  /** The call needs the meeting to be recorded: an agent is turned on to hear it only while it records. */
+  | 'not-recording'
   /** The store refused or returned something the session cannot use. */
   | 'store';
 

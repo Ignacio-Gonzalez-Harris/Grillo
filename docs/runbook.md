@@ -17,8 +17,8 @@ and the screen below it.
   PRD while working in the other. Setup and the Project tab stand outside any project and show none, and so does
   an agent's tab, unless it says which project it works for (a meeting agent's tab does). Before you
   have opened a project, Map, Tickets and PRD fall back to the project opened last on this laptop.
-- **Agent tabs** are named "kind · ticket" (for example "Grilling · Sample ticket 1") and follow the agent when it
-  renames itself. A meeting agent's tab is named after the ticket it is grilling (see The meeting panel, below). An orange dot on a tab means that agent is waiting for you. Click the name to open the agent. Keyboard focus stays on an agent tab or its Channel switch when agents start or stop.
+- **Agent tabs** are named "kind · ticket": "Interview · Sample ticket 1" for an interview (grilling) agent, "Research · Sample ticket 5" and the like for the other kinds, and only the name you typed for a generic agent ("Sample customer email"). They follow the agent when it
+  renames itself. A meeting agent's tab is named after the ticket it is grilling (see The meeting panel, below). An orange dot on a tab means that agent is waiting for you. Click the name to open the agent. A tab holds its name and dot only: nothing else is drawn inside it. Keyboard focus stays on an agent tab when agents start or stop.
 - **"+"** opens the generic agent tab.
 - **The window frame is Grillo's own.** There is no separate system title bar: drag Grillo's title bar (the strip
   with the logo and "Grillo") to move the window, and double-click it to maximise or restore. The system window
@@ -399,8 +399,8 @@ Each agent shows in its own tab: click the agent's name on the tab bar.
   logs a warning naming the variable. The choice applies to every agent tab until Grillo restarts.
 - **Messages from the screens are one chat message each.** The meeting's "use it", own-time's "use it" and Done,
   and the meeting's control lines (`session:`, `mode:`, `present:`, `skip`, `jump`) each reach a chat agent as one
-  message. With the Open channel on, the live transcript goes into the chat view's message box; how Use it and the
-  other control lines send that box is under Chat view, Open channel, below.
+  message. While the agent hears the meeting, the live transcript goes into the chat view's message box; how Use it
+  and the other control lines send that box is under Chat view, Hears the meeting, below.
 - **Claude Code must be installed and on PATH.** Each agent is your own `claude`, started in the project folder
   (a terminal agent with no extra flags). Without it, starting an agent fails with "Claude Code was not found:
   there is no `claude` command on PATH".
@@ -419,6 +419,22 @@ Each agent shows in its own tab: click the agent's name on the tab bar.
   withdrawing the question; a tool that runs, or the agent thinking, after its turn ended counts as work too. A terminal agent counts
   as waiting once it has printed nothing for 3 seconds after printing something, and stops waiting as soon as it
   prints again.
+- **Working, Needs you, Finished:** behind the dot Grillo keeps, for every agent, one of three states and what the
+  agent waits for. No screen shows these words yet (the agents row and the agent page will); the dot is on exactly
+  for "Needs you" and "Finished".
+  - **Working:** the agent prints, or its chat turn runs. It waits for nothing.
+  - **Needs you:** the agent has gone quiet. It waits for a **choice** when a numbered list is on its terminal, or a
+    question or permission is open in the chat view; otherwise it waits for **text** at its prompt.
+  - **Finished:** the agent has gone quiet and has said itself that it finished, by leaving an empty file,
+    `.git/grillo-agents/<agent id>/finished`, in the project folder (never committed). Only the filing
+    (`/grillo-generic`), engine (`/grillo-wayfinder`) and interview (`/grillo-answer`) skills do this, as their last
+    step; an agent of any other skill reads "Needs you" when it goes quiet. A choice still open always reads "Needs
+    you", whatever the agent said.
+  - **Anything else at that path says nothing:** a folder, a link or a file with something in it reads "Needs you",
+    and Grillo never reads or shows what such a file holds.
+  - **New output takes the agent back to Working** and Grillo deletes the file, so the agent has to say "finished"
+    again for the work that followed. If a finished agent reads "Needs you" after you typed into it or its terminal
+    redrew, that is this rule at work: nothing is lost, and a wrong "Needs you" only costs a glance.
 
 ### The agent tab
 
@@ -426,6 +442,21 @@ Each agent shows in its own tab: click the agent's name on the tab bar.
   follows its size. **A chat agent's tab** (`GRILLO_AGENT_RUNTIME=chat`) shows the chat view (see Chat view below).
 - **Around the terminal or chat** a tab may show parts above it and in columns on either side (the meeting and own-time
   screens, the relayed note); a tab with nothing to show there gives the room to the terminal or chat.
+- **Hears the meeting** is a switch in the row directly above the terminal or chat, on the page of every kind of
+  agent. It is there only while a meeting is being recorded on this laptop: it appears when recording starts and
+  goes when recording is paused, stops by itself or the meeting ends, without the page being reopened. It is off
+  until you turn it on. While it is on, the agent gets what is said in the meeting as text (see The live session,
+  below); the moment recording stops, nothing more reaches any agent. When the meeting ends, every agent is turned
+  off and the switch leaves the page at once, even while Grillo is still releasing the meeting's tickets; every
+  meeting also starts with every agent off, so nobody hears a meeting they were not turned on in. An agent can be
+  turned on only while the meeting records: a click that arrives just after recording stopped is refused, and the
+  page shows what is true. After a pause in the same meeting an agent you had turned on hears again, and the switch
+  shows on. The switch always shows what the session says, also when the meeting's
+  Listen turned it on. If a change does not go through, the switch goes back and words under it say so: "Not turned
+  on: this agent does not hear the meeting." or "Not turned off: this agent still hears the meeting.", then the
+  reason. If Grillo cannot check either, it says "Grillo cannot tell right now whether this agent hears the
+  meeting." until the session answers again. Keyboard: Tab reaches the switch, Space turns it on or off, and a
+  screen reader reads it as the switch "Hears the meeting", on or off.
 - **Typing in a terminal agent's tab is always available.** Click into the terminal and type, exactly as in a
   normal terminal (arrow keys, Esc and Enter included). Or use the box under it ("Type to the agent…"): Enter or
   Send types the line into the agent, then presses Enter. Send on an empty box presses Enter alone.
@@ -435,8 +466,11 @@ Each agent shows in its own tab: click the agent's name on the tab bar.
 - **Developers: tab panels.** A story adds to the agent tab with a file `src/renderer/screens/<name>/tab-panel.ts`
   that exports as `default` one panel or an array of panels, each `{ kinds, slot, priority, mount }`: `kinds` is
   `'all'` or a list of agent kinds; `slot` is `body` (the main view: only the highest priority shows; the built-in
-  terminal has priority 0), `controls` (a column beside the body, as on the meeting screen) or `header` (inside the
-  agent's tab on the tab bar, beside its name and dot, such as the Channel switch); higher priority comes first.
+  terminal has priority 0), `controls` (a column beside the body, as on the meeting screen), `above`, `aside` or
+  `status` (the row directly above the body, where the agent page's own "Hears the meeting" switch sits); higher
+  priority comes first. Nothing is drawn inside an agent's tab on the tab bar any more: a `tab-panel.ts` that still
+  registers the retired `header` slot stops Grillo at start with "Folder '<name>' registers a 'header' panel in its
+  tab-panel.ts".
   `mount(el, context)` runs once per agent when its tab appears and may return `shown()` (each time the tab is
   opened), `dispose()` (when the agent stops) and, for a body, `setInput(text)`. `context.setInput(text)` puts text
   into the type box. A malformed `tab-panel.ts`, or two body panels tied for one kind, stops Grillo at start with
@@ -448,8 +482,8 @@ The body of every chat agent's tab (opt-in: `GRILLO_AGENT_RUNTIME=chat`, see Age
 answering, the generic agent, the support agent and every launched agent then all show their agent as a chat. Every
 label is in English.
 
-- **The head** names the agent ("Grilling agent · Sample ticket 4"), shows "Channel open · receiving the transcript
-  live" while the tab's Open channel is on, and carries the **Show terminal** switch.
+- **The head** names the agent ("Grilling agent · Sample ticket 4"), shows "Hears the meeting · receiving the
+  transcript live" while the agent hears the meeting, and carries the **Show terminal** switch.
 - **Bubbles:** what the agent says on the left, what was written to it on the right as "You": your own messages,
   the first message the agent was started with, the meeting's and own-time's messages, and relays from the Support
   agent. Nothing is lost: a tab shows its agent's messages from the very first one, even those sent before the tab
@@ -476,9 +510,9 @@ label is in English.
   the chat, read-only: a chat agent has no terminal to type into. Questions and permission prompts are highlighted,
   prompts written into the agent and tool results have colours of their own. Only the newest 2000 lines are kept,
   on screen as in memory.
-- **Open channel:** while the session holds live transcript words for the agent, they are added to the end of the
-  message box as they are spoken, and "Channel open · receiving the transcript live" shows in the head only while
-  the channel is open. On a grilling agent the line "Use it sends what the message box shows, your edits included,
+- **Hears the meeting:** while the session holds live transcript words for the agent, they are added to the end of
+  the message box as they are spoken, and "Hears the meeting · receiving the transcript live" shows in the head only
+  while the agent hears the meeting. On a grilling agent the line "Use it sends what the message box shows, your edits included,
   as one message…" shows under the box; other agents have no Use it, so they show no such line. The box stays yours
   on every agent tab: edit it and press **Send** to send all of it as one message, and the words it showed are no
   longer held (words spoken since stay held for the next message). On the meeting's grilling agent, **Use it** (or
@@ -487,14 +521,14 @@ label is in English.
   those words are held any more. Words spoken after your last edit are added to the box and go with it. Line breaks
   between transcript slices show as spaces in the one-line box and are sent as line breaks. On other agents, which
   have no Use it, a meeting message (the session line) takes only the held words, and they leave the box; what you
-  typed yourself stays. Closing the channel or ending the session keeps any held words in the box, ready to send
-  or delete.
+  typed yourself stays. Turning "Hears the meeting" off or ending the session keeps any held words in the box, ready
+  to send or delete.
 
 ### Agent chat protocol (release 2)
 
 The chat view's engine, and what every agent tab runs on under the chat runtime. Its `agent-chat:*` channels take a
 tab's id, since the tab and its chat agent share it; stop a tab with `agents:stop` or `agent-chat:stop`, and either
-takes it off the tab bar (`agent-chat:stop` reports the end on `agent-chat:exited` with no exit code). While a chat agent's Open channel holds transcript words, main sends them on `session:held` (`''` once sent);
+takes it off the tab bar (`agent-chat:stop` reports the end on `agent-chat:exited` with no exit code). While a chat agent hears the meeting and the session holds transcript words for it, main sends them on `session:held` (`''` once sent);
 `session:sendBox` sends the message box with the held words it showed, so they are never sent twice;
 `session:editBox` keeps a grilling agent's box as the member edits it, so a meeting control sends what the box shows
 (`session:held` then carries `sent: true` and the view empties the box); `session:releaseHeld` forgets the box when
@@ -512,6 +546,19 @@ an answer took it.
   code and the last lines of its stderr) and `error` (a line it could not read; the agent carries on). A withdrawal
   for a request Claude Code never sent, or one with no id, is an `error`; one for a request already answered is
   ignored. Every raw line also goes out on `agent-chat:raw`, for the "show terminal" switch.
+- **The kind of each step:** every `permission` message carries `reach`, Grillo's own sorting of the step into
+  `reads` (it only reads), `changes` (it changes the project) or `runs` (it runs something on the laptop), and a
+  `sentence` that is never empty: the agent's own description as one plain line, or Grillo's fixed sentence for that
+  kind when the agent gave none. The sorting is one strict table (`src/main/features/agent-chat/permission-table.ts`):
+  Claude Code's reading tools and the listed `gh` and `git` commands that only read are `reads`; file edits inside
+  the project folder and the listed `gh` and `git` commands that write are `changes`; everything else is `runs`,
+  including a known command with a pipe, a redirect, a second command or an unlisted flag, a file outside the
+  project folder, an edit inside its `.git` or `.claude` folder (programs can be started from there), a file named
+  like a Windows device (`CON`, `NUL`, `COM1`, `LPT1`, with any extension, on every system), a step that sends or
+  stages a secrets file (`.env` or `.env.<anything>`, except `.env.example`) or stages a folder or everything (`git
+  add .`, `-A`, `-u`), and every tool or subcommand the table does not name. The chat
+  view does not show the kind yet; the prompt still reads "Asks permission". Every step asks: nothing remembers an
+  answer, and a second equal step asks again.
 - **Answering:** `agent-chat:answer` with the question's id and the chosen label (or free text; with several
   questions, question text to answer), `agent-chat:allow` and `agent-chat:deny` with the permission's id. Deny also
   dismisses a question. Each id is answered once; a second answer, an unknown id or an empty answer comes back as
@@ -609,11 +656,13 @@ The meeting panel's controls arrive with their own story; the session logic unde
   the session file: a marker for each pause, for each stretch not recorded after a stop by itself, and for each slice
   that could not be transcribed. The sound source (room microphone or call audio) changes only while not recording.
   The screens that show these facts (the meeting bar, the recording banner on other pages) come with their own stories.
-- **Open channel** on an agent writes each new line into that agent's input box without sending it. "Use it",
-  Listen / Type, skip and jump each send one message: the protocol line on a line of its own under the transcript
-  (`resources/skills/README.md`). While an agent is in Type mode no transcript goes into its box. An agent whose
-  channel opens during a session is first told the session file. Several channels can be open at once; an agent
-  that has stopped simply loses its channel.
+- **Hears the meeting** on an agent (the switch on its page, or the meeting's Listen) writes each new line into
+  that agent's input box without sending it. "Use it", Listen / Type, skip and jump each send one message: the
+  protocol line on a line of its own under the transcript (`resources/skills/README.md`). While an agent is in Type
+  mode no transcript goes into its box. An agent that starts hearing during a session is first told the session
+  file. Several agents can hear at once; an agent that has stopped simply hears no more. Lines reach an agent only
+  while the meeting records: a pause or a stop by itself ends that at once and keeps who was turned on for when
+  recording goes on; ending the session turns every agent off.
 
 ### Meeting grilling skill
 
@@ -685,7 +734,7 @@ drive it by typing the protocol messages (`resources/skills/README.md`).
 The host starts a live session from the **Map** tab: **Start meeting** sits in the Tickets card's header, beside Add
 ticket and Run tagging round.
 
-- **Pressing it** starts a grilling agent in the project folder that types `/grillo-meeting`, named "Grilling · Live
+- **Pressing it** starts a grilling agent in the project folder that types `/grillo-meeting`, named "Interview · Live
   session", and opens its tab, where the meeting panel shows (below).
 - **One meeting agent at a time:** while this project's meeting agent is running, Start meeting opens its tab
   instead of starting a second one. Once that agent has stopped, it starts a new one.
@@ -708,7 +757,7 @@ separate session screen. **Start meeting** on the Map tab starts one (see Starti
 
 - **Opening the tab** starts the live session for the project if none is running, ticks the host present, and once
   the agent has gone quiet after starting types `session: <session file>`, `present: <host>` and `mode: type` into
-  it, so every answer it records cites the session, channel open or not.
+  it, so every answer it records cites the session, whether it hears the meeting or not.
 - **Present:** one tick per member, with their domains and a Host badge on the member signed in. Each tick is
   written to the session file and typed into the agent as a new `present:` message.
 - **Preparing speech model:** before the first recording on a laptop the speech model downloads, with its progress.
@@ -726,23 +775,23 @@ separate session screen. **Start meeting** on the Map tab starts one (see Starti
 - **The question card**, above the terminal, names the ticket the agent holds, its domain tags and "Question 2 of 3",
   once the agent has gone quiet after asking. With no ticket held the row stays away; an agent that has not said which
   question it asks shows the ticket and tags with no count. The question's own words stay in the terminal or chat.
-- **Listen / Type** per question; Listen needs the recording on and opens this agent's channel. **Use it** (Listen
+- **Listen / Type** per question; Listen needs the recording on and makes this agent hear the meeting. **Use it** (Listen
   only) sends the transcript in the agent's box with `use it`. **Skip question** and **Jump to ticket** type `skip` and
   `jump <number>`. **Import a transcript** pastes or uploads a text file and sends it with `use it`.
 - **The transcript strip** under the terminal shows each transcribed line with the time it appeared.
-- **Channel**, the switch inside every agent's tab, opens or closes that agent's channel; while open, the live
-  transcript goes into its type box. It can be turned on before any session runs: the agent is then told the
-  session file when one starts.
+- **Hears the meeting**, the switch on every agent's page while the meeting records (see The agent tab, above),
+  turns on or off whether that agent gets the live transcript in its type box. It is no longer inside the agent's
+  tab, and it cannot be turned on while nothing records.
 - **Grilling agents** (shown once consent is ticked) lists the session's grilling agents by tab name, this tab's agent
-  highlighted, each with "Channel open" or "Channel closed"; one opened from here carries a New badge until its
-  channel opens. **Open another grilling agent** starts one more grilling agent with `/grillo-meeting` in the same
-  session and opens its tab: it is told the same session file, who is present and `mode: type`, and starts with its
-  channel closed. Each agent receives the transcript only while its own Channel switch is on, and each takes a
+  highlighted, each with "Hears the meeting" or "Does not hear the meeting"; one opened from here carries a New badge
+  until it hears the meeting. **Open another grilling agent** starts one more grilling agent with `/grillo-meeting` in
+  the same session and opens its tab: it is told the same session file, who is present and `mode: type`, and starts
+  not hearing the meeting. Each agent gets what is said only while "Hears the meeting" is on, on its own page, and each takes a
   different ticket (see Meeting grilling skill, above). If the agent cannot start, the reason shows and you stay on
   this tab.
-- **The tab's name** follows the ticket the agent holds: "Grilling · Live session" until it takes one, then
-  "Grilling · <ticket title>" once it goes quiet after taking it (for example "Grilling · Sample ticket 3"), renamed
-  each time it moves to another ticket (Done, Skip past the last question, Jump), and back to "Grilling · Live
+- **The tab's name** follows the ticket the agent holds: "Interview · Live session" until it takes one, then
+  "Interview · <ticket title>" once it goes quiet after taking it (for example "Interview · Sample ticket 3"), renamed
+  each time it moves to another ticket (Done, Skip past the last question, Jump), and back to "Interview · Live
   session" while it holds none. The Grilling agents card lists the same names. A ticket added during the meeting is
   read afresh, and appears under Jump to ticket too.
 - **The title bar** names the meeting's project while its tab is open, and Map, Tickets and PRD then open on it.
@@ -790,7 +839,7 @@ separate session screen. **Start meeting** on the Map tab starts one (see Starti
   nothing is typed into it. A control (Use it, Skip, Jump, Listen / Type, a presence change, Done, an imported
   transcript) presses Esc first, which closes the menu without picking an option, waits until the screen is quiet,
   then types its line as a new message: the control wins over the menu. Live transcript lines heard while the menu
-  shows are held and typed in order once it has gone, none lost, even if the channel was closed meanwhile. With no menu showing, no Esc is sent, so a running
+  shows are held and typed in order once it has gone, none lost, even if "Hears the meeting" was turned off meanwhile. With no menu showing, no Esc is sent, so a running
   turn is never interrupted. Grillo takes the screen for a menu when the prompt glyph stands beside a number and a full
   stop ("1. Yes"), not right after the input box's rule. The one exception is text Grillo itself typed (a control, a
   transcript line, a message: "2. ...", "1.2.3 ..."), unsent or just sent, with no next numbered option after it: a
@@ -983,7 +1032,7 @@ by hand.
 - **Name the tab:** type a name in "Tab name" (for example "Sample customer email"). "Open agent" stays locked
   while the name is empty or only spaces. Enter in the field does the same as "Open agent".
 - **Open agent** starts the agent in the folder of the current project (see App shell, above; with none, the
-  project opened last on this laptop), in a tab named "Generic · <your name>", and opens that tab. From there it is an ordinary agent tab: the
+  project opened last on this laptop), in a tab named exactly what you typed, and opens that tab. From there it is an ordinary agent tab: the
   agent's terminal and the box under it ("Type to the agent…"); paste the material and say where it came from.
 - **No project open:** the dialog says "Open a project from the Project tab to start a generic agent in it." and
   "Open agent" stays locked.
@@ -1002,7 +1051,7 @@ The Support tab (below) starts it with `/grillo-support` as the first message; a
   open, what an agent tab is for. It reads GitHub and the project folder fresh and **writes nothing**: no issue,
   comment, label or file.
 - **Pass a message to another agent tab on this laptop**: say what it should hear. The support agent shows the exact
-  message and the tab it goes to (`Grilling · Who may lend tools`) and asks Send, Change it or Cancel. Only after
+  message and the tab it goes to (`Interview · Who may lend tools`) and asks Send, Change it or Cancel. Only after
   Send does it write a relay request, and Grillo posts the message into that tab's chat as
   `[from Support, for <your login>] <message>`; the reply shows in that tab.
 - **The relay request** is a fenced block in the support agent's message: ` ```grillo-relay `, then `to: <tab name>`,
@@ -1028,7 +1077,7 @@ the support agent (above).
 - **Open Support:** the first time, Grillo starts the support agent in the folder of the project opened last, with
   `/grillo-support`, in a tab named "Support", and opens that tab. While it starts, the screen shows the "Support
   agent" card and the line "Opening the Support tab: Grillo starts the support agent with `/grillo-support`."
-- **From then on** the Support tab is the agent's own tab: its waiting dot and Open channel switch, kept first
+- **From then on** the Support tab is the agent's own tab, with its waiting dot, kept first
   among the agent tabs. Pressing it again opens the same agent; Grillo never starts a second one. When the agent
   stops, the plain Support tab comes back and starts a new one the next time.
 - **Pass a message on:** ask the support agent to tell another tab something. It shows the message and the tab and
@@ -1138,7 +1187,7 @@ this laptop). A screen may open it on another project.
 
 - **No PRD yet:** says the PRD is written the moment the map is done, and what is still left (open tickets and fog
   items). **Open the map** goes to the map.
-- **Writing:** the screen shows "Writing version <n>" with **Open the writer** while a "Grilling · PRD" tab of this
+- **Writing:** the screen shows "Writing version <n>" with **Open the writer** while a "Interview · PRD" tab of this
   project is still working (no waiting dot), and also when the map is done, no version is kept yet and any agent of
   this project runs: the agent that closed the last ticket writes the PRD in its own tab. When an agent of the
   project goes quiet or stops, the screen reads the versions again and shows the new one. Earlier versions stay
@@ -1152,17 +1201,17 @@ this laptop). A screen may open it on another project.
   self-contained page (styles inlined from the liquid glass tokens, nothing fetched) that opens in any browser. Files
   are named `<repo>-prd-v<n>.md` and `.html`; Grillo asks where to save them.
 - **Regenerate** starts `/grillo-prd regenerate` (the plain command: a member asked for the version) in a new
-  "Grilling · PRD" tab and shows Writing; it is greyed while
+  "Interview · PRD" tab and shows Writing; it is greyed while
   a writer is working. Section renames kept after a refused writer start are sent with it, once (see the structure
   editor under The project screen). **Edit structure and regenerate** opens the structure editor on the Project tab.
-  **Talk to an agent about this PRD** starts `/grillo-prd feedback` in a "Grilling · PRD feedback" tab and opens it.
+  **Talk to an agent about this PRD** starts `/grillo-prd feedback` in a "Interview · PRD feedback" tab and opens it.
 - **A closed (archived) project:** Talk to an agent, Edit structure and regenerate, Regenerate and the score's
   **Rerun** are greyed out, with "Archived: reopen the project to change anything." under the heading. Reading,
   **Open** on any version and every download still work. Reopen the project from the map.
 - **Score (release 3):** above the document, the score of the version on show: the overall mark out of 10, then one
   mark (a badge, green from 8, amber at 5 or below, and a bar) and one comment per quality criterion and per section of
   the PRD structure. Each version in the list shows "Score <n.n>" once scored; one not scored yet says so. **Rerun**
-  starts `/grillo-score` in a new "Grilling · PRD score" tab and shows "Scoring…" until that tab goes quiet, then the
+  starts `/grillo-score` in a new "Interview · PRD score" tab and shows "Scoring…" until that tab goes quiet, then the
   new score. Rerun is offered only on the latest version, the only one `/grillo-score` scores. A score file with a
   mark outside 0 to 10 or an empty name shows as an error in the score panel, and the PRD stays readable. A score
   file that is not JSON, or lacks a field, is refused by the store while it reads the versions, so the whole PRD tab
