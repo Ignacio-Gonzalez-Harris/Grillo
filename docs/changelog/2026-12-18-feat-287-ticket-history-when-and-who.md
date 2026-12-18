@@ -1,0 +1,1 @@
+Every ticket the store reads now says since when it is held and who gave it, and when and by whom it was closed, read from GitHub's own record, so later screens can say "taken 2 days ago" or "Settled 21 Oct"; nothing new is stored and nothing changes on screen yet.

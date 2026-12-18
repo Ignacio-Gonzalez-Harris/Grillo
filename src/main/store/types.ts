@@ -1,8 +1,9 @@
 /**
  * Grillo's records (PRD section 6.1), as every screen and backend sees them. Where each one lives in
  * GitHub is pinned in docs/store-layout.md. A field that may have no value is typed `| null`; nothing is
- * optional by omission, except `damaged`, which only a list item that could not be read carries, and a PRD version's
- * `why`, left out when its file does not say. Every record survives a structured clone, so it crosses IPC unchanged.
+ * optional by omission, except `damaged`, which only a list item that could not be read carries, a PRD version's
+ * `why`, left out when its file does not say, and a ticket's history (`claim`, `closedAt`, `closedBy`), which only a
+ * ticket that was read carries. Every record survives a structured clone, so it crosses IPC unchanged.
  */
 
 /**
@@ -132,6 +133,14 @@ export interface Question {
   answered: boolean;
 }
 
+/** Since when the member holding a ticket holds it, and who gave it to them (docs/store-layout.md, "Ticket history"). */
+export interface TicketClaim {
+  /** When the holder was assigned, exactly as GitHub recorded it. */
+  since: IsoDateTime;
+  /** Who did the assigning: the holder when they took it, another member when it was sent; null when GitHub names nobody. */
+  by: Login | null;
+}
+
 export interface Ticket extends Damage {
   id: TicketId;
   title: string;
@@ -152,6 +161,16 @@ export interface Ticket extends Damage {
   /** Set when the ticket was merged into another (closed as its duplicate). */
   duplicateOf: number | null;
   questions: Question[];
+  /**
+   * Since when and through whom the assignee holds the ticket. Null while the ticket is free or closed, and when
+   * GitHub's record of it cannot be read. Only `getTicket` and `listTickets` fill it: the ticket a change hands back
+   * leaves it out, as "not read here".
+   */
+  claim?: TicketClaim | null;
+  /** When the ticket was closed, exactly as GitHub recorded it; null while it is open, reopened ones included. */
+  closedAt?: IsoDateTime | null;
+  /** Who closed it; null while it is open, and when GitHub names nobody. */
+  closedBy?: Login | null;
 }
 
 /** How an answer reached the store when no member typed it in Grillo: `via:` in the comment header. */
