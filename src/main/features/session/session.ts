@@ -1,12 +1,13 @@
 /**
  * The live grilling session on the host's laptop (PRD section 4.5 items 1-5, section 7 recording consent): who is
- * present, the consent tick, one recording switch that turns audio slices into the session transcript file, and a
+ * present, the consent tick, a recording that starts, pauses and resumes and turns audio slices into the session
+ * transcript file (it knows whether it records, is paused by a person or stopped by itself, and since when), and a
  * per-agent channel that writes the live transcript into an agent's input box and types the protocol messages of
  * `resources/skills/README.md`. A chat agent has no input box: its transcript is held here and goes out with the
  * next protocol message, as one chat message.
  */
 import type { AgentId } from '../../../shared/agents';
-import type { AudioSlice } from '../../../shared/audio';
+import { type AudioSlice, type CaptureSource, isCaptureSource, SLICE_SECONDS } from '../../../shared/audio';
 import type { Unsubscribe } from '../../../shared/ipc';
 import {
   type AgentMode,
@@ -19,6 +20,8 @@ import {
   type SessionState,
   SKIP,
   type SliceCounts,
+  type StopReason,
+  type TranscriptEntry,
   USE_IT,
   type QuestionAtHand,
 } from '../../../shared/session';
@@ -30,6 +33,7 @@ import { type AgentRuntime, ENTER_AFTER_QUIET_MS } from '../agents/runtime';
 import type { SliceListener } from '../audio/slices';
 import type { Transcriber } from '../transcription/transcriber';
 import type { TicketHold } from './holds';
+import { type Halt, halted, NOT_STARTED, PAUSED, type Recording, recordingFacts, resumed } from './recording';
 import { isSilenceFiller } from './silence';
 import type { ReleaseTickets } from './ticket-release';
 
@@ -42,6 +46,8 @@ export const OUTLIER_AFTER_MS = 15_000;
 export const LINE_BREAK = '\n';
 const ENTER = '\r';
 const TRANSCRIPT_LINE_SEPARATOR = '\n';
+/** The sound source of a meeting until the host picks another: the room microphone. */
+const DEFAULT_SOURCE: CaptureSource = 'microphone';
 /** Everything a terminal reads as a key press or an escape code rather than text, line breaks included. */
 // eslint-disable-next-line no-control-regex -- the point is to find control characters
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/g;
@@ -75,6 +81,8 @@ export interface SessionHostDeps {
   releaseTickets?: ReleaseTickets;
   /** Told what went wrong outside any call, for the screens to show: the held tickets could not be read. */
   report?(message: string): void;
+  /** The clock the recording state and the line times read; the computer's when left out. */
+  now?(): Date;
 }
 
 /** One host's session. Every refusal is a `SessionError`. */
@@ -85,8 +93,26 @@ export interface SessionHost {
   setPresent(logins: string[]): Promise<void>;
   /** The host ticks "everyone here agreed"; recorded once, with the login and the time. */
   tickConsent(login: string): Promise<void>;
-  /** On (only after consent): slices are transcribed into the file. Off resolves once the file holds them all. */
+  /** Kept for existing callers: on starts the recording (only after consent) or resumes it, off pauses it. */
   setRecording(on: boolean): Promise<void>;
+  /**
+   * A person pauses the recording; resolves once the file holds every slice heard. Each agent keeps its answer mode
+   * and the words held for it. Changes nothing unless the meeting records.
+   */
+  pause(): Promise<void>;
+  /**
+   * Recording goes on after a pause or a stop by itself (or starts, only after consent): slices are transcribed into
+   * the file again, and the stretch not recorded becomes a marker in the line list. Answers at once, even while
+   * slices heard before the halt still wait for the speech model.
+   */
+  resume(): Promise<void>;
+  /**
+   * The window reports that its capture ended by itself, and which sound stopped arriving. Resolves once the file
+   * holds every slice heard. Changes nothing unless the meeting records.
+   */
+  captureStopped(reason: StopReason): Promise<void>;
+  /** Picks the sound source the meeting records next; refused while it records. */
+  setSource(source: CaptureSource): Promise<void>;
   /** Stops the recording, closes every channel and forgets the session. */
   endSession(): Promise<void>;
   /** Open: each transcribed slice is written into the agent's input box, without Enter. */
@@ -136,10 +162,15 @@ interface RunningSession {
   date: string;
   present: string[];
   consent: Consent | null;
-  transcriptLines: string[];
+  /** The line list: the spoken lines in the order heard, and the markers between them. */
+  entries: TranscriptEntry[];
   /** The transcript as the file last held it. */
   savedTranscript: string;
   slices: SliceCounts;
+  recording: Recording;
+  source: CaptureSource;
+  /** When the last slice that held speech arrived, as an ISO time. */
+  lastSpeechAt: string | null;
 }
 
 interface AgentBox {
@@ -241,7 +272,9 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
   const boxes = new Map<AgentId, AgentBox>();
   /** The agents whose channel is open, in opening order. */
   const channels: AgentId[] = [];
+  const now = deps.now ?? (() => new Date());
 
+  /** Set exactly while the session's recording state is `recording`. */
   let stopListening: Unsubscribe | undefined;
   let heardThisRecording = new Set<string>();
   /** Every slice heard, in order; each link settles once its text is in the transcript or it was left out. */
@@ -262,8 +295,11 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     return result;
   }
 
+  /** The spoken lines only: the markers never reach the session file. */
   function transcriptOf(current: RunningSession): string {
-    return current.transcriptLines.join(TRANSCRIPT_LINE_SEPARATOR);
+    return current.entries
+      .flatMap((entry) => (entry.kind === 'line' ? [entry.text] : []))
+      .join(TRANSCRIPT_LINE_SEPARATOR);
   }
 
   /** Writes the whole transcript; a failure is kept quiet here and shows as an unsaved transcript. */
@@ -504,9 +540,11 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     }
   }
 
-  function apply(current: RunningSession, outcome: SliceOutcome): void {
+  /** What became of a slice that arrived at `heardAt`: a spoken line, a gap marker, or nothing for silence. */
+  function apply(current: RunningSession, outcome: SliceOutcome, heardAt: string): void {
     if (outcome.kind === 'dropped') {
       current.slices.dropped += 1;
+      current.entries.push({ kind: 'gap', at: heardAt });
       return;
     }
     if (outcome.kind === 'silent') {
@@ -514,7 +552,8 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
       return;
     }
     current.slices.transcribed += 1;
-    current.transcriptLines.push(outcome.line);
+    current.entries.push({ kind: 'line', text: outcome.line, at: heardAt });
+    current.lastSpeechAt = heardAt;
     void writeTranscript(current);
     writeSliceToChannels(outcome.line);
   }
@@ -524,15 +563,36 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     if (heardThisRecording.has(key)) return;
     heardThisRecording.add(key);
     current.slices.heard += 1;
+    const heardAt = now().toISOString();
     const outcome = withinOutlierLimit(deps.transcriber, slice.pcm);
-    stream = stream.then(async () => apply(current, await outcome)).catch(() => undefined);
+    stream = stream.then(async () => apply(current, await outcome, heardAt)).catch(() => undefined);
     deps.sliceHeard?.();
   }
 
-  async function stopRecording(current: RunningSession): Promise<void> {
+  /**
+   * Recording starts, or goes on after a pause or a stop by itself: slices are heard again at once, numbered from 0.
+   * The stretch not recorded becomes a marker in the line list, behind every line heard before it; slices from before
+   * the halt may still be with the speech model, and the window opens its capture on this answer, so it never waits
+   * for them.
+   */
+  function record(current: RunningSession): void {
+    if (!current.consent) {
+      throw new SessionError('no-consent', 'Record stays disabled until the host ticks "everyone here agreed"');
+    }
+    if (stopListening) return;
+    const { recording, marker } = resumed(current.recording, now().getTime());
+    current.recording = recording;
+    heardThisRecording = new Set();
+    stopListening = deps.slices.subscribe((slice) => hear(current, slice));
+    if (marker !== undefined) stream = stream.then(() => void current.entries.push(marker));
+  }
+
+  /** Recording halts, by a person or by itself; resolves once the file holds every slice heard. */
+  async function halt(current: RunningSession, as: Halt): Promise<void> {
     if (stopListening) {
       stopListening();
       stopListening = undefined;
+      current.recording = halted(current.recording, now().getTime(), as);
     }
     await saveTranscript(current);
   }
@@ -557,6 +617,7 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
   }
 
   function snapshot(current: RunningSession): SessionState {
+    const { heard, transcribed, silent, dropped } = current.slices;
     return {
       project: current.project,
       id: current.id,
@@ -564,10 +625,14 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
       date: current.date,
       present: [...current.present],
       consent: current.consent ? { ...current.consent } : null,
-      recording: stopListening !== undefined,
+      ...recordingFacts(current.recording, now().getTime()),
       channels: [...channels],
       transcript: transcriptOf(current),
       slices: { ...current.slices },
+      source: current.source,
+      lines: current.entries.map((entry) => ({ ...entry })),
+      lastSpeechAt: current.lastSpeechAt,
+      waitingSeconds: (heard - transcribed - silent - dropped) * SLICE_SECONDS,
     };
   }
 
@@ -589,9 +654,12 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
           date: created.date,
           present: [...created.present],
           consent: created.consent,
-          transcriptLines: [],
+          entries: [],
           savedTranscript: '',
           slices: { heard: 0, transcribed: 0, silent: 0, dropped: 0 },
+          recording: NOT_STARTED,
+          source: DEFAULT_SOURCE,
+          lastSpeechAt: null,
         };
         session = current;
         for (const id of channels) {
@@ -635,21 +703,38 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     async setRecording(on) {
       const current = running();
       if (typeof on !== 'boolean') throw new SessionError('invalid', 'The recording switch is on or off');
-      if (!on) {
-        await stopRecording(current);
-        return;
+      if (on) record(current);
+      else await halt(current, PAUSED);
+    },
+
+    async pause() {
+      await halt(running(), PAUSED);
+    },
+
+    async resume() {
+      record(running());
+    },
+
+    async captureStopped(reason) {
+      const current = running();
+      if (!isCaptureSource(reason)) {
+        throw new SessionError('invalid', `'${String(reason)}' is not a stop reason: microphone or call`);
       }
-      if (!current.consent) {
-        throw new SessionError('no-consent', 'Record stays disabled until the host ticks "everyone here agreed"');
+      await halt(current, { state: 'stopped', reason });
+    },
+
+    async setSource(source) {
+      const current = running();
+      if (!isCaptureSource(source)) {
+        throw new SessionError('invalid', `'${String(source)}' is not a sound source: microphone or call`);
       }
-      if (stopListening) return;
-      heardThisRecording = new Set();
-      stopListening = deps.slices.subscribe((slice) => hear(current, slice));
+      if (stopListening) throw new SessionError('recording', 'Pause the recording to change the sound source');
+      current.source = source;
     },
 
     async endSession() {
       const current = running();
-      await stopRecording(current);
+      await halt(current, PAUSED);
       for (const id of [...channels]) {
         const box = boxes.get(id);
         if (box) closeChannel(box);

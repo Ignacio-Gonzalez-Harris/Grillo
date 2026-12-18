@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PRD_STRUCTURE } from '../defaults';
+import { PROJECT_NAME_MAX_LENGTH } from '../project-name';
 import { StoreError, type NewTicket, type Store, type StoreErrorKind } from '../store';
 import type { Score, TicketId } from '../types';
 import { createMemoryStore, type MemoryStore } from '.';
+import { createMemorySettings } from './settings';
 
 // Every test drives the store through the Store interface; only `addMemberComment` stages GitHub's side.
 const PROJECT = 'example-org/grilling-demo';
@@ -49,7 +51,7 @@ async function projectWithTicket(): Promise<{ store: MemoryStore; ticket: Ticket
 }
 
 describe('in-memory store: the member and their GitHub surroundings', () => {
-  it('reports the GitHub identity with the role and domains of the members file', async () => {
+  it('reports the GitHub identity with the role, domains and dates of the members file: the creator joined at creation, invited by nobody', async () => {
     const { store } = await projectWithTicket();
 
     await expect(store.currentMember(PROJECT)).resolves.toEqual({
@@ -58,6 +60,10 @@ describe('in-memory store: the member and their GitHub surroundings', () => {
       email: 'ada@example.com',
       role: 'developer',
       domains: ['platform'],
+      invitedAt: null,
+      invitedBy: null,
+      joinedAt: START.toISOString(),
+      status: 'joined',
     });
   });
 
@@ -70,6 +76,43 @@ describe('in-memory store: the member and their GitHub surroundings', () => {
 
     expect(await store.listPendingInvitations()).toEqual([]);
     expect(await refusal(store.acceptInvitation(invitation.id))).toBe('not-found');
+  });
+
+  it('declines a pending invitation: it leaves the list, joins no project, and is refused as not found once gone', async () => {
+    const store = createMemoryStore();
+    const [invitation] = await store.listPendingInvitations();
+
+    await store.declineInvitation(invitation.id);
+
+    expect(await store.listPendingInvitations()).toEqual([]);
+    expect(await store.listProjects()).toEqual([]);
+    expect(await refusal(store.declineInvitation(invitation.id))).toBe('not-found');
+    expect(await refusal(store.acceptInvitation(invitation.id))).toBe('not-found');
+  });
+
+  it("names the inviter and the project on an invitation: the seeded names, else the inviter's GitHub name and the folder name", async () => {
+    const invitation = { repository: { owner: 'example-org', name: 'kickoff-notes' }, inviter: 'ben-example', createdAt: '2026-10-20T09:00:00.000Z' };
+    const store = createMemoryStore({
+      seed: { invitations: [{ id: 1, ...invitation, inviterName: 'Ben Example', projectName: 'Kick-off notes' }, { id: 2, ...invitation }] },
+    });
+
+    expect(await store.listPendingInvitations()).toEqual([
+      { id: 1, ...invitation, inviterName: 'Ben Example', projectName: 'Kick-off notes' },
+      { id: 2, ...invitation, inviterName: 'ben-example', projectName: 'kickoff-notes' },
+    ]);
+  });
+
+  it('finds the seeded projects that are not on this laptop, and saves nothing', async () => {
+    const elsewhere = { id: 'example-org/clinic-booking-app-2', name: 'Clinic booking app', owner: 'example-org', isPublic: false, archived: true };
+    const here = { id: 'example-org/grilling-demo', name: 'grilling-demo', owner: 'example-org', isPublic: false, archived: false };
+    const settings = createMemorySettings();
+    const store = createMemoryStore({ settings, seed: { foundProjects: [elsewhere, here] } });
+    await store.createProject({ newRepository: { organisation: 'example-org', name: 'grilling-demo' } });
+    const writes = vi.spyOn(settings, 'set');
+
+    expect(await store.findMyProjects()).toEqual([elsewhere]);
+    expect(writes).not.toHaveBeenCalled();
+    expect(await store.listRecentProjects()).toEqual([]);
   });
 
   it('answers the access level of a repository that is no project yet, and refuses one the member cannot reach', async () => {
@@ -262,8 +305,9 @@ describe('in-memory store: projects', () => {
 });
 
 describe('in-memory store: members', () => {
-  it('adds, reads, updates and removes a member line', async () => {
-    const { store } = await projectWithTicket();
+  it('adds a member as invited, with when and by whom, then reads, updates and removes their line', async () => {
+    const { store, advance } = await projectWithTicket();
+    const invited = { invitedAt: START.toISOString(), invitedBy: 'ada-example', joinedAt: null, status: 'invited' };
 
     expect(await store.getMember(PROJECT, OTHER)).toEqual({
       login: OTHER,
@@ -271,9 +315,11 @@ describe('in-memory store: members', () => {
       email: null,
       role: 'product owner',
       domains: ['product'],
+      ...invited,
     });
+    advance(60_000);
     await store.updateMember(PROJECT, OTHER, { domains: ['product', 'design'] });
-    expect((await store.getMember(PROJECT, OTHER)).domains).toEqual(['product', 'design']);
+    expect(await store.getMember(PROJECT, OTHER)).toMatchObject({ domains: ['product', 'design'], ...invited });
     await store.removeMember(PROJECT, OTHER);
     expect((await store.listMembers(PROJECT)).map((member) => member.login)).toEqual(['ada-example']);
   });
@@ -293,6 +339,98 @@ describe('in-memory store: members', () => {
 
     expect(await refusal(store.addMember('example-org/team-code', { login: OTHER, role: '', domains: [] }))).toBe('forbidden');
     expect(await refusal(store.removeMember('example-org/team-code', 'ada-example'))).toBe('forbidden');
+  });
+});
+
+describe("in-memory store: the project's own name", () => {
+  const TYPED = 'Clinic booking app';
+  const FOLDER = 'clinic-booking-app-2';
+  const NAMED = `example-org/${FOLDER}`;
+
+  it.each([
+    ['a new repository', {}, { newRepository: { organisation: 'example-org', name: FOLDER } }],
+    [
+      'a connected repository',
+      { repositories: [{ repository: { owner: 'example-org', name: FOLDER }, permission: 'write' as const, issuesEnabled: true }] },
+      { connectRepository: { owner: 'example-org', name: FOLDER } },
+    ],
+  ])('keeps the name its creator typed apart from the folder name of %s', async (_case, seed, choice) => {
+    const store = createMemoryStore({ seed });
+
+    const created = await store.createProject({ ...choice, projectName: `  ${TYPED} ` });
+
+    expect(created).toMatchObject({ id: NAMED, name: TYPED, repository: { owner: 'example-org', name: FOLDER } });
+    expect(await store.getProject(NAMED)).toEqual(created);
+    expect(await store.listProjects()).toEqual([created]);
+  });
+
+  it('keeps the name a project already has when its repository is connected again under another name', async () => {
+    const store = createMemoryStore();
+    await store.createProject({ connectRepository: { owner: 'example-org', name: 'team-code' }, projectName: TYPED });
+
+    const again = await store.createProject({ connectRepository: { owner: 'example-org', name: 'team-code' }, projectName: 'Another name' });
+
+    expect(again.name).toBe(TYPED);
+  });
+
+  it.each<[string, unknown]>([
+    ['an empty name', ''],
+    ['a name of spaces only', '   '],
+    ['a name on two lines', 'Clinic\nbooking app'],
+    ['a name longer than allowed', 'a'.repeat(PROJECT_NAME_MAX_LENGTH + 1)],
+    ['a name that is not text', 42],
+    ['a null name', null],
+  ])('refuses %s as invalid, creating no project', async (_case, projectName) => {
+    const store = createMemoryStore();
+    const input = (choice: object) => ({ ...choice, projectName }) as Parameters<Store['createProject']>[0];
+
+    expect(await refusal(store.createProject(input({ newRepository: { organisation: 'example-org', name: FOLDER } })))).toBe('invalid');
+    expect(await refusal(store.createProject(input({ connectRepository: { owner: 'example-org', name: 'team-code' } })))).toBe('invalid');
+    expect(await store.listProjects()).toEqual([]);
+  });
+});
+
+describe("in-memory store: the members' dates", () => {
+  const INVITED_PROJECT = 'example-org/kickoff-notes';
+
+  /** The seeded invitation accepted: the signed-in member's line in that project, as Ben's invitation left it. */
+  async function invitedMember() {
+    const { now, advance } = clock();
+    const store = createMemoryStore({ now });
+    const [invitation] = await store.listPendingInvitations();
+    await store.acceptInvitation(invitation.id);
+    return { store, advance, invited: { invitedAt: invitation.createdAt, invitedBy: invitation.inviter } };
+  }
+
+  it('reads a member who accepted an invitation as invited, with when and by whom, until their own first save', async () => {
+    const { store, invited } = await invitedMember();
+
+    expect(await store.currentMember(INVITED_PROJECT)).toMatchObject({ login: 'ada-example', ...invited, joinedAt: null, status: 'invited' });
+    expect((await store.getProject(INVITED_PROJECT)).members).toMatchObject([{ login: 'ada-example', status: 'invited' }]);
+  });
+
+  it('marks an invited member joined at their own first save, and no later save moves that date', async () => {
+    const { store, advance, invited } = await invitedMember();
+    advance(300_000);
+    const joinedAt = new Date(START.getTime() + 300_000).toISOString();
+
+    const joined = await store.updateMember(INVITED_PROJECT, 'ada-example', { role: 'developer', domains: ['platform'] });
+    advance(60_000);
+    const again = await store.updateMember(INVITED_PROJECT, 'ada-example', { role: 'lead' });
+
+    expect(joined).toMatchObject({ role: 'developer', domains: ['platform'], ...invited, joinedAt, status: 'joined' });
+    expect(again).toEqual({ ...joined, role: 'lead' });
+    expect(await store.listMembers(INVITED_PROJECT)).toEqual([again]);
+  });
+
+  it('changes nothing but the role and the domains, whatever else a save carries', async () => {
+    const { store } = await invitedMember();
+    const joined = await store.updateMember(INVITED_PROJECT, 'ada-example', { role: 'developer' });
+    const patch = { role: 'lead', joinedAt: '2020-01-01T00:00:00.000Z', invitedBy: 'cy-example', status: 'invited', login: 'cy-example' };
+
+    const saved = await store.updateMember(INVITED_PROJECT, 'ada-example', patch);
+
+    expect(saved).toEqual({ ...joined, role: 'lead' });
   });
 });
 
@@ -853,6 +991,34 @@ describe('in-memory store: sources, structure, PRD versions and scores', () => {
     expect(await store.getPrdVersion(PROJECT, 2)).toEqual(second);
     expect((await store.listPrdVersions(PROJECT)).map((version) => version.number)).toEqual([1, 2]);
     expect(await refusal(store.getPrdVersion(PROJECT, 3))).toBe('not-found');
+  });
+
+  it('keeps why a PRD version was written and who asked, and leaves both out when the caller gives none', async () => {
+    const { store } = await projectWithTicket();
+
+    const asked = await store.createPrdVersion(PROJECT, { body: '# PRD v1', appendix: '', why: { reason: 'sections-changed', askedBy: 'ben-example' } });
+    const byItself = await store.createPrdVersion(PROJECT, { body: '# PRD v2', appendix: '', why: { reason: 'all-answered', askedBy: null } });
+    const notRecorded = await store.createPrdVersion(PROJECT, { body: '# PRD v3', appendix: '' });
+
+    expect(asked.why).toEqual({ reason: 'sections-changed', askedBy: 'ben-example' });
+    expect(byItself.why).toEqual({ reason: 'all-answered', askedBy: null });
+    expect(notRecorded).not.toHaveProperty('why');
+    expect(await store.getPrdVersion(PROJECT, 1)).toEqual(asked);
+    expect(await store.listPrdVersions(PROJECT)).toEqual([asked, byItself, notRecorded]);
+  });
+
+  it.each([
+    ['an unknown reason', { reason: 'because', askedBy: 'ben-example' }],
+    ['a member asked, with nobody named', { reason: 'asked', askedBy: null }],
+    ['every question answered, with someone named', { reason: 'all-answered', askedBy: 'ben-example' }],
+    ['a name that is no login', { reason: 'feedback', askedBy: 'Ben Example' }],
+    ['a name longer than any GitHub login', { reason: 'asked', askedBy: 'b'.repeat(40) }],
+    ['null', null],
+  ])('refuses a new PRD version whose why is not a pair Grillo writes: %s', async (_case, why) => {
+    const { store } = await projectWithTicket();
+
+    expect(await refusal(store.createPrdVersion(PROJECT, { body: '# PRD', appendix: '', why: why as never }))).toBe('invalid');
+    expect(await store.listPrdVersions(PROJECT)).toEqual([]);
   });
 
   it('stores a score with its PRD version, replaces it on a rerun, and clears it', async () => {

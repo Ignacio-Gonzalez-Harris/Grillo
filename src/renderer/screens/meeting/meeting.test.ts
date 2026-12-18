@@ -15,9 +15,9 @@ import { createMemoryStore } from '../../../main/store/memory';
 import { createMemorySettings } from '../../../main/store/memory/settings';
 import { createGrilloApi } from '../../../preload/bridge';
 import type { TicketHold } from '../../../main/features/session/holds';
-import type { StartCaptureResult } from '../../../shared/audio';
+import type { CaptureEndReason, StartCaptureResult } from '../../../shared/audio';
 import type { AudioCapture } from '../../audio';
-import { MICROPHONE_ENDED } from '../../audio/capture';
+import { CALL_AUDIO_ENDED, MICROPHONE_ENDED } from '../../audio/capture';
 import { registerScreens, type ScreenModule } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
 import { FakeTerminalView } from '../../components/terminal/fake-terminal-view';
@@ -75,15 +75,15 @@ class FakeCapture implements AudioCapture {
   async stopCapture(): Promise<void> {
     this.calls.push('stop');
   }
-  private readonly endedListeners = new Set<(message: string) => void>();
-  onEnded(listener: (message: string) => void): () => void {
+  private readonly endedListeners = new Set<(message: string, reason: CaptureEndReason) => void>();
+  onEnded(listener: (message: string, reason: CaptureEndReason) => void): () => void {
     this.endedListeners.add(listener);
     return () => this.endedListeners.delete(listener);
   }
   /** The capture stops by itself, as when the microphone is unplugged. */
   end(message: string): void {
     this.calls.push('ended');
-    for (const listener of [...this.endedListeners]) listener(message);
+    for (const listener of [...this.endedListeners]) listener(message, 'microphone-ended');
   }
   listInputDevices = async () => [];
   selectInputDevice = async () => undefined;
@@ -445,6 +445,7 @@ describe('meeting screen: its states', () => {
 
     await click(buttonNamed(sourceChoice(panel()), 'Call audio'));
     expect(sources(panel()).map(({ pressed }) => pressed)).toEqual([false, true]);
+    expect(host.state()?.source).toBe('call');
     await flip(recordSwitch(panel()), true);
 
     expect(capture.calls).toEqual(['start call']);
@@ -453,6 +454,33 @@ describe('meeting screen: its states', () => {
       { label: 'Room microphone', pressed: false, disabled: true },
       { label: 'Call audio', pressed: true, disabled: true },
     ]);
+  });
+
+  it("Paused, Listen: Record off pauses without leaving Listen or sending the agent's box, and Record on again resumes", async () => {
+    const { host, bus, capture, panel, modelReady, startMeeting } = await app();
+    const { pty } = await startMeeting();
+    await modelReady();
+    await flip(checkNamed(cardNamed(panel(), 'Consent'), 'Everyone here agreed'), true);
+    await flip(recordSwitch(panel()), true);
+    await click(buttonNamed(panel(), 'Listen'));
+    bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(6) });
+    await settle();
+    pty.written.length = 0;
+
+    await flip(recordSwitch(panel()), false);
+    expect(host.state()).toMatchObject({ recording: false, recordingState: 'paused' });
+    expect(pty.written).toEqual([]);
+    expect(buttonNamed(panel(), 'Listen').getAttribute('aria-pressed')).toBe('true');
+    await flip(recordSwitch(panel()), true);
+    bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(7) });
+    await settle();
+
+    expect(capture.calls).toEqual(['start microphone', 'stop', 'start microphone']);
+    expect(host.state()?.recordingState).toBe('recording');
+    expect(host.state()?.lines.map(({ kind }) => kind)).toEqual(['line', 'paused', 'line']);
+    expect(buttonNamed(panel(), 'Listen').getAttribute('aria-pressed')).toBe('true');
+    await click(buttonNamed(questionControls(panel()), 'Use it'));
+    expect(pty.written).toEqual([`${LINE_BREAK}Sample words 7.`, `${LINE_BREAK}use it`, ENTER]);
   });
 
   it('switching the source while recording is refused: the choice is locked, with the hint to turn Record off', async () => {
@@ -492,7 +520,7 @@ describe('meeting screen: its states', () => {
     capture.end(MICROPHONE_ENDED);
     await settle();
 
-    expect(host.state()?.recording).toBe(false);
+    expect(host.state()).toMatchObject({ recording: false, recordingState: 'stopped', stopReason: 'microphone' });
     expect(recordSwitch(panel()).checked).toBe(false);
     expect(visible(panel().querySelector('.rec-banner'))).toBe(false);
     expect(text(panel().querySelector('.note.err'))).toBe(MICROPHONE_ENDED);
@@ -502,8 +530,24 @@ describe('meeting screen: its states', () => {
 
     await flip(recordSwitch(panel()), true);
     expect(capture.calls).toEqual(['start microphone', 'ended', 'start microphone']);
-    expect(host.state()?.recording).toBe(true);
+    expect(host.state()).toMatchObject({ recording: true, recordingState: 'recording', stopReason: null });
+    expect(host.state()?.lines.map(({ kind }) => kind)).toEqual(['line', 'not-recorded']);
     expect(panel().querySelector('.note.err')).toBeNull();
+  });
+
+  it('Recording stopped by itself on call audio: the session learns that the call sound stopped', async () => {
+    const { host, capture, panel, modelReady, startMeeting } = await app();
+    await startMeeting();
+    await modelReady();
+    await flip(checkNamed(cardNamed(panel(), 'Consent'), 'Everyone here agreed'), true);
+    await click(buttonNamed(sourceChoice(panel()), 'Call audio'));
+    await flip(recordSwitch(panel()), true);
+
+    capture.end(CALL_AUDIO_ENDED);
+    await settle();
+
+    expect(host.state()).toMatchObject({ recordingState: 'stopped', stopReason: 'call', source: 'call' });
+    expect(text(panel().querySelector('.note.err'))).toBe(CALL_AUDIO_ENDED);
   });
 
   it('Recording stopped by itself while the transcript cannot be saved: the panel says both', async () => {
@@ -557,7 +601,7 @@ describe('meeting screen: its states', () => {
 
     await flip(recordSwitch(panel()), true);
 
-    expect(host.state()?.recording).toBe(false);
+    expect(host.state()).toMatchObject({ recording: false, recordingState: 'stopped', stopReason: 'microphone' });
     expect(recordSwitch(panel()).checked).toBe(false);
     expect(text(panel().querySelector('.note.err'))).toBe('Grillo may not use the microphone. Allow it in Settings.');
   });

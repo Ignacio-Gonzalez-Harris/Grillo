@@ -6,6 +6,7 @@
  * fails the test, so no test can reach the real `gh` or the network.
  */
 import { createGh, type Gh, type ProcessRunner, type RunResult } from '../../gh';
+import type { MemberDates } from '../../member-dates';
 
 export interface FakeIssue {
   id: number;
@@ -73,8 +74,11 @@ export function createFakeIssues(me = 'ada-example') {
   let clock = START;
   const moment = (): string => new Date((clock += 1000)).toISOString();
 
-  function addRepository(id: string, members: { login: string; role?: string; domains?: string[] }[] = [{ login: me, domains: [] }]): FakeIssuesRepository {
-    const lines = members.map(({ login, role = '', domains = [] }) => ({ login, role, domains }));
+  function addRepository(
+    id: string,
+    members: ({ login: string; role?: string; domains?: string[] } & Partial<MemberDates>)[] = [{ login: me, domains: [] }],
+  ): FakeIssuesRepository {
+    const lines = members.map(({ role = '', domains = [], ...line }) => ({ ...line, role, domains }));
     const repository: FakeIssuesRepository = {
       archived: false,
       isPublic: false,

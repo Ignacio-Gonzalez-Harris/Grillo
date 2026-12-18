@@ -67,6 +67,7 @@ export function sessionIdOf(date: Date): string {
 
 /** The Grillo folder's files (docs/store-layout.md), relative to the repository root, with forward slashes. */
 export const GRILLO_FILES = {
+  project: '.grillo/project.json',
   members: '.grillo/members.json',
   structure: '.grillo/structure.json',
   sources: '.grillo/sources',

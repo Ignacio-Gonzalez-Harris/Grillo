@@ -1,20 +1,34 @@
 <!doctype html>
 <!--
   Grillo's download site, published to GitHub Pages from main by .github/workflows/pages.yml. It implements the UX
-  prototype's screen `screen-download-site` (docs/ux/prototypes/grillo/index.html): the screen's own style block is
-  copied below as written, after the prototype's shared rules the screen uses. A public web page, not a version of
-  Grillo (PRD section 10 item 1).
+  prototype's screen `screen-download-site` (docs/ux/prototypes/grillo/index.html), states `pilot`, `mac`, `signed`,
+  `after-download`, `phone` and `no-release`: the prototype's shared rules the screen uses come first, then the
+  screen's own style block as written there. A public web page, not a version of Grillo (PRD section 10 item 1).
+
+  The page states only the facts the owner confirmed (docs/ADRs/adr-ux-redesign.md, section 11): no Claude plan or
+  price, no smallest Windows version, no installer size, no help address, no company and no install time.
 
   data-repository: the repository the installers are published to (electron-builder.yml, publish).
-  data-installers: `unsigned` in the pilot (the "Run anyway" and "Open Anyway" steps show); the signing story sets `signed`.
-  latest-release.js puts the visitor's own system's download button first and fills the release details in.
+  data-installers: `unsigned` in the pilot; `signed` only if Grillo is one day registered with Microsoft and Apple,
+  which is not planned (the pilot line, the security-warning card and the step that confirms the warning then give
+  way to one line).
+  data-system: not written here. latest-release.js sets it to `windows` or `mac`, the system whose install steps are
+  shown; with no script it stays away and both systems' steps are readable.
+  data-device: not written here. latest-release.js sets it to `phone` on a phone or tablet, where neither installer
+  runs: the downloads and the install steps give way to the card that sends the visitor to a computer.
+  data-release: not written here. latest-release.js sets it to `not-found` when it could not read the latest release:
+  the downloads keep their link to the releases page and the page says which file to pick there.
+  latest-release.js makes the visitor's own system the one filled download button, shows that system's install steps
+  (the Windows | Mac switch changes them) and fills in the version, the release day, the installer's file name and
+  where the downloads lead from the latest release. Once a download is pressed it ticks step 1 and marks step 2 as
+  the one to do now.
 -->
 <html lang="en" data-repository="Ignacio-Gonzalez-Harris/Grillo" data-installers="unsigned">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grillo: download</title>
-<meta name="description" content="Grillo turns a first idea, through a guided grilling of the right experts, into a finished, traceable PRD. Download it for Windows or Mac.">
+<meta name="description" content="Grillo turns an idea into a clear written plan for a product. A free desktop app for Windows and Mac.">
 <link rel="icon" type="image/png" href="grillo-logo.png">
 <link rel="stylesheet" href="tokens.css">
 <style>
@@ -39,11 +53,15 @@ body {
 h1, h2, h3, h4 { font-weight: var(--font-weight-strong); line-height: 1.25; }
 h3 { font-size: var(--font-size-l); margin: 0 0 var(--space-3); }
 p { margin: 0 0 var(--space-2); }
-code { font-family: var(--font-family-mono); font-size: var(--font-size-s); background: var(--color-disabled-fill); padding: var(--space-0) var(--space-1); border-radius: var(--radius-s); }
-a { color: var(--color-accent); }
+a { color: var(--color-accent-text); }
+/* Keyboard focus: a solid ring on everything; buttons with a coloured fill get a white inner ring as well. */
 :focus-visible { outline: var(--focus-ring-width) solid var(--color-focus-ring); outline-offset: var(--space-0); }
-.strong { font-weight: var(--font-weight-strong); }
 .m0 { margin: 0; }
+.spacer { flex: 1; }
+.stack { display: grid; gap: var(--space-3); }
+.row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+/* Text for screen readers only: the word behind a glyph or a count. */
+.visually-hidden { position: absolute; width: var(--border-width); height: var(--border-width); margin: calc(var(--border-width) * -1); padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 
 .glass {
   background: var(--color-glass-fill);
@@ -64,37 +82,31 @@ a { color: var(--color-accent); }
   border-radius: var(--radius-m);
   padding: var(--space-4);
 }
-/* Fallback: no backdrop-filter (some Windows set-ups). */
-@supports not ((backdrop-filter: none) or (-webkit-backdrop-filter: none)) {
-  .glass { background: var(--color-glass-fill-fallback); border-color: var(--color-glass-border-fallback); }
-  .glass-strong, .card { background: var(--color-glass-fill-strong-fallback); border-color: var(--color-glass-border-fallback); }
-}
+.card > :last-child { margin-bottom: 0; }
 
-.titlebar { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: var(--border-width) solid var(--color-divider); font-size: var(--font-size-s); color: var(--color-text-muted); flex-wrap: wrap; }
-.titlebar strong { color: var(--color-text); }
-.titlebar .logo { width: var(--size-logo); height: var(--size-logo); }
-.spacer { flex: 1; }
-.row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-
-.btn { font: inherit; text-decoration: none; min-height: var(--size-control-height); padding: 0 var(--space-4); border-radius: var(--radius-pill); border: var(--border-width) solid var(--color-input-border); background: var(--color-glass-fill-strong); color: var(--color-text); cursor: pointer; display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
+.btn { font: inherit; text-decoration: none; min-height: var(--size-control-height); padding: 0 var(--space-4); border-radius: var(--radius-pill); border: var(--border-width) solid var(--color-input-border); background: var(--color-glass-fill-strong); color: var(--color-text); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); white-space: nowrap; }
 .btn:hover { border-color: var(--color-accent); }
 .btn.primary { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-text-on-accent); font-weight: var(--font-weight-strong); }
 .btn.primary:hover { background: var(--color-accent-hover); }
-.btn.sm { min-height: 0; padding: var(--space-1) var(--space-3); font-size: var(--font-size-s); }
+.btn.primary:focus-visible { box-shadow: inset 0 0 0 var(--space-0) var(--color-text-on-accent); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
+.btn.sm { min-height: var(--size-control-height-s); padding: 0 var(--space-3); }
 
-.badge { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-0) var(--space-2); border-radius: var(--radius-pill); font-size: var(--font-size-s); font-weight: var(--font-weight-strong); background: var(--color-disabled-fill); color: var(--color-text-muted); white-space: nowrap; }
-.badge.ok { background: var(--color-success-soft); color: var(--color-success); }
-.badge.warn { background: var(--color-warning-soft); color: var(--color-warning); }
-.badge.info { background: var(--color-accent-soft); color: var(--color-accent); }
-.tag { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-0) var(--space-2); border-radius: var(--radius-pill); font-size: var(--font-size-s); color: var(--color-text); white-space: nowrap; }
-.tag.d1 { background: var(--color-tag-1); } .tag.none { background: var(--color-tag-none); }
-.code-chip { font-family: var(--font-family-mono); font-size: var(--font-size-s); color: var(--color-accent); background: var(--color-accent-soft); padding: var(--space-0) var(--space-1); border-radius: var(--radius-s); white-space: nowrap; }
-.sdot { display: inline-block; width: var(--size-dot); height: var(--size-dot); border-radius: var(--radius-pill); background: var(--color-text-disabled); flex: none; }
-.sdot.ok { background: var(--color-success); } .sdot.warn { background: var(--color-warning); }
+/* Status pills: the word is always there, colour only supports it. */
+.badge { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-0) var(--space-2); border-radius: var(--radius-pill); border: var(--border-width) solid transparent; font-size: var(--font-size-s); font-weight: var(--font-weight-strong); background: var(--color-disabled-fill); color: var(--color-text-muted); white-space: nowrap; }
+.badge.info { background: var(--color-accent-soft); color: var(--color-accent-text); }
+.badge.ok { background: var(--color-success-soft); color: var(--color-success-text); }
+.badge.warn { background: var(--color-warning-soft); color: var(--color-warning-text); }
 
-.note { padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-accent-soft); }
-.note.warn { background: var(--color-warning-soft); }
-.note > :last-child { margin-bottom: 0; }
+.seg { display: inline-flex; justify-self: start; flex-wrap: wrap; padding: var(--space-0); gap: var(--space-0); border-radius: var(--radius-pill); background: var(--color-disabled-fill); border: var(--border-width) solid var(--color-divider); }
+.seg button, .seg a { font: inherit; text-decoration: none; display: inline-flex; align-items: center; gap: var(--space-2); border: 0; background: none; padding: 0 var(--space-4); border-radius: var(--radius-pill); color: var(--color-text-muted); cursor: pointer; min-height: var(--size-control-height-s); }
+.seg button[aria-pressed="true"], .seg a[aria-current="page"] { background: var(--color-glass-fill-strong-fallback); color: var(--color-text); font-weight: var(--font-weight-strong); box-shadow: 0 var(--border-width) var(--space-1) var(--color-glass-shadow); }
+
+.note { padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); border: var(--border-width) solid transparent; background: var(--color-accent-soft); }
+
+summary { cursor: pointer; }
+details > summary { font-weight: var(--font-weight-strong); }
+details[open] > summary { margin-bottom: var(--space-2); }
 
 .rows { list-style: none; margin: 0; padding: 0; }
 .rows > li { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: flex-start; justify-content: space-between; padding: var(--space-3) 0; border-bottom: var(--border-width) solid var(--color-divider); }
@@ -103,20 +115,47 @@ a { color: var(--color-accent); }
 ol.steps { margin: var(--space-2) 0; padding-left: var(--space-5); }
 ol.steps li { margin-bottom: var(--space-1); }
 
-.tabbar { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-4); border-bottom: var(--border-width) solid var(--color-divider); overflow-x: auto; }
-.tab { font: inherit; display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--size-control-height); padding: 0 var(--space-3); border-radius: var(--radius-pill); color: var(--color-text-muted); white-space: nowrap; border: var(--border-width) solid transparent; background: none; }
-.tab.active { background: var(--color-glass-fill-strong); color: var(--color-text); border-color: var(--color-glass-border); box-shadow: 0 var(--border-width) var(--space-2) var(--color-glass-shadow); font-weight: var(--font-weight-strong); }
-.tab .dot { width: var(--size-dot); height: var(--size-dot); border-radius: var(--radius-pill); background: var(--color-attention-dot); flex: none; }
-.tab-sep { width: var(--border-width); align-self: stretch; background: var(--color-divider); margin: 0 var(--space-2); flex: none; }
+.titlebar { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: var(--border-width) solid var(--color-divider); font-size: var(--font-size-s); color: var(--color-text-muted); flex-wrap: wrap; }
+.titlebar strong { color: var(--color-text); }
+.titlebar .logo { width: var(--size-logo); height: var(--size-logo); }
+
+/* Solid panels: no backdrop-filter (some Windows set-ups), or the visitor asked for less see-through. */
+@supports not ((backdrop-filter: none) or (-webkit-backdrop-filter: none)) {
+  .glass { background: var(--color-glass-fill-fallback); border-color: var(--color-glass-border-fallback); }
+  .glass-strong, .card { background-color: var(--color-glass-fill-strong-fallback); }
+  .glass-strong, .card { border-color: var(--color-glass-border-fallback); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--color-glass-fill-fallback); border-color: var(--color-glass-border-fallback); }
+  .glass-strong, .card { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--color-glass-fill-strong-fallback); }
+  .glass-strong, .card { border-color: var(--color-glass-border-fallback); }
+}
+/* More contrast asked for: solid panels by default, and every panel edge twice as thick. */
+@media (prefers-contrast: more) {
+  .glass { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--color-glass-fill-fallback); border: calc(var(--border-width) * 2) solid var(--color-glass-border-fallback); }
+  .glass-strong, .card { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--color-glass-fill-strong-fallback); }
+  .glass-strong, .card { border: calc(var(--border-width) * 2) solid var(--color-glass-border-fallback); }
+  .btn { border-color: var(--color-text); }
+}
+/* Forced colours (Windows contrast themes) drop every fill, so pills, notes and cards get an edge to stay visible. */
+@media (forced-colors: active) {
+  .badge, .note, .card { border: var(--border-width) solid CanvasText; }
+  .seg button[aria-pressed="true"], .seg a[aria-current="page"] { border: var(--border-width) solid Highlight; outline: var(--border-width) solid Highlight; }
+}
+/* Narrow width (breakpoint-narrow in tokens.css). */
+@media (max-width: 760px) {
+  .rows .grow { flex-basis: 100%; }
+}
 </style>
 <style data-screen="screen-download-site">
-/* ===== Screen 9, the download site (GitHub Pages): a landing page in the liquid glass theme. =====
-   Every colour, spacing and size is a token; nothing moves unless the visitor's system allows motion. */
+/* ===== The download site (a public web page, not a version of Grillo): a landing page in the liquid glass theme. =====
+   Every colour, spacing and size is a token; nothing moves unless the visitor's system allows motion.
+   The layout has no width breakpoints of its own: every grid folds to one column by itself when its columns no longer
+   fit (auto-fit with a token minimum), so the same rules serve a laptop and a phone. */
 .dl-page {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  container: dl-page / inline-size;
   display: grid;
   gap: var(--space-7);
   padding: var(--space-7) var(--space-7) var(--space-6);
@@ -134,7 +173,7 @@ ol.steps li { margin-bottom: var(--space-1); }
 @keyframes dl-drift-a { from { transform: translate(0, 0) scale(1); } to { transform: translate(14%, 9%) scale(1.18); } }
 @keyframes dl-drift-b { from { transform: translate(0, 0) scale(1.12); } to { transform: translate(-16%, -7%) scale(0.94); } }
 
-/* Line icons drawn inline, in the colour of the text around them. */
+/* Line icons drawn inline, in the colour of the text around them; a disc holds an icon or a step number. */
 .dl-icon { width: var(--size-icon); height: var(--size-icon); flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .dl-disc {
   position: relative;
@@ -144,14 +183,18 @@ ol.steps li { margin-bottom: var(--space-1); }
   display: grid;
   place-items: center;
   border-radius: var(--radius-pill);
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   background: var(--color-accent-soft);
   border: var(--border-width) solid var(--color-glass-border);
+  font-size: var(--font-size-l);
+  font-weight: var(--font-weight-strong);
   box-shadow: inset 0 var(--border-width) 0 var(--color-glass-highlight), 0 var(--shadow-offset-y) var(--shadow-blur) var(--color-glass-shadow);
 }
+/* Small print that is still read to act: muted, body size (no small coloured text on glass). */
+.dl-fine { margin: 0; color: var(--color-text-muted); }
 
-/* ---------- Hero ---------- */
-.dl-hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: var(--space-7); align-items: center; }
+/* ---------- Hero: what Grillo is, one download button, the requirements line ---------- */
+.dl-hero { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--size-list-column)), 1fr)); gap: var(--space-7); align-items: center; }
 .dl-hero-text { display: grid; gap: var(--space-4); justify-items: start; }
 .dl-brand { display: flex; align-items: center; gap: var(--space-4); }
 .dl-logo { width: var(--size-logo-hero); height: var(--size-logo-hero); filter: drop-shadow(0 var(--shadow-offset-y) var(--shadow-blur) var(--color-glass-shadow)); }
@@ -165,9 +208,10 @@ ol.steps li { margin-bottom: var(--space-1); }
   background-clip: text;
   -webkit-text-fill-color: transparent;
 }
-.dl-pitch { font-size: var(--font-size-xl); line-height: 1.35; margin: 0; }
-.dl-sub { margin: 0; color: var(--color-text-muted); }
-.dl-downloads { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-2); }
+.dl-pitch { font-size: var(--font-size-xl); font-weight: var(--font-weight-strong); line-height: 1.3; margin: 0; }
+.dl-sub { margin: 0; font-size: var(--font-size-l); max-width: var(--size-doc-measure); }
+.dl-cta { display: grid; gap: var(--space-2); justify-items: start; margin-top: var(--space-2); }
+/* The download button: the largest control of the page, filled, one per place it appears. */
 .dl-btn {
   display: inline-flex;
   align-items: center;
@@ -176,36 +220,32 @@ ol.steps li { margin-bottom: var(--space-1); }
   padding: var(--space-2) var(--space-5) var(--space-2) var(--space-4);
   border-radius: var(--radius-pill);
   text-decoration: none;
-  color: var(--color-text);
   font-size: var(--font-size-l);
   font-weight: var(--font-weight-strong);
   line-height: 1.2;
-  background: var(--color-glass-fill-strong);
-  border: var(--border-width) solid var(--color-glass-border);
-  box-shadow: 0 var(--shadow-offset-y) var(--shadow-blur) var(--color-glass-shadow), inset 0 var(--border-width) 0 var(--color-glass-highlight);
+  background: var(--color-accent);
+  border: var(--border-width) solid var(--color-accent);
+  color: var(--color-text-on-accent);
+  box-shadow: 0 var(--shadow-offset-y) var(--shadow-blur) var(--color-glass-shadow), inset 0 var(--border-width) 0 var(--color-glass-border);
 }
-.dl-btn:hover { border-color: var(--color-accent); }
-.dl-btn small { display: block; font-size: var(--font-size-s); font-weight: var(--font-weight-regular); color: var(--color-text-muted); overflow-wrap: anywhere; }
-.dl-btn-own { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-text-on-accent); box-shadow: 0 var(--shadow-offset-y) var(--shadow-blur) var(--color-focus-ring), inset 0 var(--border-width) 0 var(--color-glass-border); }
-.dl-btn-own:hover { background: var(--color-accent-hover); border-color: var(--color-accent-hover); }
-.dl-btn-own small { color: var(--color-text-on-accent); }
-.dl-release { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); margin: 0; font-size: var(--font-size-s); color: var(--color-text-muted); }
-.dl-release [data-release-line] { overflow-wrap: anywhere; }
-.dl-release a { font-weight: var(--font-weight-strong); }
+.dl-btn:hover { background: var(--color-accent-hover); border-color: var(--color-accent-hover); }
+.dl-btn:focus-visible { box-shadow: inset 0 0 0 var(--space-0) var(--color-text-on-accent); }
+.dl-btn small { display: block; font-size: var(--font-size-s); font-weight: var(--font-weight-regular); color: var(--color-text-on-accent); }
+.dl-release { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin: 0; color: var(--color-text-muted); }
+/* On a phone the button gives way to a card that sends the visitor to a computer. */
+.dl-phone-card { justify-self: stretch; }
+.dl-phone-card .actions { justify-content: flex-start; }
 
-/* The illustrative app window in the hero: tokens and prototype parts only, no screenshot. */
-.dl-mock-wrap { position: relative; padding-bottom: var(--space-7); }
-.dl-mock { overflow: hidden; font-size: var(--font-size-s); }
+/* The picture of the app in the hero: tokens and prototype parts only, no screenshot, no codes. */
+.dl-mock-wrap { position: relative; padding-bottom: calc(var(--space-7) * 2); }
+.dl-mock { overflow: hidden; }
 .dl-mock .titlebar { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; }
-.dl-mock .tabbar { overflow: hidden; }
-.dl-mock .tab { min-height: var(--size-switch-height); padding: var(--space-1) var(--space-3); }
 .dl-mock-body { display: grid; gap: var(--space-3); padding: var(--space-4); }
-.dl-mock-dest { display: grid; gap: var(--space-1); justify-items: start; padding: var(--space-3); border-radius: var(--radius-m); background: var(--color-glass-fill-strong); border: var(--border-width) solid var(--color-glass-border); }
-.dl-mock .rows > li { padding: var(--space-2) 0; align-items: center; flex-wrap: nowrap; }
-.dl-mock .rows .grow { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dl-mock-goal { margin: 0; padding: var(--space-3); border-radius: var(--radius-m); background: var(--color-glass-fill-strong); border: var(--border-width) solid var(--color-glass-border); }
+.dl-mock .rows > li { padding: var(--space-2) 0; align-items: center; }
 .dl-mock-float {
   position: absolute;
-  left: calc(-1 * var(--space-6));
+  left: calc(-1 * var(--space-5));
   bottom: 0;
   display: grid;
   gap: var(--space-2);
@@ -214,35 +254,76 @@ ol.steps li { margin-bottom: var(--space-1); }
   border-radius: var(--radius-m);
   box-shadow: 0 var(--shadow-offset-y) var(--shadow-blur) var(--color-glass-shadow);
 }
-.dl-mock-float .who { display: flex; align-items: center; gap: var(--space-2); font-size: var(--font-size-s); font-weight: var(--font-weight-strong); color: var(--color-text-muted); }
+.dl-mock-float .who { font-size: var(--font-size-s); font-weight: var(--font-weight-strong); color: var(--color-text-muted); }
+
+/* ---------- "Invited by a colleague?": a strip directly under the hero ---------- */
+.dl-invited { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); padding: var(--space-4) var(--space-5); }
+.dl-invited .dl-invited-text { flex: 1; min-width: min(100%, calc(var(--size-side-column) * 0.8)); display: grid; gap: var(--space-1); }
+.dl-invited h2 { margin: 0; font-size: var(--font-size-l); }
+.dl-invited p { margin: 0; }
 
 /* ---------- Sections ---------- */
 .dl-section { display: grid; gap: var(--space-5); }
 .dl-section-head { display: grid; gap: var(--space-1); justify-items: center; text-align: center; }
-.dl-eyebrow { margin: 0; font-size: var(--font-size-s); font-weight: var(--font-weight-strong); color: var(--color-accent); text-transform: uppercase; }
+.dl-eyebrow { margin: 0; font-size: var(--font-size-m); font-weight: var(--font-weight-strong); color: var(--color-accent-text); text-transform: uppercase; }
 .dl-section-head h2 { margin: 0; font-size: var(--font-size-xl); }
 .dl-section-head p { margin: 0; color: var(--color-text-muted); }
+.dl-section-head .seg { justify-self: center; margin-top: var(--space-2); }
+.dl-card { display: grid; gap: var(--space-4); align-content: start; padding: var(--space-5); }
+.dl-card > p { margin: 0; }
+.dl-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.dl-card h3, .dl-feature h3, .dl-step h3 { margin: 0; font-size: var(--font-size-l); }
 
-/* What Grillo is: a grid of glass feature cards. */
-.dl-features { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
+/* "Before you start" and "Where your data goes": rows of icon, text and, where there is one, a link button. */
+.dl-need { list-style: none; margin: 0; padding: 0; }
+.dl-need > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); padding: var(--space-4) 0; border-bottom: var(--border-width) solid var(--color-divider); }
+.dl-need > li:first-child { padding-top: 0; }
+.dl-need > li:last-child { border-bottom: 0; padding-bottom: 0; }
+.dl-need-text { flex: 1; min-width: min(100%, calc(var(--size-side-column) * 0.6)); display: grid; gap: var(--space-1); }
+.dl-need-text p { margin: 0; color: var(--color-text-muted); }
+.dl-need-text .dl-cost, .dl-need-text .dl-line { color: var(--color-text); }
+.dl-need-text .dl-line { font-size: var(--font-size-l); }
+
+/* ---------- Install: the security-warning card, then one numbered sequence ---------- */
+.dl-install { display: grid; gap: var(--space-4); }
+/* Amber edge: this card is the one thing on the page that needs the visitor's attention. */
+.dl-warn { border-left: var(--focus-ring-width) solid var(--color-warning); }
+.dl-warn-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--size-side-column) * 0.8)), 1fr)); gap: var(--space-4); }
+.dl-warn-steps > li { display: grid; gap: var(--space-3); align-content: start; }
+.dl-warn-steps p { margin: 0; }
+/* A small drawing of a system dialog, so the visitor recognises it. The control to click is outlined in accent. */
+.dl-dialog { display: grid; gap: var(--space-2); align-content: start; padding: var(--space-3) var(--space-4); border-radius: var(--radius-s); border: var(--border-width) solid var(--color-input-border); background: var(--color-glass-fill-strong-fallback); font-size: var(--font-size-s); color: var(--color-text); }
+.dl-dialog.win { background: linear-gradient(var(--color-tag-1), var(--color-tag-1)), var(--color-glass-fill-strong-fallback); }   /* The real box is blue; the soft blue tint hints at it. */
+.dl-dialog-title { font-size: var(--font-size-m); font-weight: var(--font-weight-strong); }
+.dl-dialog-btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-1); }
+.dl-key { display: inline-flex; align-items: center; padding: var(--space-1) var(--space-3); border-radius: var(--radius-s); border: var(--border-width) solid var(--color-input-border); background: var(--color-glass-fill-strong-fallback); }
+.dl-click { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: var(--space-0); border-radius: var(--radius-s); font-weight: var(--font-weight-strong); }
+span.dl-click:not(.dl-key) { padding: 0 var(--space-1); text-decoration: underline; }
+/* The numbered sequence: a disc per step, joined by a dashed line. */
+.dl-seq { list-style: none; margin: 0; padding: 0; display: grid; }
+.dl-seq > li { position: relative; display: grid; grid-template-columns: var(--size-icon-disc) minmax(0, 1fr); gap: var(--space-4); padding-bottom: var(--space-5); }
+.dl-seq > li:last-child { padding-bottom: 0; }
+.dl-seq > li:not(:last-child)::before { content: ""; position: absolute; top: calc(var(--size-icon-disc) + var(--space-1)); bottom: var(--space-1); left: calc(var(--size-icon-disc) / 2); border-left: var(--border-width) dashed var(--color-accent); }
+.dl-seq-body { display: grid; gap: var(--space-2); justify-items: start; align-content: start; padding-top: var(--space-2); }
+.dl-seq-body h3 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.dl-seq-body p { margin: 0; color: var(--color-text-muted); }
+.dl-seq > li.done .dl-disc { background: var(--color-success-soft); color: var(--color-success-text); }
+/* The step to do now, after the download started. */
+.dl-seq > li[aria-current="step"] .dl-seq-body { justify-self: stretch; padding: var(--space-4); border-radius: var(--radius-m); border: var(--border-width) solid var(--color-accent); background: var(--color-accent-soft); }
+.dl-seq > li[aria-current="step"] .dl-seq-body p { color: var(--color-text); }
+.dl-seq > li[aria-current="step"] .dl-disc { background: var(--color-accent); color: var(--color-text-on-accent); }
+
+/* ---------- What Grillo is: three feature cards ---------- */
+.dl-features { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--size-side-column) * 0.75)), 1fr)); gap: var(--space-4); }
 .dl-feature { display: grid; gap: var(--space-3); align-content: start; padding: var(--space-5); }
-.dl-feature h3, .dl-step h3, .dl-card h3 { margin: 0; font-size: var(--font-size-l); }
 .dl-feature p { margin: 0; color: var(--color-text-muted); }
 
-/* How it works: a numbered flow, joined by a dashed line. */
-.dl-flow-panel { padding: var(--space-6) var(--space-4); }
-.dl-flow { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); row-gap: var(--space-5); }
-.dl-step { position: relative; display: grid; gap: var(--space-2); justify-items: center; align-content: start; text-align: center; padding: 0 var(--space-3); }
-.dl-step:not(:last-child)::after {
-  content: "";
-  position: absolute;
-  top: calc(var(--size-icon-disc) / 2);
-  left: calc(50% + var(--size-icon-disc) / 2 + var(--space-2));
-  width: calc(100% - var(--size-icon-disc) - var(--space-4));
-  border-top: var(--border-width) dashed var(--color-accent);
-}
+/* ---------- How it works: five outcomes, each marked with who does it ---------- */
+.dl-flow-panel { padding: var(--space-5) var(--space-4); }
+.dl-flow { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--size-side-column) / 2)), 1fr)); gap: var(--space-5) var(--space-3); }
+.dl-step { display: grid; gap: var(--space-2); justify-items: center; align-content: start; text-align: center; padding: 0 var(--space-1); }
 .dl-step h3 { font-size: var(--font-size-m); margin-top: var(--space-1); }
-.dl-step p { margin: 0; font-size: var(--font-size-s); color: var(--color-text-muted); }
+.dl-step p { margin: 0; color: var(--color-text-muted); }
 .dl-num {
   position: absolute;
   top: calc(-1 * var(--space-1));
@@ -259,38 +340,29 @@ ol.steps li { margin-bottom: var(--space-1); }
   box-shadow: 0 var(--border-width) var(--space-1) var(--color-glass-shadow);
 }
 
-/* Install: what you need first, then the steps per system. */
-.dl-install { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); align-items: start; }
-.dl-card { display: grid; gap: var(--space-3); align-content: start; padding: var(--space-5); }
-.dl-card-head { display: flex; align-items: center; gap: var(--space-3); }
-.dl-card .steps { margin: 0; font-size: var(--font-size-m); }
-.dl-card .steps li { margin-bottom: var(--space-2); }
-.dl-card .steps li:last-child { margin-bottom: 0; }
-.dl-need { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
-.dl-need li { display: flex; gap: var(--space-3); align-items: flex-start; }
-.dl-need .dl-icon { color: var(--color-accent); }
+/* ---------- Stuck?: three fold-out answers and one contact line ---------- */
+.dl-stuck details { padding: var(--space-3) 0; border-bottom: var(--border-width) solid var(--color-divider); }
+.dl-stuck details:first-of-type { padding-top: 0; }
+.dl-stuck summary { font-size: var(--font-size-l); }
+.dl-stuck .steps { margin-bottom: 0; }
 
-.dl-footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding-top: var(--space-5); border-top: var(--border-width) solid var(--color-divider); font-size: var(--font-size-s); color: var(--color-text-muted); }
-.dl-byline { font-size: var(--font-size-s); color: var(--color-text-muted); }
+.dl-footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding-top: var(--space-5); border-top: var(--border-width) solid var(--color-divider); color: var(--color-text-muted); }
 .dl-footer .logo { width: var(--size-logo); height: var(--size-logo); }
 
-/* ---------- Phone width (breakpoint-narrow in tokens.css, measured on the page itself) ---------- */
-@container dl-page (max-width: 760px) {
-  .dl-hero, .dl-features, .dl-install { grid-template-columns: minmax(0, 1fr); }
-  .dl-hero { gap: var(--space-6); }
-  .dl-pitch { font-size: var(--font-size-l); }
-  .dl-downloads, .dl-btn { width: 100%; }
-  .dl-mock-wrap { padding-bottom: 0; display: grid; gap: var(--space-3); }
-  .dl-mock-float { position: static; max-width: none; }
-  .dl-flow { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
-  .dl-step { grid-template-columns: var(--size-icon-disc) minmax(0, 1fr); column-gap: var(--space-4); row-gap: var(--space-1); justify-items: start; text-align: left; padding: 0 0 var(--space-5); }
-  .dl-step:last-child { padding-bottom: 0; }
-  .dl-step .dl-disc { grid-row: span 2; }
-  .dl-step h3 { margin-top: var(--space-3); }
-  .dl-step:not(:last-child)::after { top: calc(var(--size-icon-disc) + var(--space-1)); bottom: var(--space-1); left: calc(var(--size-icon-disc) / 2); width: 0; border-top: 0; border-left: var(--border-width) dashed var(--color-accent); }
-}
+/* ---------- Narrow screens (breakpoint-narrow in tokens.css): less padding; the grids fold by themselves ---------- */
 @media (max-width: 760px) {
   .dl-page { padding: var(--space-6) var(--space-4); gap: var(--space-6); }
+  .dl-mock-wrap { padding-bottom: 0; display: grid; gap: var(--space-3); }
+  .dl-mock-float { position: static; max-width: none; }
+  .dl-btn { width: 100%; }
+}
+
+/* ---------- Windows contrast themes: the name is plain solid text, the glow is gone, every drawn part keeps an edge ---------- */
+@media (forced-colors: active) {
+  .dl-hero h1 { background: none; -webkit-text-fill-color: CanvasText; color: CanvasText; }
+  .dl-glow { display: none; }
+  .dl-btn, .dl-disc, .dl-dialog, .dl-key, .dl-num { border: var(--border-width) solid CanvasText; }
+  .dl-click { outline-color: Highlight; }
 }
 
 /* ---------- Motion: only when the visitor's system allows it; with reduced motion asked for, nothing moves ---------- */
@@ -305,8 +377,28 @@ ol.steps li { margin-bottom: var(--space-1); }
 /* The landing page fills the browser window (its sections stay their own height, packed at the top); its content keeps
    to the widest a screen's content grows. */
 .dl-page { min-height: 100vh; grid-template-columns: minmax(0, var(--size-content-max)); justify-content: center; align-content: start; }
-/* Pilot (unsigned) and signed release: data-installers on <html> picks which parts show. */
+/* Pilot (unsigned) and registered (signed) version: data-installers on <html> picks which parts show. */
 html[data-installers="signed"] .unsigned-only, html:not([data-installers="signed"]) .signed-only { display: none; }
+/* Until the release day is read, the dot that follows it stays away too. */
+.dl-release [hidden] + [aria-hidden] { display: none; }
+/* The install steps of one system at a time: the page script marks the system on <html> (data-system) and the
+   Windows | Mac switch changes it. With no script nothing is marked, so both systems' steps stay readable, each under
+   its own name, and the switch, which could do nothing, stays away. */
+html[data-system="windows"] [data-install="mac"], html[data-system="mac"] [data-install="windows"] { display: none; }
+html[data-system] .dl-system-name, html:not([data-system]) .dl-section-head .seg { display: none; }
+/* The control a drawing outlines stays on one line, so its outline reads as one control. */
+.dl-click { white-space: nowrap; }
+/* A phone or tablet (the page script marks it on <html>, data-device): the downloads, the lines about them and the
+   install steps stay away, and the card that sends the visitor to a computer shows. With no script nothing is marked. */
+html[data-device="phone"] .computer-only, html[data-device="phone"] [data-install], html:not([data-device="phone"]) .phone-only { display: none; }
+/* The newest version could not be read (data-release on <html>): step 1 says which file to pick on the releases page. */
+html:not([data-release="not-found"]) .no-release-only { display: none; }
+/* Once a download is pressed, step 1 is ticked: its number and its button give way to the tick, the file's name and
+   the line that offers the download again. Step 2 is then the one to do now. */
+.dl-seq > li:not(.done) .started-only, .dl-seq > li.done .not-started-only, .dl-seq > li.done .dl-btn { display: none; }
+.dl-seq > li:not([aria-current="step"]) .now-only { display: none; }
+/* The page moves to the numbered steps when a download is pressed: they keep a little air above them. */
+.dl-install > .dl-card { scroll-margin-top: var(--space-4); }
 </style>
 </head>
 <body>
@@ -315,84 +407,375 @@ html[data-installers="signed"] .unsigned-only, html:not([data-installers="signed
 
   <header class="dl-hero">
     <div class="dl-hero-text">
-      <span class="badge warn unsigned-only" data-release-badge="unsigned">Pilot release</span>
-      <span class="badge ok signed-only" data-release-badge="signed">Signed for Windows and Mac</span>
       <div class="dl-brand"><img class="dl-logo" src="grillo-logo.png" alt=""><h1>Grillo</h1></div>
-      <p class="dl-pitch">From the first statement of an idea, through a guided grilling of the right experts, to a finished, traceable PRD.</p>
-      <p class="dl-sub">A desktop app for Windows and Mac.</p>
-      <div class="dl-downloads">
-        <a class="dl-btn dl-btn-own" data-download="windows" href="https://github.com/Ignacio-Gonzalez-Harris/Grillo/releases/latest"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg><span>Download for Windows<small data-file="windows">Windows installer (.exe)</small></span></a>
-        <a class="dl-btn dl-btn-own" data-download="mac" href="https://github.com/Ignacio-Gonzalez-Harris/Grillo/releases/latest"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg><span>Download for Mac<small data-file="mac">Mac disk image (.dmg)</small></span></a>
+      <p class="dl-pitch">Grillo turns an idea into a clear written plan for a product.</p>
+      <p class="dl-sub">It asks each expert only the questions they can answer, in a meeting or in their own time, and writes the plan from the answers. A free desktop app for Windows and Mac.</p>
+      <div class="card glass-strong stack dl-phone-card phone-only">
+        <p class="m0"><strong>Grillo runs on Windows and Mac computers.</strong> Open this page on your laptop.</p>
+        <div class="actions">
+          <button type="button" class="btn" data-copy-link>Copy link</button>
+          <a class="btn primary" data-email-link>Email me this link</a>
+          <span role="status" data-copy-status></span>
+        </div>
       </div>
-      <p class="dl-release"><span data-release-line>The latest release and its installers are on GitHub.</span><a data-all-releases href="https://github.com/Ignacio-Gonzalez-Harris/Grillo/releases">All releases on GitHub</a></p>
+      <div class="dl-cta">
+        <a class="dl-btn computer-only" data-own-system data-download="windows" href="https://github.com/Ignacio-Gonzalez-Harris/Grillo/releases/latest"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg><span><span data-download-label>Download for Windows</span><small data-version-line>Free</small></span></a>
+        <p class="dl-fine computer-only"><span data-other-system-question>Using a Mac?</span> <a data-other-system data-download="mac" href="https://github.com/Ignacio-Gonzalez-Harris/Grillo/releases/latest">Download for Mac</a></p>
+        <p class="note computer-only" role="status" data-no-release-line hidden></p>
+        <p class="dl-fine">Works on Windows and Mac. Capturing the call audio on a Mac needs macOS 14.2 or later.</p>
+        <span class="badge unsigned-only computer-only">Pilot version: shared with a small group first</span>
+        <p class="dl-fine signed-only computer-only">Checked by Microsoft and Apple: no security warning.</p>
+      </div>
+      <p class="dl-release"><span data-release-day hidden></span><span aria-hidden="true">·</span><a data-all-releases href="https://github.com/Ignacio-Gonzalez-Harris/Grillo/releases">Older versions</a></p>
     </div>
-    <div class="dl-mock-wrap" data-app-mock role="img" aria-label="An illustration of the Grillo window: a project's map with settled and open questions, and a grilling agent asking a question">
+    <div class="dl-mock-wrap" data-app-mock role="img" aria-label="A picture of the Grillo window. The project Clinic booking app lists three topics: one settled, one with Ana, one not asked yet. A small card asks you one question, with the buttons Answer and Skip.">
       <div class="dl-mock glass glass-strong">
-        <div class="titlebar"><img class="logo" src="grillo-logo.png" alt=""><strong>Grillo</strong><span>Sample project 1</span><span class="spacer"></span><span>member-a</span></div>
-        <div class="tabbar"><span class="tab active">Map</span><span class="tab">Tickets</span><span class="tab">PRD</span><span class="tab-sep"></span><span class="tab">Grilling<span class="dot"></span></span></div>
+        <div class="titlebar"><img class="logo" src="grillo-logo.png" alt=""><strong>Grillo</strong><span>Clinic booking app</span><span class="spacer"></span><span>Ana Reyes</span></div>
         <div class="dl-mock-body">
-          <div class="dl-mock-dest"><span class="badge info">Destination</span><span class="strong">Sample destination: the first release ships</span></div>
+          <p class="dl-mock-goal"><strong>Goal:</strong> a plan for the booking app</p>
           <ul class="rows">
-            <li><span class="sdot ok"></span><span class="grow">Sample ticket 1 · settled</span><span class="code-chip">S4</span></li>
-            <li><span class="sdot ok"></span><span class="grow">Sample ticket 2 · settled</span><span class="code-chip">Q12</span></li>
-            <li><span class="sdot warn"></span><span class="grow">Sample ticket 3 · open</span><span class="tag d1">product</span></li>
-            <li><span class="sdot"></span><span class="grow">Fog · not asked yet</span><span class="tag none">no domain</span></li>
+            <li><span class="grow">Opening hours per clinic</span><span class="badge ok"><span aria-hidden="true">✓</span>settled</span></li>
+            <li><span class="grow">Who may cancel a booking?</span><span class="badge info">with Ana</span></li>
+            <li><span class="grow">What happens when a doctor is ill?</span><span class="badge">not asked yet</span></li>
           </ul>
         </div>
       </div>
       <div class="dl-mock-float card glass-strong">
-        <span class="who"><span class="sdot warn"></span>Grilling agent · Sample ticket 3</span>
+        <span class="who">Question for you</span>
         <span>Who signs off the first release?</span>
         <span class="row"><span class="btn sm primary">Answer</span><span class="btn sm">Skip</span></span>
       </div>
     </div>
   </header>
 
-  <section class="dl-section" aria-labelledby="dl-what">
-    <div class="dl-section-head"><p class="dl-eyebrow">What Grillo is</p><h2 id="dl-what">The right experts, the right questions, a PRD you can trace</h2></div>
-    <ul class="dl-features">
-      <li class="dl-feature glass"><span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 5a3 3 0 0 1 0 6"/><path d="M21 20c0-2.6-1.7-4.9-4-5.7"/></svg></span><h3>Only your questions</h3><p>Experts answer only the questions for their domain, live or in their own time.</p></li>
-      <li class="dl-feature glass"><span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></span><h3>Recorded on your laptop</h3><p>Answers are recorded with their discussion, on your own laptop.</p></li>
-      <li class="dl-feature glass"><span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></span><h3>Every line has a source</h3><p>Every line of the PRD traces back to who said it, when and where.</p></li>
-    </ul>
-  </section>
+  <aside class="dl-invited glass glass-strong" aria-labelledby="dl-invited">
+    <span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg></span>
+    <div class="dl-invited-text">
+      <h2 id="dl-invited">Invited by a colleague?</h2>
+      <p>You do three things: <span data-invited-download>download Grillo</span>, open it and look at its set-up page, then accept the invitation inside Grillo. After that you only answer the questions about your own area.</p>
+    </div>
+    <a class="btn" href="#dl-before">See what you need</a>
+  </aside>
 
-  <section class="dl-section" aria-labelledby="dl-how">
-    <div class="dl-section-head"><p class="dl-eyebrow">How it works</p><h2 id="dl-how">From idea to PRD in five steps</h2></div>
-    <div class="glass dl-flow-panel">
-      <ol class="dl-flow">
-        <li class="dl-step"><span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6"/><path d="M9 13h6"/></svg><span class="dl-num">1</span></span><h3>Create a project</h3><p>Create a project and invite the people who know the subject.</p></li>
-        <li class="dl-step"><span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 3v5h5"/><path d="M9 13h6"/><path d="M9 17h4"/></svg><span class="dl-num">2</span></span><h3>Give the idea</h3><p>Give the idea as text or a transcript; Grillo turns it into a map of tickets and questions.</p></li>
-        <li class="dl-step"><span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="8" cy="8" r="1.5"/></svg><span class="dl-num">3</span></span><h3>Tag the questions</h3><p>Run the tagging round so each question reaches the right domain.</p></li>
-        <li class="dl-step"><span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h11a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M19 9h1a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-1v2l-3-2"/></svg><span class="dl-num">4</span></span><h3>Answer together</h3><p>Answer together in a live session, or each in your own time.</p></li>
-        <li class="dl-step"><span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 3v5h5"/><path d="m9 14 2 2 4-4"/></svg><span class="dl-num">5</span></span><h3>Get the PRD</h3><p>When the map is done, Grillo writes the PRD; download it as Markdown or HTML.</p></li>
+  <section class="dl-section" aria-labelledby="dl-before">
+    <div class="dl-section-head">
+      <p class="dl-eyebrow">Before you start</p>
+      <h2 id="dl-before">Three things Grillo needs</h2>
+      <p>Have all three ready. Grillo’s set-up page shows what is connected.</p>
+    </div>
+    <div class="dl-card glass glass-strong">
+      <ol class="dl-need">
+        <li>
+          <span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg></span>
+          <div class="dl-need-text">
+            <h3>1. A GitHub account</h3>
+            <p>Where your team’s questions, answers and the finished plan are kept. Free.</p>
+          </div>
+          <a class="btn" href="https://github.com/signup">Create a GitHub account</a>
+        </li>
+        <li>
+          <span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-5 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/></svg></span>
+          <div class="dl-need-text">
+            <h3>2. A Claude subscription</h3>
+            <p>Claude is the AI assistant that asks the questions. Grillo uses your own Claude subscription, on your own laptop.</p>
+          </div>
+          <a class="btn" href="https://claude.com">Open claude.com</a>
+        </li>
+        <li>
+          <span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5a4.5 4.5 0 0 0-4 6.4L4 18.4 5.6 20l6.5-6.5a4.5 4.5 0 0 0 6.4-4l-2.7 2.7-2.4-.6-.6-2.4z"/></svg></span>
+          <div class="dl-need-text">
+            <h3>3. Two helper programs: Claude Code and the GitHub tool</h3>
+            <p>You install them yourself. Grillo’s set-up page shows whether each one is connected and, when one is not, says what to do.</p>
+          </div>
+          <span class="badge">You install these</span>
+        </li>
       </ol>
     </div>
   </section>
 
   <section class="dl-section" aria-labelledby="dl-install">
-    <div class="dl-section-head"><p class="dl-eyebrow">Install</p><h2 id="dl-install">Get Grillo running</h2><p class="unsigned-only">Three things first, then a few clicks on Windows or Mac.</p><p class="signed-only">Signed for Windows and Mac: no warning to click through.</p></div>
-    <div class="dl-install">
-      <div class="dl-card glass">
-        <div class="dl-card-head"><span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></span><h3>What you need first</h3></div>
-        <ul class="dl-need">
-          <li><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3"/><path d="M12 15h5"/></svg><span>Claude Code, signed in with your own Claude subscription (any plan).</span></li>
-          <li><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3"/><path d="M12 15h5"/></svg><span>The GitHub command-line tool <code>gh</code>, signed in.</span></li>
-          <li><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg><span>A GitHub account.</span></li>
-        </ul>
+    <div class="dl-section-head">
+      <p class="dl-eyebrow">Install</p>
+      <h2 id="dl-install"><span class="computer-only" data-install-heading>Get Grillo running</span><span class="phone-only"><span class="unsigned-only">Five</span><span class="signed-only">Four</span> steps, on your computer</span></h2>
+      <p class="unsigned-only computer-only">5 steps. One of them is a security warning you confirm.</p>
+      <p class="signed-only computer-only">4 steps. Checked by Microsoft and Apple: no security warning.</p>
+      <div class="seg" role="group" aria-label="Show the steps for">
+        <button type="button" data-show-system="windows" aria-pressed="false">Windows</button><button type="button" data-show-system="mac" aria-pressed="false">Mac</button>
       </div>
-      <div class="dl-card glass" data-install="windows">
-        <div class="dl-card-head"><span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/></svg></span><h3>Install on Windows</h3></div>
-        <ol class="steps"><li>Run <span data-file="windows">the Grillo-Setup .exe file you downloaded</span>.</li><li class="unsigned-only">If Windows says it protected your PC, click "More info", then "Run anyway".</li><li>Open Grillo; the setup check guides you through the rest.</li></ol>
+    </div>
+
+    <div class="dl-card glass glass-strong phone-only">
+      <p>The install steps appear when you open this page on a Windows or Mac computer: download, open the file, <span class="unsigned-only">confirm one security warning, </span>then open Grillo; its set-up page shows what is connected.</p>
+    </div>
+
+    <div class="dl-install" data-install="windows">
+      <div class="dl-card-head dl-system-name"><span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/></svg></span><h3>On Windows</h3></div>
+      <div class="dl-card dl-warn glass glass-strong unsigned-only" id="dl-warning-windows">
+        <div class="dl-card-head"><span class="badge warn">Good to know</span><h3>You will see a security warning. That is expected.</h3></div>
+        <p>Windows and macOS warn about every app whose maker has not paid to register with Microsoft and Apple. Grillo has not, so you will be asked to confirm. Download it only from this page.</p>
+        <ol class="dl-warn-steps">
+          <li>
+            <p><strong>1.</strong> Your browser may say the file is not commonly downloaded: choose <strong>Keep</strong>.</p>
+            <div class="dl-dialog" aria-hidden="true">
+              <span class="dl-dialog-title"><span data-file="windows">The Grillo file</span> isn’t commonly downloaded</span>
+              <span>Make sure you trust the file before you open it.</span>
+              <span class="dl-dialog-btns"><span class="dl-key">Delete</span><span class="dl-key dl-click">Keep</span></span>
+            </div>
+          </li>
+          <li>
+            <p><strong>2.</strong> A blue box says “Windows protected your PC”: click <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+            <div class="dl-dialog win" aria-hidden="true">
+              <span class="dl-dialog-title">Windows protected your PC</span>
+              <span>Microsoft Defender SmartScreen prevented an unrecognised app from starting. <span class="dl-click">More info</span></span>
+              <span class="dl-dialog-btns"><span class="dl-key dl-click">Run anyway</span><span class="dl-key">Don’t run</span></span>
+            </div>
+          </li>
+        </ol>
+        <p><strong>Your company laptop refuses to run it?</strong> Stop here and tell the person who invited you.</p>
       </div>
-      <div class="dl-card glass" data-install="mac">
-        <div class="dl-card-head"><span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M3 19h18"/></svg></span><h3>Install on Mac</h3></div>
-        <ol class="steps"><li>Open <span data-file="mac">the Grillo .dmg file you downloaded</span> and drag Grillo into Applications.</li><li class="unsigned-only">If macOS says it cannot check the developer, open System Settings, Privacy and Security, and click "Open Anyway".</li><li>Open Grillo; the setup check guides you through the rest.</li></ol>
+      <div class="dl-card glass glass-strong">
+        <ol class="dl-seq" aria-live="polite">
+          <li>
+            <span class="dl-disc" aria-hidden="true"><span class="not-started-only">1</span><span class="started-only">✓</span></span>
+            <div class="dl-seq-body">
+              <h3><span class="visually-hidden">Step 1<span class="started-only">, done</span>: </span>Download Grillo<span class="badge ok started-only"><span aria-hidden="true">✓</span>Downloading <span data-file="windows"></span></span></h3>
+              <a class="dl-btn" data-download="windows" href="https://github.com/Ignacio-Gonzalez-Harris/Grillo/releases/latest"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg><span>Download for Windows<small data-version-line>Free</small></span></a>
+              <p class="no-release-only">On the page that opens, choose the file ending in .exe.</p>
+            </div>
+          </li>
+          <li>
+            <span class="dl-disc" aria-hidden="true">2</span>
+            <div class="dl-seq-body">
+              <h3><span class="visually-hidden">Step 2: </span>Open the file in your Downloads folder<span class="badge info now-only">Do this now</span></h3>
+              <p><span data-file-called="windows">It is the file you just chose, ending in .exe.</span> Double-click it.</p>
+            </div>
+          </li>
+          <li class="unsigned-only">
+            <span class="dl-disc" aria-hidden="true">3</span>
+            <div class="dl-seq-body">
+              <h3><span class="visually-hidden">Step 3: </span>Confirm the security warning</h3>
+              <p>Click More info, then Run anyway. <a href="#dl-warning-windows">See the warning steps</a></p>
+            </div>
+          </li>
+          <li>
+            <span class="dl-disc" aria-hidden="true"><span class="unsigned-only">4</span><span class="signed-only">3</span></span>
+            <div class="dl-seq-body">
+              <h3><span class="visually-hidden">Step <span class="unsigned-only">4</span><span class="signed-only">3</span>: </span>Open Grillo from the Start menu</h3>
+              <p>The installer puts it there and on your desktop.</p>
+            </div>
+          </li>
+          <li>
+            <span class="dl-disc" aria-hidden="true"><span class="unsigned-only">5</span><span class="signed-only">4</span></span>
+            <div class="dl-seq-body">
+              <h3><span class="visually-hidden">Step <span class="unsigned-only">5</span><span class="signed-only">4</span>: </span>Look at the set-up page</h3>
+              <p>Open Grillo; its set-up page shows what is connected.</p>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </div>
+
+    <div class="dl-install" data-install="mac">
+      <div class="dl-card-head dl-system-name"><span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M3 19h18"/></svg></span><h3>On a Mac</h3></div>
+      <div class="dl-card dl-warn glass glass-strong unsigned-only" id="dl-warning-mac">
+        <div class="dl-card-head"><span class="badge warn">Good to know</span><h3>You will see a security warning. That is expected.</h3></div>
+        <p>Windows and macOS warn about every app whose maker has not paid to register with Microsoft and Apple. Grillo has not, so you will be asked to confirm. Download it only from this page.</p>
+        <ol class="dl-warn-steps">
+          <li>
+            <p><strong>1.</strong> Open Grillo once. macOS says it cannot check it: click <strong>Done</strong>.</p>
+            <div class="dl-dialog" aria-hidden="true">
+              <span class="dl-dialog-title">“Grillo” Not Opened</span>
+              <span>Apple could not verify “Grillo” is free of malware that may harm your Mac or compromise your privacy.</span>
+              <span class="dl-dialog-btns"><span class="dl-key dl-click">Done</span><span class="dl-key">Move to Bin</span></span>
+            </div>
+          </li>
+          <li>
+            <p><strong>2.</strong> Open <strong>System Settings</strong>, then <strong>Privacy &amp; Security</strong>, and scroll down to <strong>Security</strong>.</p>
+            <div class="dl-dialog" aria-hidden="true">
+              <span class="dl-dialog-title">System Settings</span>
+              <span>General</span>
+              <span>Appearance</span>
+              <span><span class="dl-click">Privacy &amp; Security</span></span>
+            </div>
+          </li>
+          <li>
+            <p><strong>3.</strong> Beside “Grillo was blocked”, click <strong>Open Anyway</strong> and enter your Mac password.</p>
+            <div class="dl-dialog" aria-hidden="true">
+              <span class="dl-dialog-title">Security</span>
+              <span>“Grillo” was blocked to protect your Mac.</span>
+              <span class="dl-dialog-btns"><span class="dl-key dl-click">Open Anyway</span></span>
+            </div>
+          </li>
+        </ol>
+        <p><strong>Your company laptop refuses to run it?</strong> Stop here and tell the person who invited you.</p>
+      </div>
+      <div class="dl-card glass glass-strong">
+        <ol class="dl-seq" aria-live="polite">
+          <li>
+            <span class="dl-disc" aria-hidden="true"><span class="not-started-only">1</span><span class="started-only">✓</span></span>
+            <div class="dl-seq-body">
+              <h3><span class="visually-hidden">Step 1<span class="started-only">, done</span>: </span>Download Grillo<span class="badge ok started-only"><span aria-hidden="true">✓</span>Downloading <span data-file="mac"></span></span></h3>
+              <a class="dl-btn" data-download="mac" href="https://github.com/Ignacio-Gonzalez-Harris/Grillo/releases/latest"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg><span>Download for Mac<small data-version-line>Free</small></span></a>
+              <p class="no-release-only">On the page that opens, choose the file ending in .dmg.</p>
+            </div>
+          </li>
+          <li>
+            <span class="dl-disc" aria-hidden="true">2</span>
+            <div class="dl-seq-body">
+              <h3><span class="visually-hidden">Step 2: </span>Open the file in your Downloads folder and drag Grillo into Applications<span class="badge info now-only">Do this now</span></h3>
+              <p><span data-file-called="mac">It is the file you just chose, ending in .dmg.</span> Double-click it, then drag Grillo into Applications.</p>
+            </div>
+          </li>
+          <li>
+            <span class="dl-disc" aria-hidden="true">3</span>
+            <div class="dl-seq-body">
+              <h3><span class="visually-hidden">Step 3: </span>Open Grillo from Applications</h3>
+              <p class="unsigned-only">The first time, macOS stops it: that is the warning of the next step.</p>
+            </div>
+          </li>
+          <li class="unsigned-only">
+            <span class="dl-disc" aria-hidden="true">4</span>
+            <div class="dl-seq-body">
+              <h3><span class="visually-hidden">Step 4: </span>Confirm the security warning</h3>
+              <p>Click Done, then allow Grillo under Privacy &amp; Security with Open Anyway. <a href="#dl-warning-mac">See the warning steps</a></p>
+            </div>
+          </li>
+          <li>
+            <span class="dl-disc" aria-hidden="true"><span class="unsigned-only">5</span><span class="signed-only">4</span></span>
+            <div class="dl-seq-body">
+              <h3><span class="visually-hidden">Step <span class="unsigned-only">5</span><span class="signed-only">4</span>: </span>Look at the set-up page</h3>
+              <p>Open Grillo; its set-up page shows what is connected.</p>
+            </div>
+          </li>
+        </ol>
       </div>
     </div>
   </section>
 
-  <footer class="dl-footer"><img class="logo" src="grillo-logo.png" alt=""><span><strong>Grillo</strong> · a desktop app for Windows and Mac</span><span class="dl-byline">By Ignacio Gonzalez</span><span class="spacer"></span><a href="https://github.com/Ignacio-Gonzalez-Harris/Grillo/releases">All releases on GitHub</a></footer>
+  <section class="dl-section" aria-labelledby="dl-what">
+    <div class="dl-section-head">
+      <p class="dl-eyebrow">What Grillo is</p>
+      <h2 id="dl-what">A product requirements document (PRD) in which every line names who said it</h2>
+    </div>
+    <ul class="dl-features">
+      <li class="dl-feature glass glass-strong">
+        <span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 5a3 3 0 0 1 0 6"/><path d="M21 20c0-2.6-1.7-4.9-4-5.7"/></svg></span>
+        <h3>Only your questions</h3>
+        <p>Each expert answers only the questions about their own area, in a meeting or in their own time.</p>
+      </li>
+      <li class="dl-feature glass glass-strong">
+        <span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
+        <h3>Nothing in between</h3>
+        <p>No Grillo server. Your answers live in your team’s GitHub; the AI runs on your own Claude subscription.</p>
+      </li>
+      <li class="dl-feature glass glass-strong">
+        <span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></span>
+        <h3>Every line has a source</h3>
+        <p>Every line of the plan shows who said it, when and where.</p>
+      </li>
+    </ul>
+  </section>
+
+  <section class="dl-section" aria-labelledby="dl-how">
+    <div class="dl-section-head">
+      <p class="dl-eyebrow">How it works</p>
+      <h2 id="dl-how">From an idea to the written plan in five steps</h2>
+      <p>Each step says who does it. If you were invited, yours are the ones marked “Everyone”.</p>
+    </div>
+    <div class="glass glass-strong dl-flow-panel">
+      <ol class="dl-flow">
+        <li class="dl-step">
+          <span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/><path d="M14 7l3 3"/></svg><span class="dl-num" aria-hidden="true">1</span></span>
+          <h3><span class="visually-hidden">1. </span>Describe the idea</h3>
+          <p>Type it or paste the notes of a meeting.</p>
+          <span class="badge">Whoever starts</span>
+        </li>
+        <li class="dl-step">
+          <span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11"/><path d="M9 12h11"/><path d="M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg><span class="dl-num" aria-hidden="true">2</span></span>
+          <h3><span class="visually-hidden">2. </span>Grillo lists the open questions</h3>
+          <p>Everything that must be decided before the plan can be written.</p>
+          <span class="badge">Grillo</span>
+        </li>
+        <li class="dl-step">
+          <span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 5a3 3 0 0 1 0 6"/><path d="M21 20c0-2.6-1.7-4.9-4-5.7"/></svg><span class="dl-num" aria-hidden="true">3</span></span>
+          <h3><span class="visually-hidden">3. </span>Each question goes to the right person</h3>
+          <p>By area of knowledge: legal, operations, product…</p>
+          <span class="badge">Whoever starts</span>
+        </li>
+        <li class="dl-step">
+          <span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h11a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M19 9h1a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-1v2l-3-2"/></svg><span class="dl-num" aria-hidden="true">4</span></span>
+          <h3><span class="visually-hidden">4. </span>Answer together or alone</h3>
+          <p>In a recorded meeting, or in your own time.</p>
+          <span class="badge info">Everyone</span>
+        </li>
+        <li class="dl-step">
+          <span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 3v5h5"/><path d="m9 14 2 2 4-4"/></svg><span class="dl-num" aria-hidden="true">5</span></span>
+          <h3><span class="visually-hidden">5. </span>Get the written plan</h3>
+          <p>Grillo writes the product requirements document; export it to share.</p>
+          <span class="badge info">Everyone</span>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="dl-section" aria-labelledby="dl-data">
+    <div class="dl-section-head">
+      <p class="dl-eyebrow">Privacy</p>
+      <h2 id="dl-data">Where your data goes</h2>
+    </div>
+    <div class="dl-card glass glass-strong">
+      <ul class="dl-need">
+        <li><span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></span><div class="dl-need-text"><p class="dl-line">Meeting speech is turned into text on your laptop.</p></div></li>
+        <li><span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><div class="dl-need-text"><p class="dl-line">Questions, answers and the plan are stored in your team’s GitHub project, visible to its members.</p></div></li>
+        <li><span class="dl-disc"><svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span><div class="dl-need-text"><p class="dl-line">Grillo never sees or stores your passwords: you sign in to GitHub and Claude yourself, outside Grillo.</p></div></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="dl-section" aria-labelledby="dl-stuck">
+    <div class="dl-section-head">
+      <p class="dl-eyebrow">Help</p>
+      <h2 id="dl-stuck">Stuck?</h2>
+    </div>
+    <div class="dl-card dl-stuck glass glass-strong">
+      <div>
+        <details>
+          <summary>The installer will not run</summary>
+          <ol class="steps">
+            <li class="unsigned-only">Follow the security-warning steps above: More info, then Run anyway (Windows), or Open Anyway (Mac).</li>
+            <li>Download the file again from this page: a download that was cut short will not open.</li>
+            <li class="signed-only">Open it from your Downloads folder, not from inside an email or a chat.</li>
+            <li>Your company laptop still refuses? It may only allow apps your IT team has approved. Tell the person who invited you.</li>
+          </ol>
+        </details>
+        <details>
+          <summary>I do not have a GitHub account or a Claude subscription</summary>
+          <ol class="steps">
+            <li>A GitHub account is free: <a href="https://github.com/signup">Create a GitHub account</a>.</li>
+            <li>Grillo uses your own Claude subscription: <a href="https://claude.com">Open claude.com</a>.</li>
+            <li>Then open Grillo and press “Check again” on its set-up page.</li>
+          </ol>
+        </details>
+        <details>
+          <summary>Grillo says a tool is not found</summary>
+          <ol class="steps">
+            <li>Install the tool yourself: the help line under its row on Grillo’s set-up page says how. Then press “Check again”.</li>
+            <li>Close Grillo and open it again: a newly installed program is often only seen after a restart.</li>
+            <li>Still not found? Ask the colleague who invited you.</li>
+          </ol>
+        </details>
+      </div>
+      <p><strong>Still stuck?</strong> Ask the colleague who invited you.</p>
+    </div>
+  </section>
+
+  <footer class="dl-footer">
+    <img class="logo" src="grillo-logo.png" alt="">
+    <span><strong>Grillo</strong> · a free desktop app for Windows and Mac</span>
+    <span>By Ignacio Gonzalez</span>
+    <span class="spacer"></span>
+    <a href="https://github.com/Ignacio-Gonzalez-Harris/Grillo/releases">Older versions</a>
+  </footer>
 </main>
 <script type="module" src="latest-release.js"></script>
 </body>

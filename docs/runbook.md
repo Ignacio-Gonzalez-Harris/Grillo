@@ -74,6 +74,9 @@ is on GitHub. It holds no credentials: it only asks each tool about its own sign
   first, then green when it is ready.
 - **A tool not found** shows the install steps and "Open install guide", which opens the guide in your browser.
 - **A tool signed out** shows the exact sign-in command to run in a terminal, such as `gh auth login --web`.
+- **No internet** is no longer shown as "Signed out". The gh row stays "Installed" and "Signed in", because nothing
+  says you are signed out, and the GitHub account row reads "Could not read": connect this laptop to the internet,
+  then press "Check again". Running `gh auth login` does not help here.
 - **"Check again"** asks the tools afresh (it skips the 10-second cache) once you have installed or signed in.
 - **Your GitHub account** shows your login, name and email once gh is signed in. No email means gh may not read it
   yet: the row shows `gh auth refresh -h github.com -s user:email`; run it once in a terminal, approve it in your
@@ -90,27 +93,73 @@ is on GitHub. It holds no credentials: it only asks each tool about its own sign
 - **On a Mac that cannot install updates itself** (an unsigned build), "Download and install" opens the latest
   release page on GitHub instead: download the new version there and drag it into Applications.
 
-### How Grillo checks the tools
+### How Grillo checks this laptop
+
+Grillo only checks. It runs no sign-in and no installer, and every command below only asks a question.
 
 | Tool | Installed when | Signed in when | What Grillo tells the member when it is missing |
 |---|---|---|---|
 | Claude Code | `claude --version` runs | `claude auth status --json` prints `"loggedIn": true` | Install: <https://code.claude.com/docs/en/setup>. Sign in: `claude auth login` |
 | GitHub command-line tool | `gh --version` runs | `gh auth status --hostname github.com --active` exits with 0 (only the account Grillo uses); a gh older than 2.57.0, which lacks `--active`, is asked `gh auth status --hostname github.com` | Install: <https://cli.github.com/>. Sign in: `gh auth login --web` |
+| Git | `git --version` runs and answers without an error | Not checked: Git has no sign-in that Grillo reads, and whether it can save to GitHub is not checked | Get it yourself: <https://git-scm.com/downloads> |
+
+- **Git is checked too**, with its version. No screen shows it yet: the set-up list and the Settings page that show
+  it arrive with their own stories, and until then the setup check keeps its three rows and its own rule.
+- **Git on a Mac:** a Mac without Apple's developer tools has a `git` command that only opens Apple's installer.
+  Grillo never runs it: it first asks `xcode-select -p`, which only prints where the developer tools are, and
+  reports Git as not installed when they are missing. A Git that answers `git --version` with an error, as on a Mac
+  whose developer tools broke after a system upgrade, is reported as not installed too; one stopped at the time limit
+  stays installed, without a version, and is named as a failed check.
+- **"No internet" is told apart from "signed out".** gh says "the token is invalid" both for a sign-in GitHub refused
+  and for a GitHub it could not reach. So when gh's status says no, Grillo asks github.com one harmless question
+  (`gh api user --hostname github.com`) and reads the answer. The question names github.com because gh otherwise asks
+  its default server, which is a company GitHub server for some members:
+
+  | What `gh api user --hostname github.com` gives | GitHub | gh is reported as |
+  |---|---|---|
+  | GitHub answers. It refuses (`HTTP 401`, or any `HTTP 4xx`): the stored sign-in is no longer accepted, or gh is signed in to another GitHub server only and sent none. Or it accepts the question although gh's status said no (seen when the system keyring holds a github.com sign-in that gh's own settings do not list): gh's status still decides | Reached | Signed out |
+  | gh stops with exit code 4: it holds no sign-in, so it asked nothing | Not checked | Signed out |
+  | Anything else: no connection, a time limit, or GitHub in trouble (`HTTP 5xx`) | Could not be reached | Not signed out: the stored sign-in is only not confirmed |
+
+  A `gh auth status` that never answers counts as "could not be reached" too: with no stored sign-in gh answers at
+  once, so it was waiting for GitHub. Claude Code's status is read from the laptop alone and does not need the internet.
+- **This laptop is ready** when both tools are installed and signed in, Git is installed and GitHub was reached. This
+  one rule is ready for the set-up list and the Settings page; the setup check of today does not use it yet.
+- **A check that runs out of time is named.** A command stopped at the 15-second limit is listed with its check and
+  its exact command line, such as gh and `gh auth status --hostname github.com --active`, for Technical details.
+- **Details to copy for help.** Grillo can hand over a short text: the Grillo version, the operating system with its
+  version and processor (never the laptop's own name), each tool's version and state, whether GitHub was reached and
+  every check that ran out of time. It is built from those facts alone: no token, no password, no login, no e-mail
+  address and nothing from a project. No screen offers it yet; "Copy" and "Copy details for help" arrive with the
+  Settings page. A sample:
+
+  ```
+  Grillo 0.1.0
+  System: Windows 10.0.26200 (x64)
+  Claude Code: 2.1.0, signed in
+  GitHub tool (gh): 2.60.1, sign-in not confirmed
+  Git: 2.47.0.windows.1, installed
+  GitHub: could not be reached
+  Failed check (gh): 'gh auth status --hostname github.com --active' did not answer in time
+  ```
 
 - **No model usage is spent.** `claude auth status` reads Claude Code's own local sign-in and prints it; it starts no
   session and sends no prompt. Grillo never reads the credentials file or the keychain itself.
-- Any status answer Grillo cannot read counts as signed out, so the member sees the sign-in command.
+- Any status answer of Claude Code that Grillo cannot read counts as signed out, so the member sees the sign-in
+  command. For gh, the table above says what each answer means.
 - Grillo looks for each tool on the PATH first, then in the folders installers use even when the PATH does not list
-  them yet: `~/.local/bin` on every system; `/opt/homebrew/bin` and `/usr/local/bin` on a Mac; the GitHub CLI and
-  WinGet folders on Windows. So a tool installed while Grillo is open is found by "Check again", without a restart.
+  them yet: `~/.local/bin` on every system; `/opt/homebrew/bin` and `/usr/local/bin` on a Mac; the GitHub CLI, Git
+  and WinGet folders on Windows. So a tool installed while Grillo is open is found by "Check again", without a restart.
 - A tool that does not answer within 15 seconds is stopped and reported without a version.
 - Results are kept for 10 seconds; "Check again" asks the tools afresh.
 
 ### Who the member is on GitHub
 
-Grillo reads the login, name and email with `gh api user`. When the profile keeps the email private, Grillo asks
-`gh api user/emails` for the primary address. That second call needs the read-only `user:email` scope (permission), which a plain
-`gh auth login` does not grant, so the email then stays empty. To show it, run `gh auth refresh -h github.com -s user:email`.
+Grillo reads the login, name and email with `gh api user --hostname github.com`. When the profile keeps the email
+private, Grillo asks `gh api user/emails --hostname github.com` for the primary address. Both questions name
+github.com: without a host gh asks its default server, which is a company GitHub server for some members, and an
+account there is never shown as the GitHub account. The email question needs the read-only `user:email` scope
+(permission), which a plain `gh auth login` does not grant, so the email then stays empty. To show it, run `gh auth refresh -h github.com -s user:email`.
 A signed-out `gh` is reported as signed out, never as an error.
 
 ## Projects
@@ -137,7 +186,8 @@ The project screens arrive with their own stories. What already works underneath
 - **Invitations** are GitHub repository invitations: an admin in a repository Grillo created in an organisation,
   write access in a connected one. A repository under a personal account has only its owner and collaborators, so
   only the owner can invite, close and reopen; a collaborator sees those greyed out with the reason. Pending
-  invitations to you are listed and accepted inside Grillo.
+  invitations to you are listed and accepted inside Grillo. Accepting one that no longer works says so and tells you
+  to ask the person who invited you to invite you again.
 - **A public project exposes its data:** anyone can read its transcripts, answers and PRD. Anyone can also comment on
   it, so Grillo counts only comments from the repository's owner, a collaborator, or an organisation member listed in
   `.grillo/members.json`. Others, an organisation member with no place in the project included, are never answers,
@@ -200,9 +250,11 @@ Open), the two ways in, **New project** and **Connect existing**, and **Pending 
   another repository", which goes back to Where with every answer kept.
 - **Editing the structure later.** The PRD view's "Edit structure and regenerate" opens this screen with the
   project (`{ project: '<owner>/<repo>' }`): edit the sections, then "Save and regenerate" saves
-  `.grillo/structure.json` and starts a grilling agent with `/grillo-prd regenerate`; Cancel goes back unsaved.
+  `.grillo/structure.json` and starts a grilling agent with `/grillo-prd regenerate sections-changed`; Cancel goes
+  back unsaved. The word `sections-changed` tells the writer why the version is written (see PRD, below).
   When sections were renamed (each row is followed, so moving rows does not count), the first message names them:
-  `/grillo-prd regenerate renamed: [["Assumptions","Assumptions and risks"]]`, JSON `[old name, new name]` pairs.
+  `/grillo-prd regenerate sections-changed renamed: [["Assumptions","Assumptions and risks"]]`, JSON
+  `[old name, new name]` pairs.
   The writer then moves the old name's tickets to the new name, keeps the section's text from the latest version,
   opens no ticket for it and writes a new version. A section added and named is not a rename: it gets its ticket.
 - **A rename whose writer could not be started** (Claude Code missing, say) is not lost: from the save until a writer
@@ -489,6 +541,18 @@ The meeting screen's record button arrives with its own story; the capture under
   is unplugged, recording says so instead of silently using another one.
 - **Call audio on Windows** needs no permission and shows no picker; it captures every sound the computer plays,
   including notification sounds.
+- **Sound level:** while a recording runs, the capture reports how loud the sound is about ten times a second, as
+  one number from 0 (silence) to 1 (the loudest sound it can hold); it reads 0 once the recording stops. The level
+  rises in even steps of loudness, so quiet speech already moves it. The meeting bar that shows it arrives with the
+  live Meeting page.
+- **Sound check:** the capture can open the chosen source (the picked microphone, or the call audio) only to
+  measure that level. Nothing heard in a sound check is kept or sent anywhere: no sound leaves the window, only the
+  level number. Stopping it frees the microphone, so a recording can start right after; picking another microphone
+  while it runs restarts it on that one, and says why if that one cannot be opened. A recording and a sound check
+  never run together. On a Mac the call-audio sound check waits for the first sound frame, as a recording does. The
+  "Say something to test" step that shows it arrives with the get-ready checklist.
+- **Developers:** `npx vitest run src/renderer/audio src/main/features/audio` proves the level and the sound check
+  on a made-up tone; no test opens a real microphone.
 
 ### Mac call audio
 
@@ -520,6 +584,15 @@ The meeting panel's controls arrive with their own story; the session logic unde
   transcribe, or takes more than 15 seconds once the speech model starts on it, is left out and the stream goes on.
   Switching the recording off returns once the file holds every slice heard; if that last write fails, the host
   is told and the text is kept for the next try. Switching it on again carries on in the same file.
+- **Recording, paused or stopped by itself:** the session holds one state for the meeting, which every screen reads:
+  not started, recording, paused by a person, or stopped by itself (the microphone or the call sound stopped
+  arriving), with the moment that state began, when the meeting started, and the total time recorded with paused and
+  stopped stretches left out. A pause keeps each agent's Listen or Type and the words already in its box; resuming
+  carries on in the same file. Every transcript line keeps the time its slice arrived, and the session also knows when
+  speech was last heard and how many seconds of sound still wait for the speech model. Kept in memory only, never in
+  the session file: a marker for each pause, for each stretch not recorded after a stop by itself, and for each slice
+  that could not be transcribed. The sound source (room microphone or call audio) changes only while not recording.
+  The screens that show these facts (the meeting bar, the recording banner on other pages) come with their own stories.
 - **Open channel** on an agent writes each new line into that agent's input box without sending it. "Use it",
   Listen / Type, skip and jump each send one message: the protocol line on a line of its own under the transcript
   (`resources/skills/README.md`). While an agent is in Type mode no transcript goes into its box. An agent whose
@@ -613,7 +686,9 @@ separate session screen. **Start meeting** on the Map tab starts one (see Starti
   here agreed". Record stays disabled until the host ticks it;
   the card then says who ticked and when.
 - **Record** captures the source chosen above it (see Recording source, below) and shows the red Recording banner with the
-  time since Record went on. Switching it off saves the transcript file and goes back to Type. If the microphone
+  time since Record went on. Switching it off pauses the recording: the transcript file is saved, Listen or Type
+  stays as it was, and the words already in the agent's box stay there, unsent. Switching it on again resumes in the
+  same file, and Listen goes on adding to the box. If the microphone
   cannot be opened, the recording turns back off and the reason shows. The session has one microphone: every
   grilling agent's tab shows the same Record switch, and turning it off in any tab stops the capture, even one
   started in a tab whose agent has since stopped.
@@ -659,9 +734,12 @@ separate session screen. **Start meeting** on the Map tab starts one (see Starti
 ### When spoken words could be lost
 
 - **Microphone unplugged, or call audio no longer shared:** the recording stops by itself, Record turns off, the red
-  banner goes, and the meeting panel says why in red. Everything heard before that is kept in the transcript; nothing
-  said after it is recorded. Listen falls back to Type. Plug the microphone back in (or pick the other source), then
-  turn Record on again; the session goes on in the same file.
+  banner goes, and the meeting panel says why in red. The computer also plays its own alert sound once, and Grillo's
+  icon asks for attention once: on Windows the taskbar icon flashes and stays lit until you click back into Grillo,
+  on a Mac the dock icon bounces one time. (A Mac does not bounce the icon while Grillo is the app in front; a muted
+  computer plays no sound.) Everything heard before that is kept in the transcript; nothing said after it is
+  recorded. Listen falls back to Type. Plug the microphone back in (or pick the other source), then turn Record on
+  again; the session goes on in the same file.
 - **Transcription behind:** when more than two slices wait for the speech model (a busy laptop can take longer than
   a slice lasts), a yellow line above the transcript strip says how many and about how many seconds of talk. Their
   words come late; a slice the model takes more than 15 seconds over is still left out (see the next point), and the
@@ -989,6 +1067,22 @@ and regenerate the PRD on the PRD tab ([The PRD view](#the-prd-view) below).
 - **What it writes:** the next version `.grillo/prd/v<n>.md` on `main`, numbered and dated. An earlier version is
   never changed; when another laptop saves a version at the same moment, yours takes the next number and both are
   kept.
+- **Why and who:** each version says why it was written and who asked, in two lines after its header lines:
+  `[//]: # (grillo:v<n>:asked-by: <login>)` and `[//]: # (grillo:v<n>:reason: <reason>)`, both naming the version.
+  The reason comes from the command:
+  `/grillo-prd` is `all-answered` (nobody asked, so the first line is `[//]: # (grillo:v<n>:asked-by:)`),
+  `/grillo-prd regenerate` is `asked`, `/grillo-prd regenerate sections-changed` is `sections-changed` and
+  `/grillo-prd feedback` is `feedback`. No screen shows them yet. A version written before these lines, or whose two
+  lines are not exactly that (lines copied from another version name that version, so they count for nothing), reads
+  as "not recorded" and still opens; nothing stored is rewritten. An older Grillo
+  on the same project still reads the new versions: the lines are Markdown comments, so it shows nothing of them.
+- **How far the writing is:** while it writes, the writer keeps `.git/prd-writing` in the project folder (inside
+  `.git`, never committed): its tab, the version number, which of four steps it is on (`reading-answers`,
+  `reading-discussions`, `writing-sections`, `adding-sources`) and which section. It removes the file once the
+  version is saved. Grillo's main process reads the file for the window every two seconds: the step and the section
+  while that tab runs, "stopped" when the file is left behind and the tab is gone, and no progress when the file is
+  missing or is anything else. No screen shows it yet. A file left behind by a writer that stopped goes away when
+  the next writer saves a version, or delete it by hand: `rm .git/prd-writing` in the project folder.
 - **Codes:** every statement ends with the codes of the answers it rests on, `[S4, Q12.3]` (source 4, question 3 of
   ticket 12), or `[no source]` when no answer supports it. The audit appendix at the end lists every cited source and
   question with who, when, where and the exact words, then every `[no source]` statement under Unsourced.
@@ -1001,8 +1095,9 @@ and regenerate the PRD on the PRD tab ([The PRD view](#the-prd-view) below).
   `resources/skills/grillo-prd/` and `resources/skills/grillo-wayfinder/` into `.claude/skills/`, start `claude`
   there and type `/grillo-prd`. Never use a real transcript or customer text.
 - **Developers:** `npx vitest run resources/skills/grillo-prd` checks the skill's frontmatter and commands against
-  the catalogue, the version format it teaches, and its fixture of a project after one round of feedback with
-  `resources/skills/grillo-prd/prd-check.ts`: version numbers, codes on every statement, sections resting on
+  the catalogue, the version format it teaches, the two lines each command sets, the progress file its commands
+  write (run in bash and read back by Grillo's own reader), and its fixture of a project after one round of feedback
+  with `resources/skills/grillo-prd/prd-check.ts`: version numbers, codes on every statement, sections resting on
   decisions, and an appendix listing every cited code word for word.
 
 ### The PRD view
@@ -1021,10 +1116,12 @@ this laptop). A screen may open it on another project.
   its entry in the audit appendix; `[no source]` is marked in amber. Raw HTML in a version is shown as text, and
   images as links: nothing in a PRD runs or loads.
 - **Versions:** every kept version, numbered and dated, each with **Open**, **Markdown** and **HTML**.
-- **Export:** **Download Markdown** saves the stored file `.grillo/prd/v<n>.md` as it is; **Download HTML** saves one
+- **Export:** **Download Markdown** saves the stored file `.grillo/prd/v<n>.md` as it is, the two lines saying why
+  it was written and who asked included; **Download HTML** saves one
   self-contained page (styles inlined from the liquid glass tokens, nothing fetched) that opens in any browser. Files
   are named `<repo>-prd-v<n>.md` and `.html`; Grillo asks where to save them.
-- **Regenerate** starts `/grillo-prd regenerate` in a new "Grilling · PRD" tab and shows Writing; it is greyed while
+- **Regenerate** starts `/grillo-prd regenerate` (the plain command: a member asked for the version) in a new
+  "Grilling · PRD" tab and shows Writing; it is greyed while
   a writer is working. Section renames kept after a refused writer start are sent with it, once (see the structure
   editor under The project screen). **Edit structure and regenerate** opens the structure editor on the Project tab.
   **Talk to an agent about this PRD** starts `/grillo-prd feedback` in a "Grilling · PRD feedback" tab and opens it.
@@ -1226,12 +1323,65 @@ that changes the app; the download site is published from `main`.
   2. Settings, Secrets and variables, Actions, Variables: add the repository variable `PAGES_ENABLED` = `true`.
   3. Under Actions, run the `pages` workflow by hand once (or push to `main`).
 
-  The page asks GitHub for the latest release when it opens and points the download buttons at its installers;
-  without an answer they open the releases page. It also puts the download button for the visitor's own system
-  (Windows or Mac) first and fills only it; on any other system both stay filled, Windows first. Its "What you need
-  first" list asks for a GitHub account, not a company one: a personal account works too.
-- **Once the installers are signed**, set `data-installers="signed"` on the `<html>` element of `site/index.html`:
-  the "Run anyway" and "Open Anyway" steps disappear, and the hero badge and the
-  install section say the installers are signed.
-- Open `site/index.html` from disk to check its look; putting the visitor's own system first and the latest-release
-  lookup only run when it is served by a web server (any local static server will do).
+  - **One download button.** The page shows one filled button, for the visitor's own system (Windows or Mac), and
+    the other system as a text link under it ("Using a Mac? Download for Mac"); on any other computer Windows is
+    the button. A phone or tablet gets no download at all (see "On a phone or tablet" below).
+  - **Version and release day.** The page asks GitHub for the latest release when it opens, points both downloads
+    at its installers, and writes "Version 1.0.0 · free" under the button and "Released 22 Oct 2026" beside "Older
+    versions". Nothing is typed in by hand. Until the answer arrives, and in a browser with scripts switched off,
+    both downloads open the releases page, the button says "Free" and no day is shown. The page never shows a file
+    size, and file names appear only in the install steps.
+  - **When the newest version is not found** (no network, no release published yet, or an answer from GitHub the
+    page cannot read) the button stays and still opens the releases page. It then says "Free · opens the list of
+    versions", a line under it reads "We could not find the newest version automatically. On the page that opens,
+    choose the file ending in .exe (Windows) or .dmg (Mac).", and step 1 of the install steps says "On the page
+    that opens, choose the file ending in .exe." (.dmg on a Mac). No day is shown. Nothing needs fixing on the site:
+    check that a release is published and that GitHub answers, then reload the page.
+  - **After pressing Download.** A press on a download that leads straight to an installer (the button, the other
+    system's link or the button of step 1) starts the download and moves the page to the numbered steps of that
+    system: step 1 is ticked and reads "Downloading Grillo-Setup-1.0.0.exe", with "Your browser shows the download
+    at the top or the bottom of its window. Nothing started? Download again" in place of its button, and step 2 is
+    framed and marked "Do this now". A download that still opens the releases page marks nothing.
+  - **On a phone or tablet** (iPhone, iPad, Android) neither installer runs, so the page offers no download. In
+    place of the button a card reads "Grillo runs on Windows and Mac computers. Open this page on your laptop.",
+    with two controls. "Copy link" copies the page's address and answers "Link copied." (or "The link could not be
+    copied. Copy the address from the top of your browser." when the browser refuses). "Email me this link" opens
+    the visitor's own mail program with the address in the text and nobody filled in to send it to: the site sends
+    nothing itself. The address is the page's own, without anything added after it. Under "Install" the page says
+    "Five steps, on your computer" and that the steps appear on a Windows or Mac computer.
+  - **What the page says.** In order: what Grillo does, the strip "Invited by a colleague?", "Before you start"
+    (a GitHub account, personal or not, a Claude subscription, and the two helper programs the visitor installs
+    themselves: Claude Code and the GitHub tool), the install steps, "What Grillo is", "How it works", "Where your
+    data goes", "Stuck?" and the footer with "By Ignacio Gonzalez".
+  - **The install guide.** Under "Install" the page shows the steps of one system at a time: the visitor's own
+    (Windows on any other system), with a Windows | Mac switch that changes them in place. The heading reads "Get
+    Grillo running on Windows" or "Get Grillo running on your Mac". First comes the card "Good to know: You will see
+    a security warning. That is expected.", with a small drawing of each dialog and the control to click outlined
+    ("Keep" in the browser, then "More info" and "Run anyway" on Windows; "Done", "Privacy & Security" and "Open
+    Anyway" on a Mac) and the line "Your company laptop refuses to run it? Stop here and tell the person who invited
+    you." Then five numbered steps: download Grillo, open the file in the Downloads folder, confirm the security
+    warning, open Grillo, and look at the set-up page ("Open Grillo; its set-up page shows what is connected."). Once
+    the latest release is read, step 1 downloads the installer itself and step 2 names its file ("It is called
+    Grillo-Setup-1.0.0.exe."); before that step 2 says "It is the file you just chose, ending in .exe." No step has
+    Grillo sign anyone in or install anything. The drawings are text and boxes, not pictures, and a screen reader
+    skips them: the instruction beside each one says the same. In a browser with scripts switched off both systems'
+    steps show, one under the other ("On Windows", "On a Mac"), and the switch stays away.
+  - **The wording of the dialogs** is the UX prototype's. The Windows, browser and macOS dialogs change between
+    versions: when a tester sees a button that reads differently, the wording is corrected in the prototype first,
+    then in `site/index.html` (the instruction and its drawing, both).
+  - **Facts the page may state** are fixed by the decision record for the UX redesign
+    (`docs/ADRs/adr-ux-redesign.md`, "Facts the screens may state"): no Claude plan or price, no smallest Windows
+    version, no installer size, no help e-mail address, no company name and no install time. A test fails when one
+    of them, or one of the old words ("domain", "grilling", "tagging round", "setup check", "gh"), reaches the
+    page.
+  - **Windows contrast themes** get the name as solid text, no glow, and an edge around every button, pill and
+    card.
+- **If Grillo is one day registered with Microsoft and Apple** (not planned), set `data-installers="signed"` on the
+  `<html>` element of `site/index.html`: the security-warning card and the step that confirms the warning disappear
+  (four steps, under "4 steps. Checked by Microsoft and Apple: no security warning."), and the line "Pilot version:
+  shared with a small group first" gives way to "Checked by Microsoft and Apple: no security warning."
+- Open `site/index.html` from disk to check its look. Choosing the visitor's own system and the latest-release
+  lookup only run when it is served by a web server (any local static server will do); from disk the page stays
+  as it is written, with the Windows button and both systems' install steps, one under the other. Served that way,
+  the phone card shows when the browser's developer tools imitate a phone (reload after choosing one), and the
+  "newest version not found" words show when those tools block requests to `api.github.com`.

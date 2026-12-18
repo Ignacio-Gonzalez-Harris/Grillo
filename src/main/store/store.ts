@@ -2,6 +2,7 @@ import type {
   Answer,
   Decision,
   Discussion,
+  FoundProject,
   GrillingSession,
   Invitation,
   IsoDateTime,
@@ -12,6 +13,7 @@ import type {
   PickupComment,
   PrdStructure,
   PrdVersion,
+  PrdVersionWhy,
   Project,
   ProjectId,
   ProjectMap,
@@ -36,12 +38,14 @@ export { STORE_METHODS, StoreError, type StoreErrorKind, type StoreMethod } from
 /**
  * Two ways in (PRD section 4.2 item 1). The structure defaults to the 13 shipped sections. `organisation` is the new
  * repository's owner: one of the member's organisations or their own account. `visibility` defaults to private, and
- * public is refused for any owner but the signed-in account.
+ * public is refused for any owner but the signed-in account. `projectName` is the project's own name, apart from the
+ * repository's: one line of 1 to 100 characters, kept without the spaces around it; left out, the project goes by its
+ * repository's name.
  */
 export type CreateProjectInput = (
   | { newRepository: { organisation: Login; name: string; visibility?: RepositoryVisibility } }
   | { connectRepository: RepositoryRef }
-) & { structure?: PrdStructure };
+) & { structure?: PrdStructure; projectName?: string };
 
 export interface NewMember {
   login: Login;
@@ -130,6 +134,8 @@ export interface NewSource {
 export interface NewPrdVersion {
   body: string;
   appendix: string;
+  /** Why it is written and who asked; left out, the version keeps neither ("not recorded"). */
+  why?: PrdVersionWhy;
 }
 
 /**
@@ -168,12 +174,21 @@ export interface Store {
   /** Every repository the member can reach, except archived ones, which cannot be connected. */
   listRepositories(): Promise<RepositoryAccess[]>;
   listPendingInvitations(): Promise<Invitation[]>;
+  /** An invitation that no longer works is refused with `not-found`, in words a page can show. */
   acceptInvitation(id: number): Promise<void>;
+  /** Deletes the pending invitation on GitHub; the inviter can invite again. One that is gone is refused with `not-found`. */
+  declineInvitation(id: number): Promise<void>;
+  /**
+   * "Find my projects": every Grillo project the member's own account can already reach on GitHub that was never
+   * opened on this laptop, closed ones included, by name. It runs only when called, and its result goes to the
+   * caller alone: nothing is written to the settings file, the recent projects or any cache.
+   */
+  findMyProjects(): Promise<FoundProject[]>;
 
   // Projects. A project is never deleted: closing it archives its repository, and any member unarchives it.
   listProjects(): Promise<Project[]>;
   getProject(project: ProjectId): Promise<Project>;
-  /** A connected repository that already holds a Grillo project returns that project instead. */
+  /** A connected repository that already holds a Grillo project returns that project instead, under the name it has. */
   createProject(input: CreateProjectInput): Promise<Project>;
   /** Admin only. */
   archiveProject(project: ProjectId): Promise<void>;
@@ -187,8 +202,9 @@ export interface Store {
   // Members: repository access plus one line each in the members file.
   listMembers(project: ProjectId): Promise<Member[]>;
   getMember(project: ProjectId, login: Login): Promise<Member>;
-  /** Invites the login to the repository and writes their line in the members file. Admin only. */
+  /** Invites the login to the repository and writes their line in the members file, with when and by whom. Admin only. */
   addMember(project: ProjectId, member: NewMember): Promise<Member>;
+  /** An invited member's own first save is the moment they joined; no later save moves that date. */
   updateMember(project: ProjectId, login: Login, patch: MemberPatch): Promise<Member>;
   /** Admin only. */
   removeMember(project: ProjectId, login: Login): Promise<void>;

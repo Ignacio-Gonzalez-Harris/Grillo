@@ -1,12 +1,17 @@
 import type { Settings } from '../../app/settings';
 import { DEFAULT_PRD_STRUCTURE } from '../defaults';
+import { INVITATION_GONE } from '../invitations';
 import { withClosedTicket, withLatestGist, withReopenedTicket, withSettledLine } from '../map-lines';
+import { joinedAtAfterSave, memberOf, NO_MEMBER_DATES, type MemberDates } from '../member-dates';
+import { checkPrdVersionWhy } from '../prd-version-why';
+import { checkProjectName } from '../project-name';
 import { readRecentProjects, recordRecentProject } from '../recent-projects';
 import { StoreError, type CloseResult, type CommentInput, type Store, type TicketPatch, type TicketTags } from '../store';
 import type {
   Answer,
   Decision,
   Discussion,
+  FoundProject,
   GrillingSession,
   Invitation,
   Login,
@@ -45,12 +50,17 @@ export interface MemoryRepository {
   isPublic?: boolean;
 }
 
+/** A pending invitation; left out, the two names are the inviter's GitHub name and the repository's name. */
+export type MemoryInvitation = Omit<Invitation, 'inviterName' | 'projectName'> & Partial<Pick<Invitation, 'inviterName' | 'projectName'>>;
+
 /** The made-up GitHub surroundings the in-memory store starts from. */
 export interface MemorySeed {
   identity: MemoryIdentity;
   organisations: Organisation[];
   repositories: MemoryRepository[];
-  invitations: Invitation[];
+  invitations: MemoryInvitation[];
+  /** What "Find my projects" finds on GitHub: Grillo projects the member belongs to; those already here are left out. */
+  foundProjects: FoundProject[];
   /** Project folders are reported as `<folderRoot>/<owner>/<repo>`; nothing is written to disk. */
   folderRoot: string;
 }
@@ -82,10 +92,13 @@ export const DEFAULT_MEMORY_SEED: MemorySeed = {
     {
       id: 1,
       repository: { owner: 'example-org', name: 'kickoff-notes' },
+      projectName: 'Kick-off notes',
       inviter: 'ben-example',
+      inviterName: 'Ben Example',
       createdAt: '2026-10-20T09:00:00.000Z',
     },
   ],
+  foundProjects: [],
   folderRoot: '/memory/Grillo',
 };
 
@@ -282,17 +295,22 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
     return clone(decision);
   }
 
-  function newProject(repository: RepositoryRef, permission: Permission, structure: PrdStructure, isPublic = false): ProjectRecord {
+  /** The signed-in member's line with nothing filled in yet. */
+  function ownLine(dates: MemberDates): Member {
+    return memberOf({ ...seed.identity, role: '', domains: [], ...dates });
+  }
+
+  /** A project with no member yet, named after its repository unless a name was typed. */
+  function newProject(repository: RepositoryRef, access: Pick<ProjectRecord, 'permission' | 'isPublic'>, structure: PrdStructure, name: string | null): ProjectRecord {
     checkStructure(structure);
     const record: ProjectRecord = {
       id: projectIdOf(repository),
-      name: repository.name,
+      name: name ?? repository.name,
       repository: clone(repository),
       archived: false,
-      permission,
-      isPublic,
+      ...access,
       structure: clone(structure),
-      members: [{ ...seed.identity, role: '', domains: [] }],
+      members: [],
       map: null,
       tickets: new Map(),
       nextIssue: 1,
@@ -308,12 +326,28 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
     return seed.repositories.find((entry) => projectIdOf(entry.repository) === id);
   }
 
-  /** Joining puts the member in the members file; a repository with no project yet gets one, as if its admin had made it. */
-  function joinInvited(repository: RepositoryRef): void {
-    const record = projects.get(projectIdOf(repository)) ?? newProject(repository, 'write', DEFAULT_PRD_STRUCTURE);
+  /** The creator's line: joined at creation, invited by nobody. */
+  function createdProject(...project: Parameters<typeof newProject>): ProjectRecord {
+    const record = newProject(...project);
+    record.members.push(ownLine({ ...NO_MEMBER_DATES, joinedAt: timestamp() }));
+    return record;
+  }
+
+  /**
+   * Accepting puts the member in the members file as the invitation says: invited then, by that person, and not
+   * joined until their own first save. A repository with no project yet gets one, as if its admin had made it.
+   */
+  function joinInvited({ repository, inviter, createdAt }: MemoryInvitation): void {
+    const record = projects.get(projectIdOf(repository)) ?? newProject(repository, { permission: 'write', isPublic: false }, DEFAULT_PRD_STRUCTURE, null);
     if (!record.members.some((entry) => entry.login === me())) {
-      record.members.push({ ...seed.identity, role: '', domains: [] });
+      record.members.push(ownLine({ invitedAt: createdAt, invitedBy: inviter, joinedAt: null }));
     }
+  }
+
+  /** Takes a pending invitation off the list: accepting and declining both end it. */
+  function answerInvitation(id: number): MemoryInvitation {
+    const index = seed.invitations.findIndex((invitation) => invitation.id === id);
+    return index < 0 ? refuse('not-found', INVITATION_GONE) : seed.invitations.splice(index, 1)[0];
   }
 
   function session(record: ProjectRecord, sessionId: string): GrillingSession {
@@ -326,8 +360,7 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
 
   return {
     async currentMember(id) {
-      const line = project(id).members.find((entry) => entry.login === me());
-      return clone({ ...seed.identity, role: line?.role ?? '', domains: line?.domains ?? [] });
+      return clone(project(id).members.find((entry) => entry.login === me()) ?? ownLine(NO_MEMBER_DATES));
     },
     async viewerPermission(id) {
       const permission = projects.get(id)?.permission ?? seededRepository(id)?.permission;
@@ -356,15 +389,22 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       return clone([...reachable.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, access]) => access));
     },
     async listPendingInvitations() {
-      return clone(seed.invitations);
+      return clone(
+        seed.invitations.map((invitation) => ({
+          ...invitation,
+          inviterName: invitation.inviterName ?? invitation.inviter,
+          projectName: invitation.projectName ?? invitation.repository.name,
+        })),
+      );
     },
     async acceptInvitation(id) {
-      const index = seed.invitations.findIndex((invitation) => invitation.id === id);
-      if (index < 0) {
-        refuse('not-found', `No pending invitation ${id}`);
-      }
-      const [{ repository }] = seed.invitations.splice(index, 1);
-      joinInvited(repository);
+      joinInvited(answerInvitation(id));
+    },
+    async declineInvitation(id) {
+      answerInvitation(id);
+    },
+    async findMyProjects() {
+      return clone(seed.foundProjects.filter(({ id }) => !projects.has(id)));
     },
 
     async listProjects() {
@@ -375,6 +415,7 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
     },
     async createProject(input) {
       const structure = input.structure ?? DEFAULT_PRD_STRUCTURE;
+      const projectName = input.projectName === undefined ? null : checkProjectName(input.projectName);
       if ('newRepository' in input) {
         const { organisation, name, visibility = 'private' } = input.newRepository;
         const ownAccount = String(organisation).toLowerCase() === me().toLowerCase();
@@ -395,7 +436,7 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
         if (projects.has(id) || seed.repositories.some((entry) => projectIdOf(entry.repository) === id)) {
           refuse('conflict', `Repository ${id} already exists`);
         }
-        return toProject(newProject(repository, 'admin', structure, visibility === 'public'));
+        return toProject(createdProject(repository, { permission: 'admin', isPublic: visibility === 'public' }, structure, projectName));
       }
       const id = projectIdOf(input.connectRepository);
       const existing = projects.get(id);
@@ -409,7 +450,7 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       if (!found.issuesEnabled) {
         refuse('invalid', `Issues are turned off in ${id}: turn them on in the repository settings`);
       }
-      return toProject(newProject(found.repository, found.permission, structure, found.isPublic === true));
+      return toProject(createdProject(found.repository, { permission: found.permission, isPublic: found.isPublic === true }, structure, projectName));
     },
     async archiveProject(id) {
       admin(project(id)).archived = true;
@@ -440,14 +481,21 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       if (record.members.some((entry) => entry.login === login)) {
         refuse('conflict', `${login} is already a member of ${id}`);
       }
-      const added: Member = { login, name: null, email: null, role, domains: [...domains] };
+      const added = memberOf({ login, name: null, email: null, role, domains: [...domains], invitedAt: timestamp(), invitedBy: me(), joinedAt: null });
       record.members.push(added);
       return clone(added);
     },
-    async updateMember(id, login, patch) {
-      const line = member(writable(id), login);
-      Object.assign(line, clone(patch));
-      return clone(line);
+    async updateMember(id, login, { role, domains }) {
+      const record = writable(id);
+      const line = member(record, login);
+      const updated = memberOf({
+        ...line,
+        role: role ?? line.role,
+        domains: domains === undefined ? line.domains : [...domains],
+        joinedAt: joinedAtAfterSave(line, login === me(), timestamp()),
+      });
+      record.members[record.members.indexOf(line)] = updated;
+      return clone(updated);
     },
     async removeMember(id, login) {
       const record = admin(writable(id));
@@ -771,9 +819,10 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       return clone(structure);
     },
 
-    async createPrdVersion(id, { body, appendix }) {
+    async createPrdVersion(id, { body, appendix, why: given }) {
       const record = writable(id);
-      const created: PrdVersion = { number: record.versions.length + 1, date: timestamp(), body, appendix, score: null };
+      const why = checkPrdVersionWhy(given);
+      const created: PrdVersion = { number: record.versions.length + 1, date: timestamp(), body, appendix, score: null, ...(why === undefined ? {} : { why }) };
       record.versions.push(created);
       return clone(created);
     },
