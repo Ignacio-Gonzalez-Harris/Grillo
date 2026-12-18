@@ -93,7 +93,8 @@ describe('the command a skill runs to say it has finished', () => {
   /** A project folder as the command sees it: only its .git folder matters. */
   let project: string;
   const everythingIn = (folder: string): string[] => readdirSync(folder, { recursive: true, encoding: 'utf8' }).map((path) => path.replaceAll('\\', '/')).sort();
-  const run = (id: string | undefined): Promise<string[]> => runInProject(COMMAND, project, id === undefined ? {} : { [AGENT_ID_VARIABLE]: id });
+  /** Runs the command as an agent started with this id; undefined takes the id out, even one this test run inherited. */
+  const run = (id: string | undefined): Promise<string[]> => runInProject(COMMAND, project, { [AGENT_ID_VARIABLE]: id });
 
   beforeEach(() => {
     project = mkdtempSync(join(tmpdir(), 'grillo-finished-command-'));
