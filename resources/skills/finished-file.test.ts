@@ -11,7 +11,8 @@ import { runInProject } from './project-shell';
  * An agent says it has finished by writing one empty file (README.md, Agent-to-screen protocol). A skill is read by a
  * model, so what can be checked is that the three skills that take this closing step give the same rule word for
  * word, that its command writes exactly the file Grillo reads, and that nothing an agent could be started with makes
- * the command write anywhere else or run anything more.
+ * the command write anywhere else or run anything more. The command steps into `.git` before it writes, so it never
+ * makes a `.git` folder where there is none.
  */
 const SKILLS_ROOT = join(__dirname);
 /** The filing, engine and interview skills: the ones that say "finished" (issue 328 decision). */
@@ -19,8 +20,8 @@ const CLOSING_SKILLS = ['grillo-answer', 'grillo-generic', 'grillo-wayfinder'];
 const HEADING = 'Telling Grillo you have finished';
 const LINK = `[${HEADING}](#telling-grillo-you-have-finished)`;
 const COMMAND =
-  'case "$GRILLO_AGENT_ID" in \'\'|*[!A-Za-z0-9_-]*) ;; *) mkdir -p ".git/grillo-agents/$GRILLO_AGENT_ID" && ' +
-  ': > ".git/grillo-agents/$GRILLO_AGENT_ID/finished" ;; esac';
+  'case "$GRILLO_AGENT_ID" in \'\'|*[!A-Za-z0-9_-]*) ;; *) (cd .git && mkdir -p "grillo-agents/$GRILLO_AGENT_ID" && ' +
+  ': > "grillo-agents/$GRILLO_AGENT_ID/finished") ;; esac';
 const RULE = [
   'Grillo shows the member in one word what you are doing: Working, Needs you or Finished. Whenever you go quiet it reads',
   '"Needs you", unless you have said you finished. Say it only once everything you were started for is done and you wait',
@@ -28,8 +29,8 @@ const RULE = [
   'as the very last thing you do, run this command in the project folder, in bash (Git Bash on Windows):',
   `\`\`\`bash ${COMMAND} \`\`\``,
   "Run it exactly as written: it takes no name, no ticket and no words of yours or anyone else's, so put nothing into it.",
-  'It writes one empty file inside `.git`, which is never committed, under the id Grillo started you with',
-  '(`GRILLO_AGENT_ID`); started any other way it writes nothing. Never run it while you wait for an answer: a wrong',
+  "It writes one empty file inside the project folder's `.git`, never committed, under the id Grillo started you with",
+  '(`GRILLO_AGENT_ID`); with no such id, or outside that folder, it writes nothing. Never run it while you wait for an answer: a wrong',
   '"Finished" makes the member walk away from an open question, and a wrong "Needs you" only costs them a glance. When the',
   'member writes to you again Grillo takes the file away, so run the command again once that work is done too.',
 ].join(' ');
@@ -82,7 +83,6 @@ describe('telling Grillo an agent has finished, from a skill', () => {
 
     expect(file).toBe('.git/grillo-agents/<agent id>/finished');
     expect(row?.split('|')[2].trim()).toBe(`\`${file}\``);
-    expect(COMMAND).toContain(`: > "${file.replace('<agent id>', `$${AGENT_ID_VARIABLE}`)}"`);
     for (const command of ['`/grillo-generic`', '`/grillo-wayfinder <path to source file>`', '`/grillo-answer <ticket number>`', '`/grillo-answer pickup`']) {
       expect(row, command).toContain(command);
     }
@@ -117,6 +117,15 @@ describe('the command a skill runs to say it has finished', () => {
     expect(saysFinished(project, id)).toBe(true);
     expect(everythingIn(project)).toEqual(['.git', '.git/grillo-agents', `.git/grillo-agents/${id}`, `.git/grillo-agents/${id}/finished`]);
     expect(finishedFileOf(project, id)).toBe(join(project, '.git', 'grillo-agents', id, 'finished'));
+  });
+
+  it('fails and writes nothing in a folder with no .git of its own, such as a folder inside the project', async () => {
+    const inside = join(project, 'sample-folder');
+    mkdirSync(inside);
+
+    await expect(runInProject(COMMAND, inside, { [AGENT_ID_VARIABLE]: 'sample-agent-1' })).rejects.toThrow();
+
+    expect(everythingIn(project)).toEqual(['.git', 'sample-folder']);
   });
 
   it.each<[string, string | undefined]>([

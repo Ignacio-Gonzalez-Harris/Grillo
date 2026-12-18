@@ -362,12 +362,12 @@ for nothing from the member: no question asked, no yes pending, no choice on the
 as the very last thing you do, run this command in the project folder, in bash (Git Bash on Windows):
 
 ```bash
-case "$GRILLO_AGENT_ID" in ''|*[!A-Za-z0-9_-]*) ;; *) mkdir -p ".git/grillo-agents/$GRILLO_AGENT_ID" && : > ".git/grillo-agents/$GRILLO_AGENT_ID/finished" ;; esac
+case "$GRILLO_AGENT_ID" in ''|*[!A-Za-z0-9_-]*) ;; *) (cd .git && mkdir -p "grillo-agents/$GRILLO_AGENT_ID" && : > "grillo-agents/$GRILLO_AGENT_ID/finished") ;; esac
 ```
 
 Run it exactly as written: it takes no name, no ticket and no words of yours or anyone else's, so put nothing into it.
-It writes one empty file inside `.git`, which is never committed, under the id Grillo started you with
-(`GRILLO_AGENT_ID`); started any other way it writes nothing. Never run it while you wait for an answer: a wrong
+It writes one empty file inside the project folder's `.git`, never committed, under the id Grillo started you with
+(`GRILLO_AGENT_ID`); with no such id, or outside that folder, it writes nothing. Never run it while you wait for an answer: a wrong
 "Finished" makes the member walk away from an open question, and a wrong "Needs you" only costs them a glance. When the
 member writes to you again Grillo takes the file away, so run the command again once that work is done too.
 

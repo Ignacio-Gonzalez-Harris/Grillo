@@ -22,10 +22,14 @@ function findBash(): string {
   return existsSync(bundled) ? bundled : 'bash';
 }
 
-/** Runs a script in the project folder, as an agent's shell would, and gives back what it printed, one line each. */
-export function runInProject(script: string, cwd: string): Promise<string[]> {
+/**
+ * Runs a script in the project folder, as an agent's shell would, and gives back what it printed, one line each.
+ * `variables` are set in the shell's environment, the way Grillo hands an agent its `GRILLO_AGENT_ID`: their values
+ * are never written into the script's text.
+ */
+export function runInProject(script: string, cwd: string, variables: Record<string, string> = {}): Promise<string[]> {
   return new Promise((resolve, reject) => {
-    execFile(findBash(), ['-c', script], { cwd }, (error, stdout) => {
+    execFile(findBash(), ['-c', script], { cwd, env: { ...process.env, ...variables } }, (error, stdout) => {
       if (error) reject(error);
       else resolve(stdout.split('\n').filter((line) => line !== ''));
     });
