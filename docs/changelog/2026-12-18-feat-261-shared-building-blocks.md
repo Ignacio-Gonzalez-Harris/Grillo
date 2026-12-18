@@ -1,0 +1,1 @@
+Shared building blocks for every screen (error card, empty state, step list, banners, chips, question card and more) are ready for the screen redesigns; coloured status pills and links now use a darker, readable text tone, and a filled button shows an inner ring on keyboard focus.

@@ -701,6 +701,11 @@ describe('readMapView: what the store answers is checked before it is drawn', ()
     ['a ticket of an unknown kind', { tickets: [{ ...goodTicket, kind: 'meeting' }] }],
     ['a blocker that is no issue number', { tickets: [{ ...goodTicket, blockers: ['#1'] }] }],
     ['a ticket list that is no list', { tickets: null }],
+    ['a claim with no time', { tickets: [{ ...goodTicket, claim: { since: null, by: 'ada-example' } }] }],
+    ['a claim given by something that is no name', { tickets: [{ ...goodTicket, claim: { since: '2026-11-02T08:30:00Z', by: 7 } }] }],
+    ['a claim that is no record', { tickets: [{ ...goodTicket, claim: 'ada-example' }] }],
+    ['a close time that is no text', { tickets: [{ ...goodTicket, closedAt: 1793608200 }] }],
+    ['a closer that is no name', { tickets: [{ ...goodTicket, closedBy: { login: 'ada-example' } }] }],
     ['a null source', { sources: [null] }],
     ['a map with a null fog line', { map: { number: 1, destination: '', notes: '', settled: [], fog: [null], outOfScope: [] } }],
     ['a settled line with no ticket number', { map: { number: 1, destination: '', notes: '', settled: [{ gist: 'x' }], fog: [], outOfScope: [] } }],
@@ -710,6 +715,17 @@ describe('readMapView: what the store answers is checked before it is drawn', ()
     const refusal = readMapView(storeAnswering(answers), PROJECT);
     await expect(refusal).rejects.toBeInstanceOf(StoreError);
     await expect(refusal).rejects.toMatchObject({ kind: 'backend' });
+  });
+
+  it('reads the history a ticket carries (who holds it since when, when and by whom it was closed), and a ticket that carries none', async () => {
+    const held = { ...goodTicket, id: { project: PROJECT, number: 3 }, assignee: 'ada-example', claim: { since: '2026-11-02T08:30:00Z', by: 'ben-example' }, closedAt: null, closedBy: null };
+    const heldThroughNobody = { ...held, id: { project: PROJECT, number: 4 }, claim: { since: '2026-11-02T08:30:00Z', by: null } };
+    const closed = { ...goodTicket, id: { project: PROJECT, number: 5 }, state: 'closed', claim: null, closedAt: '2026-11-09T12:00:00Z', closedBy: 'ada-example' };
+    const closedByNobody = { ...closed, id: { project: PROJECT, number: 6 }, closedBy: null };
+
+    const view = await readMapView(storeAnswering({ tickets: [goodTicket, held, heldThroughNobody, closed, closedByNobody] }), PROJECT);
+
+    expect(view.tickets).toEqual([goodTicket, held, heldThroughNobody, closed, closedByNobody]);
   });
 
   it('keeps each ticket number and source code once, the first wins, and puts the tickets in number order', async () => {
