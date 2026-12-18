@@ -420,7 +420,9 @@ While that pull request is open, the save is **waiting**:
   request was merged or closed is not. Nothing of the list is kept in the settings file, and the project folder is
   not opened for it. A pull request holds a Grillo save when its branch is named `grillo/save-<digits>` (with
   `-<digits>` after it, or not), it sits in the repository itself and not in a stranger's copy of it
-  (`isCrossRepository` is false), and its address is a pull request of this repository. Any other row is left out.
+  (`isCrossRepository` is false), and its address is a pull request of this repository: `github.com`, the two names
+  in GitHub's own characters and equal to this repository's but for capitals, and a whole number. Any other row is
+  left out. The address handed on is written from those checked parts, never passed on as GitHub sent it.
   The title is free text anyone with access may have changed: it is passed on as one plain line of at most 200
   characters, without line breaks, control characters or characters that cannot be seen, and never as markup.
 
@@ -507,7 +509,7 @@ before the member uses it. It only reads GitHub through `gh`, every question nam
 | It is closed | `archived` of the same read |
 | Issues are switched on | `has_issues` of the same read |
 | When it was created | `created_at` of the same read |
-| Its main branch is protected, so every save will wait for approval | `protected` of `repos/<owner>/<repo>/branches/<main>` |
+| GitHub says its main branch has a protection rule (`mainProtected`), so saves may have to wait for approval | `protected` of `repos/<owner>/<repo>/branches/<main>` |
 | It already holds a Grillo project | `.grillo/structure.json` on its main branch, asked as in [Find my projects](#find-my-projects) |
 | Who can manage the project | below |
 
@@ -527,10 +529,15 @@ before the member uses it. It only reads GitHub through `gh`, every question nam
   creation date, an owner that is neither a person nor an organisation, a branch that does not say whether it is
   protected) refuses the whole description with one error. A place that does not exist, or that the member cannot
   see, is refused as `not-found`.
+- **`mainProtected` says only that a rule is there**, not what it asks: an admin who may bypass it, or a rule that
+  asks for no pull request, still saves straight in. Whether this member's save waits is known only when the save
+  is tried ([Saves to a protected main](#saves-to-a-protected-main)), so a screen says "may have to wait", never
+  "will wait".
 - **A repository with no commit** has no main branch yet: GitHub answers "not found" for the branch, and the place
   reads as not protected.
 - **The main branch's name is text GitHub sent**: it goes into the question as one encoded word, so a name with a
-  slash, a question mark or braces reaches no other question.
+  slash, a question mark or braces reaches no other question. A name that cannot be written that way (it holds
+  half of a character that takes two parts) refuses the description as an answer not shaped as expected.
 - **A real name is free text a stranger wrote**: it is passed on as one plain line of at most 100 characters,
   without line breaks, control characters or characters that cannot be seen, and never as markup; null when the
   account has none, or when the account is gone or is not a person's.

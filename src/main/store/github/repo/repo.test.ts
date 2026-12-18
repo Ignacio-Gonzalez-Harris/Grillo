@@ -787,6 +787,9 @@ describe('GitHub repository backend: saves to a protected main', () => {
       save({ isCrossRepository: true }),
       save({ isCrossRepository: null }),
       save({ isCrossRepository: 'false' }),
+      save({ url: `https://github.com/${PROJECT}/pull/${'7'.repeat(400)}` }),
+      save({ url: `https://github.com/${PROJECT}/pull/9007199254740993` }),
+      save({ url: `https://github.com/${PROJECT}/pull/\u0667` }),
       save({ url: waiting(10, '', 'Example-Org/Demo').url, title: 'grillo:\r\nadd\u202E <b>source</b>\u0000 S4' }),
       save({ url: waiting(8, '').url, title: 'x'.repeat(5000) }),
       save(),
@@ -796,8 +799,20 @@ describe('GitHub repository backend: saves to a protected main', () => {
     await expect(store.listWaitingSaves(PROJECT)).resolves.toEqual([
       waiting(7, 'grillo: add source S1'),
       waiting(8, 'x'.repeat(200)),
-      waiting(10, 'grillo: add <b>source</b> S4', 'Example-Org/Demo'),
+      waiting(10, 'grillo: add <b>source</b> S4'),
     ]);
+  });
+
+  it('leaves out an address whose names only read like this project\'s once lowered, such as one written with the Kelvin sign for a k', async () => {
+    const project = 'kate-example/desk-book';
+    const row = (url: string, title: string) => ({ url, title, headRefName: 'grillo/save-1790000000000', isCrossRepository: false });
+    const store = storeAnsweringPullRequests([
+      row('https://github.com/\u212Aate-example/desk-book/pull/7', 'Owner written with the Kelvin sign'),
+      row('https://github.com/kate-example/des\u212A-book/pull/8', 'Folder written with the Kelvin sign'),
+      row('https://github.com/KATE-example/Desk-Book/pull/9', 'grillo: add source S1'),
+    ]);
+
+    await expect(store.listWaitingSaves(project)).resolves.toEqual([{ project, url: `https://github.com/${project}/pull/9`, title: 'grillo: add source S1' }]);
   });
 
   it.each([

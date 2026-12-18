@@ -245,6 +245,8 @@ describe('GitHub repository backend: describing a place from answers that are no
     ['an owner whose name is no GitHub name', { ...REPOSITORY_ANSWER, owner: { login: '../ada-example', type: 'User' } }],
     ['no permissions', { ...REPOSITORY_ANSWER, permissions: null }],
     ['a main branch that is not text', { ...REPOSITORY_ANSWER, default_branch: 7 }],
+    ['a main branch whose name holds half a character', { ...REPOSITORY_ANSWER, default_branch: '\ud800' }],
+    ['a main branch whose name ends on half a character', { ...REPOSITORY_ANSWER, default_branch: 'main\udc00' }],
     ['an answer that is a list', [REPOSITORY_ANSWER]],
   ])('refuses a place answered with %s as unexpected output', async (_case, repository) => {
     const { store } = storeAnswering({ repository });
@@ -264,6 +266,7 @@ describe('GitHub repository backend: describing a place from answers that are no
   });
 
   it.each([
+    ['plan-\u{1F600}', 'plan-%F0%9F%98%80'],
     ['release/1.0', 'release%2F1.0'],
     ['../../user', '..%2F..%2Fuser'],
     ['main?per_page=1#x', 'main%3Fper_page%3D1%23x'],

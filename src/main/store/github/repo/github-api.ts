@@ -92,8 +92,13 @@ const WAITING_SAVE_TITLE_MAX_LENGTH = 200;
 /** GitHub's `type` of a person's account, and of a repository owner that is a person. */
 const USER_ACCOUNT = 'User';
 const ORGANISATION_ACCOUNT = 'Organization';
-/** The address of a pull request: owner, repository and number. */
-const PULL_REQUEST_ADDRESS = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/([1-9]\d*)$/;
+/**
+ * The address of a pull request: owner, repository and number. The two names take only the characters GitHub names
+ * have, so no other letter can read as one of theirs once capitals are set aside.
+ */
+const PULL_REQUEST_ADDRESS = /^https:\/\/github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)\/pull\/([1-9]\d*)$/;
+/** Half of a character that takes two code units: text holding one alone cannot be written into a question. */
+const HALF_CHARACTER = /\p{Cs}/u;
 /** A moment as GitHub writes it, such as `2026-10-01T08:00:00Z`. */
 const GITHUB_MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
@@ -385,6 +390,9 @@ function parseRepositoryInvitations(value: unknown): { id: number; invitee: Logi
 
 function parsePlace(value: unknown): PlaceInfo {
   const info = parseRepository(value);
+  if (HALF_CHARACTER.test(info.defaultBranch)) {
+    throw new Error('expected default_branch to be a name of whole characters');
+  }
   const repository = object(value, 'a repository');
   const owner = object(repository.owner, 'the owner');
   if (owner.type !== USER_ACCOUNT && owner.type !== ORGANISATION_ACCOUNT) {
@@ -446,12 +454,19 @@ function parsePerson(value: unknown, asked: string): Person | null {
   return account.type === USER_ACCOUNT ? { login, name: personName(account.name) } : null;
 }
 
-/** The number of a pull request of this repository, from its address; null for any other address. GitHub ignores case in the names. */
+/**
+ * The number of a pull request of this repository, from its address; null for any other address, and for a number no
+ * pull request can have. GitHub ignores capitals in the two names.
+ */
 function pullRequestNumber(url: unknown, ref: RepositoryRef): number | null {
   const match = typeof url === 'string' ? PULL_REQUEST_ADDRESS.exec(url) : null;
   const ofThisRepository = match !== null && `${match[1]}/${match[2]}`.toLowerCase() === projectIdOf(ref).toLowerCase();
-  return ofThisRepository ? Number(match[3]) : null;
+  const number = ofThisRepository ? Number(match[3]) : null;
+  return number !== null && Number.isSafeInteger(number) ? number : null;
 }
+
+/** A pull request's address, written from the checked parts and never passed on as GitHub sent it. */
+const pullRequestAddress = (ref: RepositoryRef, number: number): string => `https://${HOST}/${projectIdOf(ref)}/pull/${number}`;
 
 /**
  * The open pull requests that hold Grillo saves, oldest first: on a save's branch, in this repository and not in a
@@ -466,7 +481,7 @@ function parseWaitingSaves(value: unknown, ref: RepositoryRef): PullRequestNotic
     const number = pullRequestNumber(entry.url, ref);
     const title = typeof entry.title === 'string' ? plainLine(entry.title, WAITING_SAVE_TITLE_MAX_LENGTH) : '';
     if (number !== null && title !== '' && !saves.has(number)) {
-      saves.set(number, { project: projectIdOf(ref), url: String(entry.url), title });
+      saves.set(number, { project: projectIdOf(ref), url: pullRequestAddress(ref, number), title });
     }
   }
   return [...saves.entries()].sort(([a], [b]) => a - b).map(([, save]) => save);
@@ -642,8 +657,9 @@ export function createGithubApi(gh: Gh) {
     },
 
     /**
-     * Whether the branch is protected, so that a save to it waits for approval. The name goes into the question as
-     * one word, whatever it holds. A repository with no commit has no branch yet: nothing there is protected.
+     * Whether GitHub says the branch has a protection rule, so that a save to it may have to wait for approval. The
+     * name goes into the question as one word, whatever it holds. A repository with no commit has no branch yet:
+     * nothing there is protected.
      */
     branchProtected(ref: RepositoryRef, branch: string): Promise<boolean> {
       return unlessMissing(gh.json(['api', `${repoPath(ref)}/branches/${encodeURIComponent(branch)}`, ...GITHUB_HOST], parseProtected), false);

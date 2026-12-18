@@ -336,7 +336,11 @@ export interface PlaceDescription {
   issuesEnabled: boolean;
   /** True when it already holds a Grillo project. */
   holdsProject: boolean;
-  /** True when its main branch is protected: every save will wait for approval as a pull request. */
+  /**
+   * True when GitHub says the main branch has a protection rule, so saves may have to wait for approval as a pull
+   * request. Whether this member's save waits is known only when the save is tried: an admin may be let past the
+   * rule, and a rule may ask for no pull request.
+   */
   mainProtected: boolean;
   createdAt: IsoDateTime;
   /**

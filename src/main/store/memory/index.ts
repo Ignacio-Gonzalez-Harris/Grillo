@@ -51,7 +51,7 @@ export interface MemoryRepository {
   issuesEnabled: boolean;
   /** Anyone can read and comment on it; left out, it is private. */
   isPublic?: boolean;
-  /** Its main branch is protected, so every save would wait for approval; left out, it is not. */
+  /** GitHub says its main branch has a protection rule, so saves may have to wait for approval; left out, it has none. */
   mainProtected?: boolean;
   /** The admins GitHub returns to the member; left out, GitHub returns none but the member, when they are one. */
   admins?: Person[];
