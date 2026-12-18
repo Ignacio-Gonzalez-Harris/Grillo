@@ -1,0 +1,1 @@
+A project keeps the name its creator typed, apart from its GitHub folder name, and every member's line records when they were invited, by whom and when they joined, so the Projects, Home and People screens can show these facts.

@@ -121,6 +121,20 @@ describe('grilling session over chat agents', () => {
     ]);
   });
 
+  it('keeps the words held for the agent over a pause and a resume, and sends them with the next "use it"', async () => {
+    const { host, id, sent, hear, held } = await rig();
+    await done(host.setChannel(id, true));
+    await hear(0);
+
+    await done(host.pause());
+    await done(host.resume());
+    await hear(0);
+    expect(held.at(-1)).toEqual({ agentId: id, text: 'Words 0.\nWords 0.' });
+    await done(host.useIt(id));
+
+    expect(sent()).toEqual([`session: ${SESSION_FILE}`, 'Words 0.\nWords 0.\nuse it']);
+  });
+
   it("sends the chat view's box with a control line once the member edited it, with the words spoken since", async () => {
     const { host, id, sent, hear, held } = await rig();
     await done(host.setChannel(id, true));
