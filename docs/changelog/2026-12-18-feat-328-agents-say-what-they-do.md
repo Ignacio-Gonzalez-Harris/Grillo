@@ -1,0 +1,1 @@
+Every agent now says whether it is working, needs you (for a choice or for text) or has finished, which it reports itself; interview agents' tabs read "Interview · <ticket>" and a generic agent's tab only its name.
