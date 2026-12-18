@@ -15,7 +15,7 @@ import { createMemoryStore } from '../../../main/store/memory';
 import { createMemorySettings } from '../../../main/store/memory/settings';
 import { createGrilloApi } from '../../../preload/bridge';
 import type { TicketHold } from '../../../main/features/session/holds';
-import type { StartCaptureResult } from '../../../shared/audio';
+import type { CaptureEndReason, StartCaptureResult } from '../../../shared/audio';
 import type { AudioCapture } from '../../audio';
 import { MICROPHONE_ENDED } from '../../audio/capture';
 import { registerScreens, type ScreenModule } from '../../app/screens';
@@ -75,15 +75,15 @@ class FakeCapture implements AudioCapture {
   async stopCapture(): Promise<void> {
     this.calls.push('stop');
   }
-  private readonly endedListeners = new Set<(message: string) => void>();
-  onEnded(listener: (message: string) => void): () => void {
+  private readonly endedListeners = new Set<(message: string, reason: CaptureEndReason) => void>();
+  onEnded(listener: (message: string, reason: CaptureEndReason) => void): () => void {
     this.endedListeners.add(listener);
     return () => this.endedListeners.delete(listener);
   }
   /** The capture stops by itself, as when the microphone is unplugged. */
   end(message: string): void {
     this.calls.push('ended');
-    for (const listener of [...this.endedListeners]) listener(message);
+    for (const listener of [...this.endedListeners]) listener(message, 'microphone-ended');
   }
   listInputDevices = async () => [];
   selectInputDevice = async () => undefined;

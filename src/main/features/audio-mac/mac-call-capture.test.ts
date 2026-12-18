@@ -52,6 +52,7 @@ function macCapture(options: { version?: string; stream?: () => Promise<FakeStre
     microphoneAccess: async () => ({ granted: true, instruction: 'unused' }),
     callAudioSupport: () => callAudioSupport('darwin', options.version ?? SONOMA),
     deliverSlice: (slice) => slices.push(slice),
+    alertRecordingStopped: () => undefined,
   });
   const getDisplayMedia = vi.fn(options.stream ?? (async () => loopbackStream()));
   const firstLoopbackFrame = vi.fn(async () => options.framesArrive ?? true);
@@ -59,6 +60,7 @@ function macCapture(options: { version?: string; stream?: () => Promise<FakeStre
     grillo: createGrilloApi(fake.renderer),
     mediaDevices: { getUserMedia: vi.fn(), getDisplayMedia, enumerateDevices: async () => [] },
     openSliceSource: threeSlices,
+    openLevelSource: async () => ({ stop: async () => undefined }),
     firstLoopbackFrame,
   });
   return { capture, slices, getDisplayMedia, firstLoopbackFrame };
