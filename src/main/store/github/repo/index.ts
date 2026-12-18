@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { runProcess } from '../../gh';
 import { DEFAULT_PRD_STRUCTURE } from '../../defaults';
 import { joinedAtAfterSave, memberOf, NO_MEMBER_DATES } from '../../member-dates';
+import { searchTextOf, typedAccountNames } from '../../people';
 import { checkPrdVersionWhy } from '../../prd-version-why';
 import { checkProjectName, projectDescriptionOf } from '../../project-name';
 import { readRecentProjects, recordRecentProject } from '../../recent-projects';
@@ -13,6 +14,8 @@ import { damageOf } from '../damage';
 import { findProjects } from './find-projects';
 import { createProjectFolders, type FolderReader, type SavePlan } from './folder';
 import { createGithubApi, type GithubIdentity, type RepositoryInfo } from './github-api';
+import { checkAccounts, findPeople } from './people';
+import { describePlace } from './place';
 import {
   GRILLO_FILES,
   isLogin,
@@ -62,6 +65,10 @@ export const REPO_METHODS = [
   'acceptInvitation',
   'declineInvitation',
   'findMyProjects',
+  'describePlace',
+  'listWaitingSaves',
+  'findPeople',
+  'checkAccounts',
   'listProjects',
   'getProject',
   'createProject',
@@ -332,6 +339,18 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
       const opened = readRecentProjects(settings).map(({ project }) => project);
       return findProjects(api, opened);
     },
+    /** Only reads GitHub: no project folder is opened for it. */
+    describePlace: async (id) => describePlace(api, repositoryOf(id)),
+    /** Read from GitHub on every call: the saves this run remembers are only those it made itself. */
+    listWaitingSaves: async (id) => api.waitingSaves(repositoryOf(id)),
+    async findPeople(organisation, text) {
+      if (!isLogin(organisation)) {
+        refuse('invalid', `'${String(organisation)}' is not an organisation`);
+      }
+      const wanted = searchTextOf(text);
+      return wanted === null ? [] : findPeople(api, organisation, wanted);
+    },
+    checkAccounts: async (logins) => checkAccounts(api, typedAccountNames(logins)),
 
     /**
      * The projects this laptop knows: the recent projects, minus any whose repository is gone or closed to the member.

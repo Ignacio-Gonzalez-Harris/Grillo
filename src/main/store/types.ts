@@ -301,6 +301,55 @@ export interface FoundProject {
   archived: boolean;
 }
 
+/**
+ * A GitHub account as a list of people shows it. It is looked up on GitHub when a screen asks, handed to the caller
+ * and kept nowhere (docs/store-layout.md, "People look-ups").
+ */
+export interface Person {
+  /** The GitHub name, as GitHub spells it. */
+  login: Login;
+  /** The real name on GitHub, as one plain line; null when the account has none. */
+  name: string | null;
+}
+
+/** What `checkAccounts` says of one GitHub name typed in full. */
+export interface AccountCheck {
+  /** The name as it was typed, without the spaces around it. */
+  asked: string;
+  /** The person's account; null for "no such account". */
+  account: Person | null;
+}
+
+/**
+ * What a place on GitHub (a repository) says before the member uses it, in one answer (docs/store-layout.md,
+ * "Describing a place"). Read from GitHub when asked and kept nowhere.
+ */
+export interface PlaceDescription {
+  permission: Permission;
+  /** True when a person's own account owns it, false when an organisation does. */
+  personal: boolean;
+  createdByGrillo: boolean;
+  /** False only when GitHub says it is private. */
+  isPublic: boolean;
+  /** True for a closed place: the repository is archived. */
+  archived: boolean;
+  issuesEnabled: boolean;
+  /** True when it already holds a Grillo project. */
+  holdsProject: boolean;
+  /**
+   * True when GitHub says the main branch has a protection rule, so saves may have to wait for approval as a pull
+   * request. Whether this member's save waits is known only when the save is tried: an admin may be let past the
+   * rule, and a rule may ask for no pull request.
+   */
+  mainProtected: boolean;
+  createdAt: IsoDateTime;
+  /**
+   * Who can manage the project: the owner of a personal-account project, always; the admins of an organisation
+   * project when GitHub returns them to this member, otherwise an empty list.
+   */
+  managers: Person[];
+}
+
 export interface RecentProject {
   project: ProjectId;
   lastOpened: IsoDateTime;
