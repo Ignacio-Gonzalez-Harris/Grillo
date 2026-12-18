@@ -237,7 +237,7 @@ export const COMMAND_TABLE: readonly CommandEntry[] = [
     command: 'git rm',
     reach: 'changes',
     words: severalFiles(1),
-    flags: { '--cached': 'none', '--quiet': 'none', '-q': 'none', '-r': 'none' },
+    flags: { '--cached': 'none', '--quiet': 'none', '-q': 'none' },
   },
   { command: 'git reset', reach: 'changes', words: words(0, 'revision'), flags: { '--soft': 'none', '--mixed': 'none' } },
   {

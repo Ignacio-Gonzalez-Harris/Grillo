@@ -568,6 +568,7 @@ describe('a known change with anything added runs something', () => {
     'git add --chmod=+x notes.md',
     'git add -p',
     'git rm -rf .',
+    'git rm -r .',
     'git rm -f notes.md',
     'git rm ../elsewhere/notes.md',
     'git rm',
