@@ -98,7 +98,7 @@ export interface SessionHostDeps {
 
 /** One host's session. Every refusal is a `SessionError`. */
 export interface SessionHost {
-  /** Creates the session file, named by the moment it starts, and tells every open channel about it. */
+  /** Creates the session file, named by the moment it starts, and closes every channel: each agent starts it off. */
   startSession(project: string): Promise<SessionState>;
   /** Replaces the list of members present, in the session file too. */
   setPresent(logins: string[]): Promise<void>;
@@ -628,6 +628,7 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
    * for them.
    */
   function record(current: RunningSession): void {
+    if (ending) throw new SessionError('no-session', 'The meeting is ending: start a new one to record');
     if (!current.consent) {
       throw new SessionError('no-consent', 'Record stays disabled until the host ticks "everyone here agreed"');
     }
@@ -793,6 +794,9 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
         deps.changed?.();
         await releaseLeftTickets(current);
         await storeQueue;
+        // No sound outlives the meeting it was heard for, whatever happened while it ended.
+        stopListening?.();
+        stopListening = undefined;
         session = undefined;
       } finally {
         ending = false;
@@ -807,7 +811,7 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
         return;
       }
       const box = knownBox(agentId);
-      if (!stopListening || ending) {
+      if (!session || !stopListening || ending) {
         throw new SessionError('not-recording', 'An agent hears the meeting only while it is being recorded');
       }
       if (!box.open) {

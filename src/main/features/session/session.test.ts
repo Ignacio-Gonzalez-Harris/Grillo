@@ -1217,24 +1217,69 @@ describe('grilling session: per-agent channels', () => {
       expect(setup.agents.typed.get('a1')).toEqual([]);
     });
 
-    it('is refused while the session ends, even while recording is turned on again before it has', async () => {
+    /** A recorded meeting that has started to end, its ticket release held until `letGo`. */
+    async function endingMeeting() {
       const slow = slowRelease();
       const setup = await rig({ holds: async () => [], releaseTickets: slow.releaseTickets });
-      await setup.host.startSession(PROJECT);
+      const { id } = await setup.host.startSession(PROJECT);
       await setup.host.tickConsent(HOST);
       await setup.host.resume();
       setup.agents.add('a1');
-
       const ending = setup.host.endSession();
       await settle();
-      expect(await refusal(setup.host.setChannel('a1', true))).toBe('not-recording');
-      await setup.host.resume();
-      expect(await refusal(setup.host.setChannel('a1', true))).toBe('not-recording');
-      slow.letGo();
+      return { ...setup, id, ending, letGo: slow.letGo };
+    }
+
+    it('is refused while the session ends, and so is turning recording on again before it has', async () => {
+      const { host, agents, ending, letGo } = await endingMeeting();
+
+      expect(await refusal(host.setChannel('a1', true))).toBe('not-recording');
+      expect(await refusal(host.resume())).toBe('no-session');
+      expect(await refusal(host.setRecording(true))).toBe('no-session');
+      expect(host.state()?.recording).toBe(false);
+      expect(await refusal(host.setChannel('a1', true))).toBe('not-recording');
+      letGo();
       await ending;
 
-      expect(setup.host.channels()).toEqual([]);
-      expect(setup.agents.typed.get('a1')).toEqual([]);
+      expect(host.channels()).toEqual([]);
+      expect(agents.typed.get('a1')).toEqual([]);
+    });
+
+    it('leaves no sound heard once the session has ended, whatever was tried while it ended, and is refused with no session', async () => {
+      const { host, agents, bus, transcriber, ending, letGo } = await endingMeeting();
+      await host.resume().catch(() => undefined);
+      letGo();
+      await ending;
+      const callsAtEnd = transcriber.calls;
+
+      bus.publish(slice(0));
+      await settle();
+
+      expect(transcriber.calls).toBe(callsAtEnd);
+      expect(await refusal(host.setChannel('a1', true))).toBe('not-recording');
+      bus.publish(slice(1));
+      await settle();
+      expect(host.channels()).toEqual([]);
+      expect(agents.typed.get('a1')).toEqual([]);
+    });
+
+    it('records the next meeting into its own transcript file, and its Record turns recording on', async () => {
+      const { host, store, bus, id: endedId, ending, letGo } = await endingMeeting();
+      await host.resume().catch(() => undefined);
+      letGo();
+      await ending;
+
+      moveTo(60);
+      const { id } = await host.startSession(PROJECT);
+      await host.tickConsent(HOST);
+      await host.resume();
+      expect(host.state()?.recording).toBe(true);
+      bus.publish(slice(0));
+      await settle();
+
+      expect(id).not.toBe(endedId);
+      expect((await sessionFile(store, id)).transcript).toBe('Words 0.');
+      expect((await sessionFile(store, endedId)).transcript).toBe('');
     });
 
     it('turns an agent off at any time', async () => {
