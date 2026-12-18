@@ -1,0 +1,69 @@
+{
+  "run_id": "Grillo-20261218-063047-7293",
+  "issue": 263,
+  "title": "A new header: the project's name with Private, Public or Closed, Help and Settings",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-18T10:26:14Z",
+  "finished_at": "2026-12-18T11:40:23Z",
+  "outcome": "merged",
+  "pr": 380,
+  "summary": "The old title bar is replaced by the prototype's header: logo, Grillo, a project button with one Private, Public or Closed pill, the member's name, Help and Settings, in four variants. The Project and Setup tabs are gone (the project button opens the project list, Settings the setup check). In a narrow window the header wraps instead of overlapping, and the window cannot be made narrower than 480 px (an orchestrator decision, reversible).",
+  "agents": [
+    {
+      "name": "dev-263",
+      "model": "opus",
+      "tokens_total": 576957,
+      "tokens_source": "tool (sum of three round figures)"
+    },
+    {
+      "name": "review-263-r1",
+      "model": "opus",
+      "tokens_total": 254579,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-263-r2",
+      "model": "opus",
+      "tokens_total": 259505,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-263-r3",
+      "model": "opus",
+      "tokens_total": 104159,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1856,
+    "review_seconds": 1998,
+    "ci_seconds": 600
+  },
+  "rounds": {
+    "review": 3,
+    "ci": 1
+  },
+  "friction": [
+    "The author's evidence row for a 480 px window said the header fitted; in the real window the pill overlapped Help and Settings and a click on it pressed Help. The first review caught it by resizing the real window; an emulated page width had hidden it."
+  ],
+  "lessons_learned": [
+    "A header or any row that must fit narrow windows is tried by resizing the real window (through the operating system), never by an emulated page size, at the app's minimum width and a few steps above it, with the longest real words (a public pill, a long name)"
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/app/",
+      "what": "After Close project or Reopen, the header keeps the pill it read first (for example 'Private' for a project that is now closed) for the rest of the session.",
+      "why": "The issue fixes the read policy; reading more often belongs to the story that moves Close project.",
+      "owner": "issue #298 (banners); a hand-over comment sits on it"
+    },
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/",
+      "what": "The line 'Open a project from the Project tab' still shows on several screens with no project open, though that tab is gone; the only way to the project list is then Settings and Continue.",
+      "why": "The issue keeps screen folders unedited; the navigation row story replaces the old tabs.",
+      "owner": "issue #264 (navigation row); a hand-over comment sits on it"
+    }
+  ]
+}

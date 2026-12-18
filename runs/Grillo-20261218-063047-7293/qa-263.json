@@ -1,0 +1,56 @@
+{
+  "run_id": "Grillo-20261218-063047-7293",
+  "issue": 263,
+  "title": "A new header: the project's name with Private, Public or Closed, Help and Settings",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 380,
+  "merged_at": "2026-12-18T11:40:23Z",
+  "merge_commit": "d75dd7a3099bfc7425cb379fa63bff01fa2d2f80",
+  "seam": "src/renderer/app/",
+  "story": "The header now shows which project is open and whether its repository is private, public or closed. The fixed Project and Setup tabs are gone: the project button opens the project list, and Settings opens the setup check. In a narrow window the header wraps onto more lines instead of overlapping.",
+  "checks": [
+    {
+      "key": "src/renderer/app/header-first-run",
+      "criterion": "The first-run header shows only the logo and the name.",
+      "steps": [
+        "Start Grillo with a fresh user-data folder."
+      ],
+      "expected": "Logo and 'Grillo' only, no tab bar."
+    },
+    {
+      "key": "src/renderer/app/header-no-project",
+      "criterion": "With no project open the header has no project button.",
+      "steps": [
+        "Continue past the setup check."
+      ],
+      "expected": "Logo, Grillo, your name (GitHub login on hover), Help, Settings; tabs Map, Tickets, PRD, Support, '+'. No Project or Setup tab."
+    },
+    {
+      "key": "src/renderer/app/header-settings",
+      "criterion": "Settings opens the setup check and is marked as the current page.",
+      "steps": [
+        "Press Settings, or focus it and press Enter."
+      ],
+      "expected": "The setup check opens, Settings is highlighted as current, and keyboard focus stays on Settings."
+    },
+    {
+      "key": "src/renderer/app/header-project-button",
+      "criterion": "The project button shows the name and exactly one pill, and opens the project list.",
+      "steps": [
+        "Accept a made-up private project's invitation and open it.",
+        "Open a made-up public project.",
+        "Press the project button."
+      ],
+      "expected": "The private one shows its name, one 'Private' pill and a ▾; the public one shows one 'Public · anyone can read it' pill; pressing the button opens the project list."
+    },
+    {
+      "key": "src/renderer/app/header-narrow",
+      "criterion": "The header never overlaps in a narrow window.",
+      "steps": [
+        "With a public project open, narrow the window step by step down to its smallest."
+      ],
+      "expected": "The header wraps onto more lines with nothing overlapping; a long name shows '…' but the pill stays whole; the window stops at 480 px."
+    }
+  ],
+  "no_qa_reason": null
+}
