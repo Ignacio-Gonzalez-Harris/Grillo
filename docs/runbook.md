@@ -1226,12 +1226,28 @@ that changes the app; the download site is published from `main`.
   2. Settings, Secrets and variables, Actions, Variables: add the repository variable `PAGES_ENABLED` = `true`.
   3. Under Actions, run the `pages` workflow by hand once (or push to `main`).
 
-  The page asks GitHub for the latest release when it opens and points the download buttons at its installers;
-  without an answer they open the releases page. It also puts the download button for the visitor's own system
-  (Windows or Mac) first and fills only it; on any other system both stay filled, Windows first. Its "What you need
-  first" list asks for a GitHub account, not a company one: a personal account works too.
-- **Once the installers are signed**, set `data-installers="signed"` on the `<html>` element of `site/index.html`:
-  the "Run anyway" and "Open Anyway" steps disappear, and the hero badge and the
-  install section say the installers are signed.
-- Open `site/index.html` from disk to check its look; putting the visitor's own system first and the latest-release
-  lookup only run when it is served by a web server (any local static server will do).
+  - **One download button.** The page shows one filled button, for the visitor's own system (Windows or Mac), and
+    the other system as a text link under it ("Using a Mac? Download for Mac"); on any other system, a phone
+    included, Windows is the button.
+  - **Version and release day.** The page asks GitHub for the latest release when it opens, points both downloads
+    at its installers, and writes "Version 1.0.0 · free" under the button and "Released 22 Oct 2026" beside "Older
+    versions". Nothing is typed in by hand. Without an answer both downloads open the releases page, the button
+    says "Free" and no day is shown. The page never shows a file size, and file names appear only in the install
+    steps.
+  - **What the page says.** In order: what Grillo does, the strip "Invited by a colleague?", "Before you start"
+    (a GitHub account, personal or not, a Claude subscription, and the two helper programs the visitor installs
+    themselves: Claude Code and the GitHub tool), the install steps, "What Grillo is", "How it works", "Where your
+    data goes", "Stuck?" and the footer with "By Ignacio Gonzalez".
+  - **Facts the page may state** are fixed by the decision record for the UX redesign
+    (`docs/ADRs/adr-ux-redesign.md`, "Facts the screens may state"): no Claude plan or price, no smallest Windows
+    version, no installer size, no help e-mail address, no company name and no install time. A test fails when one
+    of them, or one of the old words ("domain", "grilling", "tagging round", "setup check", "gh"), reaches the
+    page.
+  - **Windows contrast themes** get the name as solid text, no glow, and an edge around every button, pill and
+    card.
+- **If Grillo is one day registered with Microsoft and Apple** (not planned), set `data-installers="signed"` on the
+  `<html>` element of `site/index.html`: the "Run anyway" and "Open Anyway" steps disappear, and the line "Pilot
+  version: shared with a small group first" gives way to "Checked by Microsoft and Apple: no security warning."
+- Open `site/index.html` from disk to check its look. Choosing the visitor's own system and the latest-release
+  lookup only run when it is served by a web server (any local static server will do); from disk the page stays
+  as it is written, with the Windows button.

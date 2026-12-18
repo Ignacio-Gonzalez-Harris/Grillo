@@ -1,11 +1,13 @@
 // @ts-check
 /**
- * The download site's one script: it puts the visitor's own system's download button first, asks GitHub for the latest
- * release and points the download buttons straight at its installers. Without it (no JavaScript, no network, no
- * release yet) both buttons keep their static link to the releases page, so the page always works.
+ * The download site's one script: it makes the visitor's own system the one filled download button (the other system
+ * is a text link), asks GitHub for the latest release, points both downloads straight at its installers and writes its
+ * version and release day. Without it (no JavaScript, no network, no release yet) both downloads keep their static
+ * link to the releases page, so the page always works.
  *
  * The repository comes from the page's `data-repository` attribute and the signing state from `data-installers`
- * (`unsigned` in the pilot, `signed` once the signing story lands); the stylesheet shows or hides the warning steps.
+ * (`unsigned` in the pilot, `signed` only if Grillo is one day registered); the stylesheet shows or hides the parts
+ * each state has.
  */
 
 /** The one error a malformed answer from GitHub becomes; the page catches it and keeps its static links. */
@@ -23,14 +25,21 @@ export class ReleaseDataError extends Error {
 /** @typedef {'windows' | 'mac'} System */
 /** @typedef {{ userAgentData?: { platform?: string }, platform?: string, userAgent?: string }} NavigatorLike */
 
-/** The class that fills a download button as the visitor's own system's. */
-const OWN_SYSTEM = 'dl-btn-own';
-/** Phones and tablets: neither installer runs there, so no button is put first. */
+/** The system whose download is the filled button when the visitor's own is not known, as the page is written. */
+const DEFAULT_SYSTEM = 'windows';
+/** The page's words for each system: on its download, and where it asks whether the visitor uses that system. */
+const SYSTEM_WORDS = {
+  windows: { download: 'Download for Windows', question: 'Using Windows?' },
+  mac: { download: 'Download for Mac', question: 'Using a Mac?' },
+};
+/** Phones and tablets: neither installer runs there, so the visitor's system counts as not known. */
 const PHONE_OR_TABLET = /iphone|ipad|ipod|android/i;
 
 /** The file ending of the installer each system downloads. */
 const INSTALLER_ENDINGS = { windows: '.exe', mac: '.dmg' };
 const PUBLISH_DATE = /^(\d{4}-\d{2}-\d{2})T/;
+/** The months as the page writes them in a release day ("22 Oct 2026"), whatever the visitor's language. */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** A file name GitHub accepts for a release asset: letters, digits, dot, dash and underscore. */
 const ASSET_NAME = /^[\w.-]+$/;
 
@@ -40,6 +49,24 @@ const ASSET_NAME = /^[\w.-]+$/;
  */
 function isRecord(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Whether `date` (`yyyy-mm-dd`) is a day the calendar has: month 13 and 30 February are not.
+ * @param {string} date
+ */
+function isCalendarDay(date) {
+  const time = Date.parse(`${date}T00:00:00Z`);
+  return !Number.isNaN(time) && new Date(time).toISOString().startsWith(date);
+}
+
+/**
+ * A release day in words, "22 Oct 2026".
+ * @param {string} date a calendar day as `yyyy-mm-dd`
+ */
+function dayInWords(date) {
+  const [year, month, day] = date.split('-').map(Number);
+  return `${day} ${MONTHS[month - 1]} ${year}`;
 }
 
 /**
@@ -78,7 +105,7 @@ export function readLatestRelease(answer, repository) {
   const version = tag.replace(/^v/, '');
   if (version === '') throw new ReleaseDataError('The latest release has an empty tag.');
   const date = typeof publishedAt === 'string' ? PUBLISH_DATE.exec(publishedAt)?.[1] : undefined;
-  if (date === undefined) throw new ReleaseDataError('The latest release has no publish date.');
+  if (date === undefined || !isCalendarDay(date)) throw new ReleaseDataError('The latest release has no publish date.');
   if (!Array.isArray(assets)) throw new ReleaseDataError('The latest release has no list of assets.');
   return {
     version,
@@ -89,28 +116,26 @@ export function readLatestRelease(answer, repository) {
 }
 
 /**
- * Points the download buttons at the release's installers and names them on the page. A system the release has no
- * installer for keeps its link to the releases page.
+ * Points both downloads at the release's installers, names the files in the install steps, and writes the version
+ * under the button and the release day beside "Older versions". A system the release has no installer for keeps its
+ * link to the releases page.
  * @param {Document} document
  * @param {LatestRelease} release
  */
 export function showRelease(document, release) {
-  const signed = document.documentElement.dataset.installers === 'signed';
-  const files = [];
   for (const system of /** @type {const} */ (['windows', 'mac'])) {
     const installer = release[system];
     if (!installer) continue;
-    files.push(installer.name);
     document.querySelector(`a[data-download="${system}"]`)?.setAttribute('href', installer.url);
     for (const name of document.querySelectorAll(`[data-file="${system}"]`)) name.textContent = installer.name;
   }
-  const details = signed ? ['signed for Windows and Mac'] : files;
-  const line = document.querySelector('[data-release-line]');
-  if (line) line.textContent = ['Latest release: version ' + release.version, release.date, ...details].join(' · ');
-  const pilotBadge = document.querySelector('[data-release-badge="unsigned"]');
-  if (pilotBadge) pilotBadge.textContent = `Pilot release · version ${release.version}`;
-  const signedBadge = document.querySelector('[data-release-badge="signed"]');
-  if (signedBadge) signedBadge.textContent = `Version ${release.version} · signed for Windows and Mac`;
+  const versionLine = document.querySelector('[data-version-line]');
+  if (versionLine) versionLine.textContent = `Version ${release.version} · free`;
+  const releaseDay = document.querySelector('[data-release-day]');
+  if (releaseDay) {
+    releaseDay.textContent = `Released ${dayInWords(release.date)}`;
+    releaseDay.removeAttribute('hidden');
+  }
 }
 
 /**
@@ -127,18 +152,28 @@ export function detectSystem(navigator) {
 }
 
 /**
- * Puts the visitor's own system's download button first and fills only it. With no system known, both buttons stay
- * as the page has them: both filled, Windows first.
+ * Makes the visitor's own system the one filled download button and the other system the text link under it. With no
+ * system known, Windows is the button.
  * @param {Document} document
  * @param {System | null} system
  */
 export function showOwnSystemFirst(document, system) {
-  if (!system) return;
-  const own = document.querySelector(`a[data-download="${system}"]`);
-  const row = own?.parentElement;
-  if (!own || !row) return;
-  for (const button of row.querySelectorAll('a[data-download]')) button.classList.toggle(OWN_SYSTEM, button === own);
-  row.prepend(own);
+  const own = system ?? DEFAULT_SYSTEM;
+  const button = document.querySelector('a[data-own-system]');
+  const link = document.querySelector('a[data-other-system]');
+  const shown = button?.getAttribute('data-download');
+  if (!button || !link || (shown !== 'windows' && shown !== 'mac') || shown === own) return;
+  // The button shows the system the visitor does not use: the two downloads trade places, system and link.
+  const [buttonLeadsTo, linkLeadsTo] = [link.getAttribute('href') ?? '', button.getAttribute('href') ?? ''];
+  button.setAttribute('data-download', own);
+  button.setAttribute('href', buttonLeadsTo);
+  link.setAttribute('data-download', shown);
+  link.setAttribute('href', linkLeadsTo);
+  link.textContent = SYSTEM_WORDS[shown].download;
+  const label = button.querySelector('[data-download-label]');
+  if (label) label.textContent = SYSTEM_WORDS[own].download;
+  const question = document.querySelector('[data-other-system-question]');
+  if (question) question.textContent = SYSTEM_WORDS[shown].question;
 }
 
 /**
