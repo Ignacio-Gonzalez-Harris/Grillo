@@ -3,10 +3,11 @@ import { DEFAULT_PRD_STRUCTURE } from '../defaults';
 import { INVITATION_GONE } from '../invitations';
 import { withClosedTicket, withLatestGist, withReopenedTicket, withSettledLine } from '../map-lines';
 import { joinedAtAfterSave, memberOf, NO_MEMBER_DATES, type MemberDates } from '../member-dates';
+import { accountNameIn, matchesPerson, searchResult, searchTextOf, typedAccountNames } from '../people';
 import { checkPrdVersionWhy } from '../prd-version-why';
 import { checkProjectName } from '../project-name';
 import { readRecentProjects, recordRecentProject } from '../recent-projects';
-import { StoreError, type CloseResult, type CommentInput, type Store, type TicketPatch, type TicketTags } from '../store';
+import { StoreError, type CloseResult, type CommentInput, type PullRequestNotice, type Store, type TicketPatch, type TicketTags } from '../store';
 import type {
   Answer,
   Decision,
@@ -14,10 +15,12 @@ import type {
   FoundProject,
   GrillingSession,
   Invitation,
+  IsoDateTime,
   Login,
   Member,
   Organisation,
   Permission,
+  Person,
   PickupComment,
   PrdStructure,
   PrdVersion,
@@ -48,7 +51,16 @@ export interface MemoryRepository {
   issuesEnabled: boolean;
   /** Anyone can read and comment on it; left out, it is private. */
   isPublic?: boolean;
+  /** GitHub says its main branch has a protection rule, so saves may have to wait for approval; left out, it has none. */
+  mainProtected?: boolean;
+  /** The admins GitHub returns to the member; left out, GitHub returns none but the member, when they are one. */
+  admins?: Person[];
+  /** When it was created; left out, one fixed made-up moment. */
+  createdAt?: IsoDateTime;
 }
+
+/** Someone with a GitHub account: a member of `organisation`, or of none when it is null. */
+export type MemoryPerson = Person & { organisation: Login | null };
 
 /** A pending invitation; left out, the two names are the inviter's GitHub name and the repository's name. */
 export type MemoryInvitation = Omit<Invitation, 'inviterName' | 'projectName'> & Partial<Pick<Invitation, 'inviterName' | 'projectName'>>;
@@ -61,6 +73,13 @@ export interface MemorySeed {
   invitations: MemoryInvitation[];
   /** What "Find my projects" finds on GitHub: Grillo projects the member belongs to; those already here are left out. */
   foundProjects: FoundProject[];
+  /**
+   * The people GitHub knows beside the signed-in member: found by name within their organisation, and by their full
+   * GitHub name wherever they are. Left out, GitHub knows nobody else.
+   */
+  people?: MemoryPerson[];
+  /** Saves waiting for approval as pull requests, which the in-memory store never makes itself; left out, none wait. */
+  waitingSaves?: PullRequestNotice[];
   /** Project folders are reported as `<folderRoot>/<owner>/<repo>`; nothing is written to disk. */
   folderRoot: string;
 }
@@ -99,8 +118,16 @@ export const DEFAULT_MEMORY_SEED: MemorySeed = {
     },
   ],
   foundProjects: [],
+  people: [
+    { login: 'ada-example', name: 'Ada Example', organisation: 'example-org' },
+    { login: 'ben-example', name: 'Ben Example', organisation: 'example-org' },
+    { login: 'cleo-example', name: 'Cleo Example', organisation: null },
+  ],
   folderRoot: '/memory/Grillo',
 };
+
+/** When a seeded repository was created, unless its seed says. */
+const SEEDED_REPOSITORY_CREATED_AT = '2026-10-01T08:00:00.000Z';
 
 const REPOSITORY_NAME = /^[A-Za-z0-9._-]+$/;
 const MERGE_POINTER = /^Merged into #(\d+)$/;
@@ -177,9 +204,24 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
   const settings = options.settings ?? createMemorySettings();
   const now = options.now ?? (() => new Date());
   const projects = new Map<ProjectId, ProjectRecord>();
+  /** The repositories this store created for a new project, each with the moment it did. */
+  const createdHere = new Map<ProjectId, IsoDateTime>();
   let nextCommentId = 1;
 
   const me = (): Login => seed.identity.login;
+  /**
+   * GitHub takes the capitals A to Z of a name as its small letters and nothing else. Only those are lowered here, so
+   * no other letter reads as one of a name's letters (lowering the Kelvin sign gives a k).
+   */
+  const withoutCapitals = (name: Login): string => name.replace(/[A-Z]/g, (capital) => capital.toLowerCase());
+  const sameAccount = (a: Login, b: Login): boolean => withoutCapitals(a) === withoutCapitals(b);
+  /** Everyone with a GitHub account, the signed-in member first, each once. */
+  const accounts = (): Person[] => {
+    const others = (seed.people ?? []).filter((person) => !sameAccount(person.login, me()));
+    return [seed.identity, ...others].map(({ login, name }) => ({ login, name }));
+  };
+  /** The person behind a GitHub name; by that name alone when GitHub knows no such account. */
+  const personOf = (login: Login): Person => accounts().find((person) => sameAccount(person.login, login)) ?? { login, name: null };
   const timestamp = (): string => now().toISOString();
 
   function project(id: ProjectId): ProjectRecord {
@@ -406,6 +448,43 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
     async findMyProjects() {
       return clone(seed.foundProjects.filter(({ id }) => !projects.has(id)));
     },
+    async describePlace(id) {
+      const record = projects.get(id);
+      const seeded = seededRepository(id);
+      const place = record ?? seeded ?? refuse('not-found', `No repository ${id}, or you have no access to it`);
+      const { owner } = place.repository;
+      const personal = !seed.organisations.some((organisation) => sameAccount(organisation.login, owner));
+      const admins = seeded?.admins ?? (place.permission === 'admin' ? [personOf(me())] : []);
+      return clone({
+        permission: place.permission,
+        personal,
+        createdByGrillo: createdHere.has(id),
+        isPublic: place.isPublic === true,
+        archived: record?.archived ?? false,
+        issuesEnabled: seeded?.issuesEnabled ?? true,
+        holdsProject: record !== undefined,
+        mainProtected: seeded?.mainProtected === true,
+        createdAt: createdHere.get(id) ?? seeded?.createdAt ?? SEEDED_REPOSITORY_CREATED_AT,
+        managers: personal ? [personOf(owner)] : admins,
+      });
+    },
+    async listWaitingSaves(id) {
+      project(id);
+      return clone((seed.waitingSaves ?? []).filter((save) => save.project === id));
+    },
+    async findPeople(organisation, text) {
+      const wanted = searchTextOf(text);
+      const members = (seed.people ?? []).filter((person) => person.organisation === organisation);
+      const matches = wanted === null ? [] : members.filter((person) => matchesPerson(person, wanted));
+      return searchResult(matches.map(({ login, name }) => ({ login, name })));
+    },
+    async checkAccounts(logins) {
+      const known = accounts();
+      return typedAccountNames(logins).map((asked) => {
+        const account = known.find((person) => sameAccount(person.login, accountNameIn(asked)));
+        return { asked, account: account ?? null };
+      });
+    },
 
     async listProjects() {
       return [...projects.values()].map(toProject);
@@ -436,7 +515,9 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
         if (projects.has(id) || seed.repositories.some((entry) => projectIdOf(entry.repository) === id)) {
           refuse('conflict', `Repository ${id} already exists`);
         }
-        return toProject(createdProject(repository, { permission: 'admin', isPublic: visibility === 'public' }, structure, projectName));
+        const created = createdProject(repository, { permission: 'admin', isPublic: visibility === 'public' }, structure, projectName);
+        createdHere.set(id, timestamp());
+        return toProject(created);
       }
       const id = projectIdOf(input.connectRepository);
       const existing = projects.get(id);
