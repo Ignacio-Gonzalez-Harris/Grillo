@@ -1,0 +1,13 @@
+{
+  "run_id": "Grillo-20261218-031847-3dd6",
+  "issue": 311,
+  "title": "The meeting agent hands the screen its question, its answer options and what happened",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 367,
+  "merged_at": "2026-12-18T06:42:45Z",
+  "merge_commit": "e2c08e17352075e1c2d0333802c9d810b04309de",
+  "seam": "src/main/features/session/",
+  "story": "The meeting agent now writes down, for the screen, which question it asks, up to four answers the room can pick from, and what became of each answer: recorded, not recorded and why, skipped, or nothing left to ask. Grillo reads that when the agent goes quiet and keeps a count of questions answered and skipped for the running meeting. Nothing on the Meeting screen looks different yet: the question card still shows the ticket, its tags and 'Question 2 of 3', as before.",
+  "checks": [],
+  "no_qa_reason": "No screen, control or command a person can drive changed: nothing draws the new data until the question card story (issue #331), and trying it for real needs a running meeting agent."
+}

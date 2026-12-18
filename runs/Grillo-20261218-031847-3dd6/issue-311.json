@@ -1,0 +1,66 @@
+{
+  "run_id": "Grillo-20261218-031847-3dd6",
+  "issue": 311,
+  "title": "The meeting agent hands the screen its question, its answer options and what happened",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-18T03:18:47Z",
+  "finished_at": "2026-12-18T06:42:45Z",
+  "outcome": "merged",
+  "pr": 367,
+  "summary": "The meeting agent now writes, for the screen, which question it asks, up to four answers the room can pick from, and what became of each answer; Grillo reads those two small files as untrusted text and keeps a count of questions answered and skipped for the running meeting. The skill's two commands pass every spoken word as its own single-quoted argument in bash, so an answer can no longer run as a command. No screen changed.",
+  "agents": [
+    {
+      "name": "dev-311",
+      "model": "fable",
+      "tokens_total": 518237,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-311-r1",
+      "model": "fable",
+      "tokens_total": 244299,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-311-r2",
+      "model": "fable",
+      "tokens_total": 262924,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 2400,
+    "review_seconds": 1883,
+    "ci_seconds": 400
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "The dev agent's session hung twice, about 1 h 35 min and 15 min, each time on a Bash call that never returned: a long Python script in a here-document that rewrote files. The harness kept showing the agent as running; it was found only by comparing the transcript's last write time, then stopped and resumed with its context. Two other dev agents of the run hung the same way at the same time.",
+    "The local full gate failed on one 5-second limit in a real-git test the story does not touch in every run of the fix rounds (the suite alone holds every processor; with other agents working that test passes its limit). CI was the result of record each time.",
+    "The dev agent's token figure is the sum of two tool figures (before and after the resumes), so it is approximate."
+  ],
+  "lessons_learned": [
+    "A sub-agent must change files only with the edit tools and keep every shell command one short plain step: a here-document script or an rm -rf with a substitution can be held for an approval nobody gives, and the session then hangs for good while still listed as running. Check each running agent's transcript write time after every event; silent for 20 minutes means stop and resume",
+    "Skill text that tells an agent to put spoken or typed words on a shell line must pass each as its own single-quoted argument, name the shell (bash, never PowerShell: the quoting rule differs and an answer can run there), and carry a test that replays the attack; a here-document with a fixed end word is never safe"
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/main/features/session/",
+      "what": "The main process checks that a question code belongs to the ticket whose hold folder holds the file, not that it is one of that ticket's live questions, so a made-up code reaches the window with its options and the card could show answer buttons under no question.",
+      "why": "Checking it in main needs the ticket from GitHub on every read; the card already reads the ticket.",
+      "owner": "issue #331 (the question at room size, its answers as buttons); a hand-over comment sits on it"
+    },
+    {
+      "severity": "medium",
+      "area": "resources/skills/grillo-meeting/",
+      "what": "The safety of the two hand-over commands rests on the agent quoting spoken words correctly: one apostrophe not written out lets the rest of the answer run as a command, and the readers cannot catch that. The readers also follow a link placed where a hand-over file should be, and on a Mac a named pipe there would make the read wait for ever (reasoned from the code, not tried).",
+      "why": "A form that cannot be broken by a quoting mistake needs the agent to hand words over without a shell line at all, which is a design change beyond this story.",
+      "owner": "none"
+    }
+  ]
+}
