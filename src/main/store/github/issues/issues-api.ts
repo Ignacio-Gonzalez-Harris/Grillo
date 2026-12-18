@@ -7,8 +7,8 @@
  */
 import { GhError, type Gh } from '../../gh';
 import { StoreError } from '../../store';
-import type { Login, RepositoryRef } from '../../types';
-import { isLogin, projectIdOf, sameLogin } from '../repo/names';
+import type { IsoDateTime, Login, RepositoryRef } from '../../types';
+import { isListedLogin, isLogin, projectIdOf, sameLogin } from '../repo/names';
 import { parseMembers, type MemberLine } from '../repo/records';
 import type { RawComment } from './bodies';
 
@@ -25,12 +25,20 @@ export interface IssueData {
   /** How many comments the issue has: none means no comment call is needed. */
   comments: number;
   pullRequest: boolean;
+  /** When it was closed, exactly as GitHub wrote it; null while it is open, and when GitHub gives no moment. */
+  closedAt: IsoDateTime | null;
+  /** Who closed it; null while it is open, and when GitHub names nobody. */
+  closedBy: Login | null;
 }
 
 /** An `assigned` or `unassigned` event of an issue's timeline, oldest first. */
 export interface AssignmentEvent {
   event: 'assigned' | 'unassigned';
   assignee: Login;
+  /** When it happened, exactly as GitHub wrote it; null when GitHub gives no moment. */
+  at: IsoDateTime | null;
+  /** Who did it; null when GitHub names nobody, as for an account that no longer exists. */
+  by: Login | null;
 }
 
 export interface IssueChange {
@@ -123,6 +131,33 @@ function text(value: unknown, what: string): string {
   return value;
 }
 
+/** A moment as GitHub writes it: ISO 8601 in UTC, to the second or the millisecond. */
+const UTC_MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/;
+const TO_THE_SECOND = 'YYYY-MM-DDTHH:MM:SS'.length;
+
+/**
+ * A moment exactly as GitHub wrote it, never converted; null for anything that is no moment in UTC. A day that does
+ * not exist (30 February) is none either: JavaScript would read it as a day of the next month.
+ */
+function momentOrNull(value: unknown): IsoDateTime | null {
+  if (typeof value !== 'string' || !UTC_MOMENT.test(value)) {
+    return null;
+  }
+  const time = Date.parse(value);
+  const exists = !Number.isNaN(time) && new Date(time).toISOString().slice(0, TO_THE_SECOND) === value.slice(0, TO_THE_SECOND);
+  return exists ? value : null;
+}
+
+/**
+ * The account GitHub names for something that happened (who assigned, who closed), as a name that is only passed on
+ * to a screen: the underscore of a company-managed account is read. Null when GitHub names nobody, as for an account
+ * that no longer exists, or gives what is no GitHub name, as for an app.
+ */
+function accountOrNull(value: unknown): Login | null {
+  const name = isObject(value) ? value.login : null;
+  return isListedLogin(name) ? name : null;
+}
+
 /** A label is an object with a name; GitHub also accepts plain names, so both are read. */
 function labelName(value: unknown): string {
   return typeof value === 'string' ? value : text(object(value, 'a label').name, 'a label name');
@@ -143,6 +178,8 @@ export function parseIssue(value: unknown): IssueData {
   if (typeof comments !== 'number' || !Number.isSafeInteger(comments) || comments < 0) {
     throw new Error('expected the comment count as a whole number');
   }
+  // An open issue has no close to tell of, whatever a reopened one still carries.
+  const closed = state === 'closed';
   return {
     id: positiveInteger(issue.id, 'the issue id'),
     number: positiveInteger(issue.number, 'the issue number'),
@@ -153,6 +190,8 @@ export function parseIssue(value: unknown): IssueData {
     assignees: unique(list(issue.assignees, 'assignees').map((entry) => login(object(entry, 'an assignee').login, 'an assignee'))),
     comments,
     pullRequest: issue.pull_request !== undefined && issue.pull_request !== null,
+    closedAt: closed ? momentOrNull(issue.closed_at) : null,
+    closedBy: closed ? accountOrNull(issue.closed_by) : null,
   };
 }
 
@@ -190,13 +229,37 @@ function parseRepositoryComments(value: unknown): RepositoryComment[] {
   });
 }
 
+const isAssignment = (event: unknown): event is AssignmentEvent['event'] => event === 'assigned' || event === 'unassigned';
+
+/** When an assignment event happened and who did it: neither decides who holds the ticket, so neither is ever refused. */
+const whenAndWho = (event: Record<string, unknown>): Pick<AssignmentEvent, 'at' | 'by'> => ({
+  at: momentOrNull(event.created_at),
+  by: accountOrNull(event.actor),
+});
+
+/** For the claim rule, which must know every assignment: one it cannot read refuses the whole timeline. */
 function parseAssignmentEvents(value: unknown): AssignmentEvent[] {
   return list(value, 'timeline events').flatMap((entry): AssignmentEvent[] => {
-    const event = object(entry, 'a timeline event').event;
-    if (event !== 'assigned' && event !== 'unassigned') {
+    const event = object(entry, 'a timeline event');
+    if (!isAssignment(event.event)) {
       return [];
     }
-    return [{ event, assignee: login(object(object(entry, 'a timeline event').assignee, 'the assignee').login, 'the assignee') }];
+    return [{ event: event.event, assignee: login(object(event.assignee, 'the assignee').login, 'the assignee'), ...whenAndWho(event) }];
+  });
+}
+
+/**
+ * For a ticket's history, which only tells what it can: an entry that is no assignment of a GitHub login (another
+ * kind of event, a kind added later, an account that no longer exists, no object at all) is passed over. A name is
+ * checked as GitHub's own letters before it is ever compared, so a look-alike letter never reads as a member.
+ */
+function parseReadableAssignmentEvents(value: unknown): AssignmentEvent[] {
+  return list(value, 'timeline events').flatMap((entry): AssignmentEvent[] => {
+    if (!isObject(entry) || !isAssignment(entry.event)) {
+      return [];
+    }
+    const assignee = isObject(entry.assignee) ? entry.assignee.login : null;
+    return isLogin(assignee) ? [{ event: entry.event, assignee, ...whenAndWho(entry) }] : [];
   });
 }
 
@@ -314,6 +377,14 @@ export function createIssuesApi(gh: Gh) {
     /** The issue's assignment events, oldest first, as its timeline lists them. */
     assignmentEvents(ref: RepositoryRef, number: number): Promise<AssignmentEvent[]> {
       return refusing(paged(`${issuePath(ref, number)}/timeline`, parseAssignmentEvents), noIssue(ref, number));
+    },
+
+    /**
+     * The assignment events of the issue's timeline that can be read, oldest first, for the ticket's history: one
+     * call per 100 timeline events, each made once. A failure is the caller's to turn into "not known".
+     */
+    readableAssignmentEvents(ref: RepositoryRef, number: number): Promise<AssignmentEvent[]> {
+      return paged(`${issuePath(ref, number)}/timeline`, parseReadableAssignmentEvents);
     },
 
     comments(ref: RepositoryRef, number: number): Promise<RawComment[]> {

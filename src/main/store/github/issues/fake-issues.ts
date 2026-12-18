@@ -2,11 +2,20 @@
  * A made-up GitHub for the issues backend's tests: answers the `gh api` calls it makes (the repository, the
  * members file, issues, labels, assignees, the timeline, comments, sub-issues and blocked-by dependencies),
  * modelling what GitHub does that the backend relies on: an assignee who is no collaborator is silently
- * dropped, every assignment lands in the timeline, a deleted issue answers 410. A command it does not know
- * fails the test, so no test can reach the real `gh` or the network.
+ * dropped, every assignment lands in the timeline with its moment and who did it, a closed issue says when and by
+ * whom, a deleted issue answers 410. A command it does not know fails the test, so no test can reach the real `gh`
+ * or the network.
  */
 import { createGh, type Gh, type ProcessRunner, type RunResult } from '../../gh';
 import type { MemberDates } from '../../member-dates';
+
+/** An assignment as the timeline keeps it; `actor` is null for an account that no longer exists. */
+export interface FakeAssignmentEvent {
+  event: 'assigned' | 'unassigned';
+  assignee: string;
+  actor: string | null;
+  createdAt: string;
+}
 
 export interface FakeIssue {
   id: number;
@@ -15,6 +24,9 @@ export interface FakeIssue {
   body: string | null;
   state: 'open' | 'closed';
   stateReason: string | null;
+  /** When it was closed and by whom; both null while it is open. */
+  closedAt: string | null;
+  closedBy: string | null;
   duplicateIssueId: number | null;
   labels: string[];
   assignees: string[];
@@ -24,7 +36,7 @@ export interface FakeIssue {
   subIssues: number[];
   /** Global ids of the issues blocking this one (GitHub's native relation). */
   blockedBy: number[];
-  events: { event: 'assigned' | 'unassigned'; assignee: string }[];
+  events: FakeAssignmentEvent[];
 }
 
 export interface FakeComment {
@@ -56,6 +68,8 @@ const json = (value: unknown): RunResult => ok(`${JSON.stringify(value)}\n`);
 const ISSUE_ID_OFFSET = 9000;
 const COMMENT_ID_START = 2412345600;
 const START = Date.parse('2026-10-24T09:15:00.000Z');
+/** How far apart GitHub's clock puts two things that happen one after the other, until a test sets the clock itself. */
+const TICK_MS = 1000;
 
 const sameLogin = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
@@ -72,7 +86,8 @@ export function createFakeIssues(me = 'ada-example') {
   const holds = new Map<string, Promise<void>>();
   let nextCommentId = COMMENT_ID_START;
   let clock = START;
-  const moment = (): string => new Date((clock += 1000)).toISOString();
+  let tick = TICK_MS;
+  const moment = (): string => new Date((clock += tick)).toISOString();
 
   function addRepository(
     id: string,
@@ -100,6 +115,8 @@ export function createFakeIssues(me = 'ada-example') {
       body: null,
       state: 'open',
       stateReason: null,
+      closedAt: null,
+      closedBy: null,
       duplicateIssueId: null,
       labels: [],
       assignees: [],
@@ -128,11 +145,14 @@ export function createFakeIssues(me = 'ada-example') {
     return comment;
   }
 
-  /** Someone else assigning a login on GitHub, as another laptop would. */
-  function assignFromElsewhere(id: string, number: number, login: string): void {
+  /**
+   * Someone else assigning a login on GitHub, as another laptop would: the login itself unless `actor` names who did
+   * it, null for an account that no longer exists.
+   */
+  function assignFromElsewhere(id: string, number: number, login: string, actor: string | null = login): void {
     const issue = repositories.get(id)!.issues.get(number)!;
     issue.assignees.push(login);
-    issue.events.push({ event: 'assigned', assignee: login });
+    issue.events.push({ event: 'assigned', assignee: login, actor, createdAt: moment() });
   }
 
   function issueJson(repository: FakeIssuesRepository, issue: FakeIssue) {
@@ -143,6 +163,8 @@ export function createFakeIssues(me = 'ada-example') {
       body: issue.body,
       state: issue.state,
       state_reason: issue.stateReason,
+      closed_at: issue.closedAt,
+      closed_by: issue.closedBy === null ? null : { login: issue.closedBy },
       labels: issue.labels.map((name) => ({ name })),
       assignees: issue.assignees.map((login) => ({ login })),
       comments: repository.comments.filter((comment) => comment.issue === issue.number).length,
@@ -164,15 +186,25 @@ export function createFakeIssues(me = 'ada-example') {
     return items.slice((at - 1) * size, at * size);
   }
 
+  /** The signed-in member changing who holds the issue: each change lands in the timeline under their name. */
   function setAssignees(issue: FakeIssue, repository: FakeIssuesRepository, wanted: string[]): void {
     const kept = wanted.filter((login) => repository.collaborators.has(login.toLowerCase()));
     for (const login of issue.assignees.filter((current) => !kept.some((entry) => sameLogin(entry, current)))) {
-      issue.events.push({ event: 'unassigned', assignee: login });
+      issue.events.push({ event: 'unassigned', assignee: login, actor: me, createdAt: moment() });
     }
     for (const login of kept.filter((entry) => !issue.assignees.some((current) => sameLogin(entry, current)))) {
-      issue.events.push({ event: 'assigned', assignee: login });
+      issue.events.push({ event: 'assigned', assignee: login, actor: me, createdAt: moment() });
     }
     issue.assignees = kept;
+  }
+
+  /** The signed-in member closing or reopening the issue: a close keeps its moment and their name, a reopen drops both. */
+  function setState(issue: FakeIssue, state: 'open' | 'closed'): void {
+    if (state !== issue.state) {
+      issue.closedAt = state === 'closed' ? moment() : null;
+      issue.closedBy = state === 'closed' ? me : null;
+    }
+    issue.state = state;
   }
 
   function issueRoute(repository: FakeIssuesRepository, verb: string, rest: string, query: URLSearchParams, input: Record<string, unknown>): RunResult {
@@ -223,7 +255,7 @@ export function createFakeIssues(me = 'ada-example') {
       if (Array.isArray(input.labels)) issue.labels = [...(input.labels as string[])];
       if (Array.isArray(input.assignees)) setAssignees(issue, repository, input.assignees as string[]);
       if (input.state === 'open' || input.state === 'closed') {
-        issue.state = input.state;
+        setState(issue, input.state);
         issue.stateReason = (input.state_reason as string | undefined) ?? null;
         issue.duplicateIssueId = input.state_reason === 'duplicate' ? ((input.duplicate_issue_id as number | undefined) ?? null) : null;
       }
@@ -236,7 +268,13 @@ export function createFakeIssues(me = 'ada-example') {
       return json(issueJson(repository, issue));
     }
     if (tail === '/timeline' && verb === 'GET') {
-      return json(page([{ event: 'labeled', label: { name: 'x' } }, ...issue.events.map((event) => ({ ...event, assignee: { login: event.assignee } }))], query));
+      const assignments = issue.events.map(({ event, assignee, actor, createdAt }) => ({
+        event,
+        assignee: { login: assignee },
+        actor: actor === null ? null : { login: actor },
+        created_at: createdAt,
+      }));
+      return json(page([{ event: 'labeled', label: { name: 'x' } }, ...assignments], query));
     }
     if (tail === '/comments' && verb === 'GET') {
       return json(page(repository.comments.filter((comment) => comment.issue === issue.number).map(commentJson), query));
@@ -346,6 +384,11 @@ export function createFakeIssues(me = 'ada-example') {
     addIssue,
     addComment,
     assignFromElsewhere,
+    /** Stops GitHub's clock at `moment`: every assignment, close and comment from now on is recorded at exactly it. */
+    at(moment: string) {
+      clock = Date.parse(moment);
+      tick = 0;
+    },
     /** Runs `hook` just before the next call to `<METHOD> <path prefix>`, such as another laptop acting first. */
     before(prefix: string, hook: () => void) {
       hooks.set(prefix, hook);
@@ -353,6 +396,10 @@ export function createFakeIssues(me = 'ada-example') {
     /** Answers the next call to `<METHOD> <path prefix>` with standard output `stdout`, as a damaged answer would. */
     answerNext(prefix: string, stdout: string) {
       answers.set(prefix, ok(stdout));
+    },
+    /** Refuses the next call to `<METHOD> <path prefix>` in gh's own words, such as `gh: Not Found (HTTP 404)`. */
+    refuseNext(prefix: string, stderr: string) {
+      answers.set(prefix, failed(stderr));
     },
     /** Fails a call to `<METHOD> <path prefix>`, once `after` such calls have passed, as a dropped connection would. */
     failNext(prefix: string, after = 0) {
