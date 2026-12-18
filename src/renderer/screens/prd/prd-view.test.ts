@@ -339,6 +339,17 @@ describe('PRD view: Versions list', () => {
     expect(saved[3].content).toContain('Sample decision statement one.');
   });
 
+  it('downloads a version that says why it was written and who asked with its two lines, as the store keeps it', async () => {
+    const context = await app();
+    const version = await context.store.createPrdVersion(PROJECT, { ...V1, why: { reason: 'feedback', askedBy: 'sample-member' } });
+    await context.openPrdTab();
+
+    await click(context.content(), 'Download Markdown');
+
+    expect(context.saved[0].content).toBe(formatPrdVersion(version));
+    expect(context.saved[0].content).toContain('\n\n[//]: # (grillo:v1:asked-by: sample-member)\n[//]: # (grillo:v1:reason: feedback)\n\n# Sample PRD');
+  });
+
   it('Regenerate starts the PRD writer with /grillo-prd regenerate and shows Writing above the kept versions', async () => {
     const { content, starts } = await withTwoVersions();
 
@@ -486,6 +497,37 @@ describe('PRD view: refusals', () => {
   ])('refuses %s from the store as one backend error', async (_case, project) => {
     const store = { getProject: async () => project } as unknown as Store;
     await expect(readArchived(store, PROJECT)).rejects.toMatchObject({ kind: 'backend', message: `Grillo could not read project ${PROJECT} from the store.` });
+  });
+
+  it('keeps why each version was written and who asked, and nothing for a version that does not say', async () => {
+    const version = (number: number, why?: object) => ({ number, date: '2026-10-22T10:00:00.000Z', body: 'body', appendix: '', score: null, ...(why ? { why } : {}) });
+    const listed = [version(1), version(2, { reason: 'asked', askedBy: 'sample-member' }), version(3, { reason: 'all-answered', askedBy: null })];
+    const store = { listPrdVersions: async () => listed } as unknown as Store;
+
+    expect(await readVersions(store, PROJECT)).toEqual([listed[2], listed[1], listed[0]]);
+  });
+
+  // The why is the writing agent's own report: a slip there never hides the version, and is never shown as a fact.
+  it.each([
+    ['null', null],
+    ['text', 'asked by sample-member'],
+    ['a list', ['asked', 'sample-member']],
+    ['an unknown reason', { reason: 'because', askedBy: 'sample-member' }],
+    ['a reason that is not text', { reason: 4, askedBy: 'sample-member' }],
+    ['a member asked, with nobody named', { reason: 'asked', askedBy: null }],
+    ['a member asked, with no name at all', { reason: 'asked' }],
+    ['every question answered, with someone named', { reason: 'all-answered', askedBy: 'sample-member' }],
+    ['a name that is no login', { reason: 'feedback', askedBy: '<img src=x onerror=alert(1)>' }],
+    ['a name that is a list', { reason: 'feedback', askedBy: ['sample-member'] }],
+    ['a name longer than any GitHub login', { reason: 'asked', askedBy: 's'.repeat(40) }],
+  ])('reads a version whose why is %s as "not recorded", the version itself kept', async (_case, why) => {
+    const version = { number: 1, date: '2026-10-22T10:00:00.000Z', body: 'body', appendix: '', score: null };
+    const store = { listPrdVersions: async () => [{ ...version, why }] } as unknown as Store;
+
+    const [read] = await readVersions(store, PROJECT);
+
+    expect(read).toEqual(version);
+    expect(read).not.toHaveProperty('why');
   });
 
   it('keeps each version number once and lists the newest first', async () => {

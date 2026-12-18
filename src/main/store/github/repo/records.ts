@@ -6,7 +6,8 @@
 import type { MemberDates } from '../../member-dates';
 import { PROJECT_NAME_RULE, projectNameIn } from '../../project-name';
 import { StoreError } from '../../store';
-import type { GrillingSession, PrdStructure, PrdVersion, Score, ScoreItem, Source, SourceKind } from '../../types';
+import { prdVersionWhyOf } from '../../prd-version-why';
+import type { GrillingSession, PrdStructure, PrdVersion, PrdVersionWhy, Score, ScoreItem, Source, SourceKind } from '../../types';
 import { isLogin } from './names';
 
 /** One line of the members file; name and email come from GitHub. A date not recorded is null here and left out of the file. */
@@ -237,8 +238,55 @@ export function parseSession(content: string, id: string, file: string): Grillin
 
 const VERSION_HEADER = ['version', 'date'] as const;
 
-export function formatPrdVersion({ number, date, body, appendix }: Pick<PrdVersion, 'number' | 'date' | 'body' | 'appendix'>): string {
-  return formatHeader([['version', String(number)], ['date', date]], `${body}\n${APPENDIX_MARKER}\n${appendix}`);
+// Why the version was written and who asked: two lines at the start of the long text, then one empty line. Each is a
+// Markdown comment (a link definition nothing links to), so a Grillo from before these lines reads them as part of the
+// body and shows nothing of them; as header lines they would make that Grillo refuse the whole file. Each names its
+// version (`v3`): an editor that knows nothing of the lines copies them with the body, and a copied pair must not
+// speak for the version it was copied into.
+/** How each of the two lines begins: a line that starts like this tries to be one of them. */
+export const WHY_LINE_START = '[//]: # (grillo:';
+const ASKED_BY_LINE = /^\[\/\/\]: # \(grillo:v([1-9]\d*):asked-by:(?: (\S+))?\)$/;
+const REASON_LINE = /^\[\/\/\]: # \(grillo:v([1-9]\d*):reason: (\S+)\)$/;
+const WHY_LINE_COUNT = 2;
+
+function whyLine(version: number, name: string, value: string): string {
+  const start = `${WHY_LINE_START}v${version}:${name}:`;
+  return value === '' ? `${start})` : `${start} ${value})`;
+}
+
+function formatWhy(version: number, why: PrdVersionWhy | undefined): string {
+  return why === undefined ? '' : `${whyLine(version, 'asked-by', why.askedBy ?? '')}\n${whyLine(version, 'reason', why.reason)}\n\n`;
+}
+
+const triesToBeAWhyLine = (line: string): boolean => line.trimStart().startsWith(WHY_LINE_START);
+
+/** True when the text holds a line that tries to be one of the two lines saying why a version was written. */
+export function holdsWhyLine(text: string): boolean {
+  return unixLines(text).split('\n').some(triesToBeAWhyLine);
+}
+
+/**
+ * The pair at the start of a version's long text and the text after it. The writer is an agent, so only the exact two
+ * lines, in order, both naming this version, followed by an empty line and then the body, holding a pair Grillo
+ * writes and with no other such line anywhere after them, are read as the pair; anything else stays in the text,
+ * untouched, and the version reads as "not recorded". With no body line after the empty line the file would not be
+ * written back as it was read, so it is not the pair either.
+ */
+function splitWhy(text: string, version: number): { why?: PrdVersionWhy; rest: string } {
+  const lines = text.split('\n');
+  const askedBy = ASKED_BY_LINE.exec(lines[0] ?? '');
+  const reason = REASON_LINE.exec(lines[1] ?? '');
+  const after = lines.slice(WHY_LINE_COUNT + 1);
+  const isThePair =
+    askedBy !== null && reason !== null && lines[WHY_LINE_COUNT] === '' &&
+    askedBy[1] === String(version) && reason[1] === String(version) &&
+    after.length > 0 && after[0] !== APPENDIX_MARKER && !after.some(triesToBeAWhyLine);
+  const why = isThePair ? prdVersionWhyOf(reason[2], askedBy[2] ?? null) : null;
+  return why === null ? { rest: text } : { why, rest: after.join('\n') };
+}
+
+export function formatPrdVersion({ number, date, body, appendix, why }: Pick<PrdVersion, 'number' | 'date' | 'body' | 'appendix' | 'why'>): string {
+  return formatHeader([['version', String(number)], ['date', date]], `${formatWhy(number, why)}${body}\n${APPENDIX_MARKER}\n${appendix}`);
 }
 
 /** True when the text holds a line that would be read as the start of the appendix. */
@@ -246,15 +294,22 @@ export function holdsAppendixMarker(text: string): boolean {
   return unixLines(text).split('\n').includes(APPENDIX_MARKER);
 }
 
-export function parsePrdVersion(content: string, file: string): PrdVersion {
+/**
+ * A version file's reading. `numberInName` is the `n` of the stored file's name, `v<n>.md`: the store numbers a
+ * version by it, so the two lines saying why it was written count only when they name that number as well as the
+ * `version:` line's. A file copied whole from another version keeps that version's lines, and they stay body text.
+ */
+export function parsePrdVersion(content: string, file: string, numberInName?: number): PrdVersion {
   return reading(file, () => {
-    const { values, body: text } = parseHeader(content, VERSION_HEADER);
+    const { values, body: longText } = parseHeader(content, VERSION_HEADER);
     const number = /^[1-9]\d*$/.test(values.version) ? Number(values.version) : malformed("'version' must be a whole number");
-    const lines = text.split('\n');
+    const namedAsNumbered = numberInName === undefined || numberInName === number;
+    const { why, rest }: ReturnType<typeof splitWhy> = namedAsNumbered ? splitWhy(longText, number) : { rest: longText };
+    const lines = rest.split('\n');
     const marker = lines.indexOf(APPENDIX_MARKER);
-    const body = marker < 0 ? text : lines.slice(0, marker).join('\n');
+    const body = marker < 0 ? rest : lines.slice(0, marker).join('\n');
     const appendix = marker < 0 ? '' : lines.slice(marker + 1).join('\n');
-    return { number, date: values.date, body, appendix, score: null };
+    return { number, date: values.date, body, appendix, score: null, ...(why === undefined ? {} : { why }) };
   });
 }
 

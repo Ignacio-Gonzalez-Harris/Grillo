@@ -1,0 +1,1 @@
+The download page now walks a visitor through five numbered install steps for their own system (a Windows | Mac switch shows the other), and explains the security warning with a drawing of each dialog before it appears, so nobody stops at "Windows protected your PC".

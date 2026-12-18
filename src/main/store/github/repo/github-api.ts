@@ -4,9 +4,11 @@
  * failure stays the `GhError` (a `backend` refusal) the gh runner throws.
  */
 import { GhError, type Gh } from '../../gh';
+import { INVITATION_GONE } from '../../invitations';
+import { projectNameOfDescription } from '../../project-name';
 import { StoreError } from '../../store';
 import type { Invitation, Login, Organisation, Permission, RepositoryAccess, RepositoryRef, RepositoryVisibility } from '../../types';
-import { isLogin, projectIdOf, sameLogin, withoutHiddenCharacters } from './names';
+import { GRILLO_FILES, isLogin, projectIdOf, sameLogin, withoutHiddenCharacters } from './names';
 
 /** What one repository read tells the backend. */
 export interface RepositoryInfo {
@@ -28,6 +30,34 @@ export interface GithubIdentity {
   name: string | null;
   email: string | null;
 }
+
+/** A repository the member can reach, closed ones included. */
+export type ReachableRepository = RepositoryAccess & { archived: boolean };
+
+/** What the batched check says of one repository's Grillo folder. */
+export interface GrilloFolderCheck {
+  /** True when the structure file is there: the mark of a Grillo project. */
+  holdsProject: boolean;
+  /** The content of the name file; null when the folder has none. */
+  nameFile: string | null;
+}
+
+/** The host a question names, so a gh that also knows another GitHub server never asks that one. */
+const GITHUB_HOST = ['--hostname', 'github.com'] as const;
+
+/** How many repositories one check asks about: forty places are one read, and one question stays quick to answer. */
+const FOLDER_CHECK_BATCH = 50;
+
+/**
+ * GitHub's words, in the answer to a GraphQL question, for a repository it will not read: gone or out of reach, kept
+ * behind an organisation's own sign-in, or closed to the token. Only these are about one repository.
+ */
+const REPOSITORY_UNREADABLE = /Could not resolve to a Repository|Resource protected by organization SAML enforcement|Resource not accessible/i;
+
+/** What the check reads of each repository's default branch: whether the structure file is there, and the name file's text. */
+const FOLDER_CHECK_FIELDS =
+  `fragment grillo on Repository { structure: object(expression: "HEAD:${GRILLO_FILES.structure}") { __typename } ` +
+  `projectFile: object(expression: "HEAD:${GRILLO_FILES.project}") { ... on Blob { text } } }`;
 
 /** How many open pull requests one check reads; Grillo's own waiting saves are far fewer. */
 const OPEN_PULL_REQUEST_LIMIT = 500;
@@ -62,6 +92,15 @@ type Refusals = Partial<Record<'notFound' | 'forbidden' | 'invalid' | 'conflict'
 function statusOf(error: GhError): number | null {
   const match = HTTP_STATUS.exec(error.stderr);
   return match ? Number(match[1]) : null;
+}
+
+/**
+ * True when gh failed a GraphQL question because GitHub would not read one of the repositories it asks about. Every
+ * other failure (no connection, a server error, a spent rate limit, words not known here) says nothing of any one
+ * repository, so asking again in parts could only fail more often.
+ */
+function refusedOverARepository(error: unknown): error is GhError {
+  return error instanceof GhError && error.reason === 'api-error' && REPOSITORY_UNREADABLE.test(error.stderr);
 }
 
 /** Turns the refusals GitHub gives into store refusals with a message the member can act on. */
@@ -193,7 +232,7 @@ function parseOrganisations(value: unknown): Organisation[] {
 }
 
 /** One page of the member's repositories, the archived ones still in it: only a short page is the last page. */
-function parseRepositoryPage(value: unknown): (RepositoryAccess & { archived: boolean })[] {
+function parseRepositoryPage(value: unknown): ReachableRepository[] {
   return list(value, 'repositories').map((entry) => {
     const repository = object(entry, 'a repository');
     if (typeof repository.archived !== 'boolean') {
@@ -208,19 +247,47 @@ function parseRepositoryPage(value: unknown): (RepositoryAccess & { archived: bo
   });
 }
 
-function parseInvitations(value: unknown): Invitation[] {
+/** The invitations as GitHub lists them: all but the inviter's real name, which only their account holds. */
+function parseInvitations(value: unknown): Omit<Invitation, 'inviterName'>[] {
   return list(value, 'invitations').map((entry) => {
     const invitation = object(entry, 'an invitation');
     const { id, created_at: createdAt } = invitation;
     if (typeof id !== 'number' || !Number.isSafeInteger(id) || typeof createdAt !== 'string') {
       throw new Error('expected an invitation id and created_at');
     }
+    const repository = repositoryRef(invitation.repository);
     return {
       id,
-      repository: repositoryRef(invitation.repository),
+      repository,
+      projectName: projectNameOfDescription(visible(object(invitation.repository, 'a repository').description)) ?? repository.name,
       inviter: login(object(invitation.inviter, 'the inviter').login, 'the inviter'),
       createdAt,
     };
+  });
+}
+
+const folderCheckAlias = (index: number): string => `r${index}`;
+
+/** One question for many repositories: each is asked under its own alias, `r0`, `r1` and so on. */
+function folderCheckQuery(refs: RepositoryRef[]): string {
+  const asked = refs.map(({ owner, name }, index) => `${folderCheckAlias(index)}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { ...grillo }`);
+  return `query { ${asked.join(' ')} } ${FOLDER_CHECK_FIELDS}`;
+}
+
+/** The answers in the order asked; null for a repository GitHub answered nothing for. */
+function parseFolderChecks(value: unknown, count: number): (GrilloFolderCheck | null)[] {
+  const data = object(object(value, 'an answer').data, 'the data');
+  return Array.from({ length: count }, (_, index) => {
+    const answer = data[folderCheckAlias(index)];
+    if (answer === null) {
+      return null;
+    }
+    const { structure, projectFile } = object(answer, 'a repository');
+    if (structure !== null && !isObject(structure)) {
+      throw new Error('expected the structure file as an object or null');
+    }
+    const text = isObject(projectFile) ? projectFile.text : null;
+    return { holdsProject: structure !== null, nameFile: typeof text === 'string' ? text : null };
   });
 }
 
@@ -241,7 +308,39 @@ export type GithubApi = ReturnType<typeof createGithubApi>;
 
 export function createGithubApi(gh: Gh) {
   const account = (member: Login): Promise<GithubIdentity | null> =>
-    unlessMissing(gh.json(['api', `users/${member}`], parseIdentity), null);
+    unlessMissing(gh.json(['api', `users/${member}`, ...GITHUB_HOST], parseIdentity), null);
+
+  /** Page by page, unlike the other lists: a member of a large organisation reaches hundreds of repositories. */
+  async function reachableRepositories(): Promise<ReachableRepository[]> {
+    const found: ReachableRepository[] = [];
+    for (let page = 1; ; page += 1) {
+      const entries = await gh.json(['api', `user/repos?${PAGE}&page=${page}`, ...GITHUB_HOST], parseRepositoryPage);
+      found.push(...entries);
+      if (entries.length < PAGE_SIZE) return found;
+    }
+  }
+
+  /**
+   * One read for all of `refs`, the question sent as the request's body. When GitHub will not read one repository it
+   * still answers the others, but gh fails the whole question, so such a question is asked again in two halves until
+   * the unreadable repository stands alone: it answers null, and `failures` keeps why. Any other failure ends the check.
+   */
+  async function folderChecks(refs: RepositoryRef[], failures: GhError[]): Promise<(GrilloFolderCheck | null)[]> {
+    try {
+      const question = { input: JSON.stringify({ query: folderCheckQuery(refs) }) };
+      return await gh.json(['api', 'graphql', ...GITHUB_HOST, '--input', '-'], (value) => parseFolderChecks(value, refs.length), question);
+    } catch (error) {
+      if (!refusedOverARepository(error)) {
+        throw error;
+      }
+      failures.push(error);
+      if (refs.length === 1) {
+        return [null];
+      }
+      const middle = Math.ceil(refs.length / 2);
+      return [...(await folderChecks(refs.slice(0, middle), failures)), ...(await folderChecks(refs.slice(middle), failures))];
+    }
+  }
 
   return {
     /** The signed-in member; a private email is asked for once more, and stays null when GitHub keeps it. */
@@ -267,26 +366,48 @@ export function createGithubApi(gh: Gh) {
       return gh.json(['api', `user/orgs?${PAGE}`], parseOrganisations);
     },
 
-    /** Page by page, unlike the lists above: a member of a large organisation reaches hundreds of repositories. */
+    /** Every repository the member can reach, the closed (archived) ones too. */
+    reachableRepositories,
+
+    /** The repositories a project can be connected to: the reachable ones that are not archived. */
     async repositories(): Promise<RepositoryAccess[]> {
-      const found: RepositoryAccess[] = [];
-      for (let page = 1; ; page += 1) {
-        const entries = await gh.json(['api', `user/repos?${PAGE}&page=${page}`], parseRepositoryPage);
-        for (const { archived, ...access } of entries) {
-          if (!archived) found.push(access);
-        }
-        if (entries.length < PAGE_SIZE) return found;
-      }
+      const open = (await reachableRepositories()).filter(({ archived }) => !archived);
+      return open.map(({ repository, permission, isPublic }) => ({ repository, permission, isPublic }));
     },
 
-    invitations(): Promise<Invitation[]> {
-      return gh.json(['api', `user/repository_invitations?${PAGE}`], parseInvitations);
+    /**
+     * Whether each repository holds a Grillo project, with its name file, in the order asked and in batches, never one
+     * read each. Null stands for a repository GitHub could not read; when it could read none at all, that is refused.
+     */
+    async grilloFolders(refs: RepositoryRef[]): Promise<(GrilloFolderCheck | null)[]> {
+      const failures: GhError[] = [];
+      const checks: (GrilloFolderCheck | null)[] = [];
+      for (let start = 0; start < refs.length; start += FOLDER_CHECK_BATCH) {
+        checks.push(...(await folderChecks(refs.slice(start, start + FOLDER_CHECK_BATCH), failures)));
+      }
+      if (failures.length > 0 && checks.every((check) => check === null)) {
+        throw new StoreError('backend', `GitHub could not read any of the places you can reach: ${failures[0].stderr.trim()}`);
+      }
+      return checks;
+    },
+
+    /** The pending invitations, each with its inviter's real name: one account read per inviter, not per invitation. */
+    async invitations(): Promise<Invitation[]> {
+      const pending = await gh.json(['api', `user/repository_invitations?${PAGE}`, ...GITHUB_HOST], parseInvitations);
+      const names = new Map<Login, Promise<string>>();
+      for (const { inviter } of pending) {
+        if (!names.has(inviter)) names.set(inviter, account(inviter).then((found) => found?.name ?? inviter));
+      }
+      return Promise.all(pending.map(async (invitation) => ({ ...invitation, inviterName: await names.get(invitation.inviter)! })));
     },
 
     async acceptInvitation(id: number): Promise<void> {
-      await refusing(gh.text(['api', '--method', 'PATCH', `user/repository_invitations/${id}`]), {
-        notFound: `No pending invitation ${id}`,
-      });
+      await refusing(gh.text(['api', '--method', 'PATCH', `user/repository_invitations/${id}`, ...GITHUB_HOST]), { notFound: INVITATION_GONE });
+    },
+
+    /** Deletes the pending invitation: the inviter can invite again. */
+    async declineInvitation(id: number): Promise<void> {
+      await refusing(gh.text(['api', '--method', 'DELETE', `user/repository_invitations/${id}`, ...GITHUB_HOST]), { notFound: INVITATION_GONE });
     },
 
     repository(ref: RepositoryRef): Promise<RepositoryInfo> {

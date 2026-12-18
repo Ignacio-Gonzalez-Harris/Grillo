@@ -19,6 +19,9 @@ others. The records themselves are PRD section 6.1; the interface over them is `
 11. [Saves to a protected main](#saves-to-a-protected-main)
 12. [Merging and reopening tickets](#merging-and-reopening-tickets)
 13. [Recent projects](#recent-projects)
+14. [Invitations](#invitations)
+15. [Find my projects](#find-my-projects)
+16. [The PRD writer's progress file](#the-prd-writers-progress-file)
 
 ## One project, one repository
 
@@ -70,7 +73,7 @@ Everything long lives as files in `.grillo/` on `main` of the project repository
 | `.grillo/structure.json` | The PRD structure. |
 | `.grillo/sources/S<n>.md` | One source. |
 | `.grillo/sessions/<date>-<time>.md` | One grilling session. |
-| `.grillo/prd/v<n>.md` | One PRD version: its body, then its audit appendix. |
+| `.grillo/prd/v<n>.md` | One PRD version: why it was written and who asked, its body, then its audit appendix. |
 | `.grillo/prd/v<n>.score.json` | The score of PRD version `n`; no file until the version is scored. |
 
 **`project.json`**, one object holding the name:
@@ -136,19 +139,46 @@ consent-at: 2026-10-24T09:16:00.000Z
 The transcript, as spoken.
 ```
 
-**`prd/v<n>.md`**: header lines `version:` and `date:`, then the Markdown body with its `[S<n>, Q<n>.<k>]`
-codes. The audit appendix starts at the first line that reads exactly `<!-- grillo:appendix -->`; the body
-is everything before that line and never contains it, the appendix everything after it.
+**`prd/v<n>.md`**: header lines `version:` and `date:`, then two lines saying who asked for the version and why
+it was written, an empty line, then the Markdown body with its `[S<n>, Q<n>.<k>]` codes. The audit appendix starts
+at the first line that reads exactly `<!-- grillo:appendix -->`; the body is everything before that line and never
+contains it, the appendix everything after it.
 
 ```
 version: 2
 date: 2026-10-24T11:00:00.000Z
+
+[//]: # (grillo:v2:asked-by: ada-example)
+[//]: # (grillo:v2:reason: asked)
 
 # The PRD body ...
 
 <!-- grillo:appendix -->
 # Audit appendix ...
 ```
+
+- `v2`: the version the line belongs to, the same number as the `version:` line and the file name, on both lines.
+- `asked-by`: the GitHub login of the member who asked for the version. Empty (`[//]: # (grillo:v2:asked-by:)`)
+  exactly when the reason is `all-answered`: Grillo wrote the version by itself.
+- `reason`: one fixed word. `all-answered`: every question was answered, so the map-done rule wrote it. `asked`: a
+  member asked for a new version. `sections-changed`: a member saved the sections. `feedback`: a member said what was
+  wrong with the PRD, and the version holds the edits.
+
+The two lines are not header lines: they are the first lines after the header's empty line, each a Markdown comment (a
+link definition nothing links to), followed by one empty line. A Grillo older than these lines refuses a version
+file with more than its two header lines, and would show every new version as damaged; written this way it reads
+them as part of the body, shows nothing of them, and exports the file byte for byte. The format is final.
+
+Each line names its version because that older Grillo, editing version 3 into version 4, copies the two lines with
+the body: without the number, version 4 would say version 3's reason and asker as its own.
+
+Only the exact pair is read: the two lines in this order, both naming the file's own version (the number in its file
+name and on its `version:` line, which must agree), a reason from the list, a login (39 characters at most, GitHub's
+limit) when someone asked and none when nobody did, then the empty line and at least one line of body, and no other
+line in the file that starts like one of the two (`[//]: # (grillo:`, also in from the margin). Anything
+else stays part of the body and the version reads as **not recorded**: a pair copied from another version, a file
+copied whole under another number, a pair written twice, and every version written before the lines were kept. A version is never rewritten to add them. A new
+version's body and appendix may not hold a line that starts like one of the two.
 
 **`prd/v<n>.score.json`**: every mark is a number from 0 to 10.
 
@@ -400,3 +430,76 @@ While that pull request is open, the save is **waiting**:
 
 Not in GitHub: a list in the app's settings file under the key `recentProjects`, one entry per project,
 `{ "project": "<owner>/<repo>", "lastOpened": "<ISO 8601>" }`, last opened first.
+
+## Invitations
+
+An invitation is GitHub's own repository invitation; Grillo keeps no copy. The store reads the pending ones from
+`user/repository_invitations` (`listPendingInvitations`) and answers one in two ways:
+
+- **Accept** (`acceptInvitation`): `PATCH user/repository_invitations/<id>`.
+- **Decline** (`declineInvitation`): `DELETE user/repository_invitations/<id>`. The pending invitation is deleted on
+  GitHub and nothing else changes, so the inviter can invite again.
+
+An invitation that no longer works (withdrawn, already answered, or run out) is refused as `not-found` by both, with
+one message a page can show. The message never says how long an invitation lasts.
+
+Each invitation is read back with two names beside the logins:
+
+- `inviterName`: the inviter's real name from their GitHub account, read once per inviter; their login when the
+  account has no real name or is gone.
+- `projectName`: the project's own name, read from the repository's description in the invitation
+  (`Grillo project: <name>`, see [One project, one repository](#one-project-one-repository)); the repository's name
+  when the description holds none. An invited person cannot read `.grillo/project.json` yet, so the description is the
+  only place the name can come from.
+
+## Find my projects
+
+A look-up, not a record: `findMyProjects` answers with the Grillo projects on GitHub that the signed-in account can
+already reach and that are not among the [recent projects](#recent-projects) of this laptop (compared without
+regard to case), closed ones included. Each carries its id (`<owner>/<repo>`), its own name, its owner, whether it is
+public and whether it is closed (archived), and nothing more.
+
+- **It runs only when the call is made**, by the app itself through `gh`, never by an agent. No other store call
+  starts it.
+- **Nothing is kept.** The result goes back to the caller alone: nothing is written to the settings file, to the
+  recent projects or to any cache, and no project folder is cloned. Opening a found project is the ordinary open.
+- **The reachable places** are the pages of `user/repos`, archived repositories included.
+- **A place holds a Grillo project** when `.grillo/structure.json` is on its default branch. The check is batched:
+  one GraphQL question, sent as the body of `gh api graphql --input -`, asks up to 50 repositories at once for that
+  file and for `.grillo/project.json`, so forty places cost two reads (one page of the list, one check) instead of
+  forty.
+- **The name** is the one in `.grillo/project.json`; the repository's name when there is no such file or it cannot be
+  read.
+- **A place that cannot be read is left out** and the rest is still listed. GitHub answers the readable repositories
+  and null for the other, but `gh` then fails the whole question, so such a question is asked again in halves until
+  that repository stands alone. This happens only when GitHub's own words say it will not read a repository
+  (`Could not resolve to a Repository`, `Resource protected by organization SAML enforcement`,
+  `Resource not accessible`). Only when no place at all could be read is the call refused.
+- **Every other failure ends the look-up at once**, and nothing is asked again: a connection or a GitHub server that
+  failed, a spent rate limit (which GitHub answers as a success with an error in it), or words not listed above say
+  nothing of any one place.
+- Every question of the look-up names its host (`--hostname github.com`).
+
+## The PRD writer's progress file
+
+While it writes a version, the PRD writer keeps one small file, `.git/prd-writing`, in the project folder
+(`grillo-prd`, "Telling the screen how far you are"). Like a hold, it lives inside `.git`: never committed, never on
+GitHub, and not part of the store. Four lines, in this order:
+
+```
+tab: <the writer's tab id, GRILLO_AGENT_ID>
+version: 3
+step: writing-sections
+section: Flows
+```
+
+`version` is the number the version is to get. `step` is one of `reading-answers`, `reading-discussions`,
+`writing-sections` and `adding-sources`. `section` is the section being written, as `structure.json` spells it, and
+is empty outside `writing-sections`. The writer rewrites the file at each step and before each section, and removes
+it once the version is saved.
+
+The main process reads it for the window (`src/shared/prd-writing.ts`): the step and the section while the tab
+named in it runs; "stopped" when the file is left behind and that tab no longer runs; and no progress for a missing
+file, for anything but these four lines, for a section named at another step than `writing-sections`, and for a
+section the project does not have. Only a plain file of at most 2 KB is opened: a link or a named pipe at that path
+is never followed or read.

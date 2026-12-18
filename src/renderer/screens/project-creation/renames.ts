@@ -8,7 +8,7 @@ import type { ProjectId } from '../../../main/store/types';
 import type { AgentId } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
 import type { SettingValue } from '../../../shared/store';
-import { regenerateMessage } from './create';
+import { regenerateMessage, type RegenerateReason } from './create';
 
 /** The settings key: a list of `KeptRenames`, one per project. */
 export const KEPT_RENAMES_KEY = 'keptSectionRenames';
@@ -62,16 +62,16 @@ export function joinRenames(kept: readonly Rename[], edited: readonly Rename[], 
 }
 
 /**
- * Starts a PRD writer with the renames in its first message (`regenerateMessage`); they are forgotten once it has
- * started, and only then. Not being able to forget them never hides the start.
+ * Starts a PRD writer with why it is started and the renames in its first message (`regenerateMessage`); the renames
+ * are forgotten once it has started, and only then. Not being able to forget them never hides the start.
  */
 export async function startWriterWithRenames(
   grillo: GrilloApi,
   project: ProjectId,
-  renames: readonly Rename[],
+  { renames, reason }: { renames: readonly Rename[]; reason: RegenerateReason },
   start: (firstMessage: string) => Promise<AgentId>,
 ): Promise<AgentId> {
-  const agent = await start(regenerateMessage(renames));
+  const agent = await start(regenerateMessage(renames, reason));
   await keepRenames(grillo, project, []).catch(() => undefined);
   return agent;
 }

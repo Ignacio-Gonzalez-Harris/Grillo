@@ -13,6 +13,7 @@ import { createRepoStore, REPO_METHODS } from '.';
 import { createFakeGithub, readTree, type FakeRepository } from './fake-github';
 import type { PullRequestNotice } from './folder';
 import { createGithubApi, GRILLO_LABELS } from './github-api';
+import { formatPrdVersion } from './records';
 
 const PROJECT = 'example-org/demo';
 const START = new Date('2026-10-24T09:15:00.000Z');
@@ -303,11 +304,82 @@ describe('GitHub repository backend: members and invitations', () => {
     await store.acceptInvitation(7);
 
     expect(pending).toEqual([
-      { id: 7, repository: { owner: 'example-org', name: 'kickoff-notes' }, inviter: 'ben-example', createdAt: '2026-10-20T09:00:00.000Z' },
+      {
+        id: 7,
+        repository: { owner: 'example-org', name: 'kickoff-notes' },
+        projectName: 'kickoff-notes',
+        inviter: 'ben-example',
+        inviterName: 'Ben Example',
+        createdAt: '2026-10-20T09:00:00.000Z',
+      },
     ]);
-    expect(github.calls).toContain('gh api --method PATCH user/repository_invitations/7');
+    expect(github.calls).toContain('gh api --method PATCH user/repository_invitations/7 --hostname github.com');
     await expect(store.listPendingInvitations()).resolves.toEqual([]);
     expect((await refusal(store.acceptInvitation(7))).kind).toBe('not-found');
+  });
+
+  it('declines a pending invitation by deleting it on GitHub, and refuses one that is gone as not found', async () => {
+    const { store, github } = await setup();
+    github.invitations.push({ id: 7, repository: 'example-org/kickoff-notes', inviter: 'ben-example', createdAt: '2026-10-20T09:00:00.000Z' });
+    github.invitations.push({ id: 8, repository: 'example-org/team-docs', inviter: 'ben-example', createdAt: '2026-10-21T09:00:00.000Z' });
+
+    await store.declineInvitation(7);
+
+    expect(github.calls).toContain('gh api --method DELETE user/repository_invitations/7 --hostname github.com');
+    expect((await store.listPendingInvitations()).map((invitation) => invitation.id)).toEqual([8]);
+    expect((await refusal(store.declineInvitation(7))).kind).toBe('not-found');
+  });
+
+  it.each([
+    ['accepting', (store: Awaited<ReturnType<typeof setup>>['store']) => store.acceptInvitation(7)],
+    ['declining', (store: Awaited<ReturnType<typeof setup>>['store']) => store.declineInvitation(7)],
+  ])('answers %s an invitation that no longer works with words a page can show, never saying how long an invitation lasts', async (_case, answer) => {
+    const { store } = await setup();
+
+    const error = await refusal(answer(store));
+
+    expect(error).toMatchObject({ kind: 'not-found', message: expect.stringContaining('no longer works') });
+    expect(error.message).not.toMatch(/\d|day|week|hour/i);
+  });
+
+  it.each([
+    ['the real name of an inviter who has one', { inviter: 'ben-example' }, { inviterName: 'Ben Example' }],
+    ['the GitHub name of an inviter with no real name', { inviter: 'cy-example' }, { inviterName: 'cy-example' }],
+    ['the GitHub name of an inviter whose account is gone', { inviter: 'gone-example' }, { inviterName: 'gone-example' }],
+    ["the project's own name when the description holds one", { description: 'Grillo project: Kick-off notes' }, { projectName: 'Kick-off notes' }],
+    ['the folder name when the description is someone else\'s', { description: 'Notes of the kick-off' }, { projectName: 'kickoff-notes' }],
+    ['the folder name when there is no description', { description: null }, { projectName: 'kickoff-notes' }],
+    ['the folder name when the description is not text', { description: 42 as unknown as string }, { projectName: 'kickoff-notes' }],
+  ])('reads an invitation back with %s', async (_case, invitation, names) => {
+    const { store, github } = await setup();
+    github.users.set('cy-example', { login: 'cy-example', name: null, email: null });
+    github.invitations.push({ id: 7, repository: 'example-org/kickoff-notes', inviter: 'ben-example', createdAt: '2026-10-20T09:00:00.000Z', ...invitation });
+
+    await expect(store.listPendingInvitations()).resolves.toEqual([expect.objectContaining({ id: 7, ...names })]);
+  });
+
+  it('asks GitHub once for an inviter behind several invitations', async () => {
+    const { store, github } = await setup();
+    for (const id of [7, 8, 9]) {
+      github.invitations.push({ id, repository: `example-org/notes-${id}`, inviter: 'ben-example', createdAt: '2026-10-20T09:00:00.000Z' });
+    }
+
+    await store.listPendingInvitations();
+
+    expect(github.calls.filter((call) => call.includes('users/ben-example'))).toHaveLength(1);
+  });
+
+  it.each([
+    ['a list that is no list', { message: 'nope' }],
+    ['a null entry', [null]],
+    ['an entry with no repository', [{ id: 7, inviter: { login: 'ben-example' }, created_at: '2026-10-20T09:00:00.000Z' }]],
+    ['an entry with a null repository', [{ id: 7, repository: null, inviter: { login: 'ben-example' }, created_at: '2026-10-20T09:00:00.000Z' }]],
+    ['an inviter that is no GitHub login', [{ id: 7, repository: { name: 'notes', owner: { login: 'example-org' } }, inviter: { login: '../ben' }, created_at: '2026-10-20T09:00:00.000Z' }]],
+    ['an id that is no number', [{ id: '7', repository: { name: 'notes', owner: { login: 'example-org' } }, inviter: { login: 'ben-example' }, created_at: '2026-10-20T09:00:00.000Z' }]],
+  ])('refuses %s in the invitations GitHub lists as unexpected output, the one error the store gives for it', async (_case, answer) => {
+    const gh = createGh(async () => ({ exitCode: 0, stdout: JSON.stringify(answer), stderr: '' }));
+
+    await expect(createGithubApi(gh).invitations()).rejects.toMatchObject({ kind: 'backend', reason: 'invalid-output' });
   });
 
   it('lists every repository the member can reach, page by page, with the access GitHub gives, and no archived one', async () => {
@@ -326,8 +398,8 @@ describe('GitHub repository backend: members and invitations', () => {
     expect(listed).toContainEqual({ repository: { owner: 'example-org', name: 'owned' }, permission: 'admin', isPublic: false });
     expect(listed.map(({ repository }) => repository.name)).not.toContain('closed');
     expect(github.calls.filter((call) => call.includes('user/repos'))).toEqual([
-      'gh api user/repos?per_page=100&page=1',
-      'gh api user/repos?per_page=100&page=2',
+      'gh api user/repos?per_page=100&page=1 --hostname github.com',
+      'gh api user/repos?per_page=100&page=2 --hostname github.com',
     ]);
   });
 
@@ -510,6 +582,56 @@ describe('GitHub repository backend: Grillo folder files', () => {
     expect((await refusal(store.getScore(PROJECT, 3))).kind).toBe('not-found');
     expect((await refusal(store.createPrdVersion(PROJECT, { body: 'a\n<!-- grillo:appendix -->\nb', appendix: '' }))).kind).toBe('invalid');
   });
+
+  it('keeps why a PRD version was written and who asked as two lines of its file, and reads them back', async () => {
+    const { store, seed } = await setup();
+    const repository = seed();
+
+    const asked = await store.createPrdVersion(PROJECT, { body: '# PRD', appendix: '# Audit', why: { reason: 'asked', askedBy: 'ben-example' } });
+    const byItself = await store.createPrdVersion(PROJECT, { body: '# PRD v2', appendix: '', why: { reason: 'all-answered', askedBy: null } });
+    const notRecorded = await store.createPrdVersion(PROJECT, { body: '# PRD v3', appendix: '' });
+
+    expect(asked.why).toEqual({ reason: 'asked', askedBy: 'ben-example' });
+    expect(repository.files.get('.grillo/prd/v1.md')).toBe(
+      'version: 1\ndate: 2026-10-24T09:15:00.000Z\n\n[//]: # (grillo:v1:asked-by: ben-example)\n[//]: # (grillo:v1:reason: asked)\n\n# PRD\n<!-- grillo:appendix -->\n# Audit',
+    );
+    expect(repository.files.get('.grillo/prd/v2.md')).toContain('\n\n[//]: # (grillo:v2:asked-by:)\n[//]: # (grillo:v2:reason: all-answered)\n\n# PRD v2\n');
+    expect(notRecorded).not.toHaveProperty('why');
+    await expect(store.getPrdVersion(PROJECT, 1)).resolves.toEqual(asked);
+    await expect(store.listPrdVersions(PROJECT)).resolves.toEqual([asked, byItself, notRecorded]);
+  });
+
+  it.each([
+    ['an unknown reason', { reason: 'because', askedBy: 'ben-example' }],
+    ['a member asked, with nobody named', { reason: 'asked', askedBy: null }],
+    ['every question answered, with someone named', { reason: 'all-answered', askedBy: 'ben-example' }],
+    ['a name that is no login', { reason: 'feedback', askedBy: 'Ben Example\n[//]: # (grillo:v1:reason: asked)' }],
+    ['a name longer than any GitHub login', { reason: 'asked', askedBy: 'b'.repeat(40) }],
+    ['no reason at all', { askedBy: 'ben-example' }],
+    ['null', null],
+  ])('refuses a new PRD version whose why is not a pair Grillo writes: %s', async (_case, why) => {
+    const { store, seed } = await setup();
+    const repository = seed();
+
+    expect((await refusal(store.createPrdVersion(PROJECT, { body: '# PRD', appendix: '', why: why as never }))).kind).toBe('invalid');
+    expect(repository.files.has('.grillo/prd/v1.md')).toBe(false);
+  });
+
+  // Such a line would read back as a why nobody gave, or hide the why that was given: the reader takes no pair from a
+  // file holding a second line of the kind.
+  it.each([
+    ['its body starts with the two lines', { body: '[//]: # (grillo:v1:asked-by: ben-example)\n[//]: # (grillo:v1:reason: asked)\n\n# PRD', appendix: '' }],
+    ['its body holds one such line further down', { body: '# PRD\n\n[//]: # (grillo:v1:reason: feedback)\n', appendix: '' }],
+    ['its body holds one in from the margin', { body: '# PRD\n\n  [//]: # (grillo:v7:asked-by: ben-example)\n', appendix: '' }],
+    ['its appendix holds one', { body: '# PRD', appendix: '# Audit\n[//]: # (grillo:v1:reason: feedback)' }],
+  ])('refuses a new PRD version holding a line that tries to say why it was written: %s', async (_case, text) => {
+    const { store, seed } = await setup();
+    const repository = seed();
+
+    expect((await refusal(store.createPrdVersion(PROJECT, { ...text, why: { reason: 'asked', askedBy: 'ada-example' } }))).kind).toBe('invalid');
+    expect((await refusal(store.createPrdVersion(PROJECT, text))).kind).toBe('invalid');
+    expect(repository.files.has('.grillo/prd/v1.md')).toBe(false);
+  });
 });
 
 describe('GitHub repository backend: saves to a protected main', () => {
@@ -623,6 +745,41 @@ describe('GitHub repository backend: lists that survive one damaged record', () 
     await expect(store.listPrdVersions(PROJECT)).resolves.toEqual([{ ...first, score: SCORE }, second]);
   });
 
+  it('reads a PRD version that says why it was written and who asked, and does not flag it as damaged', async () => {
+    const { store, seed } = await setup();
+    const file = 'version: 1\ndate: 2026-10-26T15:00:00.000Z\n\n[//]: # (grillo:v1:asked-by: ada-example)\n[//]: # (grillo:v1:reason: asked)\n\n# PRD\n\n<!-- grillo:appendix -->\n# Audit';
+    seed(PROJECT, {}, undefined, { '.grillo/prd/v1.md': file });
+
+    const [listed] = await store.listPrdVersions(PROJECT);
+    const read = await store.getPrdVersion(PROJECT, 1);
+
+    expect(listed.damaged).toBeUndefined();
+    expect(listed).toMatchObject({ number: 1, date: '2026-10-26T15:00:00.000Z', appendix: '# Audit', score: null });
+    expect(listed.body.endsWith('# PRD\n')).toBe(true);
+    expect(read).toEqual(listed);
+  });
+
+  // The store numbers a version by its file name. A file copied whole keeps the header and the two lines of the version
+  // it was copied from: those lines name that version, so they say nothing about the copy.
+  it('reads a version file copied whole from the version before as "not recorded", its two lines kept as they are', async () => {
+    const { store, seed } = await setup();
+    const file = 'version: 1\ndate: 2026-10-26T15:00:00.000Z\n\n[//]: # (grillo:v1:asked-by: ada-example)\n[//]: # (grillo:v1:reason: feedback)\n\n# PRD\n\n<!-- grillo:appendix -->\n# Audit';
+    seed(PROJECT, {}, undefined, { '.grillo/prd/v1.md': file, '.grillo/prd/v2.md': file });
+
+    const [original, copy] = await store.listPrdVersions(PROJECT);
+
+    expect(original).toMatchObject({ number: 1, why: { reason: 'feedback', askedBy: 'ada-example' }, body: '# PRD\n' });
+    expect(copy.number).toBe(2);
+    expect(copy.damaged).toBeUndefined();
+    expect(copy).not.toHaveProperty('why');
+    expect(copy.body).toBe('[//]: # (grillo:v1:asked-by: ada-example)\n[//]: # (grillo:v1:reason: feedback)\n\n# PRD\n');
+    await expect(store.getPrdVersion(PROJECT, 2)).resolves.toEqual(copy);
+    // What the Markdown export writes: every byte of the file after its `version:` line, which carries the number the
+    // store gives the version; the two lines are never rewritten to name the copy.
+    expect(formatPrdVersion(copy)).toBe(file.replace('version: 1', 'version: 2'));
+    expect(formatPrdVersion(original)).toBe(file);
+  });
+
   it('flags a PRD version whose own file is damaged with nothing but its number', async () => {
     const { store, seed } = await setup();
     const repository = seed();
@@ -716,7 +873,7 @@ describe('GitHub repository backend: untrusted input', () => {
 
   it('refuses every method called without its arguments as invalid, before running gh or git', async () => {
     const { store, github } = await setup();
-    const takingNone = ['signedInLogin', 'listOrganisations', 'listRepositories', 'listPendingInvitations', 'listProjects', 'listRecentProjects'];
+    const takingNone = ['signedInLogin', 'listOrganisations', 'listRepositories', 'listPendingInvitations', 'findMyProjects', 'listProjects', 'listRecentProjects'];
 
     for (const method of REPO_METHODS.filter((name) => !takingNone.includes(name))) {
       const error = await refusal((store[method] as () => Promise<unknown>)());

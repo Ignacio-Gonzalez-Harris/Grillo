@@ -186,7 +186,8 @@ The project screens arrive with their own stories. What already works underneath
 - **Invitations** are GitHub repository invitations: an admin in a repository Grillo created in an organisation,
   write access in a connected one. A repository under a personal account has only its owner and collaborators, so
   only the owner can invite, close and reopen; a collaborator sees those greyed out with the reason. Pending
-  invitations to you are listed and accepted inside Grillo.
+  invitations to you are listed and accepted inside Grillo. Accepting one that no longer works says so and tells you
+  to ask the person who invited you to invite you again.
 - **A public project exposes its data:** anyone can read its transcripts, answers and PRD. Anyone can also comment on
   it, so Grillo counts only comments from the repository's owner, a collaborator, or an organisation member listed in
   `.grillo/members.json`. Others, an organisation member with no place in the project included, are never answers,
@@ -249,9 +250,11 @@ Open), the two ways in, **New project** and **Connect existing**, and **Pending 
   another repository", which goes back to Where with every answer kept.
 - **Editing the structure later.** The PRD view's "Edit structure and regenerate" opens this screen with the
   project (`{ project: '<owner>/<repo>' }`): edit the sections, then "Save and regenerate" saves
-  `.grillo/structure.json` and starts a grilling agent with `/grillo-prd regenerate`; Cancel goes back unsaved.
+  `.grillo/structure.json` and starts a grilling agent with `/grillo-prd regenerate sections-changed`; Cancel goes
+  back unsaved. The word `sections-changed` tells the writer why the version is written (see PRD, below).
   When sections were renamed (each row is followed, so moving rows does not count), the first message names them:
-  `/grillo-prd regenerate renamed: [["Assumptions","Assumptions and risks"]]`, JSON `[old name, new name]` pairs.
+  `/grillo-prd regenerate sections-changed renamed: [["Assumptions","Assumptions and risks"]]`, JSON
+  `[old name, new name]` pairs.
   The writer then moves the old name's tickets to the new name, keeps the section's text from the latest version,
   opens no ticket for it and writes a new version. A section added and named is not a rename: it gets its ticket.
 - **A rename whose writer could not be started** (Claude Code missing, say) is not lost: from the save until a writer
@@ -1064,6 +1067,22 @@ and regenerate the PRD on the PRD tab ([The PRD view](#the-prd-view) below).
 - **What it writes:** the next version `.grillo/prd/v<n>.md` on `main`, numbered and dated. An earlier version is
   never changed; when another laptop saves a version at the same moment, yours takes the next number and both are
   kept.
+- **Why and who:** each version says why it was written and who asked, in two lines after its header lines:
+  `[//]: # (grillo:v<n>:asked-by: <login>)` and `[//]: # (grillo:v<n>:reason: <reason>)`, both naming the version.
+  The reason comes from the command:
+  `/grillo-prd` is `all-answered` (nobody asked, so the first line is `[//]: # (grillo:v<n>:asked-by:)`),
+  `/grillo-prd regenerate` is `asked`, `/grillo-prd regenerate sections-changed` is `sections-changed` and
+  `/grillo-prd feedback` is `feedback`. No screen shows them yet. A version written before these lines, or whose two
+  lines are not exactly that (lines copied from another version name that version, so they count for nothing), reads
+  as "not recorded" and still opens; nothing stored is rewritten. An older Grillo
+  on the same project still reads the new versions: the lines are Markdown comments, so it shows nothing of them.
+- **How far the writing is:** while it writes, the writer keeps `.git/prd-writing` in the project folder (inside
+  `.git`, never committed): its tab, the version number, which of four steps it is on (`reading-answers`,
+  `reading-discussions`, `writing-sections`, `adding-sources`) and which section. It removes the file once the
+  version is saved. Grillo's main process reads the file for the window every two seconds: the step and the section
+  while that tab runs, "stopped" when the file is left behind and the tab is gone, and no progress when the file is
+  missing or is anything else. No screen shows it yet. A file left behind by a writer that stopped goes away when
+  the next writer saves a version, or delete it by hand: `rm .git/prd-writing` in the project folder.
 - **Codes:** every statement ends with the codes of the answers it rests on, `[S4, Q12.3]` (source 4, question 3 of
   ticket 12), or `[no source]` when no answer supports it. The audit appendix at the end lists every cited source and
   question with who, when, where and the exact words, then every `[no source]` statement under Unsourced.
@@ -1076,8 +1095,9 @@ and regenerate the PRD on the PRD tab ([The PRD view](#the-prd-view) below).
   `resources/skills/grillo-prd/` and `resources/skills/grillo-wayfinder/` into `.claude/skills/`, start `claude`
   there and type `/grillo-prd`. Never use a real transcript or customer text.
 - **Developers:** `npx vitest run resources/skills/grillo-prd` checks the skill's frontmatter and commands against
-  the catalogue, the version format it teaches, and its fixture of a project after one round of feedback with
-  `resources/skills/grillo-prd/prd-check.ts`: version numbers, codes on every statement, sections resting on
+  the catalogue, the version format it teaches, the two lines each command sets, the progress file its commands
+  write (run in bash and read back by Grillo's own reader), and its fixture of a project after one round of feedback
+  with `resources/skills/grillo-prd/prd-check.ts`: version numbers, codes on every statement, sections resting on
   decisions, and an appendix listing every cited code word for word.
 
 ### The PRD view
@@ -1096,10 +1116,12 @@ this laptop). A screen may open it on another project.
   its entry in the audit appendix; `[no source]` is marked in amber. Raw HTML in a version is shown as text, and
   images as links: nothing in a PRD runs or loads.
 - **Versions:** every kept version, numbered and dated, each with **Open**, **Markdown** and **HTML**.
-- **Export:** **Download Markdown** saves the stored file `.grillo/prd/v<n>.md` as it is; **Download HTML** saves one
+- **Export:** **Download Markdown** saves the stored file `.grillo/prd/v<n>.md` as it is, the two lines saying why
+  it was written and who asked included; **Download HTML** saves one
   self-contained page (styles inlined from the liquid glass tokens, nothing fetched) that opens in any browser. Files
   are named `<repo>-prd-v<n>.md` and `.html`; Grillo asks where to save them.
-- **Regenerate** starts `/grillo-prd regenerate` in a new "Grilling · PRD" tab and shows Writing; it is greyed while
+- **Regenerate** starts `/grillo-prd regenerate` (the plain command: a member asked for the version) in a new
+  "Grilling · PRD" tab and shows Writing; it is greyed while
   a writer is working. Section renames kept after a refused writer start are sent with it, once (see the structure
   editor under The project screen). **Edit structure and regenerate** opens the structure editor on the Project tab.
   **Talk to an agent about this PRD** starts `/grillo-prd feedback` in a "Grilling · PRD feedback" tab and opens it.
@@ -1302,17 +1324,51 @@ that changes the app; the download site is published from `main`.
   3. Under Actions, run the `pages` workflow by hand once (or push to `main`).
 
   - **One download button.** The page shows one filled button, for the visitor's own system (Windows or Mac), and
-    the other system as a text link under it ("Using a Mac? Download for Mac"); on any other system, a phone
-    included, Windows is the button.
+    the other system as a text link under it ("Using a Mac? Download for Mac"); on any other computer Windows is
+    the button. A phone or tablet gets no download at all (see "On a phone or tablet" below).
   - **Version and release day.** The page asks GitHub for the latest release when it opens, points both downloads
     at its installers, and writes "Version 1.0.0 · free" under the button and "Released 22 Oct 2026" beside "Older
-    versions". Nothing is typed in by hand. Without an answer both downloads open the releases page, the button
-    says "Free" and no day is shown. The page never shows a file size, and file names appear only in the install
-    steps.
+    versions". Nothing is typed in by hand. Until the answer arrives, and in a browser with scripts switched off,
+    both downloads open the releases page, the button says "Free" and no day is shown. The page never shows a file
+    size, and file names appear only in the install steps.
+  - **When the newest version is not found** (no network, no release published yet, or an answer from GitHub the
+    page cannot read) the button stays and still opens the releases page. It then says "Free · opens the list of
+    versions", a line under it reads "We could not find the newest version automatically. On the page that opens,
+    choose the file ending in .exe (Windows) or .dmg (Mac).", and step 1 of the install steps says "On the page
+    that opens, choose the file ending in .exe." (.dmg on a Mac). No day is shown. Nothing needs fixing on the site:
+    check that a release is published and that GitHub answers, then reload the page.
+  - **After pressing Download.** A press on a download that leads straight to an installer (the button, the other
+    system's link or the button of step 1) starts the download and moves the page to the numbered steps of that
+    system: step 1 is ticked and reads "Downloading Grillo-Setup-1.0.0.exe", with "Your browser shows the download
+    at the top or the bottom of its window. Nothing started? Download again" in place of its button, and step 2 is
+    framed and marked "Do this now". A download that still opens the releases page marks nothing.
+  - **On a phone or tablet** (iPhone, iPad, Android) neither installer runs, so the page offers no download. In
+    place of the button a card reads "Grillo runs on Windows and Mac computers. Open this page on your laptop.",
+    with two controls. "Copy link" copies the page's address and answers "Link copied." (or "The link could not be
+    copied. Copy the address from the top of your browser." when the browser refuses). "Email me this link" opens
+    the visitor's own mail program with the address in the text and nobody filled in to send it to: the site sends
+    nothing itself. The address is the page's own, without anything added after it. Under "Install" the page says
+    "Five steps, on your computer" and that the steps appear on a Windows or Mac computer.
   - **What the page says.** In order: what Grillo does, the strip "Invited by a colleague?", "Before you start"
     (a GitHub account, personal or not, a Claude subscription, and the two helper programs the visitor installs
     themselves: Claude Code and the GitHub tool), the install steps, "What Grillo is", "How it works", "Where your
     data goes", "Stuck?" and the footer with "By Ignacio Gonzalez".
+  - **The install guide.** Under "Install" the page shows the steps of one system at a time: the visitor's own
+    (Windows on any other system), with a Windows | Mac switch that changes them in place. The heading reads "Get
+    Grillo running on Windows" or "Get Grillo running on your Mac". First comes the card "Good to know: You will see
+    a security warning. That is expected.", with a small drawing of each dialog and the control to click outlined
+    ("Keep" in the browser, then "More info" and "Run anyway" on Windows; "Done", "Privacy & Security" and "Open
+    Anyway" on a Mac) and the line "Your company laptop refuses to run it? Stop here and tell the person who invited
+    you." Then five numbered steps: download Grillo, open the file in the Downloads folder, confirm the security
+    warning, open Grillo, and look at the set-up page ("Open Grillo; its set-up page shows what is connected."). Once
+    the latest release is read, step 1 downloads the installer itself and step 2 names its file ("It is called
+    Grillo-Setup-1.0.0.exe."); before that step 2 says "It is the file you just chose, ending in .exe." No step has
+    Grillo sign anyone in or install anything. The drawings are text and boxes, not pictures, and a screen reader
+    skips them: the instruction beside each one says the same. In a browser with scripts switched off both systems'
+    steps show, one under the other ("On Windows", "On a Mac"), and the switch stays away.
+  - **The wording of the dialogs** is the UX prototype's. The Windows, browser and macOS dialogs change between
+    versions: when a tester sees a button that reads differently, the wording is corrected in the prototype first,
+    then in `site/index.html` (the instruction and its drawing, both).
   - **Facts the page may state** are fixed by the decision record for the UX redesign
     (`docs/ADRs/adr-ux-redesign.md`, "Facts the screens may state"): no Claude plan or price, no smallest Windows
     version, no installer size, no help e-mail address, no company name and no install time. A test fails when one
@@ -1321,8 +1377,11 @@ that changes the app; the download site is published from `main`.
   - **Windows contrast themes** get the name as solid text, no glow, and an edge around every button, pill and
     card.
 - **If Grillo is one day registered with Microsoft and Apple** (not planned), set `data-installers="signed"` on the
-  `<html>` element of `site/index.html`: the "Run anyway" and "Open Anyway" steps disappear, and the line "Pilot
-  version: shared with a small group first" gives way to "Checked by Microsoft and Apple: no security warning."
+  `<html>` element of `site/index.html`: the security-warning card and the step that confirms the warning disappear
+  (four steps, under "4 steps. Checked by Microsoft and Apple: no security warning."), and the line "Pilot version:
+  shared with a small group first" gives way to "Checked by Microsoft and Apple: no security warning."
 - Open `site/index.html` from disk to check its look. Choosing the visitor's own system and the latest-release
   lookup only run when it is served by a web server (any local static server will do); from disk the page stays
-  as it is written, with the Windows button.
+  as it is written, with the Windows button and both systems' install steps, one under the other. Served that way,
+  the phone card shows when the browser's developer tools imitate a phone (reload after choosing one), and the
+  "newest version not found" words show when those tools block requests to `api.github.com`.
