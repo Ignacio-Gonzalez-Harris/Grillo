@@ -37,6 +37,10 @@ describe('what counts as the app', () => {
     'electron-builder.yml',
     'electron.vite.config.mts',
     '.nvmrc',
+    'src/main/contest.ts',
+    'src/renderer/panel.test.tsx',
+    'src/main/store/notes.test.ts.snap',
+    'src/main/notes.test.ts/index.ts',
   ])('%s is the app', (file) => {
     expect(isAppFile(file)).toBe(true);
   });
@@ -52,6 +56,10 @@ describe('what counts as the app', () => {
     'test/installer-config.test.ts',
     'srcs/file.ts',
     'electron.vite.config.test.ts',
+    'src/main/index.test.ts',
+    'src/renderer/screens/home/home.test.ts',
+    'resources/skills/catalogue.test.ts',
+    'build/icon.test.ts',
   ])('%s is not the app', (file) => {
     expect(isAppFile(file)).toBe(false);
   });
@@ -84,6 +92,26 @@ describe('release decision', () => {
     expect(decideRelease({ latestTag: 'v0.1.0', packageVersion: '0.1.0', changedFiles })).toEqual({
       release: false,
       reason: 'no app change since v0.1.0',
+    });
+  });
+
+  it.each([
+    { change: 'only test files changed', changedFiles: ['src/main/index.test.ts', 'src/renderer/app.test.ts'] },
+    { change: 'a test file moved out of src', changedFiles: ['src/main/notes.test.ts', 'test/notes.test.ts'] },
+  ])('publishes nothing when $change', ({ changedFiles }) => {
+    expect(decideRelease({ latestTag: 'v0.1.0', packageVersion: '0.1.0', changedFiles })).toEqual({
+      release: false,
+      reason: 'no app change since v0.1.0',
+    });
+  });
+
+  it.each([
+    { change: 'a test file and an app file changed', changedFiles: ['src/main/index.test.ts', 'src/main/index.ts'] },
+    { change: 'an app file moved out of src', changedFiles: ['src/main/notes.ts', 'scripts/notes.ts'] },
+  ])('releases when $change', ({ changedFiles }) => {
+    expect(decideRelease({ latestTag: 'v0.1.0', packageVersion: '0.1.0', changedFiles })).toMatchObject({
+      release: true,
+      version: '0.1.1',
     });
   });
 
