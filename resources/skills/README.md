@@ -47,7 +47,8 @@ does, types nothing: it follows that skill in the same agent.
   editor, after saving the sections, types the word `sections-changed` right after `regenerate`, before any
   ` renamed: <pairs>`: `/grillo-prd regenerate sections-changed` or
   `/grillo-prd regenerate sections-changed renamed: [["Assumptions","Assumptions and risks"]]`. The writer keeps the
-  reason and the login of the member who asked in the version file (`docs/store-layout.md`, `prd/v<n>.md`).
+  reason and the login of the member who asked in the version file, in two lines that name the version they belong
+  to (`docs/store-layout.md`, `prd/v<n>.md`).
 - **Agent kinds** are the six of PRD section 3. The engine's own passes that belong to no ticket kind (the
   tagging round, the comment pickup, writing and scoring the PRD) open a grilling agent, the kind that runs
   the engine.
@@ -106,7 +107,7 @@ agent's own report: anything but the exact content below counts as nothing said.
 | Message | Exact file | Written by | What the file holds | What the screen does |
 |---|---|---|---|---|
 | Question at hand | `.git/meeting-holds/<session id>/<ticket number>/question` | `/grillo-meeting`, just before it asks a question | One line, `<n> of <m>`: this question's place among the ticket's live questions in their order, answered ones counted, and how many there are (`2 of 3`) | The meeting screen's question card shows the ticket's title and domain tags from the store and `Question <n> of <m>`. A missing file or any other content shows the title and tags with no count. The file goes when the agent lets go of its hold. |
-| PRD writing progress | `.git/prd-writing` | `/grillo-prd`, `/grillo-prd regenerate` and `/grillo-prd feedback`, at the start of each of the four steps of writing a version and before each section; removed once the version is saved | Four lines: `tab: <the agent's GRILLO_AGENT_ID>`, `version: <n>` (the number the version is to get), `step: <step>` (`reading-answers`, `reading-discussions`, `writing-sections` or `adding-sources`) and `section: <section name>` (as the structure spells it; empty outside `writing-sections`) | The main process answers `prd-writing:read` and sends `prd-writing:changed`: the step and the section while the tab named in the file runs; "stopped" when the file is left behind and that tab no longer runs; no progress for a missing file, any other content, or a section the project does not have. No screen shows it yet. |
+| PRD writing progress | `.git/prd-writing` | `/grillo-prd`, `/grillo-prd regenerate` and `/grillo-prd feedback`, at the start of each of the four steps of writing a version and before each section; removed once the version is saved | Four lines: `tab: <the agent's GRILLO_AGENT_ID>`, `version: <n>` (the number the version is to get), `step: <step>` (`reading-answers`, `reading-discussions`, `writing-sections` or `adding-sources`) and `section: <section name>` (as the structure spells it; empty outside `writing-sections`) | The main process answers `prd-writing:read` and sends `prd-writing:changed`: the step and the section while the tab named in the file runs; "stopped" when the file is left behind and that tab no longer runs; no progress for a missing file, any other content, a section named at another step than `writing-sections`, a section the project does not have, or a path that is not a plain file (a link or a pipe is never opened). No screen shows it yet. |
 
 ## The map-done rule
 

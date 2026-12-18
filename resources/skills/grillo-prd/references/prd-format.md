@@ -14,8 +14,8 @@ the body, the appendix marker line, then the audit appendix:
 version: 2
 date: 2026-10-26T15:00:00.000Z
 
-[//]: # (grillo:asked-by: ada-example)
-[//]: # (grillo:reason: asked)
+[//]: # (grillo:v2:asked-by: ada-example)
+[//]: # (grillo:v2:reason: asked)
 
 # Elm Street tool share
 
@@ -61,14 +61,16 @@ line.
 **Why and who.** Right after the header's empty line come exactly two lines, in this order, then one empty line:
 
 ```
-[//]: # (grillo:asked-by: <login>)
-[//]: # (grillo:reason: <reason>)
+[//]: # (grillo:v<n>:asked-by: <login>)
+[//]: # (grillo:v<n>:reason: <reason>)
 ```
 
-`<reason>` is one fixed word, `all-answered`, `asked`, `sections-changed` or `feedback`, and `<login>` is the GitHub
-login of the member who asked: SKILL.md, "Why a version is written", says which, from the command you were started
-with. With `all-answered` nobody asked, and the first line reads `[//]: # (grillo:asked-by:)`, with nothing after the
-colon. Each line is a Markdown comment, so it shows nowhere the PRD is read, and a Grillo older than these lines still
+`<n>` is this version's number, the same as on the `version:` line, on both lines: `v2` in version 2. `<reason>` is
+one fixed word, `all-answered`, `asked`, `sections-changed` or `feedback`, and `<login>` is the GitHub login of the
+member who asked: SKILL.md, "Why a version is written", says which, from the command you were started with. With
+`all-answered` nobody asked, and the first line reads `[//]: # (grillo:v<n>:asked-by:)`, with nothing after the last
+colon. **Write the two lines new for every version, never copied from the version before:** lines that name another
+version say nothing about this one, and nothing else in the file may start with `[//]: # (grillo:`. Each line is a Markdown comment, so it shows nowhere the PRD is read, and a Grillo older than these lines still
 reads the file; written as header lines they would make that Grillo refuse it. Write them character for character:
 anything else is read as part of the body, and the version shows as "not recorded". A version written before Grillo
 kept these lines has none, and is never rewritten to add them.
@@ -141,7 +143,8 @@ statement, without its tag>`.
 Read the file once more, top to bottom, and fix it until every line holds:
 
 1. The header lines read `version: <n>` and `date: <now>`; the two lines after their empty line say who asked and
-   why, exactly as "Why and who" writes them, with an empty line after them; the marker line appears once.
+   why, exactly as "Why and who" writes them, both with this version's `v<n>`, written once, with an empty line
+   after them; the marker line appears once.
 2. Every line under a section is a statement ending with codes or `[no source]`, or a `### ` sub-heading.
 3. Every question code is a live question of a ticket closed with a decision, and has an answer; every source code
    has its file in `.grillo/sources/`; every source in a tag is named by one of the tag's answers.

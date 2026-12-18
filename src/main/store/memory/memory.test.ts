@@ -1012,6 +1012,7 @@ describe('in-memory store: sources, structure, PRD versions and scores', () => {
     ['a member asked, with nobody named', { reason: 'asked', askedBy: null }],
     ['every question answered, with someone named', { reason: 'all-answered', askedBy: 'ben-example' }],
     ['a name that is no login', { reason: 'feedback', askedBy: 'Ben Example' }],
+    ['a name longer than any GitHub login', { reason: 'asked', askedBy: 'b'.repeat(40) }],
     ['null', null],
   ])('refuses a new PRD version whose why is not a pair Grillo writes: %s', async (_case, why) => {
     const { store } = await projectWithTicket();

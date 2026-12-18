@@ -1068,11 +1068,13 @@ and regenerate the PRD on the PRD tab ([The PRD view](#the-prd-view) below).
   never changed; when another laptop saves a version at the same moment, yours takes the next number and both are
   kept.
 - **Why and who:** each version says why it was written and who asked, in two lines after its header lines:
-  `[//]: # (grillo:asked-by: <login>)` and `[//]: # (grillo:reason: <reason>)`. The reason comes from the command:
-  `/grillo-prd` is `all-answered` (nobody asked, so the first line is `[//]: # (grillo:asked-by:)`),
+  `[//]: # (grillo:v<n>:asked-by: <login>)` and `[//]: # (grillo:v<n>:reason: <reason>)`, both naming the version.
+  The reason comes from the command:
+  `/grillo-prd` is `all-answered` (nobody asked, so the first line is `[//]: # (grillo:v<n>:asked-by:)`),
   `/grillo-prd regenerate` is `asked`, `/grillo-prd regenerate sections-changed` is `sections-changed` and
   `/grillo-prd feedback` is `feedback`. No screen shows them yet. A version written before these lines, or whose two
-  lines are not exactly that, reads as "not recorded" and still opens; nothing stored is rewritten. An older Grillo
+  lines are not exactly that (lines copied from another version name that version, so they count for nothing), reads
+  as "not recorded" and still opens; nothing stored is rewritten. An older Grillo
   on the same project still reads the new versions: the lines are Markdown comments, so it shows nothing of them.
 - **How far the writing is:** while it writes, the writer keeps `.git/prd-writing` in the project folder (inside
   `.git`, never committed): its tab, the version number, which of four steps it is on (`reading-answers`,

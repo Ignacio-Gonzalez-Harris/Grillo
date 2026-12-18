@@ -17,8 +17,9 @@ describe('markdownExport', () => {
 });
 
 describe('a version file that says why it was written and who asked', () => {
-  // The two Markdown comment lines the PRD writer adds after the header's empty line (docs/store-layout.md).
-  const WHY_LINES = '[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason: asked)\n\n';
+  // The two Markdown comment lines the PRD writer adds after the header's empty line, each naming the version
+  // (docs/store-layout.md).
+  const WHY_LINES = '[//]: # (grillo:v1:asked-by: ada-example)\n[//]: # (grillo:v1:reason: asked)\n\n';
   const storedWithWhy = stored.replace('\n\n', `\n\n${WHY_LINES}`);
   const versionWithWhy = parsePrdVersion(storedWithWhy, STORED_FILE);
 

@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, normalize, relative } from 'node:path';
+import { basename, dirname, join, normalize, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
@@ -157,16 +157,21 @@ describe('why a version is written and who asked', () => {
   const LINK = '(#why-a-version-is-written)';
   const NOBODY = 'empty';
   const THE_MEMBER = "the member's login";
-  // The two lines of the version example in prd-format.md, and a made-up member who asked.
-  const EXAMPLE_LINES = '[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason: asked)\n';
-  const NOBODY_LINE = '[//]: # (grillo:asked-by:)';
+  // The two lines of the version example in prd-format.md (its version is 2), and a made-up member who asked.
+  const EXAMPLE_VERSION = 2;
+  const EXAMPLE_LINES = '[//]: # (grillo:v2:asked-by: ada-example)\n[//]: # (grillo:v2:reason: asked)\n';
+  const TEMPLATE = '[//]: # (grillo:v<n>:asked-by: <login>)\n[//]: # (grillo:v<n>:reason: <reason>)\n';
+  const NOBODY_LINE = '[//]: # (grillo:v<n>:asked-by:)';
+  /** The two lines as the format reference writes them, for one version. */
+  const linesOf = (version: number, reason: string, asker: string | null): string =>
+    `${asker === null ? NOBODY_LINE : TEMPLATE.split('\n')[0].replace('<login>', asker)}\n${TEMPLATE.split('\n')[1].replace('<reason>', reason)}\n`.replaceAll('<n>', String(version));
   const ASKER = 'ben-example';
 
   it('sets both lines for each of its three commands, and sections-changed when the command says so', async () => {
     const skill = await read('SKILL.md');
     const format = await read('references/prd-format.md');
     const rows = tableRows(sectionOf(skill, WHY)).map(([command, reason, askedBy]) => ({ command, reason, askedBy }));
-    const [template] = codeBlocksOf(format).filter((block) => block.startsWith('[//]: # (grillo:asked-by:'));
+    const [template] = codeBlocksOf(format).filter((block) => block.startsWith('[//]: # (grillo:v<n>:asked-by:'));
     const [example] = codeBlocksOf(format).filter((block) => block.startsWith('version: '));
 
     // The first column is what the screens type, taken from the screens' own code.
@@ -180,12 +185,11 @@ describe('why a version is written and who asked', () => {
     expect(commands.filter((command) => !rows.some((row) => row.command === command))).toEqual([]);
 
     // Each row, written as prd-format.md writes the two lines, is read back by the store as that reason and that member.
-    expect(template).toBe('[//]: # (grillo:asked-by: <login>)\n[//]: # (grillo:reason: <reason>)\n');
+    expect(template).toBe(TEMPLATE);
     expect(format).toContain(`\`${NOBODY_LINE}\``);
     expect(example).toContain(`\n\n${EXAMPLE_LINES}\n# `);
     for (const row of rows) {
-      const askedByLine = row.askedBy === NOBODY ? NOBODY_LINE : template.split('\n')[0].replace('<login>', ASKER);
-      const lines = `${askedByLine}\n${template.split('\n')[1].replace('<reason>', row.reason)}\n`;
+      const lines = linesOf(EXAMPLE_VERSION, row.reason, row.askedBy === NOBODY ? null : ASKER);
       const version = parsePrdVersion(example.replace(EXAMPLE_LINES, lines), row.command);
 
       expect(version.why, row.command).toEqual({ reason: row.reason, askedBy: row.askedBy === NOBODY ? null : ASKER });
@@ -195,7 +199,20 @@ describe('why a version is written and who asked', () => {
     // Every version passes through "Saving a version", which sets the two lines; feedback names its own reason.
     expect(sectionOf(skill, 'Saving a version')).toContain(LINK);
     expect(sectionOf(skill, 'Feedback: `/grillo-prd feedback`')).toContain(LINK);
-    expect(sectionOf(skill, WHY)).toContain('`gh api user --jq .login`');
+    expect(sectionOf(skill, WHY)).toContain('`gh api user --hostname github.com --jq .login`');
+  });
+
+  // An editor that knows nothing of the two lines copies them with the body it edits: they must not speak for the copy.
+  it('writes the version number into both lines, so lines copied from another version say nothing about this one', async () => {
+    const format = await read('references/prd-format.md');
+    const [example] = codeBlocksOf(format).filter((block) => block.startsWith('version: '));
+    const withLinesOf = (version: number) => parsePrdVersion(example.replace(EXAMPLE_LINES, linesOf(version, 'feedback', ASKER)), 'v2.md');
+
+    expect(example.startsWith(`version: ${EXAMPLE_VERSION}\n`)).toBe(true);
+    expect(withLinesOf(EXAMPLE_VERSION).why).toEqual({ reason: 'feedback', askedBy: ASKER });
+    expect(withLinesOf(EXAMPLE_VERSION - 1)).not.toHaveProperty('why');
+    expect(withLinesOf(EXAMPLE_VERSION + 1)).not.toHaveProperty('why');
+    expect(sectionOf(await read('SKILL.md'), 'Saving a version')).toContain('`v<n>`');
   });
 
   it("says in the catalogue's command table which command means which reason", async () => {
@@ -267,6 +284,32 @@ describe('telling the screen how far the writing is', () => {
     expect(existsSync(join(folder, PRD_WRITING_FILE))).toBe(false);
   });
 
+  // A section name is typed by a member, and the agent puts it into a shell command: written as the skill says, with
+  // each `'` as `'\''`, it stays one word of the command whatever it holds.
+  it.each([
+    ['a command in dollar brackets', '$(touch escaped)'],
+    ['a command in backticks', '`touch escaped`'],
+    ['a quote that ends the word, then a command', "'; touch escaped; '"],
+    ['a quote, a command and a comment', "Flows' ; touch escaped #"],
+    ['the escape the skill teaches, written by the member', "'\\''; touch escaped; '\\''"],
+    ['a double quote, then a command', '"; touch escaped; "'],
+    ['a redirection and a pipe', 'Flows > escaped | tee escaped'],
+    ['a command after an ampersand', 'Flows && touch escaped'],
+    ['a variable and a format word', '$GRILLO_AGENT_ID %s %d \\n $HOME'],
+    ['a backslash at the end', 'Flows\\'],
+  ])('keeps a section name from ending or escaping the command: %s', async (_case, name) => {
+    const { tell } = await commands();
+    const folder = projectFolder();
+    writeFileSync(join(folder, '.grillo', 'structure.json'), JSON.stringify({ sections: [{ name, note: '' }] }));
+
+    await runInProject(telling(tell, 3, 'writing-sections', name), folder);
+
+    expect(readFileSync(join(folder, PRD_WRITING_FILE), 'utf8')).toBe(`tab: ${TAB}\nversion: 3\nstep: writing-sections\nsection: ${name}\n`);
+    expect(readdirSync(folder).sort()).toEqual(['.git', '.grillo']);
+    expect(readdirSync(join(folder, '.git'))).toEqual([basename(PRD_WRITING_FILE)]);
+    await expect(readPrdWriting(folder, [TAB])).resolves.toMatchObject({ state: 'writing', section: name });
+  });
+
   it('keeps the file inside .git, so it is never committed, and names it as the catalogue does', async () => {
     const { tell, remove } = await commands();
     const file = PRD_WRITING_FILE.replaceAll('\\', '/');
@@ -325,8 +368,8 @@ describe('the fixture of a project after one round of feedback: two PRD versions
       'version: 2',
       'date: 2026-10-26T15:00:00.000Z',
       '',
-      '[//]: # (grillo:asked-by:)',
-      '[//]: # (grillo:reason: all-answered)',
+      '[//]: # (grillo:v2:asked-by:)',
+      '[//]: # (grillo:v2:reason: all-answered)',
       '',
     ]);
   });
@@ -364,6 +407,7 @@ describe('the fixture of a project after one round of feedback: two PRD versions
       ...withFog,
       '.grillo/prd/v3.md': files['.grillo/prd/v2.md']
         .replace('version: 2\ndate: 2026-10-26T15:00:00.000Z', 'version: 3\ndate: 2026-10-27T09:00:00.000Z')
+        .replaceAll('grillo:v2:', 'grillo:v3:')
         .replace('<!-- grillo:appendix -->', '## Costs\n\n- Members pay no deposit. [no source]\n\n<!-- grillo:appendix -->')
         .replace('## Unsourced\n\nNone.', '## Unsourced\n\n- Costs: Members pay no deposit.'),
     };

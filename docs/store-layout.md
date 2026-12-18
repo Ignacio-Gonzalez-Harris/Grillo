@@ -148,8 +148,8 @@ contains it, the appendix everything after it.
 version: 2
 date: 2026-10-24T11:00:00.000Z
 
-[//]: # (grillo:asked-by: ada-example)
-[//]: # (grillo:reason: asked)
+[//]: # (grillo:v2:asked-by: ada-example)
+[//]: # (grillo:v2:reason: asked)
 
 # The PRD body ...
 
@@ -157,8 +157,9 @@ date: 2026-10-24T11:00:00.000Z
 # Audit appendix ...
 ```
 
-- `asked-by`: the GitHub login of the member who asked for the version. Empty (`[//]: # (grillo:asked-by:)`) exactly
-  when the reason is `all-answered`: Grillo wrote the version by itself.
+- `v2`: the version the line belongs to, the same number as the `version:` line and the file name, on both lines.
+- `asked-by`: the GitHub login of the member who asked for the version. Empty (`[//]: # (grillo:v2:asked-by:)`)
+  exactly when the reason is `all-answered`: Grillo wrote the version by itself.
 - `reason`: one fixed word. `all-answered`: every question was answered, so the map-done rule wrote it. `asked`: a
   member asked for a new version. `sections-changed`: a member saved the sections. `feedback`: a member said what was
   wrong with the PRD, and the version holds the edits.
@@ -168,10 +169,15 @@ link definition nothing links to), followed by one empty line. A Grillo older th
 file with more than its two header lines, and would show every new version as damaged; written this way it reads
 them as part of the body, shows nothing of them, and exports the file byte for byte. The format is final.
 
-Only the exact pair is read: the two lines in this order, a reason from the list, a login when someone asked and
-none when nobody did, then the empty line. Anything else stays part of the body and the version reads as **not
-recorded**, as does every version written before the lines were kept; a version is never rewritten to add them. A new
-body may not start with the two lines.
+Each line names its version because that older Grillo, editing version 3 into version 4, copies the two lines with
+the body: without the number, version 4 would say version 3's reason and asker as its own.
+
+Only the exact pair is read: the two lines in this order, both naming the file's own version, a reason from the list,
+a login (39 characters at most, GitHub's limit) when someone asked and none when nobody did, then the empty line, and
+no other line in the file that starts like one of the two (`[//]: # (grillo:`, also in from the margin). Anything
+else stays part of the body and the version reads as **not recorded**: a pair copied from another version, a pair
+written twice, and every version written before the lines were kept. A version is never rewritten to add them. A new
+version's body and appendix may not hold a line that starts like one of the two.
 
 **`prd/v<n>.score.json`**: every mark is a number from 0 to 10.
 
@@ -493,4 +499,6 @@ it once the version is saved.
 
 The main process reads it for the window (`src/shared/prd-writing.ts`): the step and the section while the tab
 named in it runs; "stopped" when the file is left behind and that tab no longer runs; and no progress for a missing
-file, for anything but these four lines, and for a section the project does not have.
+file, for anything but these four lines, for a section named at another step than `writing-sections`, and for a
+section the project does not have. Only a plain file of at most 2 KB is opened: a link or a named pipe at that path
+is never followed or read.

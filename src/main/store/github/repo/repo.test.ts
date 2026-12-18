@@ -592,9 +592,9 @@ describe('GitHub repository backend: Grillo folder files', () => {
 
     expect(asked.why).toEqual({ reason: 'asked', askedBy: 'ben-example' });
     expect(repository.files.get('.grillo/prd/v1.md')).toBe(
-      'version: 1\ndate: 2026-10-24T09:15:00.000Z\n\n[//]: # (grillo:asked-by: ben-example)\n[//]: # (grillo:reason: asked)\n\n# PRD\n<!-- grillo:appendix -->\n# Audit',
+      'version: 1\ndate: 2026-10-24T09:15:00.000Z\n\n[//]: # (grillo:v1:asked-by: ben-example)\n[//]: # (grillo:v1:reason: asked)\n\n# PRD\n<!-- grillo:appendix -->\n# Audit',
     );
-    expect(repository.files.get('.grillo/prd/v2.md')).toContain('\n\n[//]: # (grillo:asked-by:)\n[//]: # (grillo:reason: all-answered)\n\n# PRD v2\n');
+    expect(repository.files.get('.grillo/prd/v2.md')).toContain('\n\n[//]: # (grillo:v2:asked-by:)\n[//]: # (grillo:v2:reason: all-answered)\n\n# PRD v2\n');
     expect(notRecorded).not.toHaveProperty('why');
     await expect(store.getPrdVersion(PROJECT, 1)).resolves.toEqual(asked);
     await expect(store.listPrdVersions(PROJECT)).resolves.toEqual([asked, byItself, notRecorded]);
@@ -604,7 +604,8 @@ describe('GitHub repository backend: Grillo folder files', () => {
     ['an unknown reason', { reason: 'because', askedBy: 'ben-example' }],
     ['a member asked, with nobody named', { reason: 'asked', askedBy: null }],
     ['every question answered, with someone named', { reason: 'all-answered', askedBy: 'ben-example' }],
-    ['a name that is no login', { reason: 'feedback', askedBy: 'Ben Example\n[//]: # (grillo:reason: asked)' }],
+    ['a name that is no login', { reason: 'feedback', askedBy: 'Ben Example\n[//]: # (grillo:v1:reason: asked)' }],
+    ['a name longer than any GitHub login', { reason: 'asked', askedBy: 'b'.repeat(40) }],
     ['no reason at all', { askedBy: 'ben-example' }],
     ['null', null],
   ])('refuses a new PRD version whose why is not a pair Grillo writes: %s', async (_case, why) => {
@@ -615,12 +616,20 @@ describe('GitHub repository backend: Grillo folder files', () => {
     expect(repository.files.has('.grillo/prd/v1.md')).toBe(false);
   });
 
-  it('refuses a new PRD version whose body starts with the two lines, which would read back as a why nobody gave', async () => {
+  // Such a line would read back as a why nobody gave, or hide the why that was given: the reader takes no pair from a
+  // file holding a second line of the kind.
+  it.each([
+    ['its body starts with the two lines', { body: '[//]: # (grillo:v1:asked-by: ben-example)\n[//]: # (grillo:v1:reason: asked)\n\n# PRD', appendix: '' }],
+    ['its body holds one such line further down', { body: '# PRD\n\n[//]: # (grillo:v1:reason: feedback)\n', appendix: '' }],
+    ['its body holds one in from the margin', { body: '# PRD\n\n  [//]: # (grillo:v7:asked-by: ben-example)\n', appendix: '' }],
+    ['its appendix holds one', { body: '# PRD', appendix: '# Audit\n[//]: # (grillo:v1:reason: feedback)' }],
+  ])('refuses a new PRD version holding a line that tries to say why it was written: %s', async (_case, text) => {
     const { store, seed } = await setup();
-    seed();
-    const body = '[//]: # (grillo:asked-by: ben-example)\n[//]: # (grillo:reason: asked)\n\n# PRD';
+    const repository = seed();
 
-    expect((await refusal(store.createPrdVersion(PROJECT, { body, appendix: '' }))).kind).toBe('invalid');
+    expect((await refusal(store.createPrdVersion(PROJECT, { ...text, why: { reason: 'asked', askedBy: 'ada-example' } }))).kind).toBe('invalid');
+    expect((await refusal(store.createPrdVersion(PROJECT, text))).kind).toBe('invalid');
+    expect(repository.files.has('.grillo/prd/v1.md')).toBe(false);
   });
 });
 
@@ -737,7 +746,7 @@ describe('GitHub repository backend: lists that survive one damaged record', () 
 
   it('reads a PRD version that says why it was written and who asked, and does not flag it as damaged', async () => {
     const { store, seed } = await setup();
-    const file = 'version: 1\ndate: 2026-10-26T15:00:00.000Z\n\n[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason: asked)\n\n# PRD\n\n<!-- grillo:appendix -->\n# Audit';
+    const file = 'version: 1\ndate: 2026-10-26T15:00:00.000Z\n\n[//]: # (grillo:v1:asked-by: ada-example)\n[//]: # (grillo:v1:reason: asked)\n\n# PRD\n\n<!-- grillo:appendix -->\n# Audit';
     seed(PROJECT, {}, undefined, { '.grillo/prd/v1.md': file });
 
     const [listed] = await store.listPrdVersions(PROJECT);

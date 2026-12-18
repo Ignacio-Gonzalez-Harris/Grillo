@@ -12,6 +12,9 @@ export const PRD_VERSION_REASONS = ['all-answered', 'asked', 'sections-changed',
 /** The one reason with nobody behind it: Grillo wrote the version by itself, because every question was answered. */
 const NOBODY_ASKED: PrdVersionReason = 'all-answered';
 
+/** GitHub's own limit on a login: a longer name is nobody's, however well it is spelled. */
+const LOGIN_MAX_LENGTH = 39;
+
 /** What a pair must be, in words a refusal shows. */
 export const PRD_VERSION_WHY_RULE = `a reason (${PRD_VERSION_REASONS.join(', ')}) and the login of the member who asked, which is empty only for ${NOBODY_ASKED}`;
 
@@ -21,13 +24,14 @@ function isReason(value: unknown): value is PrdVersionReason {
 
 /**
  * The pair, when it is one Grillo writes: a fixed reason word, with nobody asking (`null` or left out) exactly when
- * the reason is `all-answered`, and a GitHub login otherwise. Anything else is null: the pair counts as not recorded.
+ * the reason is `all-answered`, and a GitHub login (39 characters at most) otherwise. Anything else is null: the pair
+ * counts as not recorded.
  */
 export function prdVersionWhyOf(reason: unknown, askedBy: unknown): PrdVersionWhy | null {
   if (!isReason(reason)) return null;
   const nobody = askedBy === null || askedBy === undefined;
   if (reason === NOBODY_ASKED) return nobody ? { reason, askedBy: null } : null;
-  return isLogin(askedBy) ? { reason, askedBy } : null;
+  return isLogin(askedBy) && askedBy.length <= LOGIN_MAX_LENGTH ? { reason, askedBy } : null;
 }
 
 /** The pair read from a record that crossed IPC or came from a caller; null when it is not one Grillo writes. */

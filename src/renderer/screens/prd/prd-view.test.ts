@@ -347,7 +347,7 @@ describe('PRD view: Versions list', () => {
     await click(context.content(), 'Download Markdown');
 
     expect(context.saved[0].content).toBe(formatPrdVersion(version));
-    expect(context.saved[0].content).toContain('\n\n[//]: # (grillo:asked-by: sample-member)\n[//]: # (grillo:reason: feedback)\n\n# Sample PRD');
+    expect(context.saved[0].content).toContain('\n\n[//]: # (grillo:v1:asked-by: sample-member)\n[//]: # (grillo:v1:reason: feedback)\n\n# Sample PRD');
   });
 
   it('Regenerate starts the PRD writer with /grillo-prd regenerate and shows Writing above the kept versions', async () => {
@@ -519,6 +519,7 @@ describe('PRD view: refusals', () => {
     ['every question answered, with someone named', { reason: 'all-answered', askedBy: 'sample-member' }],
     ['a name that is no login', { reason: 'feedback', askedBy: '<img src=x onerror=alert(1)>' }],
     ['a name that is a list', { reason: 'feedback', askedBy: ['sample-member'] }],
+    ['a name longer than any GitHub login', { reason: 'asked', askedBy: 's'.repeat(40) }],
   ])('reads a version whose why is %s as "not recorded", the version itself kept', async (_case, why) => {
     const version = { number: 1, date: '2026-10-22T10:00:00.000Z', body: 'body', appendix: '', score: null };
     const store = { listPrdVersions: async () => [{ ...version, why }] } as unknown as Store;

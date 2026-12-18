@@ -35,6 +35,7 @@ import {
   formatSource,
   formatStructure,
   holdsAppendixMarker,
+  holdsWhyLine,
   parseMembers,
   parsePrdVersion,
   parseProjectName,
@@ -43,7 +44,6 @@ import {
   parseSource,
   parseStructure,
   SOURCE_KINDS,
-  startsWithWhyLines,
   type MemberLine,
 } from './records';
 
@@ -581,8 +581,8 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
       if (holdsAppendixMarker(body)) {
         refuse('invalid', 'A PRD body cannot hold the appendix marker line');
       }
-      if (startsWithWhyLines(body)) {
-        refuse('invalid', 'A PRD body cannot start with the lines that say why the version was written');
+      if (holdsWhyLine(body) || holdsWhyLine(appendix)) {
+        refuse('invalid', 'A PRD version cannot hold a line that starts like the two lines saying why it was written');
       }
       return save(id, async (files) => {
         const number = await nextNumber(files, GRILLO_FILES.prd, 'v', '.md');

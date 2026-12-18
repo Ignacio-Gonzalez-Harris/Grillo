@@ -4,9 +4,10 @@
  * which version, which of the four steps and which section. The writer removes it once the version is saved.
  *
  * The file is an agent's own report, so nothing in it is taken on trust: anything but the four lines the skill writes,
- * or a section the project does not have, reads as no progress, never as an error and never as a half-read fact.
+ * a section named outside the step that writes sections, or a section the project does not have, reads as no
+ * progress, never as an error and never as a half-read fact.
  */
-import { readFile, stat } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AgentId } from '../../../shared/agents';
 import { PRD_WRITING_STEPS, type PrdWriting, type PrdWritingProgress, type PrdWritingStep } from '../../../shared/prd-writing';
@@ -26,6 +27,9 @@ const TAB_ID = /^[\x21-\x7E]{1,100}$/;
 const VERSION_NUMBER = /^[1-9]\d{0,8}$/;
 const SECTION_NAME_MAX_LENGTH = 200;
 const CONTROL_CHARACTER = /\p{Cc}/u;
+
+/** The one step that names a section: the writer leaves the section empty at every other. */
+const STEP_WITH_A_SECTION: PrdWritingStep = 'writing-sections';
 
 const NO_PROGRESS: PrdWriting = { state: 'none' };
 
@@ -58,15 +62,21 @@ export function parsePrdWritingFile(content: string): WrittenProgress | null {
   const { tab, version, step, section } = values;
   const sectionIsAName = section.length <= SECTION_NAME_MAX_LENGTH && !CONTROL_CHARACTER.test(section);
   if (!TAB_ID.test(tab) || !VERSION_NUMBER.test(version) || !isStep(step) || !sectionIsAName) return null;
+  if (section !== '' && step !== STEP_WITH_A_SECTION) return null;
   return { tab, version: Number(version), step, section: section === '' ? null : section };
 }
 
-/** The progress file's reading; null when it is missing, not a small file, unreadable or malformed. */
+/**
+ * The progress file's reading; null when it is missing, not a small plain file, unreadable or malformed. The path is
+ * looked at without following a link, and only a plain file is opened: a link leads to a file that is not the
+ * writer's, and opening a named pipe nobody writes to would wait for ever and hold up every later reading.
+ */
 async function writtenIn(folder: string): Promise<WrittenProgress | null> {
   const file = join(folder, PRD_WRITING_FILE);
   try {
-    const { size } = await stat(file);
-    return size > MAX_PROGRESS_FILE_BYTES ? null : parsePrdWritingFile(await readFile(file, 'utf8'));
+    const found = await lstat(file);
+    if (!found.isFile() || found.size > MAX_PROGRESS_FILE_BYTES) return null;
+    return parsePrdWritingFile(await readFile(file, 'utf8'));
   } catch {
     return null;
   }

@@ -99,7 +99,10 @@ which, so you never guess it:
   version.
 - `/grillo-prd feedback` gives its reason to the version that holds the edits. The version written later, when the
   tickets it opened close, is `/grillo-prd`'s: `all-answered`.
-- **The member's login** is what `gh api user --jq .login` prints: the member signed in on this laptop.
+- **The member's login** is what `gh api user --hostname github.com --jq .login` prints: the member signed in to
+  github.com on this laptop.
+- Both lines name the version they belong to, so they are written new for every version, never copied from the
+  version before.
 
 ## Telling the screen how far you are
 
@@ -208,13 +211,13 @@ other versions cite it.
 2. The number is the highest `n` among `.grillo/prd/v<n>.md`, plus one (`1` when there is none). Never write to a
    file name that exists.
 3. Set the `version:` line to that number and `date:` to now, and the two lines after the header to
-   [why this version is written and who asked](#why-a-version-is-written). Write the file without a byte-order mark, then
+   [why this version is written and who asked](#why-a-version-is-written), both with this number as their `v<n>`. Write the file without a byte-order mark, then
    `git add .grillo/prd/v<n>.md` (that file only, never `git add -A`),
    `git commit -m "chore(grillo): add PRD version v<n>"` and `git push origin HEAD:main`.
 4. **Push rejected because someone pushed first** (`fetch first` or `non-fast-forward`): another laptop saved first,
    perhaps its own version. Keep your text; undo your commit and file (`git reset --soft HEAD~1`,
    `git rm --cached -q .grillo/prd/v<n>.md`, then delete the file), and start again at step 1: the next free number,
-   with the `version:` line changed to it. Both versions are kept.
+   with the `version:` line and the `v<n>` of the two lines after the header changed to it. Both versions are kept.
 5. **Push refused because `main` is protected:** push the commit to a branch of its own,
    `grillo/save-<milliseconds since 1970>` (`git push origin HEAD:refs/heads/grillo/save-<ms>`), then undo the local
    commit and file exactly as in step 4, so your local `main` never drifts from GitHub's. Open a pull request with a
@@ -249,7 +252,8 @@ through a ticket, answered by the members, as every decision does.
 3. **Edits.** When the member has no more points, write all the edits as **one new version**: the latest version's
    text with only those statements changed or removed, every other line and code kept as it was, and the appendix
    rebuilt to match (a code no statement cites any more leaves; Unsourced follows the body). The two lines after its
-   header say `feedback` and the member's login ([Why a version is written](#why-a-version-is-written)).
+   header are written new for this version: its own number, `feedback` and the member's login
+   ([Why a version is written](#why-a-version-is-written)); the latest version's two lines are not copied.
    [Tell the screen](#telling-the-screen-how-far-you-are) `writing-sections`, with no section, before the edits and
    `adding-sources` before the appendix. Run the self-check in
    [`references/prd-format.md`](references/prd-format.md), then save it ([Saving a version](#saving-a-version)). Do
@@ -290,4 +294,5 @@ the one next step.
 | Working from the whole input at once | Details are lost. Gather into notes per section, then write one section at a time. |
 | Exporting to HTML or a document | That is the PRD view's job. Write Markdown only. |
 | Guessing why the version is written, or leaving the two lines out | The PRD page shows a reason nobody gave, or "not recorded". The command you were started with says it. |
+| Copying the two lines from the version before, or keeping the old number in them when the version takes the next number | The lines name another version, so this one shows as "not recorded". Both carry this version's own `v<n>`. |
 | Leaving `.git/prd-writing` behind after saving | The PRD page says a version is still being written, or that the writing stopped. |

@@ -1,6 +1,6 @@
 import { parseQuestionCode, type AnswerComment, type DecisionComment } from '../../../src/main/store/github/issues/bodies';
 import { sameLogin, sourceNumberOf } from '../../../src/main/store/github/repo/names';
-import { APPENDIX_MARKER, holdsAppendixMarker, parseMembers, parsePrdVersion, WHY_LINE_START } from '../../../src/main/store/github/repo/records';
+import { APPENDIX_MARKER, holdsAppendixMarker, holdsWhyLine, parseMembers, parsePrdVersion, WHY_LINE_START } from '../../../src/main/store/github/repo/records';
 import { StoreError } from '../../../src/main/store/store';
 import type { PrdVersionWhy, Source } from '../../../src/main/store/types';
 import { type CheckedFixture, type CheckedTicket, checkProjectFixture, FixtureError } from '../fixture-check';
@@ -139,8 +139,9 @@ function readStatement(line: string, file: string): Statement {
 
 function readBody(body: string, file: string): { title: string; sections: WrittenSection[] } {
   const lines = body.split('\n').filter((line) => line.trim() !== '');
-  // The store reads only the exact pair; lines that try to be it and are not were left in the body.
-  if (lines.some((line) => line.startsWith(WHY_LINE_START))) {
+  // The store reads only the exact pair, naming this version and written once; lines that try to be it and are not
+  // were left in the body.
+  if (holdsWhyLine(body)) {
     fail(`${file}: its '${WHY_LINE_START}' lines are not the two lines that say why the version was written and who asked, right after the header`);
   }
   const title = TITLE.exec(lines[0] ?? '')?.[1] ?? fail(`${file}: the body does not start with a '# ' title`);

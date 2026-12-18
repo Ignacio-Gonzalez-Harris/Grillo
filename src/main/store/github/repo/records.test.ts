@@ -27,16 +27,22 @@ const MEMBERS_WITH_DATES = JSON.stringify([
   { login: 'ben-example', role: 'product', domains: [], invitedAt: '2026-10-24T09:20:00.000Z', invitedBy: 'ada-example' },
 ]);
 
+/** The two lines of version 2, as a member asking for it leaves them. */
+const PAIR_OF_V2 = '[//]: # (grillo:v2:asked-by: ada-example)\n[//]: # (grillo:v2:reason: asked)';
+/** GitHub's own limit on a login. */
+const LONGEST_LOGIN = 39;
+
 /**
  * A PRD version file that says why it was written and who asked (docs/store-layout.md): two Markdown comment lines
- * after the header's empty line, where a Grillo that knows nothing of them reads them as part of the body.
+ * after the header's empty line, each naming the version, where a Grillo that knows nothing of them reads them as part
+ * of the body.
  */
 const VERSION_WITH_WHY = [
   'version: 2',
   'date: 2026-10-26T15:00:00.000Z',
   '',
-  '[//]: # (grillo:asked-by: ada-example)',
-  '[//]: # (grillo:reason: asked)',
+  '[//]: # (grillo:v2:asked-by: ada-example)',
+  '[//]: # (grillo:v2:reason: asked)',
   '',
   '# Elm Street tool share',
   '',
@@ -167,10 +173,10 @@ describe('Grillo folder records', () => {
   });
 
   it.each([
-    ['a member asked', { reason: 'asked', askedBy: 'ada-example' }, '[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason: asked)'],
-    ['the sections changed', { reason: 'sections-changed', askedBy: 'ben-example' }, '[//]: # (grillo:asked-by: ben-example)\n[//]: # (grillo:reason: sections-changed)'],
-    ['feedback', { reason: 'feedback', askedBy: 'ada-example' }, '[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason: feedback)'],
-    ['every question was answered, so nobody asked', { reason: 'all-answered', askedBy: null }, '[//]: # (grillo:asked-by:)\n[//]: # (grillo:reason: all-answered)'],
+    ['a member asked', { reason: 'asked', askedBy: 'ada-example' }, '[//]: # (grillo:v3:asked-by: ada-example)\n[//]: # (grillo:v3:reason: asked)'],
+    ['the sections changed', { reason: 'sections-changed', askedBy: 'ben-example' }, '[//]: # (grillo:v3:asked-by: ben-example)\n[//]: # (grillo:v3:reason: sections-changed)'],
+    ['feedback', { reason: 'feedback', askedBy: 'ada-example' }, '[//]: # (grillo:v3:asked-by: ada-example)\n[//]: # (grillo:v3:reason: feedback)'],
+    ['every question was answered, so nobody asked', { reason: 'all-answered', askedBy: null }, '[//]: # (grillo:v3:asked-by:)\n[//]: # (grillo:v3:reason: all-answered)'],
   ] as const)('writes why a PRD version was written and who asked as two lines after the header, and reads them back: %s', (_case, why, lines) => {
     const version: PrdVersion = { number: 3, date: '2026-10-27T09:00:00.000Z', body: '# PRD\n\nBody [S1, Q2.1]', appendix: '# Audit', score: null, why };
 
@@ -187,6 +193,26 @@ describe('Grillo folder records', () => {
     });
   });
 
+  it('reads the longest login GitHub allows as who asked', () => {
+    const longest = 'a'.repeat(LONGEST_LOGIN);
+    const file = `version: 2\ndate: 2026-10-26T15:00:00.000Z\n\n[//]: # (grillo:v2:asked-by: ${longest})\n[//]: # (grillo:v2:reason: asked)\n\n# PRD`;
+
+    expect(parsePrdVersion(file, FILE).why).toEqual({ reason: 'asked', askedBy: longest });
+  });
+
+  // A Grillo from before the two lines copies them with the rest of the body when it edits version 3 into version 4.
+  it('reads version 4 holding the pair of version 3, copied with its body, as "not recorded", every byte kept', () => {
+    const ofVersion = (number: number): string =>
+      `version: ${number}\ndate: 2026-10-27T09:00:00.000Z\n\n[//]: # (grillo:v3:asked-by: ada-example)\n[//]: # (grillo:v3:reason: feedback)\n\n# PRD\n<!-- grillo:appendix -->\n# Audit`;
+
+    const copied = parsePrdVersion(ofVersion(4), FILE);
+
+    expect(parsePrdVersion(ofVersion(3), FILE).why).toEqual({ reason: 'feedback', askedBy: 'ada-example' });
+    expect(copied).not.toHaveProperty('why');
+    expect(copied.body).toBe('[//]: # (grillo:v3:asked-by: ada-example)\n[//]: # (grillo:v3:reason: feedback)\n\n# PRD');
+    expect(formatPrdVersion(copied)).toBe(ofVersion(4));
+  });
+
   it('reads a version written before the two lines as "not recorded": no why, and nothing added when written back', () => {
     const before = 'version: 1\ndate: 2026-10-24T11:00:00.000Z\n\n# PRD\n\n<!-- grillo:appendix -->\n# Audit';
 
@@ -198,29 +224,46 @@ describe('Grillo folder records', () => {
 
   // What the writing agent put there is never taken on trust: anything but the exact pair is body text, not a fact.
   it.each([
-    ['an unknown reason word', '[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason: because)\n'],
-    ['an empty reason', '[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason:)\n'],
-    ['a reason in capitals', '[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason: Asked)\n'],
-    ['two reason words', '[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason: asked feedback)\n'],
-    ['a member asked, with nobody named', '[//]: # (grillo:asked-by:)\n[//]: # (grillo:reason: asked)\n'],
-    ['every question answered, with someone named', '[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason: all-answered)\n'],
-    ['a name that is no login', '[//]: # (grillo:asked-by: Ada Example)\n[//]: # (grillo:reason: asked)\n'],
-    ['a login that is a path', '[//]: # (grillo:asked-by: ../ada)\n[//]: # (grillo:reason: asked)\n'],
-    ['a login holding markup', '[//]: # (grillo:asked-by: <b>ada</b>)\n[//]: # (grillo:reason: asked)\n'],
-    ['a login with a bracket', '[//]: # (grillo:asked-by: ada)example)\n[//]: # (grillo:reason: asked)\n'],
-    ['a login with a colon', '[//]: # (grillo:asked-by: ada:example)\n[//]: # (grillo:reason: asked)\n'],
-    ['a login with a hash', '[//]: # (grillo:asked-by: #ada)\n[//]: # (grillo:reason: asked)\n'],
-    ['a login with an equals sign', '[//]: # (grillo:asked-by: ada=example)\n[//]: # (grillo:reason: asked)\n'],
-    ['two logins', '[//]: # (grillo:asked-by: ada-example, ben-example)\n[//]: # (grillo:reason: asked)\n'],
-    ['the two lines the other way round', '[//]: # (grillo:reason: asked)\n[//]: # (grillo:asked-by: ada-example)\n'],
-    ['only who asked', '[//]: # (grillo:asked-by: ada-example)\n'],
-    ['only the reason', '[//]: # (grillo:reason: asked)\n'],
-    ['who asked written twice', '[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:asked-by: ben-example)\n[//]: # (grillo:reason: asked)\n'],
-    ['the reason written twice', '[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason: asked)\n[//]: # (grillo:reason: feedback)\n'],
-    ['no empty line after them', '[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason: asked)'],
-    ['spaces before a line', ' [//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason: asked)\n'],
-    ['HTML comments', '<!-- grillo:asked-by: ada-example -->\n<!-- grillo:reason: asked -->\n'],
-    ['the lines below the title', '# Elm Street tool share\n\n[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason: asked)\n'],
+    ['an unknown reason word', '[//]: # (grillo:v2:asked-by: ada-example)\n[//]: # (grillo:v2:reason: because)\n'],
+    ['an empty reason', '[//]: # (grillo:v2:asked-by: ada-example)\n[//]: # (grillo:v2:reason:)\n'],
+    ['a reason in capitals', '[//]: # (grillo:v2:asked-by: ada-example)\n[//]: # (grillo:v2:reason: Asked)\n'],
+    ['two reason words', '[//]: # (grillo:v2:asked-by: ada-example)\n[//]: # (grillo:v2:reason: asked feedback)\n'],
+    ['a member asked, with nobody named', '[//]: # (grillo:v2:asked-by:)\n[//]: # (grillo:v2:reason: asked)\n'],
+    ['every question answered, with someone named', '[//]: # (grillo:v2:asked-by: ada-example)\n[//]: # (grillo:v2:reason: all-answered)\n'],
+    ['a name that is no login', '[//]: # (grillo:v2:asked-by: Ada Example)\n[//]: # (grillo:v2:reason: asked)\n'],
+    ['a login that is a path', '[//]: # (grillo:v2:asked-by: ../ada)\n[//]: # (grillo:v2:reason: asked)\n'],
+    ['a login holding markup', '[//]: # (grillo:v2:asked-by: <b>ada</b>)\n[//]: # (grillo:v2:reason: asked)\n'],
+    ['a login with a bracket', '[//]: # (grillo:v2:asked-by: ada)example)\n[//]: # (grillo:v2:reason: asked)\n'],
+    ['a login with a colon', '[//]: # (grillo:v2:asked-by: ada:example)\n[//]: # (grillo:v2:reason: asked)\n'],
+    ['a login with a hash', '[//]: # (grillo:v2:asked-by: #ada)\n[//]: # (grillo:v2:reason: asked)\n'],
+    ['a login with an equals sign', '[//]: # (grillo:v2:asked-by: ada=example)\n[//]: # (grillo:v2:reason: asked)\n'],
+    ['two logins', '[//]: # (grillo:v2:asked-by: ada-example, ben-example)\n[//]: # (grillo:v2:reason: asked)\n'],
+    ['the two lines the other way round', '[//]: # (grillo:v2:reason: asked)\n[//]: # (grillo:v2:asked-by: ada-example)\n'],
+    ['only who asked', '[//]: # (grillo:v2:asked-by: ada-example)\n'],
+    ['only the reason', '[//]: # (grillo:v2:reason: asked)\n'],
+    ['who asked written twice', '[//]: # (grillo:v2:asked-by: ada-example)\n[//]: # (grillo:v2:asked-by: ben-example)\n[//]: # (grillo:v2:reason: asked)\n'],
+    ['the reason written twice', '[//]: # (grillo:v2:asked-by: ada-example)\n[//]: # (grillo:v2:reason: asked)\n[//]: # (grillo:v2:reason: feedback)\n'],
+    ['no empty line after them', '[//]: # (grillo:v2:asked-by: ada-example)\n[//]: # (grillo:v2:reason: asked)'],
+    ['spaces before a line', ' [//]: # (grillo:v2:asked-by: ada-example)\n[//]: # (grillo:v2:reason: asked)\n'],
+    ['HTML comments', '<!-- grillo:v2:asked-by: ada-example -->\n<!-- grillo:v2:reason: asked -->\n'],
+    ['the lines below the title', '# Elm Street tool share\n\n[//]: # (grillo:v2:asked-by: ada-example)\n[//]: # (grillo:v2:reason: asked)\n'],
+    ['a login one letter longer than GitHub allows', `[//]: # (grillo:v2:asked-by: ${'a'.repeat(LONGEST_LOGIN + 1)})\n[//]: # (grillo:v2:reason: asked)\n`],
+    ['a login of a hundred thousand letters', `[//]: # (grillo:v2:asked-by: ${'a'.repeat(100_000)})\n[//]: # (grillo:v2:reason: asked)\n`],
+    ['the pair written twice', `${PAIR_OF_V2}\n\n[//]: # (grillo:v2:asked-by: ben-example)\n[//]: # (grillo:v2:reason: feedback)\n`],
+    ['the pair, then the pair of an earlier version', `${PAIR_OF_V2}\n\n[//]: # (grillo:v1:asked-by: ben-example)\n[//]: # (grillo:v1:reason: feedback)\n`],
+    ['the pair, then one more line that tries to be one', `${PAIR_OF_V2}\n\n[//]: # (grillo:v2:reason: feedback)\n`],
+    ['the pair, and a second one below the title', `${PAIR_OF_V2}\n\n# Elm Street tool share\n\n[//]: # (grillo:v2:asked-by: ben-example)\n[//]: # (grillo:v2:reason: feedback)\n`],
+    ['the pair, and a second one further in from the margin', `${PAIR_OF_V2}\n\n  [//]: # (grillo:v2:asked-by: ben-example)\n  [//]: # (grillo:v2:reason: feedback)\n`],
+    ['the pair of the version before', '[//]: # (grillo:v1:asked-by: ada-example)\n[//]: # (grillo:v1:reason: asked)\n'],
+    ['the pair of a later version', '[//]: # (grillo:v3:asked-by: ada-example)\n[//]: # (grillo:v3:reason: asked)\n'],
+    ['a pair that names no version', '[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:reason: asked)\n'],
+    ['the version named on who asked only', '[//]: # (grillo:v2:asked-by: ada-example)\n[//]: # (grillo:reason: asked)\n'],
+    ['the version named on the reason only', '[//]: # (grillo:asked-by: ada-example)\n[//]: # (grillo:v2:reason: asked)\n'],
+    ['the two lines naming different versions', '[//]: # (grillo:v2:asked-by: ada-example)\n[//]: # (grillo:v1:reason: asked)\n'],
+    ['the version with a zero before it', '[//]: # (grillo:v02:asked-by: ada-example)\n[//]: # (grillo:v02:reason: asked)\n'],
+    ['the version in capitals', '[//]: # (grillo:V2:asked-by: ada-example)\n[//]: # (grillo:V2:reason: asked)\n'],
+    ['the version without its letter', '[//]: # (grillo:2:asked-by: ada-example)\n[//]: # (grillo:2:reason: asked)\n'],
+    ['the version that only starts like this one', '[//]: # (grillo:v20:asked-by: ada-example)\n[//]: # (grillo:v20:reason: asked)\n'],
   ])('reads a version whose two lines are not the pair Grillo writes as "not recorded", every byte kept: %s', (_case, start) => {
     const file = `version: 2\ndate: 2026-10-26T15:00:00.000Z\n\n${start}\n# Elm Street tool share\n\n<!-- grillo:appendix -->\n# Audit`;
 
