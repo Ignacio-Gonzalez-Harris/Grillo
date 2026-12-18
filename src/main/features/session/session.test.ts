@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentInfo } from '../../../shared/agents';
-import type { AudioSlice, CaptureSource } from '../../../shared/audio';
+import { type AudioSlice, type CaptureSource, SLICE_SECONDS } from '../../../shared/audio';
 import { SessionError, type SessionErrorKind } from '../../../shared/session';
 import { StoreError } from '../../../shared/store';
 import { FakePty } from '../agents/fake-pty';
@@ -129,8 +129,18 @@ async function rig(
   const bus = createSliceBus();
   const transcriber = new FakeTranscriber();
   const agents = new FakeAgents();
-  const host = createSessionHost({ ...overrides, store: overrides.store ?? store, slices: bus, transcriber, agents });
+  const host = createSessionHost({ ...overrides, store: overrides.store ?? store, slices: bus, transcriber, agents, now: () => now });
   return { host, store, bus, transcriber, agents };
+}
+
+/** The moment `seconds` after the rig's start, as the state says it. */
+function at(seconds: number): string {
+  return new Date(START.getTime() + seconds * 1000).toISOString();
+}
+
+/** Moves the clock the session and the store read to `seconds` after the rig's start. */
+function moveTo(seconds: number): void {
+  now = new Date(at(seconds));
 }
 
 /** Lets every queued transcription, store write and typed Enter finish, without reaching the outlier limit. */
@@ -213,6 +223,10 @@ describe('grilling session: start, presence and consent', () => {
       () => host.setPresent([HOST]),
       () => host.tickConsent(HOST),
       () => host.setRecording(true),
+      () => host.pause(),
+      () => host.resume(),
+      () => host.captureStopped('microphone'),
+      () => host.setSource('call'),
       () => host.endSession(),
     ]) {
       expect(await refusal(call())).toBe('no-session');
@@ -1161,5 +1175,195 @@ describe('grilling session: per-agent channels', () => {
     expect(host.state()).toBeNull();
     expect((await sessionFile(store, id)).transcript).toBe('Words 0.');
     expect(agents.text('a1')).not.toContain('Words 1.');
+  });
+});
+
+describe('grilling session: recording, paused or stopped, and since when', () => {
+  /** Runs a call that waits for the transcript to be saved, letting the queued work finish meanwhile. */
+  async function done(call: Promise<void>): Promise<void> {
+    await settle();
+    await call;
+  }
+
+  it('says not started before the first recording, then recording with the moment it began', async () => {
+    const { host } = await rig();
+    await host.startSession(PROJECT);
+    await host.tickConsent(HOST);
+
+    expect(host.state()).toMatchObject({
+      recording: false,
+      recordingState: 'not-started',
+      recordingSince: null,
+      stopReason: null,
+      source: 'microphone',
+      startedAt: null,
+      recordedMs: 0,
+      lines: [],
+      lastSpeechAt: null,
+      waitingSeconds: 0,
+    });
+    moveTo(3);
+    await host.setRecording(true);
+
+    expect(host.state()).toMatchObject({ recording: true, recordingState: 'recording', recordingSince: at(3), startedAt: at(3) });
+  });
+
+  it('pauses with the moment and resumes with the answer mode and the words in the box kept; the paused marker stays out of the file', async () => {
+    const { host, store, bus, agents } = await recordingRig();
+    const { id } = host.state()!;
+    agents.add('a1');
+    await host.setChannel('a1', true);
+    await done(host.typeMode('a1', 'listen'));
+    bus.publish(slice(0));
+    await settle();
+    const typedBeforePause = [...(agents.typed.get('a1') ?? [])];
+
+    moveTo(60);
+    await done(host.pause());
+    expect(host.state()).toMatchObject({ recording: false, recordingState: 'paused', recordingSince: at(60), stopReason: null });
+    moveTo(90);
+    await host.resume();
+    expect(agents.typed.get('a1')).toEqual(typedBeforePause);
+    bus.publish(slice(0));
+    await settle();
+
+    expect(agents.text('a1').endsWith(`Words 0.${LINE_BREAK}Words 0.`)).toBe(true);
+    expect(host.state()).toMatchObject({ recording: true, recordingState: 'recording', recordingSince: at(90), startedAt: at(0) });
+    expect(host.state()?.lines).toEqual([
+      { kind: 'line', text: 'Words 0.', at: at(0) },
+      { kind: 'paused', from: at(60), to: at(90) },
+      { kind: 'line', text: 'Words 0.', at: at(90) },
+    ]);
+    const file = await sessionFile(store, id);
+    expect(file.transcript).toBe('Words 0.\nWords 0.');
+    expect(formatSession(file)).not.toContain(at(60));
+  });
+
+  it('says stopped by itself with the moment and the reason; resume clears it and marks the stretch as not recorded', async () => {
+    const { host, bus } = await recordingRig();
+
+    moveTo(20);
+    await done(host.captureStopped('microphone'));
+    expect(host.state()).toMatchObject({ recording: false, recordingState: 'stopped', recordingSince: at(20), stopReason: 'microphone' });
+    bus.publish(slice(0));
+    await settle();
+    expect(host.state()?.slices.heard).toBe(0);
+    moveTo(50);
+    await host.resume();
+
+    expect(host.state()).toMatchObject({ recording: true, recordingState: 'recording', recordingSince: at(50), stopReason: null });
+    expect(host.state()?.lines).toEqual([{ kind: 'not-recorded', from: at(20), to: at(50), reason: 'microphone' }]);
+  });
+
+  it('keeps the first halt: a capture that reports its end during a pause, and a pause after a stop by itself, change nothing', async () => {
+    const { host } = await recordingRig();
+    moveTo(10);
+    await done(host.pause());
+    moveTo(15);
+    await done(host.captureStopped('call'));
+    expect(host.state()).toMatchObject({ recordingState: 'paused', recordingSince: at(10), stopReason: null });
+
+    await host.resume();
+    moveTo(30);
+    await done(host.captureStopped('call'));
+    moveTo(35);
+    await done(host.pause());
+
+    expect(host.state()).toMatchObject({ recordingState: 'stopped', recordingSince: at(30), stopReason: 'call' });
+    expect(await refusal(host.captureStopped('loudspeaker' as never))).toBe('invalid');
+  });
+
+  it('gives every line the time its slice arrived, and exactly one gap marker for a slice left out', async () => {
+    const { host, bus, transcriber } = await recordingRig();
+    transcriber.answers.set(1, () => Promise.reject(new Error('made-up engine failure')));
+    transcriber.answers.set(2, () => new Promise((resolve) => setTimeout(() => resolve('Late words.'), 2000)));
+
+    moveTo(5);
+    bus.publish(slice(0));
+    moveTo(10);
+    bus.publish(slice(1));
+    moveTo(15);
+    bus.publish(slice(2));
+    moveTo(40);
+    await vi.advanceTimersByTimeAsync(2000);
+    await settle();
+
+    expect(host.state()?.lines).toEqual([
+      { kind: 'line', text: 'Words 0.', at: at(5) },
+      { kind: 'gap', at: at(10) },
+      { kind: 'line', text: 'Late words.', at: at(15) },
+    ]);
+  });
+
+  it('counts the time recorded without the paused and the stopped stretches, the running stretch up to the moment read', async () => {
+    const { host } = await recordingRig();
+
+    moveTo(10);
+    await done(host.pause());
+    moveTo(40);
+    await host.resume();
+    moveTo(45);
+    await done(host.captureStopped('call'));
+    moveTo(100);
+    expect(host.state()?.recordedMs).toBe(15_000);
+    await host.resume();
+    moveTo(107);
+
+    expect(host.state()?.recordedMs).toBe(22_000);
+  });
+
+  it('moves the last speech moment only when a slice held speech', async () => {
+    const { host, bus, transcriber } = await recordingRig();
+    transcriber.answers.set(1, () => Promise.resolve('[BLANK_AUDIO]'));
+    transcriber.answers.set(2, () => Promise.reject(new Error('made-up engine failure')));
+
+    moveTo(5);
+    bus.publish(slice(0));
+    await settle();
+    expect(host.state()?.lastSpeechAt).toBe(at(5));
+    moveTo(10);
+    bus.publish(slice(1));
+    moveTo(15);
+    bus.publish(slice(2));
+    await settle();
+    expect(host.state()?.lastSpeechAt).toBe(at(5));
+    moveTo(20);
+    bus.publish(slice(3));
+    await settle();
+
+    expect(host.state()?.lastSpeechAt).toBe(at(20));
+  });
+
+  it('says how many seconds of sound still wait for the speech model', async () => {
+    const { host, bus, transcriber } = await recordingRig();
+    transcriber.answers.set(0, () => new Promise((resolve) => setTimeout(() => resolve('Slow words.'), 2000)));
+
+    bus.publish(slice(0));
+    bus.publish(slice(1));
+    expect(host.state()?.waitingSeconds).toBe(2 * SLICE_SECONDS);
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(host.state()?.waitingSeconds).toBe(0);
+  });
+
+  it('changes the sound source before the first recording, while paused and while stopped, and refuses while recording', async () => {
+    const { host } = await rig();
+    await host.startSession(PROJECT);
+    await host.tickConsent(HOST);
+
+    await host.setSource('call');
+    expect(host.state()?.source).toBe('call');
+    await host.setRecording(true);
+    expect(await refusal(host.setSource('microphone'))).toBe('recording');
+    expect(host.state()?.source).toBe('call');
+    await done(host.pause());
+    await host.setSource('microphone');
+    expect(host.state()?.source).toBe('microphone');
+    await host.resume();
+    await done(host.captureStopped('microphone'));
+    await host.setSource('call');
+
+    expect(host.state()?.source).toBe('call');
+    expect(await refusal(host.setSource('loudspeaker' as never))).toBe('invalid');
   });
 });
