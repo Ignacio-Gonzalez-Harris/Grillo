@@ -3,6 +3,8 @@ import { createGrilloApi } from '../../../preload/bridge';
 import type { LaptopDetails, LaptopReport } from '../../../shared/tools';
 import { createMainIpc } from '../../ipc/bridge';
 import { createFakeIpc } from '../../ipc/fake-ipc';
+import { runSetupCheck } from '../../../renderer/screens/setup-check/run-check';
+import { createToolChecker } from './detect';
 import { createFakeRunner, exited, type FakeAnswers } from './fake-runner';
 import { createIdentityReader, IdentityError } from './identity';
 import { registerTools, type ToolsService } from './ipc';
@@ -14,6 +16,9 @@ const REPORT: LaptopReport = {
   githubReach: 'reached',
   failures: [],
 };
+
+const ASK_USER = 'gh api user --hostname github.com';
+const ASK_EMAILS = 'gh api user/emails --hostname github.com';
 
 // The feature's entry file reads the Grillo version from Electron; these tests hand in their own service.
 vi.mock('electron', () => ({ app: {} }));
@@ -59,18 +64,38 @@ describe('tools IPC channels', () => {
     // A made-up member who keeps their email private: until `gh auth refresh -h github.com -s user:email` has run,
     // gh may not read the address list. The fake gh answers by command line, as the real one would.
     const gh: FakeAnswers = {
-      'gh api user': exited(0, JSON.stringify({ login: 'ada-example', name: 'Ada Example', email: null })),
-      'gh api user/emails': exited(1, '', 'gh: This API operation needs the "user:email" scope. (HTTP 404)\n'),
+      [ASK_USER]: exited(0, JSON.stringify({ login: 'ada-example', name: 'Ada Example', email: null })),
+      [ASK_EMAILS]: exited(1, '', 'gh: This API operation needs the "user:email" scope. (HTTP 404)\n'),
     };
     const runner = createFakeRunner(gh);
     const grillo = connect({ checkTools: vi.fn(), identity: createIdentityReader(runner).identity, details: vi.fn() });
 
     const before = await grillo.invoke('tools:identity', undefined);
-    gh['gh api user/emails'] = exited(0, JSON.stringify([{ email: 'ada@example.test', primary: true, verified: true }]));
+    gh[ASK_EMAILS] = exited(0, JSON.stringify([{ email: 'ada@example.test', primary: true, verified: true }]));
     const after = await grillo.invoke('tools:identity', undefined);
 
     expect(before).toEqual({ ok: true, identity: { login: 'ada-example', name: 'Ada Example', email: null } });
     expect(after).toEqual({ ok: true, identity: { login: 'ada-example', name: 'Ada Example', email: 'ada@example.test' } });
-    expect(runner.calls.filter((line) => line === 'gh api user/emails')).toHaveLength(2);
+    expect(runner.calls.filter((line) => line === ASK_EMAILS)).toHaveLength(2);
+  });
+  it('never reads the GitHub account from another GitHub server when github.com cannot be reached', async () => {
+    // A made-up member whose gh is signed in to a company GitHub server only, with github.com out of reach.
+    const runner = createFakeRunner({
+      'claude --version': exited(0, '2.1.0 (Claude Code)\n'),
+      'claude auth status --json': exited(0, JSON.stringify({ loggedIn: true })),
+      'gh --version': exited(0, 'gh version 2.60.1 (2024-10-01)\n'),
+      'gh auth status --hostname github.com --active': exited(1, '', 'You are not logged into any accounts on github.com\n'),
+      [ASK_USER]: exited(1, '', 'error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com\n'),
+      // What gh answers when no host is named: its default server, the company one.
+      'gh api user': exited(0, JSON.stringify({ login: 'ada-at-work', name: 'Ada Example', email: 'ada@work.example.test' })),
+      'git --version': exited(0, 'git version 2.47.0\n'),
+    });
+    const { checkTools } = createToolChecker({ runner, platform: 'win32' });
+    const grillo = connect({ checkTools, identity: createIdentityReader(runner).identity, details: vi.fn() });
+
+    const view = await runSetupCheck(grillo, false);
+
+    expect(view).toMatchObject({ phase: 'done', identity: { ok: false, reason: 'failed' } });
+    expect(runner.calls).not.toContain('gh api user');
   });
 });

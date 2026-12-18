@@ -9,7 +9,7 @@ import type {
   ToolName,
   ToolStatus,
 } from '../../../shared/tools';
-import { GH_AUTH_REQUIRED_EXIT } from './identity';
+import { askGitHub, GH_AUTH_REQUIRED_EXIT } from './identity';
 import type { ProcessRunner, RunResult } from './process-runner';
 
 export const CLAUDE_INSTALL_URL = 'https://code.claude.com/docs/en/setup';
@@ -77,11 +77,8 @@ const NOT_CONFIRMED: GhSignIn = { signedIn: true, githubReach: 'unreachable' };
 const GH_HOST_STATUS = ['auth', 'status', '--hostname', 'github.com'];
 /** gh before 2.57.0 has no `--active` flag and stops with this message instead of answering. */
 const UNKNOWN_FLAG = /unknown flag/;
-/**
- * A harmless question that only GitHub can answer. It names github.com, as the status question does: without a
- * host gh asks its default one, which is another server for a member signed in to a company GitHub.
- */
-const GH_ASK_GITHUB = ['api', 'user', '--hostname', 'github.com'];
+/** A harmless question that only github.com can answer; the identity reader asks the same one. */
+const GH_ASK_GITHUB = askGitHub('user');
 /**
  * GitHub itself answered and said no (401 for a sign-in it no longer accepts, and for a gh that holds a sign-in
  * for another server only and so sent none). gh prints the code in every

@@ -112,7 +112,7 @@ Grillo only checks. It runs no sign-in and no installer, and every command below
 
   | What `gh api user --hostname github.com` gives | GitHub | gh is reported as |
   |---|---|---|
-  | GitHub answers and refuses (`HTTP 401`, or any `HTTP 4xx`): the stored sign-in is no longer accepted, or gh is signed in to another GitHub server only and sent none | Reached | Signed out |
+  | GitHub answers. It refuses (`HTTP 401`, or any `HTTP 4xx`): the stored sign-in is no longer accepted, or gh is signed in to another GitHub server only and sent none. Or it accepts the question although gh's status said no (seen when the system keyring holds a github.com sign-in that gh's own settings do not list): gh's status still decides | Reached | Signed out |
   | gh stops with exit code 4: it holds no sign-in, so it asked nothing | Not checked | Signed out |
   | Anything else: no connection, a time limit, or GitHub in trouble (`HTTP 5xx`) | Could not be reached | Not signed out: the stored sign-in is only not confirmed |
 
@@ -150,9 +150,11 @@ Grillo only checks. It runs no sign-in and no installer, and every command below
 
 ### Who the member is on GitHub
 
-Grillo reads the login, name and email with `gh api user`. When the profile keeps the email private, Grillo asks
-`gh api user/emails` for the primary address. That second call needs the read-only `user:email` scope (permission), which a plain
-`gh auth login` does not grant, so the email then stays empty. To show it, run `gh auth refresh -h github.com -s user:email`.
+Grillo reads the login, name and email with `gh api user --hostname github.com`. When the profile keeps the email
+private, Grillo asks `gh api user/emails --hostname github.com` for the primary address. Both questions name
+github.com: without a host gh asks its default server, which is a company GitHub server for some members, and an
+account there is never shown as the GitHub account. The email question needs the read-only `user:email` scope
+(permission), which a plain `gh auth login` does not grant, so the email then stays empty. To show it, run `gh auth refresh -h github.com -s user:email`.
 A signed-out `gh` is reported as signed out, never as an error.
 
 ## Projects
