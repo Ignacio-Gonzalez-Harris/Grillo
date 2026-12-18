@@ -1,5 +1,5 @@
 import { app } from 'electron';
-import { autoUpdater } from 'electron-updater';
+import { autoUpdater, CancellationToken } from 'electron-updater';
 import type { FeatureContext } from '../../app/features';
 import { createUpdatesFeature } from './updates';
 
@@ -15,6 +15,7 @@ export function register({ ipc, settings }: FeatureContext): void {
     ipc,
     settings,
     updater: () => autoUpdater,
+    createCancellation: () => new CancellationToken(),
     currentVersion: app.getVersion(),
     isPackaged: app.isPackaged,
     platform: process.platform,

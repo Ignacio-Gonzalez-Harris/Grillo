@@ -81,7 +81,7 @@ is on GitHub. It holds no credentials: it only asks each tool about its own sign
 - **The update card** appears below the rows once the first check has finished. It always holds the two update
   settings: the app updates switch ("Install automatically on the next restart") and speech model updates
   (Automatic, Ask or Never). Both are saved at once in the app data folder's `settings.json`, by the updates and
-  transcription features.
+  transcription features. The switch saves the Updates choice (see Updates): on is Auto, off is Ask.
 - **When a newer Grillo is offered**, the card says which version and which you have, with "Download and install"
   and "Later". While it downloads it shows the percent; once downloaded the button reads "Restart and install".
   "Later" hides the offer until Grillo offers it again.
@@ -1116,8 +1116,31 @@ view shows its score, with a **Rerun** button ([The PRD view](#the-prd-view) abo
 
 ## Updates
 
-Grillo looks for a newer version on its GitHub Releases page when it starts and then every hour while it is open. It
-never opens a separate system window: the offer is the update card, drawn inside Grillo.
+Grillo looks for a newer version on its GitHub Releases page when it starts and then every hour while it is open,
+unless the Updates choice is Off. It never opens a separate system window: the offer is the update card, drawn inside
+Grillo.
+
+- **The Updates choice** is one setting with three values, saved as `updatesChoice` in the app data folder's
+  `settings.json`:
+  - `ask` (where a new laptop starts): Grillo offers a new version and waits. Downloading it and restarting to
+    install it are two separate acts, and a downloaded version is installed only when the member restarts for it.
+  - `auto`: Grillo downloads a new version quietly and installs it the next time Grillo closes.
+  - `off`: Grillo never checks (not at start, not every hour, not on request), offers nothing and installs nothing.
+- **Changing the choice takes effect at once.** To Off: the checks stop, a running download is stopped and the offer
+  goes away; a version already downloaded is kept but neither shown nor installed while the choice is Off (one limit
+  on a signed Mac, below). From Off: Grillo checks straight away and every hour again, and a kept download is ready
+  again.
+- **A laptop from before the choice existed** has only the old `autoUpdate` switch in `settings.json`. While
+  `updatesChoice` is missing, `autoUpdate: true` reads as Auto and anything else as Ask. Grillo never rewrites
+  `autoUpdate`; the first change of the choice adds `updatesChoice` beside it, and from then on only that is read.
+- **Off has no control on a screen yet** (the Settings page brings it): until then, close Grillo, write
+  `"updatesChoice": "off"` into `settings.json` and start Grillo again. The setup screen's switch only moves
+  between Auto (on) and Ask (off).
+- **What the screens can ask for** (the header pill and the Settings page are built on these): download the offered
+  version without restarting, stop a running download (the offer goes back to "available"), restart to install a
+  downloaded version, and check for updates now. A check on request is refused while the choice is Off and while a
+  download runs. The update state says when the last check finished and whether it failed.
+- **A download stopped with Auto** starts again at the next hourly check; choose Ask or Off to keep it stopped.
 
 - **Where the offer shows.** On the setup screen, the update card below the rows. On any other screen, the same card
   as a pop-up over the whole window, which blurs the screen behind it and blocks it until the member answers.
@@ -1130,14 +1153,18 @@ never opens a separate system window: the offer is the update card, drawn inside
 
 - **Download and install** downloads the new version, then closes Grillo, installs it and opens it again.
 - **Later** hides that version until Grillo starts again, and closes the pop-up; a newer version is still offered.
-- **App updates switch** (`autoUpdate` in the app data folder's `settings.json`, off by default): when on, Grillo
-  downloads a new version quietly and installs it the next time Grillo closes.
+- **App updates switch** on the setup screen's update card: on chooses Auto, off chooses Ask.
 - **On a Mac, Grillo installs updates itself only once the app is signed.** Until then the update state carries
-  `manualInstall: true`, so the card explains how to install the new version by hand from the Releases page. The
-  release job that signs the Mac app builds with `MAIN_VITE_MAC_SIGNED=true`.
-- A failed check (no network, no release yet) is only written to the log; the member sees nothing and the next hourly
-  check tries again.
-- Developers: `npm run dev` never checks for updates; the log says "Update check skipped: this is a development run".
+  `manualInstall: true`, so the card explains how to install the new version by hand from the Releases page, nothing
+  is downloaded, and Auto behaves as Ask: the version is offered and the member installs it by hand. The release job
+  that signs the Mac app builds with `MAIN_VITE_MAC_SIGNED=true`.
+- **Limit on a signed Mac (no build is signed today):** a version downloaded while the choice was Auto is already
+  handed to the system's own updater, which may install it when Grillo quits even after the choice became Off.
+  Windows honours Off at quit. Whoever turns Mac signing on must close this gap or tell members about it.
+- A failed check (no network, no release yet) is written to the log and kept in the update state (the time of the
+  last check, and that it failed); the next hourly check tries again.
+- Developers: `npm run dev` never checks for updates, not even on request; the log says "Update check skipped: this
+  is a development run".
 
 ## Store
 
