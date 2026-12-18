@@ -210,7 +210,7 @@ legend { padding: 0; margin: 0 0 var(--space-2); font-weight: var(--font-weight-
 /* "Technical details" is the only home of file names, commands and numbers. */
 details.tech > summary { cursor: pointer; color: var(--color-text-muted); }
 details.tech[open] > summary { margin-bottom: var(--space-2); }
-details.tech pre { font-family: var(--font-family-mono); font-size: var(--font-size-s); background: var(--color-disabled-fill); padding: var(--space-3); border-radius: var(--radius-s); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+details.tech pre { font-family: var(--font-family-mono); font-size: var(--font-size-s); background: var(--color-disabled-fill); padding: var(--space-3); border-radius: var(--radius-s); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 var(--space-2); }
 
 /* ---------- Empty state: what will be here, why it is empty now, one button ---------- */
 .empty { display: grid; gap: var(--space-2); justify-items: center; text-align: center; padding: var(--space-6) var(--space-5); border-radius: var(--radius-m); border: var(--border-width) dashed var(--color-input-border); }
@@ -299,7 +299,7 @@ details.tech pre { font-family: var(--font-family-mono); font-size: var(--font-s
   .question-card, .choice { background-color: var(--color-glass-fill-strong-fallback); }
   .question-card { border: calc(var(--border-width) * 2) solid var(--color-glass-border-fallback); }
   .chip, .choice { border-color: var(--color-text); }
-  .hint { color: var(--color-text); }
+  .hint, .choice .muted, .question-card .muted { color: var(--color-text); }
 }
 
 /* ---------- Forced colours (Windows contrast themes) drop every fill, so pills, banners and bars get an edge ---------- */
@@ -308,7 +308,8 @@ details.tech pre { font-family: var(--font-family-mono); font-size: var(--font-s
   .badge { outline: var(--border-width) solid CanvasText; outline-offset: calc(var(--border-width) * -1); }
   .banner, .error-card, .chip, .journey li > a, .journey li > button, .journey li > span, .seg-bar > *, .key, .question-card { border: var(--border-width) solid CanvasText; }
   .journey li[aria-current="step"] > a, .journey li[aria-current="step"] > button, .journey li[aria-current="step"] > span { border: var(--border-width) solid Highlight; outline: var(--border-width) solid Highlight; }
-  .badge .sdot, .seg-bar > .settled, .key.settled { forced-color-adjust: none; }
+  /* A status dot is only its colour, which a contrast theme would turn into the page's own background: it keeps it. */
+  .sdot, .seg-bar > .settled, .key.settled { forced-color-adjust: none; }
   /* The recording dot is drawn in the banner's text colour, which a contrast theme replaces: it follows the theme's text. */
   .banner.rec .sdot, .banner.stopped .sdot { background-color: CanvasText; }
 }
@@ -318,6 +319,8 @@ details.tech pre { font-family: var(--font-family-mono); font-size: var(--font-s
   @keyframes spin { to { transform: rotate(1turn); } }
   .spinner { border: calc(var(--border-width) * 2) solid var(--color-input-border); border-top-color: transparent; border-radius: var(--radius-pill); animation: spin var(--duration-spin) linear infinite; }
   .spinner::before { content: none; }
+  /* A contrast theme draws the see-through top edge in its text colour and closes the ring: the gap takes the theme's background. */
+  @media (forced-colors: active) { .spinner { border-top-color: Canvas; } }
 }
 
 /* ---------- Narrow width (breakpoint-narrow in tokens.css) ---------- */

@@ -165,11 +165,13 @@ export interface ErrorCardOptions {
   recovery: HTMLElement;
   /** File names, commands and numbers. They show nowhere else, and only once "Technical details" is opened. */
   technicalDetails?: string;
+  /** The small Copy button under the technical details: the screen builds it and decides how it copies. Left out when there are no technical details. */
+  copyDetails?: HTMLElement;
 }
 
 /** An error card: what happened, what you can do, one recovery button, and the technical details folded away. */
 export function errorCard(options: ErrorCardOptions): HTMLDivElement {
-  const { technicalDetails } = options;
+  const { technicalDetails, copyDetails } = options;
   const card = element('div', ['error-card'], [
     element('p', ['error-title'], [badge('Problem', 'err'), options.happened]),
     element('p', [], [options.advice]),
@@ -177,7 +179,8 @@ export function errorCard(options: ErrorCardOptions): HTMLDivElement {
   ]);
   card.setAttribute('role', 'alert');
   if (technicalDetails !== undefined) {
-    card.append(element('details', ['tech'], [element('summary', [], ['Technical details']), element('pre', [], [technicalDetails])]));
+    const text = element('pre', [], [technicalDetails]);
+    card.append(element('details', ['tech'], [element('summary', [], ['Technical details']), ...(copyDetails ? [text, copyDetails] : [text])]));
   }
   return card;
 }

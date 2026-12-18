@@ -32,9 +32,10 @@ and the screen below it.
   are 13 pixels, and so is the terminal in an agent's tab. A control reached with the keyboard shows a solid green
   ring, and text fields, checkboxes and buttons have a darker edge. A filled button (green or red) also shows a white
   ring inside its edge while it has keyboard focus, so the focus is visible on the fill. The words in a coloured
-  status pill (blue, green, amber, red) and every link use a darker tone of that colour, readable on the pill's soft
-  fill. These values come from the redesigned UX prototype (December 2026). The screens keep their earlier layout until each one's redesign story lands, so until
-  then the app does not look like the prototype, and a long ticket title in the Tickets list takes one line more.
+  status pill (green, amber or red; no pill is blue) and every link use a darker tone of that colour, readable on
+  the pill's soft fill. These values come from the redesigned UX prototype (December 2026). The screens keep their
+  earlier layout until each one's redesign story lands, so until then the app does not look like the prototype, and
+  a long ticket title in the Tickets list takes one line more.
 - **On a Mac, opened from the Dock or Finder.** Grillo finds Claude Code, `gh`, `git` and `node` exactly as your
   Terminal does, wherever they came from (the Claude Code installer's `~/.local/bin`, Homebrew, nvm, volta or fnm).
   At start-up it asks your login shell (the one in `SHELL`, or `/bin/zsh` when that is unset) for its PATH once, and
@@ -54,7 +55,8 @@ and the screen below it.
   literal value, and on a copy that differs from the prototype.
 - **Developers: the shared building blocks.** `src/renderer/theme/components.ts` builds the blocks every screen
   shares, and `src/renderer/theme/glass.css` draws them under the class names of the prototype's kit: error card
-  (what happened, what you can do, exactly one recovery button, folded Technical details), empty state, loading
+  (what happened, what you can do, exactly one recovery button, folded Technical details with the screen's own
+  small Copy button under the text), empty state, loading
   line, step list (Waiting, Working…, Done, Failed), status pills (a pill without words cannot be built; the busy
   one carries a spinner), banner, page title row, action row, filter and removable chips, journey, segmented
   progress bar with its legend, question card, message box, quick replies, radio cards, and the quiet, icon and

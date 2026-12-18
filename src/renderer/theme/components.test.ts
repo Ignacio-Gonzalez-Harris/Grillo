@@ -334,6 +334,19 @@ describe('the shared building blocks of every screen', () => {
     void twoWaysOut;
   });
 
+  it("places the screen's own Copy button under the technical details of an error card, and nowhere when there are none", () => {
+    const retry = button('Try again', { variant: 'primary' });
+    const copy = button('Copy', { small: true });
+
+    const card = errorCard({ happened: 'The tickets could not be loaded.', advice: 'Try again.', recovery: retry, technicalDetails: 'exit code 1', copyDetails: copy });
+    const bare = errorCard({ happened: 'The answer was not saved.', advice: 'Try again.', recovery: retry, copyDetails: button('Copy', { small: true }) });
+
+    const details = card.querySelector('details.tech');
+    expect([...(details?.children ?? [])].map((part) => part.tagName)).toEqual(['SUMMARY', 'PRE', 'BUTTON']);
+    expect(details?.lastElementChild).toBe(copy);
+    expect([...bare.querySelectorAll('button')]).toEqual([retry]);
+  });
+
   it('builds an empty state: what will be here, why it is empty now, and the button to the next step when there is one', () => {
     const next = button('See the free tickets');
 
@@ -717,6 +730,7 @@ describe('the look of the shared building blocks: every block takes it from glas
   it.each<[block: string, build: () => HTMLElement, property: string, tokenOrValue: string]>([
     ['an error card', () => placed(sampleError()), 'background-color', '--color-danger-soft'],
     ["an error card's technical details", () => child(sampleError(), 'details.tech pre'), 'font-family', '--font-family-mono'],
+    ["the gap under an error card's technical details", () => child(sampleError(), 'details.tech pre'), 'margin-bottom', '--space-2'],
     ['an empty state', () => placed(emptyState({ title: 'No tickets', text: 'None yet.' })), 'border-color', '--color-input-border'],
     ['a loading line', () => placed(loadingLine('Loading the tickets…')), 'display', 'flex'],
     ['the spinner', () => child(loadingLine('Loading the tickets…'), '.spinner'), 'width', '--size-switch-knob'],
@@ -813,6 +827,17 @@ describe('the look of the shared building blocks: every block takes it from glas
     }
   });
 
+  // The test browser reads no system colour, so this reads the rule and where it sits.
+  it('keeps the gap in the turning spinner under a Windows contrast theme, which would close the ring with its text colour', () => {
+    const sheet = sharedRules();
+    const motionAllowed = sheet.slice(sheet.indexOf('@media (prefers-reduced-motion: no-preference) {'));
+    const rule = motionAllowed.slice(0, motionAllowed.indexOf('\n}'));
+    const ring = rule.indexOf('.spinner { border: ');
+
+    expect(ring).toBeGreaterThan(-1);
+    expect(rule.indexOf('@media (forced-colors: active) { .spinner { border-top-color: Canvas; } }')).toBeGreaterThan(ring);
+  });
+
   // The test browser knows neither "less transparency" nor a missing blur, so these two read where the rules sit.
   it.each([
     ['the system asks for less transparency', '@media (prefers-reduced-transparency: reduce) {'],
@@ -829,8 +854,8 @@ describe('the look of the shared building blocks: every block takes it from glas
 
   // The test browser can switch on neither a contrast theme's colours nor "more contrast", so these two read the rules.
   it.each([
-    ['a Windows contrast theme, which drops every fill', 'forced-colors: active', ['.badge', '.banner', '.banner.rec .sdot, .banner.stopped .sdot { background-color: CanvasText; }', '.error-card', '.chip', '.journey li', '.seg-bar', '.key', '.question-card']],
-    ['"more contrast"', 'prefers-contrast: more', ['.question-card', '.choice', '.chip', '.hint', '.reason']],
+    ['a Windows contrast theme, which drops every fill', 'forced-colors: active', ['.badge', '.banner', '.banner.rec .sdot, .banner.stopped .sdot { background-color: CanvasText; }', '.error-card', '.chip', '.journey li', '.seg-bar', '.key', '.question-card', '\n  .sdot, .seg-bar > .settled, .key.settled { forced-color-adjust: none; }']],
+    ['"more contrast"', 'prefers-contrast: more', ['.question-card', '.choice', '.chip', '.hint, .choice .muted, .question-card .muted { color: var(--color-text); }', '.reason']],
   ])('covers the new blocks in the rule for %s', (_preference, media, blocks) => {
     const rules = rulesFor(media);
 
