@@ -13,6 +13,8 @@ import { pathToFileURL } from 'node:url';
 /** The folders and files that make up the installed app. A change anywhere else publishes nothing. */
 const APP_FOLDERS = ['src/', 'resources/', 'build/'];
 const APP_FILES = ['package.json', 'package-lock.json', 'electron-builder.yml', 'electron.vite.config.mts', '.nvmrc'];
+/** The project's one naming rule for a test file. Tests sit beside the code they test and are never the app. */
+const TEST_FILE_SUFFIX = '.test.ts';
 
 const TAG_PREFIX = 'v';
 const PLAIN_VERSION = /^(\d+)\.(\d+)\.(\d+)$/;
@@ -48,7 +50,12 @@ export function nextVersion(latestReleased: string | null, packageVersion: strin
   return packageIsAhead ? packageVersion : `${major}.${minor}.${patch + 1}`;
 }
 
+function isTestFile(file: string): boolean {
+  return file.endsWith(TEST_FILE_SUFFIX);
+}
+
 export function isAppFile(file: string): boolean {
+  if (isTestFile(file)) return false;
   return APP_FILES.includes(file) || APP_FOLDERS.some((folder) => file.startsWith(folder));
 }
 
@@ -95,8 +102,9 @@ function latestReleaseTag(): string | null {
 /**
  * Files changed on the commit's side since it and the tag parted. The three dots mean a commit already inside the
  * release (CI on an older commit finishing after a newer one was released) shows no change and publishes nothing.
- * `--no-renames` lists both names of a moved file, so a file moved out of the app still counts as an app change. `-z`
- * ends each name with a zero byte and prints it as it is: git would otherwise quote a name that is not plain ASCII.
+ * `--no-renames` lists both names of a moved file, so a file moved out of the app still counts as an app change (a
+ * moved test file is a test file under both names, so it never does). `-z` ends each name with a zero byte and
+ * prints it as it is: git would otherwise quote a name that is not plain ASCII.
  */
 export function filesChangedSince(tag: string, commit: string, folder = process.cwd()): string[] {
   const output = execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', `${tag}...${commit}`], {

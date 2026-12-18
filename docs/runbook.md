@@ -1141,9 +1141,11 @@ that changes the app; the download site is published from `main`.
 - **Automatic releases.** Once CI is green on a push to `main`, the `auto-release` workflow runs (one run at a
   time) and asks `scripts/release/next-release.mts` whether the app changed since the latest published release.
   1. **What counts as the app:** `src/`, `resources/`, `build/`, `package.json`, `package-lock.json`,
-     `electron-builder.yml`, `electron.vite.config.mts` and `.nvmrc`. A merge that changes nothing on that list
-     (docs, agent rules under `.claude/`, the download site, the UX prototype, the workflows, tests outside `src/`)
-     ends green with "no app change since `<tag>`" and publishes nothing.
+     `electron-builder.yml`, `electron.vite.config.mts` and `.nvmrc`. Test files (any file whose name ends in
+     `.test.ts`) never count, wherever they sit, inside `src/` and `resources/` included. A merge that changes
+     nothing on that list (docs, agent rules under `.claude/`, the download site, the UX prototype, the workflows)
+     or only test files ends green with "no app change since `<tag>`" and publishes nothing; a merge that changes a
+     test file and an app file publishes a version.
   2. **The version:** the latest release's last number plus one (`0.1.0` then `0.1.1`). `package.json` on `main`
      keeps the version a person set: the workflow writes the new one into `package.json` on its runners only and
      never commits anything to `main`.
