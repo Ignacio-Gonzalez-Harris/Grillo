@@ -1,0 +1,60 @@
+{
+  "run_id": "Grillo-20261218-021351-7b67",
+  "issue": 270,
+  "title": "A fuller laptop check: Git is checked and 'no internet' is told apart from 'not connected'",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-18T02:14:59Z",
+  "finished_at": "2026-12-18T03:21:00Z",
+  "outcome": "merged",
+  "pr": 360,
+  "summary": "The laptop check now also looks for Git, tells 'GitHub cannot be reached' apart from 'signed out', names a command that ran out of time and can hand over a short details text; the GitHub account is always read from github.com. No screen was redrawn.",
+  "agents": [
+    {
+      "name": "dev-270",
+      "model": "fable",
+      "tokens_total": 256388,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-270-r1",
+      "model": "fable",
+      "tokens_total": 182205,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-270-r2",
+      "model": "fable",
+      "tokens_total": 201824,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-270-r3",
+      "model": "fable",
+      "tokens_total": 177386,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1739,
+    "review_seconds": 1471,
+    "ci_seconds": 180
+  },
+  "rounds": {
+    "review": 3,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [
+    "Every gh question the app asks must name its host (--hostname github.com): a host-less gh call answers from the member's default server, which may be a company GitHub server"
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/main/store/github/repo/",
+      "what": "The three real-git tests in folder.test.ts take about 5 seconds each inside the full suite on a busy PC against a 5-second limit, so a local full gate fails at random (seven extra gate runs across four stories in this run) while CI stays green.",
+      "why": "Outside the story's seam, and the standing rule is no code change for machine load.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

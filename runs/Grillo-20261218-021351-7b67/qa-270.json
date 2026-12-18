@@ -1,0 +1,20 @@
+{
+  "run_id": "Grillo-20261218-021351-7b67",
+  "issue": 270,
+  "title": "A fuller laptop check: Git is checked and 'no internet' is told apart from 'not connected'",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 360,
+  "merged_at": "2026-12-18T03:21:00Z",
+  "merge_commit": "6f3bd22aeb81bd3e2b7356a745b79dd76e2fd87d",
+  "seam": "src/main/features/tools/",
+  "story": "The laptop check now also looks for Git, tells 'GitHub cannot be reached' apart from 'signed out', names a command that ran out of time, and can hand over a short details text (system, Grillo version, each tool's version and state). No screen was redrawn. On the setup check with no internet, the gh row used to say 'Signed out' and show 'gh auth login --web'; it now stays 'Signed in' and the GitHub account row says 'Could not read'. The GitHub account is now always read from github.com, so an account on a company GitHub server is never shown as the GitHub account.",
+  "checks": [
+    {
+      "key": "tools/no-internet-is-not-signed-out",
+      "criterion": "With no network the report says that GitHub cannot be reached, and neither tool is reported as signed out because of it.",
+      "steps": "On a laptop where Claude Code and gh are installed and signed in to github.com, and set-up was finished once, close Grillo. Turn off Wi-Fi and unplug the network cable. Start Grillo and wait for 'Checking your setup…' to finish. Read the three rows of the setup check. Turn the network back on and press 'Check again'.",
+      "expected": "With no network, Claude Code reads 'Installed' and 'Signed in'; the gh row reads 'Installed' and 'Signed in', with no 'Signed out' badge and no 'gh auth login --web' line; the GitHub account row reads 'Could not read' with 'Grillo could not read your GitHub account. Press Check again.' After 'Check again' with the network back, every row is green and the account row shows the github.com login."
+    }
+  ],
+  "no_qa_reason": null
+}
