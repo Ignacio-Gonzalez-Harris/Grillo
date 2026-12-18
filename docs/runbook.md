@@ -28,6 +28,11 @@ and the screen below it.
   transparency (on Windows: Settings, Personalisation, Colours, Transparency effects off), they turn nearly opaque so
   text stays readable. To preview it, open the developer tools console and run
   `document.body.classList.add('no-glass')`.
+- **Text size and keyboard focus.** Body text, labels and controls are 15 pixels; pills, dates and table headers
+  are 13 pixels, and so is the terminal in an agent's tab. A control reached with the keyboard shows a solid green
+  ring, and text fields, checkboxes and buttons have a darker edge. These values come from the redesigned UX
+  prototype (December 2026). The screens keep their earlier layout until each one's redesign story lands, so until
+  then the app does not look like the prototype, and a long ticket title in the Tickets list takes one line more.
 - **On a Mac, opened from the Dock or Finder.** Grillo finds Claude Code, `gh`, `git` and `node` exactly as your
   Terminal does, wherever they came from (the Claude Code installer's `~/.local/bin`, Homebrew, nvm, volta or fnm).
   At start-up it asks your login shell (the one in `SHELL`, or `/bin/zsh` when that is unset) for its PATH once, and
