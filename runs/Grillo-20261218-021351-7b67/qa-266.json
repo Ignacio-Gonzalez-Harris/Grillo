@@ -1,0 +1,20 @@
+{
+  "run_id": "Grillo-20261218-021351-7b67",
+  "issue": 266,
+  "title": "Updates below the screen: Off, Auto or Ask, download now and restart later, check now",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 358,
+  "merged_at": "2026-12-18T02:56:01Z",
+  "merge_commit": "6fbb9862d1ccce90a97d7a38a3e61099ca5a921d",
+  "seam": "src/main/features/updates/",
+  "story": "Grillo's updates now follow one choice with three values (Off, Auto, Ask) saved as updatesChoice in settings.json, replacing the on/off autoUpdate value, which is still read on an older laptop but never written again. No screen changed: the setup screen's update card and its switch look the same, but the switch now saves Auto (on) or Ask (off). Below the screen Grillo can download without restarting, stop a download, restart to install and check on request. Off has no control on a screen yet; it can only be set by hand in settings.json, and none of this is visible in a development run, which never checks for updates.",
+  "checks": [
+    {
+      "key": "src/main/features/updates/setup-switch-saves-updates-choice",
+      "criterion": "The old messages still work: the set-up switch on chooses Auto and off chooses Ask; the choice is stored under a new key and the old value is never rewritten.",
+      "steps": "Close Grillo. In the app data folder's settings.json, delete setupFinished and updatesChoice if present, and set \"autoUpdate\": true. Save. Start Grillo; the setup screen opens; wait for the update card below the rows. Look at the switch 'Install automatically on the next restart'. Turn the switch off and open settings.json. Turn the switch on again and open settings.json. Close Grillo, start it again and look at the switch.",
+      "expected": "At first the switch is on (the old autoUpdate: true reads as Auto). After turning it off, settings.json holds \"updatesChoice\": \"ask\" and still holds \"autoUpdate\": true, unchanged. After turning it on again it holds \"updatesChoice\": \"auto\", autoUpdate still unchanged. After a restart the switch is on."
+    }
+  ],
+  "no_qa_reason": null
+}

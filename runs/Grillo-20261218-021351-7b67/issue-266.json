@@ -1,0 +1,59 @@
+{
+  "run_id": "Grillo-20261218-021351-7b67",
+  "issue": 266,
+  "title": "Updates below the screen: Off, Auto or Ask, download now and restart later, check now",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-18T02:14:59Z",
+  "finished_at": "2026-12-18T02:56:01Z",
+  "outcome": "merged",
+  "pr": 358,
+  "summary": "Updates now follow one stored choice with three values (Off, Auto, Ask) instead of an on/off switch; below the screen Grillo can download without restarting, stop a download, restart to install and check on request. No screen changed yet.",
+  "agents": [
+    {
+      "name": "dev-266",
+      "model": "fable",
+      "tokens_total": 219372,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-266-r1",
+      "model": "fable",
+      "tokens_total": 190697,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-266-r2",
+      "model": "fable",
+      "tokens_total": 171367,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1270,
+    "review_seconds": 1017,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/setup-check/",
+      "what": "The window's reader of the update state (readUpdateState in answers.ts) drops the new choice, lastCheckedAt and lastCheckFailed fields, so the header pill and the Settings page cannot show them until the reader is extended and UpdateState and UpdatesStatus are folded into one type.",
+      "why": "It sits in the set-up screen's folder, outside the story's seam.",
+      "owner": "issue #299 (the 'Update available' pill in the header); a note also sits on the Settings page story"
+    },
+    {
+      "severity": "medium",
+      "area": "src/main/features/updates/",
+      "what": "Moving from Ask to Auto with a version already downloaded (or after a download that finished under Off) does not install when Grillo closes on Windows: electron-updater registers its install-at-quit step only when a download finishes with the flag on. The state says ready with choice auto and the run-book says Auto installs at the next close; the version installs one session later.",
+      "why": "No screen calls the download yet, the fake updater has no quit handler to prove a fix with, and the fix is a design choice.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
