@@ -1,0 +1,62 @@
+{
+  "run_id": "Grillo-20261218-043308-897e",
+  "issue": 274,
+  "title": "The store says what you may do in a project, which saves wait, and who matches a name",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-18T05:16:01Z",
+  "finished_at": "2026-12-18T06:12:37Z",
+  "outcome": "merged",
+  "pr": 371,
+  "summary": "Four new store calls: describe a place on GitHub in one answer, list the saves that wait for approval, find people of one organisation by name, and check GitHub names typed in full. All are bounded in calls, never retried, never saved or logged, and every GitHub answer is checked before it is passed on. No screen changed.",
+  "agents": [
+    {
+      "name": "dev-274",
+      "model": "fable",
+      "tokens_total": 341629,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-274-r1",
+      "model": "fable",
+      "tokens_total": 257469,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-274-r2",
+      "model": "fable",
+      "tokens_total": 268507,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1596,
+    "review_seconds": 1564,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [
+    "Never lower-case, upper-case or normalise a name before checking it is a plain GitHub name: JavaScript lowers look-alike letters (the Kelvin sign) to ASCII, so a forged name compares equal to a real one. Check first, then compare; the slip appeared in two places of one pull request",
+    "Wrap every value from GitHub that goes into an address or a path in a shape check before encoding it: encodeURIComponent throws on half a surrogate pair, which leaves the store as an error the screen cannot show"
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/main/store/",
+      "what": "The store's 'main branch is protected' fact is GitHub's own flag: it says a protection rule exists, not that this person's save will wait. An admin who may bypass the rule, or a rule that asks for no pull request, saves straight in; a main branch guarded only by a ruleset may read as not protected (never checked against real GitHub).",
+      "why": "Telling whether this person's push will be refused needs other reads (the rule's settings, rulesets) and one real read by a person; the wording now says saves may have to wait.",
+      "owner": "issue #283 (use a project that already exists on GitHub); a hand-over comment sits on it"
+    },
+    {
+      "severity": "medium",
+      "area": "src/main/store/",
+      "what": "In an organisation with more than 500 members the people search looks only through the first 500, so a colleague beyond them reads as 'nobody found' and the list does not say it was cut.",
+      "why": "A search on GitHub's side could not be confirmed without a real question, and the return shape is a plain list.",
+      "owner": "none"
+    }
+  ]
+}

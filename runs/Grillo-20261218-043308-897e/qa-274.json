@@ -1,0 +1,13 @@
+{
+  "run_id": "Grillo-20261218-043308-897e",
+  "issue": 274,
+  "title": "The store says what you may do in a project, which saves wait, and who matches a name",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 371,
+  "merged_at": "2026-12-18T06:12:37Z",
+  "merge_commit": "0bdc90aa5819127cbe10b5e42e3676380bb82574",
+  "seam": "src/main/store/",
+  "story": "Under the screens, Grillo can now describe a place on GitHub before a person uses it (their permission, who owns it, whether it is public, closed, already a Grillo project, and whether its main branch has a protection rule), list the saves of a project that still wait for approval, find people of an organisation by name and check GitHub names typed in full. Nothing a person can see changed: the New project steps, Home and People stories put these on screen.",
+  "checks": [],
+  "no_qa_reason": "The story adds four store calls with no screen; the New project steps, Home and People stories put them on screen."
+}
