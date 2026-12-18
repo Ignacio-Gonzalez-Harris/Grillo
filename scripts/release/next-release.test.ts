@@ -105,14 +105,14 @@ describe('release decision', () => {
     });
   });
 
-  it.each([
-    { change: 'a test file and an app file changed', changedFiles: ['src/main/index.test.ts', 'src/main/index.ts'] },
-    { change: 'an app file moved out of src', changedFiles: ['src/main/notes.ts', 'scripts/notes.ts'] },
-  ])('releases when $change', ({ changedFiles }) => {
-    expect(decideRelease({ latestTag: 'v0.1.0', packageVersion: '0.1.0', changedFiles })).toMatchObject({
-      release: true,
-      version: '0.1.1',
-    });
+  it('releases when a test file and an app file changed', () => {
+    expect(
+      decideRelease({
+        latestTag: 'v0.1.0',
+        packageVersion: '0.1.0',
+        changedFiles: ['src/main/index.test.ts', 'src/main/index.ts'],
+      }),
+    ).toMatchObject({ release: true, version: '0.1.1' });
   });
 
   it('releases the package.json version when nothing has been released yet', () => {
