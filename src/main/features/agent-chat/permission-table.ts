@@ -26,7 +26,18 @@ export type ValueKind =
   /** Any text, plainly quoted. Only steps that change take it. */
   | 'text'
   /** A file whose real path is inside the project folder, outside the guarded folders. Only steps that change take it. */
-  | 'project-file';
+  | 'project-file'
+  /** A project file that a step sends to GitHub or stages for a push: one file, never a folder or a secrets file. */
+  | 'sent-file';
+
+/**
+ * Files a `sent-file` may not be, by the last name it is written with or really has, in any letter case: by common
+ * convention they hold secrets, and sending or staging one publishes them. `.env.example` lists only the names.
+ */
+export const SECRET_FILES: { readonly named: RegExp; readonly except: readonly string[] } = {
+  named: /^\.env(?:\..*)?$/is,
+  except: ['.env.example'],
+};
 
 /** The words a command takes besides its flags, by position. */
 export interface CommandWords {
@@ -48,13 +59,13 @@ export interface CommandEntry {
 const NO_WORDS: CommandWords = { each: [], atLeast: 0, lastRepeats: false };
 /** These words, in this order; the first `atLeast` must be there. */
 const words = (atLeast: number, ...each: ValueKind[]): CommandWords => ({ each, atLeast, lastRepeats: false });
-const severalFiles = (atLeast: number): CommandWords => ({ each: ['project-file'], atLeast, lastRepeats: true });
+const severalFiles = (atLeast: number, kind: ValueKind = 'project-file'): CommandWords => ({ each: [kind], atLeast, lastRepeats: true });
 
 /** The output flags of `gh`: which fields, and a plain path into them. `--template` and `--web` are left out. */
 const JSON_OUTPUT = { '--json': 'fields', '--jq': 'jq-path', '-q': 'jq-path' } as const;
 const WHAT_CHANGED = { '--stat': 'none', '--name-only': 'none', '--name-status': 'none' } as const;
 const TITLE = { '--title': 'text', '-t': 'text' } as const;
-const BODY = { '--body': 'text', '-b': 'text', '--body-file': 'project-file', '-F': 'project-file' } as const;
+const BODY = { '--body': 'text', '-b': 'text', '--body-file': 'sent-file', '-F': 'sent-file' } as const;
 
 /**
  * No flag that names another repository or host (`--repo`, `-R`, `--hostname`), opens a browser (`--web`), formats
@@ -215,12 +226,8 @@ export const COMMAND_TABLE: readonly CommandEntry[] = [
   { command: 'git fetch', reach: 'changes', words: words(0, 'origin', 'revision'), flags: {} },
   { command: 'git pull', reach: 'changes', words: words(0, 'origin', 'revision'), flags: { '--ff-only': 'none' } },
   { command: 'git merge', reach: 'changes', words: words(1, 'revision'), flags: { '--ff-only': 'none', '--no-edit': 'none' } },
-  {
-    command: 'git add',
-    reach: 'changes',
-    words: severalFiles(0),
-    flags: { '--all': 'none', '-A': 'none', '--update': 'none', '-u': 'none' },
-  },
+  // Named files only: a folder, `--all` or `--update` could stage a secrets file without naming it.
+  { command: 'git add', reach: 'changes', words: severalFiles(0, 'sent-file'), flags: {} },
   {
     command: 'git commit',
     reach: 'changes',

@@ -503,8 +503,10 @@ an answer took it.
   Claude Code's reading tools and the listed `gh` and `git` commands that only read are `reads`; file edits inside
   the project folder and the listed `gh` and `git` commands that write are `changes`; everything else is `runs`,
   including a known command with a pipe, a redirect, a second command or an unlisted flag, a file outside the
-  project folder, an edit inside its `.git` or `.claude` folder (programs can be started from there), and every tool
-  or subcommand the table does not name. The chat
+  project folder, an edit inside its `.git` or `.claude` folder (programs can be started from there), a file named
+  like a Windows device (`CON`, `NUL`, `COM1`, `LPT1`, with any extension, on every system), a step that sends or
+  stages a secrets file (`.env` or `.env.<anything>`, except `.env.example`) or stages a folder or everything (`git
+  add .`, `-A`, `-u`), and every tool or subcommand the table does not name. The chat
   view does not show the kind yet; the prompt still reads "Asks permission". Every step asks: nothing remembers an
   answer, and a second equal step asks again.
 - **Answering:** `agent-chat:answer` with the question's id and the chosen label (or free text; with several

@@ -3,6 +3,7 @@ import { splitCommandWords, type CommandWord } from './command-words';
 import {
   COMMAND_TABLE,
   GUARDED_FOLDERS,
+  SECRET_FILES,
   TOOL_TABLE,
   type CommandEntry,
   type CommandWords,
@@ -10,7 +11,7 @@ import {
   type ToolEntry,
   type ValueKind,
 } from './permission-table';
-import { leadsInsideProject, type PathSystem } from './project-path';
+import { fileNamesOf, leadsInsideProject, type PathSystem } from './project-path';
 
 /**
  * Sorts a permission request of a chat agent into one of three kinds of step: it only reads, it changes the project,
@@ -28,6 +29,8 @@ export interface ProjectContext {
 }
 
 const NAME = '[A-Za-z0-9_]+(?:[./-][A-Za-z0-9_]+)*';
+// Letters, digits, dots, slashes, spaces and dashes: no wildcard and no colon, which `git` reads as more than a name.
+const FILE = /^(?!-)(?:[A-Za-z]:[\\/])?[\p{L}\p{M}\p{N}_.\\/ -]+$/u;
 const REVISION = `${NAME}(?:~[0-9]*)*`;
 
 /** What a value of each kind looks like. Every shape is anchored at both ends and none starts with a dash. */
@@ -41,8 +44,8 @@ const SHAPES: Readonly<Record<ValueKind, RegExp>> = {
   origin: /^origin$/,
   'push-target': new RegExp(`^${NAME}(?::${NAME})?$`),
   text: /^[^-]/u,
-  // Letters, digits, dots, slashes, spaces and dashes: no wildcard and no colon, which `git` reads as more than a name.
-  'project-file': /^(?!-)(?:[A-Za-z]:[\\/])?[\p{L}\p{M}\p{N}_.\\/ -]+$/u,
+  'project-file': FILE,
+  'sent-file': FILE,
 };
 
 /** A file name pattern that starts below its folder and cannot climb: no `..`, no root, no drive, no home, no choice. */
@@ -57,8 +60,18 @@ function insideProject(target: unknown, reach: 'reads' | 'changes', project: Pro
   return leadsInsideProject(target, { folder: project.folder, guarded: GUARDED_FOLDERS[reach] }, project.paths);
 }
 
+const isSecretFile = (name: string): boolean => SECRET_FILES.named.test(name) && !SECRET_FILES.except.includes(name);
+
+/** Whether a file may be sent to GitHub or staged: one file, by no name a secrets file goes by. */
+function mayBeSent(value: string, project: ProjectContext): boolean {
+  const file = fileNamesOf(value, project.folder, project.paths);
+  return file !== undefined && !file.folder && !file.names.some(isSecretFile);
+}
+
 function fits(kind: ValueKind, value: string, project: ProjectContext): boolean {
-  return SHAPES[kind].test(value) && (kind !== 'project-file' || insideProject(value, 'changes', project));
+  if (!SHAPES[kind].test(value)) return false;
+  if (kind === 'sent-file') return insideProject(value, 'changes', project) && mayBeSent(value, project);
+  return kind !== 'project-file' || insideProject(value, 'changes', project);
 }
 
 /** The table's row for the words a command starts with, and the words after them. */
