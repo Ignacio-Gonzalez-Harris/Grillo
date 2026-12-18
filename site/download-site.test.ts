@@ -8,6 +8,8 @@ import {
   ReleaseDataError,
   detectSystem,
   readLatestRelease,
+  showForVisitor,
+  showInstallSteps,
   showOwnSystemFirst,
   showRelease,
   start,
@@ -107,6 +109,74 @@ function loadPageWithRelease(installers?: 'signed' | 'unsigned'): Window {
   const page = loadPage(installers);
   showRelease(documentOf(page), readLatestRelease(sampleRelease(), REPOSITORY));
   return page;
+}
+
+type System = 'windows' | 'mac';
+type PageElement = ReturnType<Window['document']['querySelectorAll']>[number];
+
+const SYSTEMS: System[] = ['windows', 'mac'];
+/** What a browser says about itself on each system, and on one that is neither. */
+const NAVIGATORS = {
+  windows: { userAgentData: { platform: 'Windows' }, platform: 'Win32', userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+  mac: { userAgentData: { platform: 'macOS' }, platform: 'MacIntel', userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' },
+  linux: { userAgentData: { platform: 'Linux' }, platform: 'Linux x86_64', userAgent: 'Mozilla/5.0 (X11; Linux x86_64)' },
+};
+/** The latest release's installer file of each system, in the made-up answer. */
+const INSTALLER_FILES = { windows: 'Grillo-Setup-1.0.0.exe', mac: 'Grillo-1.0.0-universal.dmg' };
+
+/** The page as its script leaves it once the install steps of `system` are the ones shown. */
+function loadPageShowing(system: System, installers: 'signed' | 'unsigned' = 'unsigned'): Window {
+  const page = loadPage(installers);
+  showInstallSteps(documentOf(page), system);
+  return page;
+}
+
+/** Whether a visitor sees the element: neither it nor anything around it is hidden. */
+function isOnScreen(window: Window, element: PageElement): boolean {
+  for (let current: PageElement | null = element; current; current = current.parentElement) {
+    if (window.getComputedStyle(current).display === 'none') return false;
+  }
+  return true;
+}
+
+/** The elements matching `selector` that a visitor sees. */
+function onScreen(window: Window, selector: string): PageElement[] {
+  return [...window.document.querySelectorAll(selector)].filter((element) => isOnScreen(window, element));
+}
+
+/** The systems whose install steps a visitor sees. */
+function systemsOnScreen(window: Window): string[] {
+  return onScreen(window, '[data-install]').map((steps) => steps.getAttribute('data-install') ?? '');
+}
+
+/** The numbered install steps of `system` that a visitor sees. */
+function stepsOnScreen(window: Window, system: System): PageElement[] {
+  return onScreen(window, `[data-install="${system}"] .dl-seq > li`);
+}
+
+function textOf(element: PageElement | null | undefined): string {
+  return element?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+}
+
+/** What a visitor, or a screen reader, gets of an element's text: without the parts the page hides. */
+function wordsOnScreen(window: Window, element: PageElement | null | undefined): string {
+  if (!element || window.getComputedStyle(element).display === 'none') return '';
+  const parts = [...element.childNodes].map((node) =>
+    node.nodeType === 1 ? wordsOnScreen(window, node as PageElement) : (node.textContent ?? ''),
+  );
+  return parts.join('');
+}
+
+/** A step's title as it is printed: without the words only a screen reader gets before it. */
+function stepTitle(step: PageElement): string {
+  const printed = [...(step.querySelector('h3')?.childNodes ?? [])].filter((node) => node.nodeType === 3);
+  return printed.map((node) => node.textContent).join('').replace(/\s+/g, ' ').trim();
+}
+
+/** Which of the Windows | Mac switch's choices is pressed. */
+function switchState(window: Window): Record<string, string | null> {
+  const choices = [...window.document.querySelectorAll('.seg button[data-show-system]')];
+  return Object.fromEntries(choices.map((choice) => [textOf(choice), choice.getAttribute('aria-pressed')]));
 }
 
 /** The page's own style blocks, as written. */
@@ -321,12 +391,12 @@ describe('the download page', () => {
     expect(needs.join(' ')).not.toMatch(/company/i);
   });
 
-  it('keeps today’s install steps per system, ending at Grillo’s set-up page', () => {
+  it('keeps install steps per system, ending at Grillo’s set-up page', () => {
     const page = loadPage();
 
     expect(page.document.querySelector('[data-install="windows"] [data-file="windows"]')).not.toBeNull();
-    expect(page.document.querySelector('[data-install="mac"] [data-file="mac"]')).not.toBeNull();
-    expect(texts(page, '[data-install] .steps > li:last-child')).toEqual([
+    expect(page.document.querySelector('[data-install="mac"] [data-file-called="mac"]')).not.toBeNull();
+    expect(texts(page, '[data-install] .dl-seq > li:last-child p')).toEqual([
       'Open Grillo; its set-up page shows what is connected.',
       'Open Grillo; its set-up page shows what is connected.',
     ]);
@@ -406,7 +476,13 @@ describe('the download page', () => {
   it('names the installer files in the install steps only, never in the hero', () => {
     const page = loadPageWithRelease('unsigned');
 
-    expect(texts(page, '[data-install] [data-file]')).toEqual(['Grillo-Setup-1.0.0.exe', 'Grillo-1.0.0-universal.dmg']);
+    const named = '[data-file], [data-file-called]';
+    for (const system of SYSTEMS) {
+      const names = texts(page, `[data-install="${system}"] :is(${named})`);
+      expect(names.length).toBeGreaterThan(0);
+      for (const name of names) expect(name).toContain(INSTALLER_FILES[system]);
+    }
+    for (const name of page.document.querySelectorAll(named)) expect(name.closest('[data-install]')).not.toBeNull();
     expect(page.document.querySelector('.dl-hero [data-file]')).toBeNull();
     expect(text(page, '.dl-hero')).not.toMatch(/\.exe|\.dmg/);
   });
@@ -445,6 +521,223 @@ describe('the download page', () => {
     showRelease(documentOf(page), readLatestRelease({ ...sampleRelease(), published_at: publishedAt }, REPOSITORY));
 
     expect(text(page, '[data-release-day]')).toBe(written);
+  });
+});
+
+describe('the install guide', () => {
+  const HEADINGS = { windows: 'Get Grillo running on Windows', mac: 'Get Grillo running on your Mac' };
+  const LAST_STEP = 'Open Grillo; its set-up page shows what is connected.';
+  const STEP_TITLES = {
+    windows: [
+      'Download Grillo',
+      'Open the file in your Downloads folder',
+      'Confirm the security warning',
+      'Open Grillo from the Start menu',
+      'Look at the set-up page',
+    ],
+    mac: [
+      'Download Grillo',
+      'Open the file in your Downloads folder and drag Grillo into Applications',
+      'Open Grillo from Applications',
+      'Confirm the security warning',
+      'Look at the set-up page',
+    ],
+  };
+  const WARNING_STEP = 'Confirm the security warning';
+
+  it('with no script, keeps both systems’ steps readable, each under its own name, and offers no switch', () => {
+    const page = loadPage();
+
+    expect(page.document.documentElement.hasAttribute('data-system')).toBe(false);
+    expect(systemsOnScreen(page)).toEqual(SYSTEMS);
+    expect(onScreen(page, '.dl-system-name').map(textOf)).toEqual(['On Windows', 'On a Mac']);
+    expect(text(page, '[data-install-heading]')).toBe('Get Grillo running');
+    expect(onScreen(page, '.seg')).toEqual([]);
+    for (const system of SYSTEMS) expect(stepsOnScreen(page, system).map(stepTitle)).toEqual(STEP_TITLES[system]);
+  });
+
+  it.each([
+    ['a Windows visitor', NAVIGATORS.windows, 'windows', { Windows: 'true', Mac: 'false' }],
+    ['a Mac visitor', NAVIGATORS.mac, 'mac', { Windows: 'false', Mac: 'true' }],
+    ['a visitor on neither, as for Windows', NAVIGATORS.linux, 'windows', { Windows: 'true', Mac: 'false' }],
+  ] as const)('shows %s one system’s steps, named in the heading and pressed on the switch', (_case, navigator, system, pressed) => {
+    const page = loadPage('unsigned');
+
+    showForVisitor(documentOf(page), navigator);
+
+    expect(systemsOnScreen(page)).toEqual([system]);
+    expect(text(page, '[data-install-heading]')).toBe(HEADINGS[system]);
+    expect(onScreen(page, '.dl-system-name')).toEqual([]);
+    expect(onScreen(page, '.seg')).toHaveLength(1);
+    expect(page.document.querySelector('.seg')?.getAttribute('aria-label')).toBe('Show the steps for');
+    expect(switchState(page)).toEqual(pressed);
+  });
+
+  // The test browser keeps its first reading of what is shown, so each case reads the screen once, after the press.
+  it.each([
+    ['a Windows visitor who presses Mac', NAVIGATORS.windows, 'mac', { Windows: 'false', Mac: 'true' }],
+    ['a Mac visitor who presses Windows', NAVIGATORS.mac, 'windows', { Windows: 'true', Mac: 'false' }],
+  ] as const)('changes the steps for %s, without reloading and leaving the download button alone', (_case, navigator, pressed, state) => {
+    const page = loadPage('unsigned');
+    const address = page.location.href;
+    showForVisitor(documentOf(page), navigator);
+    const downloadButton = downloads(page).buttons;
+    const choice = page.document.querySelector(`.seg button[data-show-system="${pressed}"]`);
+
+    choice?.dispatchEvent(new page.Event('click', { bubbles: true }));
+
+    expect(systemsOnScreen(page)).toEqual([pressed]);
+    expect(text(page, '[data-install-heading]')).toBe(HEADINGS[pressed]);
+    expect(switchState(page)).toEqual(state);
+    expect(downloads(page).buttons).toEqual(downloadButton);
+    expect(page.location.href).toBe(address);
+    expect(choice?.getAttribute('type')).toBe('button');
+    expect(choice?.closest('form')).toBeNull();
+  });
+
+  it.each(SYSTEMS)('walks a %s visitor through five steps, one of them the security warning', (system) => {
+    const page = loadPageShowing(system);
+
+    expect(stepsOnScreen(page, system).map(stepTitle)).toEqual(STEP_TITLES[system]);
+    expect(onScreen(page, '.dl-section-head p:not(.dl-eyebrow)').map(textOf)).toContain(
+      '5 steps. One of them is a security warning you confirm.',
+    );
+  });
+
+  it.each([
+    ['the pilot', 'unsigned', ['1', '2', '3', '4', '5']],
+    ['a registered version', 'signed', ['1', '2', '3', '4']],
+  ] as const)('numbers the steps of %s from 1 with no gap, on the disc and in words for screen readers', (_case, installers, numbers) => {
+    for (const system of SYSTEMS) {
+      const page = loadPageShowing(system, installers);
+      const steps = stepsOnScreen(page, system);
+
+      expect(steps.map((step) => wordsOnScreen(page, step.querySelector('.dl-disc')))).toEqual(numbers);
+      expect(steps.map((step) => wordsOnScreen(page, step.querySelector('h3 > .visually-hidden')))).toEqual(
+        numbers.map((number) => `Step ${number}: `),
+      );
+      for (const step of steps) expect(step.querySelector('.dl-disc')?.getAttribute('aria-hidden')).toBe('true');
+      const [line] = onScreen(page, 'section[aria-labelledby="dl-install"] .dl-section-head p:not(.dl-eyebrow)').map(textOf);
+      expect(line.startsWith(`${numbers.length} steps. `)).toBe(true);
+    }
+  });
+
+  it('has no step in which Grillo signs the visitor in or installs anything', () => {
+    const steps = texts(loadPage(), '[data-install]').join(' ');
+
+    expect(steps).not.toMatch(/\bGrillo (?:signs|installs|downloads|sets up)\b/i);
+    expect(steps).not.toMatch(/\bsigns? (?:you )?in\b|one-time code|helper program/i);
+  });
+
+  it.each(SYSTEMS)('before a release is read, the %s steps name no file and their download opens the releases page', (system) => {
+    const page = loadPageShowing(system);
+    const [download] = onScreen(page, `[data-install="${system}"] .dl-seq a[data-download]`);
+
+    expect(texts(page, `[data-install="${system}"]`).join(' ')).not.toMatch(/Grillo[\w.-]*\.(?:exe|dmg)/);
+    expect(download.getAttribute('data-download')).toBe(system);
+    expect(download.getAttribute('href')).toBe(RELEASES_PAGE);
+  });
+
+  it.each([
+    ['windows', 'Download for WindowsVersion 1.0.0 · free', 'It is called Grillo-Setup-1.0.0.exe. Double-click it.'],
+    ['mac', 'Download for MacVersion 1.0.0 · free', 'It is called Grillo-1.0.0-universal.dmg. Double-click it, then drag Grillo into Applications.'],
+  ] as const)('once the release is read, the %s steps download the real installer and name its file', (system, button, opening) => {
+    const page = loadPageShowing(system);
+
+    showRelease(documentOf(page), readLatestRelease(sampleRelease(), REPOSITORY));
+
+    const [download, opened] = stepsOnScreen(page, system);
+    expect(download.querySelectorAll('a')).toHaveLength(1);
+    expect(download.querySelector('a.dl-btn')?.getAttribute('href')).toBe(`${DOWNLOADS}/${INSTALLER_FILES[system]}`);
+    expect(textOf(download.querySelector('a.dl-btn'))).toBe(button);
+    expect(textOf(opened.querySelector('p'))).toBe(opening);
+  });
+
+  it('writes a file name from GitHub as text, never as markup', () => {
+    const page = loadPageShowing('windows');
+    const name = '<img src=x onerror=alert(1)><b>Grillo</b>.exe';
+    const elements = page.document.querySelectorAll('*').length;
+
+    showRelease(documentOf(page), {
+      version: '1.0.0',
+      date: '2026-10-22',
+      windows: { name, url: `${DOWNLOADS}/Grillo-Setup-1.0.0.exe` },
+      mac: null,
+    });
+
+    expect(page.document.querySelectorAll('*')).toHaveLength(elements);
+    expect(page.document.querySelector('[data-install] img, [data-install] b')).toBeNull();
+    expect(text(page, '[data-install="windows"] [data-file-called]')).toBe(`It is called ${name}.`);
+    expect(text(page, '[data-install="windows"] [data-file]')).toBe(name);
+  });
+
+  it.each([
+    [
+      'windows',
+      [
+        '1. Your browser may say the file is not commonly downloaded: choose Keep.',
+        '2. A blue box says “Windows protected your PC”: click More info, then Run anyway.',
+      ],
+      [['Keep'], ['More info', 'Run anyway']],
+    ],
+    [
+      'mac',
+      [
+        '1. Open Grillo once. macOS says it cannot check it: click Done.',
+        '2. Open System Settings, then Privacy & Security, and scroll down to Security.',
+        '3. Beside “Grillo was blocked”, click Open Anyway and enter your Mac password.',
+      ],
+      [['Done'], ['Privacy & Security'], ['Open Anyway']],
+    ],
+  ] as const)('tells a %s visitor about the security warning before it appears, each dialog drawn beside its instruction', (system, instructions, clicks) => {
+    const page = loadPageShowing(system);
+    const card = `[data-install="${system}"] .dl-warn`;
+    const dialogs = onScreen(page, `${card} .dl-warn-steps > li`);
+
+    expect(onScreen(page, '.dl-warn')).toHaveLength(1);
+    expect(text(page, `${card} .badge.warn`)).toBe('Good to know');
+    expect(text(page, `${card} h3`)).toBe('You will see a security warning. That is expected.');
+    expect(dialogs.map((dialog) => textOf(dialog.querySelector('p')))).toEqual(instructions);
+    // The control each drawing outlines is the one its instruction names, in the order to click.
+    expect(dialogs.map((dialog) => [...dialog.querySelectorAll('.dl-dialog .dl-click')].map(textOf))).toEqual(clicks);
+    expect(text(page, `${card} > p:last-child`)).toBe(
+      'Your company laptop refuses to run it? Stop here and tell the person who invited you.',
+    );
+    // The step that confirms the warning leads back to this card.
+    const confirm = stepsOnScreen(page, system).find((step) => stepTitle(step) === WARNING_STEP);
+    expect(confirm?.querySelector('a')?.getAttribute('href')).toBe(`#${page.document.querySelector(card)?.id}`);
+  });
+
+  it('draws the dialogs from markup and tokens only, hidden from screen readers, with the instruction in text outside them', () => {
+    const page = loadPage();
+    const drawings = [...page.document.querySelectorAll('.dl-dialog')];
+
+    expect(drawings).toHaveLength(5);
+    for (const drawing of drawings) {
+      expect(drawing.getAttribute('aria-hidden')).toBe('true');
+      expect(drawing.querySelector('img, picture, svg, canvas, object, embed, a, button, [style]')).toBeNull();
+      const instruction = textOf(drawing.parentElement?.querySelector(':scope > p'));
+      for (const control of drawing.querySelectorAll('.dl-click')) expect(instruction).toContain(textOf(control));
+    }
+    expect(page.document.querySelector('[data-install] img, [data-install] picture, [data-install] [style]')).toBeNull();
+    expect(pageCss()).not.toMatch(/url\(/);
+  });
+
+  it.each(SYSTEMS)('for a registered version, shows a %s visitor no warning card and four steps', (system) => {
+    const page = loadPageShowing(system, 'signed');
+    const steps = stepsOnScreen(page, system);
+
+    expect(onScreen(page, '.dl-warn')).toEqual([]);
+    expect(onScreen(page, '.dl-dialog')).toEqual([]);
+    expect(steps.map(stepTitle)).toEqual(STEP_TITLES[system].filter((title) => title !== WARNING_STEP));
+    expect(steps).toHaveLength(4);
+    expect(textOf(steps.at(-1)?.querySelector('p'))).toBe(LAST_STEP);
+    expect(onScreen(page, `[data-install="${system}"] .dl-seq p, [data-install="${system}"] .dl-seq a`).map(textOf).join(' ')).not.toMatch(
+      /warning|anyway|stops it/i,
+    );
+    expect(onScreen(page, '.dl-section-head p:not(.dl-eyebrow)').map(textOf)).toContain(
+      '4 steps. Checked by Microsoft and Apple: no security warning.',
+    );
   });
 });
 
@@ -521,7 +814,7 @@ describe('the visitor’s own system first', () => {
     showOwnSystemFirst(documentOf(page), system);
 
     expect(downloads(page)).toEqual(expected);
-    expect(page.document.querySelectorAll('.dl-btn')).toHaveLength(1);
+    expect(page.document.querySelectorAll('.dl-hero .dl-btn')).toHaveLength(1);
     expect(text(page, '[data-other-system-question]')).toBe(question);
   });
 
