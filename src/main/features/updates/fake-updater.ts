@@ -29,7 +29,8 @@ class FakeCancellation implements DownloadCancellation {
  * check, starts the download by itself when `autoDownload` is on and hands it back as `downloadPromise` (with the
  * `cancellationToken` that stops it) without waiting for it, and both emits `error` and rejects when a check or a
  * download fails. A download that is stopped rejects without an `error` and without `update-downloaded`, and a
- * download asked for while one runs is that same download. Its flags start at the library's defaults (both true).
+ * download asked for while one runs is that same download: the token that came with the second ask stops nothing.
+ * Its flags start at the library's defaults (both true).
  */
 export function createFakeUpdater() {
   const emitter = new EventEmitter();
@@ -39,6 +40,8 @@ export function createFakeUpdater() {
     /** Set to make the next checks or downloads fail. */
     checkFailure: null as Error | null,
     downloadFailure: null as Error | null,
+    /** Set to keep a check waiting for its answer, as on a slow network, until `finishCheck()`. */
+    holdChecks: false,
     /** Set to keep a download running after its first progress, until `finishDownload()` or a stop. */
     holdDownloads: false,
     checks: 0,
@@ -49,6 +52,7 @@ export function createFakeUpdater() {
   };
   let running: Promise<string[]> | null = null;
   let finishHeld: (() => void) | null = null;
+  let finishHeldCheck: (() => void) | null = null;
 
   /** Waits for `finishDownload()`; rejects as soon as the download is stopped. */
   const held = (cancellation: DownloadCancellation | undefined): Promise<void> =>
@@ -97,6 +101,11 @@ export function createFakeUpdater() {
     },
     async checkForUpdates() {
       state.checks += 1;
+      if (state.holdChecks) {
+        await new Promise<void>((resolve) => {
+          finishHeldCheck = resolve;
+        });
+      }
       if (state.checkFailure) {
         emitter.emit('error', state.checkFailure);
         throw state.checkFailure;
@@ -122,5 +131,7 @@ export function createFakeUpdater() {
     createCancellation: (): DownloadCancellation => new FakeCancellation(),
     /** Lets a held download run to its end. */
     finishDownload: (): void => finishHeld?.(),
+    /** Lets a held check answer. */
+    finishCheck: (): void => finishHeldCheck?.(),
   };
 }

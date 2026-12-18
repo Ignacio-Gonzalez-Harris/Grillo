@@ -37,7 +37,7 @@ function setUp(options: Partial<UpdatesFeatureOptions> = {}) {
   const fake = createFakeIpc();
   const ipc = createMainIpc(fake.main, () => [fake.window]);
   const grillo = createGrilloApi(fake.renderer);
-  const { updater, state, createCancellation, finishDownload } = createFakeUpdater();
+  const { updater, state, createCancellation, finishDownload, finishCheck } = createFakeUpdater();
   const updaterFactory = vi.fn(() => updater);
   const log = { info: vi.fn(), warn: vi.fn() };
   const events: { channel: EventChannel; payload: EventPayload<EventChannel> }[] = [];
@@ -66,6 +66,7 @@ function setUp(options: Partial<UpdatesFeatureOptions> = {}) {
     log,
     events,
     finishDownload,
+    finishCheck,
   };
 }
 
@@ -488,6 +489,34 @@ describe('app update check', () => {
     finishDownload();
     await settle();
     expect((await client.getUpdateState()).phase).toBe('ready');
+    feature.stop();
+  });
+
+  it('a download Grillo started can still be stopped after a check that was waiting answers with it', async () => {
+    const { feature, client, state, log, finishDownload, finishCheck } = setUp();
+    state.published = '1.1.0';
+    feature.start();
+    await settle();
+    state.holdChecks = true;
+    state.holdDownloads = true;
+    const checking = client.checkNow();
+    await settle();
+
+    // The member picks Auto while the check waits: Grillo starts the download with its own stop handle. The check
+    // then answers with that same download and a new token, which stops nothing.
+    await client.setChoice('auto');
+    await settle();
+    finishCheck();
+    expect(await checking).toMatchObject({ refused: null, status: { phase: 'downloading' } });
+    expect(state.downloads).toBe(1);
+
+    await client.cancelDownload();
+    await settle();
+    expect(state.cancelled).toBe(1);
+    finishDownload();
+    await settle();
+    expect(await client.getUpdateState()).toMatchObject({ phase: 'available', version: '1.1.0' });
+    expect(log.warn).not.toHaveBeenCalled();
     feature.stop();
   });
 

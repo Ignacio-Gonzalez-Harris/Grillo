@@ -189,8 +189,16 @@ export function createUpdatesFeature(options: UpdatesFeatureOptions): UpdatesFea
     }
   };
 
-  /** With Auto the updater starts the download itself during a check; this keeps the handle that stops it. */
+  /**
+   * With Auto the updater starts the download itself during a check; this keeps the handle that stops it. When a
+   * download Grillo started is already running, the updater hands that same download back and its new handle stops
+   * nothing, so the handle already held is kept.
+   */
   const followSilentDownload = (running: Promise<unknown>, stop: DownloadCancellation | null): void => {
+    if (cancellation) {
+      void running.catch(() => undefined);
+      return;
+    }
     cancellation = stop;
     if (offer.phase === 'available') {
       offer = { ...offer, phase: 'downloading' };

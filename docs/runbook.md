@@ -1078,8 +1078,9 @@ Grillo.
   - `auto`: Grillo downloads a new version quietly and installs it the next time Grillo closes.
   - `off`: Grillo never checks (not at start, not every hour, not on request), offers nothing and installs nothing.
 - **Changing the choice takes effect at once.** To Off: the checks stop, a running download is stopped and the offer
-  goes away; a version already downloaded is kept but neither shown nor installed while the choice is Off. From Off:
-  Grillo checks straight away and every hour again, and a kept download is ready again.
+  goes away; a version already downloaded is kept but neither shown nor installed while the choice is Off (one limit
+  on a signed Mac, below). From Off: Grillo checks straight away and every hour again, and a kept download is ready
+  again.
 - **A laptop from before the choice existed** has only the old `autoUpdate` switch in `settings.json`. While
   `updatesChoice` is missing, `autoUpdate: true` reads as Auto and anything else as Ask. Grillo never rewrites
   `autoUpdate`; the first change of the choice adds `updatesChoice` beside it, and from then on only that is read.
@@ -1108,6 +1109,9 @@ Grillo.
   `manualInstall: true`, so the card explains how to install the new version by hand from the Releases page, nothing
   is downloaded, and Auto behaves as Ask: the version is offered and the member installs it by hand. The release job
   that signs the Mac app builds with `MAIN_VITE_MAC_SIGNED=true`.
+- **Limit on a signed Mac (no build is signed today):** a version downloaded while the choice was Auto is already
+  handed to the system's own updater, which may install it when Grillo quits even after the choice became Off.
+  Windows honours Off at quit. Whoever turns Mac signing on must close this gap or tell members about it.
 - A failed check (no network, no release yet) is written to the log and kept in the update state (the time of the
   last check, and that it failed); the next hourly check tries again.
 - Developers: `npm run dev` never checks for updates, not even on request; the log says "Update check skipped: this
