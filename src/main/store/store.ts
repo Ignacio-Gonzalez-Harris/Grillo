@@ -37,7 +37,8 @@ export { STORE_METHODS, StoreError, type StoreErrorKind, type StoreMethod } from
  * Two ways in (PRD section 4.2 item 1). The structure defaults to the 13 shipped sections. `organisation` is the new
  * repository's owner: one of the member's organisations or their own account. `visibility` defaults to private, and
  * public is refused for any owner but the signed-in account. `projectName` is the project's own name, apart from the
- * repository's: one line of 1 to 100 characters, kept as typed; left out, the project goes by its repository's name.
+ * repository's: one line of 1 to 100 characters, kept without the spaces around it; left out, the project goes by its
+ * repository's name.
  */
 export type CreateProjectInput = (
   | { newRepository: { organisation: Login; name: string; visibility?: RepositoryVisibility } }
