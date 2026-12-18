@@ -92,6 +92,28 @@ describe("an agent's finished file", () => {
     expect(saysFinished(project, AGENT)).toBe(false);
   });
 
+  it.each([
+    ['the agents folder', (): string => join(project, AGENT_FILES_FOLDER), (outside: string): string => join(outside, AGENT, FINISHED_FILE)],
+    ["the agent's own folder", (): string => dirname(file()), (outside: string): string => join(outside, FINISHED_FILE)],
+  ])('says nothing and removes nothing when %s is a link to a folder outside the project', (_what, linkAt, finishedThrough) => {
+    const outside = mkdtempSync(join(tmpdir(), 'grillo-finished-outside-'));
+    try {
+      const outsideFile = finishedThrough(outside);
+      write(outsideFile);
+      mkdirSync(dirname(linkAt()), { recursive: true });
+      // A junction, which Windows lets any account make; elsewhere the type is ignored and a plain folder link is made.
+      symlinkSync(outside, linkAt(), 'junction');
+      expect(existsSync(file())).toBe(true);
+
+      expect(saysFinished(project, AGENT)).toBe(false);
+      withdrawFinished(project, AGENT);
+      expect(existsSync(outsideFile)).toBe(true);
+    } finally {
+      rmSync(linkAt(), { recursive: false, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
   it.each(UNSAFE_IDS)('names no file, says nothing and removes nothing for %s as the agent id', (_what, id) => {
     const outside = join(project, FINISHED_FILE);
     write(outside);

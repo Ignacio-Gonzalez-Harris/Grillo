@@ -5,10 +5,11 @@
  * it when the agent goes quiet and takes it away when the agent works again.
  *
  * An agent writes this file, so it is read as untrusted: only its being there counts, its content is never read or
- * shown, and anything else at that path (a folder, a link, a file with something in it) says nothing.
+ * shown, and anything else at that path (a folder, a link, a file with something in it, or a file reached through a
+ * linked folder) says nothing.
  */
 import { lstatSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { AgentId } from '../../../shared/agents';
 
 /** Where each agent's own files live, inside `.git` so they are never committed: one folder per agent id. */
@@ -29,9 +30,29 @@ export function finishedFileOf(folder: string, id: AgentId): string | undefined 
   return isAgentFolderName(id) ? join(folder, AGENT_FILES_FOLDER, id, FINISHED_FILE) : undefined;
 }
 
+/** Whether something is a real folder: a link to a folder, which could lead outside the project, is not. */
+function isRealFolder(path: string): boolean {
+  try {
+    return lstatSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The agent's finished file, but only when the agents folder and the agent's own folder are real folders, so the path
+ * cannot pass through a link (a junction, say) to a file outside the project.
+ */
+function ownFinishedFileOf(folder: string, id: AgentId): string | undefined {
+  const file = finishedFileOf(folder, id);
+  if (file === undefined) return undefined;
+  const agentFolder = dirname(file);
+  return isRealFolder(dirname(agentFolder)) && isRealFolder(agentFolder) ? file : undefined;
+}
+
 /** Whether the agent has said it has finished: its finished file is there, a plain file with nothing in it. */
 export function saysFinished(folder: string, id: AgentId): boolean {
-  const file = finishedFileOf(folder, id);
+  const file = ownFinishedFileOf(folder, id);
   if (file === undefined) return false;
   try {
     const found = lstatSync(file);
@@ -47,7 +68,7 @@ export function saysFinished(folder: string, id: AgentId): boolean {
  * cannot be removed is left: nothing here may stop an agent's output from reaching its tab.
  */
 export function withdrawFinished(folder: string, id: AgentId): void {
-  const file = finishedFileOf(folder, id);
+  const file = ownFinishedFileOf(folder, id);
   if (file === undefined) return;
   try {
     rmSync(file, { force: true });
