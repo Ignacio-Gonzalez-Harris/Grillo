@@ -11,6 +11,13 @@ export type BadgeTone = 'info' | 'busy' | 'ok' | 'warn' | 'err';
 
 type Content = Array<Node | string>;
 
+/** One line given as plain words, or as words and elements (a link, a pill, bold words) in order. */
+type Line = string | Content;
+
+function contentOf(line: Line): Content {
+  return typeof line === 'string' ? [line] : line;
+}
+
 const TICK = '✓';
 const CARET = '▾';
 const CROSS = '×';
@@ -159,8 +166,8 @@ export function actionRow(buttons: HTMLElement[], options: { start?: HTMLElement
 export interface ErrorCardOptions {
   /** What happened, in one sentence a person who is not technical understands. */
   happened: string;
-  /** What the person can do about it. */
-  advice: string;
+  /** What the person can do about it: plain words, or words and elements such as a link to the other way out. */
+  advice: Line;
   /** The one way to recover. Exactly one: an error with two ways out leaves the person to guess. */
   recovery: HTMLElement;
   /** File names, commands and numbers. They show nowhere else, and only once "Technical details" is opened. */
@@ -174,7 +181,7 @@ export function errorCard(options: ErrorCardOptions): HTMLDivElement {
   const { technicalDetails, copyDetails } = options;
   const card = element('div', ['error-card'], [
     element('p', ['error-title'], [badge('Problem', 'err'), options.happened]),
-    element('p', [], [options.advice]),
+    element('p', [], contentOf(options.advice)),
     actionRow([options.recovery]),
   ]);
   card.setAttribute('role', 'alert');
@@ -265,8 +272,8 @@ export interface PageTitleOptions {
   title: string;
   /** The way back to the page above this one, such as "← Projects". */
   back?: { label: string; onClick: () => void };
-  /** One line under the title that says what the page is for. */
-  sub?: string;
+  /** One line under the title that says what the page is for: plain words, or words and elements such as a pill. */
+  sub?: Line;
   /** The page's own buttons, on the right of the title. */
   actions?: HTMLElement[];
 }
@@ -278,7 +285,7 @@ export function pageTitle(options: PageTitleOptions): HTMLDivElement {
     ...(back ? [plainButton(['back'], [back.label], back.onClick)] : []),
     element('h3', [], [options.title]),
     ...(actions ? [actionRow(actions)] : []),
-    ...(sub === undefined ? [] : [element('p', ['sub'], [sub])]),
+    ...(sub === undefined ? [] : [element('p', ['sub'], contentOf(sub))]),
   ]);
 }
 
@@ -389,11 +396,16 @@ export interface MessageBoxOptions {
   placeholder?: string;
   /** Takes the text when the person presses Send or Enter. The field keeps it: clear `input` once it is accepted. */
   onSend: (text: string) => void;
+  /** The word on the button, such as "Send note"; "Send" when left out. */
+  sendLabel?: string;
+  /** Whether sending is the screen's main action, drawn as the filled button; yes when left out. */
+  mainAction?: boolean;
 }
 
 /**
  * The message box of every agent view: one text field that grows with what is typed, and Send. Enter sends;
- * Shift+Enter starts a new line. Nothing is sent while the field holds no words.
+ * Shift+Enter starts a new line. Nothing is sent while the field holds no words, or while the screen has disabled
+ * the Send button it was handed back.
  */
 export function messageBox(options: MessageBoxOptions): { root: HTMLFormElement; input: HTMLTextAreaElement; send: HTMLButtonElement } {
   const input = element('textarea', []);
@@ -401,33 +413,42 @@ export function messageBox(options: MessageBoxOptions): { root: HTMLFormElement;
   input.placeholder = options.placeholder ?? '';
   input.setAttribute('aria-label', options.name);
   const sendText = (): void => {
-    if (input.value.trim() !== '') options.onSend(input.value);
+    if (!send.disabled && input.value.trim() !== '') options.onSend(input.value);
   };
   input.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
     event.preventDefault();
     sendText();
   });
-  const send = button('Send', { variant: 'primary', onClick: sendText });
+  const send = button(options.sendLabel ?? 'Send', { variant: options.mainAction === false ? undefined : 'primary', onClick: sendText });
   return { root: element('form', ['msgbox'], [input, send]), input, send };
 }
 
-/** Buttons that send the answer an agent is asking for, so nobody types a digit and presses Enter. */
-export function quickReplies(replies: Array<{ label: string; onClick: () => void }>): HTMLDivElement {
-  const group = element('div', ['quick-reply'], [
-    element('span', ['label'], ['Quick reply:']),
-    ...replies.map(({ label, onClick }) => button(label, { small: true, onClick })),
-  ]);
+export interface QuickReply {
+  label: string;
+  onClick: () => void;
+  /** A reply that cannot be used right now, such as while the agent is still working. */
+  disabled?: boolean;
+}
+
+/**
+ * Buttons that send the answer an agent is asking for, so nobody types a digit and presses Enter. The group is
+ * handed back with its `buttons`, in order, so that a screen can switch them off and on.
+ */
+export function quickReplies(replies: QuickReply[]): HTMLDivElement & { buttons: HTMLButtonElement[] } {
+  const buttons = replies.map(({ label, onClick, disabled }) => button(label, { small: true, disabled, onClick }));
+  const group = element('div', ['quick-reply'], [element('span', ['label'], ['Quick reply:']), ...buttons]);
   group.setAttribute('role', 'group');
   group.setAttribute('aria-label', 'Quick reply');
-  return group;
+  return Object.assign(group, { buttons });
 }
 
 export interface RadioChoice {
   value: string;
+  /** The choice in words. With no `text` it is the whole card, one plain line. */
   title: string;
-  /** One line that says what picking this choice means. */
-  text: string;
+  /** One line that says what picking this choice means; with it the title is drawn bold above it. */
+  text?: string;
   checked?: boolean;
   disabled?: boolean;
 }
@@ -441,7 +462,7 @@ export interface RadioCardsOptions {
   onChange?: (value: string) => void;
 }
 
-/** One of several, as cards: each choice is a radio button with a title and a line of explanation. */
+/** One of several, as cards: each choice is a radio button with a title and, when it has one, a line of explanation. */
 export function radioCards(options: RadioCardsOptions): { root: HTMLFieldSetElement; inputs: HTMLInputElement[] } {
   const { onChange } = options;
   const inputs = options.choices.map((choice) => {
@@ -457,7 +478,7 @@ export function radioCards(options: RadioCardsOptions): { root: HTMLFieldSetElem
   const cards = options.choices.map(({ title, text }, index) =>
     element('label', ['choice'], [
       inputs[index],
-      element('span', [], [element('strong', [], [title]), element('br', []), element('span', ['muted'], [text])]),
+      element('span', [], text === undefined ? [title] : [element('strong', [], [title]), element('br', []), element('span', ['muted'], [text])]),
     ]),
   );
   return { root: element('fieldset', [], [element('legend', [], [options.legend]), element('div', ['choices'], cards)]), inputs };

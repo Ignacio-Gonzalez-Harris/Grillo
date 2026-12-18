@@ -600,6 +600,28 @@ describe('the shared building blocks of every screen', () => {
 
       expect(onSend).not.toHaveBeenCalled();
     });
+
+    it('sends nothing on Enter or on a click while the screen has disabled Send, and sends again once Send is enabled', () => {
+      const onSend = vi.fn();
+      const box = typed('Yes, up to 2 hours before', onSend);
+      const pressEnter = (): boolean => box.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
+
+      box.send.disabled = true;
+      pressEnter();
+      box.send.click();
+      expect(onSend).not.toHaveBeenCalled();
+
+      box.send.disabled = false;
+      pressEnter();
+      expect(onSend.mock.calls).toEqual([['Yes, up to 2 hours before']]);
+    });
+
+    it("names the button as the screen asks and draws it plain, for a box whose message is not the screen's main action", () => {
+      const box = messageBox({ name: 'Note for the next person', sendLabel: 'Send note', mainAction: false, onSend: vi.fn() });
+
+      expect(box.send.className).toBe('btn');
+      expect(box.send.textContent).toBe('Send note');
+    });
   });
 
   it('builds quick replies: a labelled group of small buttons, one per answer the agent offers', () => {
@@ -622,6 +644,20 @@ describe('the shared building blocks of every screen', () => {
       ['btn sm', 'Yes'],
     ]);
     expect(onYes).toHaveBeenCalledTimes(1);
+  });
+
+  it('builds a quick reply that cannot be used right now as a disabled button, and hands back the buttons in order', () => {
+    const onOne = vi.fn();
+
+    const replies = quickReplies([
+      { label: '1', onClick: onOne, disabled: true },
+      { label: '2', onClick: vi.fn() },
+    ]);
+    replies.buttons[0].click();
+
+    expect(replies.buttons).toEqual([...replies.querySelectorAll('button')]);
+    expect(replies.buttons.map((reply) => reply.disabled)).toEqual([true, false]);
+    expect(onOne).not.toHaveBeenCalled();
   });
 
   it('builds radio cards: one question, and per choice a title with a line of explanation', () => {
@@ -659,6 +695,44 @@ describe('the shared building blocks of every screen', () => {
     expect(cards.inputs.map((input) => input.checked)).toEqual([false, true, false]);
     expect(cards.inputs[2].disabled).toBe(true);
     expect(onChange).toHaveBeenCalledWith('public');
+  });
+
+  it('builds a radio card as one plain line when its choice has no line of explanation', () => {
+    const cards = radioCards({
+      legend: 'Your answer to question 2',
+      name: 'answer',
+      choices: [
+        { value: 'yes', title: 'Yes, up to 2 hours before', checked: true },
+        { value: 'other', title: 'Something else', text: 'Write it in your own words.' },
+      ],
+    });
+
+    const [plain, explained] = [...cards.root.querySelectorAll('.choice')].map((card) => card.lastElementChild);
+    expect(plain?.tagName).toBe('SPAN');
+    expect(plain?.childNodes).toHaveLength(1);
+    expect(plain?.textContent).toBe('Yes, up to 2 hours before');
+    expect([...(explained?.children ?? [])].map((part) => `${part.tagName}.${part.className}`)).toEqual(['STRONG.', 'BR.', 'SPAN.muted']);
+    expect(explained?.textContent).toBe('Something elseWrite it in your own words.');
+  });
+
+  it("takes words and elements for an error card's advice and for the line under a page title, and writes handed-in words as text", () => {
+    const link = document.createElement('a');
+    link.textContent = 'use the project that exists';
+
+    const card = errorCard({
+      happened: 'A project with this name already exists.',
+      advice: ['Choose another name, or ', link, ' instead. <b>'],
+      recovery: button('Choose another name'),
+    });
+    const row = pageTitle({ title: 'Clinic booking app', sub: [badge('Private'), ' 3 people <i>'] });
+
+    const advice = card.children[1];
+    expect(advice.tagName).toBe('P');
+    expect(advice.textContent).toBe('Choose another name, or use the project that exists instead. <b>');
+    expect([...advice.children]).toEqual([link]);
+    const sub = row.querySelector('.sub');
+    expect(sub?.textContent).toBe('Private 3 people <i>');
+    expect([...(sub?.children ?? [])].map((part) => part.className)).toEqual(['badge']);
   });
 });
 
