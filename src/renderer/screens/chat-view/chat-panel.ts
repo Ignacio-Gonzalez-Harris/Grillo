@@ -53,8 +53,12 @@ function agentName(agent: AgentInfo): string {
   return `${agent.kind.charAt(0).toUpperCase()}${agent.kind.slice(1)} agent`;
 }
 
-/** The ticket part of a tab name "<Kind> · <ticket>", if it has one. */
-function ticketOf(title: string): string | undefined {
+/**
+ * What the head shows beside the agent's name: the ticket part of a tab name "<Kind> · <ticket>", if it has one, or
+ * a generic agent's whole tab name, which is only the name the person gave it.
+ */
+function ticketOf({ kind, title }: AgentInfo): string | undefined {
+  if (kind === 'generic') return title;
   const at = title.indexOf(' · ');
   return at >= 0 ? title.slice(at + ' · '.length) : undefined;
 }
@@ -97,7 +101,7 @@ async function act(call: () => Promise<ChatActionResult>): Promise<ChatActionRes
 
 function mountChatView(root: HTMLElement, { agent, grillo }: TabPanelContext, log: ChatLog): MountedPanel {
   const name = agentName(agent);
-  const ticket = ticketOf(agent.title);
+  const ticket = ticketOf(agent);
   const stops: Unsubscribe[] = [];
   let disposed = false;
 

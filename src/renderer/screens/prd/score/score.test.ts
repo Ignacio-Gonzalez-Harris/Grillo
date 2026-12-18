@@ -175,16 +175,16 @@ describe('PRD score: the scorer agent', () => {
     const grillo = { invoke } as unknown as GrilloApi;
 
     await expect(startScore(grillo, FOLDER)).resolves.toBe('agent-7');
-    expect(invoke).toHaveBeenCalledWith('agents:start', { kind: 'grilling', folder: FOLDER, firstMessage: '/grillo-score', title: 'Grilling · PRD score' });
+    expect(invoke).toHaveBeenCalledWith('agents:start', { kind: 'grilling', folder: FOLDER, firstMessage: '/grillo-score', title: 'Interview · PRD score' });
   });
 
   it('counts a scorer of this project that is still working, and no other agent', () => {
     const agent = (id: string, title: string, folder: string, waiting: boolean): AgentInfo => ({ id, kind: 'grilling', title, folder, waiting });
     const agents = [
-      agent('a', 'Grilling · PRD score', FOLDER, false),
-      agent('b', 'Grilling · PRD score', FOLDER, true),
-      agent('c', 'Grilling · PRD score', '/memory/Grillo/example-org/other', false),
-      agent('d', 'Grilling · PRD', FOLDER, false),
+      agent('a', 'Interview · PRD score', FOLDER, false),
+      agent('b', 'Interview · PRD score', FOLDER, true),
+      agent('c', 'Interview · PRD score', '/memory/Grillo/example-org/other', false),
+      agent('d', 'Interview · PRD', FOLDER, false),
     ];
     expect(workingScorers(agents, FOLDER).map(({ id }) => id)).toEqual(['a']);
   });
