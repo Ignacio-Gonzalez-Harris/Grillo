@@ -15,6 +15,7 @@ import {
   jumpLine,
   modeLine,
   presentLine,
+  type SeenOutcome,
   sessionLine,
   SessionError,
   type SessionState,
@@ -32,6 +33,7 @@ import type { Consent, GrillingSession } from '../../store/types';
 import { type AgentRuntime, ENTER_AFTER_QUIET_MS } from '../agents/runtime';
 import type { SliceListener } from '../audio/slices';
 import type { Transcriber } from '../transcription/transcriber';
+import { createHandOvers, type HandOver, type HandOvers } from './hand-overs';
 import type { TicketHold } from './holds';
 import { type Halt, halted, NOT_STARTED, PAUSED, type Recording, recordingFacts, resumed } from './recording';
 import { isSilenceFiller } from './silence';
@@ -77,6 +79,10 @@ export interface SessionHostDeps {
   sliceHeard?(): void;
   /** The tickets the session's grilling agents hold in a project folder (`readTicketHolds`); none when left out. */
   holds?(folder: string, sessionId: string): Promise<readonly TicketHold[]>;
+  /** A meeting agent's outcomes file in the session, as written so far (`readOutcomes`); nothing when left out. */
+  outcomes?(folder: string, sessionId: string, agentId: AgentId): Promise<string | undefined>;
+  /** Told each outcome once, the first time the host reads it, for the screens to show. */
+  outcomeSeen?(agentId: AgentId, outcome: SeenOutcome): void;
   /** Releases on the store the tickets the session's meeting agents still hold when it ends; none when left out. */
   releaseTickets?: ReleaseTickets;
   /** Told what went wrong outside any call, for the screens to show: the held tickets could not be read. */
@@ -145,14 +151,22 @@ export interface SessionHost {
   state(): SessionState | null;
   /**
    * The ticket a meeting agent works on: the newest it holds in this session (`grillo-meeting`, "Holding a ticket
-   * in this session"). Null before a session, or while the agent holds none.
+   * in this session"). Null before a session, or while the agent holds none. This call and the two below each read
+   * afresh what the agent handed the screen: an outcome any of them reads first is announced once and counted.
    */
   ticketAtHand(agentId: AgentId): Promise<number | null>;
   /**
-   * The question a meeting agent says it asks on its ticket at hand (`resources/skills/README.md`, Agent-to-screen
-   * protocol). Null before a session, while it holds no ticket, or until it has said.
+   * The question a meeting agent says it asks on its ticket at hand, with its code, the answers it offers and the
+   * moment the host first saw it (`resources/skills/README.md`, Agent-to-screen protocol). Null before a session,
+   * while it holds no ticket, or until it has said; anything malformed counts as not said.
    */
   questionAtHand(agentId: AgentId): Promise<QuestionAtHand | null>;
+  /**
+   * The last thing a meeting agent says happened in this meeting, with the moment the host first saw it: an answer
+   * recorded or not (and why), a question skipped, or, while it holds no ticket, that nothing fits the people here or
+   * that everything for them is answered. Null before a session or until it has said.
+   */
+  lastOutcome(agentId: AgentId): Promise<SeenOutcome | null>;
 }
 
 interface RunningSession {
@@ -171,6 +185,8 @@ interface RunningSession {
   source: CaptureSource;
   /** When the last slice that held speech arrived, as an ISO time. */
   lastSpeechAt: string | null;
+  /** What the meeting agents handed the screen in this meeting, and the questions counted from it. */
+  handOvers: HandOvers;
 }
 
 interface AgentBox {
@@ -323,15 +339,33 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     }
   }
 
-  /** The agent's ticket at hand: the newest it holds in this session; none before a session or a hold. */
-  async function newestHold(agentId: AgentId): Promise<TicketHold | undefined> {
+  /** The agent's outcomes file; one that cannot be read says nothing, and the meeting goes on. */
+  async function writtenOutcomes(folder: string, sessionId: string, agentId: AgentId): Promise<string | undefined> {
+    try {
+      return await deps.outcomes?.(folder, sessionId, agentId);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * What the agent hands the screen now, read from its hold folders and its outcomes file in its project folder; none
+   * before a session, or when the session ended while they were read. An outcome read for the first time is announced.
+   */
+  async function handOverOf(agentId: AgentId): Promise<HandOver | undefined> {
     const agent = deps.agents.list().find(({ id }) => id === agentId);
     if (agent === undefined) throw new SessionError('unknown-agent', `No running agent with id '${String(agentId)}'`);
     const { holds } = deps;
-    if (!session || !holds) return undefined;
-    const { id } = session;
-    const held = await fromStore('Grillo could not read the tickets held in this session', () => holds(agent.folder, id));
-    return held.filter((hold) => hold.agentId === agentId).sort((a, b) => b.heldAt - a.heldAt)[0];
+    const current = session;
+    if (!current || !holds) return undefined;
+    const [held, written] = await Promise.all([
+      fromStore('Grillo could not read the tickets held in this session', () => holds(agent.folder, current.id)),
+      writtenOutcomes(agent.folder, current.id, agentId),
+    ]);
+    if (session !== current) return undefined;
+    const handOver = current.handOvers.read(agentId, held.filter((hold) => hold.agentId === agentId), written, now());
+    for (const outcome of handOver.newOutcomes) deps.outcomeSeen?.(agentId, outcome);
+    return handOver;
   }
 
   function knownBox(agentId: AgentId): AgentBox {
@@ -633,6 +667,7 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
       lines: current.entries.map((entry) => ({ ...entry })),
       lastSpeechAt: current.lastSpeechAt,
       waitingSeconds: (heard - transcribed - silent - dropped) * SLICE_SECONDS,
+      questions: current.handOvers.counts(),
     };
   }
 
@@ -660,6 +695,7 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
           recording: NOT_STARTED,
           source: DEFAULT_SOURCE,
           lastSpeechAt: null,
+          handOvers: createHandOvers(),
         };
         session = current;
         for (const id of channels) {
@@ -846,11 +882,13 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
       return session ? snapshot(session) : null;
     },
     async ticketAtHand(agentId) {
-      return (await newestHold(agentId))?.ticket ?? null;
+      return (await handOverOf(agentId))?.ticket ?? null;
     },
     async questionAtHand(agentId) {
-      const hold = await newestHold(agentId);
-      return hold?.question ? { ticket: hold.ticket, ...hold.question } : null;
+      return (await handOverOf(agentId))?.question ?? null;
+    },
+    async lastOutcome(agentId) {
+      return (await handOverOf(agentId))?.outcome ?? null;
     },
   };
 }
