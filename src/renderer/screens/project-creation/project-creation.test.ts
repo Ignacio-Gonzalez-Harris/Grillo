@@ -905,7 +905,7 @@ describe('project creation: starting the grilling agent again', () => {
 });
 
 describe('project creation: editing the structure of an existing project', () => {
-  it('opens on the project\'s structure, saves the edits to structure.json and starts /grillo-prd regenerate', async () => {
+  it('opens on the project\'s structure, saves the edits to structure.json and starts /grillo-prd regenerate sections-changed', async () => {
     const { store, starts, root, navigate, open } = app();
     const project = 'example-org/sample-project-1';
     await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-1' } });
@@ -921,7 +921,7 @@ describe('project creation: editing the structure of an existing project', () =>
 
     expect((await store.getStructure(project)).sections.at(-1)).toEqual({ name: 'Sample added section', note: '' });
     expect(starts).toEqual([
-      { kind: 'grilling', folder: '/memory/Grillo/example-org/sample-project-1', firstMessage: '/grillo-prd regenerate', title: 'Grilling · PRD' },
+      { kind: 'grilling', folder: '/memory/Grillo/example-org/sample-project-1', firstMessage: '/grillo-prd regenerate sections-changed', title: 'Grilling · PRD' },
     ]);
     expect(navigate).toHaveBeenCalledWith('prd', { project });
   });
@@ -948,7 +948,7 @@ describe('project creation: editing the structure of an existing project', () =>
       'Sample added section',
     ]);
     expect(starts).toEqual([
-      expect.objectContaining({ firstMessage: '/grillo-prd regenerate renamed: [["Assumptions","Assumptions and risks"]]' }),
+      expect.objectContaining({ firstMessage: '/grillo-prd regenerate sections-changed renamed: [["Assumptions","Assumptions and risks"]]' }),
     ]);
   });
 
@@ -976,14 +976,14 @@ describe('project creation: editing the structure of an existing project', () =>
       click(root, 'Save and regenerate');
       await until(() => navigate.mock.calls.length > 0, 'the PRD view');
 
-      expect(starts).toEqual([expect.objectContaining({ firstMessage: '/grillo-prd regenerate renamed: [["Assumptions","Open risks"]]' })]);
+      expect(starts).toEqual([expect.objectContaining({ firstMessage: '/grillo-prd regenerate sections-changed renamed: [["Assumptions","Open risks"]]' })]);
       expect(settings.get(KEPT_RENAMES_KEY, [])).toEqual([]);
     });
 
     it.each([
-      ['no further rename sends the kept pair', null, '/grillo-prd regenerate renamed: [["Assumptions","Open risks"]]'],
-      ['a further rename of the same section sends one joined pair', 'Known risks', '/grillo-prd regenerate renamed: [["Assumptions","Known risks"]]'],
-      ['a rename back to the first name sends the plain command', 'Assumptions', '/grillo-prd regenerate'],
+      ['no further rename sends the kept pair', null, '/grillo-prd regenerate sections-changed renamed: [["Assumptions","Open risks"]]'],
+      ['a further rename of the same section sends one joined pair', 'Known risks', '/grillo-prd regenerate sections-changed renamed: [["Assumptions","Known risks"]]'],
+      ['a rename back to the first name sends the command with no pair', 'Assumptions', '/grillo-prd regenerate sections-changed'],
     ])('reopened and saved again: %s', async (_case, renamedAgain, firstMessage) => {
       const context = await renamedWhileRefused();
       const { root, starts, navigate } = context;

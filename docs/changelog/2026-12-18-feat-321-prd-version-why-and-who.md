@@ -1,0 +1,1 @@
+The PRD writer keeps why each version was written and who asked, and reports how far it is, so the PRD page can say both; versions written before still read, and an older Grillo still reads the new ones.

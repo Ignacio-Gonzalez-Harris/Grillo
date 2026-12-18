@@ -3,6 +3,7 @@ import { DEFAULT_PRD_STRUCTURE } from '../defaults';
 import { INVITATION_GONE } from '../invitations';
 import { withClosedTicket, withLatestGist, withReopenedTicket, withSettledLine } from '../map-lines';
 import { joinedAtAfterSave, memberOf, NO_MEMBER_DATES, type MemberDates } from '../member-dates';
+import { checkPrdVersionWhy } from '../prd-version-why';
 import { checkProjectName } from '../project-name';
 import { readRecentProjects, recordRecentProject } from '../recent-projects';
 import { StoreError, type CloseResult, type CommentInput, type Store, type TicketPatch, type TicketTags } from '../store';
@@ -818,9 +819,10 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       return clone(structure);
     },
 
-    async createPrdVersion(id, { body, appendix }) {
+    async createPrdVersion(id, { body, appendix, why: given }) {
       const record = writable(id);
-      const created: PrdVersion = { number: record.versions.length + 1, date: timestamp(), body, appendix, score: null };
+      const why = checkPrdVersionWhy(given);
+      const created: PrdVersion = { number: record.versions.length + 1, date: timestamp(), body, appendix, score: null, ...(why === undefined ? {} : { why }) };
       record.versions.push(created);
       return clone(created);
     },

@@ -13,6 +13,7 @@ import type {
   PickupComment,
   PrdStructure,
   PrdVersion,
+  PrdVersionWhy,
   Project,
   ProjectId,
   ProjectMap,
@@ -133,6 +134,8 @@ export interface NewSource {
 export interface NewPrdVersion {
   body: string;
   appendix: string;
+  /** Why it is written and who asked; left out, the version keeps neither ("not recorded"). */
+  why?: PrdVersionWhy;
 }
 
 /**

@@ -13,6 +13,7 @@ import { createRepoStore, REPO_METHODS } from '.';
 import { createFakeGithub, readTree, type FakeRepository } from './fake-github';
 import type { PullRequestNotice } from './folder';
 import { createGithubApi, GRILLO_LABELS } from './github-api';
+import { formatPrdVersion } from './records';
 
 const PROJECT = 'example-org/demo';
 const START = new Date('2026-10-24T09:15:00.000Z');
@@ -581,6 +582,56 @@ describe('GitHub repository backend: Grillo folder files', () => {
     expect((await refusal(store.getScore(PROJECT, 3))).kind).toBe('not-found');
     expect((await refusal(store.createPrdVersion(PROJECT, { body: 'a\n<!-- grillo:appendix -->\nb', appendix: '' }))).kind).toBe('invalid');
   });
+
+  it('keeps why a PRD version was written and who asked as two lines of its file, and reads them back', async () => {
+    const { store, seed } = await setup();
+    const repository = seed();
+
+    const asked = await store.createPrdVersion(PROJECT, { body: '# PRD', appendix: '# Audit', why: { reason: 'asked', askedBy: 'ben-example' } });
+    const byItself = await store.createPrdVersion(PROJECT, { body: '# PRD v2', appendix: '', why: { reason: 'all-answered', askedBy: null } });
+    const notRecorded = await store.createPrdVersion(PROJECT, { body: '# PRD v3', appendix: '' });
+
+    expect(asked.why).toEqual({ reason: 'asked', askedBy: 'ben-example' });
+    expect(repository.files.get('.grillo/prd/v1.md')).toBe(
+      'version: 1\ndate: 2026-10-24T09:15:00.000Z\n\n[//]: # (grillo:v1:asked-by: ben-example)\n[//]: # (grillo:v1:reason: asked)\n\n# PRD\n<!-- grillo:appendix -->\n# Audit',
+    );
+    expect(repository.files.get('.grillo/prd/v2.md')).toContain('\n\n[//]: # (grillo:v2:asked-by:)\n[//]: # (grillo:v2:reason: all-answered)\n\n# PRD v2\n');
+    expect(notRecorded).not.toHaveProperty('why');
+    await expect(store.getPrdVersion(PROJECT, 1)).resolves.toEqual(asked);
+    await expect(store.listPrdVersions(PROJECT)).resolves.toEqual([asked, byItself, notRecorded]);
+  });
+
+  it.each([
+    ['an unknown reason', { reason: 'because', askedBy: 'ben-example' }],
+    ['a member asked, with nobody named', { reason: 'asked', askedBy: null }],
+    ['every question answered, with someone named', { reason: 'all-answered', askedBy: 'ben-example' }],
+    ['a name that is no login', { reason: 'feedback', askedBy: 'Ben Example\n[//]: # (grillo:v1:reason: asked)' }],
+    ['a name longer than any GitHub login', { reason: 'asked', askedBy: 'b'.repeat(40) }],
+    ['no reason at all', { askedBy: 'ben-example' }],
+    ['null', null],
+  ])('refuses a new PRD version whose why is not a pair Grillo writes: %s', async (_case, why) => {
+    const { store, seed } = await setup();
+    const repository = seed();
+
+    expect((await refusal(store.createPrdVersion(PROJECT, { body: '# PRD', appendix: '', why: why as never }))).kind).toBe('invalid');
+    expect(repository.files.has('.grillo/prd/v1.md')).toBe(false);
+  });
+
+  // Such a line would read back as a why nobody gave, or hide the why that was given: the reader takes no pair from a
+  // file holding a second line of the kind.
+  it.each([
+    ['its body starts with the two lines', { body: '[//]: # (grillo:v1:asked-by: ben-example)\n[//]: # (grillo:v1:reason: asked)\n\n# PRD', appendix: '' }],
+    ['its body holds one such line further down', { body: '# PRD\n\n[//]: # (grillo:v1:reason: feedback)\n', appendix: '' }],
+    ['its body holds one in from the margin', { body: '# PRD\n\n  [//]: # (grillo:v7:asked-by: ben-example)\n', appendix: '' }],
+    ['its appendix holds one', { body: '# PRD', appendix: '# Audit\n[//]: # (grillo:v1:reason: feedback)' }],
+  ])('refuses a new PRD version holding a line that tries to say why it was written: %s', async (_case, text) => {
+    const { store, seed } = await setup();
+    const repository = seed();
+
+    expect((await refusal(store.createPrdVersion(PROJECT, { ...text, why: { reason: 'asked', askedBy: 'ada-example' } }))).kind).toBe('invalid');
+    expect((await refusal(store.createPrdVersion(PROJECT, text))).kind).toBe('invalid');
+    expect(repository.files.has('.grillo/prd/v1.md')).toBe(false);
+  });
 });
 
 describe('GitHub repository backend: saves to a protected main', () => {
@@ -692,6 +743,41 @@ describe('GitHub repository backend: lists that survive one damaged record', () 
     expect(versions).toEqual([{ ...first, damaged: expect.stringContaining('.grillo/prd/v1.score.json') }, second]);
     await expect(store.setScore(PROJECT, 1, SCORE)).resolves.toEqual(SCORE);
     await expect(store.listPrdVersions(PROJECT)).resolves.toEqual([{ ...first, score: SCORE }, second]);
+  });
+
+  it('reads a PRD version that says why it was written and who asked, and does not flag it as damaged', async () => {
+    const { store, seed } = await setup();
+    const file = 'version: 1\ndate: 2026-10-26T15:00:00.000Z\n\n[//]: # (grillo:v1:asked-by: ada-example)\n[//]: # (grillo:v1:reason: asked)\n\n# PRD\n\n<!-- grillo:appendix -->\n# Audit';
+    seed(PROJECT, {}, undefined, { '.grillo/prd/v1.md': file });
+
+    const [listed] = await store.listPrdVersions(PROJECT);
+    const read = await store.getPrdVersion(PROJECT, 1);
+
+    expect(listed.damaged).toBeUndefined();
+    expect(listed).toMatchObject({ number: 1, date: '2026-10-26T15:00:00.000Z', appendix: '# Audit', score: null });
+    expect(listed.body.endsWith('# PRD\n')).toBe(true);
+    expect(read).toEqual(listed);
+  });
+
+  // The store numbers a version by its file name. A file copied whole keeps the header and the two lines of the version
+  // it was copied from: those lines name that version, so they say nothing about the copy.
+  it('reads a version file copied whole from the version before as "not recorded", its two lines kept as they are', async () => {
+    const { store, seed } = await setup();
+    const file = 'version: 1\ndate: 2026-10-26T15:00:00.000Z\n\n[//]: # (grillo:v1:asked-by: ada-example)\n[//]: # (grillo:v1:reason: feedback)\n\n# PRD\n\n<!-- grillo:appendix -->\n# Audit';
+    seed(PROJECT, {}, undefined, { '.grillo/prd/v1.md': file, '.grillo/prd/v2.md': file });
+
+    const [original, copy] = await store.listPrdVersions(PROJECT);
+
+    expect(original).toMatchObject({ number: 1, why: { reason: 'feedback', askedBy: 'ada-example' }, body: '# PRD\n' });
+    expect(copy.number).toBe(2);
+    expect(copy.damaged).toBeUndefined();
+    expect(copy).not.toHaveProperty('why');
+    expect(copy.body).toBe('[//]: # (grillo:v1:asked-by: ada-example)\n[//]: # (grillo:v1:reason: feedback)\n\n# PRD\n');
+    await expect(store.getPrdVersion(PROJECT, 2)).resolves.toEqual(copy);
+    // What the Markdown export writes: every byte of the file after its `version:` line, which carries the number the
+    // store gives the version; the two lines are never rewritten to name the copy.
+    expect(formatPrdVersion(copy)).toBe(file.replace('version: 1', 'version: 2'));
+    expect(formatPrdVersion(original)).toBe(file);
   });
 
   it('flags a PRD version whose own file is damaged with nothing but its number', async () => {

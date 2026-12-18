@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { runProcess } from '../../gh';
 import { DEFAULT_PRD_STRUCTURE } from '../../defaults';
 import { joinedAtAfterSave, memberOf, NO_MEMBER_DATES } from '../../member-dates';
+import { checkPrdVersionWhy } from '../../prd-version-why';
 import { checkProjectName, projectDescriptionOf } from '../../project-name';
 import { readRecentProjects, recordRecentProject } from '../../recent-projects';
 import { StoreError, type NewMember, type Store, type StoreMethod } from '../../store';
@@ -34,6 +35,7 @@ import {
   formatSource,
   formatStructure,
   holdsAppendixMarker,
+  holdsWhyLine,
   parseMembers,
   parsePrdVersion,
   parseProjectName,
@@ -277,7 +279,7 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
   async function unscoredVersionIn(files: FolderReader, number: number): Promise<PrdVersion> {
     const path = GRILLO_FILES.version(number);
     const content = isVersionNumber(number) ? await files.read(path) : null;
-    return { ...parsePrdVersion(content ?? refuse('not-found', `No PRD version ${String(number)}`), path), number, score: null };
+    return { ...parsePrdVersion(content ?? refuse('not-found', `No PRD version ${String(number)}`), path, number), number, score: null };
   }
 
   async function versionIn(files: FolderReader, number: number): Promise<PrdVersion> {
@@ -575,12 +577,16 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
       const fields = fieldsOf(input, 'a new PRD version');
       const body = checkText(fields.body, 'body');
       const appendix = checkText(fields.appendix, 'appendix');
+      const why = checkPrdVersionWhy(fields.why);
       if (holdsAppendixMarker(body)) {
         refuse('invalid', 'A PRD body cannot hold the appendix marker line');
       }
+      if (holdsWhyLine(body) || holdsWhyLine(appendix)) {
+        refuse('invalid', 'A PRD version cannot hold a line that starts like the two lines saying why it was written');
+      }
       return save(id, async (files) => {
         const number = await nextNumber(files, GRILLO_FILES.prd, 'v', '.md');
-        const version: PrdVersion = { number, date: timestamp(), body, appendix, score: null };
+        const version: PrdVersion = { number, date: timestamp(), body, appendix, score: null, ...(why === undefined ? {} : { why }) };
         return { changes: [{ path: GRILLO_FILES.version(number), content: formatPrdVersion(version) }], message: `grillo: add PRD version ${number}`, result: version };
       });
     },

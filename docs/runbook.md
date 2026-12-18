@@ -250,9 +250,11 @@ Open), the two ways in, **New project** and **Connect existing**, and **Pending 
   another repository", which goes back to Where with every answer kept.
 - **Editing the structure later.** The PRD view's "Edit structure and regenerate" opens this screen with the
   project (`{ project: '<owner>/<repo>' }`): edit the sections, then "Save and regenerate" saves
-  `.grillo/structure.json` and starts a grilling agent with `/grillo-prd regenerate`; Cancel goes back unsaved.
+  `.grillo/structure.json` and starts a grilling agent with `/grillo-prd regenerate sections-changed`; Cancel goes
+  back unsaved. The word `sections-changed` tells the writer why the version is written (see PRD, below).
   When sections were renamed (each row is followed, so moving rows does not count), the first message names them:
-  `/grillo-prd regenerate renamed: [["Assumptions","Assumptions and risks"]]`, JSON `[old name, new name]` pairs.
+  `/grillo-prd regenerate sections-changed renamed: [["Assumptions","Assumptions and risks"]]`, JSON
+  `[old name, new name]` pairs.
   The writer then moves the old name's tickets to the new name, keeps the section's text from the latest version,
   opens no ticket for it and writes a new version. A section added and named is not a rename: it gets its ticket.
 - **A rename whose writer could not be started** (Claude Code missing, say) is not lost: from the save until a writer
@@ -1065,6 +1067,22 @@ and regenerate the PRD on the PRD tab ([The PRD view](#the-prd-view) below).
 - **What it writes:** the next version `.grillo/prd/v<n>.md` on `main`, numbered and dated. An earlier version is
   never changed; when another laptop saves a version at the same moment, yours takes the next number and both are
   kept.
+- **Why and who:** each version says why it was written and who asked, in two lines after its header lines:
+  `[//]: # (grillo:v<n>:asked-by: <login>)` and `[//]: # (grillo:v<n>:reason: <reason>)`, both naming the version.
+  The reason comes from the command:
+  `/grillo-prd` is `all-answered` (nobody asked, so the first line is `[//]: # (grillo:v<n>:asked-by:)`),
+  `/grillo-prd regenerate` is `asked`, `/grillo-prd regenerate sections-changed` is `sections-changed` and
+  `/grillo-prd feedback` is `feedback`. No screen shows them yet. A version written before these lines, or whose two
+  lines are not exactly that (lines copied from another version name that version, so they count for nothing), reads
+  as "not recorded" and still opens; nothing stored is rewritten. An older Grillo
+  on the same project still reads the new versions: the lines are Markdown comments, so it shows nothing of them.
+- **How far the writing is:** while it writes, the writer keeps `.git/prd-writing` in the project folder (inside
+  `.git`, never committed): its tab, the version number, which of four steps it is on (`reading-answers`,
+  `reading-discussions`, `writing-sections`, `adding-sources`) and which section. It removes the file once the
+  version is saved. Grillo's main process reads the file for the window every two seconds: the step and the section
+  while that tab runs, "stopped" when the file is left behind and the tab is gone, and no progress when the file is
+  missing or is anything else. No screen shows it yet. A file left behind by a writer that stopped goes away when
+  the next writer saves a version, or delete it by hand: `rm .git/prd-writing` in the project folder.
 - **Codes:** every statement ends with the codes of the answers it rests on, `[S4, Q12.3]` (source 4, question 3 of
   ticket 12), or `[no source]` when no answer supports it. The audit appendix at the end lists every cited source and
   question with who, when, where and the exact words, then every `[no source]` statement under Unsourced.
@@ -1077,8 +1095,9 @@ and regenerate the PRD on the PRD tab ([The PRD view](#the-prd-view) below).
   `resources/skills/grillo-prd/` and `resources/skills/grillo-wayfinder/` into `.claude/skills/`, start `claude`
   there and type `/grillo-prd`. Never use a real transcript or customer text.
 - **Developers:** `npx vitest run resources/skills/grillo-prd` checks the skill's frontmatter and commands against
-  the catalogue, the version format it teaches, and its fixture of a project after one round of feedback with
-  `resources/skills/grillo-prd/prd-check.ts`: version numbers, codes on every statement, sections resting on
+  the catalogue, the version format it teaches, the two lines each command sets, the progress file its commands
+  write (run in bash and read back by Grillo's own reader), and its fixture of a project after one round of feedback
+  with `resources/skills/grillo-prd/prd-check.ts`: version numbers, codes on every statement, sections resting on
   decisions, and an appendix listing every cited code word for word.
 
 ### The PRD view
@@ -1097,10 +1116,12 @@ this laptop). A screen may open it on another project.
   its entry in the audit appendix; `[no source]` is marked in amber. Raw HTML in a version is shown as text, and
   images as links: nothing in a PRD runs or loads.
 - **Versions:** every kept version, numbered and dated, each with **Open**, **Markdown** and **HTML**.
-- **Export:** **Download Markdown** saves the stored file `.grillo/prd/v<n>.md` as it is; **Download HTML** saves one
+- **Export:** **Download Markdown** saves the stored file `.grillo/prd/v<n>.md` as it is, the two lines saying why
+  it was written and who asked included; **Download HTML** saves one
   self-contained page (styles inlined from the liquid glass tokens, nothing fetched) that opens in any browser. Files
   are named `<repo>-prd-v<n>.md` and `.html`; Grillo asks where to save them.
-- **Regenerate** starts `/grillo-prd regenerate` in a new "Grilling · PRD" tab and shows Writing; it is greyed while
+- **Regenerate** starts `/grillo-prd regenerate` (the plain command: a member asked for the version) in a new
+  "Grilling · PRD" tab and shows Writing; it is greyed while
   a writer is working. Section renames kept after a refused writer start are sent with it, once (see the structure
   editor under The project screen). **Edit structure and regenerate** opens the structure editor on the Project tab.
   **Talk to an agent about this PRD** starts `/grillo-prd feedback` in a "Grilling · PRD feedback" tab and opens it.
