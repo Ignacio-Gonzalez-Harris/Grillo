@@ -95,7 +95,13 @@ interface Closing {
   onlyFromInside?: boolean;
 }
 
-/** The handle of a block: closing removes it, gives focus back when focus was in it (or nowhere) and tells the caller once. */
+/** The open menus and pop-overs, so a block that closes can close those inside it first. */
+const openHanging = new Set<OverlayHandle>();
+
+/**
+ * The handle of a block: closing first closes the menus and pop-overs open inside it, then removes it, gives focus back
+ * when focus was in it (or nowhere) and tells the caller once.
+ */
 function handleFor<T extends HTMLElement>(root: T, closing: Closing): OverlayHandle<T> {
   let open = true;
   return {
@@ -104,6 +110,7 @@ function handleFor<T extends HTMLElement>(root: T, closing: Closing): OverlayHan
     close: () => {
       if (!open) return;
       open = false;
+      for (const inner of [...openHanging]) if (inner.root !== root && root.contains(inner.root)) inner.close();
       const active = document.activeElement;
       const focusWasLost = !closing.onlyFromInside && (active === null || active === document.body);
       const focusWasInside = active !== null && root.contains(active);
@@ -215,6 +222,8 @@ export function openConfirmBox(options: ConfirmBoxOptions): OverlayHandle<HTMLDi
   box.setAttribute('aria-labelledby', titleId);
   box.setAttribute('aria-describedby', textId);
   const layer = element('div', ['modal-host'], [element('div', ['scrim'], [box])]);
+  // A click on the words or the dim layer gives focus to the layer, not the page, so Escape and Tab still reach it.
+  layer.tabIndex = -1;
 
   const handle = handleFor(layer, {
     trail,
@@ -240,8 +249,13 @@ export function openConfirmBox(options: ConfirmBoxOptions): OverlayHandle<HTMLDi
 
 // ---------- Pop-over and menu: they hang under the control that opened them ----------
 
-/** Places a control that opens a menu or a pop-over: the open block hangs under it. */
-export function popoverHost(control: HTMLElement): HTMLSpanElement {
+/**
+ * Places a control that opens a menu or a pop-over: the open block hangs under it. The control is marked closed from the
+ * start, and says what it opens when `opens` is given, so a screen reader announces it before its first press.
+ */
+export function popoverHost(control: HTMLElement, opens?: 'menu' | 'dialog'): HTMLSpanElement {
+  control.setAttribute('aria-expanded', 'false');
+  if (opens) control.setAttribute('aria-haspopup', opens);
   return element('span', ['popover-host'], [control]);
 }
 
@@ -283,9 +297,12 @@ function hangUnder<T extends HTMLElement>(opener: HTMLElement, root: T, popup: '
       opener.setAttribute('aria-expanded', 'false');
       opener.removeAttribute('aria-controls');
       openFrom.delete(opener);
+      openHanging.delete(handle);
     },
     onClose: options.onClose,
   });
+  // A click on its words or on a choice that is off gives focus to the block, not the page, so its keys still work.
+  root.tabIndex = -1;
   opener.setAttribute('aria-haspopup', popup);
   opener.setAttribute('aria-expanded', 'true');
   opener.setAttribute('aria-controls', root.id);
@@ -293,6 +310,7 @@ function hangUnder<T extends HTMLElement>(opener: HTMLElement, root: T, popup: '
   document.addEventListener('pointerdown', outsideClick, true);
   closeOnEscape(root, handle.close);
   openFrom.set(opener, handle);
+  openHanging.add(handle);
   return handle;
 }
 
@@ -311,12 +329,7 @@ export function openPopover(opener: HTMLElement, options: PopoverOptions): Overl
   root.setAttribute('aria-labelledby', title.id);
   const handle = hangUnder(opener, root, 'dialog', options);
   if (!handle.isOpen()) return handle;
-  const first = focusablesIn(root)[0];
-  if (first) first.focus();
-  else {
-    root.tabIndex = -1;
-    root.focus();
-  }
+  (focusablesIn(root)[0] ?? root).focus();
   return handle;
 }
 
@@ -335,15 +348,16 @@ export interface MenuOptions extends HangingOptions {
   items: MenuItem[];
 }
 
+/** Where each key moves focus from choice `at`; `at` is -1 when focus is on the menu itself, not on a choice. */
 const MENU_KEYS: Record<string, (at: number, count: number) => number> = {
   ArrowDown: (at, count) => (at + 1) % count,
-  ArrowUp: (at, count) => (at - 1 + count) % count,
+  ArrowUp: (at, count) => (at <= 0 ? count - 1 : at - 1),
   Home: () => 0,
   End: (_at, count) => count - 1,
 };
 
 /**
- * Opens a menu under its control, with focus on the first choice. The arrow keys move round the choices, Home and End
+ * Opens a menu under its control, with focus on the first choice (on the menu when every choice is off). The arrow keys move round the choices, Home and End
  * jump to the ends; Escape closes it and Tab closes it and goes on. Picking a choice closes the menu and gives focus back
  * to the opener before the choice runs, so a confirm box the choice opens returns there too.
  */
@@ -383,7 +397,7 @@ export function openMenu(opener: HTMLElement, options: MenuOptions): OverlayHand
     event.preventDefault();
     choices[move(choices.indexOf(document.activeElement as HTMLButtonElement), choices.length)].focus();
   });
-  choices[0]?.focus();
+  (choices[0] ?? root).focus();
   return handle;
 }
 

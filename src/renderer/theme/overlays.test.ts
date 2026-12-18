@@ -30,6 +30,17 @@ function pointerDownOn(target: Element): void {
   target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
 }
 
+/**
+ * A click as Chromium handles focus, which the test browser does not do by itself: focus moves to the nearest element
+ * at or around the target that can take it, and to the page when there is none.
+ */
+function click(target: Element): void {
+  const holder = target.closest<HTMLElement>('[tabindex]:not(:disabled), button:not(:disabled), a[href], input:not(:disabled), select, textarea');
+  if (holder) holder.focus();
+  else (document.activeElement as HTMLElement | null)?.blur();
+  pointerDownOn(target);
+}
+
 function focused(): Element | null {
   return document.activeElement;
 }
@@ -110,6 +121,29 @@ describe('the confirm box', () => {
     expect(focused()).toBe(opener);
   });
 
+  it.each([
+    ['its words', '.modal > p'],
+    ['the dim layer', '.scrim'],
+  ])('still holds Tab and closes on Escape after a click on %s took focus off its buttons', (_where, selector) => {
+    const { opener } = page();
+    const box = confirmFrom(opener);
+    const [cancel, verb] = buttonsOf(box.root);
+    const spot = box.root.querySelector(selector) as Element;
+
+    click(spot);
+    expect(focused()).not.toBe(document.body);
+    press('Tab');
+    expect(focused()).toBe(cancel);
+    click(spot);
+    press('Tab', { shiftKey: true });
+    expect(focused()).toBe(verb);
+    click(spot);
+    press('Escape');
+
+    expect(box.isOpen()).toBe(false);
+    expect(focused()).toBe(opener);
+  });
+
   it('runs the action and closes when the verb is pressed, once however often it is pressed', () => {
     const { opener } = page();
     const onConfirm = vi.fn();
@@ -181,6 +215,31 @@ describe('the confirm box', () => {
   });
 });
 
+describe('a block closed from code while a menu or a pop-over inside it is open', () => {
+  it.each([
+    ['a confirm box', (): { root: HTMLElement; close: () => void } => openConfirmBox(confirmOptions())],
+    ['a side panel', (): { root: HTMLElement; close: () => void } => openSidePanel({ title: 'Help', body: ['Words.'] })],
+  ])('closes the menu and the pop-over inside %s first, so neither waits for the next click anywhere', (_block, openBlock) => {
+    page();
+    const block = openBlock();
+    const place = (block.root.querySelector('.modal') ?? block.root) as HTMLElement;
+    const more = button('More');
+    const chip = button('S4');
+    place.append(popoverHost(more), popoverHost(chip));
+    const onMenuClose = vi.fn();
+    const onPopoverClose = vi.fn();
+    const menu = openMenu(more, { name: 'More', items: [{ label: 'Rename', onSelect: () => undefined }], onClose: onMenuClose });
+    const pop = openPopover(chip, { title: 'S4', body: ['Words.'], onClose: onPopoverClose });
+
+    block.close();
+
+    expect([menu.isOpen(), pop.isOpen()]).toEqual([false, false]);
+    expect([onMenuClose.mock.calls.length, onPopoverClose.mock.calls.length]).toEqual([1, 1]);
+    pointerDownOn(document.body);
+    expect([onMenuClose.mock.calls.length, onPopoverClose.mock.calls.length]).toEqual([1, 1]);
+  });
+});
+
 describe('the menu', () => {
   function menuFrom(opener: HTMLElement, items: MenuItem[], extra: { right?: boolean } = {}): ReturnType<typeof openMenu> {
     opener.focus();
@@ -231,6 +290,37 @@ describe('the menu', () => {
     });
 
     expect(visits).toEqual([send, close, rename, close, send, rename, rename, close]);
+  });
+
+  it('takes focus itself when every choice is off, and still closes on Escape', () => {
+    const opener = hostedOpener();
+    const menu = menuFrom(opener, [
+      { label: 'Merge', onSelect: () => undefined, disabled: true },
+      { label: 'Split', onSelect: () => undefined, disabled: true },
+    ]);
+
+    expect(focused()).toBe(menu.root);
+    expect(press('ArrowDown').defaultPrevented).toBe(false);
+    press('Escape');
+
+    expect(menu.isOpen()).toBe(false);
+    expect(focused()).toBe(opener);
+  });
+
+  it('keeps the keys working after a click on a choice that is off: ArrowUp reaches the last choice', () => {
+    const menu = menuFrom(hostedOpener(), sampleItems());
+    const items = buttonsOf(menu.root);
+
+    click(items[1]);
+    expect(focused()).toBe(menu.root);
+    press('ArrowUp');
+    expect(focused()).toBe(items[3]);
+    click(items[1]);
+    press('ArrowDown');
+    expect(focused()).toBe(items[0]);
+    click(items[1]);
+    press('Escape');
+    expect(menu.isOpen()).toBe(false);
   });
 
   it('closes on Escape, says so on its opener and gives focus back to it, without closing a box it sits in', () => {
@@ -294,6 +384,18 @@ describe('the menu', () => {
     expect(second.isOpen()).toBe(false);
   });
 
+  it.each([
+    ['a menu', 'menu', 'menu'],
+    ['a pop-over', 'dialog', 'dialog'],
+    ['a block it does not name', undefined, null],
+  ] as const)('marks a control placed to open %s as closed before it ever opens', (_kind, kind, haspopup) => {
+    const control = button('More');
+    popoverHost(control, kind);
+
+    expect(control.getAttribute('aria-expanded')).toBe('false');
+    expect(control.getAttribute('aria-haspopup')).toBe(haspopup);
+  });
+
   it('refuses an opener that is not placed in a pop-over host, since the menu could not hang under it', () => {
     const loose = button('More');
     document.body.append(loose);
@@ -348,10 +450,12 @@ describe('the pop-over', () => {
     expect(focused()).toBe(elsewhere);
   });
 
-  it('closes on Escape and gives focus back to its control', () => {
+  it('closes on Escape and gives focus back to its control, also after a click on its words took focus off its button', () => {
     const chip = sourceChip();
     const pop = openPopover(chip, { title: 'Source S4', body: ['Words.', button('See all sources')] });
 
+    click(pop.root.querySelector('strong') as Element);
+    expect(focused()).toBe(pop.root);
     press('Escape');
 
     expect(pop.isOpen()).toBe(false);
@@ -561,6 +665,11 @@ describe('the look of the blocks that sit over a page', () => {
     expect(sheet.indexOf('\n.undo-strip {')).toBeGreaterThan(-1);
     expect(sheet.lastIndexOf(`\n${opening}`)).toBeGreaterThan(sheet.indexOf('\n.undo-strip {'));
     expect(rule).toContain('.popover, .menu, .modal, .side-panel, .undo-strip { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--color-glass-fill-strong-fallback); }');
+  });
+
+  // The test browser draws no focus ring, so this reads the rule.
+  it('draws no focus ring round a whole block that takes focus itself: the prototype draws none', () => {
+    expect(sharedRules()).toContain('\n:is(.modal-host, .popover, .menu, .side-panel):focus-visible { outline: none; }');
   });
 
   // The test browser can switch on no contrast theme, so this reads the rule.
