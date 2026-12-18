@@ -10,8 +10,16 @@ export class IdentityError extends Error {
   }
 }
 
-/** gh's own exit code for "you must sign in first". */
-const GH_AUTH_REQUIRED_EXIT = 4;
+/** gh's own exit code for "you must sign in first": it holds no sign-in and asked GitHub nothing. */
+export const GH_AUTH_REQUIRED_EXIT = 4;
+/**
+ * A question to github.com, by name: without a host gh asks its default server, which is a company GitHub server
+ * for some members, and Grillo keeps every project on github.com.
+ */
+export function askGitHub(path: string): string[] {
+  return ['api', path, '--hostname', 'github.com'];
+}
+
 /** GitHub refused the stored sign-in (revoked or expired). */
 const UNAUTHORIZED = /HTTP 401/;
 
@@ -37,7 +45,7 @@ function nonEmptyText(value: unknown): string | null {
 
 /** The primary address. GitHub lists it only to a sign-in allowed to read it; null otherwise. */
 async function primaryEmail(runner: ProcessRunner): Promise<string | null> {
-  const result = await runner.run('gh', ['api', 'user/emails']);
+  const result = await runner.run('gh', askGitHub('user/emails'));
   if (!result.found || result.exitCode !== 0) return null;
   const emails = parseJson(result.stdout);
   if (!Array.isArray(emails)) return null;
@@ -56,7 +64,7 @@ export interface IdentityReader {
 export function createIdentityReader(runner: ProcessRunner): IdentityReader {
   return {
     async identity() {
-      const result = await runner.run('gh', ['api', 'user']);
+      const result = await runner.run('gh', askGitHub('user'));
       if (!result.found) throw new IdentityError('not-installed');
       if (result.exitCode === GH_AUTH_REQUIRED_EXIT || UNAUTHORIZED.test(result.stderr)) {
         throw new IdentityError('signed-out');

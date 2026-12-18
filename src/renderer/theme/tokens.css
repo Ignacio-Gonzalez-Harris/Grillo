@@ -33,10 +33,14 @@
   --color-text-disabled: #8d9a93; /* Text of a disabled control. */
   --color-text-on-accent: #ffffff; /* Text on an accent-filled button. */
   --color-text-on-danger: #ffffff; /* Text on the red Recording banner and danger buttons. */
+  --color-accent-text: #136832;   /* Links and text on a soft accent fill: 5.0:1 or better on glass, where --color-accent falls short (WCAG 1.4.3). */
+  --color-success-text: #14633a;  /* Text on a soft success fill ("Done", "Settled"): 5.3:1 or better on glass. */
+  --color-warning-text: #7a4a00;  /* Text on a soft warning fill ("Needs you"): 5.6:1 or better on glass. */
+  --color-danger-text: #a61b1b;   /* Text on a soft danger fill ("Failed", "Live"): 5.2:1 or better on glass. */
 
   /* ---------- Lines ---------- */
   --color-divider: rgba(24, 38, 30, 0.1);   /* Hairline between rows and sections. */
-  --color-input-border: rgba(24, 38, 30, 0.2); /* Border of text fields, selects and checkboxes. */
+  --color-input-border: rgba(24, 38, 30, 0.5); /* Border of text fields, selects, checkboxes and buttons: half strength, so a control's edge reaches 3:1 on glass (WCAG 1.4.11). */
   --color-input-fill: rgba(255, 255, 255, 0.7); /* Fill of text fields on glass. */
 
   /* ---------- Accent and status ---------- */
@@ -45,20 +49,22 @@
   --color-accent-soft: rgba(27, 141, 68, 0.13); /* Selected row, active tab underlay, info notes. */
   --color-success: #1d8a4c;                   /* "Signed in", "answered", all-green. */
   --color-success-soft: rgba(29, 138, 76, 0.13); /* Success badge background. */
-  --color-warning: #b36b00;                   /* Needs attention, but not broken: update offer, greyed-out reason. */
+  --color-warning: #b36b00;                   /* Needs your attention, but not broken: fills, dots and edges only. Text uses --color-warning-text. */
   --color-warning-soft: rgba(230, 150, 20, 0.16); /* Warning badge background. */
   --color-danger: #d42a2a;                    /* Error, missing requirement, the Recording banner. */
   --color-danger-soft: rgba(212, 42, 42, 0.12); /* Error badge background. */
-  --color-attention-dot: #f08c00;             /* The dot on an agent tab: "this agent is waiting for you". */
-  --color-focus-ring: rgba(27, 141, 68, 0.45); /* Keyboard focus outline. */
+  --color-attention-dot: #b85c00;             /* The dot beside "Needs you": darkened to reach 3:1 on glass, and never shown without those words. */
+  --color-focus-ring: #18803d;                /* Keyboard focus outline: solid, so it reaches 3:1 on glass (WCAG 2.4.11). */
   --color-disabled-fill: rgba(24, 38, 30, 0.06); /* Fill of a disabled control. */
+  --color-scrim: rgba(24, 38, 30, 0.35);      /* Dim layer between a modal and the page: separates them without relying on blur. */
+  --color-banner-stopped: #18261e;            /* Band of a paused or stopped recording: dark, so "off" differs from the red "on" by more than its hue and never vanishes. */
 
-  /* ---------- Domain tag chips (one hue per declared domain, cycled in order) ---------- */
-  --color-tag-1: rgba(47, 111, 237, 0.14);   /* First declared domain. */
-  --color-tag-2: rgba(140, 70, 220, 0.14);   /* Second declared domain. */
-  --color-tag-3: rgba(20, 150, 120, 0.15);   /* Third declared domain. */
-  --color-tag-4: rgba(220, 120, 30, 0.15);   /* Fourth declared domain. */
-  --color-tag-none: rgba(24, 38, 30, 0.08);  /* The "no domain" tag. */
+  /* ---------- Subject tag chips (one hue per declared subject, cycled in order) ---------- */
+  --color-tag-1: rgba(47, 111, 237, 0.14);   /* First declared subject. */
+  --color-tag-2: rgba(140, 70, 220, 0.14);   /* Second declared subject. */
+  --color-tag-3: rgba(20, 150, 120, 0.15);   /* Third declared subject. */
+  --color-tag-4: rgba(220, 120, 30, 0.15);   /* Fourth declared subject. */
+  --color-tag-none: rgba(24, 38, 30, 0.08);  /* The "anyone" tag (no subject). */
 
   /* ---------- Terminal panel (release 1 agent view) ---------- */
   --color-terminal-bg: rgba(14, 24, 18, 0.9);  /* Terminal background: dark smoked glass. */
@@ -98,12 +104,15 @@
   /* ---------- Sizes ---------- */
   --size-nav-width: 260px;      /* Prototype navigation column width (prototype only). */
   --size-content-max: 1180px;   /* Widest a screen's content grows. */
-  --size-side-column: 300px;    /* Side column: version list, ticket list, meeting controls. */
-  --size-control-height: 36px;  /* Height of buttons, inputs and tabs. */
+  --size-side-column: 300px;    /* Side column: version list, meeting controls; doubled for a side panel or a modal. */
+  --size-list-column: 360px;    /* Ticket list column on the Tickets page: wide enough for a two-line row. */
+  --size-doc-measure: 72ch;     /* Widest a line of the PRD document runs, for comfortable reading. */
+  --size-control-height: 36px;  /* Height of buttons, inputs and navigation items. */
+  --size-control-height-s: 32px; /* Smallest a click target gets: small buttons, segmented controls, a chip's close button (WCAG 2.5.8 with a margin, touch laptops). */
   --size-switch-width: 36px;    /* Toggle switch track width. */
   --size-switch-height: 20px;   /* Toggle switch track height. */
   --size-switch-knob: 14px;     /* Toggle switch knob diameter. */
-  --size-dot: 8px;              /* Status dot and the "waiting for you" tab dot. */
+  --size-dot: 8px;              /* Status dot, and the height of a progress bar. */
   --size-logo: 20px;            /* The Grillo logo beside the name in the title bar. */
   --size-terminal-min: 260px;   /* Minimum height of a terminal panel. */
   --size-textarea-min: 96px;    /* Minimum height of a multi-line text field. */
@@ -117,14 +126,16 @@
   /* ---------- Typography ---------- */
   --font-family-ui: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif; /* System UI font on Windows and Mac, no download. */
   --font-family-mono: "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace; /* Terminal and code. */
-  --font-size-s: 12px;   /* Badges, hints, dates. */
-  --font-size-m: 14px;   /* Body text and controls. */
+  --font-size-s: 13px;   /* Pills, timestamps and table headers only: never text a person must read to act. */
+  --font-size-m: 15px;   /* Body text, labels, hints, reasons and controls: readers are not technical and the explanations are long. */
   --font-size-l: 17px;   /* Panel headings. */
   --font-size-xl: 22px;  /* Screen headings. */
+  --font-size-question: 28px; /* The current question on the meeting page and the answer form: read from across a room. */
   --font-size-display: 60px; /* The product name in the download site's hero. */
   --font-weight-regular: 400; /* Body text. */
   --font-weight-strong: 600;  /* Headings, labels, primary buttons. */
 
   /* ---------- Motion (used only when the system allows it: prefers-reduced-motion no-preference) ---------- */
   --duration-drift: 30s;      /* One loop of the download site's drifting backdrop glow. */
+  --duration-spin: 1s;        /* One turn of the spinner that shows "working, not stuck". */
 }

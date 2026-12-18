@@ -1,0 +1,1 @@
+The laptop check now also checks Git, tells "no internet" apart from "signed out", names a check that ran out of time and gives a short details text to copy, so set-up and Settings can show the truth.
