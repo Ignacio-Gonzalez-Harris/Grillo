@@ -11,15 +11,16 @@ Every screen sits in one window: the header, the tab bar, the screen's title, an
   its visibility); then, on the right, your name (hover over it for your GitHub name), Help and Settings.
   - **The project button** opens the project list (where you open, create or join a project). It shows the name the
     store gives the project; until the store answers, or when it cannot, it shows `<owner>/<repo>` and no pill, so a
-    pill is only ever one the store confirmed. A very long name is cut short with "…", so Help and Settings always
-    stay in the window. Each project's answers are kept for that project: switching project never shows the
+    pill is only ever one the store confirmed. A very long name is cut short with "…". In a narrow window the
+    header wraps onto a second line rather than letting anything overlap; the pill always keeps its words. Each project's answers are kept for that project: switching project never shows the
     previous project's pill.
   - **Settings** opens the setup check (until the Settings page is built) and **Help** opens the support agent
     (until the Help panel is built). Each is marked as the current page while its screen is open.
   - **Four headers.** On the very first start, until set-up is finished: the logo and "Grillo" only, and no tab bar.
     With no project open (the project list, the setup check, an agent's page that names no project): your name,
     Help and Settings, but no project button. In the New project steps, once that screen uses it: a slim header
-    with the title, "Step n of 4" and Close, and no tab bar. In a project: everything.
+    with the title, "Step n of 4" and Close, and no tab bar (a screen that asks for it without its own words shows
+    its title, and Close opens the project list). In a project: everything.
 - **The tab bar**, left to right: Map, Tickets and PRD; then one tab per running agent; then "+". With many agent
   tabs the tabs scroll sideways. The Project and Setup tabs are gone: where this run-book says "the Project tab",
   use the project button in the header (or, with no project open, Settings and then Continue); for Setup, press
