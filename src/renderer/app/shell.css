@@ -27,7 +27,6 @@
   padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + var(--space-4));
 }
 .app-header :is(a, button, input, select, textarea, [role="button"], [tabindex]) { -webkit-app-region: no-drag; app-region: no-drag; }
-.app-header [hidden] { display: none; }
 .app-header .logo { width: var(--size-icon); height: var(--size-icon); flex: none; }
 .app-header .app-name { font-weight: var(--font-weight-strong); flex: none; }
 .app-header .person { color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -39,6 +38,8 @@
 .project-switcher:hover, .project-switcher[aria-expanded="true"] { border-color: var(--color-accent); }
 .project-switcher .project-name { font-size: var(--font-size-l); font-weight: var(--font-weight-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .project-switcher .caret { color: var(--color-text-muted); }
+/* Last, so a part of the header that is not shown stays hidden whatever its own display. */
+.app-header [hidden], .app-header .popover-host[hidden] { display: none; }
 
 /* The title row the shell draws above a screen that does not draw its own yet. */
 .page-head { padding: var(--space-5) var(--space-5) 0; }

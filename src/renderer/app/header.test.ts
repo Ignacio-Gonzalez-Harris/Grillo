@@ -386,4 +386,17 @@ describe('the header: the window drag area', () => {
     expect([...header(root).querySelectorAll('button')].map(region)).toEqual(['no-drag', 'no-drag', 'no-drag', 'no-drag']);
     expect(getComputedStyle(headerButton(root, 'Close')).display).toBe('none');
   });
+
+  it('draws no part of the header that is not shown, the project button included', () => {
+    for (const sheet of ['../theme/tokens.css', '../theme/glass.css', 'shell.css']) {
+      const style = document.createElement('style');
+      style.textContent = readFileSync(resolve(__dirname, sheet), 'utf8');
+      document.head.append(style);
+    }
+    const root = start(registry(screen('project-creation')), fakeGrillo().grillo);
+    shell?.navigate('project-creation');
+    const drawn = [...header(root).children].filter((part) => getComputedStyle(part).display !== 'none');
+
+    expect(drawn.map((part) => part.className)).toEqual(['logo', 'app-name', 'spacer', 'btn sm quiet', 'btn sm quiet']);
+  });
 });
