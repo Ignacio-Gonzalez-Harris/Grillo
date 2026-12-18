@@ -85,6 +85,11 @@ export interface SessionHostDeps {
   outcomeSeen?(agentId: AgentId, outcome: SeenOutcome): void;
   /** Releases on the store the tickets the session's meeting agents still hold when it ends; none when left out. */
   releaseTickets?: ReleaseTickets;
+  /**
+   * Told when the session changed before a call has answered: a meeting that ends says recording stopped and every
+   * agent off at once, before it spends seconds releasing the tickets still held.
+   */
+  changed?(): void;
   /** Told what went wrong outside any call, for the screens to show: the held tickets could not be read. */
   report?(message: string): void;
   /** The clock the recording state and the line times read; the computer's when left out. */
@@ -119,11 +124,15 @@ export interface SessionHost {
   captureStopped(reason: StopReason): Promise<void>;
   /** Picks the sound source the meeting records next; refused while it records. */
   setSource(source: CaptureSource): Promise<void>;
-  /** Stops the recording, closes every channel and forgets the session. */
+  /** Stops the recording, closes every channel, says so at once (`changed`), then releases tickets and forgets the session. */
   endSession(): Promise<void>;
-  /** Open: each transcribed slice is written into the agent's input box, without Enter. */
+  /**
+   * Open: each transcribed slice is written into the agent's input box, without Enter. Opening is refused
+   * (`not-recording`) unless the meeting records and is not ending; closing works at any time. A channel opened
+   * stays open over a pause of the same meeting, and every channel closes when a meeting ends or starts.
+   */
   setChannel(agentId: AgentId, open: boolean): Promise<void>;
-  /** The agents whose channel is open, in opening order, with or without a session running. */
+  /** The agents whose channel is open, in opening order. */
   channels(): AgentId[];
   /** Types `session: <file>` into a meeting agent, channel open or not; once per agent and session. */
   tellSession(agentId: AgentId): Promise<void>;
@@ -285,6 +294,8 @@ async function withinOutlierLimit(transcriber: Transcriber, pcm: Int16Array): Pr
 export function createSessionHost(deps: SessionHostDeps): SessionHost {
   let session: RunningSession | undefined;
   let starting = false;
+  /** True from the moment `endSession` is called until it has answered. */
+  let ending = false;
   const boxes = new Map<AgentId, AgentBox>();
   /** The agents whose channel is open, in opening order. */
   const channels: AgentId[] = [];
@@ -395,6 +406,13 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     box.open = false;
     const at = channels.indexOf(box.id);
     if (at >= 0) channels.splice(at, 1);
+  }
+
+  function closeEveryChannel(): void {
+    for (const id of [...channels]) {
+      const box = boxes.get(id);
+      if (box) closeChannel(box);
+    }
   }
 
   function inBox<T>(box: AgentBox, write: () => T | Promise<T>): Promise<T> {
@@ -698,10 +716,8 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
           handOvers: createHandOvers(),
         };
         session = current;
-        for (const id of channels) {
-          const box = boxes.get(id);
-          if (box) tellSession(box, current);
-        }
+        // Nobody hears a meeting they were not turned on in: every agent starts it off.
+        closeEveryChannel();
         return snapshot(current);
       } finally {
         starting = false;
@@ -770,14 +786,17 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
 
     async endSession() {
       const current = running();
-      await halt(current, PAUSED);
-      for (const id of [...channels]) {
-        const box = boxes.get(id);
-        if (box) closeChannel(box);
+      ending = true;
+      try {
+        await halt(current, PAUSED);
+        closeEveryChannel();
+        deps.changed?.();
+        await releaseLeftTickets(current);
+        await storeQueue;
+        session = undefined;
+      } finally {
+        ending = false;
       }
-      await releaseLeftTickets(current);
-      await storeQueue;
-      session = undefined;
     },
 
     async setChannel(agentId, open) {
@@ -788,6 +807,9 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
         return;
       }
       const box = knownBox(agentId);
+      if (!stopListening || ending) {
+        throw new SessionError('not-recording', 'An agent hears the meeting only while it is being recorded');
+      }
       if (!box.open) {
         box.open = true;
         channels.push(box.id);

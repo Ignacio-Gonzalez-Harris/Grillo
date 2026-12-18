@@ -5,7 +5,7 @@ import { FakePty } from '../../../main/features/agents/fake-pty';
 import { ENTER_AFTER_QUIET_MS } from '../../../main/features/agents/runtime';
 import { createSliceBus } from '../../../main/features/audio/slices';
 import { announcingTranscriber, registerSessionChannels } from '../../../main/features/session/channels';
-import { createSessionHost, type SessionHost } from '../../../main/features/session/session';
+import { createSessionHost, type SessionHost, type SessionHostDeps } from '../../../main/features/session/session';
 import { createMainIpc } from '../../../main/ipc/bridge';
 import { createFakeIpc } from '../../../main/ipc/fake-ipc';
 import { createMemoryStore } from '../../../main/store/memory';
@@ -56,7 +56,7 @@ let shell: Shell | undefined;
  * and the real live session behind their IPC (the slice bus in place of the microphone, a made-up transcriber), and
  * the shell showing the agent tab.
  */
-async function app(screen: ScreenModule = screenWithFakeTerminals()) {
+async function app(screen: ScreenModule = screenWithFakeTerminals(), deps: Partial<Pick<SessionHostDeps, 'holds' | 'releaseTickets'>> = {}) {
   vi.useFakeTimers({ now: NOW, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
   const fake = createFakeIpc();
   const ipc = createMainIpc(fake.main, () => [fake.window]);
@@ -73,10 +73,11 @@ async function app(screen: ScreenModule = screenWithFakeTerminals()) {
   });
   const store = createMemoryStore({ now: () => new Date() });
   const bus = createSliceBus();
-  // Wired as src/main/features/session/ipc.ts wires it: each slice heard and each slice transcribed announce the session.
+  // Wired as src/main/features/session/ipc.ts wires it: each slice heard and each slice transcribed announce the
+  // session, and so does a meeting that ends, before it releases the tickets still held.
   const changed = () => ipc.send('session:changed', host.state());
   const transcriber = announcingTranscriber({ transcribe: (pcm) => Promise.resolve(`Sample words ${pcm[0]}.`) }, changed);
-  const host: SessionHost = createSessionHost({ store, slices: bus, transcriber, agents: runtime, sliceHeard: changed });
+  const host: SessionHost = createSessionHost({ ...deps, store, slices: bus, transcriber, agents: runtime, sliceHeard: changed, changed });
   registerSessionChannels(ipc, host);
   await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-1' } });
   const folder = await store.openProjectFolder(PROJECT);
@@ -277,6 +278,56 @@ describe('"Hears the meeting": who hears', () => {
     expect(typedSince(pty)).toBe('');
   });
 
+  it('leaves the page the moment the meeting ends, while the tickets still held are slowly released, and the next meeting starts with it off', async () => {
+    let letGo = () => undefined as void;
+    const slowRelease = () => new Promise<void>((resolve) => (letGo = resolve));
+    const { host, session, hearsSwitch, startAgent, open, startRecording, say } = await app(undefined, {
+      holds: async () => [],
+      releaseTickets: slowRelease,
+    });
+    const { id, pty } = await startAgent();
+    await startRecording();
+    await open(id);
+    await flip(hearsSwitch() as HTMLInputElement, true);
+
+    const ending = session.endSession();
+    await settle();
+    expect(hearsSwitch()).toBeNull();
+    await expect(session.setChannel(id, true)).rejects.toThrow(SessionError);
+    expect(host.channels()).toEqual([]);
+    letGo();
+    await ending;
+    await settle();
+
+    await startRecording();
+    expect(hearsSwitch()?.checked).toBe(false);
+    expect(host.channels()).toEqual([]);
+    typedSince(pty);
+    await say();
+    expect(typedSince(pty)).toBe('');
+  });
+
+  it('when recording stops before the page has heard of it, turning it on is refused and the page falls back to what the session says', async () => {
+    const { host, hearsSwitch, startAgent, open, startRecording, say } = await app();
+    const { id, pty } = await startAgent();
+    await startRecording();
+    await open(id);
+    const box = hearsSwitch() as HTMLInputElement;
+    // Paused on the host itself, so no word of it reaches the window before the person's click does.
+    await host.pause();
+    expect(hearsSwitch()).toBe(box);
+
+    await flip(box, true);
+
+    expect(host.channels()).toEqual([]);
+    expect(hearsSwitch()).toBeNull();
+    typedSince(pty);
+    await host.resume();
+    await say();
+    expect(typedSince(pty)).toBe('');
+    expect(hearsSwitch()?.checked).toBe(false);
+  });
+
   it('when recording stops while it is on, the agent gets nothing more at once; in the same meeting the session keeps the choice and the switch shows it again', async () => {
     const { host, session, hearsSwitch, startAgent, open, startRecording, say } = await app();
     const { id, pty } = await startAgent();
@@ -325,21 +376,19 @@ describe('"Hears the meeting": the page shows what the session says', () => {
     expect(hearsSwitch()?.checked).toBe(false);
   });
 
-  it('shows a choice the session already held when recording starts as it is, and turns it off', async () => {
+  it('is off when recording starts, even when something asked to turn the agent on before the meeting', async () => {
     const { host, session, hearsSwitch, startAgent, open, startRecording } = await app();
     const { id } = await startAgent();
     await open(id);
-    await session.setChannel(id, true);
+    await expect(session.setChannel(id, true)).rejects.toThrow(SessionError);
     await settle();
     expect(host.state()).toBeNull();
     expect(hearsSwitch()).toBeNull();
 
     await startRecording();
-    expect(hearsSwitch()?.checked).toBe(true);
-    await flip(hearsSwitch() as HTMLInputElement, false);
 
-    expect(host.channels()).toEqual([]);
     expect(hearsSwitch()?.checked).toBe(false);
+    expect(host.channels()).toEqual([]);
   });
 
   it.each([

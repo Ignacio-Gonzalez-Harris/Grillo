@@ -739,6 +739,10 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
       getComputedStyle(view.chat().querySelector(selector) as HTMLElement).display;
     const closed = ['.chat-channel', 'pre.terminal', '.chat-hint'].map(display);
 
+    // An agent is turned on to hear a meeting only while it is recorded.
+    await view.host.startSession(PROJECT);
+    await view.host.tickConsent(HOST);
+    await view.host.setRecording(true);
     await view.host.setChannel(id, true);
     // The session channels announce a change after each call; the test called the host directly, so it announces.
     view.ipc.send('session:changed', null);

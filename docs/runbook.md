@@ -415,8 +415,11 @@ Each agent shows in its own tab: click the agent's name on the tab bar.
   goes when recording is paused, stops by itself or the meeting ends, without the page being reopened. It is off
   until you turn it on. While it is on, the agent gets what is said in the meeting as text (see The live session,
   below); the moment recording stops, nothing more reaches any agent. When the meeting ends, every agent is turned
-  off, so the next meeting starts with nobody hearing; after a pause in the same meeting an agent you had turned on
-  hears again, and the switch shows on. The switch always shows what the session says, also when the meeting's
+  off and the switch leaves the page at once, even while Grillo is still releasing the meeting's tickets; every
+  meeting also starts with every agent off, so nobody hears a meeting they were not turned on in. An agent can be
+  turned on only while the meeting records: a click that arrives just after recording stopped is refused, and the
+  page shows what is true. After a pause in the same meeting an agent you had turned on hears again, and the switch
+  shows on. The switch always shows what the session says, also when the meeting's
   Listen turned it on. If a change does not go through, the switch goes back and words under it say so: "Not turned
   on: this agent does not hear the meeting." or "Not turned off: this agent still hears the meeting.", then the
   reason. If Grillo cannot check either, it says "Grillo cannot tell right now whether this agent hears the

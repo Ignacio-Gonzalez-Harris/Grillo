@@ -121,7 +121,7 @@ interface Rig {
 let now: Date;
 
 async function rig(
-  overrides: Partial<Pick<SessionHostDeps, 'holds' | 'outcomes' | 'outcomeSeen' | 'releaseTickets' | 'report'>> & { store?: SessionStore } = {},
+  overrides: Partial<Pick<SessionHostDeps, 'holds' | 'outcomes' | 'outcomeSeen' | 'releaseTickets' | 'report' | 'changed'>> & { store?: SessionStore } = {},
 ): Promise<Rig> {
   now = new Date(START);
   const store = createMemoryStore({ now: () => now });
@@ -1154,33 +1154,130 @@ describe('grilling session: per-agent channels', () => {
     expect(setup.agents.typed.get('a1')).toEqual([]);
   });
 
-  it('lists the open channels with no session running as well as during one', async () => {
-    const setup = await rig();
-    setup.agents.add('a1', 'a2');
+  it('lists the open channels in opening order', async () => {
+    const { host } = await channelRig('a1', 'a2');
 
-    await setup.host.setChannel('a2', true);
-    await setup.host.setChannel('a1', true);
-    expect(setup.host.channels()).toEqual(['a2', 'a1']);
-    await setup.host.startSession(PROJECT);
-    await setup.host.setChannel('a2', false);
+    await host.setChannel('a2', true);
+    await host.setChannel('a1', true);
+    expect(host.channels()).toEqual(['a2', 'a1']);
+    await host.setChannel('a2', false);
 
-    expect(setup.host.channels()).toEqual(['a1']);
+    expect(host.channels()).toEqual(['a1']);
   });
 
-  it('tells agents whose channel is already open about a session started later, once each', async () => {
+  it('starts every meeting with every agent off, whatever was asked between meetings, and tells none of them the new session', async () => {
     const setup = await rig();
     setup.agents.add('a1');
-    await setup.host.setChannel('a1', true);
-    expect(setup.agents.typed.get('a1')).toEqual([]);
 
+    await setup.host.setChannel('a1', true).catch(() => undefined);
     const starting = setup.host.startSession(PROJECT);
     await settle();
     await starting;
-    await setup.host.setChannel('a1', false);
-    await setup.host.setChannel('a1', true);
-    await settle();
 
-    expect(setup.agents.typed.get('a1')).toEqual(['session: .grillo/sessions/2026-10-24-091500.md', ENTER]);
+    expect(setup.host.channels()).toEqual([]);
+    expect(setup.host.state()?.channels).toEqual([]);
+    expect(setup.agents.typed.get('a1')).toEqual([]);
+  });
+
+  describe('turning an agent on while nothing records', () => {
+    /** The ticket release at the end of a meeting, held until the test lets it go, as a slow GitHub would. */
+    function slowRelease(): { releaseTickets: SessionHostDeps['releaseTickets']; letGo: () => void } {
+      let letGo = () => undefined as void;
+      const releaseTickets = () => new Promise<void>((resolve) => (letGo = resolve));
+      return { releaseTickets, letGo: () => letGo() };
+    }
+
+    it.each([
+      ['no session runs', async (setup: Rig) => void setup],
+      ['the session has not recorded yet', async (setup: Rig) => {
+        await setup.host.startSession(PROJECT);
+        await setup.host.tickConsent(HOST);
+      }],
+      ['a person paused the recording', async (setup: Rig) => {
+        await setup.host.startSession(PROJECT);
+        await setup.host.tickConsent(HOST);
+        await setup.host.resume();
+        await setup.host.pause();
+      }],
+      ['the recording stopped by itself', async (setup: Rig) => {
+        await setup.host.startSession(PROJECT);
+        await setup.host.tickConsent(HOST);
+        await setup.host.resume();
+        await setup.host.captureStopped('microphone');
+      }],
+    ])('is refused when %s, and the agent gets nothing', async (_case, reach) => {
+      const setup = await rig();
+      setup.agents.add('a1');
+      await reach(setup);
+
+      expect(await refusal(setup.host.setChannel('a1', true))).toBe('not-recording');
+      await settle();
+
+      expect(setup.host.channels()).toEqual([]);
+      expect(setup.agents.typed.get('a1')).toEqual([]);
+    });
+
+    it('is refused while the session ends, even while recording is turned on again before it has', async () => {
+      const slow = slowRelease();
+      const setup = await rig({ holds: async () => [], releaseTickets: slow.releaseTickets });
+      await setup.host.startSession(PROJECT);
+      await setup.host.tickConsent(HOST);
+      await setup.host.resume();
+      setup.agents.add('a1');
+
+      const ending = setup.host.endSession();
+      await settle();
+      expect(await refusal(setup.host.setChannel('a1', true))).toBe('not-recording');
+      await setup.host.resume();
+      expect(await refusal(setup.host.setChannel('a1', true))).toBe('not-recording');
+      slow.letGo();
+      await ending;
+
+      expect(setup.host.channels()).toEqual([]);
+      expect(setup.agents.typed.get('a1')).toEqual([]);
+    });
+
+    it('turns an agent off at any time', async () => {
+      const { host, agents } = await channelRig('a1');
+      await host.setChannel('a1', true);
+      const pausing = host.pause();
+      await settle();
+      await pausing;
+
+      await host.setChannel('a1', false);
+
+      expect(host.channels()).toEqual([]);
+      expect(agents.typed.get('a1')).toEqual(['session: .grillo/sessions/2026-10-24-091500.md', ENTER]);
+    });
+
+    it('says recording stopped and every agent off before it releases the tickets still held, which may take a while', async () => {
+      const slow = slowRelease();
+      const steps: string[] = [];
+      const setup = await rig({
+        holds: async () => [],
+        releaseTickets: async (...args) => {
+          steps.push('release');
+          await slow.releaseTickets?.(...args);
+        },
+        changed: () => {
+          const state = setup.host.state();
+          steps.push(`said: recording ${String(state?.recording)}, channels [${String(state?.channels)}]`);
+        },
+      });
+      await setup.host.startSession(PROJECT);
+      await setup.host.tickConsent(HOST);
+      await setup.host.resume();
+      setup.agents.add('a1');
+      await setup.host.setChannel('a1', true);
+
+      const ending = setup.host.endSession();
+      await settle();
+
+      expect(steps).toEqual(['said: recording false, channels []', 'release']);
+      slow.letGo();
+      await ending;
+      expect(setup.host.state()).toBeNull();
+    });
   });
 
   it('closes the channel of an agent that has gone, and the other channels go on', async () => {
