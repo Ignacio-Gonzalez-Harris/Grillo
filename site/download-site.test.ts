@@ -29,17 +29,21 @@ const REPOSITORY = publishedRepository();
 const RELEASES_PAGE = `https://github.com/${REPOSITORY}/releases/latest`;
 const DOWNLOADS = `https://github.com/${REPOSITORY}/releases/download/v1.0.0`;
 
+/** A made-up installer size in bytes, as GitHub reports one for every asset; the page must never show it. */
+const SAMPLE_SIZE = 119_537_664;
+
 /** A made-up GitHub "latest release" answer, shaped like the REST API's. */
 function sampleRelease() {
+  const asset = (name: string) => ({ name, size: SAMPLE_SIZE, browser_download_url: `${DOWNLOADS}/${name}` });
   return {
     tag_name: 'v1.0.0',
     published_at: '2026-10-22T09:30:00Z',
     assets: [
-      { name: 'latest.yml', browser_download_url: `${DOWNLOADS}/latest.yml` },
-      { name: 'Grillo-Setup-1.0.0.exe.blockmap', browser_download_url: `${DOWNLOADS}/Grillo-Setup-1.0.0.exe.blockmap` },
-      { name: 'Grillo-Setup-1.0.0.exe', browser_download_url: `${DOWNLOADS}/Grillo-Setup-1.0.0.exe` },
-      { name: 'Grillo-1.0.0-universal-mac.zip', browser_download_url: `${DOWNLOADS}/Grillo-1.0.0-universal-mac.zip` },
-      { name: 'Grillo-1.0.0-universal.dmg', browser_download_url: `${DOWNLOADS}/Grillo-1.0.0-universal.dmg` },
+      asset('latest.yml'),
+      asset('Grillo-Setup-1.0.0.exe.blockmap'),
+      asset('Grillo-Setup-1.0.0.exe'),
+      asset('Grillo-1.0.0-universal-mac.zip'),
+      asset('Grillo-1.0.0-universal.dmg'),
     ],
   };
 }
@@ -72,24 +76,37 @@ function isShown(window: Window, selector: string): boolean {
   return shown[0];
 }
 
-function releaseLine(window: Window): string {
-  return window.document.querySelector('[data-release-line]')?.textContent ?? '';
-}
-
-function releaseBadge(window: Window, installers: 'signed' | 'unsigned'): string {
-  return window.document.querySelector(`[data-release-badge="${installers}"]`)?.textContent ?? '';
+function text(window: Window, selector: string): string {
+  return texts(window, selector)[0] ?? '';
 }
 
 function texts(window: Window, selector: string): string[] {
   return [...window.document.querySelectorAll(selector)].map((element) => element.textContent?.replace(/\s+/g, ' ').trim() ?? '');
 }
 
-/** The download buttons in page order: which system each is for, and whether it is filled as the visitor's own. */
-function downloadButtons(window: Window): { system: string | null; own: boolean }[] {
-  return [...window.document.querySelectorAll('a[data-download]')].map((button) => ({
-    system: button.getAttribute('data-download'),
-    own: button.classList.contains('dl-btn-own'),
-  }));
+/** The filled download buttons and the text links to the other system's download, each named by its system. */
+function downloads(window: Window): { buttons: string[]; links: string[] } {
+  const all = [...window.document.querySelectorAll('.dl-hero a[data-download]')];
+  const labelled = (filled: boolean) =>
+    all
+      .filter((download) => download.classList.contains('dl-btn') === filled)
+      .map((download) => `${download.getAttribute('data-download')}: ${download.textContent?.replace(/\s+/g, ' ').trim()}`);
+  return { buttons: labelled(true), links: labelled(false) };
+}
+
+/** Everything a visitor or a screen reader can read on the page: its text, its title and description, its labels. */
+function readableText(window: Window): string {
+  const labels = [...window.document.querySelectorAll('[aria-label], [alt], meta[name="description"]')].flatMap((element) =>
+    ['aria-label', 'alt', 'content'].map((name) => element.getAttribute(name) ?? ''),
+  );
+  return [window.document.title, window.document.body.textContent ?? '', ...labels].join(' ').replace(/\s+/g, ' ');
+}
+
+/** The page after its script read the made-up latest release. */
+function loadPageWithRelease(installers?: 'signed' | 'unsigned'): Window {
+  const page = loadPage(installers);
+  showRelease(documentOf(page), readLatestRelease(sampleRelease(), REPOSITORY));
+  return page;
 }
 
 /** The page's own style blocks, as written. */
@@ -97,22 +114,35 @@ function pageCss(): string {
   return [...PAGE.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((match) => match[1]).join('\n');
 }
 
-/** Removes every `@media (prefers-reduced-motion: no-preference) { ... }` block, braces matched. */
-function withoutMotionAllowedBlocks(css: string): string {
-  const opening = /@media\s*\(\s*prefers-reduced-motion\s*:\s*no-preference\s*\)\s*\{/g;
-  let rest = css;
-  for (let match = opening.exec(rest); match; match = opening.exec(rest)) {
+/** Where a style block that applies only when the visitor's system allows motion opens. */
+const MOTION_ALLOWED = /@media\s*\(\s*prefers-reduced-motion\s*:\s*no-preference\s*\)\s*\{/g;
+/** Where a style block that applies only under a Windows contrast theme opens. */
+const CONTRAST_THEME = /@media\s*\(\s*forced-colors\s*:\s*active\s*\)\s*\{/g;
+
+/** Every `@media ... { ... }` block of the stylesheet that `opening` starts, braces matched: where each starts and ends. */
+function mediaBlocks(css: string, opening: RegExp): { start: number; end: number }[] {
+  const blocks: { start: number; end: number }[] = [];
+  for (const match of css.matchAll(opening)) {
     let depth = 1;
     let end = match.index + match[0].length;
-    while (depth > 0 && end < rest.length) {
-      if (rest[end] === '{') depth += 1;
-      if (rest[end] === '}') depth -= 1;
+    while (depth > 0 && end < css.length) {
+      if (css[end] === '{') depth += 1;
+      if (css[end] === '}') depth -= 1;
       end += 1;
     }
-    rest = rest.slice(0, match.index) + rest.slice(end);
-    opening.lastIndex = match.index;
+    blocks.push({ start: match.index, end });
   }
-  return rest;
+  return blocks;
+}
+
+/** The stylesheet without the blocks `opening` starts. */
+function withoutMediaBlocks(css: string, opening: RegExp): string {
+  return mediaBlocks(css, opening).reduceRight((rest, block) => rest.slice(0, block.start) + rest.slice(block.end), css);
+}
+
+/** Only what the stylesheet says inside the blocks `opening` starts. */
+function insideMediaBlocks(css: string, opening: RegExp): string {
+  return mediaBlocks(css, opening).map((block) => css.slice(block.start, block.end)).join('\n');
 }
 
 const MOTION_PROPERTY = /(?:^|[{;\s])(?:animation|transition)(?:-[a-z-]+)?\s*:/;
@@ -143,6 +173,8 @@ describe('reading the latest release from GitHub', () => {
     ['a release with an empty tag', { ...sampleRelease(), tag_name: 'v' }],
     ['a release with no publish date', { ...sampleRelease(), published_at: null }],
     ['a release with a date that is not a date', { ...sampleRelease(), published_at: 'yesterday' }],
+    ['a release published in a month that does not exist', { ...sampleRelease(), published_at: '2026-13-01T09:30:00Z' }],
+    ['a release published on a day that does not exist', { ...sampleRelease(), published_at: '2026-02-30T09:30:00Z' }],
     ['a release whose assets are missing', { ...sampleRelease(), assets: null }],
     ['a release whose assets are not a list', { ...sampleRelease(), assets: { name: 'Grillo-1.0.0-universal.dmg' } }],
   ])('rejects %s with a release data error', (_case, answer) => {
@@ -151,6 +183,26 @@ describe('reading the latest release from GitHub', () => {
 
   it('skips assets that are empty, unnamed, or link anywhere but this repository’s release downloads', () => {
     const elsewhere = 'https://github.com/someone-else/Grillo/releases/download/v1.0.0/Grillo-Setup-1.0.0.exe';
+    const file = 'Grillo-Setup-1.0.0.exe';
+    const path = `${REPOSITORY}/releases/download/v1.0.0/${file}`;
+    // Links a browser reads differently from how they are written, or that only look like this repository's.
+    const leavingTheRepository = [
+      `https://github.com/${REPOSITORY}/releases/download/..\\..\\..\\..\\other-owner\\other-repo\\releases\\download\\v1/${file}`,
+      `https://github.com/${REPOSITORY}/releases/download/%2e%2e/${file}`,
+      `https://github.com/${REPOSITORY}/releases/download/%2E%2E/${file}`,
+      `https://github.com/${REPOSITORY}/releases/download/v1.0.0/x/../${file}`,
+      `https://github.com/${REPOSITORY}/releases/download//${file}`,
+      `https://github.com@other.example/${path}`,
+      `https://someone:secret@github.com/${path}`,
+      `https://github.com:8443/${path}`,
+      `https://github.com.other.example/${path}`,
+      `https://xgithub.com/${path}`,
+      `https://github.com/${REPOSITORY}/releases/down\tload/v1.0.0/${file}`,
+      `https://github.com/${REPOSITORY}/releases/download/v1.0.0/\n${file}`,
+      `https://github.com/${path}?file=${file}`,
+      `https://github.com/${path}#${file}`,
+      ` https://github.com/${path}`,
+    ];
     const release = {
       ...sampleRelease(),
       assets: [
@@ -161,6 +213,7 @@ describe('reading the latest release from GitHub', () => {
         { name: 'Grillo-Setup-1.0.0.exe', browser_download_url: 'javascript:alert(1)' },
         { name: 'Grillo-Setup-1.0.0.exe', browser_download_url: elsewhere },
         { name: 'Grillo-Setup-1.0.0.exe', browser_download_url: `https://github.com/${REPOSITORY}/../x/Grillo-Setup-1.0.0.exe` },
+        ...leavingTheRepository.map((link) => ({ name: file, browser_download_url: link })),
         { name: 'Grillo-1.0.0-universal.dmg', browser_download_url: `http://github.com/${REPOSITORY}/releases/download/v1.0.0/Grillo-1.0.0-universal.dmg` },
         { name: 'Grillo-1.0.0-universal.dmg', browser_download_url: `${DOWNLOADS}/Grillo-1.0.0-universal.dmg` },
         { name: 'Grillo-1.0.0-universal.dmg', browser_download_url: `${DOWNLOADS}/Grillo-1.0.0-universal.dmg` },
@@ -175,7 +228,7 @@ describe('reading the latest release from GitHub', () => {
 });
 
 describe('the download page', () => {
-  it('before a release is read, sends both download buttons to the releases page and shows the unsigned install steps', () => {
+  it('before a release is read, sends both downloads to the releases page, names no version or day, and shows the unsigned install steps', () => {
     const page = loadPage();
 
     expect(page.document.documentElement.getAttribute('data-repository')).toBe(REPOSITORY);
@@ -185,90 +238,189 @@ describe('the download page', () => {
     expect(page.document.querySelector('a[data-all-releases]')?.getAttribute('href')).toBe(
       `https://github.com/${REPOSITORY}/releases`,
     );
+    expect(text(page, '[data-version-line]')).toBe('Free');
+    expect(page.document.querySelector('[data-release-day]')?.hasAttribute('hidden')).toBe(true);
+    expect(text(page, '[data-release-day]')).toBe('');
     expect(page.document.querySelector('[data-warning="unsigned"]')).toBeNull();
     expect(isShown(page, '.unsigned-only')).toBe(true);
     expect(isShown(page, '.signed-only')).toBe(false);
-    expect(releaseBadge(page, 'unsigned')).toBe('Pilot release');
   });
 
-  it('shows every part of the redesigned landing page: hero, app illustration, features, flow, install and footer', () => {
+  it('says in the hero what Grillo does, what it needs to run, and that this is the pilot version', () => {
     const page = loadPage();
 
     expect(page.document.querySelector('.dl-hero img[src="grillo-logo.png"]')).not.toBeNull();
     expect(texts(page, '.dl-hero h1')).toEqual(['Grillo']);
-    expect(texts(page, '.dl-pitch')).toHaveLength(1);
-    expect(page.document.querySelectorAll('.dl-downloads a[data-download]')).toHaveLength(2);
-    expect(page.document.querySelector('.dl-release [data-release-line]')).not.toBeNull();
-    expect(page.document.querySelector('.dl-release a[data-all-releases]')).not.toBeNull();
-    expect(page.document.querySelector('.dl-hero [data-app-mock]')).not.toBeNull();
+    expect(text(page, '.dl-pitch')).toBe('Grillo turns an idea into a clear written plan for a product.');
+    expect(text(page, '.dl-sub')).toBe(
+      'It asks each expert only the questions they can answer, in a meeting or in their own time, and writes the plan from the answers. A free desktop app for Windows and Mac.',
+    );
+    expect(texts(page, '.dl-cta > .dl-fine:not(.signed-only), .dl-cta > .badge')).toEqual([
+      'Using a Mac? Download for Mac',
+      'Works on Windows and Mac. Capturing the call audio on a Mac needs macOS 14.2 or later.',
+      'Pilot version: shared with a small group first',
+    ]);
+    expect(page.document.querySelector('.dl-hero .badge.warn')).toBeNull();
+    expect(text(page, '.dl-release a[data-all-releases]')).toBe('Older versions');
     expect(page.document.querySelectorAll('.dl-glow span')).toHaveLength(5);
-    expect(texts(page, '.dl-features .dl-feature h3')).toEqual([
-      'Only your questions',
-      'Recorded on your laptop',
-      'Every line has a source',
+  });
+
+  it('shows the app as one believable example with the new words and no codes', () => {
+    const page = loadPage();
+    const picture = page.document.querySelector('.dl-hero [data-app-mock]');
+
+    expect(picture?.getAttribute('role')).toBe('img');
+    expect(picture?.getAttribute('aria-label')).toContain('Clinic booking app');
+    expect(texts(page, '[data-app-mock] .rows > li > .grow')).toEqual([
+      'Opening hours per clinic',
+      'Who may cancel a booking?',
+      'What happens when a doctor is ill?',
     ]);
-    expect(texts(page, '.dl-flow > li h3')).toEqual([
-      'Create a project',
-      'Give the idea',
-      'Tag the questions',
-      'Answer together',
-      'Get the PRD',
+    expect(texts(page, '[data-app-mock] .rows > li > .badge')).toEqual(['✓settled', 'with Ana', 'not asked yet']);
+    expect(page.document.querySelector('[data-app-mock] .code-chip')).toBeNull();
+  });
+
+  it('tells an invited colleague the three things to do and leads to what they need', () => {
+    const page = loadPage();
+    const link = page.document.querySelector('.dl-invited a');
+
+    expect(text(page, '.dl-invited h2')).toBe('Invited by a colleague?');
+    expect(text(page, '.dl-invited p')).toBe(
+      'You do three things: download Grillo, open it and look at its set-up page, then accept the invitation inside Grillo. After that you only answer the questions about your own area.',
+    );
+    expect(link?.textContent).toBe('See what you need');
+    expect(link?.getAttribute('href')).toBe('#dl-before');
+    expect(text(page, 'section[aria-labelledby="dl-before"] #dl-before')).toBe('Three things Grillo needs');
+  });
+
+  it('lists before you start the three things Grillo needs, each with why, and says the visitor installs the two helper programs', () => {
+    const page = loadPage();
+    const row = 'section[aria-labelledby="dl-before"] .dl-need > li';
+
+    expect(texts(page, `${row} h3`)).toEqual([
+      '1. A GitHub account',
+      '2. A Claude subscription',
+      '3. Two helper programs: Claude Code and the GitHub tool',
     ]);
-    for (const step of page.document.querySelectorAll('.dl-flow > li')) expect(step.querySelector('svg')).not.toBeNull();
-    expect(page.document.querySelectorAll('.dl-need li')).toHaveLength(3);
-    expect(page.document.querySelector('[data-warning="unsigned"]')).toBeNull();
-    expect(page.document.querySelector('[data-install="windows"] [data-file="windows"]')).not.toBeNull();
-    expect(page.document.querySelector('[data-install="mac"] [data-file="mac"]')).not.toBeNull();
-    expect(page.document.querySelector('.dl-footer a')?.getAttribute('href')).toBe(`https://github.com/${REPOSITORY}/releases`);
-    expect(page.document.querySelector('.dl-footer')?.textContent).toContain('By Ignacio Gonzalez');
+    expect(texts(page, `${row} .dl-need-text p`)).toEqual([
+      'Where your team’s questions, answers and the finished plan are kept. Free.',
+      'Claude is the AI assistant that asks the questions. Grillo uses your own Claude subscription, on your own laptop.',
+      'You install them yourself. Grillo’s set-up page shows whether each one is connected and, when one is not, says what to do.',
+    ]);
+    expect([...page.document.querySelectorAll(`${row} a`)].map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Create a GitHub account', 'https://github.com/signup'],
+      ['Open claude.com', 'https://claude.com'],
+    ]);
+    expect(text(page, `${row}:last-child .badge`)).toBe('You install these');
   });
 
   it('asks for a GitHub account of any kind, not a company one', () => {
-    const needs = texts(loadPage(), '.dl-need li');
+    const needs = texts(loadPage(), 'section[aria-labelledby="dl-before"] .dl-need > li');
 
-    expect(needs).toContain('A GitHub account.');
+    expect(needs[0]).toContain('A GitHub account');
     expect(needs.join(' ')).not.toMatch(/company/i);
   });
 
-  it('in the pilot, links the latest installers and names them in the release line and the install steps', () => {
-    const page = loadPage('unsigned');
+  it('keeps today’s install steps per system, ending at Grillo’s set-up page', () => {
+    const page = loadPage();
 
-    showRelease(documentOf(page), readLatestRelease(sampleRelease(), REPOSITORY));
+    expect(page.document.querySelector('[data-install="windows"] [data-file="windows"]')).not.toBeNull();
+    expect(page.document.querySelector('[data-install="mac"] [data-file="mac"]')).not.toBeNull();
+    expect(texts(page, '[data-install] .steps > li:last-child')).toEqual([
+      'Open Grillo; its set-up page shows what is connected.',
+      'Open Grillo; its set-up page shows what is connected.',
+    ]);
+  });
+
+  it('explains what Grillo is in three cards, how it works in five steps that each say who does it, and where the data goes', () => {
+    const page = loadPage();
+
+    expect(text(page, '#dl-what')).toBe('A product requirements document (PRD) in which every line names who said it');
+    expect(texts(page, '.dl-features .dl-feature h3')).toEqual([
+      'Only your questions',
+      'Nothing in between',
+      'Every line has a source',
+    ]);
+    expect(texts(page, '.dl-flow > li h3')).toEqual([
+      '1. Describe the idea',
+      '2. Grillo lists the open questions',
+      '3. Each question goes to the right person',
+      '4. Answer together or alone',
+      '5. Get the written plan',
+    ]);
+    expect(texts(page, '.dl-flow > li > .badge')).toEqual(['Whoever starts', 'Grillo', 'Whoever starts', 'Everyone', 'Everyone']);
+    for (const step of page.document.querySelectorAll('.dl-flow > li')) expect(step.querySelector('svg')).not.toBeNull();
+    expect(text(page, '#dl-data')).toBe('Where your data goes');
+    expect(texts(page, 'section[aria-labelledby="dl-data"] .dl-need > li')).toEqual([
+      'Meeting speech is turned into text on your laptop.',
+      'Questions, answers and the plan are stored in your team’s GitHub project, visible to its members.',
+      'Grillo never sees or stores your passwords: you sign in to GitHub and Claude yourself, outside Grillo.',
+    ]);
+  });
+
+  it('answers three ways of being stuck in fold-outs, and sends anyone still stuck to the colleague who invited them', () => {
+    const page = loadPage();
+
+    expect(text(page, '#dl-stuck')).toBe('Stuck?');
+    expect(texts(page, '.dl-stuck details > summary')).toEqual([
+      'The installer will not run',
+      'I do not have a GitHub account or a Claude subscription',
+      'Grillo says a tool is not found',
+    ]);
+    for (const answer of page.document.querySelectorAll('.dl-stuck details')) {
+      expect(answer.hasAttribute('open')).toBe(false);
+      expect(answer.querySelectorAll('.steps > li').length).toBeGreaterThanOrEqual(3);
+    }
+    expect(text(page, '.dl-stuck > p')).toBe('Still stuck? Ask the colleague who invited you.');
+  });
+
+  it('keeps the maker line in the footer and adds nothing about who makes Grillo', () => {
+    const page = loadPage();
+
+    expect(texts(page, '.dl-footer > span:not(.spacer), .dl-footer > a')).toEqual([
+      'Grillo · a free desktop app for Windows and Mac',
+      'By Ignacio Gonzalez',
+      'Older versions',
+    ]);
+    expect(page.document.querySelector('.dl-footer a')?.getAttribute('href')).toBe(`https://github.com/${REPOSITORY}/releases`);
+  });
+
+  it('puts every panel of text on the stronger glass', () => {
+    const page = loadPage();
+
+    expect(page.document.querySelectorAll('.glass').length).toBeGreaterThan(0);
+    expect(page.document.querySelectorAll('.glass:not(.glass-strong)')).toHaveLength(0);
+  });
+
+  it('in the pilot, links the latest installers, writes the version under the button and the release day beside Older versions', () => {
+    const page = loadPageWithRelease('unsigned');
 
     expect(downloadLink(page, 'windows')).toBe(`${DOWNLOADS}/Grillo-Setup-1.0.0.exe`);
     expect(downloadLink(page, 'mac')).toBe(`${DOWNLOADS}/Grillo-1.0.0-universal.dmg`);
-    expect(releaseLine(page)).toBe(
-      'Latest release: version 1.0.0 · 2026-10-22 · Grillo-Setup-1.0.0.exe · Grillo-1.0.0-universal.dmg',
-    );
-    expect(page.document.querySelector('[data-file="windows"]')?.textContent).toBe('Grillo-Setup-1.0.0.exe');
-    expect(page.document.querySelector('[data-file="mac"]')?.textContent).toBe('Grillo-1.0.0-universal.dmg');
-    expect(texts(page, '[data-file]')).toEqual([
-      'Grillo-Setup-1.0.0.exe',
-      'Grillo-1.0.0-universal.dmg',
-      'Grillo-Setup-1.0.0.exe',
-      'Grillo-1.0.0-universal.dmg',
-    ]);
-    expect(releaseBadge(page, 'unsigned')).toBe('Pilot release · version 1.0.0');
+    expect(text(page, '.dl-btn')).toBe('Download for WindowsVersion 1.0.0 · free');
+    expect(page.document.querySelector('[data-release-day]')?.hasAttribute('hidden')).toBe(false);
+    expect(text(page, '.dl-release')).toBe('Released 22 Oct 2026·Older versions');
     expect(page.document.querySelector('[data-warning="unsigned"]')).toBeNull();
   });
 
-  it('for a signed release, hides the warning steps and says the installers are signed', () => {
-    const page = loadPage('signed');
+  it('names the installer files in the install steps only, never in the hero', () => {
+    const page = loadPageWithRelease('unsigned');
 
-    showRelease(documentOf(page), readLatestRelease(sampleRelease(), REPOSITORY));
+    expect(texts(page, '[data-install] [data-file]')).toEqual(['Grillo-Setup-1.0.0.exe', 'Grillo-1.0.0-universal.dmg']);
+    expect(page.document.querySelector('.dl-hero [data-file]')).toBeNull();
+    expect(text(page, '.dl-hero')).not.toMatch(/\.exe|\.dmg/);
+  });
 
-    expect(releaseLine(page)).toBe('Latest release: version 1.0.0 · 2026-10-22 · signed for Windows and Mac');
-    expect(page.document.querySelector('[data-warning="unsigned"]')).toBeNull();
+  it.each([
+    ['before a release is read', () => loadPage('signed')],
+    ['once a release is read', () => loadPageWithRelease('signed')],
+  ])('for a registered version, %s, says so in one line in place of the pilot line and hides the warning steps', (_case, load) => {
+    const page = load();
+
     expect(isShown(page, '.unsigned-only')).toBe(false);
     expect(isShown(page, '.signed-only')).toBe(true);
-    expect(releaseBadge(page, 'signed')).toBe('Version 1.0.0 · signed for Windows and Mac');
-  });
-
-  it('before a signed release is read, says the installers are signed without naming a version', () => {
-    const page = loadPage('signed');
-
-    expect(isShown(page, '.signed-only')).toBe(true);
-    expect(releaseBadge(page, 'signed')).toBe('Signed for Windows and Mac');
+    expect(text(page, '.dl-cta > .signed-only')).toBe('Checked by Microsoft and Apple: no security warning.');
+    expect(page.document.querySelector('[data-warning="unsigned"]')).toBeNull();
   });
 
   it('keeps the releases page link for a system the release has no installer for', () => {
@@ -279,7 +431,66 @@ describe('the download page', () => {
 
     expect(downloadLink(page, 'windows')).toBe(`${DOWNLOADS}/Grillo-Setup-1.0.0.exe`);
     expect(downloadLink(page, 'mac')).toBe(RELEASES_PAGE);
-    expect(releaseLine(page)).toBe('Latest release: version 1.0.0 · 2026-10-22 · Grillo-Setup-1.0.0.exe');
+    expect(text(page, '[data-version-line]')).toBe('Version 1.0.0 · free');
+  });
+
+  it.each([
+    ['1 January', '2027-01-01T00:00:00Z', 'Released 1 Jan 2027'],
+    ['a leap day', '2028-02-29T23:59:59Z', 'Released 29 Feb 2028'],
+    ['September', '2026-09-05T12:00:00Z', 'Released 5 Sep 2026'],
+    ['31 December', '2026-12-31T08:15:00Z', 'Released 31 Dec 2026'],
+  ])('writes the release day in words for %s', (_case, publishedAt, written) => {
+    const page = loadPage('unsigned');
+
+    showRelease(documentOf(page), readLatestRelease({ ...sampleRelease(), published_at: publishedAt }, REPOSITORY));
+
+    expect(text(page, '[data-release-day]')).toBe(written);
+  });
+});
+
+describe('the words and facts the page may state', () => {
+  const pages: [string, () => Window][] = [
+    ['before a release is read', () => loadPage()],
+    ['once a release is read', () => loadPageWithRelease()],
+    ['for a registered version', () => loadPageWithRelease('signed')],
+  ];
+
+  it.each(pages)('%s, uses none of the old words and calls Grillo’s first screen its set-up page', (_case, load) => {
+    const words = readableText(load());
+
+    expect(words).not.toMatch(/domain|grilling|tagging round|setup check|\bgh\b/i);
+    expect(words).not.toMatch(/\bset ?up (?:check|screen)\b/i);
+    expect(words).toContain('Grillo’s set-up page');
+  });
+
+  it.each(pages)('%s, states no Claude plan or price, Windows version, size, install time, e-mail address or company', (_case, load) => {
+    const page = load();
+    const words = readableText(page);
+
+    expect(words).not.toMatch(/\bany plan\b|\b(?:Pro|Max|Team|Enterprise|paid|free) (?:plan|tier)\b|Claude (?:Pro|Max|Team|Enterprise)\b/i);
+    expect(words).not.toMatch(/[$€£]|\b(?:USD|EUR|GBP)\b|\b(?:per|a) (?:month|year)\b/i);
+    expect(words).not.toMatch(/\bWindows (?:\d|XP|Vista)/i);
+    expect(words).not.toMatch(/\d\s*(?:bytes|[KMG]B)\b/i);
+    expect(words).not.toMatch(/\d\s*(?:seconds?|minutes?|mins?|hours?)\b/i);
+    expect(words).not.toMatch(/[\w.+-]+@[\w-]+\.\w/);
+    expect(page.document.querySelector('a[href^="mailto:"]')).toBeNull();
+    expect(words).not.toMatch(/\b(?:Inc|Ltd|LLC|GmbH|Corp|Corporation)\b/);
+  });
+
+  it('says “your own Claude subscription” and nothing more about Claude accounts, and states the macOS line for call audio', () => {
+    const words = readableText(loadPage());
+
+    expect(words).toContain('your own Claude subscription');
+    expect(words).not.toMatch(/Claude account/i);
+    expect(words).toContain('Capturing the call audio on a Mac needs macOS 14.2 or later.');
+    expect(words.match(/macOS \d[\d.]*/g)).toEqual(['macOS 14.2']);
+  });
+
+  it('spells PRD out once and does not use the short form again', () => {
+    const words = readableText(loadPage());
+
+    expect(words).toContain('product requirements document (PRD)');
+    expect(words.match(/\bPRD\b/g)).toHaveLength(1);
   });
 });
 
@@ -297,16 +508,35 @@ describe('the visitor’s own system first', () => {
     expect(detectSystem(navigator)).toBe(system);
   });
 
+  const WINDOWS_BUTTON = { buttons: ['windows: Download for WindowsFree'], links: ['mac: Download for Mac'] };
+  const MAC_BUTTON = { buttons: ['mac: Download for MacFree'], links: ['windows: Download for Windows'] };
+
   it.each([
-    ['a Windows visitor, puts Download for Windows first and fills only it', 'windows', [{ system: 'windows', own: true }, { system: 'mac', own: false }]],
-    ['a Mac visitor, puts Download for Mac first and fills only it', 'mac', [{ system: 'mac', own: true }, { system: 'windows', own: false }]],
-    ['an unknown system, keeps both buttons filled, Windows first', null, [{ system: 'windows', own: true }, { system: 'mac', own: true }]],
-  ] as const)('for %s', (_case, system, buttons) => {
+    ['a Windows visitor, makes Windows the one filled button and Mac a text link', 'windows', WINDOWS_BUTTON, 'Using a Mac?'],
+    ['a Mac visitor, makes Mac the one filled button and Windows a text link', 'mac', MAC_BUTTON, 'Using Windows?'],
+    ['an unknown system, makes Windows the one filled button and Mac a text link', null, WINDOWS_BUTTON, 'Using a Mac?'],
+  ] as const)('for %s', (_case, system, expected, question) => {
     const page = loadPage('unsigned');
 
     showOwnSystemFirst(documentOf(page), system);
 
-    expect(downloadButtons(page)).toEqual(buttons);
+    expect(downloads(page)).toEqual(expected);
+    expect(page.document.querySelectorAll('.dl-btn')).toHaveLength(1);
+    expect(text(page, '[data-other-system-question]')).toBe(question);
+  });
+
+  it.each([
+    ['before the release is read', (page: Window) => showOwnSystemFirst(documentOf(page), 'mac'), () => undefined],
+    ['after the release is read', () => undefined, (page: Window) => showOwnSystemFirst(documentOf(page), 'mac')],
+  ])('for a Mac visitor placed %s, sends the button to the Mac installer and the link to the Windows one', (_case, before, after) => {
+    const page = loadPage('unsigned');
+
+    before(page);
+    showRelease(documentOf(page), readLatestRelease(sampleRelease(), REPOSITORY));
+    after(page);
+
+    expect(page.document.querySelector('.dl-btn')?.getAttribute('href')).toBe(`${DOWNLOADS}/Grillo-1.0.0-universal.dmg`);
+    expect(page.document.querySelector('.dl-fine a[data-download]')?.getAttribute('href')).toBe(`${DOWNLOADS}/Grillo-Setup-1.0.0.exe`);
   });
 });
 
@@ -351,7 +581,14 @@ describe('the site’s design tokens', () => {
     const css = pageCss();
 
     expect(css).toMatch(/@keyframes/);
-    expect(withoutMotionAllowedBlocks(css)).not.toMatch(MOTION_PROPERTY);
+    expect(withoutMediaBlocks(css, MOTION_ALLOWED)).not.toMatch(MOTION_PROPERTY);
+  });
+
+  it('under a Windows contrast theme, writes the name as solid text and drops the glow', () => {
+    const contrastTheme = insideMediaBlocks(pageCss(), CONTRAST_THEME);
+
+    expect(contrastTheme).toMatch(/\.dl-hero h1\s*\{[^}]*background:\s*none;[^}]*-webkit-text-fill-color:\s*CanvasText;[^}]*\}/);
+    expect(contrastTheme).toMatch(/\.dl-glow\s*\{\s*display:\s*none;\s*\}/);
   });
 });
 
