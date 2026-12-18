@@ -645,7 +645,8 @@ drive it by typing the protocol messages (`resources/skills/README.md`).
   zero with every meeting and are not stored. No screen shows the outcomes or the counts yet.
 - **Both files are read with suspicion**, since the agent writes them from what a room said: only the first 16 KB of
   a question file and 256 KB of an outcomes file, plain text only, an answer cut at 80 characters and a reason at 200,
-  four answers at most. A question file that is not exactly what the skill writes, and an outcome line that is none
+  four answers at most. Characters that show nothing (a zero-width space, a soft hyphen) are left out, so an answer
+  or a reason made only of them counts as not written and two answers that look the same are one. A question file that is not exactly what the skill writes, and an outcome line that is none
   of the five (or names a ticket that agent never held), count as nothing said: the question card then names the
   ticket and its tags only, and the meeting goes on. These two files are the agent's only messages to a screen
   (`resources/skills/README.md`, Agent-to-screen protocol).

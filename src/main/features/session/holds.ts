@@ -41,12 +41,14 @@ const MAX_QUESTION_BYTES = 16 * 1024;
 /** How much of an outcomes file is read, in bytes: room for the outcomes of a long meeting, and no more. */
 const MAX_OUTCOMES_BYTES = 256 * 1024;
 const LINE_BREAK = /\r\n|\n|\r/;
+/** What would break a line or drive a terminal: control characters (escape codes among them), line and paragraph separators. */
+const BREAKS_A_LINE = /[\p{Cc}\p{Zl}\p{Zp}]/gu;
 /**
- * What is no plain text: control characters (a terminal's escape codes among them), the line and paragraph
- * separators, and the marks that turn text around on screen.
+ * What shows nothing on screen: the zero-width space and joiners, the word joiner, the soft hyphen, the marks that
+ * turn text around, variation selectors, and the blank filler letters and blank braille pattern people type as
+ * "nothing". Taken out, so text made only of them is no text, and two texts that look the same are the same.
  */
-// eslint-disable-next-line no-control-regex -- the point is to find control characters
-const NOT_PLAIN_TEXT = /[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/g;
+const SHOWS_NOTHING = /[\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/gu;
 const WHITESPACE = /\s+/g;
 const CUT_MARK = '…';
 
@@ -69,9 +71,12 @@ export interface TicketHold {
   question?: AskedQuestion;
 }
 
-/** An agent's words as one line of plain text of at most `max` characters; a longer one is cut and ends in `…`. */
+/**
+ * An agent's words as one line of plain text of at most `max` characters, holding only what shows; a longer one is
+ * cut and ends in `…`. Empty when the words show nothing.
+ */
 function plainLine(text: string, max: number): string {
-  const line = text.replace(NOT_PLAIN_TEXT, ' ').replace(WHITESPACE, ' ').trim();
+  const line = text.replace(BREAKS_A_LINE, ' ').replace(SHOWS_NOTHING, '').replace(WHITESPACE, ' ').trim();
   const characters = Array.from(line);
   return characters.length <= max ? line : `${characters.slice(0, max - 1).join('').trimEnd()}${CUT_MARK}`;
 }

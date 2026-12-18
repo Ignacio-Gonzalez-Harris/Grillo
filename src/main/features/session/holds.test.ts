@@ -107,8 +107,23 @@ describe('reading the tickets a live session holds', () => {
     ['marks that turn the text around on screen', '\u202eoN\u202c \u2066sey\u2069', 'oN sey'],
     ['a line separator that is no line break', 'Yes\u2028No', 'Yes No'],
     ['markup, kept as the text it is', '<img src=x onerror=alert(1)> <b>Yes</b>', '<img src=x onerror=alert(1)> <b>Yes</b>'],
+    ['characters that show nothing inside a word', 'Y\u200be\u2060s\u00ad, at\ufeff any time', 'Yes, at any time'],
   ])('passes an option on as one line of plain text: %s', async (_case, written, option) => {
     expect(await questionRead(`Q3.2\n2 of 3\n${written}\n`)).toEqual({ at: 2, of: 3, code: 'Q3.2', options: [option] });
+  });
+
+  it.each([
+    ['a zero-width space', '\u200b'],
+    ['a word joiner', '\u2060'],
+    ['a soft hyphen', '\u00ad'],
+    ['a zero-width joiner and a zero-width non-joiner', '\u200d\u200c'],
+    ['a blank filler letter', '\u3164'],
+    ['a blank braille pattern', '\u2800'],
+    ['a left-to-right mark between spaces', ' \u200e \u00a0'],
+    ['a variation selector on nothing', '\ufe0f'],
+  ])('reads an option that shows nothing as not written, and one that only differs by it as the same answer: %s', async (_case, nothing) => {
+    expect(await questionRead(`Q3.2\n2 of 3\n${nothing}\nYes\nYes${nothing}\n${nothing}Yes\nNo\n`)).toEqual({ at: 2, of: 3, code: 'Q3.2', options: ['Yes', 'No'] });
+    expect(await questionRead(`Q3.2\n2 of 3\n${nothing}\n`)).toEqual({ at: 2, of: 3, code: 'Q3.2', options: [] });
   });
 
   it('cuts an option at a fixed length, marked as cut, without splitting a character', async () => {
@@ -201,7 +216,7 @@ describe('reading what a meeting agent says happened', () => {
   });
 
   it('passes the reason on as one line of plain text, cut at a fixed length and marked as cut', () => {
-    expect(outcomeFrom('not recorded: \u001b[31mNo\u0000 single\tanswer\u202e was heard.')).toEqual({ kind: 'not-recorded', reason: '[31mNo single answer was heard.' });
+    expect(outcomeFrom('not recorded: \u001b[31mNo\u0000 single\tanswer\u202e was\u200b heard.\u2060')).toEqual({ kind: 'not-recorded', reason: '[31mNo single answer was heard.' });
     const cut = outcomeFrom(`not recorded: ${'why '.repeat(50_000)}`) as { reason: string };
     expect(Array.from(cut.reason)).toHaveLength(MAX_REASON_LENGTH);
     expect(cut.reason.endsWith('why…')).toBe(true);
@@ -224,6 +239,10 @@ describe('reading what a meeting agent says happened', () => {
     ['skipped, with question zero', 'skipped Q3.0'],
     ['not recorded, with no reason', 'not recorded:'],
     ['not recorded, with a reason of spaces and control characters', 'not recorded: \u0000 \t'],
+    ['not recorded, with a zero-width space for a reason', 'not recorded: \u200b'],
+    ['not recorded, with a word joiner for a reason', 'not recorded:\u2060'],
+    ['not recorded, with a soft hyphen for a reason', 'not recorded: \u00ad'],
+    ['not recorded, with blank fillers for a reason', 'not recorded: \u3164 \u2800 \u200d'],
     ['not recorded, with no colon', 'not recorded'],
     ['a note with more words', 'nothing fits the people here'],
     ['two outcomes', 'recorded Q3.1\nskipped Q3.2'],
