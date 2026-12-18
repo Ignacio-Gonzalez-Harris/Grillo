@@ -281,23 +281,68 @@ details.tech pre { font-family: var(--font-family-mono); font-size: var(--font-s
 .rows > li:last-child { border-bottom: 0; }
 
 /*
- * ---------- Solid panels for the question card and the radio cards ----------
+ * ---------- Blocks that sit over a page: menu, pop-over, confirm box, side panel, undo strip ----------
+ * Everything here lies over text, so its fill is nearly solid: frost alone lets the words behind show through.
+ * Nothing here moves: there is no animation to turn off when the system asks for less motion.
+ */
+/* The control that opens a menu or a pop-over sits in a .popover-host; the open block hangs under it. */
+.popover-host { position: relative; display: inline-flex; }
+.popover, .menu { position: absolute; z-index: 5; top: calc(100% + var(--space-1)); left: 0; border-radius: var(--radius-m); border: var(--border-width) solid var(--color-glass-border); background: var(--color-glass-fill-fallback); box-shadow: 0 var(--shadow-offset-y) var(--shadow-blur) var(--color-glass-shadow); -webkit-backdrop-filter: blur(var(--blur-glass-strong)) saturate(var(--saturate-glass)); backdrop-filter: blur(var(--blur-glass-strong)) saturate(var(--saturate-glass)); }
+.popover.right, .menu.right { left: auto; right: 0; }
+.popover { width: var(--size-side-column); max-width: calc(100vw - var(--space-6)); padding: var(--space-4); display: grid; gap: var(--space-2); white-space: normal; text-align: left; font-weight: var(--font-weight-regular); color: var(--color-text); }
+.popover.wide { width: var(--size-list-column); }
+.popover p { margin: 0; }
+.menu { list-style: none; margin: 0; padding: var(--space-1); min-width: calc(var(--size-side-column) / 1.5); display: grid; gap: var(--space-0); }
+.menu.wide { min-width: var(--size-side-column); }
+.menu button { font: inherit; text-align: left; display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: var(--size-control-height); padding: var(--space-1) var(--space-3); border: 0; border-radius: var(--radius-s); background: none; color: var(--color-text); white-space: nowrap; cursor: pointer; }
+.menu button:hover { background: var(--color-accent-soft); }
+.menu button:disabled { color: var(--color-text-muted); cursor: not-allowed; background: none; }
+.menu .danger { color: var(--color-danger-text); }
+/* The confirm box: .modal-host covers the window, its .scrim dims the page and holds the .modal near the top, so it is in view on a long page. */
+.modal-host { position: fixed; inset: 0; z-index: 10; }
+.scrim { position: absolute; inset: 0; display: grid; justify-items: center; align-items: start; padding: var(--space-7) var(--space-5) var(--space-5); background: var(--color-scrim); overflow: auto; }
+.modal { width: 100%; max-width: calc(var(--size-side-column) * 1.6); display: grid; gap: var(--space-3); padding: var(--space-5); background: var(--color-glass-fill-strong-fallback); border: var(--border-width) solid var(--color-glass-border); border-radius: var(--radius-m); box-shadow: 0 var(--shadow-offset-y) var(--shadow-blur) var(--color-glass-shadow); -webkit-backdrop-filter: blur(var(--blur-glass-strong)) saturate(var(--saturate-glass)); backdrop-filter: blur(var(--blur-glass-strong)) saturate(var(--saturate-glass)); }
+.modal h3, .modal p { margin: 0; }
+.modal .actions { margin-top: var(--space-2); }
+/* The side panel: long reading or help on the right, over the page, which stays visible beside it. Over the whole window it stays put while the page scrolls. */
+.side-panel { position: absolute; z-index: 8; top: 0; right: 0; bottom: 0; width: calc(var(--size-side-column) * 2); max-width: calc(100% - var(--space-6)); overflow-y: auto; padding: var(--space-5); display: grid; gap: var(--space-3); align-content: start; background: var(--color-glass-fill-fallback); border-left: var(--border-width) solid var(--color-glass-border); box-shadow: calc(var(--shadow-offset-y) * -1) 0 var(--shadow-blur) var(--color-glass-shadow); -webkit-backdrop-filter: blur(var(--blur-glass-strong)) saturate(var(--saturate-glass)); backdrop-filter: blur(var(--blur-glass-strong)) saturate(var(--saturate-glass)); }
+body > .side-panel { position: fixed; }
+.side-panel.narrow { width: calc(var(--size-side-column) * 1.3); }
+.side-panel-head { display: flex; align-items: center; gap: var(--space-2); }
+.side-panel-head h3 { flex: 1; min-width: 0; margin: 0; }
+/* The undo strip: what just happened, with the one button that takes it back. */
+.undo-strip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); border-radius: var(--radius-m); border: var(--border-width) solid var(--color-accent); background: var(--color-glass-fill-strong); box-shadow: 0 var(--shadow-offset-y) var(--shadow-blur) var(--color-glass-shadow); }
+.undo-strip > .fill { flex: 1; min-width: 0; }
+/* A whole block takes focus only so its keys keep working after a click on its words; the prototype draws no ring round it. */
+:is(.modal-host, .popover, .menu, .side-panel):focus-visible { outline: none; }
+
+/*
+ * ---------- Solid panels for the question card, the radio cards and the blocks that sit over a page ----------
  * The same two switches as the glass panels at the top of this sheet. They sit down here because these rules weigh
  * the same as the blocks' own look, and of two rules that weigh the same the later one wins.
  */
 @supports not ((backdrop-filter: none) or (-webkit-backdrop-filter: none)) {
   .question-card, .choice { background-color: var(--color-glass-fill-strong-fallback); }
   .question-card { border-color: var(--color-glass-border-fallback); }
+  .popover, .menu, .modal, .side-panel, .undo-strip { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--color-glass-fill-strong-fallback); }
+  .popover, .menu, .modal, .side-panel { border-color: var(--color-glass-border-fallback); }
 }
 @media (prefers-reduced-transparency: reduce) {
   .question-card, .choice { background-color: var(--color-glass-fill-strong-fallback); }
   .question-card { border-color: var(--color-glass-border-fallback); }
+  .popover, .menu, .modal, .side-panel, .undo-strip { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--color-glass-fill-strong-fallback); }
+  .popover, .menu, .modal, .side-panel { border-color: var(--color-glass-border-fallback); }
 }
+body.no-glass :is(.popover, .menu, .modal, .side-panel, .undo-strip) { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--color-glass-fill-strong-fallback); }
+body.no-glass :is(.popover, .menu, .modal, .side-panel) { border-color: var(--color-glass-border-fallback); }
 
 /* ---------- More contrast asked for: the see-through blocks turn solid, and edges and quiet text darken ---------- */
 @media (prefers-contrast: more) {
   .question-card, .choice { background-color: var(--color-glass-fill-strong-fallback); }
   .question-card { border: calc(var(--border-width) * 2) solid var(--color-glass-border-fallback); }
+  .popover, .menu, .modal, .side-panel, .undo-strip { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--color-glass-fill-strong-fallback); }
+  .popover, .menu, .modal { border: calc(var(--border-width) * 2) solid var(--color-glass-border-fallback); }
+  .side-panel { border-left: calc(var(--border-width) * 2) solid var(--color-glass-border-fallback); }
   .chip, .choice { border-color: var(--color-text); }
   .hint, .choice .muted, .question-card .muted { color: var(--color-text); }
 }
@@ -312,6 +357,9 @@ details.tech pre { font-family: var(--font-family-mono); font-size: var(--font-s
   .sdot, .seg-bar > .settled, .key.settled { forced-color-adjust: none; }
   /* The recording dot is drawn in the banner's text colour, which a contrast theme replaces: it follows the theme's text. */
   .banner.rec .sdot, .banner.stopped .sdot { background-color: CanvasText; }
+  .popover, .menu, .modal, .side-panel, .undo-strip { border: var(--border-width) solid CanvasText; }
+  /* The dim layer would turn see-through; solid, it still parts the box from the page. Opacity would fade the box inside it too. */
+  .scrim { background-color: Canvas; }
 }
 
 /* ---------- Motion: only when the system allows it ---------- */
@@ -328,4 +376,7 @@ details.tech pre { font-family: var(--font-family-mono); font-size: var(--font-s
   .page-title h3 { flex-basis: 100%; }
   .actions { justify-content: flex-start; }
   .question-card .question { font-size: var(--font-size-xl); }
+  .scrim { padding: var(--space-4); }
+  .side-panel, .side-panel.narrow { width: 100%; max-width: 100%; }
+  .popover, .popover.wide { width: calc(100vw - var(--space-6)); }
 }

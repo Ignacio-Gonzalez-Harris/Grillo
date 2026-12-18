@@ -11,16 +11,21 @@
  *   screen-own-time-answering's ticket row).
  * - `aside`: shown in a column to the right of the body, highest priority first (prototype
  *   screen-own-time-answering's Questions card, screen-support-agent-tab's relayed note).
- * - `header`: drawn inside the agent's tab in the tab bar, beside its name and waiting dot, highest priority first.
+ * - `status`: a row directly above the body, highest priority first (prototype screen-generic-agent-tab's status row,
+ *   where "Hears the meeting" sits).
  *
- * A slot exists only on a tab with a panel for it, and takes no room while its panels hide themselves.
+ * A slot exists only on a tab with a panel for it, and takes no room while its panels hide themselves. Nothing is
+ * drawn inside an agent's tab in the tab bar any more: the `header` slot is retired, and a `tab-panel.ts` that still
+ * registers one stops Grillo at start.
  */
 import { AGENT_KINDS, type AgentId, type AgentInfo, type AgentKind } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
 import type { ShellContext } from '../../app/screens';
 
-export const PANEL_SLOTS = ['body', 'controls', 'above', 'aside', 'header'] as const;
+export const PANEL_SLOTS = ['body', 'controls', 'above', 'aside', 'status'] as const;
 export type PanelSlot = (typeof PANEL_SLOTS)[number];
+/** The slot that drew inside an agent's tab; no panel may ask for it any more. */
+const RETIRED_SLOT = 'header';
 
 /** What a panel is mounted with. */
 export interface TabPanelContext {
@@ -135,10 +140,16 @@ function isTabPanel(value: unknown): value is TabPanel {
 function panelsOf(folder: string, module: unknown): Found[] {
   const exported = (module as { default?: unknown } | null)?.default;
   const panels = Array.isArray(exported) ? exported : [exported];
+  if (panels.some((panel) => (panel as { slot?: unknown } | null)?.slot === RETIRED_SLOT)) {
+    throw new Error(
+      `Folder '${folder}' registers a '${RETIRED_SLOT}' panel in its tab-panel.ts: nothing is drawn inside an agent's ` +
+        "tab any more. Use 'status', the row above the terminal or the chat, instead",
+    );
+  }
   if (panels.length === 0 || !panels.every(isTabPanel)) {
     throw new Error(
       `Folder '${folder}' must export as default from its tab-panel.ts a panel or a non-empty array of panels, each ` +
-        "with kinds ('all' or a list of agent kinds, none twice), slot ('body', 'controls', 'above', 'aside' or 'header'), a finite " +
+        "with kinds ('all' or a list of agent kinds, none twice), slot ('body', 'controls', 'above', 'aside' or 'status'), a finite " +
         'priority and mount(el, context)',
     );
   }
