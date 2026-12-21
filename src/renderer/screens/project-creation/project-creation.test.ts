@@ -1650,6 +1650,15 @@ describe('project creation: GitHub is not connected', () => {
     openStep(root, WHERE);
     pick(ownerField(root), 'carla-example');
     expect(root.textContent).not.toContain('no longer offers');
+
+    // Choosing the visibility under the owner that took its place is a choice too: nothing takes it back afterwards.
+    login.mockResolvedValue('ada-example');
+    vi.spyOn(store, 'listOrganisations').mockResolvedValue([]);
+    await signInAgain();
+    openStep(root, WHERE);
+    expect(root.textContent).toContain('GitHub no longer offers you carla-example as the owner, so this project will be kept under ada-example.');
+    click(root.querySelector('[aria-label="Visibility"]') as HTMLElement, 'Public');
+    expect(root.textContent).not.toContain('no longer offers');
   });
 
   it('says nothing yet of who can be invited while GitHub is asked for the access', async () => {
