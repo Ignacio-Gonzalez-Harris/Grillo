@@ -39,6 +39,19 @@ export interface ShellContext {
    * of the navigation row opens, and on Refresh. A screen's `start` uses it to set its pill before its page is opened.
    */
   onReadPills?(listener: (project: string) => void): Unsubscribe;
+  /**
+   * The way back to the page the member came from, ready for the page title row; to the project list when there was
+   * none. Optional as `setHeader` is.
+   */
+  back?: BackLink;
+  /** Opens the Help screen; left out while no such screen exists. Optional as `setHeader` is. */
+  openHelp?(): void;
+}
+
+/** A link back to an earlier page: its words, such as "← Map", and what it does. */
+export interface BackLink {
+  label: string;
+  onClick: () => void;
 }
 
 /** A pill of the navigation row: a few words, never a colour alone. */

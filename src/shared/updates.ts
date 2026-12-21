@@ -50,6 +50,8 @@ export interface UpdatesStatus extends UpdateState {
   lastCheckedAt: string | null;
   /** True when that last check failed (no network, no release yet). */
   lastCheckFailed: boolean;
+  /** The newer version "Later" hides until Grillo starts again; absent when none is hidden. */
+  putOffVersion?: string;
 }
 
 /**

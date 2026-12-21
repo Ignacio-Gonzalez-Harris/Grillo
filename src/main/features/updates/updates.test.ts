@@ -137,13 +137,14 @@ describe('app update check', () => {
     await settle();
 
     await client.later();
-    expect(await client.getUpdateState()).toMatchObject({ phase: 'none', version: null });
+    expect(await client.getUpdateState()).toMatchObject({ phase: 'none', version: null, putOffVersion: '1.1.0' });
     await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS);
     expect(events).toHaveLength(1);
 
     state.published = '1.2.0';
     await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS);
     expect(events.at(-1)).toEqual({ channel: 'updates:update-available', payload: { version: '1.2.0' } });
+    expect(await client.getUpdateState()).not.toHaveProperty('putOffVersion');
     expect(state.downloads).toBe(0);
     feature.stop();
   });

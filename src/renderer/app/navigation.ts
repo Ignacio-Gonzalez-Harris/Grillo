@@ -11,7 +11,7 @@ export const SETUP_CHECK_SCREEN = 'setup-check';
 /** The project list, where a start with setup done opens, where the setup check's Continue goes and where the project button leads. */
 export const PROJECT_SCREEN = 'project-creation';
 
-/** The screen Settings opens once its story registers it; until then Settings opens the setup check. */
+/** The Settings page (PRD section 5; the UX redesign decision record, section 2). */
 export const SETTINGS_SCREEN = 'settings';
 
 /** The screen Help opens once its story registers it; until then Help opens the support agent's screen. */

@@ -1,0 +1,1 @@
+Settings is now a page of its own: whether this laptop is ready and what to do when it is not, one Updates choice (Off, Auto or Ask) that the speech-to-text file follows too, solid panels, and details to copy for help.

@@ -280,6 +280,23 @@ describe('the menu', () => {
     expect(focused()).toBe(items[0]);
   });
 
+  it('offers one of several values: the chosen one is ticked and has the focus, and each says what it does', () => {
+    const menu = menuFrom(hostedOpener(), [
+      { label: 'Off', text: 'Never checks.', checked: false, onSelect: () => undefined },
+      { label: 'Ask', text: 'Asks first.', checked: true, onSelect: () => undefined },
+    ]);
+    const items = buttonsOf(menu.root);
+
+    expect(items.map((item) => [item.getAttribute('role'), item.getAttribute('aria-checked')])).toEqual([
+      ['menuitemradio', 'false'],
+      ['menuitemradio', 'true'],
+    ]);
+    expect(items.map((item) => item.querySelector('.two-line strong')?.textContent)).toEqual(['Off', '✓ Ask']);
+    expect(items.map((item) => item.querySelector('.two-line .muted')?.textContent)).toEqual(['Never checks.', 'Asks first.']);
+    expect(items[1].querySelector('[aria-hidden="true"]')?.textContent).toBe('✓ ');
+    expect(focused()).toBe(items[1]);
+  });
+
   it('moves with the arrow keys, round the ends and past a choice that is off, and jumps with Home and End', () => {
     const menu = menuFrom(hostedOpener(), sampleItems());
     const [rename, , send, close] = buttonsOf(menu.root);

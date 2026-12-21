@@ -43,8 +43,7 @@ function fakeGrillo(stored: Record<string, unknown>, overrides: Record<string, H
     },
     'tools:check': () => ALL_GREEN,
     'tools:identity': () => MEMBER,
-    'updates:get-state': () => ({ currentVersion: '1.0.0', phase: 'none', version: null, percent: null, autoUpdate: false, manualInstall: false }),
-    'transcription:get-model-updates': () => 'ask',
+    'updates:get-state': () => ({ currentVersion: '1.0.0', phase: 'none', version: null, percent: null, autoUpdate: false, choice: 'ask', manualInstall: false, lastCheckedAt: null, lastCheckFailed: false }),
     ...overrides,
   };
   const invoke = vi.fn(async (channel: string, payload: unknown) => {

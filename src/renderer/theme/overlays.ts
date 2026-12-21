@@ -9,7 +9,7 @@
  * and a second box stacks over a first; a menu moves with the arrow keys, Home and End; a menu and a pop-over close
  * on a click outside them. Every look comes from glass.css.
  */
-import { button, contentOf, CROSS, element, plainButton } from './components';
+import { button, contentOf, CROSS, element, plainButton, TICK } from './components';
 import type { Content, Line } from './components';
 import './glass.css';
 
@@ -335,6 +335,10 @@ export function openPopover(opener: HTMLElement, options: PopoverOptions): Overl
 
 export interface MenuItem {
   label: string;
+  /** One line under the label that says what the choice does; the label is then drawn bold. */
+  text?: string;
+  /** Whether this is the value chosen now: makes the item one of several, ticked when true. Give it to every item or to none. */
+  checked?: boolean;
   onSelect: () => void;
   /** Shown but cannot be picked; the arrow keys pass over it. */
   disabled?: boolean;
@@ -356,18 +360,28 @@ const MENU_KEYS: Record<string, (at: number, count: number) => number> = {
   End: (_at, count) => count - 1,
 };
 
+/** What a choice reads: its label, ticked when it is the value chosen now, with its line of explanation under it. */
+function menuWords({ label, text, checked }: MenuItem): Content {
+  const tick = element('span', [], [`${TICK} `]);
+  tick.setAttribute('aria-hidden', 'true');
+  const words: Content = checked ? [tick, label] : [label];
+  return text === undefined ? words : [element('span', ['two-line'], [element('strong', [], words), element('span', ['muted'], [text])])];
+}
+
 /**
- * Opens a menu under its control, with focus on the first choice (on the menu when every choice is off). The arrow keys move round the choices, Home and End
+ * Opens a menu under its control, with focus on the value chosen now, else on the first choice (on the menu when every choice is off). The arrow keys move round the choices, Home and End
  * jump to the ends; Escape closes it and Tab closes it and goes on. Picking a choice closes the menu and gives focus back
  * to the opener before the choice runs, so a confirm box the choice opens returns there too.
  */
 export function openMenu(opener: HTMLElement, options: MenuOptions): OverlayHandle<HTMLUListElement> {
-  const items = options.items.map(({ label, danger, disabled, onSelect }) => {
-    const item = plainButton([danger && 'danger'], [label], () => {
+  const items = options.items.map((choice) => {
+    const { danger, disabled, onSelect, checked } = choice;
+    const item = plainButton([danger && 'danger'], menuWords(choice), () => {
       handle.close();
       onSelect();
     });
-    item.setAttribute('role', 'menuitem');
+    item.setAttribute('role', checked === undefined ? 'menuitem' : 'menuitemradio');
+    if (checked !== undefined) item.setAttribute('aria-checked', String(checked));
     item.tabIndex = -1;
     item.disabled = disabled ?? false;
     return item;
@@ -397,7 +411,7 @@ export function openMenu(opener: HTMLElement, options: MenuOptions): OverlayHand
     event.preventDefault();
     choices[move(choices.indexOf(document.activeElement as HTMLButtonElement), choices.length)].focus();
   });
-  (choices[0] ?? root).focus();
+  (choices.find((item) => item.getAttribute('aria-checked') === 'true') ?? choices[0] ?? root).focus();
   return handle;
 }
 

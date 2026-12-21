@@ -2,20 +2,23 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EventChannel, EventPayload, GrilloApi } from '../../shared/ipc';
 import type { ToolStatus } from '../../shared/tools';
-import type { UpdateState } from '../../shared/updates';
+import type { UpdatesStatus } from '../../shared/updates';
 import { RELEASE_PAGE_URL } from '../screens/setup-check/update-card';
 import { registerScreens } from './screens';
 import { createShell, type Shell } from './shell';
 
-const NO_UPDATE: UpdateState = {
+const NO_UPDATE: UpdatesStatus = {
   currentVersion: '1.0.0',
   phase: 'none',
   version: null,
   percent: null,
   autoUpdate: false,
+  choice: 'ask',
   manualInstall: false,
+  lastCheckedAt: null,
+  lastCheckFailed: false,
 };
-const OFFER: UpdateState = { ...NO_UPDATE, phase: 'available', version: '1.1.0' };
+const OFFER: UpdatesStatus = { ...NO_UPDATE, phase: 'available', version: '1.1.0' };
 const READY_TOOL: ToolStatus = { installed: true, signedIn: true, version: '1.0.0', guidance: null };
 
 type Handler = (payload: unknown) => unknown;
@@ -25,11 +28,8 @@ function fakeGrillo(overrides: Record<string, Handler> = {}) {
   const handlers: Record<string, Handler> = {
     'agents:list': () => [],
     'updates:get-state': () => NO_UPDATE,
-    'updates:set-auto-update': (enabled) => ({ ...NO_UPDATE, autoUpdate: enabled }),
     'updates:install': () => undefined,
     'updates:later': () => undefined,
-    'transcription:get-model-updates': () => 'ask',
-    'transcription:set-model-updates': () => undefined,
     ...overrides,
   };
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
@@ -213,7 +213,7 @@ describe('update pop-up over any screen', () => {
     expect(isShown(root)).toBe(false);
   });
 
-  it.each<[string, UpdateState, string]>([
+  it.each<[string, UpdatesStatus, string]>([
     ['downloading', { ...OFFER, phase: 'downloading', percent: 42 }, 'Downloading Grillo 1.1.0: 42%.'],
     ['ready to install', { ...OFFER, phase: 'ready' }, 'Grillo 1.1.0 is downloaded.'],
   ])('opens for a version already %s when the pop-up started listening', async (_case, state, says) => {
@@ -224,7 +224,7 @@ describe('update pop-up over any screen', () => {
   });
 
   it('does not bring back a version Later put off, when the window reads the update state again', async () => {
-    let state: UpdateState = OFFER;
+    let state: UpdatesStatus = OFFER;
     const fake = fakeGrillo({
       ...LATER_START,
       'updates:get-state': () => state,

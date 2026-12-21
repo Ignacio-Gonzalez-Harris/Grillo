@@ -16,7 +16,7 @@ and the screen below it.
     header wraps onto more lines rather than letting anything overlap; the pill always keeps its words. The window
     cannot be made narrower than 480 pixels. Each project's answers are kept for that project: switching project never shows the
     previous project's pill.
-  - **Settings** opens the setup check (until the Settings page is built) and **Help** opens the support agent
+  - **Settings** opens the Settings page (see The Settings page, below) and **Help** opens the support agent
     (until the Help panel is built). Each is marked as the current page while its screen is open.
   - **Four headers.** On the very first start, until set-up is finished: the logo and "Grillo" only, and no agent tabs.
     With no project open, in the project list, and on an agent's page that names no project: your name,
@@ -59,8 +59,7 @@ and the screen below it.
   for the snap layouts), the red, yellow and green buttons at the top left on Mac. Drag any window edge to resize.
 - **Windows fallback.** The panels are frosted glass. Where the blur is unavailable, or the system asks for less
   transparency (on Windows: Settings, Personalisation, Colours, Transparency effects off), they turn nearly opaque so
-  text stays readable. To preview it, open the developer tools console and run
-  `document.body.classList.add('no-glass')`.
+  text stays readable. To see it at any time, turn on "Solid panels" on the Settings page.
 - **Text size and keyboard focus.** Body text, labels and controls are 15 pixels; pills, dates and table headers
   are 13 pixels, and so is the terminal in an agent's tab. A control reached with the keyboard shows a solid green
   ring, and text fields, checkboxes and buttons have a darker edge. A filled button (green or red) also shows a white
@@ -124,8 +123,7 @@ is on GitHub. It holds no credentials: it only asks each tool about its own sign
   Project. Anything failing opens the setup check, which shows what is wrong; that includes a check that itself fails.
   The setting stays stored, so the next passing start opens Project again.
 - **A tab you press while the check runs** stays open: the check's answer does not move you.
-- **To see the setup check again**, press Settings at the right of the header. It behaves as on a first launch,
-  under the full header.
+- **To see the setup check again**, start over as a first launch; what it checks is also on the Settings page.
 - **To start over as a first launch**, close Grillo and delete `setupFinished` from `settings.json`.
 
 ### The setup check screen
@@ -143,15 +141,39 @@ is on GitHub. It holds no credentials: it only asks each tool about its own sign
   browser, then press "Check again" and Grillo reads your email again. Sign-in itself stays `gh auth login --web`.
 - **Continue** opens the Project screen and remembers that setup is finished (see Where Grillo opens). It unlocks when
   every row is green; a missing email does not lock it.
-- **The update card** appears below the rows once the first check has finished. It always holds the two update
-  settings: the app updates switch ("Install automatically on the next restart") and speech model updates
-  (Automatic, Ask or Never). Both are saved at once in the app data folder's `settings.json`, by the updates and
-  transcription features. The switch saves the Updates choice (see Updates): on is Auto, off is Ask.
+- **The update card** shows below the rows only while a newer Grillo is offered. It holds no setting: the Updates
+  choice is on the Settings page.
 - **When a newer Grillo is offered**, the card says which version and which you have, with "Download and install"
   and "Later". While it downloads it shows the percent; once downloaded the button reads "Restart and install".
   "Later" hides the offer until Grillo offers it again.
 - **On a Mac that cannot install updates itself** (an unsigned build), "Download and install" opens the latest
   release page on GitHub instead: download the new version there and drag it into Applications.
+
+### The Settings page
+
+Press Settings at the right of the header, at any time. The page is about this laptop and is the same for every
+project. The link above the title leads back to the page you came from.
+
+- **This laptop** lists Claude Code, GitHub and Git. The first two read Connected, Not connected or Not installed; Git
+  reads Installed or Not installed. A row that is not fine has one line saying what you do yourself, such as "Open a
+  terminal and run `gh auth login --web`, then press Check again."; Grillo signs nobody in and installs nothing. The
+  card reads "Ready" or "Needs you", says when it last checked, and checks each time the page opens. **Check again**
+  asks the tools afresh. **Technical details** is folded; its Copy button copies the text shown there.
+- **Updates** says where Grillo stands (newest version, update available, downloading, downloaded, put off with Later,
+  or a check that failed) and holds one dropdown, Off, Auto or Ask, with a line saying what the chosen one does (see
+  Updates). **Check for updates** checks now; it is not there with Off. On a Mac that cannot install updates itself a
+  line adds that Auto also asks.
+- **Speech-to-text** reads Ready, shows how far the download is, or reads Not ready with **Try again**. Opening the
+  page starts the download when the file is missing. With Ask, a newer file is offered here with **Update
+  speech-to-text** (see Speech model).
+- **Appearance:** "Solid panels (no see-through effect)" takes effect at once and at every later start. It is stored
+  as `solidPanels` (`true` or `false`) in the app data folder's `settings.json`.
+- **Help** opens the help page of the download site in your browser and copies the details for a colleague who helps
+  you: the text of Technical details, nothing from a project. "See how Grillo works" joins them once that screen exists.
+- **About** shows the version and this laptop's system, with links to what is new in this version and to the older
+  versions.
+- **Developers:** `createStatusList` in `src/renderer/screens/settings/status-list.ts` is the three rows with their help
+  lines and Check again; the set-up page and the panel of a later start use the same piece.
 
 ### How Grillo checks this laptop
 
@@ -163,8 +185,8 @@ Grillo only checks. It runs no sign-in and no installer, and every command below
 | GitHub command-line tool | `gh --version` runs | `gh auth status --hostname github.com --active` exits with 0 (only the account Grillo uses); a gh older than 2.57.0, which lacks `--active`, is asked `gh auth status --hostname github.com` | Install: <https://cli.github.com/>. Sign in: `gh auth login --web` |
 | Git | `git --version` runs and answers without an error | Not checked: Git has no sign-in that Grillo reads, and whether it can save to GitHub is not checked | Get it yourself: <https://git-scm.com/downloads> |
 
-- **Git is checked too**, with its version. No screen shows it yet: the set-up list and the Settings page that show
-  it arrive with their own stories, and until then the setup check keeps its three rows and its own rule.
+- **Git is checked too**, with its version. The Settings page shows it; the setup check keeps its three rows and its
+  own rule until its redesign story.
 - **Git on a Mac:** a Mac without Apple's developer tools has a `git` command that only opens Apple's installer.
   Grillo never runs it: it first asks `xcode-select -p`, which only prints where the developer tools are, and
   reports Git as not installed when they are missing. A Git that answers `git --version` with an error, as on a Mac
@@ -184,14 +206,13 @@ Grillo only checks. It runs no sign-in and no installer, and every command below
   A `gh auth status` that never answers counts as "could not be reached" too: with no stored sign-in gh answers at
   once, so it was waiting for GitHub. Claude Code's status is read from the laptop alone and does not need the internet.
 - **This laptop is ready** when both tools are installed and signed in, Git is installed and GitHub was reached. This
-  one rule is ready for the set-up list and the Settings page; the setup check of today does not use it yet.
+  one rule decides "Ready" on the Settings page; the setup check of today does not use it yet.
 - **A check that runs out of time is named.** A command stopped at the 15-second limit is listed with its check and
   its exact command line, such as gh and `gh auth status --hostname github.com --active`, for Technical details.
 - **Details to copy for help.** Grillo can hand over a short text: the Grillo version, the operating system with its
   version and processor (never the laptop's own name), each tool's version and state, whether GitHub was reached and
   every check that ran out of time. It is built from those facts alone: no token, no password, no login, no e-mail
-  address and nothing from a project. No screen offers it yet; "Copy" and "Copy details for help" arrive with the
-  Settings page. A sample:
+  address and nothing from a project. "Copy" and "Copy details for help" on the Settings page copy it. A sample:
 
   ```
   Grillo 0.1.0
@@ -625,9 +646,10 @@ The meeting screen arrives with its own story. What already works underneath it:
 - The model (about 148 MB) is downloaded once, on first use, from its public home on Hugging Face into the app data
   folder: `%APPDATA%\Grillo\models\ggml-base.en.bin` on Windows, `~/Library/Application Support/Grillo/models/` on
   a Mac. Its size and SHA-256 checksum are checked; a damaged or cut-short file is downloaded again.
-- Model updates follow the `speechModelUpdates` value in the app data folder's `settings.json`: `automatic` (download
-  a newer model straight away), `ask` (the default: ask first) or `never` (no check at all, not even a network call).
-  The toggle for it arrives with the setup check screen.
+- Model updates follow the one Updates choice (see Updates): Off makes no check at all, not even a network call; Auto
+  downloads a newer model by itself, at every start of Grillo and when the Settings page opens; Ask offers it on the
+  Settings page and waits. Choosing Off while a model update downloads lets that download finish. An older
+  `speechModelUpdates` value in the app data folder's `settings.json` stays there and is no longer read.
 - Developers: the real-transcription smoke test (`*.model.test.ts`) joins `npm test` only on a machine where that
   model file exists; delete the file to leave it out again.
 
@@ -1311,13 +1333,12 @@ Grillo.
 - **A laptop from before the choice existed** has only the old `autoUpdate` switch in `settings.json`. While
   `updatesChoice` is missing, `autoUpdate: true` reads as Auto and anything else as Ask. Grillo never rewrites
   `autoUpdate`; the first change of the choice adds `updatesChoice` beside it, and from then on only that is read.
-- **Off has no control on a screen yet** (the Settings page brings it): until then, close Grillo, write
-  `"updatesChoice": "off"` into `settings.json` and start Grillo again. The setup screen's switch only moves
-  between Auto (on) and Ask (off).
-- **What the screens can ask for** (the header pill and the Settings page are built on these): download the offered
+- **Where to choose:** the Updates card of the Settings page. The speech-to-text file follows the same choice.
+- **What the screens can ask for** (the Settings page is built on these, and the header pill will be): download the offered
   version without restarting, stop a running download (the offer goes back to "available"), restart to install a
   downloaded version, and check for updates now. A check on request is refused while the choice is Off and while a
-  download runs. The update state says when the last check finished and whether it failed.
+  download runs. The update state says when the last check finished, whether it failed, and which version "Later"
+  hides (`putOffVersion`).
 - **A download stopped with Auto** starts again at the next hourly check; choose Ask or Off to keep it stopped.
 
 - **Where the offer shows.** On the setup screen, the update card below the rows. On any other screen, the same card
@@ -1331,7 +1352,6 @@ Grillo.
 
 - **Download and install** downloads the new version, then closes Grillo, installs it and opens it again.
 - **Later** hides that version until Grillo starts again, and closes the pop-up; a newer version is still offered.
-- **App updates switch** on the setup screen's update card: on chooses Auto, off chooses Ask.
 - **On a Mac, Grillo installs updates itself only once the app is signed.** Until then the update state carries
   `manualInstall: true`, so the card explains how to install the new version by hand from the Releases page, nothing
   is downloaded, and Auto behaves as Ask: the version is offered and the member installs it by hand. The release job

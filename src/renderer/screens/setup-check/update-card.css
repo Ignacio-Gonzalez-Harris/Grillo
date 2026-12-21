@@ -5,13 +5,5 @@
  * Every colour, spacing, radius and size comes from theme/tokens.css.
  */
 .update-card .strong { font-weight: var(--font-weight-strong); }
-.update-card .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
-.update-card .seg { display: inline-flex; justify-self: start; flex-wrap: wrap; padding: var(--space-0); gap: var(--space-0); border-radius: var(--radius-pill); background: var(--color-disabled-fill); }
-.update-card .seg button { font: inherit; border: 0; background: none; padding: var(--space-1) var(--space-4); border-radius: var(--radius-pill); color: var(--color-text-muted); cursor: pointer; min-height: var(--size-switch-height); }
-.update-card .seg button[aria-pressed="true"] { background: var(--color-glass-fill-strong-fallback); color: var(--color-text); font-weight: var(--font-weight-strong); box-shadow: 0 var(--border-width) var(--space-1) var(--color-glass-shadow); }
-.update-card .seg button:disabled { color: var(--color-text-disabled); cursor: not-allowed; }
-
-/* ---------- Phone width (breakpoint-narrow in tokens.css) ---------- */
-@media (max-width: 760px) {
-  .update-card .grid-2 { grid-template-columns: minmax(0, 1fr); }
-}
+/* Out of sight while nothing is offered: its own display would win over the attribute otherwise. */
+.update-card[hidden] { display: none; }

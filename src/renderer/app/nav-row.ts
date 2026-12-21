@@ -4,13 +4,11 @@
  * once and only marked, so keyboard focus stays on one when the page under it changes.
  */
 import { badge, button, element, plainButton, type BadgeTone } from '../theme/components';
+import { agoText, MINUTE_MS } from './ago';
 import { limitText } from './header';
 import type { ProjectPills } from './nav-pills';
 import { PROJECT_PAGES } from './navigation';
 import type { NavPill, ProjectNavItem } from './screens';
-
-const MINUTE = 60_000;
-const MINUTES_PER_HOUR = 60;
 
 const PILL_TONES: Record<NonNullable<NavPill['tone']>, BadgeTone | undefined> = { info: 'info', live: 'err', plain: undefined };
 
@@ -33,13 +31,6 @@ export interface NavRow {
   /** Starts "Updated" again: a page was opened or refreshed now. */
   pageOpened(): void;
   dispose(): void;
-}
-
-function updatedText(since: number): string {
-  const minutes = Math.floor((Date.now() - since) / MINUTE);
-  if (minutes < 1) return 'Updated just now';
-  if (minutes < MINUTES_PER_HOUR) return `Updated ${minutes} min ago`;
-  return `Updated ${Math.floor(minutes / MINUTES_PER_HOUR)} h ago`;
 }
 
 function pillParts({ text, hiddenText, tone = 'info' }: NavPill): HTMLElement[] {
@@ -89,10 +80,10 @@ export function createNavRow(pages: readonly ProjectNavItem[], handlers: NavRowH
       clearInterval(timer);
       const since = Date.now();
       const tell = (): void => {
-        updated.textContent = updatedText(since);
+        updated.textContent = `Updated ${agoText(since)}`;
       };
       tell();
-      timer = setInterval(tell, MINUTE);
+      timer = setInterval(tell, MINUTE_MS);
     },
     dispose() {
       clearInterval(timer);
