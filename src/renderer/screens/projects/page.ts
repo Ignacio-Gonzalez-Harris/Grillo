@@ -2,16 +2,20 @@
  * Draws the Projects page (prototype `screen-projects`): the invitations first, then the projects of this laptop, one
  * plain row each. It only builds elements from what it is given; projects.ts reads and acts.
  */
-import type { Invitation, IsoDateTime, ProjectId } from '../../../main/store/types';
+import type { FoundProject, Invitation, IsoDateTime, ProjectId } from '../../../main/store/types';
 import { asSentence } from '../../../shared/store';
 import type { IdentityFailure } from '../../../shared/tools';
 import { NOT_RECORDED, wordedDate } from '../../project-summary/dates';
-import { badge, button, element, emptyState, errorCard, loadingLine, pageTitle, type ButtonOptions, type Content } from '../../theme/components';
+import { actionRow, badge, button, element, emptyState, errorCard, loadingLine, pageTitle, type ButtonOptions, type Content } from '../../theme/components';
 import { copyButton } from '../../theme/copy-button';
+import { findButton, lookUpBlock, WHAT_IT_DOES, type LookUp } from './look-up';
 import type { ProjectRow, ProjectsReading } from './read';
 
-/** Why "Join project" did not work: the invitation is gone for good, or something that may pass. */
-export interface JoinProblem {
+export type InvitationAnswer = 'join' | 'decline';
+
+/** Why an answer to an invitation did not work: the invitation is gone for good, or something that may pass. */
+export interface InvitationProblem {
+  answer: InvitationAnswer;
   gone: boolean;
   message: string;
 }
@@ -19,9 +23,9 @@ export interface JoinProblem {
 export interface PageState {
   /** Null while the lists are read for the first time. */
   reading: ProjectsReading | null;
-  /** The invitation being accepted. */
-  joining: Invitation['id'] | null;
-  joinProblems: ReadonlyMap<Invitation['id'], JoinProblem>;
+  /** The invitation being accepted or declined. */
+  answering: { id: Invitation['id']; answer: InvitationAnswer } | null;
+  invitationProblems: ReadonlyMap<Invitation['id'], InvitationProblem>;
   /** The project being opened. */
   opening: ProjectId | null;
   openProblem: { project: ProjectId; message: string } | null;
@@ -32,17 +36,24 @@ export interface PageState {
   /** Whether anyone can read the project, for those GitHub has answered about. */
   isPublic: ReadonlyMap<ProjectId, boolean>;
   closedUnfolded: boolean;
+  lookUp: LookUp;
 }
 
 export interface PageActions {
   newProject(): void;
   openSettings(): void;
   join(invitation: Invitation): void;
+  /** Asks first, then declines. */
+  decline(invitation: Invitation): void;
+  /** Declines without asking again, after a try that did not work. */
+  declineAgain(invitation: Invitation): void;
   open(row: ProjectRow): void;
   checkAgain(): void;
   /** Reads the page again from the start, after a list that could not be read. */
   reload(): void;
   unfoldClosed(unfolded: boolean): void;
+  /** Looks on GitHub, once per press, for projects that are not on this laptop. */
+  find(): void;
 }
 
 type ConnectedReading = Extract<ProjectsReading, { connected: true }>;
@@ -128,7 +139,7 @@ function unreadableCard(happened: string, message: string, main: MainAction, act
 
 // ---------- Invitations ----------
 
-function joinProblemCard(invitation: Invitation, problem: JoinProblem, login: string, main: MainAction, actions: PageActions): HTMLElement {
+function joinProblemCard(invitation: Invitation, problem: InvitationProblem, login: string, main: MainAction, actions: PageActions): HTMLElement {
   const { projectName, inviterName, inviter } = invitation;
   const technicalDetails = `Invitation to the repository ${idOf(invitation)}, sent by ${inviter} (${wordedDate(invitation.createdAt)})\n${problem.message}`;
   if (!problem.gone) {
@@ -151,31 +162,62 @@ function joinProblemCard(invitation: Invitation, problem: JoinProblem, login: st
   });
 }
 
+function declineProblemCard(invitation: Invitation, problem: InvitationProblem, main: MainAction, actions: PageActions): HTMLElement {
+  return errorCard({
+    happened: `You could not decline the invitation to ${invitation.projectName}.`,
+    advice: 'Check that this laptop is online, then try again. The invitation is still there.',
+    recovery: button('Try again', { variant: main(), onClick: () => actions.declineAgain(invitation) }),
+    technicalDetails: problem.message,
+  });
+}
+
+/** What a row says while its invitation is being answered. */
+const ANSWERING: Record<InvitationAnswer, { pill: string; button: string; status: (inviterName: string) => string }> = {
+  join: {
+    pill: 'Joining…',
+    button: 'Join project',
+    status: (inviterName) => `Accepting ${inviterName}’s invitation and getting the project onto this laptop. This takes a few seconds.`,
+  },
+  decline: { pill: 'Declining…', button: 'Decline', status: (inviterName) => `Declining ${inviterName}’s invitation on GitHub.` },
+};
+
+function answeringRow(name: HTMLElement, inviterName: string, answer: InvitationAnswer): HTMLElement {
+  const words = ANSWERING[answer];
+  const status = element('p', ['project-status'], [words.status(inviterName)]);
+  status.setAttribute('role', 'status');
+  return element('li', [], [
+    element('div', ['grow'], [element('span', ['row'], [name, badge(words.pill, 'busy')]), status]),
+    button(words.button, { disabled: true }),
+  ]);
+}
+
 function invitationRow(invitation: Invitation, login: string, state: PageState, main: MainAction, actions: PageActions): HTMLElement {
   const { id, projectName, inviter, inviterName } = invitation;
   const name = element('span', ['project-name'], [projectName]);
-  if (state.joining === id) {
+  if (state.answering?.id === id) {
     // The row that is busy is what the page is about now, so no other button is filled meanwhile.
     main();
-    const status = element('p', ['project-status'], [`Accepting ${inviterName}’s invitation and getting the project onto this laptop. This takes a few seconds.`]);
-    status.setAttribute('role', 'status');
-    return element('li', [], [
-      element('div', ['grow'], [element('span', ['row'], [name, badge('Joining…', 'busy')]), status]),
-      button('Join project', { disabled: true }),
-    ]);
+    return answeringRow(name, inviterName, state.answering.answer);
   }
   const person = element('span', [], [inviterName]);
   person.title = `GitHub name: ${inviter}`;
   const line = element('p', ['project-status'], [person, ' invited you', ...dated(invitation.createdAt)]);
-  const problem = state.joinProblems.get(id);
-  if (problem) {
+  const problem = state.invitationProblems.get(id);
+  if (problem?.answer === 'join') {
     return element('li', [], [
       element('div', ['grow'], [element('span', ['row'], [name, badge('Failed', 'err')]), line]),
       joinProblemCard(invitation, problem, login, main, actions),
     ]);
   }
-  const join = button('Join project', { variant: main(), disabled: state.joining !== null, onClick: () => actions.join(invitation) });
-  return element('li', [], [element('div', ['grow'], [name, line]), named(`Join project ${projectName}`, join)]);
+  const refused = problem ? [declineProblemCard(invitation, problem, main, actions)] : [];
+  const disabled = state.answering !== null;
+  const decline = button('Decline', { quiet: true, disabled, onClick: () => actions.decline(invitation) });
+  const join = button('Join project', { variant: main(), disabled, onClick: () => actions.join(invitation) });
+  return element('li', [], [
+    element('div', ['grow'], [name, line]),
+    actionRow([named(`Decline the invitation to ${projectName}`, decline), named(`Join project ${projectName}`, join)]),
+    ...refused,
+  ]);
 }
 
 function invitationsCard(invitations: Invitation[], login: string, state: PageState, main: MainAction, actions: PageActions): HTMLElement {
@@ -185,8 +227,8 @@ function invitationsCard(invitations: Invitation[], login: string, state: PageSt
     title,
     element('ul', ['rows'], invitations.map((invitation) => invitationRow(invitation, login, state, main, actions))),
   ]);
-  if (state.joining === null && invitations.some(({ id }) => !state.joinProblems.has(id))) {
-    card.append(element('p', ['muted'], ['Joining takes a few seconds. Grillo then asks what you do.']));
+  if (state.answering === null && invitations.some(({ id }) => state.invitationProblems.get(id)?.answer !== 'join')) {
+    card.append(element('p', ['muted'], ['Joining takes a few seconds. Grillo then shows you what the project is about and asks what you do.']));
   }
   card.setAttribute('role', 'region');
   card.setAttribute('aria-labelledby', INVITATIONS_TITLE_ID);
@@ -286,7 +328,27 @@ function closedProjects(rows: ProjectRow[], state: PageState, actions: PageActio
   return fold;
 }
 
-function projectsCard(rows: ProjectRow[], state: PageState, main: MainAction, actions: PageActions): HTMLElement {
+/** The found projects that no row lists yet: one whose set-up never finished is on the page but was never opened. */
+function notListed(lookUp: Exclude<LookUp, null>, rows: readonly ProjectRow[]): Exclude<LookUp, null> {
+  if (!Array.isArray(lookUp)) return lookUp;
+  // GitHub takes capitals and small letters as the same in a repository's name.
+  const listed = new Set(rows.map(({ id }) => id.toLowerCase()));
+  return lookUp.filter(({ id }) => !listed.has(id.toLowerCase()));
+}
+
+/** What the last press of "Find my projects" brought, as rows like those of the list; nothing before the first press. */
+function lookUpResult(rows: readonly ProjectRow[], login: string, state: PageState, main: MainAction, actions: PageActions): HTMLElement[] {
+  if (state.lookUp === null) return [];
+  const lookUp = notListed(state.lookUp, rows);
+  const rowOf = ({ id, name, archived, isPublic }: FoundProject): HTMLElement =>
+    projectRow({ id, name, closed: archived, damaged: null, unfinishedSince: null }, { ...state, isPublic: new Map([[id, isPublic]]) }, main, actions);
+  const block = lookUpBlock({ lookUp, login, retryVariant: main, find: actions.find, rowOf });
+  // The found projects are what the page is about now, so no other button is filled beside them.
+  if (Array.isArray(lookUp) && lookUp.length > 0) main();
+  return [block];
+}
+
+function projectsCard(rows: ProjectRow[], login: string, state: PageState, main: MainAction, actions: PageActions): HTMLElement {
   const card = element('div', ['card', 'stack'], [
     element('div', [], [element('h3', [], ['Your projects']), element('p', ['muted'], ['The ones opened on this laptop, most recent first.'])]),
   ]);
@@ -295,12 +357,24 @@ function projectsCard(rows: ProjectRow[], state: PageState, main: MainAction, ac
   if (rows.length === 0) card.append(element('p', ['muted'], ['No project on this laptop yet.']));
   if (running.length > 0) card.append(element('ul', ['rows'], running.map((row) => projectRow(row, state, main, actions))));
   if (closed.length > 0) card.append(closedProjects(closed, state, actions));
+  card.append(
+    element('div', ['row'], [findButton(state.lookUp, actions.find), element('span', ['muted'], [WHAT_IT_DOES])]),
+    ...lookUpResult(rows, login, state, main, actions),
+  );
   return card;
 }
 
 // ---------- Nothing yet ----------
 
 function nothingYet(login: string, state: PageState, main: MainAction, actions: PageActions): HTMLElement[] {
+  // Built first: a look-up that failed or found projects takes the filled button from "New project".
+  const already = element('div', ['card', 'stack'], [
+    element('h3', [], ['Already in a project?']),
+    element('p', [], ['A project you used on another laptop, or one you were added to on GitHub, is not on this laptop yet.']),
+    element('div', ['row'], [findButton(state.lookUp, actions.find, { small: true })]),
+    element('p', ['muted'], [WHAT_IT_DOES]),
+    ...lookUpResult([], login, state, main, actions),
+  ]);
   const steps = element(
     'ol',
     ['how-strip'],
@@ -332,7 +406,7 @@ function nothingYet(login: string, state: PageState, main: MainAction, actions: 
     ]),
     element('p', ['muted'], ['Last checked ', checked, '. An invitation shows at the top of this page.']),
   ]);
-  return [welcome, waiting];
+  return [welcome, element('div', ['grid-2'], [waiting, already])];
 }
 
 // ---------- The page ----------
@@ -350,7 +424,7 @@ function connectedPage(reading: ConnectedReading, state: PageState, actions: Pag
     cards.push(invitationsCard(invitations, login, state, main, actions));
   }
   if (!Array.isArray(projects)) cards.push(unreadableCard('Grillo could not read your projects.', projects.error, main, actions));
-  else cards.push(projectsCard(projects, state, main, actions));
+  else cards.push(projectsCard(projects, login, state, main, actions));
   if (Array.isArray(invitations) && invitations.length === 0) {
     cards.push(element('p', ['muted', 'no-invitation'], ['No invitation is waiting for you. A new one shows at the top of this page.']));
   }

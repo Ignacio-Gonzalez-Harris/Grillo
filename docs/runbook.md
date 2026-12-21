@@ -266,7 +266,7 @@ The project screens arrive with their own stories. What already works underneath
 - **Invitations** are GitHub repository invitations: an admin in a repository Grillo created in an organisation,
   write access in a connected one. A repository under a personal account has only its owner and collaborators, so
   only the owner can invite, close and reopen; a collaborator sees those greyed out with the reason. Invitations
-  to you are listed first on the Projects page and accepted there with "Join project". Joining with one that no longer
+  to you are listed first on the Projects page and accepted there with "Join project", or declined. Joining with one that no longer
   works says so and tells you to ask the person who invited you to invite you again.
 - **A public project exposes its data:** anyone can read its transcripts, answers and PRD. Anyone can also comment on
   it, so Grillo counts only comments from the repository's owner, a collaborator, or an organisation member listed in
@@ -291,16 +291,30 @@ The first page once set-up is done, and the one shown whenever no project is ope
 
 - **Your invitations come first**, in a card of their own: the project's name, who invited you and when ("2 days ago",
   or "22 Oct 2026" once it is over a week old). **Join project** shows "Joining…" while Grillo accepts the invitation
-  and brings the project onto this laptop. Then Grillo asks for your role (free text) and subjects (what you know
-  about), pre-filled from the last project you joined; "Pre-filled from the last project you joined" shows only when
-  that project left a role or subjects to fill in. "Save and open the project" saves them and opens the map. If you
-  leave before saving, the project is still in your list.
+  and brings the project onto this laptop, then opens the welcome page.
+- **Decline** beside it asks once. **Decline invitation** deletes the invitation on GitHub and takes it off the page;
+  only the person who invited you can bring it back, by inviting you again. **Keep the invitation** and Escape change
+  nothing. When GitHub does not answer, a card in the row offers **Try again**.
+- **The welcome page** shows how the idea starts (the project's first source, twelve lines at most), who is in the
+  project and what each person does, who is invited but has not joined yet, whether the project is private or public,
+  and what you will do. A part that cannot be read says so and stops nothing. Under **About you** you say what you do and
+  your subjects, filled in from the last project you joined; a subject already used in this project is added with one
+  click and taken off with the next. **Save and see my questions** saves both, which marks you as joined, remembers
+  them for the next project and opens the project (on the map, for now). **Look at the whole map** saves the same and
+  opens the map. A subject typed but not added yet is saved too. If you leave with **← All projects** before saving,
+  the project is still in your list, and you still count as invited.
 - **An invitation that no longer works** shows one card saying whom to ask for a new one, with **Copy my GitHub name**.
   When joining failed for another reason, such as no internet, the card offers **Try again** instead.
 - **Your projects** are the ones opened on this laptop, last opened first. A row shows the project's name, one of
   Private, Public or "Closed · read-only", and **Open**, which opens the map. The pill comes a moment after the list,
   because GitHub is asked once per project; no pill means GitHub did not say. Closed projects are folded under "Closed
   projects (n)". Drawing the list reads no tickets, PRD versions or summaries, and looks for no other projects.
+- **Find my projects**, under the list, looks on GitHub for Grillo projects your account can already reach that are not
+  on this laptop yet. It looks once per press and never by itself, and can take several seconds; the rest of the page
+  works meanwhile. Each one found shows its name, one of Private, Public or "Closed · read-only", and **Open**, which
+  brings it onto this laptop, so it is under "Your projects" from then on. The found list is saved nowhere: it is gone
+  once you leave the page. When nothing is found, the page shows your GitHub name to copy; when GitHub does not
+  answer, a card offers **Try again**.
 - **"Needs repair"** means Grillo cannot read the project (see Damaged records). Open is off, and **Copy details for a
   helper** copies the project's GitHub address and the reason, to send to whoever can repair it.
 - **"Set-up not finished"** means the grilling agent of a new project was refused, for example because Claude Code was
@@ -310,7 +324,8 @@ The first page once set-up is done, and the one shown whenever no project is ope
   a map; pressing **Finish set-up** once opens the map, and the row is an ordinary one from then on. The refusals are kept in the app data folder's `settings.json` under
   `unstartedGrillingAgents`.
 - **Nothing yet:** the page explains Grillo in three steps and shows your GitHub name with **Copy**, for the person who
-  will invite you. **Check again** looks for an invitation.
+  will invite you. **Check again** looks for an invitation. **Find my projects** is there too, for a project you used on
+  another laptop.
 - **GitHub not connected:** one panel takes the place of the page, and its only button is **Open Settings**. Grillo
   never signs in for you.
 - **A list that cannot be read** shows a card with the reason under Technical details and **Try again**.

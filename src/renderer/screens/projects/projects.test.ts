@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MemoryInvitation, MemoryStoreOptions } from '../../../main/store/memory';
+import type { FoundProject } from '../../../main/store/types';
 import { StoreError } from '../../../shared/store';
 import type { IdentityFailure } from '../../../shared/tools';
 import { PROJECT_SCREEN } from '../../app/navigation';
@@ -32,6 +33,12 @@ const rowOf = (root: HTMLElement, name: string) => rows(root).find((row) => text
 const pills = (row: HTMLElement) => texts(row.querySelectorAll('.row .badge'));
 const filled = (root: HTMLElement) => texts(root.querySelectorAll('.btn.primary'));
 const buttons = (scope: HTMLElement) => texts(scope.querySelectorAll('button'));
+const SAVE = 'Save and see my questions';
+const WHAT_YOU_DO = 'input[aria-describedby="welcome-role-hint"]';
+const NEW_SUBJECT = 'input[aria-label="Add another subject"]';
+const welcomed = (root: HTMLElement) => text(root.querySelector('h3')).startsWith('Welcome to Kick-off notes');
+/** The subjects picked on the welcome page, each with its own button that takes it away. */
+const mySubjects = (root: HTMLElement) => texts(root.querySelectorAll('.field .chip'));
 const technicalDetails = (scope: HTMLElement) => text(scope.querySelector('details.tech pre'));
 
 /** Creates the projects and opens them in this order, so the last one is the most recent. */
@@ -265,18 +272,19 @@ describe('projects: joining', () => {
     await openProjects();
 
     click(invitationsCard(root), 'Join project');
-    await until(() => text(root.querySelector('h3')) === 'You joined Kick-off notes', 'the page after joining');
+    await until(() => welcomed(root), 'the welcome page');
 
     expect(await store.listPendingInvitations()).toEqual([]);
-    expect(text(root.querySelector('.badge.ok'))).toBe('Invite accepted');
-    expect(root.querySelector<HTMLInputElement>('.field input')?.value).toBe('Sample role A');
-    expect(texts(root.querySelectorAll('.tag'))).toEqual(['product×']);
-    expect(root.textContent).toContain('Pre-filled from the last project you joined, example-org/sample-project-1.');
+    expect(text(root.querySelector('h3 .badge.ok'))).toBe('You joined');
+    expect(root.querySelector<HTMLInputElement>(WHAT_YOU_DO)?.value).toBe('Sample role A');
+    expect(mySubjects(root)).toEqual(['product×']);
+    expect(root.textContent).toContain('Filled in from your last project.');
+    expect(filled(root)).toEqual([SAVE]);
 
-    type(root, 'input[aria-label="Add a subject"]', 'platform');
+    type(root, NEW_SUBJECT, 'platform');
     click(root, 'Add subject');
-    expect(root.querySelector<HTMLInputElement>('input[aria-label="Add a subject"]')?.value).toBe('');
-    click(root, 'Save and open the project');
+    expect(root.querySelector<HTMLInputElement>(NEW_SUBJECT)?.value).toBe('');
+    click(root, SAVE);
     await until(() => navigate.mock.calls.length > 0, 'the project to open');
 
     expect(await store.getMember('example-org/kickoff-notes', 'ada-example')).toMatchObject({
@@ -296,12 +304,14 @@ describe('projects: joining', () => {
     await openProjects();
 
     click(invitationsCard(root), 'Join project');
-    await until(() => text(root.querySelector('h3')) === 'You joined Kick-off notes', 'the page after joining');
-    click(root, 'Save and open the project');
+    await until(() => welcomed(root), 'the welcome page');
+    expect(await store.currentMember('example-org/kickoff-notes')).toMatchObject({ status: 'invited' });
+    click(root, SAVE);
     await until(() => navigate.mock.calls.length > 0, 'the project to open');
 
     expect(navigate).toHaveBeenCalledWith('map', { project: 'example-org/kickoff-notes', invitedBy: 'Ben Example' });
     expect((await store.listRecentProjects()).map(({ project }) => project)).toEqual(['example-org/kickoff-notes']);
+    expect(await store.currentMember('example-org/kickoff-notes')).toMatchObject({ status: 'joined' });
   });
 
   it('says Joining… with the button off while GitHub answers, and lists the joined project when the member left before saving', async () => {
@@ -364,22 +374,395 @@ describe('projects: joining', () => {
     expect(root.textContent).not.toContain('no longer works');
 
     click(root, 'Try again');
-    await until(() => text(root.querySelector('h3')) === 'You joined Kick-off notes', 'the page after joining');
+    await until(() => welcomed(root), 'the welcome page');
   });
 
-  it('stays on the page after joining, saying why, when the role cannot be saved', async () => {
+  it('stays on the welcome page, saying why, when the role cannot be saved, and Try again saves what was typed', async () => {
     const { store, root, navigate, openProjects } = app();
     await openProjects();
     click(root, 'Join project');
-    await until(() => text(root.querySelector('h3')) === 'You joined Kick-off notes', 'the page after joining');
+    await until(() => welcomed(root), 'the welcome page');
     vi.spyOn(store, 'updateMember').mockRejectedValueOnce(new Error('GitHub did not answer'));
 
-    click(root, 'Save and open the project');
-    await until(() => root.querySelector('.note.err') !== null, 'the refusal');
+    type(root, WHAT_YOU_DO, 'Sample role B');
+    click(root, SAVE);
+    expect(buttonNamed(root, SAVE)?.disabled).toBe(true);
+    expect(root.querySelector<HTMLInputElement>(WHAT_YOU_DO)?.disabled).toBe(true);
+    await until(() => root.querySelector('.error-card') !== null, 'the refusal');
 
-    expect(text(root.querySelector('.note.err'))).toBe('GitHub did not answer');
-    expect(buttonNamed(root, 'Save and open the project')?.disabled).toBe(false);
+    const card = root.querySelector('.error-card') as HTMLElement;
+    expect(buttons(card)).toEqual(['Try again']);
+    expect(technicalDetails(card)).toBe('GitHub did not answer');
+    expect(buttonNamed(root, SAVE)?.disabled).toBe(false);
     expect(navigate).not.toHaveBeenCalled();
+
+    click(card, 'Try again');
+    await until(() => navigate.mock.calls.length > 0, 'the project to open');
+    expect(await store.currentMember('example-org/kickoff-notes')).toMatchObject({ role: 'Sample role B', status: 'joined' });
+  });
+});
+
+describe('projects: the welcome page', () => {
+  const JOINED = 'example-org/kickoff-notes';
+  const member = (login: string, name: string | null, role: string, domains: string[], status: 'joined' | 'invited' = 'joined') => ({
+    login,
+    name,
+    email: null,
+    role,
+    domains,
+    invitedAt: null,
+    invitedBy: null,
+    joinedAt: null,
+    status,
+  });
+
+  /** Joins a project with an idea and these people in it. */
+  async function joinTeam(context: App): Promise<void> {
+    const { store, root } = context;
+    await store.createProject({ newRepository: { organisation: 'example-org', name: 'kickoff-notes' } });
+    await store.createSource(JOINED, { kind: 'pasted-text', who: 'Ben Example', when: '2026-10-19T09:00:00.000Z', where: 'typed in Grillo', text: IDEA });
+    const project = await store.getProject(JOINED);
+    vi.spyOn(store, 'getProject').mockResolvedValue({
+      ...project,
+      members: [
+        member('ben-example', 'Ben Example', 'developer', ['engineering', 'Product']),
+        member('ADA-example', 'Ada Example', '', []),
+        member('cleo-example', null, 'legal counsel', ['legal', 'engineering']),
+        member('dan-example', 'Dan Example', '', [], 'invited'),
+        null as never,
+      ],
+    });
+    await context.openProjects();
+    click(root, 'Join project');
+    await until(() => welcomed(root) && root.querySelector('.loading-line') === null, 'the welcome page');
+  }
+
+  const offered = (root: HTMLElement) =>
+    [...root.querySelectorAll('[aria-label="Subjects already used in this project"] .chip')].map((chip) => [text(chip), chip.getAttribute('aria-pressed')]);
+
+  it('shows the idea, who is in the project and what they do, and that it is private', async () => {
+    atTheKickOff();
+    const context = app();
+    await joinTeam(context);
+    const { root } = context;
+
+    const idea = cardTitled(root, 'The idea');
+    expect(text(idea.querySelector('.script'))).toBe(`“${IDEA}”`);
+    expect(text(idea)).toContain('Written by Ben Example, 3 days ago.');
+    expect(text(idea)).toContain('3 people are in this project: Ben Example (developer), cleo-example (legal counsel) and you.');
+    expect(text(idea)).toContain('Invited, but not joined yet: Dan Example.');
+    expect(texts(idea.querySelectorAll('.badge'))).toEqual(['Private']);
+  });
+
+  it('adds a subject already used in the project with one press, takes it off with the next, and saves a subject typed but not added', async () => {
+    const context = app();
+    context.settings.set(LAST_MEMBERSHIP_KEY, { project: PROJECT, role: '', domains: ['product'] });
+    await joinTeam(context);
+    const { root, store, navigate } = context;
+    expect(offered(root)).toEqual([['engineering', 'false'], ['Product', 'true'], ['legal', 'false']]);
+
+    click(root, 'legal');
+    click(root, 'engineering');
+    expect(mySubjects(root)).toEqual(['product×', 'legal×', 'engineering×']);
+    click(root, 'engineering');
+    root.querySelector<HTMLElement>('[aria-label="Remove product"]')?.click();
+    expect(mySubjects(root)).toEqual(['legal×']);
+    expect(offered(root)).toEqual([['engineering', 'false'], ['Product', 'false'], ['legal', 'true']]);
+
+    type(root, NEW_SUBJECT, 'pricing');
+    click(root, SAVE);
+    await until(() => navigate.mock.calls.length > 0, 'the project to open');
+    expect((await store.currentMember(JOINED)).domains).toEqual(['legal', 'pricing']);
+  });
+
+  it('Look at the whole map saves the same fields first and opens the Map without the first-visit note', async () => {
+    const { store, settings, root, navigate, openProjects } = app();
+    await openProjects();
+    click(root, 'Join project');
+    await until(() => welcomed(root), 'the welcome page');
+
+    type(root, WHAT_YOU_DO, 'Sample role A');
+    click(root, 'Look at the whole map');
+    await until(() => navigate.mock.calls.length > 0, 'the map to open');
+
+    expect(navigate).toHaveBeenCalledWith('map', { project: JOINED });
+    expect(await store.currentMember(JOINED)).toMatchObject({ role: 'Sample role A', status: 'joined' });
+    expect(settings.get(LAST_MEMBERSHIP_KEY, null)).toEqual({ project: JOINED, role: 'Sample role A', domains: [] });
+  });
+
+  it.each<[string, unknown]>([
+    ['refused', new Error('GitHub did not answer')],
+    ['of the wrong shape', null],
+  ])('says what it could not read when the answers are %s, and saving still works', async (_case, answer) => {
+    const { store, root, navigate, openProjects } = app();
+    await openProjects();
+    for (const method of ['getSource', 'getProject', 'isPublicRepository'] as const) {
+      vi.spyOn(store, method).mockImplementation(() => (answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer as never)));
+    }
+    click(root, 'Join project');
+    await until(() => welcomed(root) && root.querySelector('.loading-line') === null, 'the welcome page');
+
+    const idea = cardTitled(root, 'The idea');
+    expect(text(idea)).toBe('The ideaGrillo could not read the idea now. You can read it inside the project.Grillo could not read who is in this project now.');
+    expect(root.querySelector('[aria-label="Subjects already used in this project"]')).toBeNull();
+    click(root, SAVE);
+    await until(() => navigate.mock.calls.length > 0, 'the project to open');
+  });
+
+  it('All projects goes back to the list, where the joined project is', async () => {
+    const context = app();
+    const { root } = context;
+    await context.openProjects();
+    click(root, 'Join project');
+    await until(() => welcomed(root), 'the welcome page');
+    expect(document.activeElement).toBe(root.querySelector('.page-title h3'));
+
+    click(root, '← All projects');
+    await until(() => names(root).length > 0, 'the list');
+    expect(names(projectsCard(root))).toEqual(['kickoff-notes']);
+  });
+});
+
+describe('projects: declining an invitation', () => {
+  const box = () => document.querySelector<HTMLElement>('.modal');
+
+  async function askedToDecline(context: App): Promise<void> {
+    await openedProjects(context, 'sample-project-1');
+    await context.openProjects();
+    buttonNamed(context.root, 'Decline')?.focus();
+    click(invitationsCard(context.root), 'Decline');
+  }
+
+  it('asks first, then takes the invitation off the page and changes nothing else', async () => {
+    const context = app();
+    const { store, root } = context;
+    await askedToDecline(context);
+    const projects = text(projectsCard(root));
+
+    expect(text(box()?.querySelector('h3'))).toBe('Decline the invitation to Kick-off notes?');
+    expect(text(box())).toContain('Ben Example can invite you again at any time.');
+    expect(text(box())).not.toMatch(/\d/);
+    expect(await store.listPendingInvitations()).toHaveLength(1);
+
+    click(box() as HTMLElement, 'Decline invitation');
+    expect(box()).toBeNull();
+    await until(() => invitationsCard(root) === undefined, 'the invitation to go');
+
+    expect(await store.listPendingInvitations()).toEqual([]);
+    expect(text(projectsCard(root))).toBe(projects);
+    expect((await store.listProjects()).map(({ id }) => id)).toEqual([PROJECT]);
+    expect(context.asked).not.toContain('settings:set');
+    expect(context.navigate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Keep the invitation', () => (document.activeElement as HTMLElement).click()],
+    ['Escape', () => document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))],
+  ])('%s closes the box only', async (_way, close) => {
+    const context = app();
+    await askedToDecline(context);
+    expect(text(document.activeElement)).toBe('Keep the invitation');
+
+    close();
+    await flush();
+
+    expect(box()).toBeNull();
+    expect(context.asked).not.toContain('store:declineInvitation');
+    expect(names(invitationsCard(context.root))).toEqual(['Kick-off notes']);
+    expect(document.activeElement).toBe(buttonNamed(context.root, 'Decline'));
+  });
+
+  it('closes the box when the page is left, so the next page can be used', async () => {
+    const context = app();
+    await askedToDecline(context);
+
+    context.navigate('project-creation');
+
+    expect(box()).toBeNull();
+    expect(context.root.closest('[inert]')).toBeNull();
+  });
+
+  it('says so in the row when GitHub does not answer, and Try again declines without asking twice', async () => {
+    const context = app();
+    const { store, root } = context;
+    await askedToDecline(context);
+    vi.spyOn(store, 'declineInvitation').mockRejectedValueOnce(new StoreError('backend', 'GitHub did not answer'));
+
+    click(box() as HTMLElement, 'Decline invitation');
+    expect(pills(rowOf(root, 'Kick-off notes'))).toEqual(['Declining…']);
+    await until(() => root.querySelector('.error-card') !== null, 'the failure');
+    expect(text(root.querySelector('.error-title'))).toBe('ProblemYou could not decline the invitation to Kick-off notes.');
+    expect(filled(root)).toEqual(['Try again']);
+    expect(buttonNamed(root, 'Join project')?.disabled).toBe(false);
+
+    click(root, 'Try again');
+    await until(() => invitationsCard(root) === undefined, 'the invitation to go');
+    expect(box()).toBeNull();
+  });
+
+  it('takes an invitation GitHub no longer knows off the page, since there is nothing left to decline', async () => {
+    const context = app();
+    await askedToDecline(context);
+    await context.store.declineInvitation(1);
+
+    click(box() as HTMLElement, 'Decline invitation');
+    await until(() => invitationsCard(context.root) === undefined, 'the invitation to go');
+
+    expect(context.root.querySelector('.error-card')).toBeNull();
+  });
+});
+
+describe('projects: Find my projects', () => {
+  const FIND = 'Find my projects';
+  const found = (name: string, facts: Partial<FoundProject> = {}): FoundProject => ({
+    id: `example-org/${name}`,
+    name,
+    owner: 'example-org',
+    isPublic: false,
+    archived: false,
+    ...facts,
+  });
+  const lookUps = ({ asked }: App) => asked.filter((channel) => channel === 'store:findMyProjects').length;
+  const block = (root: HTMLElement) => root.querySelector<HTMLElement>('.look-up');
+  const foundRows = (root: HTMLElement) => [...(block(root)?.querySelectorAll('.rows > li') ?? [])].map(text);
+
+  async function pressed({ root }: App): Promise<void> {
+    click(root, FIND);
+    await until(() => buttonNamed(root, FIND)?.disabled === false, 'the look-up to end');
+  }
+
+  it('looks only when the button is pressed, once per press, and not when the page is drawn, refreshed or opened again', async () => {
+    const context = app();
+    const { root } = context;
+    await openedProjects(context, 'sample-project-1');
+    await context.openProjects();
+    click(root, 'Decline');
+    click(document.body, 'Decline invitation');
+    await until(() => invitationsCard(root) === undefined, 'the page to be drawn again');
+    await context.openProjects();
+    expect(lookUps(context)).toBe(0);
+
+    await pressed(context);
+    expect(lookUps(context)).toBe(1);
+    await pressed(context);
+    expect(lookUps(context)).toBe(2);
+    await context.openProjects();
+    expect(lookUps(context)).toBe(2);
+  });
+
+  it('is off beside a loading line while GitHub answers, with the rest of the page usable and the keyboard on the answer', async () => {
+    const context = app();
+    const { store, root } = context;
+    await openedProjects(context, 'sample-project-1');
+    await context.openProjects();
+    let answer: (projects: FoundProject[]) => void = () => undefined;
+    vi.spyOn(store, 'findMyProjects').mockReturnValue(new Promise((resolve) => (answer = resolve)));
+
+    click(root, FIND);
+    await until(() => vi.mocked(store.findMyProjects).mock.calls.length > 0, 'the call to GitHub');
+    expect(buttonNamed(root, FIND)?.disabled).toBe(true);
+    expect(text(root.querySelector('.loading-line'))).toBe('Looking on GitHub for your projects…');
+    expect(['Open', 'Join project', 'New project'].map((label) => buttonNamed(root, label)?.disabled)).toEqual([false, false, false]);
+
+    answer([found('stock-check')]);
+    await until(() => foundRows(root).length > 0, 'the found project');
+    expect(root.querySelector('.loading-line')).toBeNull();
+    expect(document.activeElement).toBe(block(root));
+  });
+
+  it('lists each found project with its name, one pill and Open, leaves out the ones already listed and what it cannot read', async () => {
+    const context = app({ failAgentStarts: 1, seed: NO_INVITATION });
+    const { store, root } = context;
+    await openedProjects(context, 'sample-project-1');
+    vi.spyOn(store, 'findMyProjects').mockResolvedValue([
+      found('stock-check'),
+      found('open-handover', { isPublic: true }),
+      found('old-website', { isPublic: true, archived: true }),
+      found('Sample-Project-1'),
+      null,
+      { id: 'no-owner', name: 'x', isPublic: false, archived: false },
+      { ...found('half'), archived: undefined },
+    ] as never);
+    await context.openProjects();
+    await pressed(context);
+
+    expect(text(block(root)?.querySelector('h3'))).toBe('3 projects found');
+    expect(foundRows(root)).toEqual(['stock-checkPrivateOpen', 'open-handoverPublicOpen', 'old-websiteClosed · read-onlyOpen']);
+    expect(text(block(root))).toContain('Found on GitHub just now. Nothing is saved.');
+    expect(filled(root)).toEqual([]);
+  });
+
+  it('keeps nothing: the list is gone when the page is opened again, and no setting was written for it', async () => {
+    const context = app();
+    const { store, root, settings } = context;
+    await openedProjects(context, 'sample-project-1');
+    vi.spyOn(store, 'findMyProjects').mockResolvedValue([found('stock-check')]);
+    const written = vi.spyOn(settings, 'set');
+    await context.openProjects();
+    await pressed(context);
+    expect(foundRows(root)).toHaveLength(1);
+
+    click(root, 'New project');
+    await until(() => onWhere(root), 'the first step');
+    await context.openProjects();
+
+    expect(block(root)).toBeNull();
+    expect(root.textContent).not.toContain('stock-check');
+    expect(written).not.toHaveBeenCalled();
+    expect(context.asked).not.toContain('settings:set');
+  });
+
+  it('Open brings a found project onto this laptop, opens it, and it is then listed under Your projects', async () => {
+    const context = app({ seed: NO_INVITATION });
+    const { store, root, navigate } = context;
+    await store.createProject({ newRepository: { organisation: 'example-org', name: 'stock-check' } });
+    vi.spyOn(store, 'findMyProjects').mockResolvedValue([found('stock-check')]);
+    await context.openProjects();
+    await pressed(context);
+
+    vi.spyOn(store, 'openProjectFolder').mockRejectedValueOnce(new Error('git could not clone the repository'));
+    click(root, 'Open');
+    await until(() => root.querySelector('.error-card') !== null, 'the refusal');
+    expect(text(root.querySelector('.error-title'))).toBe('ProblemGrillo could not open stock-check.');
+
+    click(root, 'Try again');
+    await until(() => navigate.mock.calls.length > 0, 'the project to open');
+    expect(navigate).toHaveBeenCalledWith('map', { project: 'example-org/stock-check' });
+    await context.openProjects();
+    expect(names(projectsCard(root))).toEqual(['stock-check']);
+  });
+
+  it('shows one error card with one button when GitHub does not answer, and Try again looks once more', async () => {
+    const context = app({ seed: NO_INVITATION });
+    const { store, root } = context;
+    vi.spyOn(store, 'findMyProjects').mockRejectedValueOnce(new StoreError('backend', 'GitHub did not answer'));
+    await context.openProjects();
+    await pressed(context);
+
+    const cards = [...root.querySelectorAll<HTMLElement>('.error-card')];
+    expect(cards.map(buttons)).toEqual([['Try again']]);
+    expect(text(cards[0].querySelector('.error-title'))).toBe('ProblemGrillo could not look for your projects.');
+    expect(technicalDetails(cards[0])).toBe('GitHub did not answer');
+    expect(filled(root)).toEqual(['Try again']);
+
+    click(cards[0], 'Try again');
+    await until(() => root.querySelector('.error-card') === null && buttonNamed(root, FIND)?.disabled === false, 'the second look');
+    expect(lookUps(context)).toBe(2);
+  });
+
+  it('says so when nothing is found, on the page with nothing yet too, with the GitHub name to copy', async () => {
+    withClipboard();
+    const context = app({ seed: NO_INVITATION });
+    const { root } = context;
+    await context.openProjects();
+    expect(text(cardTitled(root, 'Already in a project?'))).toContain('Grillo looks on GitHub for projects you already belong to.');
+    await pressed(context);
+
+    expect(text(block(root))).toContain('Grillo found no other project you belong to');
+    expect(text(block(root)?.querySelector('strong'))).toBe('ada-example');
+    click(block(root) as HTMLElement, 'Copy');
+    expect(clipboard).toHaveBeenCalledWith('ada-example');
+    expect(filled(root)).toEqual(['New project']);
   });
 });
 

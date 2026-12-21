@@ -1,10 +1,10 @@
 /**
  * What the Projects page is drawn from: who is signed in to GitHub, the projects opened on this laptop, the kept
  * starts that were refused, and the invitations. Nothing here looks into a project (no tickets, no PRD versions, no
- * summary), and nothing looks for projects that are not on this laptop.
+ * summary), and only `findProjects`, which one button calls, looks for projects that are not on this laptop.
  */
 import type { Store } from '../../../main/store/store';
-import type { Invitation, IsoDateTime, Project, ProjectId, RecentProject } from '../../../main/store/types';
+import type { FoundProject, Invitation, IsoDateTime, Project, ProjectId, RecentProject } from '../../../main/store/types';
 import type { GrilloApi } from '../../../shared/ipc';
 import type { IdentityFailure, IdentityResult } from '../../../shared/tools';
 import { PROJECT_ID } from '../../app/navigation';
@@ -51,6 +51,17 @@ function isInvitation(value: unknown): value is Invitation {
     isText(invitation.inviter) &&
     isText(invitation.inviterName) &&
     isText(invitation.createdAt)
+  );
+}
+
+function isFoundProject(value: unknown): value is FoundProject {
+  const found = value as Partial<Record<keyof FoundProject, unknown>> | null;
+  return (
+    isText(found?.id) &&
+    PROJECT_ID.test(found.id) &&
+    isText(found.name) &&
+    typeof found.isPublic === 'boolean' &&
+    typeof found.archived === 'boolean'
   );
 }
 
@@ -102,4 +113,10 @@ export async function readProjects(store: Store, grillo: GrilloApi): Promise<Pro
       : recentList,
     invitations: listOrError(invitations, isInvitation),
   };
+}
+
+/** Looks on GitHub once for the member's projects that are not on this laptop. Never fails: a refusal is its `error`. */
+export async function findProjects(store: Store): Promise<Listed<FoundProject>> {
+  const [found] = await Promise.allSettled([store.findMyProjects()]);
+  return listOrError(found, isFoundProject);
 }

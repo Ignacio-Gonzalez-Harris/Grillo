@@ -1,5 +1,5 @@
 /*
- * The New project steps and the page after joining a project, ported from the UX prototype's screen-project-creation
+ * The New project steps, ported from the UX prototype's screen-project-creation
  * (docs/ux/prototypes/grillo/index.html). The prototype's helper classes this screen needs, kept under
  * .project-creation so no other screen is touched. Every colour, spacing, radius and size comes from theme/tokens.css.
  */
