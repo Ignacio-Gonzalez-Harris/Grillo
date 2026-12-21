@@ -320,7 +320,7 @@ describe('the map screen: starting a live meeting', () => {
     await click(content(), 'Start meeting');
 
     expect(starts.map(({ firstMessage }) => firstMessage)).toEqual([MEETING_COMMAND]);
-    expect(text(document.querySelector('.tab.active'))).toBe('Map');
+    expect(text(document.querySelector('nav [aria-current="page"]'))).toBe('Map');
     const warning = ticketsHead(content()).parentElement?.querySelector('.note.warn');
     expect(text(warning)).toBe(
       `A live session of ${PROJECT} is running on this laptop, and Grillo runs one live session at a time. ` +
@@ -653,7 +653,7 @@ describe('the map screen: which project, and what it cannot read', () => {
     const { content, open } = await app();
     await open({});
 
-    expect(text(content().querySelector('.note.err'))).toBe('Open a project from the Project tab to see its map.');
+    expect(text(content().querySelector('.note.err'))).toBe('No project is open. Choose one under Projects to see its map.');
   });
 
   it('shows a store refusal in place of the map', async () => {

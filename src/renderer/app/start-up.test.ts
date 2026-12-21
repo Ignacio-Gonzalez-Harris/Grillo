@@ -94,8 +94,6 @@ function startGrillo(modules: ScreenRegistry, grillo: GrilloApi): HTMLElement {
 const activeTab = (root: HTMLElement) => root.querySelector('nav [aria-current="page"]')?.textContent;
 /** The open screen's title, in the page title row the shell draws above it. */
 const openScreen = (root: HTMLElement) => root.querySelector('.page-head h3')?.textContent;
-const tab = (root: HTMLElement, label: string) =>
-  [...root.querySelectorAll<HTMLElement>('nav .tab')].find((candidate) => candidate.textContent === label) as HTMLElement;
 const headerButton = (root: HTMLElement, label: string) =>
   [...root.querySelectorAll<HTMLElement>('.app-header button')].find((candidate) => candidate.textContent === label) as HTMLElement;
 const checkingNote = (root: HTMLElement) => root.querySelector('main [role="status"]');
@@ -206,13 +204,13 @@ describe('which screen Grillo opens on', () => {
   it.each<[string, ToolsReport]>([
     ['passes', ALL_GREEN],
     ['fails', { claude: missing, gh: ready }],
-  ])('keeps a tab the member opened while the check runs, when it then %s', async (_case, report) => {
+  ])('keeps a page the member opened while the check runs, when it then %s', async (_case, report) => {
     const check = deferred<ToolsReport>();
     const modules = screens();
     const root = startGrillo(modules.registry, fakeGrillo({ [SETUP_FINISHED]: true }, { 'tools:check': () => check.promise }).grillo);
     await flush();
 
-    tab(root, 'Map').click();
+    shells[0].navigate('map', { project: 'example-org/sample-project-1' });
     check.resolve(report);
     await flush();
 
@@ -223,12 +221,12 @@ describe('which screen Grillo opens on', () => {
     expect(checkingNote(root)).toBeNull();
   });
 
-  it('keeps a tab the member opened while the setting is being read, with no checking note over it', async () => {
+  it('keeps a page the member opened while the setting is being read, with no checking note over it', async () => {
     const answer = deferred<unknown>();
     const modules = screens();
     const root = startGrillo(modules.registry, fakeGrillo({}, { 'settings:get': () => answer.promise }).grillo);
 
-    tab(root, 'Map').click();
+    shells[0].navigate('map', { project: 'example-org/sample-project-1' });
     answer.resolve(true);
     await flush();
 
@@ -334,7 +332,7 @@ describe('from a first launch to later starts, through the real setup check', ()
   });
 });
 
-describe('the tab bar', () => {
+describe('the row of agent tabs', () => {
   const STYLESHEETS = ['../theme/tokens.css', '../theme/glass.css', 'shell.css'].map((sheet) => resolve(__dirname, sheet));
   const useRealStylesheets = () => {
     for (const sheet of STYLESHEETS) {
@@ -351,18 +349,18 @@ describe('the tab bar', () => {
     waiting: false,
   }));
 
-  it('has Map first and "+" last, after every agent tab, in a strip that scrolls, with Settings in the header', async () => {
+  it('has the first agent first and "+" last, in a strip that scrolls, with Settings in the header', async () => {
     useRealStylesheets();
     const fake = fakeGrillo({}, { 'agents:list': () => manyAgents });
     const root = startGrillo(screens().registry, fake.grillo);
     shells[0].navigate('map');
     await flush();
 
-    const nav = root.querySelector('nav') as HTMLElement;
+    const nav = root.querySelector('nav.tabbar') as HTMLElement;
     const tabs = [...nav.querySelectorAll<HTMLElement>('.tab')];
-    expect(tabs[0].textContent).toBe('Map');
+    expect(tabs[0].textContent).toBe('Grilling · Sample ticket 0');
     expect(tabs.at(-1)?.textContent).toBe('+');
-    expect(tabs).toHaveLength(manyAgents.length + 4);
+    expect(tabs).toHaveLength(manyAgents.length + 1);
 
     const strip = nav.querySelector('.tab-strip') as HTMLElement;
     expect(strip.contains(nav.querySelector('.agent-tabs'))).toBe(true);

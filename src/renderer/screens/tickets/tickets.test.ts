@@ -825,7 +825,7 @@ describe('the tickets screen: archived project and what it cannot read', () => {
     const { content, open } = await app();
     await open({});
 
-    expect(text(content().querySelector('.note.err'))).toBe('Open a project from the Project tab to see its tickets.');
+    expect(text(content().querySelector('.note.err'))).toBe('No project is open. Choose one under Projects to see its tickets.');
   });
 });
 

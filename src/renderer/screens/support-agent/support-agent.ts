@@ -9,7 +9,7 @@ import './support-agent.css';
 import type { Store } from '../../../main/store/store';
 import type { AgentId } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
-import { AGENT_SCREEN } from '../../app/navigation';
+import { AGENT_SCREEN, noProjectLine } from '../../app/navigation';
 import type { ScreenParams } from '../../app/screens';
 import { button } from '../../theme/components';
 import { el, messageOf, note } from '../own-time/view';
@@ -18,7 +18,7 @@ import { projectFolder, projectToShow } from '../prd/data';
 export const SUPPORT_COMMAND = '/grillo-support';
 /** The support agent's tab name, as the prototype's tab bar shows it. */
 export const SUPPORT_TITLE = 'Support';
-export const NO_PROJECT = 'Open a project from the Project tab to start the support agent in it.';
+export const NO_PROJECT = noProjectLine('to start the support agent in it');
 const TAGLINE = '· tips, side questions and messages to other agents';
 
 export interface SupportAgentDeps {

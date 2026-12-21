@@ -4,7 +4,8 @@ How to use each part of Grillo, one section per feature. Each feature's story ed
 
 ## App shell
 
-Every screen sits in one window: the header, the tab bar, the screen's title, and the screen below it.
+Every screen sits in one window: the header, the navigation row (in a project), the agent tabs, the screen's title,
+and the screen below it.
 
 - **The header**, left to right: the Grillo logo and "Grillo"; in a project, a button with the project's name and
   one pill, "Private", "Public · anyone can read it" or "Closed · read-only" (a closed project reads closed whatever
@@ -17,23 +18,38 @@ Every screen sits in one window: the header, the tab bar, the screen's title, an
     previous project's pill.
   - **Settings** opens the setup check (until the Settings page is built) and **Help** opens the support agent
     (until the Help panel is built). Each is marked as the current page while its screen is open.
-  - **Four headers.** On the very first start, until set-up is finished: the logo and "Grillo" only, and no tab bar.
-    With no project open (the project list, the setup check, an agent's page that names no project): your name,
+  - **Four headers.** On the very first start, until set-up is finished: the logo and "Grillo" only, and no agent tabs.
+    With no project open, in the project list, and on an agent's page that names no project: your name,
     Help and Settings, but no project button. In the New project steps, once that screen uses it: a slim header
-    with the title, "Step n of 4" and Close, and no tab bar (a screen that asks for it without its own words shows
+    with the title, "Step n of 4" and Close, and no agent tabs (a screen that asks for it without its own words shows
     its title, and Close opens the project list). In a project: everything.
-- **The tab bar**, left to right: Map, Tickets and PRD; then one tab per running agent; then "+". With many agent
-  tabs the tabs scroll sideways. The Project and Setup tabs are gone: where this run-book says "the Project tab",
-  use the project button in the header (or, with no project open, Settings and then Continue); for Setup, press
-  Settings. A screen whose own story has not landed yet says "<name> is not built yet."
+- **The navigation row** shows only inside an open project, on every one of its screens (Settings, Help and an agent's
+  page included). It leads to the project's pages, always in the order Home, Tickets, Map, Meeting, PRD, People; a page
+  shows once it is built, so today the row reads Tickets, Map, PRD. The open page is marked, and answering a ticket
+  marks Tickets. There is no row on a first run, in the project list, in the New project steps, or on any screen while
+  no project is open.
+  - **Tickets** carries the number of open tickets that are with you (taken by you or sent to you), and nothing at zero
+    or when GitHub cannot be read. It is read when a project opens, when you open a page of the row, and on Refresh.
+  - **Meeting**, once its page exists, says "Live" with a red dot while this project's meeting is recorded, and a grey
+    "Open" while the meeting is open and nothing is recorded.
+  - **Refresh**, on the right, loads the open page again as it was first opened and reads the pills again. Text you
+    typed on the page and did not save is gone, as when you leave the page. **Updated … ago** beside it says how long
+    ago the page was loaded; a window narrower than 760 pixels leaves it out.
+- **With no project open**, "← Projects" above the screen's title opens the project list; a screen that needs a project
+  says "No project is open. Choose one under Projects …". In a project, press the project button in the header.
+  Where this run-book says "the Project tab" it means the project list, and "the Map tab", "the Tickets tab" and "the
+  PRD tab" are the items of the navigation row.
+- **The agent tabs** sit in their own row under the navigation: one tab per running agent, then "+". With many agents
+  the tabs scroll sideways. A screen whose own story has not landed yet says "<name> is not built yet."
 - **The screen's title** sits in a row above the screen, no longer in the header.
 - **Which screen Grillo opens on** is explained under Setup, Where Grillo opens, below.
 - **The current project** is the one you opened last in this window: opening a project (from the project list, a
   link such as Open the map, or a meeting agent's tab) makes it current. The header's project button names it,
-  and Map, Tickets, PRD and "+" open on it, so with two projects open you never see one project's map, tickets or
-  PRD while working in the other. The setup check and the project list stand outside any project and show none, and
-  so does an agent's page, unless it says which project it works for (a meeting agent's page does). Before you
-  have opened a project, Map, Tickets and PRD fall back to the project opened last on this laptop.
+  and the navigation row and "+" open on it, so with two projects open you never see one project's map, tickets or
+  PRD while working in the other. Settings opened from a project stays in it. The project list stands outside any
+  project. An agent's page names no project in the header, unless it says which one it works for (a meeting agent's
+  page does); its navigation row leads to the current project. Before you have opened a project, "+" and Support work
+  in the project opened last on this laptop.
 - **Agent tabs** are named "kind · ticket": "Interview · Sample ticket 1" for an interview (grilling) agent, "Research · Sample ticket 5" and the like for the other kinds, and only the name you typed for a generic agent ("Sample customer email"). They follow the agent when it
   renames itself. A meeting agent's tab is named after the ticket it is grilling (see The meeting panel, below). An orange dot on a tab means that agent is waiting for you. Click the name to open the agent. A tab holds its name and dot only: nothing else is drawn inside it. Keyboard focus stays on an agent tab when agents start or stop.
 - **"+"** opens the generic agent tab.
@@ -68,12 +84,16 @@ Every screen sits in one window: the header, the tab bar, the screen's title, an
   starts (for work that outlives the screen; it may return a cleanup function), and `shell.onAgentTabs(listener)`
   tells it the agent tabs now and after every change, once each tab's header slot (`shell.agentTabHeader(id)`)
   exists. A screen may also export `header` (`first-run`, `app`, `wizard` or `project`; default `app` for the
-  project list and the setup check, `project` for the rest), `navItem` (such as `settings` or `help`, which marks
-  that header button current) and `ownPageTitle: true` once it draws its own page title row (until then the shell
-  draws one). While open, `shell.setHeader?.(...)` changes its header, such as
+  project list, `project` for the rest), `navItem` (the item of the navigation row it belongs to, or `settings` or
+  `help` for those header buttons, marked while it is open; a screen registered as `home`, `tickets`, `map`,
+  `meeting`, `prd` or `people` is that item's own page, and its item appears with it) and `ownPageTitle: true` once
+  it draws its own page title row (until then the shell draws one). While open, `shell.setHeader?.(...)` changes its header, such as
   `{ variant: 'wizard', title: 'New project', step: 'Step 1 of 4', onClose }`; a call after the member left the
-  screen is ignored. Screens registered as `settings` and `help` are opened by those header buttons, with no edit to
-  the shell. Every colour and spacing value is a `var(--...)` token from
+  screen is ignored. `shell.setNavPill?.(project, { text: 'New', hiddenText: ' version' })` sets the pill of the
+  screen's own navigation item in that project and `null` clears it; it stays while other pages are open, and no
+  other item can be reached. To show a pill before the page is opened, a screen's `start` listens with
+  `shell.onReadPills?.((project) => …)`, called whenever the pills are read. Screens registered as `settings` and
+  `help` are opened by those header buttons, with no edit to the shell. Every colour and spacing value is a `var(--...)` token from
   `src/renderer/theme/tokens.css`, an exact copy of the UX prototype's token file: the token lint test fails on a
   literal value, and on a copy that differs from the prototype.
 - **Developers: the shared building blocks.** `src/renderer/theme/components.ts` builds the blocks every screen
@@ -345,7 +365,8 @@ The map and ticket screens arrive with their own stories. What already works und
 ### The map screen
 
 The Map tab shows where the project stands. It opens the current project (see App shell, above), or else the
-project you opened last on this laptop; with neither it says to open a project from the Project tab.
+project you opened last on this laptop; with neither it says "No project is open. Choose one under Projects to see
+its map."
 
 - **The four map cards:** the destination, settled (one line per closed ticket: its title and the decision's gist),
   fog and out of scope.
@@ -410,7 +431,7 @@ built the map.
 
 ## Agents
 
-Each agent shows in its own tab: click the agent's name on the tab bar.
+Each agent shows in its own tab: click the agent's name in the row of agent tabs.
 
 - **Two runtimes, one choice: terminal (the default) or chat.** Every agent tab is a **terminal agent** by default:
   the release-1 plain terminal, where you type into the tab and answer clickable options and permission prompts
@@ -1050,7 +1071,7 @@ by hand.
 
 ## Generic agent tab
 
-"+" on the tab bar opens the "New generic agent" dialog: you name the tab, and Grillo starts a generic agent
+"+" after the agent tabs opens the "New generic agent" dialog: you name the tab, and Grillo starts a generic agent
 (`/grillo-generic`, above) in the project folder.
 
 - **Name the tab:** type a name in "Tab name" (for example "Sample customer email"). "Open agent" stays locked
@@ -1058,7 +1079,7 @@ by hand.
 - **Open agent** starts the agent in the folder of the current project (see App shell, above; with none, the
   project opened last on this laptop), in a tab named exactly what you typed, and opens that tab. From there it is an ordinary agent tab: the
   agent's terminal and the box under it ("Type to the agent…"); paste the material and say where it came from.
-- **No project open:** the dialog says "Open a project from the Project tab to start a generic agent in it." and
+- **No project open:** the dialog says "No project is open. Choose one under Projects to start a generic agent in it." and
   "Open agent" stays locked.
 - **The agent did not start** (for example Claude Code is not installed): the dialog says why in red, keeps the
   name, and "Open agent" can be pressed again.
@@ -1095,7 +1116,7 @@ The Support tab (below) starts it with `/grillo-support` as the first message; a
 
 ## Support agent tab
 
-From release 2 the tab bar always shows **Support** as the first agent tab, right after PRD. It is where you talk to
+From release 2 the row of agent tabs always shows **Support** first. It is where you talk to
 the support agent (above).
 
 - **Open Support:** the first time, Grillo starts the support agent in the folder of the project opened last, with
@@ -1115,7 +1136,7 @@ the support agent (above).
 - **Relays need chat agents.** With the terminal runtime (the default until the chat view lands, see Agents) the
   Support tab still starts and opens the agent, but no relay request is read and nothing is posted. Start Grillo
   with `GRILLO_AGENT_RUNTIME=chat` to relay.
-- **No project open:** the card says "Open a project from the Project tab to start the support agent in it." and
+- **No project open:** the card says "No project is open. Choose one under Projects to start the support agent in it." and
   nothing starts.
 - **The agent did not start** (for example Claude Code is not installed): the card says why in red, with "Try
   again".

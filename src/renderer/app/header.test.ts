@@ -321,10 +321,13 @@ describe('the header: the project button', () => {
 
     shell?.navigate('map', { project: PROJECT_A });
     expect(projectShown(root)).toBeDefined();
-    for (const [screenId, params] of [['project-creation', {}], ['setup-check', {}], ['agent-tab', { agentId: 'a1' }]] as const) {
+    for (const [screenId, params] of [['project-creation', {}], ['agent-tab', { agentId: 'a1' }]] as const) {
       shell?.navigate(screenId, params);
       expect(projectShown(root)).toBeUndefined();
     }
+    // Settings opened from a project stays in it.
+    shell?.navigate('setup-check');
+    expect(projectShown(root)).toBeDefined();
   });
 
   it('opens the project list when pressed, by keyboard as by pointer, since it is a button', async () => {

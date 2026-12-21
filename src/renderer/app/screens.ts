@@ -14,13 +14,13 @@ export interface ShellContext {
   /** The empty element inside an agent's tab, beside its name and waiting dot, where a header control mounts. */
   agentTabHeader(agentId: AgentId): HTMLElement | undefined;
   /**
-   * Calls `listener` with the agent tabs the tab bar shows now, then again after every change, once the tab bar has
+   * Calls `listener` with the agent tabs the agents row shows now, then again after every change, once that row has
    * drawn them (so `agentTabHeader` finds each one).
    */
   onAgentTabs(listener: (agents: readonly AgentInfo[]) => void): Unsubscribe;
   /**
    * Tells the shell which project the open screen is about (`<owner>/<repo>`), when its params do not say so (a
-   * meeting agent's tab): the title bar names it, and the Map, Tickets and PRD tabs and "+" open on it.
+   * meeting agent's tab): the header names it, and the navigation row and "+" open on it.
    */
   showProject(project: string): void;
   /**
@@ -29,6 +29,26 @@ export interface ShellContext {
    * only so hand-built contexts in tests need not carry it: the shell always gives it to a mounted screen.
    */
   setHeader?(header: HeaderRequest): void;
+  /**
+   * Sets the pill of this screen's own navigation item in one project, or clears it with null; no other item can be
+   * reached. It stays until it is set again, whichever page is open. Optional as `setHeader` is.
+   */
+  setNavPill?(project: string, pill: NavPill | null): void;
+  /**
+   * Calls `listener` with the open project each time the navigation pills are read: when a project opens, when a page
+   * of the navigation row opens, and on Refresh. A screen's `start` uses it to set its pill before its page is opened.
+   */
+  onReadPills?(listener: (project: string) => void): Unsubscribe;
+}
+
+/** A pill of the navigation row: a few words, never a colour alone. */
+export interface NavPill {
+  /** What everyone sees, such as "New" or "2 new"; a blank text shows no pill. */
+  text: string;
+  /** Words only screen readers get, right after `text`, such as " version". */
+  hiddenText?: string;
+  /** `info` unless given: something new or waiting. `live` adds the red dot of a recording; `plain` is grey. */
+  tone?: 'info' | 'live' | 'plain';
 }
 
 /**
@@ -38,8 +58,11 @@ export interface ShellContext {
  */
 export type HeaderVariant = 'first-run' | 'app' | 'wizard' | 'project';
 
-/** The places of the prototype's navigation a screen can belong to; Help and Settings are marked current for theirs. */
-export type NavItem = 'home' | 'tickets' | 'map' | 'meeting' | 'prd' | 'people' | 'help' | 'settings';
+/** The pages of an open project, one item each in the navigation row. */
+export type ProjectNavItem = 'home' | 'tickets' | 'map' | 'meeting' | 'prd' | 'people';
+
+/** The places of the prototype's navigation a screen can belong to; Help and Settings sit in the header. */
+export type NavItem = ProjectNavItem | 'help' | 'settings';
 
 /** What a screen asks of the header while it is open. */
 export type HeaderRequest =
@@ -63,7 +86,7 @@ export interface ScreenModule {
   title: string;
   /** Optional: the header the screen opens with. Without it the shell's default for the screen applies. */
   header?: HeaderVariant;
-  /** Optional: the navigation item the screen belongs to, such as `settings`. */
+  /** Optional: the navigation item the screen belongs to, such as `tickets` for a page that answers a ticket. */
   navItem?: NavItem;
   /** Optional: true once the screen draws its own page title row; until then the shell draws one above the page. */
   ownPageTitle?: boolean;

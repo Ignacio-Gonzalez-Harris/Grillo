@@ -46,7 +46,7 @@ import { forgetUnstartedAgent, readUnstartedAgents, type UnstartedAgent } from '
 import { dropReason, el, messageOf, note, pageActions, pageHead, plainReason, stepProgress, type Content } from './view';
 import type { Drafts, WizardContext } from './wizard';
 
-/** The project tabs this screen opens (src/renderer/app/navigation.ts, PROJECT_TABS), with `{ project }`. */
+/** The project pages this screen opens (src/renderer/app/navigation.ts, PROJECT_PAGES), with `{ project }`. */
 export const MAP_SCREEN = 'map';
 export const PRD_SCREEN = 'prd';
 
