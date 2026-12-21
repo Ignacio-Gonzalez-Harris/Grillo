@@ -37,12 +37,21 @@ function distance(a: string, b: string): number {
 /** Removing a question or adding one costs this much. */
 const MOVE_COST = 1;
 
+/** Words half or more different make a line another question rather than a rewording. */
+const ANOTHER_QUESTION = 0.5;
+
 /**
  * Changing a question's words costs by how far apart they are, and a line half or more different costs as much as a
  * removal and an addition together. So a line kept word for word stays on its question rather than shifting the others
  * onto lines that only share common words, while a ticket whose lines were all rewritten still has them edited in place.
+ * An answered question is never given another question's words: that costs more than removing it and adding the line,
+ * so it shows as removed and the save is refused with why. A small rewording of it, such as a typo fix, still edits it.
  */
-const editCost = (question: string, line: string): number => 2 * MOVE_COST * Math.min(1, 2 * distance(question, line));
+function editCost({ text, answered }: Question, line: string): number {
+  const apart = distance(text, line);
+  if (answered && apart >= ANOTHER_QUESTION) return 3 * MOVE_COST;
+  return 2 * MOVE_COST * Math.min(1, apart / ANOTHER_QUESTION);
+}
 
 /**
  * Matches the lines to the ticket's questions in their order, the cheapest way: a line that is a question's words
@@ -56,7 +65,7 @@ export function questionChanges(questions: readonly Question[], lines: readonly 
   for (let i = 1; i <= rows; i += 1) {
     for (let j = 1; j <= columns; j += 1) {
       cost[i][j] = Math.min(
-        cost[i - 1][j - 1] + editCost(questions[i - 1].text, lines[j - 1]),
+        cost[i - 1][j - 1] + editCost(questions[i - 1], lines[j - 1]),
         cost[i - 1][j] + MOVE_COST,
         cost[i][j - 1] + MOVE_COST,
       );
@@ -66,7 +75,7 @@ export function questionChanges(questions: readonly Question[], lines: readonly 
   let i = rows;
   let j = columns;
   while (i > 0 || j > 0) {
-    if (i > 0 && j > 0 && cost[i][j] === cost[i - 1][j - 1] + editCost(questions[i - 1].text, lines[j - 1])) {
+    if (i > 0 && j > 0 && cost[i][j] === cost[i - 1][j - 1] + editCost(questions[i - 1], lines[j - 1])) {
       if (questions[i - 1].text !== lines[j - 1]) changes.changed.unshift({ code: questions[i - 1].code, text: lines[j - 1] });
       i -= 1;
       j -= 1;

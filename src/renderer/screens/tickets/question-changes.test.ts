@@ -33,16 +33,15 @@ describe('the questions of the ticket form', () => {
       { changed: [{ code: 'Q7.3', text: 'Must the clinic keep a record of who cancelled, and why?' }], removed: [questions[1]], added: [] },
     ],
     [
-      'each question in its place when every line is rewritten: the same count of lines always edits',
+      'each unanswered question in its place when every line is rewritten, while the answered one is removed, never reworded into another question',
       ['Sample one?', 'Sample two?', 'Sample three?'],
       {
         changed: [
-          { code: 'Q7.1', text: 'Sample one?' },
           { code: 'Q7.2', text: 'Sample two?' },
           { code: 'Q7.3', text: 'Sample three?' },
         ],
-        removed: [],
-        added: [],
+        removed: [questions[0]],
+        added: ['Sample one?'],
       },
     ],
     [
@@ -58,6 +57,23 @@ describe('the questions of the ticket form', () => {
     ['every question when no line is left', [], { changed: [], removed: questions, added: [] }],
   ])('changes %s', (_case, lines, expected) => {
     expect(questionChanges(questions, lines)).toEqual(expected);
+  });
+
+  it('never puts an unrelated line on an answered question: it is removed, so the save is refused with why; a small rewording still changes it', () => {
+    const answered: Question[] = [
+      { code: 'Q8.1', text: 'Do we show sample parking?', answered: true },
+      { code: 'Q8.2', text: 'Who keeps the sample signs up to date?', answered: false },
+    ];
+    expect(questionChanges(answered, ['Which colour is the sign?', 'Who keeps the sample signs up to date?'])).toEqual({
+      changed: [],
+      removed: [answered[0]],
+      added: ['Which colour is the sign?'],
+    });
+    expect(questionChanges(answered, ['Do we show sample parking spaces?', 'Who keeps the sample signs up to date?'])).toEqual({
+      changed: [{ code: 'Q8.1', text: 'Do we show sample parking spaces?' }],
+      removed: [],
+      added: [],
+    });
   });
 
   it('adds every line of a ticket that has no question yet', () => {
