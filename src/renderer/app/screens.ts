@@ -86,8 +86,8 @@ export type HeaderRequest =
       title: string;
       /** "Step 1 of 4". */
       step?: string;
-      /** What Close does; the project list opens when it is left out. */
-      onClose?: () => void;
+      /** What Close does; the project list opens when it is left out. Null takes Close away, while leaving would break the work. */
+      onClose?: (() => void) | null;
     };
 
 /**

@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createMemoryStore } from '../../../main/store/memory';
 import { DEFAULT_PRD_STRUCTURE } from '../../../main/store/defaults';
 import type { Store } from '../../../main/store/store';
 import type { GrilloApi } from '../../../shared/ipc';
+import { StoreError } from '../../../shared/store';
 import { IDEA_WHERE, REGENERATE_COMMAND, regenerateMessage, startCreation, type ProjectDraft } from './create';
 import { LAST_MEMBERSHIP_KEY, prefilledFrom, readLastMembership } from './membership';
 
@@ -56,7 +57,7 @@ describe('creating a project', () => {
       { code: 'S2', kind: 'document', where: 'sample-notes-1.txt', text: 'Sample notes 1.' },
       { code: 'S3', kind: 'meeting', where: 'sample-call-2.vtt', text: 'Sample call 2.' },
     ]);
-    expect(creation.steps.map((step) => step.label)).toContain('The added files saved as sources S2 and S3');
+    expect(creation.steps.map((step) => step.label)).toContain('Your 2 added files saved');
     expect(starts).toEqual([expect.objectContaining({ firstMessage: '/grillo-wayfinder .grillo/sources/S1.md' })]);
   });
 
@@ -71,10 +72,61 @@ describe('creating a project', () => {
 
     await creation.run(() => undefined);
 
-    expect(creation.steps[0]).toMatchObject({ state: 'failed', error: 'Grillo could not read the new project from the store.' });
+    expect(creation.steps[0]).toMatchObject({
+      state: 'failed',
+      failure: { kind: 'retry', message: 'Grillo could not read the new project from the store.', refused: false },
+    });
     expect(creation.steps.slice(1).every((step) => step.state === 'waiting')).toBe(true);
     expect(creation.project()).toBeNull();
     expect(starts).toEqual([]);
+  });
+
+  /** The project's repository is on GitHub since `createdAt`, although the first try to create it got no answer. */
+  async function triedTwice(createdAt: string) {
+    const repository = { owner: 'example-org', name: 'sample-project-1' };
+    const store = createMemoryStore({ now: () => NOW, seed: { repositories: [{ repository, permission: 'admin', issuesEnabled: true, createdAt }] } });
+    vi.spyOn(store, 'createProject').mockRejectedValueOnce(new StoreError('backend', 'error connecting to api.github.com'));
+    const { grillo, starts } = fakeGrillo();
+    const creation = startCreation({ store, grillo, now: () => NOW }, draft());
+    await creation.run(() => undefined);
+    expect(creation.steps[0].failure?.kind).toBe('retry');
+    await creation.run(() => undefined);
+    return { store, creation, starts };
+  }
+
+  it('goes on with the repository an interrupted first try left behind, instead of calling its name taken', async () => {
+    const { store, creation, starts } = await triedTwice(NOW.toISOString());
+
+    expect(creation.steps.map(({ state }) => state)).toEqual(['done', 'done', 'done', 'done']);
+    expect(await store.getProject(PROJECT)).toMatchObject({ name: 'Sample project 1' });
+    expect(starts).toHaveLength(1);
+  });
+
+  it('never goes on with an older repository of the same name: that name is taken', async () => {
+    const { store, creation } = await triedTwice('2026-01-05T10:00:00.000Z');
+
+    expect(creation.steps[0]).toMatchObject({ state: 'failed', failure: { kind: 'name-taken' } });
+    expect(await store.listProjects()).toEqual([]);
+  });
+
+  it('stops at the invitations when GitHub does not answer, and invites only the others when it is tried again', async () => {
+    const store = createMemoryStore({ now: () => NOW });
+    const { addMember } = store;
+    const add = vi
+      .spyOn(store, 'addMember')
+      .mockImplementationOnce((project, member) => addMember(project, member))
+      .mockRejectedValueOnce(new StoreError('backend', 'error connecting to api.github.com'));
+    const { grillo } = fakeGrillo();
+    const creation = startCreation({ store, grillo, now: () => NOW }, draft({ invites: ['ben-example', 'carla-example'] }));
+
+    await creation.run(() => undefined);
+    expect(creation.steps.map(({ state }) => state)).toEqual(['done', 'done', 'failed', 'waiting', 'waiting']);
+    expect(creation.steps[2].label).toBe('Invite ben-example and carla-example');
+
+    await creation.run(() => undefined);
+    expect(creation.steps[2]).toMatchObject({ state: 'done', label: 'ben-example and carla-example invited', detail: null });
+    expect(add.mock.calls.map(([, { login }]) => login)).toEqual(['ben-example', 'carla-example', 'carla-example']);
+    expect((await store.listMembers(PROJECT)).map(({ login }) => login)).toEqual(['ada-example', 'ben-example', 'carla-example']);
   });
 });
 

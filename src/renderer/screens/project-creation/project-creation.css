@@ -35,16 +35,12 @@
 .project-creation .tag.d4 { background: var(--color-tag-4); }
 .project-creation .tag-remove { font: inherit; border: 0; background: none; padding: 0; color: var(--color-text-muted); cursor: pointer; }
 
-/* ---------- Rows: repositories, sections, members and the creating steps ---------- */
+/* ---------- Rows: repositories, sections and members ---------- */
 .project-creation .rows .grow { flex: 1; min-width: 0; }
 .project-creation .rows > li.selected { background: var(--color-accent-soft); border-radius: var(--radius-s); padding-left: var(--space-2); padding-right: var(--space-2); }
 .project-creation .rows.card { padding: 0 var(--space-4); }
 .project-creation .check { display: inline-flex; gap: var(--space-2); align-items: center; min-width: 0; overflow-wrap: anywhere; }
 .project-creation .rows.structure > li { align-items: center; }
-.project-creation .sdot { display: inline-block; width: var(--size-dot); height: var(--size-dot); border-radius: var(--radius-pill); background: var(--color-text-disabled); flex: none; }
-.project-creation .sdot.ok { background: var(--color-success); }
-.project-creation .sdot.warn { background: var(--color-warning); }
-.project-creation .sdot.err { background: var(--color-danger); }
 
 /* ---------- Notes ---------- */
 .project-creation .note { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-accent-soft); }
@@ -95,6 +91,9 @@
 .project-creation .note > :last-child { margin-bottom: 0; }
 .project-creation ol.steps { margin: var(--space-2) 0; padding-left: var(--space-5); }
 .project-creation ol.steps li { margin-bottom: var(--space-1); }
+
+/* ---------- Creating: the other way on inside an error's words, drawn as the links of the kit ---------- */
+.project-creation .inline-link { font: inherit; display: inline; padding: 0; border: 0; background: none; color: var(--color-accent-text); text-decoration: underline; text-align: left; cursor: pointer; }
 
 /* ---------- PRD sections: the numbered list to read, then the editor ---------- */
 .project-creation .section-list { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-2); }

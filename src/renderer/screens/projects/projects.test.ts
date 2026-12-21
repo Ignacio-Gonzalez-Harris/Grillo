@@ -889,11 +889,11 @@ describe('projects: starting the grilling agent again', () => {
     await context.open();
     await fillNewProject(root);
     click(root, 'Create project');
-    await until(() => buttonNamed(root, 'Try again') !== undefined, 'the failed step');
+    await until(() => root.querySelector('.error-card') !== null, 'the failed step');
   }
 
-  it('Finish set-up shows the failed start with its reason, and Try again starts the same agent once', async () => {
-    const context = app({ failAgentStarts: 1, seed: NO_INVITATION });
+  it('Finish set-up shows a start refused again with its reason, and starts the same agent once when it can', async () => {
+    const context = app({ failAgentStarts: 2, seed: NO_INVITATION });
     const { root, starts, navigate, store } = context;
     await refusedStart(context);
 
@@ -902,13 +902,15 @@ describe('projects: starting the grilling agent again', () => {
     expect(filled(root)).toEqual(['Finish set-up']);
     expect(buttonNamed(projectsCard(root), 'Open')).toBeUndefined();
     click(root, 'Finish set-up');
-    await until(() => buttonNamed(root, 'Try again') !== undefined, 'the failed step again');
+    await until(() => root.querySelector('.error-card') !== null, 'the failed step again');
 
     expect(navigate.mock.calls).toEqual([['project-creation', { unfinished: PROJECT }]]);
-    expect(texts(root.querySelectorAll('.rows.card > li'))).toEqual(['Grilling agent started; it is building the map and ticketsFailed']);
-    expect(text(root.querySelector('.note.err'))).toBe('Claude Code is not installed on this laptop');
+    expect(texts(root.querySelectorAll('.step-list > li')).at(-1)).toBe('Start the agent (an AI assistant) that writes the questionsFailed');
+    expect(technicalDetails(root)).toContain('Claude Code is not installed on this laptop');
+    expect(starts).toEqual([]);
 
-    click(root, 'Try again');
+    await context.openProjects();
+    click(root, 'Finish set-up');
     await until(() => starts.length === 1, 'the grilling agent to start');
     expect(starts[0]).toEqual({
       kind: 'grilling',
@@ -918,10 +920,10 @@ describe('projects: starting the grilling agent again', () => {
     });
     expect((await store.listSources(PROJECT)).map((source) => source.code)).toEqual(['S1']);
 
-    await until(() => buttonNamed(root, 'Open the grilling agent') !== undefined, 'the agent to be started');
-    click(root, 'Open the grilling agent');
-    expect(navigate).toHaveBeenLastCalledWith('agent-tab', { agentId: 'agent-1' });
+    await until(() => navigate.mock.calls.at(-1)?.[0] === 'map', 'the project to open by itself');
+    expect(navigate).toHaveBeenLastCalledWith('map', { project: PROJECT });
 
+    navigate.mockClear();
     await context.openProjects();
     click(projectsCard(root), 'Open');
     await until(() => navigate.mock.calls.some(([screenId]) => screenId === 'map'), 'the map, the agent being started now');
@@ -930,7 +932,7 @@ describe('projects: starting the grilling agent again', () => {
 
   it('remembers a start refused after the member left the screen, while the run was still going', async () => {
     const context = app({ failAgentStarts: 1 });
-    const { root, settings } = context;
+    const { root, settings, starts } = context;
     await context.open();
     await fillNewProject(root);
 
@@ -940,25 +942,25 @@ describe('projects: starting the grilling agent again', () => {
 
     await context.openProjects();
     click(root, 'Finish set-up');
-    await until(() => buttonNamed(root, 'Try again') !== undefined, 'the failed step');
+    await until(() => starts.length === 1, 'the grilling agent to start');
   });
 
-  it('lists a project whose folder could not be opened, and from the failed start Open the map still leaves', async () => {
+  it('lists a project whose folder could not be opened, and from the failed start the project can still be opened', async () => {
     const context = app();
     const { store, root, navigate } = context;
     atTheKickOff();
-    vi.spyOn(store, 'openProjectFolder').mockRejectedValueOnce(new Error('git could not clone the repository'));
+    vi.spyOn(store, 'openProjectFolder').mockRejectedValue(new Error('git could not clone the repository'));
     await refusedStart(context);
-    expect(text(root.querySelector('.note.err'))).toBe('git could not clone the repository');
+    expect(technicalDetails(root)).toContain('git could not clone the repository');
 
     await context.openProjects();
     expect(text(rowOf(root, 'Sample project 1').querySelector('.project-status'))).toBe(
       'The project and your idea are saved, but Grillo could not start building the tickets. · created today',
     );
     click(root, 'Finish set-up');
-    await until(() => buttonNamed(root, 'Open the map') !== undefined, 'the failed step');
+    await until(() => root.querySelector('.error-card') !== null, 'the failed step');
 
-    click(root, 'Open the map');
+    click(root, 'open the project without questions');
     expect(navigate).toHaveBeenLastCalledWith('map', { project: PROJECT });
   });
 
