@@ -1,8 +1,9 @@
 /**
  * The New project steps, with the PRD structure (PRD sections 4.2 and 7, section 5 screen 2; prototype
  * `screen-project-creation`). Opened with no params it starts the four guided steps (Idea, People, Where it is kept,
- * Review), or goes on at the step that was left through "Open Settings". Opened with `{ unfinished: '<owner>/<repo>' }` (from Projects) it shows that project's refused
- * start again. Opened with `{ project: '<owner>/<repo>' }` (from the PRD view) it shows that project's structure editor.
+ * Review), or goes on at the step that was left through "Open Settings". Opened with
+ * `{ unfinished: '<owner>/<repo>' }` (from Projects) it shows that project's refused start again. Opened with
+ * `{ project: '<owner>/<repo>' }` (from the PRD view) it shows that project's structure editor.
  */
 import './project-creation.css';
 import type { Store } from '../../../main/store/store';
