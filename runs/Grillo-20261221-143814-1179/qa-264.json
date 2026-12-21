@@ -1,0 +1,56 @@
+{
+  "run_id": "Grillo-20261221-143814-1179",
+  "issue": 264,
+  "title": "One navigation row in a project: Home, Tickets, Map, Meeting, PRD, People, with counts",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 383,
+  "merged_at": "2026-12-21T15:11:17Z",
+  "merge_commit": "0636173ef23e83160a4660ad20020e8c324fd8c8",
+  "seam": "src/renderer/app/",
+  "story": "Inside a project, one row now leads to every page and shows how many tickets wait for you and whether a meeting is being recorded. 'Updated … ago' and Refresh sit at its right, and the agents have their own row below. This replaces the old bar that mixed page tabs and agent tabs. With no project open, '← Projects' leads to the project list, replacing the line that pointed to a Project tab that no longer exists.",
+  "checks": [
+    {
+      "key": "src/renderer/app/row-in-project",
+      "criterion": "The items appear in the fixed order, only for registered screens and only with a project open; the open one is marked.",
+      "steps": "Fresh start with GRILLO_STORE=memory and set-up finished, made-up projects only. Look at the project list; open sample-project-1; press Tickets, PRD, then Map.",
+      "expected": "No row on the list. In the project, Tickets, Map, PRD in that order (plus Home, Meeting and People once their pages exist), with the open page marked."
+    },
+    {
+      "key": "src/renderer/app/owned-page-marks-item",
+      "criterion": "A page that belongs to an item without being it marks that item.",
+      "steps": "Fresh start with GRILLO_STORE=memory and set-up finished. Take a ticket; open Tickets; press 'Answer now'.",
+      "expected": "'Own-time answering' opens and Tickets stays marked."
+    },
+    {
+      "key": "src/renderer/app/tickets-pill",
+      "criterion": "The Tickets pill shows the count and is absent at zero.",
+      "steps": "Fresh start with GRILLO_STORE=memory and set-up finished. Open a project where you hold no ticket; take two tickets; press Refresh.",
+      "expected": "No pill, then '2', which a screen reader reads as '2 waiting for you'."
+    },
+    {
+      "key": "src/renderer/app/meeting-pill",
+      "criterion": "The Meeting pill follows recording on, recording off and meeting ended.",
+      "steps": "Only once the Meeting page exists. Fresh start with GRILLO_STORE=memory and set-up finished. Start a meeting; turn recording on, then off; end the meeting.",
+      "expected": "Grey 'Open', red-dot 'Live', grey 'Open', then no pill."
+    },
+    {
+      "key": "src/renderer/app/refresh-updated",
+      "criterion": "Refresh reloads the page and the pills and resets 'Updated'; the time counts up while the page stays open.",
+      "steps": "Fresh start with GRILLO_STORE=memory and set-up finished. Open Map; wait 95 seconds; press Refresh.",
+      "expected": "'Updated 1 min ago', then 'Updated just now'."
+    },
+    {
+      "key": "src/renderer/app/agents-row",
+      "criterion": "The agent tabs keep their behaviour in their own row.",
+      "steps": "Fresh start with GRILLO_STORE=memory and set-up finished. Open a project; press Tab from Settings onwards; press '+', then Cancel.",
+      "expected": "Focus goes through the row, then Refresh, then Support. '+' opens 'Generic agent', and Cancel returns to Map."
+    },
+    {
+      "key": "src/renderer/app/way-to-projects",
+      "criterion": "With no project open, there is a plain way to the project list (owner's comment on the issue).",
+      "steps": "Fresh start with GRILLO_STORE=memory and set-up finished. From the project list press Settings, then '← Projects'; then Help, then '← Projects'.",
+      "expected": "Help says 'No project is open. Choose one under Projects …'. The link returns to the list both times, and no row shows."
+    }
+  ],
+  "no_qa_reason": null
+}

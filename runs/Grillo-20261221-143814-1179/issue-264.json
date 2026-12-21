@@ -1,0 +1,53 @@
+{
+  "run_id": "Grillo-20261221-143814-1179",
+  "issue": 264,
+  "title": "One navigation row in a project: Home, Tickets, Map, Meeting, PRD, People, with counts",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-21T14:38:15Z",
+  "finished_at": "2026-12-21T15:12:00Z",
+  "outcome": "merged",
+  "pr": 383,
+  "summary": "One row inside a project now leads to every page, with a count of tickets waiting, a meeting pill, 'Updated … ago' and Refresh; agents have their own row, and '← Projects' leads to the project list.",
+  "agents": [
+    {
+      "name": "dev-264",
+      "model": "opus",
+      "tokens_total": 142883,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-264-r1",
+      "model": "opus",
+      "tokens_total": 216375,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1364,
+    "review_seconds": 477,
+    "ci_seconds": 186
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/main/store/github/repo/",
+      "what": "The real-git test 'fast-forwards even when another git process left FETCH_HEAD …' in folder.test.ts takes 4.3 to 5.2 s inside the full suite (1 s alone) against a 5 s limit, so full local runs fail at random (3 of 5 on this commit); 'lets only one of two grilling agents … hold the same ticket' also hit the limit once.",
+      "why": "Outside this issue; GitHub's checks pass.",
+      "owner": "unowned — next harvest"
+    },
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/own-time/",
+      "what": "Refresh in the navigation row throws away an answer typed but not saved, with no warning.",
+      "why": "The issue decided that Refresh re-mounts the page; keeping drafts belongs to that screen.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
