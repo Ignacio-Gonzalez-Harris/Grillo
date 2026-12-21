@@ -83,16 +83,18 @@ function emptyState(title: string): HTMLElement {
 
 /**
  * The frame every screen sits in: the app window with its header, the navigation row of the open project, the agent
- * tabs, the page title row and the content area. Screens come from the registry; agent tabs come from the agent runtime's list (`agents:list`, then
- * `agents:list-changed`). The update pop-up covers the whole window when a newer version is found.
+ * tabs, the page title row and the content area. Screens come from the registry; agent tabs come from the agent
+ * runtime's list (`agents:list`, then `agents:list-changed`). The update pop-up covers the whole window when a newer
+ * version is found.
  *
  * The first screen is chosen by `chooseStartScreen`. Any screen opened before that answer, such as a tab the member
  * pressed while the check runs, wins over it, so nobody is pulled off a screen they chose.
  *
  * The current project is the one the member opened last in this window: the last screen opened with
  * `{ project }`, or the one a screen says it shows (`showProject`). The header's project button names it, and the
- * navigation row and "+" open on it, so with two projects open each screen shows the project the member is working in. An agent's page names a project only when its panel says which one (a meeting agent's does): any other
- * agent may work in a project other than the current one.
+ * navigation row and "+" open on it, so with two projects open each screen shows the project the member is working in.
+ * An agent's page names a project only when its panel says which one (a meeting agent's does): any other agent may
+ * work in a project other than the current one.
  */
 export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions): Shell {
   let agents: readonly AgentInfo[] = [];
