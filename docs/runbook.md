@@ -577,9 +577,14 @@ your list. With no ticket yet it says the interview agent has not built the map.
   your row says "with you for 2 days". A damaged ticket's row says only "Damaged". The open ticket's row is marked.
 - **Search** looks at the titles and the questions of every ticket, settled ones too, and shows the hits in their
   groups, all unfolded. With no hit it says so and offers **Clear search**; the open ticket stays open either way.
-- **The open ticket** says who has it: "Free", "With you", or "With <name>". A ticket with someone else greys out Take
-  and says who has it; you can still read it. A closed one says "Settled", "Left out of scope" or "Merged into
-  <title>".
+- **The open ticket** reads like a page. Under the title, one status line: who has it ("Free", "Waiting", "With you"
+  or "With <name>"), how they got it ("taken 2 days ago", "sent by <name> yesterday", "for 3 days · sent by you"; when
+  GitHub does not say who made the assignment, only how long), how many questions are answered, and its subjects
+  ("anyone", or "Not sorted yet"). A closed one says "Settled", "Left out of scope" or "Merged into <title>" with
+  the day. Then **Why it matters**, before any button. A left-out ticket says why it was left out, from its line under
+  the map's Out of scope. "Waits for: <title>" and "2 tickets wait for this one: <titles>" name the other tickets;
+  click a title to open that ticket. A ticket with someone else greys out Take and says who has it; you can still
+  read it.
 - **Take** assigns the ticket to you, and **Send** to the member you pick. If someone else took it on another laptop
   first, the refusal shows and the ticket shows as with them. **Release** (on your own ticket) makes it free again.
   **Reassign** moves a ticket somebody has to any member until it has an answer.
@@ -591,10 +596,18 @@ your list. With no ticket yet it says the interview agent has not built the map.
   tags-by-hand comment, so no later tagging round changes those subjects. Removing the last subject leaves "anyone";
   removing "anyone" leaves the ticket not sorted yet, deletes its tags-by-hand comments and hands it back to the next
   tagging round.
-- **Questions** show Open or Answered. An answer shows its text, who recorded it and when, and its source codes; an
-  answer made from a GitHub comment shows "Source: <name>, via GitHub, <date> · recorded by <name>". **Undo** deletes
-  a recorded answer, so the question is open again (and a GitHub comment waits to be picked up again).
-- **Show discussion (word for word)** shows each recorded discussion of the ticket in full.
+- **Questions** show "To answer" or "Answered", with how many are answered beside the heading. An answer is shown as
+  normal text, then one small line: who recorded it, how (in a meeting, in your or their own time, from added
+  material) and when, as in "You, in a meeting, 2 days ago (20 Oct 2026)", then its source codes. An answer made from
+  a GitHub comment says "<name>, on GitHub, yesterday (21 Oct 2026) · recorded by you today"; when GitHub names
+  neither, "A member" and "an unknown member". The line names who recorded the answer, never who was in the room.
+  **Click a source code** to open the Map on that source. **Undo** deletes a recorded answer, so the question is open
+  again (and a GitHub comment waits to be picked up again).
+- **What was said (word for word)** opens under the question it belongs to, with who recorded it and when; it stays
+  open while you work on the ticket. An answer with none says "Typed, no discussion recorded." or "Written on GitHub,
+  no discussion recorded." A discussion of a question merged away shows at the end, under "What was said about
+  questions no longer on this ticket".
+- **Questions that cannot be read** show why in the ticket's card; the list and the other tickets work as usual.
 - **Edit**, **Merge** and **Close as out of scope** work as on the map, on tickets nobody else holds. When a merge or
   close leaves no open ticket and no fog, Grillo starts the PRD writer (`/grillo-prd`) and says so.
 - **Answer now** opens the own-time screen on the ticket; a ticket someone else holds has none, since only they answer it.
