@@ -12,7 +12,8 @@
 .project-creation .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
 
 /* ---------- Fields ---------- */
-.project-creation input[type="text"], .project-creation input[type="search"], .project-creation select, .project-creation textarea { font: inherit; color: var(--color-text); background: var(--color-input-fill); border: var(--border-width) solid var(--color-input-border); border-radius: var(--radius-s); padding: var(--space-2) var(--space-3); min-height: var(--size-control-height); width: 100%; }
+.project-creation input[type="text"], .project-creation input[type="search"], .project-creation select, .project-creation textarea { font: inherit; font-weight: var(--font-weight-regular); color: var(--color-text); background: var(--color-input-fill); border: var(--border-width) solid var(--color-input-border); border-radius: var(--radius-s); padding: var(--space-2) var(--space-3); min-height: var(--size-control-height); width: 100%; }
+.project-creation .field [aria-invalid="true"] { border-color: var(--color-danger); }
 .project-creation textarea { min-height: var(--size-textarea-min); resize: vertical; }
 .project-creation input:disabled, .project-creation select:disabled, .project-creation textarea:disabled { background: var(--color-disabled-fill); color: var(--color-text-disabled); }
 .project-creation .field { display: grid; gap: var(--space-1); font-size: var(--font-size-s); font-weight: var(--font-weight-strong); color: var(--color-text-muted); }
