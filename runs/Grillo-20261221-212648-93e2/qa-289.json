@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261221-212648-93e2",
+  "issue": 289,
+  "title": "A ticket list built for 80 tickets: counted groups, two-line rows, who has what",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 399,
+  "merged_at": "2026-12-21T22:07:01Z",
+  "merge_commit": "919b2bb4ca458bd07ca238713c6549feb68d48f0",
+  "seam": "src/renderer/screens/tickets/",
+  "story": "The Tickets list now shows a summary line, a search and seven counted groups: With you, Free and fits your subjects, With other people, Free and other subjects, Waiting on another ticket, Settled, Left out of scope. Settled and Left out of scope start folded. Each row has two lines: the title, then who has the ticket and since when, how many questions are answered, what it waits for, and its subjects. Home and the Tickets pill count from the same grouping. A search with no hit offers Clear search, and the open ticket stays open throughout.",
+  "checks": [
+    {
+      "key": "289-groups",
+      "criterion": "Groups are counted, Settled and Left out of scope start folded, a merged ticket is in no group, and the summary total leaves out left-out and merged tickets",
+      "steps": "Open a project with free, held, waiting, settled, out-of-scope and merged tickets, then open Tickets",
+      "expected": "Seven headings, each with a count in brackets. Settled and Left out of scope are folded. The summary reads 'N with you · N you could take · N of M settled', and the Tickets pill shows the same 'with you' number"
+    },
+    {
+      "key": "289-fold",
+      "criterion": "Each group folds and unfolds, and stays as left while the page draws again",
+      "steps": "Press each group heading, then open a ticket from another group",
+      "expected": "Only the pressed group changes, and the folds stay after the ticket opens"
+    },
+    {
+      "key": "289-rows",
+      "criterion": "Rows say who has a ticket by name, since when, how far it is, and what it waits for; none says domain, locked, pool, untagged or grilling",
+      "steps": "Read the second line of a row in each group, and point at a person's name",
+      "expected": "Examples: 'taken 2 days ago', '<name> · 3 days', 'Waits for: <title>' (also on a ticket somebody has), 'Settled 14 Oct'. Pointing at a name shows 'GitHub name <login>'"
+    },
+    {
+      "key": "289-search",
+      "criterion": "Search with no hit shows a message and 'Clear search', and the open ticket stays open",
+      "steps": "Open a ticket, type a word no ticket has, then press Clear search",
+      "expected": "'No ticket matches “…”' with Clear search. After pressing it, the full list is back, the cursor is in the search field and the same ticket is still open"
+    },
+    {
+      "key": "289-open-from-each",
+      "criterion": "A ticket opens from every group and only its row is marked",
+      "steps": "Open one ticket from each group, Settled and Left out of scope included",
+      "expected": "The card shows that ticket: 'Free', 'With you', 'With <name>', 'Settled', 'Left out of scope' or 'Merged into <title>'. Only its row is highlighted, with an accent edge"
+    }
+  ],
+  "no_qa_reason": null
+}

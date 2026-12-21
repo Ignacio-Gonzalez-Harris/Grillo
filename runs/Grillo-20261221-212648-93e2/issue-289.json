@@ -1,0 +1,46 @@
+{
+  "run_id": "Grillo-20261221-212648-93e2",
+  "issue": 289,
+  "title": "A ticket list built for 80 tickets: counted groups, two-line rows, who has what",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-21T21:26:48Z",
+  "finished_at": "2026-12-21T22:07:08Z",
+  "outcome": "merged",
+  "pr": 399,
+  "summary": "The Tickets list shows a summary line, a search and seven counted groups with two-line rows saying who has each ticket, since when, how far it is and what it waits for; Home and the Tickets pill count from the same grouping.",
+  "agents": [
+    {
+      "name": "dev-289",
+      "model": "opus",
+      "tokens_total": 220558,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-289-r1",
+      "model": "opus",
+      "tokens_total": 202195,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-289-r2",
+      "model": "opus",
+      "tokens_total": 140420,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1882,
+    "review_seconds": 483,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "the real-git test 'fast-forwards even when another git process left FETCH_HEAD…' in src/main/store/github/repo/folder.test.ts timed out at about 5.1 s in two of three full local runs (also in the runs for issues #264 and #280); it passes alone in 3 s and on GitHub, and each failure costs a whole re-run of the gate"
+  ],
+  "lessons_learned": [],
+  "deferred": []
+}
