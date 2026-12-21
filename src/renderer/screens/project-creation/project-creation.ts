@@ -2,7 +2,7 @@
  * The New project steps, with the PRD structure (PRD sections 4.2 and 7, section 5 screen 2; prototype
  * `screen-project-creation`). Opened with no params it starts the four guided steps (Idea, People, Where it is kept,
  * Review), or goes on at the step that was left through "Open Settings". Opened with
- * `{ unfinished: '<owner>/<repo>' }` (from Projects) it shows that project's refused start again. Opened with
+ * `{ unfinished: '<owner>/<repo>' }` (from Projects) it starts that project's refused agent again. Opened with
  * `{ project: '<owner>/<repo>' }` (from the PRD view) it shows that project's structure editor.
  */
 import './project-creation.css';
@@ -11,13 +11,13 @@ import type { Organisation, Project, ProjectId, RepositoryAccess } from '../../.
 import { agentTitle } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
 import type { IdentityFailure } from '../../../shared/tools';
-import { AGENT_SCREEN, justCreatedNote, LANDING_SCREEN, PROJECT_ID, PROJECT_SCREEN, SETTINGS_SCREEN } from '../../app/navigation';
+import { justCreatedNote, LANDING_SCREEN, NEW_PROJECT_SCREEN, PROJECT_ID, PROJECT_SCREEN, SETTINGS_SCREEN } from '../../app/navigation';
 import type { ScreenParams, ShellContext } from '../../app/screens';
 import { actionRow, badge, button, pageTitle } from '../../theme/components';
 import type { OverlayHandle } from '../../theme/overlays';
 import { identityOf } from '../projects/read';
-import { resumeCreation, startCreation, type Creation, type ProjectDraft } from './create';
-import { creatingPage } from './creating-page';
+import { resumeCreation, startCreation, type Creation } from './create';
+import { creatingPage, creatingWords, isFinished, isRunning, type CreatingActions, type CreatingPage, type CreatingSubject } from './creating-page';
 import {
   FORM_STEPS,
   NO_REPOSITORY_PICKED,
@@ -43,7 +43,7 @@ import {
   type Step,
 } from './form';
 import { readLastMembership } from './membership';
-import { checkPlace, placeIdOf } from './name-check';
+import { checkPlace, placeIdOf, takenPlace, type NameCheck } from './name-check';
 import { NAME_CONTROL, NAME_TAKEN_REASON, refreshNameStatus, type NameStep } from './name-status';
 import { notConnectedCard } from './not-connected';
 import { joinRenames, keepRenames, readKeptRenames, startWriterWithRenames } from './renames';
@@ -82,7 +82,7 @@ type View =
   | { name: 'failed'; message: string }
   | { name: 'form' }
   | { name: 'problem'; problem: ConnectProblem }
-  | { name: 'creating'; creation: Creation; projectName: string }
+  | { name: 'creating'; subject: CreatingSubject; page: CreatingPage }
   | { name: 'structure'; project: ProjectId; structure: EditedStructure };
 
 /** The steps that cannot be done without GitHub: choosing the place, and creating the project. */
@@ -217,18 +217,19 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
 
   // ---------- An existing project ----------
 
-  function showUnfinished(unstarted: UnstartedAgent): void {
-    const projectName = unstarted.project.slice(unstarted.project.indexOf('/') + 1);
-    show({ name: 'creating', creation: resumeCreation({ store, grillo, now: deps.now }, unstarted), projectName });
+  function finishSetUp(unstarted: UnstartedAgent): Promise<void> {
+    const projectName = unstarted.projectName ?? unstarted.project.slice(unstarted.project.indexOf('/') + 1);
+    return runCreation({ creation: resumeCreation({ store, grillo, now: deps.now }, unstarted), projectName, repository: null });
   }
 
-  /** The refused start "Finish set-up" was pressed for; back to Projects when it has been started since. */
+  /** Starts the agent "Finish set-up" was pressed for; back to Projects when it has been started since. */
   async function loadUnfinished(project: string): Promise<void> {
     const unstarted = await readUnstartedAgents(grillo).then(
       (entries) => entries.find((entry) => entry.project === project),
       () => undefined,
     );
-    if (unstarted) showUnfinished(unstarted);
+    if (disposed) return;
+    if (unstarted) await finishSetUp(unstarted);
     else toProjects();
   }
 
@@ -240,7 +241,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     return act(async () => {
       const unstarted = await unstartedAgentOf(store, grillo, project);
       if (unstarted) {
-        showUnfinished(unstarted);
+        await finishSetUp(unstarted);
         return;
       }
       await store.openProjectFolder(project);
@@ -528,22 +529,36 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
           return;
         }
       }
-      await runCreation(startCreation({ store, grillo, now: deps.now }, draft), draft);
+      const { projectName, repository } = draft;
+      await runCreation({ creation: startCreation({ store, grillo, now: deps.now }, draft), projectName, repository });
     });
   }
 
-  async function runCreation(creation: Creation, { projectName, repository }: ProjectDraft): Promise<void> {
-    show({ name: 'creating', creation, projectName });
+  async function runCreation(subject: CreatingSubject): Promise<void> {
+    if (disposed) return;
+    show({ name: 'creating', subject, page: creatingPage(subject, creatingActions(subject)) });
+    revealPage();
+    await goOnCreating(subject);
+  }
+
+  /** Runs what is not done yet, then opens the project; the page stays only to say who was not invited. */
+  async function goOnCreating({ creation, repository }: CreatingSubject): Promise<void> {
     await creation.run(() => {
-      if (!disposed && view.name === 'creating') draw();
+      if (!disposed) draw();
     });
-    const first = creation.steps[0];
-    if (first.state === 'failed' && 'connectRepository' in repository) {
-      show({
-        name: 'problem',
-        problem: { repository: placeIdOf(repository.connectRepository), kind: 'refused', message: first.error ?? '' },
-      });
+    if (disposed) return;
+    const project = creation.project();
+    if (project !== null && isFinished(creation) && creation.notInvited().length === 0) openCreated(creation, project);
+    const refusal = creation.steps[0].failure;
+    // A repository that cannot be used as it is has a page of its own; no answer from GitHub is only a step to try again.
+    if (refusal?.refused === true && repository !== null && 'connectRepository' in repository) {
+      show({ name: 'problem', problem: { repository: placeIdOf(repository.connectRepository), kind: 'refused', message: refusal.message } });
     }
+  }
+
+  function openCreated(creation: Creation, project: ProjectId): void {
+    const invited = creation.invited();
+    navigate(LANDING_SCREEN, { project, ...(invited === null ? {} : justCreatedNote(invited)) });
   }
 
   function wizard(): WizardContext {
@@ -694,7 +709,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
       case 'loading':
         return view.steps ? pageWords(formPage) : null;
       case 'creating':
-        return 'Creating';
+        return creatingWords(view.subject).header;
       case 'problem':
         return pageWords('where');
       case 'form':
@@ -708,12 +723,13 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   function showHeader(): void {
     const place = placeInSteps();
     if (place === null) return;
-    const name = (view.name === 'creating' ? view.projectName : form.projectName).trim();
+    const name = (view.name === 'creating' ? view.subject.projectName : form.projectName).trim();
+    const closable = view.name !== 'creating' || !isRunning(view.subject.creation);
     deps.setHeader?.({
       variant: 'wizard',
       title: name === '' ? NEW_PROJECT : name,
       step: name === '' ? place : `${NEW_PROJECT} · ${place}`,
-      onClose: toProjects,
+      onClose: closable ? toProjects : null,
     });
   }
 
@@ -763,25 +779,55 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
 
   // ---------- Creating ----------
 
-  function drawCreating(creation: Creation): HTMLElement[] {
-    return creatingPage(creation, {
-      busy,
-      backToWhere: () => {
-        // Whatever was known of the name, GitHub has just refused it: the choices to change it by are unfolded.
+  /** Holds the name as taken, as GitHub has just said, whatever it said before; a free one beside it is looked for. */
+  function nameTaken(): void {
+    const place = placeOf(form);
+    if (place === null) return;
+    const taken: NameCheck = { place: placeIdOf(place), state: 'taken', suggestion: null };
+    form.nameCheck = taken;
+    void takenPlace(store, place).then((check) => {
+      if (form.nameCheck !== taken) return;
+      form.nameCheck = check;
+      showNameCheck();
+    });
+  }
+
+  function creatingActions(subject: CreatingSubject): CreatingActions {
+    return {
+      chooseAnotherName: () => {
+        nameTaken();
+        goTo('idea');
+        root.querySelector<HTMLElement>(NAME_CONTROL)?.focus();
+      },
+      useExisting: () => {
+        nameTaken();
+        form.mode = 'connect';
+        goTo('where');
+      },
+      changePlace: () => {
+        // What GitHub said of the place may no longer hold, and the choices to change it by are unfolded.
         form.nameCheck = null;
         form.placeOpen = true;
         goTo('where');
       },
-      openMap: (project) => {
-        const invited = creation.invited();
-        navigate(LANDING_SCREEN, { project, ...(invited === null ? {} : justCreatedNote(invited)) });
+      openSettings: (project) => {
+        // The way back from Settings then starts the agent of this project, not a new project from the beginning.
+        navigate(NEW_PROJECT_SCREEN, { [UNFINISHED_PARAM]: project });
+        navigate(SETTINGS_SCREEN);
       },
-      openAgent: (agentId) => navigate(AGENT_SCREEN, { agentId }),
-      tryAgain: () =>
-        void act(async () => {
-          await creation.run(() => draw());
-        }),
-    });
+      openProject: (project) => openCreated(subject.creation, project),
+      tryAgain: () => {
+        void goOnCreating(subject);
+        revealPage();
+      },
+    };
+  }
+
+  /** Changes only what is new on the page: the steps that stay are not read out again. */
+  function drawCreating(page: CreatingPage): void {
+    const parts = page.elements();
+    for (const shown of [...root.children]) if (!parts.includes(shown as HTMLElement)) shown.remove();
+    root.append(...parts.filter((part) => part.parentElement !== root));
   }
 
   // ---------- Editing the structure of an existing project ----------
@@ -864,20 +910,23 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   function draw(): void {
     showHeader();
     root.classList.toggle('steps', placeInSteps() !== null);
+    if (view.name === 'creating') {
+      drawCreating(view.page);
+      return;
+    }
+    const current = view;
     const parts: Content[] = (() => {
-      switch (view.name) {
+      switch (current.name) {
         case 'loading':
-          return [el('p', 'muted', [view.text])];
+          return [el('p', 'muted', [current.text])];
         case 'failed':
-          return [pageHead("This structure can't be opened", 'Grillo could not read it. Try again from the PRD view.'), note(view.message, 'err')];
+          return [pageHead("This structure can't be opened", 'Grillo could not read it. Try again from the PRD view.'), note(current.message, 'err')];
         case 'form':
           return formPageParts();
         case 'problem':
-          return drawProblem(view.problem);
-        case 'creating':
-          return drawCreating(view.creation);
+          return drawProblem(current.problem);
         case 'structure':
-          return drawStructure(view);
+          return drawStructure(current);
       }
     })();
     root.replaceChildren(...parts);

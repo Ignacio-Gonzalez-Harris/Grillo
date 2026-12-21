@@ -361,7 +361,9 @@ describe('in-memory store: projects', () => {
       },
     });
 
-    expect(await refusal(store.createProject(input))).toBe(kind);
+    const answer = store.createProject(input);
+    expect(await refusal(answer)).toBe(kind);
+    await expect(answer).rejects.toMatchObject({ repositoryMade: false });
   });
 
   it('archives a project so nothing can change, and unarchiving reopens it', async () => {

@@ -368,27 +368,29 @@ describe('the shared building blocks of every screen', () => {
     expect(line.textContent).toBe('Loading the tickets of Clinic booking app…');
   });
 
-  it('builds a step list with one row per step, each saying Waiting, Working…, Done or Failed in words', () => {
+  it('builds a step list with one row per step, each saying Waiting, Working…, Done, Partly done or Failed in words', () => {
     const steps = stepList([
       { label: 'Create the project on GitHub', state: 'done' },
       { label: 'Build the tickets from your idea', state: 'working', detail: '9 tickets so far' },
       { label: 'Invite Ben, Carla and Raj', state: 'waiting' },
       { label: 'Send the invitation to Raj', state: 'failed' },
+      { label: 'Ben invited', state: 'partly', detail: 'Not invited: Carla' },
     ]);
 
     expect(steps.tagName).toBe('OL');
     expect(steps.className).toBe('step-list');
     const rows = [...steps.children];
-    expect(rows.map((row) => row.className)).toEqual(['done', 'working', 'waiting', 'failed']);
+    expect(rows.map((row) => row.className)).toEqual(['done', 'working', 'waiting', 'failed', 'partly']);
     expect(rows.map((row) => row.querySelector('.fill')?.textContent)).toEqual([
       'Create the project on GitHub',
       'Build the tickets from your idea',
       'Invite Ben, Carla and Raj',
       'Send the invitation to Raj',
+      'Ben invited',
     ]);
-    expect(rows.map((row) => row.querySelector('.badge')?.className)).toEqual(['badge ok', 'badge busy', 'badge', 'badge err']);
-    expect(rows.map((row) => row.querySelector('.badge')?.textContent)).toEqual(['Done', 'Working…', 'Waiting', 'Failed']);
-    expect(rows.map((row) => row.querySelector('.detail')?.textContent)).toEqual([undefined, '9 tickets so far', undefined, undefined]);
+    expect(rows.map((row) => row.querySelector('.badge')?.className)).toEqual(['badge ok', 'badge busy', 'badge', 'badge err', 'badge warn']);
+    expect(rows.map((row) => row.querySelector('.badge')?.textContent)).toEqual(['Done', 'Working…', 'Waiting', 'Failed', 'Partly done']);
+    expect(rows.map((row) => row.querySelector('.detail')?.textContent)).toEqual([undefined, '9 tickets so far', undefined, undefined, 'Not invited: Carla']);
   });
 
   it.each([

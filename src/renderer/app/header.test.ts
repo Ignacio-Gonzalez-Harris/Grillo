@@ -140,6 +140,18 @@ describe('the header: its four variants', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('takes Close away while the screen says it cannot be left, and brings it back after', async () => {
+    let context: ShellContext | undefined;
+    const steps = screen('sample-steps', { mount: vi.fn((_el, _params, given: ShellContext) => void (context = given)) });
+    const root = start(registry(steps), fakeGrillo().grillo);
+    shell?.navigate('sample-steps');
+
+    context?.setHeader?.({ variant: 'wizard', title: 'Sample project 1', onClose: null });
+    expect(shown(root)).toEqual(['logo', 'Sample project 1', '|']);
+    context?.setHeader?.({ variant: 'wizard', title: 'Sample project 1' });
+    expect(shown(root)).toEqual(['logo', 'Sample project 1', '|', 'Close']);
+  });
+
   it('closes the New project steps onto the project list when the screen gives no Close of its own', async () => {
     const projects = screen('projects');
     const steps = screen('sample-steps', { mount: vi.fn((_el, _params, context: ShellContext) => context.setHeader?.({ variant: 'wizard', title: 'New project' })) });

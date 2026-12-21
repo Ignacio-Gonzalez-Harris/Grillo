@@ -255,10 +255,11 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
    * The slim header's title, step and Close: what the screen asked for, or, for a screen that declares the slim header
    * but never fills it, its own title and a Close to the project list, so there is always a way off the screen.
    */
-  function wizardWords(): { title: string; step?: string; onClose: () => void } {
+  function wizardWords(): { title: string; step?: string; onClose: (() => void) | null } {
     const closeToProjects = () => navigate(PROJECT_SCREEN);
     if (headerRequest?.variant === 'wizard') {
-      return { title: headerRequest.title, step: headerRequest.step, onClose: headerRequest.onClose ?? closeToProjects };
+      const { title, step, onClose = closeToProjects } = headerRequest;
+      return { title, step, onClose };
     }
     return { title: titleFor(current.screenId, current.params), onClose: closeToProjects };
   }

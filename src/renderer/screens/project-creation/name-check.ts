@@ -44,9 +44,14 @@ async function freeNameBeside(store: Store, { owner, name }: RepositoryRef): Pro
   return null;
 }
 
+/** What is known of a place GitHub has refused as taken, even one the member cannot see. */
+export async function takenPlace(store: Store, repository: RepositoryRef): Promise<NameCheck> {
+  return { place: placeIdOf(repository), state: 'taken', suggestion: await freeNameBeside(store, repository) };
+}
+
 /** Never fails: a question GitHub does not answer is `unknown`. */
 export async function checkPlace(store: Store, repository: RepositoryRef): Promise<NameCheck> {
   const place = placeIdOf(repository);
   const state = await lookUp(store, place);
-  return state === 'taken' ? { place, state, suggestion: await freeNameBeside(store, repository) } : { place, state };
+  return state === 'taken' ? takenPlace(store, repository) : { place, state };
 }

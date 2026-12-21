@@ -602,8 +602,8 @@ export function createGithubApi(gh: Gh) {
     },
 
     /**
-     * A new repository with a first commit on its default branch, marked as created by Grillo. `description` is the
-     * project's own name in the form Grillo reads back (docs/store-layout.md); null writes none.
+     * A new repository with a first commit on its default branch. `description` is the project's own name in the form
+     * Grillo reads back (docs/store-layout.md); null writes none.
      */
     async createRepository(ref: RepositoryRef, visibility: RepositoryVisibility, description: string | null): Promise<void> {
       const id = projectIdOf(ref);
@@ -613,7 +613,10 @@ export function createGithubApi(gh: Gh) {
         notFound: `No account or organisation ${ref.owner}, or you cannot create repositories under it`,
         forbidden: `You may not create repositories under ${ref.owner}`,
       });
-      await gh.text(['repo', 'edit', id, '--add-topic', CREATED_BY_GRILLO_TOPIC]);
+    },
+
+    async markCreatedByGrillo(ref: RepositoryRef): Promise<void> {
+      await gh.text(['repo', 'edit', projectIdOf(ref), '--add-topic', CREATED_BY_GRILLO_TOPIC]);
     },
 
     /** Creates Grillo's labels, or refreshes their descriptions when the repository already has them. */

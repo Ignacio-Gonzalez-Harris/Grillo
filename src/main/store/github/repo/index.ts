@@ -109,6 +109,12 @@ function refuse(kind: ConstructorParameters<typeof StoreError>[0], message: stri
   throw new StoreError(kind, message);
 }
 
+/** The same failure, carrying that `gh repo create` had succeeded before it. */
+function afterRepositoryMade(error: unknown): StoreError {
+  const message = error instanceof Error ? error.message : String(error);
+  return new StoreError(error instanceof StoreError ? error.kind : 'backend', message, { repositoryMade: true });
+}
+
 /** Every section a name and a note, both text, as `structure.json` must hold them. */
 function checkStructure(structure: PrdStructure): void {
   const sections: unknown[] = Array.isArray(structure?.sections) ? structure.sections : [];
@@ -406,7 +412,12 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
         }
         const ref = { owner: organisation, name };
         await api.createRepository(ref, visibility, projectName === null ? null : projectDescriptionOf(projectName));
-        return startProject(ref, await api.repository(ref), structure, projectName);
+        try {
+          await api.markCreatedByGrillo(ref);
+          return await startProject(ref, await api.repository(ref), structure, projectName);
+        } catch (error) {
+          throw afterRepositoryMade(error);
+        }
       }
       const ref = repositoryOf(projectIdOf(input.connectRepository ?? { owner: '', name: '' }));
       const id = projectIdOf(ref);

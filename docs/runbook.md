@@ -319,8 +319,9 @@ The first page once set-up is done, and the one shown whenever no project is ope
 - **"Needs repair"** means Grillo cannot read the project (see Damaged records). Open is off, and **Copy details for a
   helper** copies the project's GitHub address and the reason, to send to whoever can repair it.
 - **"Set-up not finished"** means the grilling agent of a new project was refused, for example because Claude Code was
-  missing. **Finish set-up** shows the failed step with its reason, "Try again" and "Open the map", also after
-  closing Grillo and even if the project's folder never opened. Once the agent has started, the row is an ordinary one.
+  missing. **Finish set-up** starts that agent again and opens the project, also after closing Grillo and even if the
+  project's folder never opened. When it is refused again, the page shows the steps done before, the failed one and its
+  way out. Once the agent has started, the row is an ordinary one.
   If the project has a map by now, the row still says "Set-up not finished", because drawing the page does not look for
   a map; pressing **Finish set-up** once opens the map, and the row is an ordinary one from then on. The refusals are kept in the app data folder's `settings.json` under
   `unstartedGrillingAgents`.
@@ -396,13 +397,28 @@ Review. The PRD tab opens this screen too, to edit the sections of a project.
   in memory only, so closing Grillo loses them. An owner you picked, or went on to the review with, changes only when
   GitHub no longer offers it (you signed in as somebody else, say): the step and the review then say so and name the
   owner used instead.
-- **Create project** (or "Connect and start") lists each step as it runs: the repository with Grillo's labels and
-  folder, your role and subjects, the invites, the idea saved as source S1 (the files as S2, S3, …), then a grilling
-  agent started in the project folder with `/grillo-wayfinder .grillo/sources/S1.md`. A failed step shows its reason;
-  "Try again" carries on from that step. If GitHub refuses the new repository, "Back to Where it is kept" changes
-  the answers that caused it, with the others kept. Then open the map or the grilling agent.
-- **A grilling agent that was refused** can be started again later: press **Finish set-up** on the project's row on the
-  Projects page.
+- **Create project** (or "Connect and start") lists each step in the words of its state: the repository with Grillo's
+  labels and folder, your role and subjects, the invites (no such step when nobody is invited), the idea saved as source
+  S1 (added files in a step of their own, as S2, S3, …), then a grilling agent started in the project folder with
+  `/grillo-wayfinder .grillo/sources/S1.md`. There is no Close while it runs. When all the steps are done, Grillo opens
+  the project by itself (on the map, for now).
+- **Somebody GitHub refuses to invite** stops nothing. The step says who and why, and the page then waits, so that you
+  can read it, with **Open the project**.
+- **When a step stops,** the page shows one button, and the command with its error under **Technical details**, with Copy:
+  - **The name was taken in the meantime:** nothing was created. **Choose another name** opens step 1 with every answer
+    and, when there is one, a free folder name; a link leads to using the project that exists instead.
+  - **The agent could not start:** the project and everything typed are saved. **Open Settings** shows what is wrong
+    with Claude Code; then press **Finish set-up** on the project's row on the Projects page (the way back from Settings
+    starts the agent too). A link opens the project without questions.
+  - **Anything else,** such as no internet: **Try again** carries on from that step, and a finished step never runs
+    twice. While nothing is created yet, a link leads to changing where the project is kept. Close goes to Projects; an
+    idea that was not saved yet is lost then.
+  - **"Grillo could not finish creating the project on GitHub":** the repository was made, or GitHub never answered. The
+    usual reason is an old folder `~/Grillo/<owner>/<name>` in the way: move it away, then press **Try again**, which
+    goes on with that same repository and never makes a second one.
+  - **"There is now a project with this name on GitHub":** GitHub never answered the try, and the name exists now.
+    Grillo cannot tell whether that project is its own or a colleague's, so it leaves it alone. **Choose another name**,
+    or look at it on GitHub and, if it is yours, connect it with "Use a project that already exists on GitHub…".
 - **A repository that already holds a Grillo project** is not connected twice: "Open it" opens that project. One
   that cannot be connected (issues turned off, read access only) says why, with "Check again". Both offer "Pick
   another repository", which goes back to "Where it is kept" with every answer kept.

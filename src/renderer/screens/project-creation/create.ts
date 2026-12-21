@@ -4,13 +4,13 @@
  * source S1 (and each further file as a source of its own), then the grilling agent started in the project folder
  * with `/grillo-wayfinder <path to the idea's source file>` (resources/skills/README.md, Commands).
  *
- * A step that fails stops the run; running again starts at that step, so nothing already done is done twice. An
- * invite that GitHub refuses does not stop it: the step ends with a warning naming who was not invited and why, and the
- * idea and the grilling agent follow, since the member can invite them later.
+ * A step that fails stops the run and says which of three ways out it has; running again starts at that step, so nothing
+ * already done is done twice. An invite that GitHub refuses does not stop it: the step ends by naming who was not
+ * invited and why, and the idea and the grilling agent follow.
  */
 import type { Store } from '../../../main/store/store';
 import type { Login, Member, PrdStructure, PrdVersionReason, ProjectId, RepositoryRef, RepositoryVisibility, SourceKind } from '../../../main/store/types';
-import { agentTitle, type AgentId } from '../../../shared/agents';
+import { agentTitle } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
 import { StoreError } from '../../../shared/store';
 import { saveLastMembership, type Membership } from './membership';
@@ -77,30 +77,78 @@ export interface CreationDeps {
   now?: () => Date;
 }
 
-export interface CreationStep {
-  label: string;
-  state: 'waiting' | 'running' | 'done' | 'failed';
-  error: string | null;
-  /** Set on a step that finished without doing all of its work: what was left undone and why. */
-  warning: string | null;
+/**
+ * How a failed step is put right: another name (`maybe-made`: the name exists now, and nobody knows whether this run
+ * made it), the Settings page, or the same step once more.
+ */
+export type FailureKind = 'name-taken' | 'maybe-made' | 'agent' | 'retry';
+
+export interface StepFailure {
+  kind: FailureKind;
+  /** The error as it came, for the technical details. */
+  message: string;
+  /** True when the store said no for a reason the member can read; false when no usable answer came. */
+  refused: boolean;
 }
 
-/** What a step's work may hand back: a better label, and a warning when it finished without doing everything. */
-type StepOutcome = void | string | { label: string; warning: string };
+export interface CreationStep {
+  /** What the step does, in the words of its state: to be done, being done, or done. */
+  label: string;
+  state: 'waiting' | 'running' | 'done' | 'failed';
+  /** A line under the step: what is happening while it runs; on a step that is done, what was left undone and why. */
+  detail: string | null;
+  /** Set while the step is failed. */
+  failure: StepFailure | null;
+}
 
 export interface Creation {
   steps: CreationStep[];
   /** Runs every step not yet done, in order; stops at the first that fails. */
   run(onChange: () => void): Promise<void>;
   project(): ProjectId | null;
-  agent(): AgentId | null;
+  /** True when the first step stopped after its new repository was made, or without an answer that says whether it was. */
+  mayBeOnGithub(): boolean;
   /** The people invited so far; null for a project created on an earlier visit, whose start is only tried again. */
   invited(): readonly Login[] | null;
+  /** The people GitHub refused to invite. */
+  notInvited(): readonly Login[];
 }
 
-type CreationWork = { label: string; run: () => Promise<StepOutcome> };
+/** A step's words for each of its states. */
+interface StepWords {
+  todo: string;
+  doing: string;
+  done: string;
+}
 
-const AGENT_STEP_LABEL = 'Grilling agent started; it is building the map and tickets';
+/** What a step's work hands back when it finished without doing everything: what it did do, and what it did not. */
+interface PartOfTheWork {
+  done: string;
+  left: string;
+}
+
+interface CreationWork {
+  words: StepWords;
+  /** The line under the step while it runs. */
+  doingDetail?: string;
+  run(): Promise<void | PartOfTheWork>;
+}
+
+/** An error whose way out is known where it is thrown; any other error may pass when the step is tried again. */
+class KnownFailure extends Error {
+  constructor(
+    readonly kind: FailureKind,
+    readonly reason: unknown,
+  ) {
+    super(messageOf(reason));
+  }
+}
+
+const AGENT_WORDS: StepWords = {
+  todo: 'Start the agent (an AI assistant) that writes the questions',
+  doing: 'Starting the agent (an AI assistant) that writes the questions…',
+  done: 'The agent that writes the questions has started',
+};
 
 /** Where the typed idea came from, as its source's `where:` line. */
 export const IDEA_WHERE = 'the idea, given when the project was created';
@@ -109,13 +157,20 @@ export const IDEA_WHERE = 'the idea, given when the project was created';
 export const listed = (names: readonly string[]): string =>
   names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
 
-function repositoryLabel(input: RepositoryChoice): string {
+function repositoryWords(input: RepositoryChoice): StepWords {
   if ('newRepository' in input) {
-    const { organisation, name, visibility } = input.newRepository;
-    return `${visibility === 'public' ? 'Public' : 'Private'} repository ${organisation}/${name} created, with Grillo's labels and folder`;
+    if (input.newRepository.visibility === 'public') {
+      return { todo: 'Create the public project on GitHub', doing: 'Creating the public project on GitHub…', done: 'Public project created on GitHub' };
+    }
+    return { todo: 'Create the project on GitHub', doing: 'Creating the project on GitHub…', done: 'Project created on GitHub' };
   }
   const { owner, name } = input.connectRepository;
-  return `Repository ${owner}/${name} connected, with Grillo's labels and folder`;
+  return { todo: `Connect ${owner}/${name}`, doing: `Connecting ${owner}/${name}…`, done: `${owner}/${name} connected` };
+}
+
+function filesWords(count: number): StepWords {
+  const files = count === 1 ? 'added file' : `${count} added files`;
+  return { todo: `Save your ${files}`, doing: `Saving your ${files}…`, done: `Your ${files} saved` };
 }
 
 function unreadable(what: string): never {
@@ -128,18 +183,26 @@ function messageOf(error: unknown): string {
   return error instanceof Error && error.message !== '' ? error.message : String(error);
 }
 
+/** True when the store said no for a reason of its own; an unreachable GitHub is no answer at all. */
+const isRefusal = (error: unknown): boolean => error instanceof StoreError && error.kind !== 'backend';
+
+function failureOf(error: unknown): StepFailure {
+  return { kind: error instanceof KnownFailure ? error.kind : 'retry', message: messageOf(error), refused: isRefusal(error) };
+}
+
 /**
  * Starts the grilling agent in the project folder. A refusal is kept in the settings file, wherever the member is by
  * then, so the start can be tried again later; not being able to keep it never hides the refusal itself.
  */
-async function startGrillingAgent(deps: CreationDeps, request: Pick<UnstartedAgent, 'project' | 'firstMessage' | 'title'>): Promise<AgentId> {
+async function startGrillingAgent(deps: CreationDeps, request: Omit<UnstartedAgent, 'error' | 'at'>): Promise<void> {
   const { store, grillo } = deps;
   const { project, firstMessage, title } = request;
   try {
     const folder = textOf(await store.openProjectFolder(project), `the folder of ${project}`);
-    const agent = await grillo.invoke('agents:start', { kind: 'grilling', folder, firstMessage, title });
+    await grillo.invoke('agents:start', { kind: 'grilling', folder, firstMessage, title }).catch((error: unknown) => {
+      throw new KnownFailure('agent', error);
+    });
     await forgetUnstartedAgent(grillo, project).catch(() => undefined);
-    return agent;
   } catch (error) {
     const at = (deps.now ?? (() => new Date()))().toISOString();
     await rememberUnstartedAgent(grillo, { ...request, error: messageOf(error), at }).catch(() => undefined);
@@ -147,18 +210,75 @@ async function startGrillingAgent(deps: CreationDeps, request: Pick<UnstartedAge
   }
 }
 
+interface ProjectMaker {
+  /** The first step's call to the store. */
+  make(): Promise<unknown>;
+  mayBeOnGithub(): boolean;
+}
+
+/**
+ * Makes the project, or connects it. A new repository can be on GitHub although the store said no: the store makes it
+ * first and then saves through its folder on this laptop, which may refuse. Trying again goes on with it, but only when
+ * the store said that it made it. Grillo never guesses that a repository is its own: a guess that is wrong would write
+ * the member's idea into somebody else's.
+ */
+function projectMaker(store: Store, { repository, structure, projectName }: ProjectDraft): ProjectMaker {
+  if (!('newRepository' in repository)) {
+    return { make: () => store.createProject({ ...repository, structure, projectName }), mayBeOnGithub: () => false };
+  }
+  const { organisation: owner, name } = repository.newRepository;
+  /** Whether a try has made the repository; `unknown` when GitHub never answered it. */
+  let made: 'no' | 'yes' | 'unknown' = 'no';
+
+  async function nameExists(): Promise<boolean> {
+    try {
+      await store.viewerPermission(`${owner}/${name}`);
+      return true;
+    } catch (error) {
+      if (error instanceof StoreError && error.kind === 'not-found') return false;
+      throw error;
+    }
+  }
+
+  function whatTheTryDid(error: unknown): typeof made {
+    if (error instanceof StoreError && error.repositoryMade) return 'yes';
+    return isRefusal(error) ? 'no' : 'unknown';
+  }
+
+  return {
+    mayBeOnGithub: () => made !== 'no',
+    async make() {
+      if (await nameExists()) {
+        if (made === 'yes') return store.createProject({ connectRepository: { owner, name }, structure, projectName });
+        const exists = new StoreError('conflict', `Repository ${owner}/${name} already exists`);
+        throw new KnownFailure(made === 'no' ? 'name-taken' : 'maybe-made', exists);
+      }
+      try {
+        const project = await store.createProject({ ...repository, structure, projectName });
+        made = 'yes';
+        return project;
+      } catch (error) {
+        made = whatTheTryDid(error);
+        const taken = made === 'no' && error instanceof StoreError && error.kind === 'conflict';
+        throw taken ? new KnownFailure('name-taken', error) : error;
+      }
+    },
+  };
+}
+
 export function startCreation(deps: CreationDeps, draft: ProjectDraft): Creation {
   const { store, grillo } = deps;
   const now = deps.now ?? (() => new Date());
   let project: ProjectId | null = null;
   let me: Member | null = null;
-  let agentId: AgentId | null = null;
   const ideaCodes: string[] = [];
-  const invited = new Set<string>();
+  const invited = new Set<Login>();
+  let notInvited: Login[] = [];
   const fileCodes: string[] = [];
 
   const inProject = (): ProjectId => project ?? unreadable('the new project');
   const who = (): string => (me === null ? '' : (me.name ?? me.login));
+  const maker = projectMaker(store, draft);
 
   /** Saves one piece of the idea and answers with its source's code. */
   async function savePart({ kind, where, text }: IdeaPart, what: string): Promise<string> {
@@ -166,16 +286,34 @@ export function startCreation(deps: CreationDeps, draft: ProjectDraft): Creation
     return textOf((source as { code?: unknown } | null)?.code, `${what}'s source code`);
   }
 
+  /** Invites everybody not invited yet. A refusal is about one person only; no usable answer stops the step. */
+  async function invitePeople(): Promise<void | PartOfTheWork> {
+    const reasons: string[] = [];
+    notInvited = [];
+    for (const login of draft.invites.filter((entry) => !invited.has(entry))) {
+      try {
+        await store.addMember(inProject(), { login, role: '', domains: [] });
+        invited.add(login);
+      } catch (error) {
+        if (!isRefusal(error)) throw error;
+        notInvited.push(login);
+        reasons.push(`${login} (${messageOf(error)})`);
+      }
+    }
+    if (reasons.length === 0) return;
+    return { done: invited.size === 0 ? 'Nobody invited' : `${listed([...invited])} invited`, left: `Not invited: ${reasons.join('; ')}.` };
+  }
+
   const work: CreationWork[] = [
     {
-      label: repositoryLabel(draft.repository),
+      words: repositoryWords(draft.repository),
       async run() {
-        const created: unknown = await store.createProject({ ...draft.repository, structure: draft.structure, projectName: draft.projectName });
+        const created = await maker.make();
         project = textOf((created as { id?: unknown } | null)?.id, 'the new project');
       },
     },
     {
-      label: 'Your role and subjects saved',
+      words: { todo: 'Save your role and subjects', doing: 'Saving your role and subjects…', done: 'Your role and subjects saved' },
       async run() {
         const id = inProject();
         const member: unknown = await store.currentMember(id);
@@ -186,76 +324,70 @@ export function startCreation(deps: CreationDeps, draft: ProjectDraft): Creation
     },
   ];
   if (draft.invites.length > 0) {
+    const people = listed(draft.invites);
     work.push({
-      label: `Invites sent to ${listed(draft.invites)}`,
-      async run() {
-        const refused: string[] = [];
-        for (const login of draft.invites.filter((entry) => !invited.has(entry))) {
-          try {
-            await store.addMember(inProject(), { login, role: '', domains: [] });
-            invited.add(login);
-          } catch (error) {
-            refused.push(`${login}: ${messageOf(error)}`);
-          }
-        }
-        if (refused.length === 0) return;
-        const sent = draft.invites.filter((login) => invited.has(login));
-        return {
-          label: sent.length === 0 ? 'No invite sent' : `Invites sent to ${listed(sent)}`,
-          warning: `Not invited (invite them later from the project): ${refused.join('; ')}.`,
-        };
-      },
+      words: { todo: `Invite ${people}`, doing: `Inviting ${people}…`, done: `${people} invited` },
+      doingDetail: draft.invites.length === 1 ? 'GitHub sends them an email.' : 'GitHub sends each of them an email.',
+      run: invitePeople,
     });
   }
   work.push({
-    label: 'The idea saved as source S1',
+    words: { todo: 'Save your idea', doing: 'Saving your idea…', done: 'Your idea saved' },
     async run() {
       if (ideaCodes.length === 0) ideaCodes.push(await savePart(draft.idea, 'the idea'));
-      return `The idea saved as source ${ideaCodes[0]}`;
     },
   });
   if (draft.files.length > 0) {
-    const saved = draft.files.length === 1 ? 'The added file saved as source' : 'The added files saved as sources';
     work.push({
-      label: saved,
+      words: filesWords(draft.files.length),
       async run() {
         for (const file of draft.files.slice(fileCodes.length)) fileCodes.push(await savePart(file, 'an added file'));
-        return `${saved} ${listed(fileCodes)}`;
       },
     });
   }
   work.push({
-    label: AGENT_STEP_LABEL,
+    words: AGENT_WORDS,
     async run() {
-      const id = inProject();
-      agentId = await startGrillingAgent(deps, {
-        project: id,
+      await startGrillingAgent(deps, {
+        project: inProject(),
         firstMessage: wayfinderMessage(ideaCodes[0] ?? unreadable('the idea\'s source code')),
         title: agentTitle('grilling', draft.projectName),
+        projectName: draft.projectName,
+        finished: steps.slice(0, -1).map(({ label, detail }) => ({ label, detail })),
       });
     },
   });
 
-  const steps: CreationStep[] = work.map(({ label }) => ({ label, state: 'waiting', error: null, warning: null }));
-  return { ...runnerOf(work, steps), project: () => project, agent: () => agentId, invited: () => [...invited] };
+  const steps = work.map(({ words }) => waitingStep(words));
+  return {
+    ...runnerOf(work, steps),
+    project: () => project,
+    mayBeOnGithub: () => project === null && maker.mayBeOnGithub(),
+    invited: () => [...invited],
+    notInvited: () => notInvited,
+  };
 }
 
-/** The Creating state of a project whose grilling agent was refused earlier: that one step, failed, to run again. */
+/** The Creating state of a project whose grilling agent was refused earlier: what was done then, and that one step to run again. */
 export function resumeCreation(deps: CreationDeps, unstarted: UnstartedAgent): Creation {
-  const { project, firstMessage, title, error } = unstarted;
-  let agentId: AgentId | null = null;
-  const work: CreationWork[] = [
-    {
-      label: AGENT_STEP_LABEL,
-      async run() {
-        agentId = await startGrillingAgent(deps, { project, firstMessage, title });
-      },
-    },
+  const { project, firstMessage, title, projectName, finished } = unstarted;
+  const start = () => startGrillingAgent(deps, { project, firstMessage, title, projectName, finished });
+  const steps: CreationStep[] = [
+    ...finished.map(({ label, detail }): CreationStep => ({ label, state: 'done', detail, failure: null })),
+    waitingStep(AGENT_WORDS),
   ];
-  const steps: CreationStep[] = [{ label: AGENT_STEP_LABEL, state: 'failed', error, warning: null }];
-  return { ...runnerOf(work, steps), project: () => project, agent: () => agentId, invited: () => null };
+  return {
+    ...runnerOf([{ words: AGENT_WORDS, run: start }], steps),
+    project: () => project,
+    mayBeOnGithub: () => false,
+    invited: () => null,
+    notInvited: () => [],
+  };
 }
 
+const waitingStep = ({ todo }: StepWords): CreationStep => ({ label: todo, state: 'waiting', detail: null, failure: null });
+
+/** Runs the work of the last steps, one piece each; the steps before them are done already. */
 function runnerOf(work: CreationWork[], steps: CreationStep[]): Pick<Creation, 'steps' | 'run'> {
   let running = false;
 
@@ -265,26 +397,20 @@ function runnerOf(work: CreationWork[], steps: CreationStep[]): Pick<Creation, '
       if (running) return;
       running = true;
       try {
-        for (const [index, step] of steps.entries()) {
-          if (step.state === 'done') continue;
-          step.state = 'running';
-          step.error = null;
+        for (const [at, { words, doingDetail = null, run }] of work.entries()) {
+          const index = steps.length - work.length + at;
+          if (steps[index].state === 'done') continue;
+          steps[index] = { label: words.doing, state: 'running', detail: doingDetail, failure: null };
           onChange();
           try {
-            const outcome = await work[index].run();
-            if (typeof outcome === 'string') step.label = outcome;
-            else if (outcome) {
-              step.label = outcome.label;
-              step.warning = outcome.warning;
-            }
-            step.state = 'done';
-            onChange();
+            const part = await run();
+            steps[index] = { label: part?.done ?? words.done, state: 'done', detail: part?.left ?? null, failure: null };
           } catch (error) {
-            step.state = 'failed';
-            step.error = messageOf(error);
+            steps[index] = { label: words.todo, state: 'failed', detail: null, failure: failureOf(error) };
             onChange();
             return;
           }
+          onChange();
         }
       } finally {
         running = false;

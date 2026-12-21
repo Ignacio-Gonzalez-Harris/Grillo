@@ -35,8 +35,8 @@ export interface HeaderView {
   member: MemberFacts | null;
   /** The navigation item of the open screen: Help or Settings is marked current for its own. */
   current: NavItem | undefined;
-  /** The `wizard` header's words and Close. */
-  wizard: { title: string; step?: string; onClose: () => void } | null;
+  /** The `wizard` header's words and Close; no Close while `onClose` is null. */
+  wizard: { title: string; step?: string; onClose: (() => void) | null } | null;
 }
 
 export interface HeaderHandlers {
@@ -111,11 +111,11 @@ export function createHeader(handlers: HeaderHandlers): Header {
 
       wizardTitle.hidden = !slim;
       wizardStep.hidden = !slim || wizard.step === undefined;
-      close.hidden = !slim;
+      close.hidden = !slim || wizard.onClose === null;
       if (slim) {
         wizardTitle.textContent = limitText(wizard.title);
         wizardStep.textContent = limitText(wizard.step ?? '');
-        closeWizard = wizard.onClose;
+        closeWizard = wizard.onClose ?? (() => undefined);
       }
 
       appName.hidden = slim;

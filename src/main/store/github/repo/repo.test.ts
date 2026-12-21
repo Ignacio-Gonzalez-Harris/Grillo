@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -72,6 +72,8 @@ async function setup() {
   };
 }
 
+type Setup = Awaited<ReturnType<typeof setup>>;
+
 async function refusal(promise: Promise<unknown>): Promise<StoreError> {
   const error = await promise.then(
     () => undefined,
@@ -123,8 +125,33 @@ describe('GitHub repository backend: createProject', () => {
     const { store, seed } = await setup();
     seed();
 
-    expect((await refusal(store.createProject({ newRepository: { organisation: 'example-org', name: 'my demo' } }))).kind).toBe('invalid');
-    expect((await refusal(store.createProject({ newRepository: { organisation: 'example-org', name: 'demo' } }))).kind).toBe('conflict');
+    const refused = { repositoryMade: false };
+    expect(await refusal(store.createProject({ newRepository: { organisation: 'example-org', name: 'my demo' } }))).toMatchObject({ kind: 'invalid', ...refused });
+    expect(await refusal(store.createProject({ newRepository: { organisation: 'example-org', name: 'demo' } }))).toMatchObject({ kind: 'conflict', ...refused });
+  });
+
+  it.each([
+    ['GitHub stops answering before the topic is set', 'backend', (context: Setup) => context.github.refuse('repo edit', 'error connecting to api.github.com')],
+    ['GitHub refuses a label', 'backend', (context: Setup) => context.github.refuse('label create', 'gh: Forbidden (HTTP 403)')],
+    ['a folder is in the way', 'conflict', (context: Setup) => void mkdirSync(context.folder(), { recursive: true })],
+    ['a file stands where the folders go', 'backend', (context: Setup) => writeFileSync(join(context.root, 'example-org'), 'Sample text.')],
+  ])('says that the repository was made when, after that, %s', async (_case, kind, stop) => {
+    const context = await setup();
+    stop(context);
+
+    const error = await refusal(context.store.createProject({ newRepository: { organisation: 'example-org', name: 'demo' } }));
+
+    expect(error).toMatchObject({ kind, repositoryMade: true });
+    expect(context.github.repositories.has(PROJECT)).toBe(true);
+  });
+
+  it('does not say so when GitHub never answers whether it made it', async () => {
+    const { store, github } = await setup();
+    github.refuse('repo create', 'error connecting to api.github.com');
+
+    const error = await refusal(store.createProject({ newRepository: { organisation: 'example-org', name: 'demo' } }));
+
+    expect(error).toMatchObject({ kind: 'backend', repositoryMade: false });
   });
 
   it('connects an existing repository with write access, ignoring what it already holds', async () => {

@@ -1,5 +1,5 @@
 // The New project steps, found by the shell's screen discovery (`@screens/*/index.ts`). Opened with no params it starts
-// the steps; with `{ unfinished: '<owner>/<repo>' }` it shows that project's refused start again. Opened with
+// the steps; with `{ unfinished: '<owner>/<repo>' }` it starts that project's refused agent again. Opened with
 // `{ project: '<owner>/<repo>' }` it edits that project's structure; the PRD view adds `view: 'structure'`, which leads
 // to the same editor.
 import type { ScreenParams, ShellContext } from '../../app/screens';
