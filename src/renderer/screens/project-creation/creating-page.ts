@@ -56,7 +56,7 @@ export function creatingPage(creation: Creation, actions: CreatingActions): HTML
       pageActions([
         created === null
           ? button('Back to Where it is kept', { disabled: busy, onClick: actions.backToWhere })
-          : button('Open the map', { disabled: busy, onClick: () => actions.openMap(created) }),
+          : button('Open the project', { disabled: busy, onClick: () => actions.openMap(created) }),
         button('Try again', { variant: 'primary', disabled: busy, onClick: actions.tryAgain }),
       ]),
     );
@@ -67,7 +67,7 @@ export function creatingPage(creation: Creation, actions: CreatingActions): HTML
     parts.push(
       el('p', 'note small', ["Tickets (pieces of work and their questions) appear on the map (your project's overview) as Grillo creates them, and you can edit them at once."]),
       pageActions([
-        button('Open the map', { onClick: () => actions.openMap(project) }),
+        button('Open the project', { onClick: () => actions.openMap(project) }),
         button('Open the grilling agent', { variant: 'primary', onClick: () => actions.openAgent(agentId) }),
       ]),
     );

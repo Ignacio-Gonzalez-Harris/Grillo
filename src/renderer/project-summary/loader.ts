@@ -19,10 +19,11 @@ import { keepReading, readKeptReading } from './last-reading';
 import { markMembersSeen, readMembersSeen, readPrdVersionOpened } from './markers';
 import { readingOf, type ProjectReading } from './reading';
 
-/** The project that is open, and its folder on this laptop: its agents were started there. */
+/** The project that is open, and the way to its folder on this laptop: its agents were started there. */
 export interface OpenProject {
   project: ProjectId;
-  folder: string;
+  /** Asked with the first reading, and again with the next one when it fails. */
+  folder(): Promise<string>;
 }
 
 export interface LoadedReading {
@@ -46,8 +47,18 @@ export interface SummaryLoader {
   current(): LoadedReading | null;
   /** Reads the project afresh. Asked again while a read is under way, it answers with that read. */
   refresh(): Promise<LoadedReading>;
-  /** Told every reading as it arrives. */
-  onChange(listener: (loaded: LoadedReading) => void): Unsubscribe;
+  /**
+   * Starts a read of its own, for what may have changed since the one under way began. That one's answer, should it
+   * still come, is told to nobody.
+   */
+  readAgain(): Promise<LoadedReading>;
+  /** Told every reading as it arrives, and every refusal that left no reading to show. */
+  onChange(listener: (loaded: LoadedReading) => void, onRefusal?: (error: unknown) => void): Unsubscribe;
+}
+
+interface Listener {
+  onReading(loaded: LoadedReading): void;
+  onRefusal?(error: unknown): void;
 }
 
 function isAgent(value: unknown): value is AgentInfo {
@@ -69,17 +80,27 @@ async function runningAgents(grillo: GrilloApi): Promise<AgentInfo[]> {
 
 export function createSummaryLoader(deps: SummaryLoaderDeps, open: OpenProject): SummaryLoader {
   const { store, grillo } = deps;
-  const { project, folder } = open;
+  const { project } = open;
   const now = deps.now ?? (() => new Date());
-  const listeners = new Set<(loaded: LoadedReading) => void>();
+  const listeners = new Set<Listener>();
   let latest: LoadedReading | null = null;
   let underWay: Promise<LoadedReading> | null = null;
+  /** Counts the reads: only the newest one's answer counts. */
+  let newestRead = 0;
+  let knownFolder: string | null = null;
+
+  /** A folder that cannot be opened holds no running agent, so it never fails the reading. */
+  async function folderOrNone(): Promise<string | null> {
+    knownFolder ??= await open.folder().catch(() => null);
+    return knownFolder;
+  }
 
   async function readFresh(): Promise<LoadedReading> {
-    const [view, versions, agents, prdVersionOpened, membersSeen] = await Promise.all([
+    const [view, versions, agents, folder, prdVersionOpened, membersSeen] = await Promise.all([
       readMapView(store, project),
       readVersions(store, project),
       runningAgents(grillo),
+      folderOrNone(),
       readPrdVersionOpened(grillo, project),
       readMembersSeen(grillo, project),
     ]);
@@ -98,7 +119,7 @@ export function createSummaryLoader(deps: SummaryLoaderDeps, open: OpenProject):
     const kept = await readKeptReading(grillo, project).catch(() => null);
     if (kept === null) throw refusal;
     const { at, stage, counts, prd } = kept;
-    const reading: ProjectReading = { project, stage, counts, prd, waiting: [], newMembers: [], agents: NO_PROJECT_AGENTS };
+    const reading: ProjectReading = { project, details: null, stage, counts, prd, waiting: [], newMembers: [], agents: NO_PROJECT_AGENTS };
     return { reading, at, old: true, problem: refusal.message };
   }
 
@@ -112,14 +133,23 @@ export function createSummaryLoader(deps: SummaryLoaderDeps, open: OpenProject):
   }
 
   async function readAndTell(): Promise<LoadedReading> {
-    try {
-      const loaded = await read();
-      latest = loaded;
-      for (const listener of [...listeners]) listener(loaded);
-      return loaded;
-    } finally {
+    newestRead += 1;
+    const thisRead = newestRead;
+    const tell = (news: (listener: Listener) => void): void => {
+      if (thisRead !== newestRead) return;
       underWay = null;
+      [...listeners].forEach(news);
+    };
+    let loaded: LoadedReading;
+    try {
+      loaded = await read();
+    } catch (error) {
+      tell((listener) => listener.onRefusal?.(error));
+      throw error;
     }
+    if (thisRead === newestRead) latest = loaded;
+    tell((listener) => listener.onReading(loaded));
+    return loaded;
   }
 
   return {
@@ -128,7 +158,12 @@ export function createSummaryLoader(deps: SummaryLoaderDeps, open: OpenProject):
       underWay ??= readAndTell();
       return underWay;
     },
-    onChange(listener) {
+    readAgain() {
+      underWay = readAndTell();
+      return underWay;
+    },
+    onChange(onReading, onRefusal) {
+      const listener: Listener = { onReading, onRefusal };
       listeners.add(listener);
       return () => {
         listeners.delete(listener);

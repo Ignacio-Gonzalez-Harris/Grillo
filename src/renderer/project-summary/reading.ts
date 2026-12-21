@@ -6,11 +6,11 @@
  *
  * Plain functions: nothing here reads the store, starts an agent or writes anything.
  */
-import type { IsoDateTime, Login, PrdVersion, ProjectId, Ticket } from '../../main/store/types';
+import type { IsoDateTime, Login, Member, PrdVersion, ProjectId, Ticket } from '../../main/store/types';
 import type { AgentInfo } from '../../shared/agents';
 import { engineBuilding, isTagged, type MapView } from '../screens/map/map-data';
 import { groupTickets, sameLogin } from '../screens/tickets/tickets-data';
-import { agentsIn, projectAgents, type ProjectAgents } from './agents';
+import { agentsIn, needsPerson, projectAgents, type ProjectAgents, type TicketsBuilt } from './agents';
 
 /**
  * The stages of a project, in the order it goes through them. `writing-prd` with no `prdWriter` among the reading's
@@ -63,8 +63,22 @@ export type WaitingItem =
   | { kind: 'agent'; agent: AgentInfo }
   | { kind: 'free-tickets'; tickets: FreeTicket[] };
 
+/** What Home shows beside the stage and the numbers. */
+export interface ProjectDetails {
+  /** The name its creator typed. */
+  name: string;
+  member: Member;
+  members: Member[];
+  /** The topics still too unclear to ask about, in the map's order. */
+  fog: string[];
+  /** The tickets were sorted: one of them has a subject, or is open to anyone. */
+  sorted: boolean;
+}
+
 export interface ProjectReading {
   project: ProjectId;
+  /** Null on a reading kept from earlier: the laptop keeps no names, people or topics. */
+  details: ProjectDetails | null;
   stage: Stage;
   counts: Counts;
   /** The newest PRD version that can be read; null before the first one. */
@@ -82,8 +96,8 @@ export interface ProjectFacts {
   versions: readonly PrdVersion[];
   /** Every running agent, of any project. */
   agents: readonly AgentInfo[];
-  /** The project's folder on this laptop: its agents were started there. */
-  folder: string;
+  /** The project's folder on this laptop: its agents were started there. Null when it is not there: then none was. */
+  folder: string | null;
   /** The last PRD version the person opened on this laptop; null when none. */
   prdVersionOpened: number | null;
   /** The members the person has seen on this laptop; null before the laptop's first look at the project. */
@@ -148,14 +162,30 @@ function latestPrd(versions: readonly PrdVersion[], opened: number | null): Late
   };
 }
 
+function ticketsBuilt(view: MapView): TicketsBuilt {
+  if (engineBuilding(view)) return 'none';
+  const untouched = view.tickets.every((ticket) => ticket.state === 'open' && ticket.assignee === null && !isTagged(ticket));
+  return untouched ? 'untouched' : 'in-use';
+}
+
 function stageOf(view: MapView, sorted: SortedTickets, agents: ProjectAgents, prd: LatestPrd | null): Stage {
   if (view.project.archived) return 'closed';
-  if (engineBuilding(view)) return agents.building?.waiting ? 'building-needs-you' : 'building';
+  const { building } = agents;
+  if (building !== null || engineBuilding(view)) return building !== null && needsPerson(building) ? 'building-needs-you' : 'building';
   const open = [...sorted.withSomeone, ...sorted.waitingOnAnother, ...sorted.free];
   if (open.length > 0) return open.some(isTagged) ? 'answering' : 'not-sorted';
   if ((view.map?.fog.length ?? 0) > 0) return 'fog-left';
   const writerWorks = agents.prdWriter !== null && !agents.prdWriter.waiting;
   return prd !== null && !writerWorks ? 'prd-ready' : 'writing-prd';
+}
+
+/**
+ * The agent that settled the last ticket writes the PRD itself, under its own tab name (the map-done rule), so while no
+ * version is kept a working interview agent of the project is the writer, as the PRD page tells it too.
+ */
+function withLastInterviewer(agents: ProjectAgents, stage: Stage, inFolder: readonly AgentInfo[], prd: LatestPrd | null): ProjectAgents {
+  if (stage !== 'writing-prd' || prd !== null || agents.prdWriter !== null) return agents;
+  return { ...agents, prdWriter: inFolder.find((agent) => agent.kind === 'grilling' && !agent.waiting) ?? null };
 }
 
 function heldTicket(ticket: Ticket): HeldTicket {
@@ -176,7 +206,7 @@ function waitingOf(view: MapView, sorted: SortedTickets, inFolder: readonly Agen
   return [
     ...(prd?.isNew ? [{ kind: 'prd-version' as const, version: prd.number, date: prd.date }] : []),
     ...(yours.length > 0 ? [{ kind: 'your-tickets' as const, tickets: yours.map(heldTicket) }] : []),
-    ...inFolder.filter((agent) => agent.waiting).map((agent) => ({ kind: 'agent' as const, agent })),
+    ...inFolder.filter(needsPerson).map((agent) => ({ kind: 'agent' as const, agent })),
     ...(onYourSubjects.length > 0
       ? [{ kind: 'free-tickets' as const, tickets: onYourSubjects.map(({ id, title }) => ({ number: id.number, title })) }]
       : []),
@@ -198,16 +228,24 @@ function newMembersOf(view: MapView, seen: readonly Login[] | null): Login[] {
 export function readingOf(facts: ProjectFacts): ProjectReading {
   const { view } = facts;
   const sorted = sortTickets(view);
-  const inFolder = agentsIn(facts.agents, facts.folder);
-  const agents = projectAgents(inFolder, view.project, engineBuilding(view));
+  const inFolder = facts.folder === null ? [] : agentsIn(facts.agents, facts.folder);
+  const agents = projectAgents(inFolder, view.project, ticketsBuilt(view));
   const prd = latestPrd(facts.versions, facts.prdVersionOpened);
+  const stage = stageOf(view, sorted, agents, prd);
   return {
     project: view.project.id,
-    stage: stageOf(view, sorted, agents, prd),
+    details: {
+      name: view.project.name,
+      member: view.member,
+      members: view.project.members,
+      fog: view.map?.fog ?? [],
+      sorted: view.tickets.some(isTagged),
+    },
+    stage,
     counts: countsOf(view, sorted),
     prd,
     waiting: waitingOf(view, sorted, inFolder, prd),
     newMembers: newMembersOf(view, facts.membersSeen),
-    agents,
+    agents: withLastInterviewer(agents, stage, inFolder, prd),
   };
 }

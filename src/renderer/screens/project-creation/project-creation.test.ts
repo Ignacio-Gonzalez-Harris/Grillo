@@ -150,8 +150,8 @@ describe('project creation: a new repository', () => {
       'The idea saved as source S1Done',
       'Grilling agent started; it is building the map and ticketsWorking…',
     ]);
-    click(root, 'Open the map');
-    expect(navigate).toHaveBeenLastCalledWith('map', { project, justCreated: 'ben-example' });
+    click(root, 'Open the project');
+    expect(navigate).toHaveBeenLastCalledWith('home', { project, justCreated: 'ben-example' });
     click(root, 'Open the grilling agent');
     expect(navigate).toHaveBeenLastCalledWith('agent-tab', { agentId: 'agent-1' });
   });
@@ -288,7 +288,7 @@ describe('project creation: connecting an existing repository', () => {
     expect(await store.listSources('example-org/team-code')).toEqual([]);
     click(root, 'Open it');
     await until(() => navigate.mock.calls.length > 0, 'the project to open');
-    expect(navigate).toHaveBeenCalledWith('map', { project: 'example-org/team-code' });
+    expect(navigate).toHaveBeenCalledWith('home', { project: 'example-org/team-code' });
     expect(starts).toEqual([]);
   });
 

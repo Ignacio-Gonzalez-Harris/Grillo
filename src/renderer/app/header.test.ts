@@ -51,6 +51,9 @@ function fakeGrillo(overrides: Record<string, Handler> = {}) {
   return { grillo, calls: (channel: string) => invoke.mock.calls.filter(([name]) => name === channel) };
 }
 
+/** The projects the header read, in order: only the header asks who can read a project, together with its name. */
+const headerReads = (fake: ReturnType<typeof fakeGrillo>) => fake.calls('store:isPublicRepository').map(([, args]) => args);
+
 function screen(id: string, extra: Partial<ScreenModule> = {}): ScreenModule & { mount: Mock<ScreenModule['mount']> } {
   return { id, title: `Sample ${id}`, mount: vi.fn<ScreenModule['mount']>(), ...extra } as ScreenModule & { mount: Mock<ScreenModule['mount']> };
 }
@@ -279,7 +282,7 @@ describe('the header: the project button', () => {
     shell?.navigate('map', { project: PROJECT_A });
     expect(root.querySelector('.app-header .project-name')?.textContent).toBe('Sample project 1');
     expect(pills(root)).toEqual([['Closed · read-only', 'badge']]);
-    expect(fake.calls('store:getProject').map(([, args]) => args)).toEqual([[PROJECT_A], [PROJECT_B], [PROJECT_A]]);
+    expect(headerReads(fake)).toEqual([[PROJECT_A], [PROJECT_B], [PROJECT_A]]);
   });
 
   it('reads the project once while the member stays in it, and again when they come back to it', async () => {
@@ -292,8 +295,7 @@ describe('the header: the project button', () => {
     shell?.navigate('map', { project: PROJECT_A });
     await flush();
 
-    expect(fake.calls('store:getProject').map(([, args]) => args)).toEqual([[PROJECT_A], [PROJECT_B], [PROJECT_A]]);
-    expect(fake.calls('store:isPublicRepository')).toHaveLength(3);
+    expect(headerReads(fake)).toEqual([[PROJECT_A], [PROJECT_B], [PROJECT_A]]);
   });
 
   it('writes a name with markup in it as text, and cuts a long one', async () => {

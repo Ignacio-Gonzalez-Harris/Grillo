@@ -26,11 +26,12 @@ and the screen below it.
     everything.
 - **The navigation row** shows only inside an open project, on every one of its screens (Settings, Help and an agent's
   page included). It leads to the project's pages, always in the order Home, Tickets, Map, Meeting, PRD, People; a page
-  shows once it is built, so today the row reads Tickets, Map, PRD. The open page is marked, and answering a ticket
+  shows once it is built, so today the row reads Home, Tickets, Map, PRD. The open page is marked, and answering a ticket
   marks Tickets. There is no row on a first run, on the Projects page, in the New project steps, or on any screen while
   no project is open.
   - **Tickets** carries the number of open tickets that are with you (taken by you or sent to you), and nothing at zero
     or when GitHub cannot be read. It is read when a project opens, when you open a page of the row, and on Refresh.
+    Home shows the same number: both come from one reading of the project.
   - **Meeting**, once its page exists, says "Live" with a red dot while this project's meeting is recorded, and a grey
     "Open" while the meeting is open and nothing is recorded.
   - **Refresh**, on the right, loads the open page again as it was first opened and reads the pills again. Text you
@@ -44,7 +45,7 @@ and the screen below it.
 - **The screen's title** sits in a row above the screen, no longer in the header.
 - **Which screen Grillo opens on** is explained under Setup, Where Grillo opens, below.
 - **The current project** is the one you opened last in this window: opening a project (from Projects, a
-  link such as Open the map, or a meeting agent's tab) makes it current. The header's project button names it,
+  link such as Open the project, or a meeting agent's tab) makes it current. The header's project button names it,
   and the navigation row and "+" open on it, so with two projects open you never see one project's map, tickets or
   PRD while working in the other. Settings opened from a project stays in it. Projects and the New project steps stand
   outside any project. An agent's page names no project in the header, unless it says which one it works for (a meeting agent's
@@ -90,7 +91,8 @@ and the screen below it.
   `{ variant: 'wizard', title: 'New project', step: 'Step 1 of 4', onClose }`; a call after the member left the
   screen is ignored. `shell.setNavPill?.(project, { text: 'New', hiddenText: ' version' })` sets the pill of the
   screen's own navigation item in that project and `null` clears it; it stays while other pages are open, and no
-  other item can be reached. To show a pill before the page is opened, a screen's `start` listens with
+  other item can be reached. `shell.hasScreen?.(id)` says whether a page exists yet, so a screen offers no button to one that does not.
+  To show a pill before the page is opened, a screen's `start` listens with
   `shell.onReadPills?.((project) => …)`, called whenever the pills are read. Screens registered as `settings` and
   `help` are opened by those header buttons, with no edit to the shell. Every colour and spacing value is a `var(--...)` token from
   `src/renderer/theme/tokens.css`, an exact copy of the UX prototype's token file: the token lint test fails on a
@@ -301,13 +303,13 @@ The first page once set-up is done, and the one shown whenever no project is ope
   and what you will do. A part that cannot be read says so and stops nothing. Under **About you** you say what you do and
   your subjects, filled in from the last project you joined; a subject already used in this project is added with one
   click and taken off with the next. **Save and see my questions** saves both, which marks you as joined, remembers
-  them for the next project and opens the project (on the map, for now). **Look at the whole map** saves the same and
+  them for the next project and opens the project's Home. **Look at the whole map** saves the same and
   opens the map. A subject typed but not added yet is saved too. If you leave with **← All projects** before saving,
   the project is still in your list, and you still count as invited.
 - **An invitation that no longer works** shows one card saying whom to ask for a new one, with **Copy my GitHub name**.
   When joining failed for another reason, such as no internet, the card offers **Try again** instead.
 - **Your projects** are the ones opened on this laptop, last opened first. A row shows the project's name, one of
-  Private, Public or "Closed · read-only", and **Open**, which opens the map. The pill comes a moment after the list,
+  Private, Public or "Closed · read-only", and **Open**, which opens its Home. The pill comes a moment after the list,
   because GitHub is asked once per project; no pill means GitHub did not say. Closed projects are folded under "Closed
   projects (n)". Drawing the list reads no tickets, PRD versions or summaries, and looks for no other projects.
 - **Find my projects**, under the list, looks on GitHub for Grillo projects your account can already reach that are not
@@ -319,10 +321,10 @@ The first page once set-up is done, and the one shown whenever no project is ope
 - **"Needs repair"** means Grillo cannot read the project (see Damaged records). Open is off, and **Copy details for a
   helper** copies the project's GitHub address and the reason, to send to whoever can repair it.
 - **"Set-up not finished"** means the grilling agent of a new project was refused, for example because Claude Code was
-  missing. **Finish set-up** shows the failed step with its reason, "Try again" and "Open the map", also after
+  missing. **Finish set-up** shows the failed step with its reason, "Try again" and "Open the project", also after
   closing Grillo and even if the project's folder never opened. Once the agent has started, the row is an ordinary one.
   If the project has a map by now, the row still says "Set-up not finished", because drawing the page does not look for
-  a map; pressing **Finish set-up** once opens the map, and the row is an ordinary one from then on. The refusals are kept in the app data folder's `settings.json` under
+  a map; pressing **Finish set-up** once opens its Home, and the row is an ordinary one from then on. The refusals are kept in the app data folder's `settings.json` under
   `unstartedGrillingAgents`.
 - **Nothing yet:** the page explains Grillo in three steps and shows your GitHub name with **Copy**, for the person who
   will invite you. **Check again** looks for an invitation. **Find my projects** is there too, for a project you used on
@@ -400,7 +402,7 @@ Review. The PRD tab opens this screen too, to edit the sections of a project.
   folder, your role and subjects, the invites, the idea saved as source S1 (the files as S2, S3, …), then a grilling
   agent started in the project folder with `/grillo-wayfinder .grillo/sources/S1.md`. A failed step shows its reason;
   "Try again" carries on from that step. If GitHub refuses the new repository, "Back to Where it is kept" changes
-  the answers that caused it, with the others kept. Then open the map or the grilling agent.
+  the answers that caused it, with the others kept. Then **Open the project** leads to its Home, and **Open the grilling agent** to the agent.
 - **A grilling agent that was refused** can be started again later: press **Finish set-up** on the project's row on the
   Projects page.
 - **A repository that already holds a Grillo project** is not connected twice: "Open it" opens that project. One
@@ -422,6 +424,45 @@ Review. The PRD tab opens this screen too, to edit the sections of a project.
   section removed since is dropped. They live on this laptop only. Once a writer has started with them they
   are forgotten, so if that writer stops before it finishes, the rename is not sent again by any later regenerate.
 - **Your last role and subjects** are kept in the app data folder's `settings.json` under `lastMembership`.
+
+## Home
+
+Opening, joining and creating a project all land on **Home**. It says the one next step, what waits for you, and where
+the project stands. It reads GitHub when it opens, on **Refresh**, and when an agent goes quiet or stops.
+
+- **The five steps** at the top (Idea, Tickets built, Sorted by subject, Answering, PRD) show how far the project is. A
+  step that has begun opens the page where it happens.
+- **Next step** is one sentence with at most one filled button. It is green when there is something to do, amber when
+  the project is stuck until a person acts, and grey when nothing is needed:
+
+  | Where the project is | What Home offers |
+  |---|---|
+  | An agent builds the tickets | Nothing to do; "Watch the agent" |
+  | That agent waits for you | "Answer the agent" |
+  | The tickets have no subject yet | "Sort tickets by subject", which starts the same agent as the Map's button |
+  | People answer, and a ticket is with you | "Answer the next ticket" |
+  | People answer, and nothing is with you | "See the free tickets" |
+  | Every ticket is settled, but topics are still unclear (fog) | "Clear up the fog", which opens the Map |
+  | The PRD is being written | Nothing to do; "Open the PRD" |
+  | A PRD version is ready | "Open the PRD" |
+  | The project is closed | Nothing to do; "Open the PRD" when there is one |
+
+  Home says an agent is working only when it runs on this laptop. When the work may be going on elsewhere, it says so.
+- **Waiting for you** lists a new PRD version, the tickets that are with you with how many questions are answered, each
+  agent that waits for your reply, the free tickets on your subjects or open to anyone, and what the stage itself needs
+  (tickets to sort, topics to clear up). When there is nothing it says "Nothing is waiting for you". A PRD version stops
+  counting as new once you open it from Home.
+- **Where the project stands** shows the tickets as one bar with its legend in words: settled, with someone, free, and
+  waiting on another ticket. These add up to every ticket in scope, and a ticket that waits on another can be answered
+  all the same. Under it stand the unclear topics, the sources and the PRD. Every number opens its page: tickets open
+  Tickets, topics and sources open the Map.
+- **People** lists everyone with their subjects. Someone who has not joined reads "Invited, not joined yet".
+- **When the project cannot be read**, Home shows one card with the reason under Technical details and **Try again**,
+  and no numbers, because they could be wrong by now.
+- **When the sorting cannot start**, for example because Claude Code is missing, a card says so and offers **Try again**.
+- **Developers.** Home and the Tickets pill share one reading per project and window, `summaryLoaderFor` in
+  `src/renderer/project-summary/shared.ts`. The page a project lands on is `LANDING_SCREEN` in
+  `src/renderer/app/navigation.ts`.
 
 ## Map and tickets
 

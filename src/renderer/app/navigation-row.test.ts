@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { GrilloApi } from '../../shared/ipc';
+import { LAST_READING_KEY } from '../project-summary/last-reading';
+import { MEMBERS_SEEN_KEY, PRD_VERSION_OPENED_KEY } from '../project-summary/markers';
 import { registerScreens, type ScreenModule, type ScreenRegistry, type ShellContext } from './screens';
 import { createShell, type Shell } from './shell';
 
@@ -15,15 +17,45 @@ type Handler = (payload: unknown) => unknown;
 
 const stored = (value: unknown) => ({ ok: true, value });
 const idOf = (payload: unknown) => (payload as string[])[0];
-const ticket = (assignee: unknown, state = 'open') => ({ assignee, state });
+let lastNumber = 0;
+/** One ticket as the store lists it, with a number of its own. */
+const ticket = (assignee: unknown, state = 'open') => {
+  lastNumber += 1;
+  return {
+    id: { project: PROJECT_A, number: lastNumber },
+    title: `Sample ticket ${lastNumber}`,
+    kind: 'grilling',
+    domains: ['product'],
+    noDomain: false,
+    blockers: [],
+    assignee,
+    state,
+    duplicateOf: null,
+    questions: [],
+  };
+};
 const meeting = (project: string, recording: boolean) => ({ project, recording });
+
+/** The settings the project's reading keeps; the start-up ones stay unanswered, so no test meets the start screen. */
+const READING_KEYS = new Set([LAST_READING_KEY, MEMBERS_SEEN_KEY, PRD_VERSION_OPENED_KEY]);
+const readingSettings: Handler = (payload) => {
+  const { key, defaultValue } = payload as { key: string; defaultValue: unknown };
+  return READING_KEYS.has(key) ? defaultValue : new Promise(() => undefined);
+};
 
 /** A stand-in for `window.grillo`: no ticket is with the member and no meeting is open, unless a test says otherwise. */
 function fakeGrillo(overrides: Record<string, Handler> = {}) {
   const handlers: Record<string, Handler> = {
     'agents:list': () => [],
-    'settings:get': () => new Promise(() => undefined),
-    'store:signedInLogin': () => stored(ME),
+    'settings:get': readingSettings,
+    'settings:set': () => undefined,
+    'store:getProject': (payload) => stored({ id: idOf(payload), name: 'Sample project', archived: false, members: [] }),
+    'store:viewerPermission': () => stored('write'),
+    'store:currentMember': () => stored({ login: ME, domains: [] }),
+    'store:getMap': () => stored({ destination: 'A PRD for Sample project.', settled: [], fog: [], outOfScope: [] }),
+    'store:listSources': () => stored([]),
+    'store:listPrdVersions': () => stored([]),
+    'store:openProjectFolder': (payload) => stored(`/made-up/Grillo/${idOf(payload)}`),
     'store:listTickets': () => stored([]),
     'session:state': () => stored(null),
     ...overrides,
@@ -237,7 +269,7 @@ describe('the navigation row: the Tickets pill', () => {
     expect(pill(root, 'Tickets')).toEqual({ words: '2 waiting for you', tone: 'badge info', dot: false });
     expect(item(root, 'Tickets').querySelector('.badge')?.textContent).toBe('2');
     expect(item(root, 'Tickets').querySelector('.visually-hidden')?.textContent).toBe(' waiting for you');
-    expect(fake.calls('store:listTickets')).toEqual([[PROJECT_A, { state: 'open' }]]);
+    expect(fake.calls('store:listTickets')).toEqual([[PROJECT_A]]);
   });
 
   it.each<[string, Record<string, Handler>]>([
@@ -245,7 +277,7 @@ describe('the navigation row: the Tickets pill', () => {
     ['the store refuses', { 'store:listTickets': () => ({ ok: false, error: { kind: 'backend', message: 'made-up failure' } }) }],
     ['the answer is no list', { 'store:listTickets': () => stored({ tickets: 3 }) }],
     ['the list holds no tickets', { 'store:listTickets': () => stored([null, 7, 'x', ticket(7), {}]) }],
-    ['GitHub cannot say who the member is', { 'store:listTickets': () => stored([ticket(ME)]), 'store:signedInLogin': () => stored(null) }],
+    ['GitHub cannot say who the member is', { 'store:listTickets': () => stored([ticket(ME)]), 'store:currentMember': () => stored(null) }],
   ])('is absent when %s', async (_case, overrides) => {
     const root = start(registry(...everyPage()), fakeGrillo(overrides).grillo);
 
@@ -269,7 +301,7 @@ describe('the navigation row: the Tickets pill', () => {
     item(root, 'PRD').click();
     await flush();
     expect(pill(root, 'Tickets')).toBeUndefined();
-    expect(fake.calls('store:signedInLogin')).toHaveLength(1);
+    expect(fake.calls('store:listTickets')).toHaveLength(3);
   });
 
   it("never shows one project's count on another, nor a slow older answer over a newer one", async () => {

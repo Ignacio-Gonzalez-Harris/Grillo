@@ -44,7 +44,7 @@ export function isProjectPage(item: NavItem | undefined): item is ProjectNavItem
 export const PROJECT_ID = /^[^/\s]+\/[^/\s]+$/;
 
 /** The page a project lands on after Open, Join and Create, opened with `{ project }` and at most one of the two notes below. */
-export const LANDING_SCREEN = 'map';
+export const LANDING_SCREEN = 'home';
 
 /** A note for the landing page: the project was created just now, with these people (GitHub names) invited. */
 export function justCreatedNote(invited: readonly string[]): ScreenParams {
