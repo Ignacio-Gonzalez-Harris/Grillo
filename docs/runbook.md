@@ -45,7 +45,7 @@ and the screen below it.
 - **The screen's title** sits in a row above the screen, no longer in the header.
 - **Which screen Grillo opens on** is explained under Setup, Where Grillo opens, below.
 - **The current project** is the one you opened last in this window: opening a project (from Projects, a
-  link such as Open the map, or a meeting agent's tab) makes it current. The header's project button names it,
+  link such as Open the project, or a meeting agent's tab) makes it current. The header's project button names it,
   and the navigation row and "+" open on it, so with two projects open you never see one project's map, tickets or
   PRD while working in the other. Settings opened from a project stays in it. Projects and the New project steps stand
   outside any project. An agent's page names no project in the header, unless it says which one it works for (a meeting agent's
@@ -402,7 +402,7 @@ Review. The PRD tab opens this screen too, to edit the sections of a project.
   folder, your role and subjects, the invites, the idea saved as source S1 (the files as S2, S3, …), then a grilling
   agent started in the project folder with `/grillo-wayfinder .grillo/sources/S1.md`. A failed step shows its reason;
   "Try again" carries on from that step. If GitHub refuses the new repository, "Back to Where it is kept" changes
-  the answers that caused it, with the others kept. Then open the map or the grilling agent.
+  the answers that caused it, with the others kept. Then **Open the project** leads to its Home, and **Open the grilling agent** to the agent.
 - **A grilling agent that was refused** can be started again later: press **Finish set-up** on the project's row on the
   Projects page.
 - **A repository that already holds a Grillo project** is not connected twice: "Open it" opens that project. One
