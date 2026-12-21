@@ -1,10 +1,10 @@
 /**
  * What a step says about the project's name: whether its place on GitHub is free, and the way out when it is taken
- * (prototype states `idea` and `name-taken`). The block stays on the page and only its content changes, so nothing the
+ * (prototype states `idea`, `name-taken` and `where-advanced`). The block stays on the page and only its content changes, so nothing the
  * member is typing beside it is redrawn, and a screen reader hears the answer when it comes.
  */
 import { button, TICK } from '../../theme/components';
-import { nameCheckOf, placeOf, suggestedRepositoryName, type ProjectForm } from './form';
+import { nameCheckOf, placeOf, showsPlaceChoices, suggestedRepositoryName, type ProjectForm } from './form';
 import { placeIdOf } from './name-check';
 import type { WizardContext } from './wizard';
 import { el, type Content } from './view';
@@ -15,21 +15,31 @@ export type NameStep = 'idea' | 'where';
 export const NAME_STATUS_ID = 'new-project-name-status';
 export const NAME_TAKEN_REASON = 'Choose a free name first: use Grillo’s suggestion or type another name.';
 
-const NAME_FIELDS: Record<NameStep, string> = { idea: 'Project name', where: 'Repository name' };
+/** The button on step 3 that unfolds the choices of the place, the folder name among them. */
+export const CHANGE_PLACE = 'Change where it is kept';
 
-function useSuggestion(ctx: WizardContext, step: NameStep, suggestion: string): void {
+/** The control the status is about: the name's field, or the way to it while the choices are folded away. */
+export const NAME_CONTROL = `[aria-describedby~="${NAME_STATUS_ID}"]`;
+
+function useSuggestion(ctx: WizardContext, suggestion: string): void {
   const { form, root } = ctx;
   form.repositoryName = suggestion;
   const place = placeOf(form);
   if (place !== null) form.nameCheck = { place: placeIdOf(place), state: 'free' };
   ctx.redraw();
-  root.querySelector<HTMLInputElement>(`input[aria-label="${NAME_FIELDS[step]}"]`)?.focus();
+  root.querySelector<HTMLElement>(NAME_CONTROL)?.focus();
+}
+
+/** The way out of a taken name other than Grillo's suggestion. */
+function otherWay(form: ProjectForm, step: NameStep): string {
+  if (step === 'idea') return 'type another project name above';
+  return showsPlaceChoices(form) ? 'type another folder name above' : `press “${CHANGE_PLACE}” to type another folder name`;
 }
 
 function takenNote(ctx: WizardContext, step: NameStep, suggestion: string | null): HTMLElement {
   const { form, busy } = ctx;
   const says: Content[] = [el('strong', '', [`${form.organisation} already has a project with this name on GitHub.`])];
-  const other = `type another ${step === 'idea' ? 'project' : 'repository'} name above`;
+  const other = otherWay(form, step);
   if (suggestion === null) {
     return el('div', 'note warn stack', [el('p', 'm0', [...says, ` To go on, ${other}.`])]);
   }
@@ -37,7 +47,7 @@ function takenNote(ctx: WizardContext, step: NameStep, suggestion: string | null
   return el('div', 'note warn stack', [
     el('p', 'm0', says),
     el('div', 'row', [
-      button(`Use ${suggestion}`, { small: true, disabled: busy, onClick: () => useSuggestion(ctx, step, suggestion) }),
+      button(`Use ${suggestion}`, { small: true, disabled: busy, onClick: () => useSuggestion(ctx, suggestion) }),
       el('span', 'muted', [`or ${other}`]),
     ]),
   ]);
@@ -60,20 +70,24 @@ function answerWords(form: ProjectForm, step: NameStep): Content[] {
   }
 }
 
-/** What the name is for. It always stands there, so the answer beside it moves no button away from under the pointer. */
-const NAME_USES: Record<NameStep, string> = {
-  idea: 'People see this name in their invitation. ',
-  where: 'This is the name of the project’s folder on GitHub. ',
-};
+/**
+ * The words about a name that is not taken. On step 1 they open with what the name is for: that always stands there,
+ * so the answer beside it moves no button away from under the pointer. On step 3 the hint of the folder name does the
+ * same, outside the status, because it changes at every key; the usual place says nothing of a name that is free.
+ */
+function statusWords(form: ProjectForm, step: NameStep): Content[] {
+  if (step === 'idea') return ['People see this name in their invitation. ', ...answerWords(form, step)];
+  return showsPlaceChoices(form) || nameCheckOf(form)?.state === 'unknown' ? answerWords(form, step) : [];
+}
 
 function statusOf(ctx: WizardContext, step: NameStep): HTMLElement {
   const check = nameCheckOf(ctx.form);
   if (check?.state === 'taken') return takenNote(ctx, step, check.suggestion);
-  return el('p', 'hint', [NAME_USES[step], ...answerWords(ctx.form, step)]);
+  return el(step === 'idea' ? 'p' : 'span', 'hint', statusWords(ctx.form, step));
 }
 
 export function nameStatus(ctx: WizardContext, step: NameStep): HTMLElement {
-  const block = el('div', '', [statusOf(ctx, step)]);
+  const block = el('div', step === 'where' ? 'folder-status' : '', [statusOf(ctx, step)]);
   block.id = NAME_STATUS_ID;
   block.setAttribute('role', 'status');
   return block;

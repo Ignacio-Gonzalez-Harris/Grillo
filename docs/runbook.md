@@ -352,14 +352,21 @@ Review. The PRD tab opens this screen too, to edit the sections of a project.
      role and subjects (pre-filled from the last project you joined, with a line saying so only when that project left
      a role or subjects). Once a repository you cannot administer is chosen to connect, inviting is greyed out with the
      reason, and the review says that the people listed will not be invited.
-  3. **Where it is kept.** A new repository: the owner (the GitHub organisations your sign-in belongs to and your own
-     account; an organisation first, your own account when you have none) and the repository name, suggested from the
-     project's name and checked again when either changes. For your own account, Private (the default) or Public;
-     choosing Public warns that transcripts, answers and the PRD are visible to anyone. "Connect an existing one":
-     your repositories are listed with your access to each. Search narrows the list; pick one. Read access only says it
-     cannot be connected. Picking a public repository shows the same warning; it can still be connected. "Check access"
-     asks GitHub again, and also checks a repository typed in full as `owner/repository` that the list does not hold.
-     The switch at the top changes between the two and keeps what was typed for each.
+  3. **Where it is kept.** The usual place is filled in already, summed up on one card, so most people only press Next:
+     on GitHub under the organisation of your last project (else your first organisation, else your own account), and
+     private. If its folder name is taken, the card offers a free one. **Change where it is kept** unfolds the choices:
+     - **Keep it under:** each of your organisations and your own account, each saying who can invite and close there.
+     - **Folder name on GitHub:** made from the project's name and following it until you type one; checked again when
+       it or the owner changes. The line under it shows the full address.
+     - **Who can see it:** Private or Public. Public can be picked only under your own account, and a warning says at
+       once that anyone on the internet will be able to read the project.
+     - **Use the usual choice again** folds the choices away: the usual owner, private, the folder named after the
+       project.
+     - **Use a project that already exists on GitHub…** opens the list of your repositories with your access to each.
+       Search narrows the list; pick one. Read access only says it cannot be connected. Picking a public repository
+       shows a warning; it can still be connected. "Check access" asks GitHub again, and also checks a repository typed
+       in full as `owner/repository` that the list does not hold. "Create a new repository" at the top goes back to the
+       choices; what was typed for each is kept.
   4. **Review.** Each step's answers, with Change going back to that step and "Back to review" returning. The
      **PRD sections** row opens their editor: "Start from" Grillo's default of 13 sections or an earlier project's, then
      move sections up or down, rename them, change their notes, remove them or add new ones. The review repeats the
@@ -368,8 +375,9 @@ Review. The PRD tab opens this screen too, to edit the sections of a project.
 - **GitHub not connected.** Idea and People can be filled in without GitHub. On "Where it is kept" and Review one card
   takes the place of the step, and its only button is **Open Settings**; Grillo never signs in for you. Press
   **New project** again, or Settings' own way back, and the same step opens with every answer. The answers are kept
-  in memory only, so closing Grillo loses them. An owner you picked changes only when GitHub no longer offers it (you
-  signed in as somebody else, say): the step and the review then say so and name the owner used instead.
+  in memory only, so closing Grillo loses them. An owner you picked, or went on to the review with, changes only when
+  GitHub no longer offers it (you signed in as somebody else, say): the step and the review then say so and name the
+  owner used instead.
 - **Create project** (or "Connect and start") lists each step as it runs: the repository with Grillo's labels and
   folder, your role and subjects, the invites, the idea saved as source S1 (the files as S2, S3, …), then a grilling
   agent started in the project folder with `/grillo-wayfinder .grillo/sources/S1.md`. A failed step shows its reason;

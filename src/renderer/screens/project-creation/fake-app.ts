@@ -155,8 +155,26 @@ export function openStep(root: HTMLElement, page: Page): void {
   link.click();
 }
 export const PROJECT_NAME = 'input[aria-label="Project name"]';
-export const REPOSITORY_NAME = 'input[aria-label="Repository name"]';
+export const FOLDER_NAME = 'input[aria-label="Folder name on GitHub"]';
 export const THE_IDEA = 'textarea[aria-label="Describe the idea"]';
+/** On "Where it is kept": unfolds the choices behind the usual place, unless they are unfolded already. */
+export function changePlace(root: HTMLElement): void {
+  if (root.querySelector(FOLDER_NAME) === null) click(root, 'Change where it is kept');
+}
+/** On "Where it is kept": goes to the list of what is on GitHub already. */
+export function useExisting(root: HTMLElement): void {
+  changePlace(root);
+  click(root, 'Use a project that already exists on GitHub…');
+}
+/** The radio button of a group whose card has this title. */
+export function choice(root: HTMLElement, group: string, title: string): HTMLInputElement {
+  const cards = [...root.querySelectorAll('fieldset')].find((set) => text(set.querySelector('legend')) === group)?.querySelectorAll('.choice') ?? [];
+  const radio = [...cards].find((card) => text(card.querySelector('strong')) === title)?.querySelector<HTMLInputElement>('input[type="radio"]');
+  if (!radio) throw new Error(`No choice '${title}' under '${group}' in: ${root.textContent}`);
+  return radio;
+}
+export const KEEP_UNDER = 'Keep it under';
+export const WHO_CAN_SEE = 'Who can see it';
 /** Fills in step 1: the project's name and the idea. */
 export function describeProject(root: HTMLElement, name = 'Sample project 1'): void {
   type(root, PROJECT_NAME, name);

@@ -456,6 +456,8 @@ export interface RadioChoice {
   value: string;
   /** The choice in words. With no `text` it is the whole card, one plain line. */
   title: string;
+  /** Plain words right after the bold title, such as "(organisation)"; only for a choice with a `text`. */
+  titleNote?: string;
   /** One line that says what picking this choice means; with it the title is drawn bold above it. */
   text?: string;
   checked?: boolean;
@@ -484,10 +486,16 @@ export function radioCards(options: RadioCardsOptions): { root: HTMLFieldSetElem
     if (onChange) input.addEventListener('change', () => onChange(input.value));
     return input;
   });
-  const cards = options.choices.map(({ title, text }, index) =>
+  const cards = options.choices.map(({ title, titleNote, text }, index) =>
     element('label', ['choice'], [
       inputs[index],
-      element('span', [], text === undefined ? [title] : [element('strong', [], [title]), element('br', []), element('span', ['muted'], [text])]),
+      element(
+        'span',
+        [],
+        text === undefined
+          ? [title]
+          : [element('strong', [], [title]), ...(titleNote === undefined ? [] : [` ${titleNote}`]), element('br', []), element('span', ['muted'], [text])],
+      ),
     ]),
   );
   return { root: element('fieldset', [], [element('legend', [], [options.legend]), element('div', ['choices'], cards)]), inputs };

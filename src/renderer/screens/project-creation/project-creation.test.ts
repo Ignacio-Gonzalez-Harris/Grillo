@@ -8,24 +8,29 @@ import { NEW_PROJECT_SCREEN } from '../../app/navigation';
 import {
   app,
   buttonNamed,
+  changePlace,
+  choice,
   click,
   describeProject,
   fillNewProject,
   flush,
+  FOLDER_NAME,
   IDEA,
+  KEEP_UNDER,
   NOW,
   onFirstStep,
   openStep,
   PAGES,
   pageNow,
   PROJECT_NAME,
-  REPOSITORY_NAME,
   text,
   texts,
   THE_IDEA,
   type,
   until,
+  useExisting,
   walkTo,
+  WHO_CAN_SEE,
   type App,
   type AppOptions,
 } from './fake-app';
@@ -50,7 +55,7 @@ const SEARCH = 'input[aria-label="Search repositories"]';
 const INVITE_LOGIN = 'input[aria-label="GitHub login to invite"]';
 const SUBJECT = 'input[aria-label="Add a subject"]';
 const SECTION_NOTE = 'input[aria-label="Section note"]';
-/** The switch on "Where it is kept" that connects a repository already on GitHub instead of making a new one. */
+/** The way in that uses a project already on GitHub instead of making a new one. */
 const CONNECT = 'Connect an existing one';
 
 /** The row of the review page that holds one step's answers, or the PRD sections. */
@@ -58,6 +63,8 @@ const answersOf = (root: HTMLElement, page: string) =>
   [...root.querySelectorAll<HTMLElement>('.review > li')].find((row) => text(row.querySelector('.strong')) === page) as HTMLElement;
 /** From the review: opens the editor of the PRD sections. */
 const openSections = (root: HTMLElement) => click(answersOf(root, 'PRD sections'), 'Change');
+/** The titles of the cards picked on the step on screen: whose place it is, then who can see it. */
+const picked = (root: HTMLElement) => texts([...root.querySelectorAll('.choice')].filter((card) => card.querySelector('input')?.checked)).map((card) => card.split(/ \(|Only|Anyone/)[0]);
 const blur = (root: HTMLElement, selector: string) => root.querySelector(selector)?.dispatchEvent(new Event('blur'));
 
 /** Opens the steps, names and describes the project, and goes on to "Where it is kept", connecting when asked. */
@@ -65,7 +72,7 @@ async function atWhere(context: App, connect?: typeof CONNECT): Promise<void> {
   await context.open();
   describeProject(context.root);
   await walkTo(context.root, WHERE);
-  if (connect !== undefined) click(context.root, connect);
+  if (connect !== undefined) useExisting(context.root);
 }
 
 describe('project creation: a new repository', () => {
@@ -82,7 +89,8 @@ describe('project creation: a new repository', () => {
     type(root, SUBJECT, 'product');
     click(root, 'Add subject');
     await walkTo(root, WHERE);
-    expect(value(root, REPOSITORY_NAME)).toBe('sample-project-1');
+    changePlace(root);
+    expect(value(root, FOLDER_NAME)).toBe('sample-project-1');
     await walkTo(root, 'Review');
     openSections(root);
     const structure = stepCard(root);
@@ -232,7 +240,7 @@ describe('project creation: connecting an existing repository', () => {
     type(root, INVITE_LOGIN, 'ben-example');
     click(root, 'Invite');
     await walkTo(root, WHERE);
-    click(root, CONNECT);
+    useExisting(root);
 
     click(root, 'Check access');
     await until(() => root.querySelector('.badge.warn') !== null, 'the access check');
@@ -659,41 +667,78 @@ describe('project creation: registration', () => {
   });
 });
 
-describe('project creation: the owner of a new repository', () => {
+describe('project creation: where a new project is kept', () => {
   /** On "Where it is kept", with the project named and described. */
-  async function formOf(options: AppOptions = {}) {
+  async function formOf(options: AppOptions = {}, before: (context: App) => unknown = () => undefined) {
     const context = app(options);
+    await before(context);
     await atWhere(context);
     const card = () => stepCard(context.root);
-    const owner = () => card().querySelector('select') as HTMLSelectElement;
-    const pick = (login: string) => {
-      owner().value = login;
-      owner().dispatchEvent(new Event('change'));
-    };
-    return { ...context, card, owner, pick };
+    const keepUnder = (login: string) => choice(context.root, KEEP_UNDER, login).click();
+    const letSee = (who: 'Private' | 'Public') => choice(context.root, WHO_CAN_SEE, who).click();
+    return { ...context, card, keepUnder, letSee };
   }
+  const status = (root: HTMLElement) => text(root.querySelector('[role="status"]'));
 
-  const visibility = (card: HTMLElement) => card.querySelector('[aria-label="Visibility"]');
   const NO_ORGANISATION = { organisations: [] };
+  const TWO_ORGANISATIONS = { organisations: [{ login: 'example-org', name: null }, { login: 'example-org-2', name: null }] };
+  const lastProjectIn = (project: string) => ({ settings }: App) => settings.set(LAST_MEMBERSHIP_KEY, { project, role: '', domains: [] });
 
-  it('words the field Owner and lists the organisations and the own account, an organisation first', async () => {
-    const { card, owner } = await formOf({ seed: { organisations: [{ login: 'example-org', name: null }, { login: 'example-org-2', name: null }] } });
+  it('sums up the usual place without a click: under the owner of the last project, private, and Next goes on with it', async () => {
+    const { store, root, card } = await formOf({ seed: TWO_ORGANISATIONS }, (context) => {
+      lastProjectIn('example-org-2/waiting-room')(context);
+      return context.store.createProject({ newRepository: { organisation: 'example-org-2', name: 'waiting-room' }, projectName: 'Waiting-room display' });
+    });
+    const created = vi.spyOn(store, 'createProject');
 
-    expect(texts(card().querySelectorAll('label.field')).find((label) => label.startsWith('Owner'))).toBeDefined();
-    expect(texts(owner().options)).toEqual(['example-org', 'example-org-2', 'ada-example (your account)']);
-    expect(owner().value).toBe('example-org');
-    expect(visibility(card())).toBeNull();
-    expect(text(card())).toContain('Every member becomes a repository admin.');
+    expect(texts(card().querySelectorAll('p')).slice(0, 2)).toEqual([
+      'Grillo will keep Sample project 1 on GitHub under example-org-2 and make it private: only the people you invite can see it.',
+      'This is where your last project, Waiting-room display, is kept. Most people leave it as it is.',
+    ]);
+    expect(texts(card().querySelectorAll('dd'))).toEqual([
+      'example-org-2, your organisation. Everyone you invite can invite others and close the project.',
+      'Private Only you and the people you invite.',
+    ]);
+    expect(text(root.querySelector('.page-title .sub'))).toContain('The usual choice is already made.');
+    expect(card().querySelectorAll('input, select, .seg')).toHaveLength(0);
+
+    await walkTo(root, 'Review');
+    click(root, 'Create project');
+    await until(() => created.mock.calls.length === 1, 'the project to be created');
+    expect(created.mock.calls[0][0]).toMatchObject({ newRepository: { organisation: 'example-org-2', name: 'sample-project-1' } });
   });
 
-  it('preselects the own account with no organisation, Private by default, and finishes the form', async () => {
-    const { store, starts, root, card, owner } = await formOf({ seed: NO_ORGANISATION });
+  it('unfolds radio cards that say what each place means, an organisation always private with the reason', async () => {
+    const { root, card } = await formOf({ seed: TWO_ORGANISATIONS });
 
-    expect(owner().value).toBe('ada-example');
-    expect(owner().disabled).toBe(false);
-    expect(texts(card().querySelectorAll('[aria-label="Visibility"] button[aria-pressed="true"]'))).toEqual(['Private']);
-    expect(text(card())).toContain('A private repository under your own GitHub account. Only you can invite people, close and reopen the project');
-    expect(text(card())).not.toContain('Every member becomes a repository admin.');
+    click(root, 'Change where it is kept');
+
+    expect(document.activeElement).toBe(choice(root, KEEP_UNDER, 'example-org'));
+    expect(texts(card().querySelectorAll('.choice'))).toEqual([
+      'example-org (organisation)Everyone you invite can invite others and close the project. Always private.',
+      'example-org-2 (organisation)Everyone you invite can invite others and close the project. Always private.',
+      'ada-example (your own account)Only you can invite people and close the project. Private or public, as you choose.',
+      'PrivateOnly you and the people you invite.',
+      'PublicAnyone on the internet can read every meeting transcript, every answer and the PRD.',
+    ]);
+    expect(picked(root)).toEqual(['example-org', 'Private']);
+    expect(card().querySelector('.seg')).toBeNull();
+    const open = choice(root, WHO_CAN_SEE, 'Public');
+    expect(open.disabled).toBe(true);
+    expect(text(document.getElementById(open.getAttribute('aria-describedby') ?? ''))).toBe(
+      'A project kept under an organisation is always private. Keep it under your own account first to make it public.',
+    );
+  });
+
+  it('keeps it under the own account with no organisation, private, and finishes the form', async () => {
+    const { store, starts, root, card } = await formOf({ seed: NO_ORGANISATION });
+
+    expect(text(card())).toContain('under ada-example and make it private');
+    expect(text(card())).toContain('ada-example, your own account. Only you can invite people and close the project.');
+    expect(text(card())).not.toContain('Everyone you invite');
+    changePlace(root);
+    expect(picked(root)).toEqual(['ada-example', 'Private']);
+    expect(choice(root, KEEP_UNDER, 'ada-example').disabled).toBe(false);
     await walkTo(root, 'Review');
 
     click(root, 'Create project');
@@ -703,20 +748,27 @@ describe('project creation: the owner of a new repository', () => {
     expect(text(root.querySelector('.rows.card > li'))).toContain('Private repository ada-example/sample-project-1 created');
   });
 
-  it('shows the warning only on Public, says public on the Creating row and creates it public', async () => {
-    const { store, starts, root, card, pick } = await formOf();
+  it('shows the warning at once and only on Public, says public on the Creating row and creates it public', async () => {
+    const { store, starts, root, card, keepUnder, letSee } = await formOf();
     const created = vi.spyOn(store, 'createProject');
-    pick('ada-example');
-    expect(text(card())).not.toContain(PUBLIC_WARNING);
+    changePlace(root);
+    keepUnder('ada-example');
+    expect(document.activeElement).toBe(choice(root, KEEP_UNDER, 'ada-example'));
+    expect(card().querySelector('.banner')).toBeNull();
+    expect(card().querySelector('.reason')).toBeNull();
 
-    click(visibility(card()) as HTMLElement, 'Public');
-    const warning = card().querySelector('.note.warn');
-    expect(text(warning)).toBe(PUBLIC_WARNING);
-    expect(text(card())).toContain('A public repository under your own GitHub account.');
+    letSee('Public');
+    const warning = card().querySelector('.banner.warn');
+    expect(warning?.getAttribute('role')).toBe('alert');
+    expect(text(warning?.querySelector('p'))).toBe(
+      'Anyone on the internet will be able to read this project: every meeting transcript, every answer and the PRD. You confirm this once more on the review.',
+    );
+    expect(text(warning?.querySelector('details'))).toContain('Grillo never treats a comment as an answer unless it comes from someone in the project.');
+    expect(document.activeElement).toBe(choice(root, WHO_CAN_SEE, 'Public'));
 
-    click(visibility(card()) as HTMLElement, 'Private');
-    expect(card().querySelector('.note.warn')).toBeNull();
-    click(visibility(card()) as HTMLElement, 'Public');
+    letSee('Private');
+    expect(card().querySelector('.banner')).toBeNull();
+    letSee('Public');
     await walkTo(root, 'Review');
 
     click(root, 'Create project');
@@ -727,17 +779,18 @@ describe('project creation: the owner of a new repository', () => {
   });
 
   it('takes the choice away and goes back to Private on moving to an organisation, keeping the project name and the idea', async () => {
-    const { store, starts, root, card, pick } = await formOf();
+    const { store, starts, root, card, keepUnder, letSee } = await formOf();
     const created = vi.spyOn(store, 'createProject');
-    pick('ada-example');
-    click(visibility(card()) as HTMLElement, 'Public');
-    pick('example-org');
+    changePlace(root);
+    keepUnder('ada-example');
+    letSee('Public');
+    keepUnder('example-org');
 
-    expect(visibility(card())).toBeNull();
-    expect(card().querySelector('.note.warn')).toBeNull();
-    pick('ada-example');
-    expect(texts(card().querySelectorAll('[aria-label="Visibility"] button[aria-pressed="true"]'))).toEqual(['Private']);
-    pick('example-org');
+    expect(choice(root, WHO_CAN_SEE, 'Public').disabled).toBe(true);
+    expect(card().querySelector('.banner')).toBeNull();
+    keepUnder('ada-example');
+    expect(picked(root)).toEqual(['ada-example', 'Private']);
+    keepUnder('example-org');
     await walkTo(root, 'Review');
 
     click(root, 'Create project');
@@ -747,30 +800,117 @@ describe('project creation: the owner of a new repository', () => {
     expect(await store.listSources('example-org/sample-project-1')).toEqual([expect.objectContaining({ code: 'S1', text: IDEA })]);
   });
 
+  it('goes back to the usual place, private and with the folder named after the project, on "Use the usual choice again"', async () => {
+    const { root, card, keepUnder, letSee } = await formOf({ seed: TWO_ORGANISATIONS }, lastProjectIn('example-org-2/waiting-room'));
+    changePlace(root);
+    type(root, FOLDER_NAME, 'my-own-name');
+    keepUnder('ada-example');
+    letSee('Public');
+
+    click(root, 'Use the usual choice again');
+
+    expect(text(card())).toContain('under example-org-2 and make it private');
+    expect(document.activeElement).toBe(buttonNamed(root, 'Change where it is kept'));
+    changePlace(root);
+    expect(picked(root)).toEqual(['example-org-2', 'Private']);
+    expect(value(root, FOLDER_NAME)).toBe('sample-project-1');
+  });
+
+  it('names the folder after the project again on "Use the usual choice again" when it had taken a suggestion under another owner', async () => {
+    const seed = { ...TWO_ORGANISATIONS, repositories: [{ repository: { owner: 'example-org', name: 'sample-project-1' }, permission: 'read' as const, issuesEnabled: true }] };
+    const { root, keepUnder } = await formOf({ seed }, lastProjectIn('example-org-2/waiting-room'));
+    changePlace(root);
+    keepUnder('example-org');
+    await until(() => buttonNamed(root, 'Use sample-project-1-2') !== undefined, 'the suggestion');
+    click(root, 'Use sample-project-1-2');
+
+    click(root, 'Use the usual choice again');
+
+    await walkTo(root, 'Review');
+    expect(text(answersOf(root, WHERE))).toContain('Repositoryexample-org-2/sample-project-1Visibility');
+  });
+
+  it('says how the folder is named and where, and the folder follows the project name until it is typed by hand', async () => {
+    const { root } = await formOf();
+    const hint = () => text(root.querySelector(FOLDER_NAME)?.closest('.card')?.querySelector('.hint'));
+    const renameProject = async (name: string) => {
+      openStep(root, 'Idea');
+      type(root, PROJECT_NAME, name);
+      await walkTo(root, WHERE);
+    };
+    changePlace(root);
+    expect(hint()).toBe('Grillo made this from the project name. Letters, digits, “.”, “-” and “_” only. Its address will be example-org/sample-project-1.');
+
+    await renameProject('Sample project 2');
+    expect(value(root, FOLDER_NAME)).toBe('sample-project-2');
+
+    type(root, FOLDER_NAME, 'my-own-name');
+    expect(hint()).toBe('Letters, digits, “.”, “-” and “_” only. Its address will be example-org/my-own-name.');
+    await renameProject('Sample project 3');
+    expect(value(root, FOLDER_NAME)).toBe('my-own-name');
+  });
+
+  it('offers the suggestion beside the usual place too, when its folder name turns out to be taken', async () => {
+    const context = app();
+    const { root, store } = context;
+    await context.open();
+    describeProject(root, 'Team code');
+    // GitHub gives no answer on the first step, so the name goes along unchecked.
+    const asked = vi.spyOn(store, 'viewerPermission').mockRejectedValue(new Error('GitHub did not answer'));
+    await walkTo(root, 'People');
+    asked.mockRestore();
+    await walkTo(root, WHERE);
+
+    await until(() => status(root).includes('example-org already has a project'), 'the answer about the name');
+    expect(status(root)).toContain('or press “Change where it is kept” to type another folder name');
+    expect(buttonNamed(root, 'Next')?.disabled).toBe(true);
+
+    click(root, 'Use team-code-2');
+    expect(document.activeElement).toBe(buttonNamed(root, 'Change where it is kept'));
+    await walkTo(root, 'Review');
+    expect(text(answersOf(root, WHERE))).toContain('example-org/team-code-2');
+  });
+
+  it('unfolds the choices with the reason when no folder name can be made from the project name', async () => {
+    const context = app();
+    const { root } = context;
+    await context.open();
+    describeProject(root, '診療所');
+    await walkTo(root, WHERE);
+    expect(root.querySelector(FOLDER_NAME)).toBeNull();
+
+    click(root, 'Next');
+
+    expect(pageNow(root)).toBe(WHERE);
+    expect(text(root.querySelector('.note.err'))).toContain('Give the folder a name');
+    expect(document.activeElement).toBe(root.querySelector(FOLDER_NAME));
+  });
+
   it('says so when neither an organisation nor the own account can be read, and asks for an owner', async () => {
-    const context = app({ seed: NO_ORGANISATION });
-    vi.spyOn(context.store, 'signedInLogin').mockRejectedValue(new Error('gh is signed out'));
-    await atWhere(context);
+    const { root, store, card } = await formOf({ seed: NO_ORGANISATION }, (context) => {
+      vi.spyOn(context.store, 'signedInLogin').mockRejectedValue(new Error('gh is signed out'));
+    });
 
-    const card = stepCard(context.root);
-    expect((card.querySelector('select') as HTMLSelectElement).disabled).toBe(true);
-    expect(context.root.textContent).toContain('Grillo could not read your GitHub account: gh is signed out');
-    expect(text(card)).toContain('Grillo cannot create a repository without an owner. Connect an existing one instead.');
+    expect(card().querySelectorAll('input[name="new-project-owner"]')).toHaveLength(0);
+    expect(root.textContent).toContain('Grillo could not read your GitHub account: gh is signed out');
+    expect(text(card())).toContain('GitHub offers Grillo no place for a new project');
+    expect(buttonNamed(root, 'Use a project that already exists on GitHub…')?.disabled).toBe(false);
+    expect(buttonNamed(root, 'Use the usual choice again')).toBeUndefined();
 
-    click(context.root, 'Next');
+    click(root, 'Next');
 
-    expect(context.root.textContent).toContain('Pick the owner of the new repository.');
-    expect(await context.store.listProjects()).toEqual([]);
+    expect(root.textContent).toContain('Pick where to keep the project.');
+    expect(await store.listProjects()).toEqual([]);
   });
 
   it('still offers the organisations when the own account cannot be read', async () => {
-    const context = app();
-    vi.spyOn(context.store, 'signedInLogin').mockRejectedValue(new Error('gh is signed out'));
-    await atWhere(context);
+    const { root, card } = await formOf({}, (context) => {
+      vi.spyOn(context.store, 'signedInLogin').mockRejectedValue(new Error('gh is signed out'));
+    });
+    changePlace(root);
 
-    const select = stepCard(context.root).querySelector('select') as HTMLSelectElement;
-    expect(texts(select.options)).toEqual(['example-org']);
-    expect(select.value).toBe('example-org');
+    expect(texts(card().querySelectorAll('.choice strong'))).toEqual(['example-org', 'Private', 'Public']);
+    expect(picked(root)).toEqual(['example-org', 'Private']);
   });
 });
 
@@ -787,20 +927,22 @@ describe('project creation: the guided steps', () => {
     await walkTo(context.root, 'Review');
   }
 
-  it('starts on Idea and offers a new repository or an existing one on "Where it is kept"', async () => {
+  it('starts on Idea and offers a new place or an existing project on "Where it is kept"', async () => {
     const { root, open } = app();
     await open();
     expect(onFirstStep(root)).toBe(true);
-    expect(root.querySelector(REPOSITORY_NAME)).toBeNull();
+    expect(root.querySelector(FOLDER_NAME)).toBeNull();
 
     describeProject(root);
     await walkTo(root, WHERE);
-    expect(root.querySelector(REPOSITORY_NAME)).not.toBeNull();
+    changePlace(root);
+    expect(root.querySelector(FOLDER_NAME)).not.toBeNull();
     expect(root.querySelector(SEARCH)).toBeNull();
 
-    click(root, CONNECT);
+    useExisting(root);
     expect(root.querySelector(SEARCH)).not.toBeNull();
-    expect(root.querySelector(REPOSITORY_NAME)).toBeNull();
+    expect(document.activeElement).toBe(root.querySelector(SEARCH));
+    expect(root.querySelector(FOLDER_NAME)).toBeNull();
   });
 
   it('goes to Projects when the start it was opened to try again is no longer refused', async () => {
@@ -847,7 +989,7 @@ describe('project creation: the guided steps', () => {
     await walkTo(root, WHERE);
     expect(root.textContent).toContain(why);
 
-    click(root, CONNECT);
+    useExisting(root);
     expect(root.textContent).toContain(why);
     expect(text(stepCard(root))).toContain('Grillo could not list your repositories: gh is signed out');
   });
@@ -860,7 +1002,7 @@ describe('project creation: the guided steps', () => {
     for (const page of PAGES) {
       await walkTo(root, page);
       if (page === WHERE && way === CONNECT) {
-        click(root, CONNECT);
+        useExisting(root);
         type(root, SEARCH, 'example-org/team-docs');
       }
       seen.push({ strip: texts(root.querySelectorAll('.stepper li')), step: wizardHeader()?.step });
@@ -909,16 +1051,17 @@ describe('project creation: the guided steps', () => {
     const context = app();
     const { root } = context;
     await atWhere(context);
-    type(root, REPOSITORY_NAME, 'not a folder name');
+    changePlace(root);
+    type(root, FOLDER_NAME, 'not a folder name');
 
     click(root, 'Next');
 
     expect(pageNow(root)).toBe(WHERE);
     const reason = root.querySelector('.note.err') as HTMLElement;
-    expect(text(reason)).toContain('Give the repository a name');
-    expect(reason.parentElement?.querySelector(REPOSITORY_NAME)).not.toBeNull();
+    expect(text(reason)).toContain('Give the folder a name');
+    expect(reason.parentElement?.querySelector(FOLDER_NAME)).not.toBeNull();
 
-    type(root, REPOSITORY_NAME, 'sample-project-1');
+    type(root, FOLDER_NAME, 'sample-project-1');
     expect(root.querySelector('.note.err')).toBeNull();
   });
 
@@ -957,7 +1100,8 @@ describe('project creation: the guided steps', () => {
     type(stepCard(root), '.field input', 'Sample role A');
     type(root, SUBJECT, 'half-a-domain');
     await walkTo(root, WHERE);
-    type(root, REPOSITORY_NAME, 'my-own-name');
+    changePlace(root);
+    type(root, FOLDER_NAME, 'my-own-name');
     await walkTo(root, 'Review');
     openSections(root);
     type(root.querySelectorAll('.rows.structure > li')[0], SECTION_NOTE, 'Sample changed note');
@@ -968,7 +1112,7 @@ describe('project creation: the guided steps', () => {
 
     click(root, 'Back');
     expect(pageNow(root)).toBe(WHERE);
-    expect(value(root, REPOSITORY_NAME)).toBe('my-own-name');
+    expect(value(root, FOLDER_NAME)).toBe('my-own-name');
     click(root, 'Back');
     expect(pageNow(root)).toBe('People');
     expect(value(root, INVITE_LOGIN)).toBe('half-typed');
@@ -995,7 +1139,8 @@ describe('project creation: the guided steps', () => {
       expect(toTop).toHaveBeenCalledWith(0, 0);
       expect(document.activeElement).toBe(root.querySelector('.page-title h3'));
 
-      type(root, REPOSITORY_NAME, ' ');
+      changePlace(root);
+      type(root, FOLDER_NAME, ' ');
       click(root, 'Next');
       expect(toReason.mock.contexts[0]).toBe(root.querySelector('[data-reason]'));
     } finally {
@@ -1029,8 +1174,9 @@ describe('project creation: the guided steps', () => {
     const context = app();
     const { root } = context;
     await atWhere(context);
-    type(root, REPOSITORY_NAME, 'my-own-name');
-    click(root, CONNECT);
+    changePlace(root);
+    type(root, FOLDER_NAME, 'my-own-name');
+    useExisting(root);
     type(root, SEARCH, 'example-org/team-docs');
     await walkTo(root, 'Review');
     openSections(root);
@@ -1039,8 +1185,8 @@ describe('project creation: the guided steps', () => {
     click(root, 'Back to review');
     openStep(root, WHERE);
     click(root, 'Create a new repository');
-    expect(value(root, REPOSITORY_NAME)).toBe('my-own-name');
-    click(root, CONNECT);
+    expect(value(root, FOLDER_NAME)).toBe('my-own-name');
+    useExisting(root);
     expect(value(root, SEARCH)).toBe('example-org/team-docs');
     await walkTo(root, 'Review');
     expect(text(answersOf(root, 'Idea'))).toContain('Sample project 1');
@@ -1114,10 +1260,9 @@ describe('project creation: the guided steps', () => {
     type(root, INVITE_LOGIN, 'ben-example');
     type(root, SUBJECT, 'platform');
     await walkTo(root, WHERE);
-    const owner = stepCard(root).querySelector('select') as HTMLSelectElement;
-    owner.value = 'ada-example';
-    owner.dispatchEvent(new Event('change'));
-    click(root.querySelector('[aria-label="Visibility"]') as HTMLElement, 'Public');
+    changePlace(root);
+    choice(root, KEEP_UNDER, 'ada-example').click();
+    choice(root, WHO_CAN_SEE, 'Public').click();
     await walkTo(root, 'Review');
 
     expect(text(answersOf(root, WHERE))).toContain('Public means anyone on the internet can read this project');
@@ -1140,7 +1285,7 @@ describe('project creation: the guided steps', () => {
       click(root, 'Invite');
     }
     await walkTo(root, WHERE);
-    click(root, CONNECT);
+    useExisting(root);
     type(root, SEARCH, 'example-org/company-handbook');
     await walkTo(root, 'Review');
 
@@ -1184,8 +1329,8 @@ describe('project creation: the guided steps', () => {
 
     click(root, 'Back to Where it is kept');
     expect(pageNow(root)).toBe(WHERE);
-    expect(value(root, REPOSITORY_NAME)).toBe('team-code');
-    type(root, REPOSITORY_NAME, 'sample-project-1');
+    expect(value(root, FOLDER_NAME)).toBe('team-code');
+    type(root, FOLDER_NAME, 'sample-project-1');
     click(root, 'Back to review');
     await until(() => pageNow(root) === 'Review', 'the review');
     expect(text(answersOf(root, 'Idea'))).toContain(IDEA);
@@ -1404,7 +1549,7 @@ describe('project creation: whether the name is free', () => {
     expect(status(root)).toContain('example-org already has a project with this name on GitHub.');
   });
 
-  it('asks again when another owner is picked, and there the suggestion goes into the repository name', async () => {
+  it('asks again when another owner is picked, and there the suggestion goes into the folder name', async () => {
     const context = app({
       seed: {
         organisations: [{ login: 'example-org', name: null }, { login: 'example-org-2', name: null }],
@@ -1413,29 +1558,29 @@ describe('project creation: whether the name is free', () => {
     });
     const { root } = context;
     await atWhere(context);
+    changePlace(root);
     expect(status(root)).toContain('✓ The name is free.');
 
-    const owner = stepCard(root).querySelector('select') as HTMLSelectElement;
-    owner.value = 'example-org-2';
-    owner.dispatchEvent(new Event('change'));
+    choice(root, KEEP_UNDER, 'example-org-2').click();
     await until(() => status(root).includes('example-org-2 already has a project'), 'the answer about the name');
     expect(buttonNamed(root, 'Next')?.disabled).toBe(true);
 
     click(root, 'Use sample-project-1-2');
-    expect(value(root, REPOSITORY_NAME)).toBe('sample-project-1-2');
+    expect(value(root, FOLDER_NAME)).toBe('sample-project-1-2');
     expect(status(root)).toContain('✓ The name is free.');
     await walkTo(root, 'Review');
     expect(text(answersOf(root, WHERE))).toContain('example-org-2/sample-project-1-2');
   });
 
-  it('asks again when the repository name was changed and its field is left', async () => {
+  it('asks again when the folder name was changed and its field is left', async () => {
     const context = app();
     const { root } = context;
     await atWhere(context);
+    changePlace(root);
 
-    type(root, REPOSITORY_NAME, 'team-code');
+    type(root, FOLDER_NAME, 'team-code');
     expect(status(root)).not.toContain('The name is free');
-    blur(root, REPOSITORY_NAME);
+    blur(root, FOLDER_NAME);
 
     await until(() => status(root).includes('example-org already has a project'), 'the answer about the name');
     expect(buttonNamed(root, 'Use team-code-2')).toBeDefined();
@@ -1500,7 +1645,8 @@ describe('project creation: GitHub is not connected', () => {
   }
   type Steps = Awaited<ReturnType<typeof atPeople>>;
   const card = (root: HTMLElement) => root.querySelector<HTMLElement>('.error-card');
-  const ownerField = (root: HTMLElement) => stepCard(root).querySelector('select') as HTMLSelectElement;
+  /** Which project's PRD sections the new one starts from. */
+  const startFrom = (root: HTMLElement) => stepCard(root).querySelector('select') as HTMLSelectElement;
   const pick = (select: HTMLSelectElement, choice: string) => {
     select.value = choice;
     select.dispatchEvent(new Event('change'));
@@ -1521,7 +1667,7 @@ describe('project creation: GitHub is not connected', () => {
 
     expect(text(card(root)?.querySelector('h3, h4, .strong, strong') ?? card(root))).toContain('GitHub is not connected');
     expect(texts(card(root)?.querySelectorAll('button') ?? [])).toEqual(['Open Settings']);
-    expect(root.querySelector(REPOSITORY_NAME)).toBeNull();
+    expect(root.querySelector(FOLDER_NAME)).toBeNull();
     expect(buttonNamed(root, 'Next')).toBeUndefined();
 
     click(root, 'Open Settings');
@@ -1531,7 +1677,8 @@ describe('project creation: GitHub is not connected', () => {
 
     expect(pageNow(root)).toBe(WHERE);
     expect(card(root)).toBeNull();
-    expect(value(root, REPOSITORY_NAME)).toBe('sample-project-1');
+    changePlace(root);
+    expect(value(root, FOLDER_NAME)).toBe('sample-project-1');
     click(root, 'Back');
     expect(value(stepCard(root), '.field input')).toBe('Sample role A');
     click(root, 'Back');
@@ -1550,7 +1697,8 @@ describe('project creation: GitHub is not connected', () => {
     connect(CONNECTED);
     await walkTo(root, WHERE);
     await until(() => card(root) === null, 'the step again');
-    expect(value(root, REPOSITORY_NAME)).toBe('sample-project-1');
+    changePlace(root);
+    expect(value(root, FOLDER_NAME)).toBe('sample-project-1');
   });
 
   const PERSONAL = { owner: 'ada-example', visibility: 'Public' };
@@ -1591,11 +1739,12 @@ describe('project creation: GitHub is not connected', () => {
     openStep(root, 'People');
     await walkTo(root, WHERE);
     await until(() => card(root) === null, 'the step again');
-    pick(ownerField(root), owner);
-    if (visibility !== null) click(root.querySelector('[aria-label="Visibility"]') as HTMLElement, visibility);
+    changePlace(root);
+    choice(root, KEEP_UNDER, owner).click();
+    if (visibility !== null) choice(root, WHO_CAN_SEE, visibility).click();
     await walkTo(root, 'Review');
     openSections(root);
-    pick(ownerField(root), 'example-org/sample-project-0');
+    pick(startFrom(root), 'example-org/sample-project-0');
     click(root, 'Back to review');
     const answers = text(root.querySelector('.review'));
     expect(answers).toContain(`${owner}/sample-project-1`);
@@ -1609,19 +1758,20 @@ describe('project creation: GitHub is not connected', () => {
 
     expect(text(root.querySelector('.review'))).toBe(answers);
     openSections(root);
-    expect(ownerField(root).value).toBe('example-org/sample-project-0');
+    expect(startFrom(root).value).toBe('example-org/sample-project-0');
     click(root, 'Back to review');
     openStep(root, WHERE);
-    expect(ownerField(root).value).toBe(owner);
-    expect([...ownerField(root).options].map((option) => option.value)).toEqual(['example-org', 'ada-example']);
+    expect(picked(root)).toEqual([owner, visibility ?? 'Private']);
+    expect(texts(root.querySelectorAll('.choice strong')).slice(0, -2)).toEqual(['example-org', 'ada-example']);
   });
 
   it('says so when GitHub no longer offers the picked owner, and takes that owner back when it does again', async () => {
     const steps = await atPeople(CONNECTED);
     const { store, root, open, connect } = steps;
     await walkTo(root, WHERE);
-    pick(ownerField(root), 'ada-example');
-    click(root.querySelector('[aria-label="Visibility"]') as HTMLElement, 'Public');
+    changePlace(root);
+    choice(root, KEEP_UNDER, 'ada-example').click();
+    choice(root, WHO_CAN_SEE, 'Public').click();
     await walkTo(root, 'Review');
     const answers = whereRow(root);
     const signInAgain = async () => {
@@ -1637,7 +1787,7 @@ describe('project creation: GitHub is not connected', () => {
     expect(whereRow(root)).toContain('example-org/sample-project-1');
     expect(text(answersOf(root, WHERE).querySelector('.note.warn'))).toBe(GONE);
     openStep(root, WHERE);
-    expect(ownerField(root).value).toBe('example-org');
+    expect(picked(root)).toEqual(['example-org', 'Private']);
     expect(text(stepCard(root).querySelector('.note.warn'))).toBe(GONE);
     click(root, 'Back to review');
 
@@ -1648,7 +1798,7 @@ describe('project creation: GitHub is not connected', () => {
     login.mockResolvedValue('carla-example');
     await signInAgain();
     openStep(root, WHERE);
-    pick(ownerField(root), 'carla-example');
+    choice(root, KEEP_UNDER, 'carla-example').click();
     expect(root.textContent).not.toContain('no longer offers');
 
     // Choosing the visibility under the owner that took its place is a choice too: nothing takes it back afterwards.
@@ -1657,8 +1807,67 @@ describe('project creation: GitHub is not connected', () => {
     await signInAgain();
     openStep(root, WHERE);
     expect(root.textContent).toContain('GitHub no longer offers you carla-example as the owner, so this project will be kept under ada-example.');
-    click(root.querySelector('[aria-label="Visibility"]') as HTMLElement, 'Public');
+    choice(root, WHO_CAN_SEE, 'Public').click();
     expect(root.textContent).not.toContain('no longer offers');
+  });
+
+  /** Opens the steps while GitHub lists no organisation, so the own account stands in, and lets it list them again later. */
+  async function withoutOrganisations() {
+    const steps = await atPeople(CONNECTED);
+    const { store, root, open, refused, settings } = steps;
+    settings.set(LAST_MEMBERSHIP_KEY, { project: 'example-org/waiting-room', role: '', domains: [] });
+    refused.add('listOrganisations');
+    await open();
+    describeProject(root);
+    await walkTo(root, WHERE);
+    expect(text(stepCard(root))).toContain('under ada-example and make it private');
+    expect(store.listOrganisations).toHaveBeenCalled();
+    return steps;
+  }
+
+  it('sums up the usual place as soon as GitHub lists the organisations, when the own account only stood in for them', async () => {
+    const { root, open, connect, refused } = await withoutOrganisations();
+    connect(SIGNED_OUT);
+    openStep(root, 'People');
+    await walkTo(root, WHERE);
+    await until(() => card(root) !== null, 'the card');
+    click(root, 'Open Settings');
+    connect(CONNECTED);
+    refused.clear();
+    await open();
+
+    expect(text(stepCard(root))).toContain('under example-org and make it private');
+    expect(text(stepCard(root))).toContain('This is where your last project, waiting-room, is kept.');
+  });
+
+  it.each<[string, (root: HTMLElement) => void]>([
+    ['went on to the review with', () => undefined],
+    [
+      'picked again under "Keep it under"',
+      (root) => {
+        changePlace(root);
+        choice(root, WHO_CAN_SEE, 'Public').click();
+        choice(root, WHO_CAN_SEE, 'Private').click();
+      },
+    ],
+  ])('leaves alone the own account the member %s, when GitHub lists the organisations after all', async (_case, choose) => {
+    const steps = await withoutOrganisations();
+    const { root, open, connect, refused } = steps;
+    choose(root);
+    await walkTo(root, 'Review');
+    const answers = whereRow(root);
+    expect(answers).toContain('ada-example/sample-project-1');
+
+    await signOutOnReview(steps);
+    click(root, 'Open Settings');
+    connect(CONNECTED);
+    refused.clear();
+    await open();
+
+    expect(whereRow(root)).toBe(answers);
+    openStep(root, WHERE);
+    changePlace(root);
+    expect(picked(root)).toEqual(['ada-example', 'Private']);
   });
 
   it('says nothing yet of who can be invited while GitHub is asked for the access', async () => {
@@ -1666,7 +1875,7 @@ describe('project creation: GitHub is not connected', () => {
     type(root, INVITE_LOGIN, 'ben-example');
     click(root, 'Invite');
     await walkTo(root, WHERE);
-    click(root, CONNECT);
+    useExisting(root);
     type(root, SEARCH, 'example-org/not-listed');
     let allow: (access: 'admin') => void = () => undefined;
     vi.spyOn(store, 'viewerPermission').mockReturnValue(new Promise((resolve) => (allow = resolve)));
@@ -1720,7 +1929,7 @@ describe('project creation: GitHub is not connected', () => {
     type(root, INVITE_LOGIN, 'ben-example');
     click(root, 'Invite');
     await walkTo(root, WHERE);
-    click(root, CONNECT);
+    useExisting(root);
     type(root, SEARCH, OPEN);
     connect(SIGNED_OUT);
     await walkTo(root, 'Review');

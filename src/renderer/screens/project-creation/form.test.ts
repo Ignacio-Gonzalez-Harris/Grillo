@@ -7,6 +7,7 @@ import {
   newProjectForm,
   repositoryToConnect,
   suggestedRepositoryName,
+  usualOwner,
   withGitHubAnswers,
 } from './form';
 
@@ -69,6 +70,19 @@ describe('the new-project form', () => {
   });
 
   it.each([
+    ['the last project is under one of the organisations', ['other-org', 'example-org'], 'example-org/waiting-room', 'example-org'],
+    ['its owner is written in another case', ['other-org', 'Example-Org'], 'example-org/waiting-room', 'Example-Org'],
+    ['its owner only starts like an organisation', ['example', 'example-org'], 'example-org/waiting-room', 'example-org'],
+    ['the last project is under somebody else', ['other-org', 'example-org'], 'carla-example/waiting-room', 'other-org'],
+    ['the last project is under the own account', ['other-org'], 'ada-example/waiting-room', 'other-org'],
+    ['the setting names no project', ['other-org'], 'example-org', 'other-org'],
+    ['there is no last project', ['other-org', 'example-org'], null, 'other-org'],
+    ['there is no organisation', [], 'example-org/waiting-room', 'ada-example'],
+  ])('keeps a new project where people usually do when %s', (_case, organisations, lastProject, owner) => {
+    expect(usualOwner(organisations, 'ada-example', lastProject)).toBe(owner);
+  });
+
+  it.each([
     ['still on offer', ['other-org', 'example-org'], 'example-org', 'public'],
     ['gone after signing in as somebody else', ['other-org'], 'other-org', 'private'],
   ])('when GitHub is connected again, an owner %s', (_case, organisations, organisation, visibility) => {
@@ -87,7 +101,7 @@ describe('the new-project form', () => {
     ['only the account was, and it is another', null, 'carla-example', 'carla-example', 'private', GONE],
     ['all was, and the account is another', ['other-org'], 'carla-example', 'other-org', 'private', GONE],
   ])('takes the own account away from a member who picked it only when GitHub answered another: %s', (_case, organisations, ownAccount, organisation, visibility, lostOwner) => {
-    const form = { ...newProjectForm(['example-org'], null, 'ada-example'), organisation: 'ada-example', visibility: 'public' as const };
+    const form = { ...newProjectForm(['example-org'], null, 'ada-example'), organisation: 'ada-example', visibility: 'public' as const, placeSettled: true };
 
     const again = withGitHubAnswers(form, { organisations, ownAccount, repositories: null });
 

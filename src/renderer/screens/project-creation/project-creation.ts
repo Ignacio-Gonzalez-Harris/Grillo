@@ -42,14 +42,14 @@ import {
 } from './form';
 import { readLastMembership } from './membership';
 import { checkPlace, placeIdOf } from './name-check';
-import { NAME_STATUS_ID, NAME_TAKEN_REASON, refreshNameStatus, type NameStep } from './name-status';
+import { NAME_CONTROL, NAME_TAKEN_REASON, refreshNameStatus, type NameStep } from './name-status';
 import { notConnectedCard } from './not-connected';
 import { joinRenames, keepRenames, readKeptRenames, startWriterWithRenames } from './renames';
 import { reviewList, reviewWords } from './review-page';
 import { IDEA_WORDS, ideaCard } from './step-idea';
 import { PEOPLE_WORDS, peopleCard } from './step-people';
 import { SECTIONS_WORDS, structureCard, structureRows } from './step-structure';
-import { modeSwitch, whereCard, WHERE_WORDS } from './step-where';
+import { modeSwitch, whereCard, whereWords } from './step-where';
 import { isProject, isText, listOrError } from './store-lists';
 import { addSection, checkedStructure, editedStructure, renamedSections, structureProblem, type EditedStructure } from './structure';
 import { readUnstartedAgents, UNFINISHED_PARAM, unstartedAgentOf, type UnstartedAgent } from './unstarted';
@@ -191,7 +191,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   function revealReason(): void {
     root.querySelector('[data-reason]')?.scrollIntoView?.({ block: 'center' });
     const missing = root.querySelector<HTMLElement>('[aria-invalid="true"]');
-    const taken = placeTaken(form) ? root.querySelector<HTMLElement>(`[aria-describedby~="${NAME_STATUS_ID}"]`) : null;
+    const taken = placeTaken(form) ? root.querySelector<HTMLElement>(NAME_CONTROL) : null;
     (missing ?? taken)?.focus();
   }
 
@@ -288,7 +288,10 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
 
   function goTo(page: FormPage): void {
     formPage = page;
-    if (page === 'review') reviewSeen = true;
+    if (page === 'review') {
+      reviewSeen = true;
+      if (form.mode === 'new') form.placeSettled = true;
+    }
     show({ name: 'form' });
     if (disposed) return;
     revealPage();
@@ -358,6 +361,8 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     show({ name: 'form' });
     if (page === 'idea') shownIdeaReasons = ideaReasons(form);
     else stepReason = pageReason(form, page);
+    // The usual place has no control to show a reason beside.
+    if (page === 'where' && stepReason !== null) form.placeOpen = true;
     draw();
     revealReason();
   }
@@ -517,7 +522,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
 
   function stepPage(step: FormStep): HTMLElement[] {
     const ctx = wizard();
-    const words = { idea: IDEA_WORDS, people: PEOPLE_WORDS, where: WHERE_WORDS[form.mode] }[step];
+    const words = { idea: IDEA_WORDS, people: PEOPLE_WORDS, where: whereWords(form) }[step];
     const at = FORM_STEPS.indexOf(step);
     const back = at === 0 ? {} : { start: backTo(FORM_STEPS[at - 1]) };
     const title = stepTitle(stripOf(step), words);
@@ -653,8 +658,9 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     return creatingPage(creation, {
       busy,
       backToWhere: () => {
-        // Whatever was known of the name, GitHub has just refused it.
+        // Whatever was known of the name, GitHub has just refused it: the choices to change it by are unfolded.
         form.nameCheck = null;
+        form.placeOpen = true;
         goTo('where');
       },
       openMap: (project) => {

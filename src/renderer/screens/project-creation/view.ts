@@ -158,6 +158,17 @@ export function segmented<T extends string>(
   return group;
 }
 
+export type Answer = [question: string, answer: Content];
+
+/** Answers with what each of them is about, as the prototype's `.answers`. */
+export function answerList(rows: Answer[]): HTMLDListElement {
+  return el(
+    'dl',
+    'answers',
+    rows.flatMap(([question, answer]) => [el('dt', '', [question]), el('dd', '', [answer])]),
+  );
+}
+
 const TAG_COLOURS = 4;
 
 /** The same domain always gets the same of the four tag colours. */

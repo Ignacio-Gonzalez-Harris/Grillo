@@ -669,7 +669,7 @@ describe('the shared building blocks of every screen', () => {
       choices: [
         { value: 'private', title: 'Private', text: 'Only the people you invite.', checked: true },
         { value: 'public', title: 'Public', text: 'Anyone on the internet can read every answer.' },
-        { value: 'company', title: 'Company', text: 'Not offered on this plan.', disabled: true },
+        { value: 'company', title: 'Company', titleNote: '(paid)', text: 'Not offered on this plan.', disabled: true },
       ],
       onChange,
     });
@@ -681,6 +681,7 @@ describe('the shared building blocks of every screen', () => {
     const labels = [...cards.root.querySelectorAll('.choices > label')];
     expect(labels.map((label) => label.className)).toEqual(['choice', 'choice', 'choice']);
     expect(labels.map((label) => label.querySelector('strong')?.textContent)).toEqual(['Private', 'Public', 'Company']);
+    expect(labels.map((label) => label.querySelector('strong')?.nextSibling?.textContent)).toEqual(['', '', ' (paid)']);
     expect(labels.map((label) => label.querySelector('.muted')?.textContent)).toEqual([
       'Only the people you invite.',
       'Anyone on the internet can read every answer.',
