@@ -8,22 +8,12 @@ import { canInvite, connectsPublicRepository, ownedByMember, repositoryToConnect
 import { structureSummary } from './step-structure';
 import { ACCESS_BADGES, lostOwnerNote, PUBLIC_WARNING, READ_ACCESS_HINT } from './step-where';
 import type { WizardContext } from './wizard';
-import { el, note, type Content, type PageWords } from './view';
-
-type Answer = [question: string, answer: Content];
+import { answerList, el, note, type Answer, type Content, type PageWords } from './view';
 
 interface StepAnswers {
   rows: Answer[];
   /** A warning or a reminder under the answers. */
   extra: HTMLElement[];
-}
-
-function answerList(rows: Answer[]): HTMLElement {
-  return el(
-    'dl',
-    'answers',
-    rows.flatMap(([question, answer]) => [el('dt', '', [question]), el('dd', '', [answer])]),
-  );
 }
 
 function accessAnswer(ctx: WizardContext): Content {

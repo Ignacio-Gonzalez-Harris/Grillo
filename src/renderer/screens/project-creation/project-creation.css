@@ -84,6 +84,14 @@
 .project-creation .nowrap { white-space: nowrap; }
 .project-creation .rows.files > li { align-items: center; }
 
+/* ---------- Step 3: where it is kept ---------- */
+/* The answer about the folder name goes on in the line of its hint; only the note about a taken name is a block. */
+.project-creation .folder-status { display: inline; }
+.project-creation .folder-status > .note { margin-top: var(--space-3); }
+.project-creation .card > .answers { font-size: var(--font-size-m); }
+.project-creation .banner summary { cursor: pointer; font-weight: var(--font-weight-strong); }
+.project-creation .banner details[open] > summary { margin-bottom: var(--space-2); }
+
 /* Forced colours (Windows contrast themes) drop every fill, so the steps get an edge to stay visible. */
 @media (forced-colors: active) {
   .project-creation .stepper li { border-color: CanvasText; }

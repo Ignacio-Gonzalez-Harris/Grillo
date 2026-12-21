@@ -44,6 +44,12 @@ export interface ProjectForm {
   ownAccount: Login | null;
   /** Chosen for the own account only; an organisation's repository is always private. */
   visibility: RepositoryVisibility;
+  /** The last project the member created or joined: a new one is kept beside it when its owner is on offer. */
+  lastProject: ProjectId | null;
+  /** True once the member unfolded the choices behind the usual place; "Use the usual choice again" folds them away. */
+  placeOpen: boolean;
+  /** True once the place is the member's own: they picked it, or went on to the review with it. Nothing replaces it silently then. */
+  placeSettled: boolean;
   /** The owner GitHub no longer offers, with what was chosen for it, while another stands in for it; null when none does. */
   lostOwner: { login: Login; visibility: RepositoryVisibility } | null;
   /** The project's folder name on GitHub. */
@@ -69,13 +75,29 @@ export interface ProjectForm {
   files: AddedFile[];
 }
 
+/**
+ * The owner a new project gets when nobody picks one: the last project's, when it is one of the member's
+ * organisations, else the first organisation, else their own account; '' when GitHub offers none.
+ */
+export function usualOwner(organisations: readonly Login[], ownAccount: Login | null, lastProject: ProjectId | null): Login {
+  return organisations.find((login) => isKeptUnder(lastProject, login)) ?? organisations[0] ?? ownAccount ?? '';
+}
+
+/** True when this project is kept under this owner, whatever the case either is written in. */
+export function isKeptUnder(project: ProjectId | null, owner: Login): boolean {
+  return project !== null && project.toLowerCase().startsWith(`${owner.toLowerCase()}/`);
+}
+
 export function newProjectForm(organisations: readonly Login[], last: LastMembership | null, ownAccount: Login | null = null): ProjectForm {
   return {
     mode: 'new',
     projectName: '',
-    organisation: organisations[0] ?? ownAccount ?? '',
+    organisation: usualOwner(organisations, ownAccount, last?.project ?? null),
     ownAccount,
     visibility: 'private',
+    lastProject: last?.project ?? null,
+    placeOpen: false,
+    placeSettled: false,
     lostOwner: null,
     repositoryName: '',
     repositoryNameTyped: false,
@@ -103,19 +125,24 @@ export interface GitHubAnswers {
 
 /**
  * The owner once GitHub was asked again. The picked one gives way to the usual one only when GitHub answered without it,
- * and comes back when GitHub offers it again; an unanswered question changes nothing.
+ * and comes back when GitHub offers it again; an unanswered question changes nothing. The own account standing in
+ * while no organisation was known gives way to the usual owner, unless the member settled on it.
  */
 function ownerAfter(form: ProjectForm, { organisations, ownAccount }: GitHubAnswers): Pick<ProjectForm, 'organisation' | 'visibility' | 'lostOwner'> {
-  const { organisation, visibility, lostOwner } = form;
+  const { organisation, visibility, lostOwner, placeSettled } = form;
   const own = ownAccount ?? form.ownAccount;
   const offered = [...(organisations ?? []), ...(own === null ? [] : [own])];
   if (lostOwner !== null && offered.includes(lostOwner.login)) {
     return { organisation: lostOwner.login, visibility: lostOwner.visibility, lostOwner: null };
   }
+  const usual = usualOwner(organisations ?? [], own, form.lastProject);
+  const standsIn = ownedByMember(form) && !placeSettled;
   const unanswered = (ownedByMember(form) ? ownAccount : organisations) === null;
-  if (organisation !== '' && (unanswered || offered.includes(organisation))) return { organisation, visibility, lostOwner };
+  if (organisation !== '' && (unanswered || offered.includes(organisation))) {
+    return { organisation: standsIn ? usual : organisation, visibility, lostOwner };
+  }
   return {
-    organisation: offered[0] ?? '',
+    organisation: usual,
     visibility: 'private',
     lostOwner: lostOwner ?? (organisation === '' ? null : { login: organisation, visibility }),
   };
@@ -158,6 +185,33 @@ export function nameProject(form: ProjectForm, projectName: string): void {
   if (placeTaken(form)) form.repositoryNameTyped = false;
   form.projectName = projectName;
   if (!form.repositoryNameTyped) form.repositoryName = suggestedRepositoryName(projectName);
+}
+
+/** Keeps the new project under this owner, privately: Public is a choice of its own, and only for the own account. */
+export function pickOwner(form: ProjectForm, owner: Login): void {
+  form.organisation = owner;
+  pickVisibility(form, 'private');
+}
+
+export function pickVisibility(form: ProjectForm, visibility: RepositoryVisibility): void {
+  form.visibility = visibility;
+  form.placeSettled = true;
+  form.lostOwner = null;
+}
+
+/** Back to the usual owner, Private, and a folder name made from the project name: a typed one would stay on unseen. */
+export function useUsualPlace(form: ProjectForm, usual: Login): void {
+  pickOwner(form, usual);
+  form.placeSettled = false;
+  form.placeOpen = false;
+  if (!form.repositoryNameTyped) return;
+  form.repositoryNameTyped = false;
+  form.repositoryName = suggestedRepositoryName(form.projectName);
+}
+
+/** True while the choices of the place are on the page; without an owner there is no usual place to sum up. */
+export function showsPlaceChoices(form: ProjectForm): boolean {
+  return form.placeOpen || form.organisation === '';
 }
 
 /** The place the new project would get on GitHub; null while the answers name none, or name an existing one. */
@@ -245,9 +299,9 @@ export function ideaReasons(form: ProjectForm): IdeaReasons {
 
 function whereReason(form: ProjectForm): string | null {
   if (form.mode === 'connect') return repositoryToConnect(form.connectTo) === null ? NO_REPOSITORY_PICKED : null;
-  if (form.organisation === '') return 'Pick the owner of the new repository.';
+  if (form.organisation === '') return 'Pick where to keep the project.';
   if (!REPOSITORY_NAME.test(form.repositoryName.trim())) {
-    return 'Give the repository a name: letters, digits, ".", "-" and "_" only.';
+    return 'Give the folder a name: letters, digits, “.”, “-” and “_” only.';
   }
   return null;
 }
