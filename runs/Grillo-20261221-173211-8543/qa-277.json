@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261221-173211-8543",
+  "issue": 277,
+  "title": "Decline an invitation, get a proper welcome after joining, and find your projects",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 389,
+  "merged_at": "2026-12-21T17:51:21Z",
+  "merge_commit": "c61a410b11d308f82c2ba63c617520f1a1108580",
+  "seam": "src/renderer/screens/projects/",
+  "story": "On the Projects page you can now decline an invitation; Grillo asks once before it does. Joining a project opens a welcome page with the idea, the people, what you will do, and what you do yourself; it replaces the short 'You joined' page and its 'Save and open the project' button. A new button, 'Find my projects', looks on GitHub once per press for projects you belong to that are not on this laptop, and keeps nothing of what it finds.",
+  "checks": [
+    {
+      "key": "projects/decline-invitation",
+      "criterion": "Declining asks first; 'Decline invitation' removes the invitation and changes nothing else; 'Keep the invitation' and Escape close the box only.",
+      "steps": "Start the app with GRILLO_STORE=memory and a fresh user-data folder, then press Continue to reach Projects. Press Decline beside 'Kick-off notes' and press Escape. Press Decline again and press 'Keep the invitation'. Press Decline a third time and press 'Decline invitation'.",
+      "expected": "The box reads 'Decline the invitation to Kick-off notes?', says Ben Example can invite you again and names no number of days, and the focus is on 'Keep the invitation'. After Escape and after 'Keep the invitation' the invitation is still there. After 'Decline invitation' it is gone and the page shows no error."
+    },
+    {
+      "key": "projects/welcome-page",
+      "criterion": "The welcome page shows the idea, the members with what they do, whether the project is private, and the subjects used in the project as buttons that add a subject.",
+      "steps": "Start the app with GRILLO_STORE=memory and a fresh user-data folder, then press Continue. Press 'Join project' beside 'Kick-off notes'. Read the page. Type 'pricing' under 'Subjects you can answer questions about' and press Enter, then press the x on that subject.",
+      "expected": "The title is 'Welcome to Kick-off notes' with the pill 'You joined'. The cards 'The idea', 'What you will do' and 'About you' show, with a Private pill. With the made-up data the idea card says the idea is not written down yet and that you are the only one in the project, and no used subjects are offered. The subject appears as a chip and goes away with its x."
+    },
+    {
+      "key": "projects/welcome-save",
+      "criterion": "'Save and see my questions' saves role and subjects, marks the person as joined and opens the landing page; 'Look at the whole map' saves the same fields and opens the Map.",
+      "steps": "Start the app with GRILLO_STORE=memory and a fresh user-data folder, then press Continue. Press 'Join project', type 'Product lead' under 'What you do', add the subject 'pricing', and press 'Save and see my questions'. Repeat from a fresh start with 'Look at the whole map'.",
+      "expected": "Both times the project opens on the Map (the landing page for now) with kickoff-notes in the header. Back on Projects, kickoff-notes is listed under 'Your projects' and the invitation is gone."
+    },
+    {
+      "key": "projects/find-my-projects-nothing-found",
+      "criterion": "The look-up runs only on a press; when nothing is found the page says so and offers the person's GitHub name to copy; the result is gone after leaving the page.",
+      "steps": "Start the app with GRILLO_STORE=memory and a fresh user-data folder, then press Continue. On Projects, check that nothing is shown under 'Find my projects'. Press 'Find my projects'. Then open Settings and go back to Projects.",
+      "expected": "Before the press only the button and 'Grillo looks on GitHub for projects you already belong to.' show. After it, one sentence says Grillo found no other project you belong to and shows ada-example with a Copy button. After coming back that sentence is gone."
+    },
+    {
+      "key": "projects/find-my-projects-found",
+      "criterion": "Found projects are listed with name, one of Private, Public or 'Closed · read-only', and one Open each; Open brings the project onto this laptop.",
+      "steps": "Needs a store that finds projects: start the app with GRILLO_STORE=memory, create a project in the store without opening it, and make the main process answer store:findMyProjects with that project (made-up values only). Press 'Find my projects', then press Open on the found row, then go back to Projects.",
+      "expected": "'1 project found' shows with the project's name, one pill, one Open and no status line, and under it 'Found on GitHub just now. Nothing is saved.' Open opens the project, and it is then listed under 'Your projects'."
+    }
+  ],
+  "no_qa_reason": null
+}
