@@ -56,7 +56,7 @@ function leadOf(reading: ProjectReading): string {
   if (tickets === 0) return 'There is no ticket to answer.';
   if (settled === tickets) return `${tickets === 1 ? 'The only ticket is' : `All ${tickets} tickets are`} settled (all their questions answered).`;
   if (settled === 0) return `${tickets === 1 ? 'The only ticket is not' : `None of the ${tickets} tickets is`} settled yet (settled: all its questions answered).`;
-  return `${settled} of ${tickets} tickets ${isOrAre(settled)} settled (all their questions answered). A ticket is a group of questions on one topic.`;
+  return `${settled} of ${tickets} tickets ${isOrAre(settled)} settled (all ${settled === 1 ? 'its' : 'their'} questions answered). A ticket is a group of questions on one topic.`;
 }
 
 function barOf({ stage, counts }: ProjectReading): Standing['bar'] {
