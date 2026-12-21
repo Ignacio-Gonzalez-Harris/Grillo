@@ -1206,6 +1206,24 @@ describe('the tickets screen: one action row per ticket', () => {
     expect(heading(content())[1]).toBe('Free');
   });
 
+  it('when the send fails after my ticket was given back and the list cannot be read again, it still shows the ticket free', async () => {
+    const { store, project, content, open } = await app();
+    const tickets = await ownList(store, project);
+    benJoins(store);
+    await open({ project, ticket: String(tickets.taken.id.number) });
+    vi.spyOn(store, 'sendTicket').mockRejectedValue(new StoreError('backend', 'gh issue edit failed: error connecting to api.github.com'));
+    vi.spyOn(store, 'listTickets').mockRejectedValue(new StoreError('backend', 'gh api failed: error connecting to api.github.com'));
+
+    await click(detailCard(content()), 'Send to someone…');
+    await click(sendPopover(content()), 'Send to ben-example');
+
+    expect(text(detailCard(content()).querySelector('.note.err'))).toBe(
+      'gh issue edit failed: error connecting to api.github.com. It was given back first, so it is free now.',
+    );
+    expect(heading(content())[1]).toBe('Free');
+    expect(actionButtons(content())).toContain('Take for later');
+  });
+
   it.each([
     ['a free ticket goes back to free', 'mine', null, 'Free'],
     ['my own ticket comes back to me', 'taken', 'ada-example', 'With you'],

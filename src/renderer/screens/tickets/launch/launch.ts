@@ -23,19 +23,22 @@ export interface Launch {
   records: 'finding' | 'outcome';
   /** What the agent does, after "an agent (an AI assistant)". */
   does: string;
+  /** Whether its agent may create files in the project folder (a prototype or a task does; research only writes answers). */
+  writesFiles: boolean;
   /** The first message typed into the agent: `/grillo-research 12`. */
   command(ticket: number): string;
   /** The tab's name: "Research · Sample ticket 12". */
   title(ticketTitle: string): string;
 }
 
-function kindLaunch(kind: 'research' | 'prototype' | 'task', tabKind: string, records: Launch['records'], does: string): Launch {
+function kindLaunch(kind: 'research' | 'prototype' | 'task', tabKind: string, records: Launch['records'], does: string, writesFiles: boolean): Launch {
   return {
     kind,
     label: `Start ${kind}`,
     tabKind,
     records,
     does,
+    writesFiles,
     command: (ticket) => `/grillo-${kind} ${ticket}`,
     title: (ticketTitle) => agentTitle(kind, ticketTitle),
   };
@@ -43,9 +46,9 @@ function kindLaunch(kind: 'research' | 'prototype' | 'task', tabKind: string, re
 
 /** The ticket kinds that get a start; a Map, so no inherited name (`constructor`) ever matches. */
 const LAUNCHES: ReadonlyMap<string, Launch> = new Map([
-  ['research', kindLaunch('research', 'Research', 'finding', 'looks into this on your laptop and writes down what it finds, with its sources')],
-  ['prototype', kindLaunch('prototype', 'Prototype', 'outcome', 'builds a prototype of this on your laptop and writes down the outcome, with its sources')],
-  ['task', kindLaunch('task', 'Task', 'outcome', 'does this task on your laptop and writes down the outcome, with its sources')],
+  ['research', kindLaunch('research', 'Research', 'finding', 'looks into this on your laptop and writes down what it finds, with its sources', false)],
+  ['prototype', kindLaunch('prototype', 'Prototype', 'outcome', 'builds a prototype of this on your laptop and writes down the outcome, with its sources', true)],
+  ['task', kindLaunch('task', 'Task', 'outcome', 'does this task on your laptop and writes down the outcome, with its sources', true)],
 ]);
 
 /** The launch a ticket kind gets, or null for a grilling ticket and any kind Grillo does not know. */
@@ -85,10 +88,12 @@ export function startKindAgent(grillo: GrilloApi, folder: string, ticket: Ticket
   });
 }
 
+const WRITES_FILES = 'It may create files in the project folder.';
+
 /** The line under the action row of a ticket that can start: what starting does, in plain words. */
 export function launchHint(launch: Launch): HTMLElement {
   return el('p', 'hint', [
-    `“${launch.label}”: an agent (an AI assistant) ${launch.does}. It uses your Claude subscription and may take a while. You can watch it and step in on its tab.`,
+    `“${launch.label}”: an agent (an AI assistant) ${launch.does}.${launch.writesFiles ? ` ${WRITES_FILES}` : ''} It uses your Claude subscription and may take a while. You can watch it and step in on its tab.`,
   ]);
 }
 

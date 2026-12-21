@@ -317,10 +317,10 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
    * at once, and the list is read again in the background, whose failure shows above the list and leaves the shown
    * state in place.
    */
-  async function writeTicket(work: () => Promise<Ticket>, how: ActOptions = {}): Promise<void> {
+  async function writeTicket(work: (project: ProjectId) => Promise<Ticket>, how: ActOptions = {}): Promise<void> {
     let shown = false;
     await act(async (project) => {
-      const ticket = await work();
+      const ticket = await work(project);
       editor = null;
       showTicket(project, ticket);
       shown = true;
@@ -363,9 +363,10 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     const from = ticket.assignee;
     let gaveBack = false;
     return writeTicket(
-      async () => {
+      async (project) => {
         if (from !== null) {
-          await store.releaseTicket(ticket.id);
+          // Shown at once, so the card and a refused send's words follow GitHub even when the list cannot be read again.
+          showTicket(project, await store.releaseTicket(ticket.id));
           gaveBack = true;
         }
         const now = await store.sendTicket(ticket.id, person.login);
