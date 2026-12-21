@@ -12,13 +12,34 @@
 .tickets-screen h4 { margin: 0; }
 
 /* ---------- List beside the open ticket ---------- */
-.tickets-screen .split { display: grid; grid-template-columns: var(--size-side-column) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
-.tickets-screen .list-head { font-size: var(--font-size-s); font-weight: var(--font-weight-strong); color: var(--color-text-muted); margin: var(--space-3) 0 0; }
+.tickets-screen .split { display: grid; grid-template-columns: var(--size-list-column) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
 .tickets-screen .rows .grow { flex: 1; min-width: 0; }
-.tickets-screen .ticket-list > li { cursor: pointer; }
-.tickets-screen .rows > li.selected { background: var(--color-accent-soft); border-radius: var(--radius-s); padding-left: var(--space-2); padding-right: var(--space-2); }
-.tickets-screen .ticket-list .ticket-name { display: flex; align-items: center; gap: var(--space-2); flex: 1; min-width: 0; }
-.tickets-screen .ticket-list button.pick { font: inherit; color: inherit; text-align: left; border: 0; background: none; padding: 0; cursor: pointer; min-width: 0; }
+
+/* The summary and the search stay put; the groups scroll under them inside the card. */
+.tickets-screen .tk-list { display: flex; flex-direction: column; padding: 0; max-height: calc(var(--size-terminal-min) * 4.5); }
+.tickets-screen .tk-tools { display: grid; gap: var(--space-2); padding: var(--space-4); border-bottom: var(--border-width) solid var(--color-divider); }
+.tickets-screen .tk-summary { margin: 0; }
+.tickets-screen .tk-groups { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: var(--space-1); align-content: start; padding: var(--space-2) var(--space-2) var(--space-4); }
+
+/* A group of tickets: a heading that folds, with its count. */
+.tickets-screen .tk-group > summary { display: flex; align-items: center; gap: var(--space-2); min-height: var(--size-control-height-s); padding: 0 var(--space-2); border-radius: var(--radius-s); font-weight: var(--font-weight-strong); color: var(--color-text-muted); cursor: pointer; }
+.tickets-screen .tk-group > summary::before { content: "\25B8"; content: "\25B8" / ""; flex: none; width: var(--space-3); }
+.tickets-screen .tk-group[open] > summary::before { content: "\25BE"; content: "\25BE" / ""; }
+.tickets-screen .tk-group[open] > summary { margin-bottom: var(--space-1); }
+.tickets-screen .tk-group > summary:hover { background: var(--color-disabled-fill); }
+.tickets-screen .tk-group-note { margin: 0; padding: 0 var(--space-2) var(--space-2); color: var(--color-text-muted); }
+
+/* A ticket row: the title on one line (cut with an ellipsis), the facts on a second, smaller line. */
+.tickets-screen .tk-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-0); }
+.tickets-screen .tk-row { font: inherit; text-align: left; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); padding: var(--space-2); border: 0; border-radius: var(--radius-s); border-left: var(--focus-ring-width) solid transparent; background: none; color: var(--color-text); cursor: pointer; }
+.tickets-screen .tk-row:hover { background: var(--color-disabled-fill); }
+.tickets-screen .tk-row[aria-current="true"] { background: var(--color-accent-soft); border-left-color: var(--color-accent); }
+.tickets-screen .tk-row[aria-current="true"] .tk-title { font-weight: var(--font-weight-strong); }
+.tickets-screen .tk-line { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.tickets-screen .tk-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tickets-screen .tk-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); font-size: var(--font-size-s); color: var(--color-text-muted); }
+/* A dot between two plain facts on the second line ("1 of 3 answered · taken 2 days ago"); pills and tags need none. */
+.tickets-screen .tk-meta > span:not([class]) + span:not([class])::before { content: "\00B7\00A0\00A0"; content: "\00B7\00A0\00A0" / ""; }
 
 /* ---------- Notes ---------- */
 .tickets-screen .note { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-accent-soft); }
@@ -27,7 +48,7 @@
 .tickets-screen .note.ok { background: var(--color-success-soft); }
 .tickets-screen .note > :last-child { margin-bottom: 0; }
 
-/* ---------- Domain tags and source codes ---------- */
+/* ---------- Subject tags and source codes ---------- */
 .tickets-screen .tag { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-0) var(--space-2); border-radius: var(--radius-pill); font-size: var(--font-size-s); color: var(--color-text); white-space: nowrap; }
 .tickets-screen .tag.d1 { background: var(--color-tag-1); }
 .tickets-screen .tag.d2 { background: var(--color-tag-2); }

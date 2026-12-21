@@ -1,8 +1,7 @@
 /**
  * Ticket-and-question management (PRD sections 4.3 items 2-5, 4.4 items 1 and 5; section 5 screen 4; prototype
- * `screen-ticket-management`): the member's own list first (taken by or sent to them, their domains, everything else),
- * then per ticket its questions with their answered state and source, tags changed by hand, Take, Send, Reassign and
- * Release under the store's claim rule, Edit, Merge, Close as out of scope, Undo on a recorded answer, and Answer now.
+ * `screen-ticket-management`): the list of counted groups (ticket-list.ts), then per ticket its questions with their
+ * answered state and source, subjects changed by hand, Take, Send, Reassign and Release under the store's claim rule, Edit, Merge, Close as out of scope, Undo on a recorded answer, and Answer now.
  * "Pick up GitHub comments" starts the agent that turns members' GitHub comments into answers. Release 3: a research,
  * prototype or task ticket gets a launch control that opens an agent tab running its catalogue command (`launch/`).
  *
@@ -17,7 +16,8 @@ import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import { AGENT_SCREEN, noProjectLine } from '../../app/navigation';
 import type { ScreenParams } from '../../app/screens';
 import { asSentence } from '../../../shared/store';
-import { badge, button, dialog } from '../../theme/components';
+import { NOT_RECORDED, shortDate } from '../../project-summary/dates';
+import { badge, button, dialog, pageTitle } from '../../theme/components';
 import {
   closeAsOutOfScope,
   declaredDomains,
@@ -31,12 +31,11 @@ import {
   choice,
   codeChip,
   DAMAGED_TICKET_HINT,
-  domainTags,
   el,
-  kindBadge,
   kindChoice,
   messageOf,
   note,
+  subjectTags,
   textArea,
   textField,
   type Content,
@@ -45,10 +44,11 @@ import { OWN_TIME_SCREEN } from '../own-time/agent-panel';
 import type { QuestionView } from '../own-time/ticket';
 import { startCommentPickup, startPrdWriter } from './agents';
 import { launchControl, launchState, startKindAgent, type Launch } from './launch/launch';
+import { personName, personOr, personWords } from './person-words';
+import { createFolding, focusSearch, keepPlace, needBadge, ticketList } from './ticket-list';
+import { firstTicket, groupTickets, isLeftOut, isMerged } from './ticket-groups';
 import {
   answerLine,
-  firstTicket,
-  groupTickets,
   isMine,
   lockedByOther,
   NO_DOMAIN,
@@ -74,8 +74,8 @@ export interface TicketsDeps {
 }
 
 const NO_PROJECT = noProjectLine('to see its tickets');
-const NO_TICKETS = 'No tickets yet. They appear here once the grilling agent has built the map.';
-const NO_MATCH = 'No ticket matches your search.';
+const PURPOSE = 'A ticket is a group of questions on one topic.';
+const NO_TICKETS = 'No tickets yet. They appear here once the interview agent has built the map.';
 const ARCHIVED = 'The repository is archived: everything stays readable and nothing can change.';
 const REASSIGN_HINT = 'Any member can reassign a ticket nobody has answered yet.';
 const PICKUP_STARTED = 'The comment pickup runs in its own tab. The answers appear here when it finishes.';
@@ -109,6 +109,15 @@ function picker(label: string, placeholder: string, options: ReadonlyArray<reado
   return select;
 }
 
+/** The subject as the page names it: the choice that opens a ticket to everybody reads "anyone". */
+const subjectName = (tag: string): string => (tag === NO_DOMAIN ? 'anyone' : tag);
+
+/** ", 14 Oct"; nothing when the day cannot be read. */
+function onDay(when: string): Content[] {
+  const day = shortDate(when);
+  return day === NOT_RECORDED ? [] : [`, ${day}`];
+}
+
 export function mountTickets(container: HTMLElement, params: ScreenParams, deps: TicketsDeps): () => void {
   const { store, grillo, navigate } = deps;
   const root = el('div', 'tickets-screen');
@@ -119,6 +128,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   let busy = false;
   let actionError: string | null = null;
   let search = '';
+  const folding = createFolding();
   let selected: number | null = /^[1-9][0-9]*$/.test(params['ticket'] ?? '') ? Number(params['ticket']) : null;
   let detail: TicketDetail | null = null;
   let detailError: string | null = null;
@@ -148,7 +158,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   function pickSelected(view: TicketsView): Ticket | undefined {
     const kept = currentTicket(view);
     if (kept) return kept;
-    const first = firstTicket(groupTickets(view.tickets, view.member));
+    const first = firstTicket(groupTickets(view));
     selected = first?.id.number ?? null;
     return first;
   }
@@ -358,92 +368,43 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     });
   }
 
-  // ---------- The list ----------
-
-  function listRow(ticket: Ticket, view: TicketsView, declared: string[]): HTMLElement {
-    const label: Content[] = [ticket.title];
-    if (ticket.state === 'open' && lockedByOther(ticket, view.member)) label.push(el('span', 'muted', [` · ${ticket.assignee}`]));
-    const pick = el('button', 'pick', label);
-    pick.type = 'button';
-    const marks = ticket.damaged === undefined ? domainTags(ticket, declared) : [badge('Damaged', 'warn')];
-    // As the prototype's states do: the kind beside the title, and a damaged ticket's row says only that it is damaged.
-    const name = el('span', 'ticket-name', [pick, ...(ticket.damaged === undefined ? [kindBadge(ticket.kind)] : [])]);
-    // On the wrapper, so the badge and the empty part beside the title select too; the button's click and keys reach it.
-    name.addEventListener('click', () => select(ticket));
-    const row = el('li', ticket.id.number === selected ? 'selected' : '', [name, el('span', 'row', marks)]);
-    if (ticket.id.number === selected) pick.setAttribute('aria-current', 'true');
-    return row;
-  }
-
-  function listCard(view: TicketsView, declared: string[]): HTMLElement {
-    const field = el('input', '');
-    field.type = 'search';
-    field.placeholder = 'Search tickets';
-    field.value = search;
-    field.setAttribute('aria-label', 'Search tickets');
-    field.addEventListener('input', () => {
-      search = field.value;
-      draw();
-      const again = root.querySelector<HTMLInputElement>('input[type="search"]');
-      again?.focus();
-      again?.setSelectionRange(search.length, search.length);
-    });
-    const groups = groupTickets(view.tickets, view.member, search);
-    const parts: HTMLElement[] = [field];
-    const sections: Array<[string, Ticket[]]> = [
-      ['Taken by you or sent to you', groups.mine],
-      ['Your domains', groups.domains],
-      ['Everything else', groups.others],
-      ['Closed', groups.closed],
-    ];
-    for (const [heading, tickets] of sections) {
-      if (tickets.length === 0) continue;
-      parts.push(
-        el('p', 'list-head', [heading]),
-        el(
-          'ul',
-          'rows small ticket-list',
-          tickets.map((ticket) => listRow(ticket, view, declared)),
-        ),
-      );
-    }
-    if (parts.length === 1) parts.push(el('p', 'small muted', [NO_MATCH]));
-    return el('div', 'card', parts);
-  }
-
   // ---------- The open ticket ----------
 
   function statusBadge(ticket: Ticket, view: TicketsView, questions: QuestionView[] | null): HTMLElement {
-    if (ticket.state === 'closed') {
+    if (isMerged(ticket)) {
       const into = view.tickets.find(({ id }) => id.number === ticket.duplicateOf);
-      if (ticket.duplicateOf !== null) return badge(`Closed · merged into ${into?.title ?? `ticket ${ticket.duplicateOf}`}`, 'ok');
-      if (questions !== null && questions.length > 0 && questions.every((question) => question.answered)) {
-        return badge('Closed · all questions answered', 'ok');
-      }
-      return badge('Closed', 'ok');
+      return badge(`Merged into ${into?.title ?? `ticket ${ticket.duplicateOf}`}`);
     }
-    if (ticket.assignee === null) return badge('Not assigned');
-    if (isMine(ticket, view.member)) return badge('Assigned to you', 'info');
-    return badge(`Locked · assigned to ${ticket.assignee}`, 'warn');
+    if (isLeftOut(ticket, view.map)) return badge('Left out of scope');
+    if (ticket.state === 'closed') {
+      const allAnswered = questions !== null && questions.length > 0 && questions.every((question) => question.answered);
+      return badge(allAnswered ? 'Settled · all questions answered' : 'Settled', 'ok');
+    }
+    if (ticket.assignee === null) return badge('Free');
+    if (isMine(ticket, view.member)) return badge('With you', 'info');
+    const holder = personWords(ticket.assignee, view.project.members);
+    const status = badge(`With ${holder.text}`, 'info');
+    status.title = holder.hover;
+    return status;
   }
 
   function tagsRow(ticket: Ticket, declared: string[], canChange: boolean): HTMLElement {
-    const tags = domainTags(ticket, declared);
+    const tags = subjectTags(ticket, declared);
     if (canChange && (ticket.noDomain || ticket.domains.length > 0)) {
       const names = ticket.noDomain ? [NO_DOMAIN] : ticket.domains;
       tags.forEach((tag, index) => {
         const remove = el('button', '', ['×']);
         remove.type = 'button';
         remove.disabled = busy;
-        remove.setAttribute('aria-label', `Remove ${names[index]}`);
+        remove.setAttribute('aria-label', `Remove ${subjectName(names[index])}`);
         remove.addEventListener('click', () => void writeTicket(() => store.tagTicketByHand(ticket.id, withoutTag(ticket, names[index]))));
         tag.append(remove);
       });
     }
-    const parts: Content[] = [el('span', 'small strong muted', ['Domains']), ...tags];
+    const parts: Content[] = [el('span', 'small strong muted', ['Subjects']), ...tags];
     const choices = tagChoices(ticket, declared);
     if (canChange && choices.length > 0) {
-      const add = picker('Add a domain tag', 'Add a domain…', choices.map((domain) => [domain, domain] as const));
+      const add = picker('Add a subject', 'Add a subject…', choices.map((domain) => [domain, subjectName(domain)] as const));
       add.disabled = busy;
       add.addEventListener('change', () => {
         const tag = add.value;
@@ -459,10 +420,13 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     label: string,
     placeholder: string,
     members: readonly Member[],
-    me: Member,
+    { member: me, project: { members: everyone } }: TicketsView,
     run: (login: string) => Promise<unknown>,
   ): HTMLElement[] {
-    const options = members.map((member) => [member.login, sameLogin(member.login, me.login) ? `${member.login} (you)` : member.login] as const);
+    const options = members.map(({ login }) => {
+      const { text } = personWords(login, everyone);
+      return [login, sameLogin(login, me.login) ? `${text} (you)` : text] as const;
+    });
     const pick = picker(`${label} to`, placeholder, options);
     pick.disabled = busy;
     const go = button(label, { disabled: true, onClick: () => void write(() => run(pick.value)) });
@@ -481,7 +445,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   function claimRows(ticket: Ticket, view: TicketsView, answered: boolean): HTMLElement[] {
     const { member, project } = view;
     const others = project.members.filter((candidate) => !sameLogin(candidate.login, member.login));
-    const launch = launchControl(launchState(ticket, member, agents), ticket, { busy, onLaunch: (chosen) => void launchAgent(ticket, chosen) });
+    const launch = launchControl(launchState(ticket, member, agents, project.members), ticket, { busy, onLaunch: (chosen) => void launchAgent(ticket, chosen) });
     const first: HTMLElement[] = launch.button ? [launch.button] : [];
     const hint: HTMLElement[] = launch.hint ? [launch.hint] : [];
     if (ticket.assignee === null) {
@@ -490,7 +454,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
         disabled: busy,
         onClick: () => void writeTicket(() => store.claimTicket(ticket.id)),
       });
-      const send = memberAction('Send', 'Send to…', others, member, (login) => store.sendTicket(ticket.id, login));
+      const send = memberAction('Send', 'Send to…', others, view, (login) => store.sendTicket(ticket.id, login));
       return [el('div', 'row', [...first, take, ...send, el('span', 'spacer'), ...manageActions(ticket, view)]), ...hint];
     }
 
@@ -501,7 +465,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
         el('div', 'row', [
           ...first,
           release,
-          el('span', 'small muted', ['Back to the pool, unlocked.']),
+          el('span', 'small muted', ['Makes the ticket free again: anyone can take it.']),
           el('span', 'spacer'),
           ...manageActions(ticket, view),
         ]),
@@ -512,7 +476,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
         el('div', 'row', [
           ...first,
           button('Take', { disabled: true }),
-          el('span', 'reason', [`Assigned to ${ticket.assignee}. You can still read and discuss it.`]),
+          el('span', 'reason', ['With ', personName(ticket.assignee, project.members), '. You can still read and discuss it.']),
         ]),
         ...hint,
       );
@@ -522,7 +486,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     } else {
       const holder = ticket.assignee;
       const targets = project.members.filter((candidate) => !sameLogin(holder, candidate.login));
-      const reassign = memberAction('Reassign', 'Reassign to…', targets, member, (login) => store.reassignTicket(ticket.id, login));
+      const reassign = memberAction('Reassign', 'Reassign to…', targets, view, (login) => store.reassignTicket(ticket.id, login));
       rows.push(el('div', 'row', [...reassign, el('span', 'small muted', [REASSIGN_HINT])]));
     }
     return rows;
@@ -534,9 +498,10 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     const line = answerLine(answer, view.sources);
     const parts: Content[] = [`Answer: ${line.text} `];
     if (line.viaGithub) {
-      parts.push('Source: ', el('strong', '', [line.origin ?? '']), ` · recorded by ${line.recordedBy}`);
+      parts.push('Source: ', el('strong', '', [personOr(line.writtenBy, 'a member', view.project.members), ', via GitHub', ...onDay(line.when)]));
+      parts.push(' · recorded by ', personOr(line.recordedBy, 'an unknown member', view.project.members));
     } else {
-      parts.push(`Recorded by ${line.recordedBy}, ${line.day}`);
+      parts.push('Recorded by ', personOr(line.recordedBy, 'an unknown member', view.project.members), ...onDay(line.when));
       if (line.sources.length > 0) parts.push(' · source');
     }
     for (const code of line.sources) parts.push(' ', codeChip(code));
@@ -561,14 +526,14 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     );
   }
 
-  function discussionPanel(discussions: Discussion[]): HTMLElement {
+  function discussionPanel(discussions: Discussion[], view: TicketsView): HTMLElement {
     if (discussions.length === 0) return el('p', 'small muted', ['No discussion recorded for this ticket yet.']);
     return el(
       'div',
       'stack',
       discussions.map((discussion) =>
         el('div', 'stack', [
-          el('p', 'small strong m0', [`${discussion.question} · recorded by ${discussion.who}, ${discussion.when.slice(0, 10)}`]),
+          el('p', 'small strong m0', [`${discussion.question} · recorded by `, personOr(discussion.who, 'an unknown member', view.project.members), ...onDay(discussion.when)]),
           el(
             'div',
             'transcript',
@@ -579,19 +544,20 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     );
   }
 
-  function githubNote(questions: QuestionView[]): HTMLElement | null {
+  function githubNote(questions: QuestionView[], view: TicketsView): HTMLElement | null {
     const recorders = new Set<string>();
     for (const question of questions) {
       if (question.answer?.via === 'github' && typeof question.answer.who === 'string') recorders.add(question.answer.who);
     }
     if (recorders.size === 0) return null;
-    return el('p', 'small muted', [`Recorded from GitHub comments by ${[...recorders].join(', ')}. Any member can undo it.`]);
+    const names = [...recorders].flatMap((login, index) => [...(index === 0 ? [] : [', ']), personName(login, view.project.members)]);
+    return el('p', 'small muted', ['Recorded from GitHub comments by ', ...names, '. Any member can undo it.']);
   }
 
   /** Prototype state `damaged-ticket`: the ticket the store could not read, with why, and nothing to act on. */
   function damagedCard(ticket: Ticket, damaged: string): HTMLElement {
     return el('div', 'card stack', [
-      el('div', 'row', [el('h3', 'm0', [ticket.title]), kindBadge(ticket.kind), badge('Damaged', 'warn')]),
+      el('div', 'row', [el('h3', 'm0', [ticket.title]), badge('Damaged', 'warn')]),
       note(`Grillo cannot read this ticket: ${asSentence(damaged)} ${DAMAGED_TICKET_HINT}`, 'warn'),
     ]);
   }
@@ -603,7 +569,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     const archived = view.project.archived;
     const open = ticket.state === 'open';
     const parts: HTMLElement[] = [
-      el('div', 'row', [el('h3', 'm0', [ticket.title]), kindBadge(ticket.kind), statusBadge(ticket, view, questions)]),
+      el('div', 'row', [el('h3', 'm0', [ticket.title]), ...needBadge(ticket), statusBadge(ticket, view, questions)]),
       tagsRow(ticket, declared, open && !archived),
     ];
     if (open && !archived) parts.push(...claimRows(ticket, view, questions?.some((question) => question.answered) ?? false));
@@ -617,7 +583,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
       return el('div', 'card stack', parts);
     }
     parts.push(questionRows(ticket, view, questions, !archived));
-    const fromGithub = githubNote(questions);
+    const fromGithub = githubNote(questions, view);
     if (fromGithub) parts.push(fromGithub);
     const toggle = button(showDiscussion ? 'Hide discussion' : 'Show discussion (word for word)', {
       onClick: () => {
@@ -635,7 +601,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
       );
     }
     parts.push(el('div', 'row', footer));
-    if (showDiscussion && ready) parts.push(discussionPanel(ready.discussions));
+    if (showDiscussion && ready) parts.push(discussionPanel(ready.discussions, view));
     return el('div', 'card stack', parts);
   }
 
@@ -662,6 +628,25 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     return note([el('div', 'row', parts)], 'ok');
   }
 
+  function listColumn(view: TicketsView): HTMLElement {
+    return ticketList({
+      view,
+      search,
+      selected,
+      folding,
+      onSearch(typed) {
+        search = typed;
+        draw();
+      },
+      onClearSearch() {
+        search = '';
+        draw();
+        focusSearch(root);
+      },
+      onSelect: select,
+    });
+  }
+
   function drawReady(project: ProjectId, view: TicketsView): HTMLElement[] {
     const parts: HTMLElement[] = [];
     if (view.project.archived) parts.push(note(ARCHIVED, 'warn'));
@@ -679,21 +664,23 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     const side: HTMLElement = ticket
       ? ticketCard(ticket, view, declared, project)
       : el('div', 'card', [el('p', 'muted', ['Pick a ticket from the list.'])]);
-    parts.push(el('div', 'split', [listCard(view, declared), side]));
+    parts.push(el('div', 'split', [listColumn(view), side]));
     return parts;
   }
 
   function draw(): void {
     if (disposed) return;
-    switch (phase.name) {
+    keepPlace(root, () => root.replaceChildren(pageTitle({ title: 'Tickets', sub: PURPOSE }), ...drawPhase(phase)));
+  }
+
+  function drawPhase(now: Phase): HTMLElement[] {
+    switch (now.name) {
       case 'loading':
-        root.replaceChildren(el('p', 'muted', ['Loading the tickets…']));
-        return;
+        return [el('p', 'muted', ['Loading the tickets…'])];
       case 'failed':
-        root.replaceChildren(note(phase.message, 'err'));
-        return;
+        return [note(now.message, 'err')];
       case 'ready':
-        root.replaceChildren(...drawReady(phase.project, phase.view));
+        return drawReady(now.project, now.view);
     }
   }
 

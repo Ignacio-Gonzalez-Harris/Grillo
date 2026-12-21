@@ -16,6 +16,7 @@ const ME: Member = {
   joinedAt: null,
   status: 'joined',
 };
+const MEMBERS: Member[] = [ME, { ...ME, login: 'ben-example', name: 'Ben Example' }];
 
 function ticket(extra: Partial<Ticket> = {}): Ticket {
   return {
@@ -77,27 +78,27 @@ describe('launchFor: which ticket kinds get a launch control', () => {
 describe('launchState: whether the control may launch now', () => {
   it('a research, prototype or task ticket nobody holds and no tab runs can launch', () => {
     for (const kind of ['research', 'prototype', 'task'] as const) {
-      expect(launchState(ticket({ kind }), ME, []).name).toBe('ready');
+      expect(launchState(ticket({ kind }), ME, [], MEMBERS).name).toBe('ready');
     }
   });
 
   it('a grilling ticket, a closed ticket or a ticket of an unknown kind has no control at all', () => {
-    expect(launchState(ticket({ kind: 'grilling' }), ME, []).name).toBe('none');
-    expect(launchState(ticket({ state: 'closed' }), ME, []).name).toBe('none');
-    expect(launchState(ticket({ kind: 'unknown-kind' as Ticket['kind'] }), ME, []).name).toBe('none');
+    expect(launchState(ticket({ kind: 'grilling' }), ME, [], MEMBERS).name).toBe('none');
+    expect(launchState(ticket({ state: 'closed' }), ME, [], MEMBERS).name).toBe('none');
+    expect(launchState(ticket({ kind: 'unknown-kind' as Ticket['kind'] }), ME, [], MEMBERS).name).toBe('none');
   });
 
   it('a ticket held by a member, me included, cannot be launched, and says who holds it', () => {
-    expect(launchState(ticket({ assignee: 'ben-example' }), ME, [])).toMatchObject({ name: 'held', reason: 'Assigned to ben-example. A ticket already held by an agent or a member cannot be launched again.' });
-    expect(launchState(ticket({ assignee: 'ADA-example' }), ME, [])).toMatchObject({ name: 'held', reason: 'Assigned to you. A ticket already held by an agent or a member cannot be launched again.' });
+    expect(launchState(ticket({ assignee: 'ben-example' }), ME, [], MEMBERS)).toMatchObject({ name: 'held', reason: 'With Ben Example. A ticket already held by an agent or a member cannot be launched again.' });
+    expect(launchState(ticket({ assignee: 'ADA-example' }), ME, [], MEMBERS)).toMatchObject({ name: 'held', reason: 'With you. A ticket already held by an agent or a member cannot be launched again.' });
   });
 
   it('a ticket whose agent tab still runs cannot be launched again, and names the tab', () => {
-    expect(launchState(ticket(), ME, [agent()])).toMatchObject({ name: 'held', reason: 'Running in the Research · Sample ticket 5 tab.' });
+    expect(launchState(ticket(), ME, [agent()], MEMBERS)).toMatchObject({ name: 'held', reason: 'Running in the Research · Sample ticket 5 tab.' });
   });
 
   it('a tab of another kind or for another ticket does not hold it', () => {
     const others = [agent({ kind: 'grilling', title: 'Research · Sample ticket 5' }), agent({ title: 'Research · Sample ticket 6' })];
-    expect(launchState(ticket(), ME, others).name).toBe('ready');
+    expect(launchState(ticket(), ME, others, MEMBERS).name).toBe('ready');
   });
 });

@@ -50,17 +50,34 @@ export function mapCard(heading: string, lines: readonly string[] | string, empt
 const TAG_COLOURS = 4;
 
 /**
- * The domain tags of a ticket. Each declared domain gets the tag colour of its place in the declared order, cycled
- * over the four (tokens.css, Domain tag chips); a domain nobody declares takes the next places after them.
+ * One tag for each domain. Each declared domain gets the tag colour of its place in the declared order, cycled over the
+ * four (tokens.css, Subject tag chips); a domain nobody declares takes the next places after them.
  */
-export function domainTags(ticket: Ticket, declared: readonly string[]): HTMLElement[] {
-  if (ticket.noDomain) return [el('span', 'tag none', ['no domain'])];
-  if (ticket.domains.length === 0) return [el('span', 'muted small', ['untagged'])];
+function colouredTags(domains: readonly string[], declared: readonly string[]): HTMLElement[] {
   const order = [...declared];
-  return ticket.domains.map((domain) => {
+  return domains.map((domain) => {
     if (!order.includes(domain)) order.push(domain);
     return el('span', `tag d${(order.indexOf(domain) % TAG_COLOURS) + 1}`, [domain]);
   });
+}
+
+/** The domain tags of a ticket, in the words of the screens that are not redesigned yet. */
+export function domainTags(ticket: Ticket, declared: readonly string[]): HTMLElement[] {
+  if (ticket.noDomain) return [el('span', 'tag none', ['no domain'])];
+  if (ticket.domains.length === 0) return [el('span', 'muted small', ['untagged'])];
+  return colouredTags(ticket.domains, declared);
+}
+
+/** The subjects of a ticket, in the words of the redesign (docs/ADRs/adr-ux-redesign.md, section 1). */
+export function subjectTags(ticket: Ticket, declared: readonly string[]): HTMLElement[] {
+  if (ticket.noDomain) {
+    const anyone = el('span', 'tag none', ['anyone']);
+    anyone.title = 'Fits nobody’s subject, so anyone can take it';
+    return [anyone];
+  }
+  if (ticket.domains.length > 0) return colouredTags(ticket.domains, declared);
+  // Sorting is for open tickets: a settled one without a subject is simply none.
+  return ticket.state === 'open' ? [badge('Not sorted yet')] : [];
 }
 
 /** What a member does about a ticket the store could not read (prototype state `damaged-ticket`). */

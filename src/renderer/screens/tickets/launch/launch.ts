@@ -10,6 +10,7 @@ import type { GrilloApi } from '../../../../shared/ipc';
 import type { Member, Ticket } from '../../../../main/store/types';
 import { button } from '../../../theme/components';
 import { el } from '../../map/view';
+import { personWords } from '../person-words';
 import { isMine } from '../tickets-data';
 
 export interface Launch {
@@ -57,8 +58,8 @@ export type LaunchState =
   | { name: 'ready'; launch: Launch }
   | { name: 'held'; launch: Launch; reason: string };
 
-/** Whether an open ticket shows a launch control, and whether it may launch now given the running agent tabs. */
-export function launchState(ticket: Ticket, member: Member, agents: readonly AgentInfo[]): LaunchState {
+/** Whether an open ticket shows a launch control, and whether it may launch now given the running agent tabs; `members` name its holder. */
+export function launchState(ticket: Ticket, member: Member, agents: readonly AgentInfo[], members: readonly Member[]): LaunchState {
   const launch = launchFor(ticket.kind);
   if (launch === null || ticket.state !== 'open') return { name: 'none' };
   const tab = launch.title(ticket.title);
@@ -66,8 +67,8 @@ export function launchState(ticket: Ticket, member: Member, agents: readonly Age
     return { name: 'held', launch, reason: `Running in the ${tab} tab.` };
   }
   if (ticket.assignee !== null) {
-    const holder = isMine(ticket, member) ? 'you' : ticket.assignee;
-    return { name: 'held', launch, reason: `Assigned to ${holder}. ${HELD}` };
+    const holder = isMine(ticket, member) ? 'you' : personWords(ticket.assignee, members).text;
+    return { name: 'held', launch, reason: `With ${holder}. ${HELD}` };
   }
   return { name: 'ready', launch };
 }

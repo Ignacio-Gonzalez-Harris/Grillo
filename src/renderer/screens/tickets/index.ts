@@ -7,6 +7,7 @@ import { mountTickets } from './tickets-screen';
 
 export const id = 'tickets';
 export const title = 'Tickets';
+export const ownPageTitle = true;
 
 export function mount(el: HTMLElement, params: ScreenParams, shell: ShellContext): () => void {
   return mountTickets(el, params, {
