@@ -38,7 +38,7 @@ export interface PageActions {
   newProject(): void;
   openSettings(): void;
   join(invitation: Invitation): void;
-  open(project: ProjectId): void;
+  open(row: ProjectRow): void;
   checkAgain(): void;
   /** Reads the page again from the start, after a list that could not be read. */
   reload(): void;
@@ -234,7 +234,7 @@ function projectRow(row: ProjectRow, state: PageState, main: MainAction, actions
   const head = element('span', ['row'], [element('span', ['project-name'], [name]), visibilitySlot(row, state.isPublic)]);
   const about = element('div', ['grow'], [head]);
   const item = element('li', [], [about]);
-  const open = () => actions.open(id);
+  const open = () => actions.open(row);
 
   if (damaged !== null) {
     head.append(badge('Needs repair', 'err'));

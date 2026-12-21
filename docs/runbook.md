@@ -305,8 +305,9 @@ The first page once set-up is done, and the one shown whenever no project is ope
   helper** copies the project's GitHub address and the reason, to send to whoever can repair it.
 - **"Set-up not finished"** means the grilling agent of a new project was refused, for example because Claude Code was
   missing. **Finish set-up** shows the failed step with its reason, "Try again" and "Open the map", also after
-  closing Grillo and even if the project's folder never opened. Once the agent has started, or the project has a map,
-  the row is an ordinary one. The refusals are kept in the app data folder's `settings.json` under
+  closing Grillo and even if the project's folder never opened. Once the agent has started, the row is an ordinary one.
+  If the project has a map by now, the row still says "Set-up not finished", because drawing the page does not look for
+  a map; pressing **Finish set-up** once opens the map, and the row is an ordinary one from then on. The refusals are kept in the app data folder's `settings.json` under
   `unstartedGrillingAgents`.
 - **Nothing yet:** the page explains Grillo in three steps and shows your GitHub name with **Copy**, for the person who
   will invite you. **Check again** looks for an invitation.

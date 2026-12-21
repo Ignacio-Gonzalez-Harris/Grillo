@@ -17,7 +17,7 @@ import { UNFINISHED_PARAM, unstartedAgentOf } from '../project-creation/unstarte
 import { messageOf } from '../project-creation/view';
 import { showJoinedPage } from './joined-page';
 import { projectsPage, showVisibility, type JoinProblem, type PageActions, type PageState } from './page';
-import { readProjects, type ProjectsReading } from './read';
+import { readProjects, type ProjectRow, type ProjectsReading } from './read';
 
 export interface ProjectsDeps {
   store: Store;
@@ -51,7 +51,7 @@ export function mountProjects(container: HTMLElement, { store, grillo, navigate 
     newProject: () => navigate(NEW_PROJECT_SCREEN),
     openSettings: () => navigate(SETTINGS_SCREEN),
     join: (invitation) => void join(invitation),
-    open: (project) => void open(project),
+    open: (row) => void open(row),
     checkAgain() {
       checking = true;
       draw();
@@ -141,14 +141,17 @@ export function mountProjects(container: HTMLElement, { store, grillo, navigate 
     });
   }
 
-  /** Opens a project; one whose agent was never started opens on that failed step instead. */
-  async function open(project: ProjectId): Promise<void> {
+  /**
+   * Opens a project; one whose agent was never started opens on that failed step instead. A closed one always opens:
+   * nothing can be started in it.
+   */
+  async function open({ id: project, closed }: ProjectRow): Promise<void> {
     if (opening !== null) return;
     opening = project;
     openProblem = null;
     draw();
     try {
-      const unfinished = (await unstartedAgentOf(store, grillo, project)) !== null;
+      const unfinished = closed !== true && (await unstartedAgentOf(store, grillo, project)) !== null;
       if (!unfinished) await store.openProjectFolder(project);
       if (!listsShown()) return;
       if (unfinished) navigate(NEW_PROJECT_SCREEN, { [UNFINISHED_PARAM]: project });

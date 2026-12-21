@@ -598,6 +598,20 @@ describe('projects: starting the grilling agent again', () => {
     expect(text(rowOf(root, 'sample-project-1').querySelector('.project-status'))).toContain('· created 22 Oct 2026');
   });
 
+  it('opens a closed project whose set-up never finished on the map, since nothing can be started in it any more', async () => {
+    const context = app({ failAgentStarts: 1 });
+    const { store, root, starts, navigate } = context;
+    await refusedStart(context);
+    await store.archiveProject(PROJECT);
+
+    await context.openProjects();
+    click(rowOf(root, 'sample-project-1'), 'Open');
+    await until(() => navigate.mock.calls.length > 0, 'the project to open');
+
+    expect(navigate.mock.calls).toEqual([['map', { project: PROJECT }]]);
+    expect(starts).toEqual([]);
+  });
+
   it('goes straight to the map, starting nothing, when the project has a map by now', async () => {
     const context = app({ failAgentStarts: 1 });
     const { store, root, starts, navigate, settings } = context;
