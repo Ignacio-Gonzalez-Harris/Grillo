@@ -3,6 +3,7 @@
  * member left the creation screen, or closed Grillo (PRD section 4.2). An entry goes as soon as the agent starts.
  */
 import type { IsoDateTime, ProjectId } from '../../../main/store/types';
+import type { Store } from '../../../main/store/store';
 import type { GrilloApi } from '../../../shared/ipc';
 import type { SettingValue } from '../../../shared/store';
 
@@ -26,6 +27,9 @@ function isUnstartedAgent(value: unknown): value is UnstartedAgent {
   return TEXT_FIELDS.every((name) => typeof entry?.[name] === 'string');
 }
 
+/** The New project screen opened with `{ unfinished: '<owner>/<repo>' }` shows that project's refused start. */
+export const UNFINISHED_PARAM = 'unfinished';
+
 /** Every refused start; anything else the settings file holds there is ignored. */
 export async function readUnstartedAgents(grillo: GrilloApi): Promise<UnstartedAgent[]> {
   const stored: unknown = await grillo.invoke('settings:get', { key: UNSTARTED_AGENTS_KEY, defaultValue: [] });
@@ -43,6 +47,19 @@ export async function rememberUnstartedAgent(grillo: GrilloApi, unstarted: Unsta
   const earlier = entries.find(({ project }) => project === unstarted.project);
   const others = entries.filter((entry) => entry !== earlier);
   await write(grillo, [{ ...unstarted, at: earlier?.at ?? unstarted.at }, ...others]);
+}
+
+/** The refused start to try again for this project; none once the project has a map, however it came by one. */
+export async function unstartedAgentOf(store: Store, grillo: GrilloApi, project: ProjectId): Promise<UnstartedAgent | null> {
+  const unstarted = (await readUnstartedAgents(grillo)).find((entry) => entry.project === project);
+  if (!unstarted) return null;
+  const hasMap = await store.getMap(project).then(
+    () => true,
+    () => false,
+  );
+  if (!hasMap) return unstarted;
+  await forgetUnstartedAgent(grillo, project);
+  return null;
 }
 
 export async function forgetUnstartedAgent(grillo: GrilloApi, project: ProjectId): Promise<void> {

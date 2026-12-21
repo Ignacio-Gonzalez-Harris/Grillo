@@ -1,0 +1,365 @@
+/**
+ * Draws the Projects page (prototype `screen-projects`): the invitations first, then the projects of this laptop, one
+ * plain row each. It only builds elements from what it is given; projects.ts reads and acts.
+ */
+import type { Invitation, IsoDateTime, ProjectId } from '../../../main/store/types';
+import { asSentence } from '../../../shared/store';
+import type { IdentityFailure } from '../../../shared/tools';
+import { NOT_RECORDED, wordedDate } from '../../project-summary/dates';
+import { badge, button, element, emptyState, errorCard, loadingLine, pageTitle, type ButtonOptions, type Content } from '../../theme/components';
+import { copyButton } from '../../theme/copy-button';
+import type { ProjectRow, ProjectsReading } from './read';
+
+/** Why "Join project" did not work: the invitation is gone for good, or something that may pass. */
+export interface JoinProblem {
+  gone: boolean;
+  message: string;
+}
+
+export interface PageState {
+  /** Null while the lists are read for the first time. */
+  reading: ProjectsReading | null;
+  /** The invitation being accepted. */
+  joining: Invitation['id'] | null;
+  joinProblems: ReadonlyMap<Invitation['id'], JoinProblem>;
+  /** The project being opened. */
+  opening: ProjectId | null;
+  openProblem: { project: ProjectId; message: string } | null;
+  /** True while "Check again" looks for an invitation. */
+  checking: boolean;
+  /** How long ago the invitations were read, in words. */
+  checkedText: string;
+  /** Whether anyone can read the project, for those GitHub has answered about. */
+  isPublic: ReadonlyMap<ProjectId, boolean>;
+  closedUnfolded: boolean;
+}
+
+export interface PageActions {
+  newProject(): void;
+  openSettings(): void;
+  join(invitation: Invitation): void;
+  open(project: ProjectId): void;
+  checkAgain(): void;
+  /** Reads the page again from the start, after a list that could not be read. */
+  reload(): void;
+  unfoldClosed(unfolded: boolean): void;
+}
+
+type ConnectedReading = Extract<ProjectsReading, { connected: true }>;
+
+/** Gives the look of the page's one filled button to the first control that asks, and to no other. */
+type MainAction = () => ButtonOptions['variant'];
+
+function oneMainAction(): MainAction {
+  let taken = false;
+  return () => {
+    if (taken) return undefined;
+    taken = true;
+    return 'primary';
+  };
+}
+
+const PLACEHOLDER_ROWS = 3;
+const HOW_GRILLO_WORKS = ['Describe your idea', 'Answer questions with your team', 'Get the PRD'];
+const NOT_CONNECTED_REASON_ID = 'projects-not-connected';
+const INVITATIONS_TITLE_ID = 'projects-invitations';
+
+const NOT_CONNECTED_DETAILS: Record<IdentityFailure, string> = {
+  'not-installed': 'GitHub’s command-line tool (gh) was not found on this laptop.',
+  'signed-out': 'GitHub’s command-line tool (gh) is not signed in to GitHub.',
+  failed: 'GitHub’s command-line tool (gh) did not say who is signed in to GitHub.',
+};
+
+/** " · created 2 days ago"; nothing when the date cannot be read. */
+function dated(iso: IsoDateTime, before = ''): Content {
+  const words = wordedDate(iso);
+  return words === NOT_RECORDED ? [] : [element('span', ['muted'], [` · ${before}${words}`])];
+}
+
+const idOf = ({ repository }: Invitation): ProjectId => `${repository.owner}/${repository.name}`;
+
+function named(label: string, control: HTMLButtonElement): HTMLButtonElement {
+  control.setAttribute('aria-label', label);
+  return control;
+}
+
+function titleRow(actions: HTMLElement[], reason?: HTMLElement): HTMLElement {
+  const row = pageTitle({ title: 'Projects', ...(actions.length > 0 ? { actions } : {}) });
+  if (reason) row.append(reason);
+  return row;
+}
+
+function loadingCard(): HTMLElement {
+  const bars = Array.from({ length: PLACEHOLDER_ROWS }, () =>
+    element('li', [], [element('div', ['grow'], [element('span', ['bar', 'name'])]), element('span', ['bar', 'button'])]),
+  );
+  const placeholders = element('ul', ['rows', 'placeholder-rows'], bars);
+  placeholders.setAttribute('aria-hidden', 'true');
+  const card = element('div', ['card', 'stack'], [loadingLine('Loading your projects and invitations…'), placeholders]);
+  card.setAttribute('aria-busy', 'true');
+  return card;
+}
+
+function notConnectedPage(reason: IdentityFailure, actions: PageActions): HTMLElement[] {
+  const newProject = button('New project', { disabled: true });
+  newProject.setAttribute('aria-describedby', NOT_CONNECTED_REASON_ID);
+  const why = element('p', ['reason'], ['GitHub is not connected.']);
+  why.id = NOT_CONNECTED_REASON_ID;
+  return [
+    titleRow([newProject], why),
+    errorCard({
+      happened: 'GitHub is not connected',
+      advice:
+        'Your projects are kept on GitHub, so Grillo cannot show them, open an invitation or create a project until GitHub is connected again. Nothing is lost. Open Settings to see what is not connected.',
+      recovery: button('Open Settings', { variant: 'primary', onClick: actions.openSettings }),
+      technicalDetails: NOT_CONNECTED_DETAILS[reason],
+    }),
+  ];
+}
+
+function unreadableCard(happened: string, message: string, main: MainAction, actions: PageActions): HTMLElement {
+  return errorCard({
+    happened,
+    advice: 'Check that this laptop is online, then try again.',
+    recovery: button('Try again', { variant: main(), onClick: actions.reload }),
+    technicalDetails: message,
+  });
+}
+
+// ---------- Invitations ----------
+
+function joinProblemCard(invitation: Invitation, problem: JoinProblem, login: string, main: MainAction, actions: PageActions): HTMLElement {
+  const { projectName, inviterName, inviter } = invitation;
+  const technicalDetails = `Invitation to the repository ${idOf(invitation)}, sent by ${inviter} (${wordedDate(invitation.createdAt)})\n${problem.message}`;
+  if (!problem.gone) {
+    return errorCard({
+      happened: `You could not join ${projectName}.`,
+      advice: 'Check that this laptop is online, then try again. The invitation is still there.',
+      recovery: button('Try again', { variant: main(), onClick: () => actions.join(invitation) }),
+      technicalDetails,
+    });
+  }
+  return errorCard({
+    happened: `You could not join ${projectName}: this invitation no longer works.`,
+    advice: [
+      `The person who sent an invitation can take it back. Ask ${inviterName} to invite you again. They need your GitHub name: `,
+      element('strong', ['nowrap'], [login]),
+      '.',
+    ],
+    recovery: copyButton('Copy my GitHub name', () => login, { variant: main() }).root,
+    technicalDetails,
+  });
+}
+
+function invitationRow(invitation: Invitation, login: string, state: PageState, main: MainAction, actions: PageActions): HTMLElement {
+  const { id, projectName, inviter, inviterName } = invitation;
+  const name = element('span', ['project-name'], [projectName]);
+  if (state.joining === id) {
+    // The row that is busy is what the page is about now, so no other button is filled meanwhile.
+    main();
+    const status = element('p', ['project-status'], [`Accepting ${inviterName}’s invitation and getting the project onto this laptop. This takes a few seconds.`]);
+    status.setAttribute('role', 'status');
+    return element('li', [], [
+      element('div', ['grow'], [element('span', ['row'], [name, badge('Joining…', 'busy')]), status]),
+      button('Join project', { disabled: true }),
+    ]);
+  }
+  const person = element('span', [], [inviterName]);
+  person.title = `GitHub name: ${inviter}`;
+  const line = element('p', ['project-status'], [person, ' invited you', ...dated(invitation.createdAt)]);
+  const problem = state.joinProblems.get(id);
+  if (problem) {
+    return element('li', [], [
+      element('div', ['grow'], [element('span', ['row'], [name, badge('Failed', 'err')]), line]),
+      joinProblemCard(invitation, problem, login, main, actions),
+    ]);
+  }
+  const join = button('Join project', { variant: main(), disabled: state.joining !== null, onClick: () => actions.join(invitation) });
+  return element('li', [], [element('div', ['grow'], [name, line]), named(`Join project ${projectName}`, join)]);
+}
+
+function invitationsCard(invitations: Invitation[], login: string, state: PageState, main: MainAction, actions: PageActions): HTMLElement {
+  const title = element('h3', [], [`You are invited to ${invitations.length} ${invitations.length === 1 ? 'project' : 'projects'}`]);
+  title.id = INVITATIONS_TITLE_ID;
+  const card = element('div', ['card', 'stack', 'invite-card'], [
+    title,
+    element('ul', ['rows'], invitations.map((invitation) => invitationRow(invitation, login, state, main, actions))),
+  ]);
+  if (state.joining === null && invitations.some(({ id }) => !state.joinProblems.has(id))) {
+    card.append(element('p', ['muted'], ['Joining takes a few seconds. Grillo then asks what you do.']));
+  }
+  card.setAttribute('role', 'region');
+  card.setAttribute('aria-labelledby', INVITATIONS_TITLE_ID);
+  return card;
+}
+
+// ---------- Projects ----------
+
+const visibilityPill = (isPublic: boolean): HTMLElement => (isPublic ? badge('Public', 'warn') : badge('Private', 'info'));
+
+/** The place of a row's one pill: Private, Public or closed once GitHub has said which, empty until then, never a guess. */
+function visibilitySlot({ id, closed }: ProjectRow, isPublic: PageState['isPublic']): HTMLElement {
+  const slot = element('span', ['visibility']);
+  slot.dataset['project'] = id;
+  const answer = isPublic.get(id);
+  if (closed) slot.append(badge('Closed · read-only'));
+  else if (answer !== undefined) slot.append(visibilityPill(answer));
+  return slot;
+}
+
+/** Fills in one row's pill on the page as it stands, so an answer that comes late disturbs nothing else on it. */
+export function showVisibility(page: HTMLElement, project: ProjectId, isPublic: boolean): void {
+  const slot = [...page.querySelectorAll<HTMLElement>('.visibility')].find((candidate) => candidate.dataset['project'] === project);
+  slot?.replaceChildren(visibilityPill(isPublic));
+}
+
+function damagedCard(row: ProjectRow, reason: string, main: MainAction): HTMLElement {
+  const details = `Project on GitHub: ${row.id}\nProblem: ${asSentence(reason)}`;
+  return errorCard({
+    happened: `Grillo cannot read ${row.name}.`,
+    advice:
+      'It has to be repaired by someone comfortable with GitHub, for example the person who set the project up. Send them the details. Once it is repaired, the project opens as usual.',
+    recovery: copyButton('Copy details for a helper', () => details, { variant: main() }).root,
+    technicalDetails: details,
+  });
+}
+
+function openButton({ id, name }: ProjectRow, state: PageState, options: ButtonOptions): HTMLButtonElement {
+  const busy = state.opening === id;
+  return named(`Open ${name}`, button(busy ? 'Opening…' : 'Open', { ...options, disabled: options.disabled || state.opening !== null }));
+}
+
+function projectRow(row: ProjectRow, state: PageState, main: MainAction, actions: PageActions): HTMLElement {
+  const { id, name, closed, damaged, unfinishedSince } = row;
+  const head = element('span', ['row'], [element('span', ['project-name'], [name]), visibilitySlot(row, state.isPublic)]);
+  const about = element('div', ['grow'], [head]);
+  const item = element('li', [], [about]);
+  const open = () => actions.open(id);
+
+  if (damaged !== null) {
+    head.append(badge('Needs repair', 'err'));
+    const why = element('p', ['reason'], ['Cannot be opened until it is repaired.']);
+    why.id = `projects-damaged-${id}`;
+    const off = openButton(row, state, { disabled: true });
+    off.setAttribute('aria-describedby', why.id);
+    item.append(off, why, damagedCard(row, damaged, main));
+    return item;
+  }
+  // A closed project takes no change, so its set-up can no longer be finished: it only opens.
+  const unfinished = unfinishedSince !== null && closed !== true;
+  if (unfinished) {
+    head.append(badge('Set-up not finished', 'warn'));
+    about.append(
+      element('p', ['project-status'], [
+        'The project and your idea are saved, but Grillo could not start building the tickets.',
+        ...dated(unfinishedSince, 'created '),
+      ]),
+    );
+  }
+  if (state.openProblem?.project === id) {
+    item.append(
+      errorCard({
+        happened: `Grillo could not open ${name}.`,
+        advice: 'Try again. If it fails a second time, the technical details say what stopped it.',
+        recovery: button('Try again', { variant: main(), onClick: open }),
+        technicalDetails: state.openProblem.message,
+      }),
+    );
+  } else if (unfinished) {
+    const finish = button('Finish set-up', { variant: main(), disabled: state.opening !== null, onClick: open });
+    item.append(named(`Finish set-up of ${name}`, finish));
+  } else {
+    item.append(openButton(row, state, { onClick: open }));
+  }
+  return item;
+}
+
+function closedProjects(rows: ProjectRow[], state: PageState, actions: PageActions): HTMLElement {
+  // Folded away, so nothing in here may take the page's one filled button.
+  const plain: MainAction = () => undefined;
+  const fold = element('details', [], [
+    element('summary', [], [`Closed projects (${rows.length})`]),
+    element('ul', ['rows'], rows.map((row) => projectRow(row, state, plain, actions))),
+  ]);
+  fold.open = state.closedUnfolded;
+  fold.addEventListener('toggle', () => actions.unfoldClosed(fold.open));
+  return fold;
+}
+
+function projectsCard(rows: ProjectRow[], state: PageState, main: MainAction, actions: PageActions): HTMLElement {
+  const card = element('div', ['card', 'stack'], [
+    element('div', [], [element('h3', [], ['Your projects']), element('p', ['muted'], ['The ones opened on this laptop, most recent first.'])]),
+  ]);
+  const closed = rows.filter((row) => row.closed === true);
+  const running = rows.filter((row) => row.closed !== true);
+  if (rows.length === 0) card.append(element('p', ['muted'], ['No project on this laptop yet.']));
+  if (running.length > 0) card.append(element('ul', ['rows'], running.map((row) => projectRow(row, state, main, actions))));
+  if (closed.length > 0) card.append(closedProjects(closed, state, actions));
+  return card;
+}
+
+// ---------- Nothing yet ----------
+
+function nothingYet(login: string, state: PageState, main: MainAction, actions: PageActions): HTMLElement[] {
+  const steps = element(
+    'ol',
+    ['how-strip'],
+    HOW_GRILLO_WORKS.map((step, index) => {
+      const number = element('span', ['n'], [String(index + 1)]);
+      number.setAttribute('aria-hidden', 'true');
+      return element('li', [], [number, step]);
+    }),
+  );
+  steps.setAttribute('aria-label', 'How Grillo works');
+  const start = button('New project', { variant: main(), onClick: actions.newProject });
+  const welcome = emptyState({
+    title: 'You have no project yet',
+    text: 'Grillo turns an idea into a PRD (product requirements document: the written plan). Start with your own idea, or wait for a teammate to invite you to theirs.',
+    action: start,
+  });
+  start.before(steps);
+
+  const again = button(state.checking ? 'Checking…' : 'Check again', { small: true, disabled: state.checking, onClick: actions.checkAgain });
+  const checked = element('span', ['checked'], [state.checkedText]);
+  const waiting = element('div', ['card', 'stack'], [
+    element('h3', [], ['Waiting for an invitation?']),
+    element('p', [], ['None has arrived yet. Your teammate needs your GitHub name to invite you:']),
+    element('div', ['row'], [
+      element('strong', ['nowrap'], [login]),
+      copyButton('Copy', () => login).root,
+      element('span', ['spacer']),
+      again,
+    ]),
+    element('p', ['muted'], ['Last checked ', checked, '. An invitation shows at the top of this page.']),
+  ]);
+  return [welcome, waiting];
+}
+
+// ---------- The page ----------
+
+function connectedPage(reading: ConnectedReading, state: PageState, actions: PageActions): HTMLElement[] {
+  const { login, projects, invitations } = reading;
+  const main = oneMainAction();
+  if (Array.isArray(projects) && Array.isArray(invitations) && projects.length === 0 && invitations.length === 0) {
+    return [titleRow([]), ...nothingYet(login, state, main, actions)];
+  }
+  const cards: HTMLElement[] = [];
+  if (!Array.isArray(invitations)) {
+    cards.push(unreadableCard('Grillo could not look for invitations.', invitations.error, main, actions));
+  } else if (invitations.length > 0) {
+    cards.push(invitationsCard(invitations, login, state, main, actions));
+  }
+  if (!Array.isArray(projects)) cards.push(unreadableCard('Grillo could not read your projects.', projects.error, main, actions));
+  else cards.push(projectsCard(projects, state, main, actions));
+  if (Array.isArray(invitations) && invitations.length === 0) {
+    cards.push(element('p', ['muted', 'no-invitation'], ['No invitation is waiting for you. A new one shows at the top of this page.']));
+  }
+  // Asked last: "New project" is the filled button only when nothing above it needs the person.
+  return [titleRow([button('New project', { variant: main(), onClick: actions.newProject })]), ...cards];
+}
+
+export function projectsPage(state: PageState, actions: PageActions): HTMLElement[] {
+  const { reading } = state;
+  if (reading === null) return [titleRow([button('New project', { onClick: actions.newProject })]), loadingCard()];
+  return reading.connected ? connectedPage(reading, state, actions) : notConnectedPage(reading.reason, actions);
+}

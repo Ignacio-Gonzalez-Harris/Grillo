@@ -1,5 +1,5 @@
 /**
- * Step 3, People: invites, and the member's own role and domains, which the view after accepting an invitation shares
+ * Step 3, People: invites, and the member's own role and subjects (stored as `domains`), which the page after joining shares
  * (prototype states `people` and `invitee`).
  */
 import type { ProjectId } from '../../../main/store/types';
@@ -14,8 +14,8 @@ const LOGIN_SELECTOR = 'input[aria-label="GitHub login to invite"]';
 function domainsField(busy: boolean, drafts: Drafts, domains: string[], onChange: (next: string[]) => void): HTMLElement {
   const adding = textInput({
     value: drafts.domain,
-    label: 'Add a domain',
-    placeholder: 'A domain, for example product',
+    label: 'Add a subject',
+    placeholder: 'A subject, for example product',
     disabled: busy,
     onInput: (value) => {
       drafts.domain = value;
@@ -31,11 +31,11 @@ function domainsField(busy: boolean, drafts: Drafts, domains: string[], onChange
     if (event.key === 'Enter') add();
   });
   return el('div', 'field', [
-    'Your domains',
+    'Your subjects',
     el('span', 'row', [
       ...domains.map((domain) => tag(domain, busy ? undefined : () => onChange(domains.filter((entry) => entry !== domain)))),
       el('span', 'domain-input', [adding]),
-      button('Add domain', { small: true, disabled: busy, onClick: add }),
+      button('Add subject', { small: true, disabled: busy, onClick: add }),
     ]),
   ]);
 }
@@ -60,7 +60,7 @@ export function roleAndDomains(
 export function peopleHead(): HTMLElement {
   return pageHead(
     'Who is working on this with you?',
-    'Invite the people who should take part. Your role and domains (the subjects you know about) tell Grillo which questions to send you.',
+    'Invite the people who should take part. Your role and subjects (what you know about) tell Grillo which questions to send you.',
   );
 }
 
@@ -126,7 +126,7 @@ export function peopleCard(ctx: WizardContext): HTMLElement {
       el('span', 'row', [el('span', 'strong', [entry])]),
       el('span', 'row', [
         badge('Invited on create', 'warn'),
-        el('span', 'small muted', ['sets their own role and domains']),
+        el('span', 'small muted', ['sets their own role and subjects']),
         button('Remove', {
           small: true,
           disabled: busy,

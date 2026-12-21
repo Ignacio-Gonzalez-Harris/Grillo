@@ -3,13 +3,16 @@
  * screen-shell-kit). Each navigation item and header button opens the screen registered under its id, which is the
  * screen's folder name under `src/renderer/screens/`.
  */
-import type { HeaderVariant, NavItem, ProjectNavItem } from './screens';
+import type { HeaderVariant, NavItem, ProjectNavItem, ScreenParams } from './screens';
 
 /** The setup check, which shows the update offer itself (PRD section 4.1 item 4). */
 export const SETUP_CHECK_SCREEN = 'setup-check';
 
-/** The project list, where a start with setup done opens, where the setup check's Continue goes and where the project button leads. */
-export const PROJECT_SCREEN = 'project-creation';
+/** The Projects page: where a start with set-up done opens, where set-up's Continue goes and where the project button leads. */
+export const PROJECT_SCREEN = 'projects';
+
+/** The New project steps, and the editor of a project's PRD sections, which the PRD page opens there. */
+export const NEW_PROJECT_SCREEN = 'project-creation';
 
 /** The Settings page (PRD section 5; the UX redesign decision record, section 2). */
 export const SETTINGS_SCREEN = 'settings';
@@ -40,6 +43,19 @@ export function isProjectPage(item: NavItem | undefined): item is ProjectNavItem
 /** A project as screens are opened with it: `{ project: '<owner>/<repo>' }`. */
 export const PROJECT_ID = /^[^/\s]+\/[^/\s]+$/;
 
+/** The page a project lands on after Open, Join and Create, opened with `{ project }` and at most one of the two notes below. */
+export const LANDING_SCREEN = 'map';
+
+/** A note for the landing page: the project was created just now, with these people (GitHub names) invited. */
+export function justCreatedNote(invited: readonly string[]): ScreenParams {
+  return { justCreated: invited.join(',') };
+}
+
+/** A note for the landing page: the member's first visit after an invitation, sent by this person. */
+export function firstVisitNote(invitedBy: string): ScreenParams {
+  return { invitedBy };
+}
+
 /** The screen the shell opens first on a first launch, and on any start whose checks do not all pass. */
 export const START_SCREEN = SETUP_CHECK_SCREEN;
 
@@ -58,10 +74,13 @@ export function noProjectLine(purpose: string): string {
 }
 
 /**
- * The header a screen gets when it declares none: the project list stands outside any project; every other screen
- * shows the current project, when there is one.
+ * The header a screen gets when it declares none: Projects and New project stand outside any project; every other
+ * screen shows the current project, when there is one.
  */
-export const DEFAULT_HEADERS: ReadonlyMap<string, HeaderVariant> = new Map([[PROJECT_SCREEN, 'app']]);
+export const DEFAULT_HEADERS: ReadonlyMap<string, HeaderVariant> = new Map<string, HeaderVariant>([
+  [PROJECT_SCREEN, 'app'],
+  [NEW_PROJECT_SCREEN, 'app'],
+]);
 
 /** The navigation item a screen belongs to when it declares none. */
 export const DEFAULT_NAV_ITEMS: ReadonlyMap<string, NavItem> = new Map<string, NavItem>([

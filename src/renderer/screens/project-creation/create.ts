@@ -96,6 +96,8 @@ export interface Creation {
   run(onChange: () => void): Promise<void>;
   project(): ProjectId | null;
   agent(): AgentId | null;
+  /** The people invited so far; null for a project created on an earlier visit, whose start is only tried again. */
+  invited(): readonly Login[] | null;
 }
 
 type CreationWork = { label: string; run: () => Promise<StepOutcome> };
@@ -171,7 +173,7 @@ export function startCreation(deps: CreationDeps, draft: ProjectDraft): Creation
       },
     },
     {
-      label: 'Your role and domains saved',
+      label: 'Your role and subjects saved',
       async run() {
         const id = inProject();
         const member: unknown = await store.currentMember(id);
@@ -250,7 +252,7 @@ export function startCreation(deps: CreationDeps, draft: ProjectDraft): Creation
   });
 
   const steps: CreationStep[] = work.map(({ label }) => ({ label, state: 'waiting', error: null, warning: null }));
-  return runnerOf(work, steps, () => project, () => agentId);
+  return { ...runnerOf(work, steps), project: () => project, agent: () => agentId, invited: () => [...invited] };
 }
 
 /** The Creating state of a project whose grilling agent was refused earlier: that one step, failed, to run again. */
@@ -265,10 +267,11 @@ export function resumeCreation(deps: CreationDeps, unstarted: UnstartedAgent): C
       },
     },
   ];
-  return runnerOf(work, [{ label: AGENT_STEP_LABEL, state: 'failed', error, warning: null }], () => project, () => agentId);
+  const steps: CreationStep[] = [{ label: AGENT_STEP_LABEL, state: 'failed', error, warning: null }];
+  return { ...runnerOf(work, steps), project: () => project, agent: () => agentId, invited: () => null };
 }
 
-function runnerOf(work: CreationWork[], steps: CreationStep[], project: () => ProjectId | null, agent: () => AgentId | null): Creation {
+function runnerOf(work: CreationWork[], steps: CreationStep[]): Pick<Creation, 'steps' | 'run'> {
   let running = false;
 
   return {
@@ -302,7 +305,5 @@ function runnerOf(work: CreationWork[], steps: CreationStep[], project: () => Pr
         running = false;
       }
     },
-    project,
-    agent,
   };
 }

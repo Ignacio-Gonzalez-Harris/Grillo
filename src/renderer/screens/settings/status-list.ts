@@ -8,7 +8,7 @@ import type { GrilloApi } from '../../../shared/ipc';
 import type { CheckName, LaptopReport, ToolGuidance, ToolStatus } from '../../../shared/tools';
 import { agoText, MINUTE_MS } from '../../app/ago';
 import { badge, button, element, errorCard, list, tickBadge, type Content } from '../../theme/components';
-import { copyButton } from './copy-button';
+import { copyButton } from '../../theme/copy-button';
 import { isGitHubConnected, runLaptopCheck, type LaptopView } from './laptop-check';
 import { outsideLink } from './outside-link';
 

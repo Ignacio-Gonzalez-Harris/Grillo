@@ -1,234 +1,60 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { registerStoreIpc } from '../../../main/features/store/ipc';
-import { createMainIpc } from '../../../main/ipc/bridge';
-import { createFakeIpc } from '../../../main/ipc/fake-ipc';
 import { DEFAULT_PRD_STRUCTURE } from '../../../main/store/defaults';
-import { createMemoryStore, type MemoryStore, type MemoryStoreOptions } from '../../../main/store/memory';
-import { createMemorySettings } from '../../../main/store/memory/settings';
-import { createGrilloApi } from '../../../preload/bridge';
-import type { StartAgentRequest } from '../../../shared/agents';
-import { PROJECT_SCREEN } from '../../app/navigation';
-import type { ScreenParams, ShellContext } from '../../app/screens';
+import type { MemoryStoreOptions } from '../../../main/store/memory';
+import { NEW_PROJECT_SCREEN } from '../../app/navigation';
+import {
+  app,
+  buttonNamed,
+  click,
+  fillNewProject,
+  flush,
+  IDEA,
+  NOW,
+  onWhere,
+  pageNow,
+  PROJECT_NAME,
+  REPOSITORY_NAME,
+  text,
+  texts,
+  THE_IDEA,
+  type,
+  until,
+  walkTo,
+  type App,
+  type AppOptions,
+} from './fake-app';
 import * as screen from './index';
 import { LAST_MEMBERSHIP_KEY } from './membership';
 import { KEPT_RENAMES_KEY } from './renames';
-import { UNSTARTED_AGENTS_KEY } from './unstarted';
 
-// Made-up organisations, people, repositories and ideas only.
-const NOW = new Date('2026-10-22T10:00:00.000Z');
-const IDEA = 'Sample idea: a short description of the product, written in the member\'s own words.';
-
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
-
-async function until(condition: () => boolean, what: string): Promise<void> {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (condition()) return;
-    await flush();
-  }
-  throw new Error(`Timed out waiting for ${what}; the screen shows: ${document.body.textContent}`);
-}
-
-interface AppOptions {
-  seed?: MemoryStoreOptions['seed'];
-  failAgentStarts?: number;
-  /** The GitHub identity cannot be read (gh signed out), so the screen does not know who "you" are. */
-  noIdentity?: boolean;
-  /** What a refused agent start says; the default is a plain reason, with none of Electron's wrapping. */
-  agentRefusal?: string;
-}
-
-/** The screen as it runs: the in-memory store and the settings behind the real store IPC, agents recorded. */
 const PUBLIC_WARNING = 'Public means anyone on the internet can read this project: its transcripts, answers and PRD. Comments from people who are not collaborators are never treated as answers.';
-
-function app(options: AppOptions = {}) {
-  const fake = createFakeIpc();
-  const ipc = createMainIpc(fake.main, () => [fake.window]);
-  const store: MemoryStore = createMemoryStore({ now: () => NOW, seed: options.seed });
-  const settings = createMemorySettings();
-  registerStoreIpc(ipc, store, settings);
-  const starts: StartAgentRequest[] = [];
-  let failures = options.failAgentStarts ?? 0;
-  ipc.handle('agents:start', (request) => {
-    if (failures > 0) {
-      failures -= 1;
-      throw new Error(options.agentRefusal ?? 'Claude Code is not installed on this laptop');
-    }
-    starts.push(request);
-    return `agent-${starts.length}`;
-  });
-  ipc.handle('tools:identity', () =>
-    options.noIdentity
-      ? { ok: false as const, reason: 'signed-out' as const }
-      : { ok: true as const, identity: { login: 'ada-example', name: 'Ada Example', email: null } },
-  );
-
-  const navigate = vi.fn<(screenId: string, params?: ScreenParams) => void>();
-  const shell: ShellContext = {
-    grillo: createGrilloApi(fake.renderer),
-    navigate,
-    agentTabHeader: () => undefined,
-    onAgentTabs: () => () => undefined,
-    showProject: () => undefined,
-  };
-  const root = document.createElement('div');
-  document.body.append(root);
-  return {
-    store,
-    settings,
-    starts,
-    navigate,
-    root,
-    async open(params: ScreenParams = {}) {
-      screen.mount(root, params, shell);
-      await until(() => root.querySelector('.project-creation > p.muted') === null, 'the screen to load');
-    },
-  };
-}
 
 afterEach(() => {
   document.body.replaceChildren();
   vi.useRealTimers();
 });
 
-const text = (el: Element | null | undefined) => el?.textContent?.trim() ?? '';
-const texts = (els: Iterable<Element>) => [...els].map(text);
-const buttonNamed = (scope: ParentNode, label: string) =>
-  [...scope.querySelectorAll<HTMLButtonElement>('button')].find((candidate) => text(candidate) === label);
-function click(scope: ParentNode, label: string): void {
-  const target = buttonNamed(scope, label);
-  if (!target) throw new Error(`No button '${label}' in: ${(scope as Element).textContent}`);
-  target.click();
-}
-function type(scope: ParentNode, selector: string, value: string): void {
-  const field = scope.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector);
-  if (!field) throw new Error(`No field ${selector}`);
-  field.value = value;
-  field.dispatchEvent(new Event('input'));
-}
-const cardTitled = (root: HTMLElement, title: string) =>
-  [...root.querySelectorAll<HTMLElement>('.card')].find((card) => text(card.querySelector('h3')).startsWith(title)) as HTMLElement;
 const sectionNames = (root: ParentNode) =>
   [...root.querySelectorAll<HTMLInputElement>('input[aria-label="Section name"]')].map((input) => input.value);
-
-type Page = 'Where' | 'Structure' | 'People' | 'Idea' | 'Review';
-const PAGES: readonly Page[] = ['Where', 'Structure', 'People', 'Idea', 'Review'];
-/** The page of the guided steps on screen: the step the stepper marks, or the review page, or null off the steps. */
-const pageNow = (root: HTMLElement): Page | null => {
-  if (root.querySelector('.review') !== null) return 'Review';
-  return (text(root.querySelector('.stepper [aria-current="step"]')) as Page) || null;
-};
 /** The one card of the step on screen, which holds that step's fields. */
 const stepCard = (root: HTMLElement) => root.querySelector('.card') as HTMLElement;
-/** Presses Next until the page shows; a Next that stays put is a failure of the test that asked for this walk. */
-function walkTo(root: HTMLElement, page: Page): void {
-  while (pageNow(root) !== page) {
-    const before = pageNow(root);
-    if (before === null || PAGES.indexOf(before) > PAGES.indexOf(page)) throw new Error(`Cannot walk from ${before} to ${page}`);
-    click(root, 'Next');
-    if (pageNow(root) === before) throw new Error(`Next stayed on ${before}: ${text(root.querySelector('.note.err'))}`);
-  }
-}
-const onWhere = (root: HTMLElement) => pageNow(root) === 'Where';
 const value = (root: ParentNode, selector: string) => root.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)?.value;
-const PROJECT_NAME = 'input[aria-label="Project name"]';
-const REPOSITORY_NAME = 'input[aria-label="Repository name"]';
-const THE_IDEA = 'textarea[aria-label="The idea"]';
 const SEARCH = 'input[aria-label="Search repositories"]';
 const INVITE_LOGIN = 'input[aria-label="GitHub login to invite"]';
-/** From Where on New project: names the repository, gives the idea and stops on the review page. */
-function fillNewProject(root: HTMLElement, name = 'sample-project-1'): void {
-  type(root, REPOSITORY_NAME, name);
-  walkTo(root, 'Idea');
-  type(root, THE_IDEA, IDEA);
-  walkTo(root, 'Review');
-}
-/** From Where on Connect existing, with a repository chosen: gives the idea and stops on the review page. */
+/** The switch on Where that connects a repository already on GitHub instead of making a new one. */
+const CONNECT = 'Connect an existing one';
+/** From Where on "Connect an existing one", with a repository chosen: gives the idea and stops on the review page. */
 function fillConnection(root: HTMLElement): void {
   walkTo(root, 'Idea');
   type(root, THE_IDEA, IDEA);
   walkTo(root, 'Review');
 }
 
-describe('project creation: your projects and invitations', () => {
-  it('lists recent projects, last opened first, and pending invitations; Open opens the project on the map', async () => {
-    const { store, root, navigate, open } = app();
-    await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-1' } });
-    await store.openProjectFolder('example-org/sample-project-1');
-
-    await open();
-
-    const projects = cardTitled(root, 'Your projects');
-    expect(texts(projects.querySelectorAll('.rows .strong'))).toEqual(['sample-project-1']);
-    expect(text(projects.querySelector('.rows .small'))).toBe('example-org/sample-project-1 · opened 2026-10-22');
-    const invitations = cardTitled(root, 'Pending invitations');
-    expect(text(invitations.querySelector('.rows .small'))).toBe('example-org/kickoff-notes · invited by ben-example on 2026-10-20');
-
-    click(projects, 'Open');
-    await until(() => navigate.mock.calls.length > 0, 'the map to open');
-    expect(navigate).toHaveBeenCalledWith('map', { project: 'example-org/sample-project-1' });
-  });
-
-  it('flags a project the store could not read with the reason, and lists every other project as usual', async () => {
-    const { store, root, open } = app();
-    for (const name of ['sample-project-1', 'sample-project-3']) {
-      await store.createProject({ newRepository: { organisation: 'example-org', name } });
-      await store.openProjectFolder(`example-org/${name}`);
-    }
-    const reason = '.grillo/members.json is not in the format Grillo writes: not JSON';
-    const listed = await store.listProjects();
-    vi.spyOn(store, 'listProjects').mockResolvedValue(listed.map((project) => (project.name === 'sample-project-3' ? { ...project, damaged: reason } : project)));
-
-    await open();
-
-    const rows = [...cardTitled(root, 'Your projects').querySelectorAll('.rows li')];
-    expect(rows.map((row) => texts(row.querySelectorAll('.badge')))).toEqual([['Damaged'], []]);
-    expect(text(rows[0].querySelector('.reason'))).toBe(`${reason}. Fix the file on GitHub, then open the project again.`);
-    expect(rows[1].querySelector('.reason')).toBeNull();
-    expect(buttonNamed(rows[0], 'Open')?.disabled).toBe(false);
-  });
-
-  it('accepts an invitation in one click, pre-fills role and domains from the last project joined, and saves them', async () => {
-    const { store, settings, root, navigate, open } = app();
-    // The invited repository's project, as its admin created it.
-    await store.createProject({ newRepository: { organisation: 'example-org', name: 'kickoff-notes' } });
-    settings.set(LAST_MEMBERSHIP_KEY, { project: 'example-org/sample-project-1', role: 'Sample role A', domains: ['product'] });
-    await open();
-
-    click(cardTitled(root, 'Pending invitations'), 'Accept');
-    await until(() => text(root.querySelector('h3')) === 'You joined kickoff-notes', 'the invitee state');
-
-    expect(await store.listPendingInvitations()).toEqual([]);
-    expect(text(root.querySelector('.badge.ok'))).toBe('Invite accepted');
-    expect(root.querySelector<HTMLInputElement>('.field input')?.value).toBe('Sample role A');
-    expect(texts(root.querySelectorAll('.tag'))).toEqual(['product×']);
-    expect(root.textContent).toContain('Pre-filled from the last project you joined, example-org/sample-project-1.');
-
-    type(root, 'input[aria-label="Add a domain"]', 'platform');
-    click(root, 'Add domain');
-    expect(root.querySelector<HTMLInputElement>('input[aria-label="Add a domain"]')?.value).toBe('');
-    click(root, 'Save and open the project');
-    await until(() => navigate.mock.calls.length > 0, 'the project to open');
-
-    expect(await store.getMember('example-org/kickoff-notes', 'ada-example')).toMatchObject({
-      role: 'Sample role A',
-      domains: ['product', 'platform'],
-    });
-    expect(settings.get(LAST_MEMBERSHIP_KEY, null)).toEqual({
-      project: 'example-org/kickoff-notes',
-      role: 'Sample role A',
-      domains: ['product', 'platform'],
-    });
-    expect(navigate).toHaveBeenCalledWith('map', { project: 'example-org/kickoff-notes' });
-  });
-});
-
 describe('project creation: a new repository', () => {
   it('creates the repository with the edited structure, invites, saves the idea as S1 and starts /grillo-wayfinder', async () => {
     const { store, settings, starts, root, navigate, open } = app();
     await open();
-    click(root, 'New project');
-    await until(() => onWhere(root), 'the form');
     vi.useFakeTimers({ toFake: ['Date'], now: NOW });
 
     type(root, 'input[aria-label="Project name"]', 'Sample project 1');
@@ -245,8 +71,8 @@ describe('project creation: a new repository', () => {
     type(root, 'input[aria-label="GitHub login to invite"]', 'ben-example');
     click(root, 'Invite');
     type(stepCard(root), '.field input', 'Sample role A');
-    type(root, 'input[aria-label="Add a domain"]', 'product');
-    click(root, 'Add domain');
+    type(root, 'input[aria-label="Add a subject"]', 'product');
+    click(root, 'Add subject');
     walkTo(root, 'Idea');
     type(root, 'textarea[aria-label="The idea"]', IDEA);
     walkTo(root, 'Review');
@@ -279,11 +105,13 @@ describe('project creation: a new repository', () => {
     await until(() => buttonNamed(root, 'Open the grilling agent') !== undefined, 'the creating state to finish');
     expect(texts(root.querySelectorAll('.rows.card > li'))).toEqual([
       "Private repository example-org/sample-project-1 created, with Grillo's labels and folderDone",
-      'Your role and domains savedDone',
+      'Your role and subjects savedDone',
       'Invites sent to ben-exampleDone',
       'The idea saved as source S1Done',
       'Grilling agent started; it is building the map and ticketsWorking…',
     ]);
+    click(root, 'Open the map');
+    expect(navigate).toHaveBeenLastCalledWith('map', { project, justCreated: 'ben-example' });
     click(root, 'Open the grilling agent');
     expect(navigate).toHaveBeenLastCalledWith('agent-tab', { agentId: 'agent-1' });
   });
@@ -296,8 +124,6 @@ describe('project creation: a new repository', () => {
     });
     settings.set(LAST_MEMBERSHIP_KEY, { project: 'example-org/sample-project-0', role: 'Sample role A', domains: ['product'] });
     await open();
-    click(root, 'New project');
-    await until(() => onWhere(root), 'the form');
     type(root, REPOSITORY_NAME, 'sample-project-1');
     walkTo(root, 'People');
 
@@ -318,8 +144,6 @@ describe('project creation: a new repository', () => {
     const { settings, root, open } = app();
     settings.set(LAST_MEMBERSHIP_KEY, { project: 'example-org/sample-project-0', role: '', domains: [] });
     await open();
-    click(root, 'New project');
-    await until(() => onWhere(root), 'the form');
     type(root, REPOSITORY_NAME, 'sample-project-1');
     walkTo(root, 'People');
 
@@ -349,8 +173,6 @@ describe('project creation: a new repository', () => {
   ])('refuses to create a project with %s, saying why, and creates nothing', async (_case, fill, message) => {
     const { store, starts, root, open } = app();
     await open();
-    click(root, 'New project');
-    await until(() => onWhere(root), 'the form');
 
     fill(root);
     click(root, 'Next');
@@ -364,8 +186,6 @@ describe('project creation: a new repository', () => {
   it('shows a failed step with its reason, and Try again resumes there without saving the idea twice', async () => {
     const { store, starts, root, open } = app({ failAgentStarts: 1 });
     await open();
-    click(root, 'New project');
-    await until(() => onWhere(root), 'the form');
     fillNewProject(root);
 
     click(root, 'Create project');
@@ -378,10 +198,8 @@ describe('project creation: a new repository', () => {
     expect((await store.listSources('example-org/sample-project-1')).map((source) => source.code)).toEqual(['S1']);
   });
   it('carries on past an invite GitHub refuses, naming who was not invited and why, then saves S1 and starts the agent', async () => {
-    const { store, starts, root, open } = app({ noIdentity: true });
+    const { store, starts, root, open } = app({ identity: () => ({ ok: false, reason: 'signed-out' }) });
     await open();
-    click(root, 'New project');
-    await until(() => onWhere(root), 'the form');
     type(root, 'input[aria-label="Repository name"]', 'sample-project-1');
     walkTo(root, 'People');
     // Your own login: with no identity the form cannot catch it, and the store refuses it as a member already.
@@ -410,10 +228,9 @@ describe('project creation: a new repository', () => {
 });
 
 describe('project creation: connecting an existing repository', () => {
-  async function connectForm(context: ReturnType<typeof app>, repository: string) {
+  async function connectForm(context: App, repository: string) {
     await context.open();
-    click(context.root, 'Connect existing');
-    await until(() => onWhere(context.root), 'the form');
+    click(context.root, CONNECT);
     type(context.root, 'input[aria-label="Search repositories"]', repository);
   }
 
@@ -502,11 +319,9 @@ describe('project creation: the repository list', () => {
   const radio = (root: HTMLElement, label: string) =>
     repositoryRows(root).find((row) => text(row.querySelector('label')) === label)?.querySelector<HTMLInputElement>('input[type="radio"]');
 
-  async function listed(context: ReturnType<typeof app>) {
+  async function listed(context: App) {
     await context.open();
-    click(context.root, 'New project');
-    await until(() => onWhere(context.root), 'the form');
-    click(context.root, 'Connect an existing one');
+    click(context.root, CONNECT);
   }
 
   it('lists the member\'s repositories with their access, narrows them as you search, and keeps the search box focused', async () => {
@@ -737,9 +552,7 @@ describe('project creation: the demo path in the in-memory store', () => {
     const context = app();
     const { root } = context;
     await context.open();
-    click(root, 'New project');
-    await until(() => onWhere(root), 'the form');
-    click(root, 'Connect an existing one');
+    click(root, CONNECT);
 
     type(root, 'input[aria-label="Search repositories"]', 'example-org/team-code');
     click(root, 'Check access');
@@ -750,158 +563,6 @@ describe('project creation: the demo path in the in-memory store', () => {
     expect(root.textContent).not.toContain('Access not known');
   });
 
-  it('accepting the seeded invitation, with no project made by hand first, saves and opens the project', async () => {
-    const { store, root, navigate, open } = app();
-    await open();
-
-    click(cardTitled(root, 'Pending invitations'), 'Accept');
-    await until(() => text(root.querySelector('h3')) === 'You joined kickoff-notes', 'the invitee state');
-    click(root, 'Save and open the project');
-    await until(() => navigate.mock.calls.length > 0, 'the project to open');
-
-    expect(navigate).toHaveBeenCalledWith('map', { project: 'example-org/kickoff-notes' });
-    expect((await store.listRecentProjects()).map(({ project }) => project)).toEqual(['example-org/kickoff-notes']);
-  });
-});
-
-describe('project creation: starting the grilling agent again', () => {
-  const PROJECT = 'example-org/sample-project-1';
-
-  /** The form filled in and created, with the first start of the agent refused. */
-  async function refusedStart(context: ReturnType<typeof app>) {
-    const { root } = context;
-    await context.open();
-    click(root, 'New project');
-    await until(() => onWhere(root), 'the form');
-    type(root, 'input[aria-label="Project name"]', 'Sample project 1');
-    walkTo(root, 'Idea');
-    type(root, 'textarea[aria-label="The idea"]', IDEA);
-    walkTo(root, 'Review');
-    click(root, 'Create project');
-    await until(() => buttonNamed(root, 'Try again') !== undefined, 'the failed step');
-  }
-
-  /** Leaves the screen, as a member going to another tab does, and comes back to Your projects. */
-  async function leaveAndComeBack(context: ReturnType<typeof app>) {
-    context.root.replaceChildren();
-    await context.open();
-  }
-
-  it('opening the project later shows the failed start with its reason, and Try again starts the same agent once', async () => {
-    const context = app({ failAgentStarts: 1 });
-    const { root, starts, navigate, store } = context;
-    await refusedStart(context);
-
-    await leaveAndComeBack(context);
-    click(cardTitled(root, 'Your projects'), 'Open');
-    await until(() => buttonNamed(root, 'Try again') !== undefined, 'the failed step again');
-
-    expect(navigate).not.toHaveBeenCalled();
-    expect(texts(root.querySelectorAll('.rows.card > li'))).toEqual(['Grilling agent started; it is building the map and ticketsFailed']);
-    expect(text(root.querySelector('.note.err'))).toBe('Claude Code is not installed on this laptop');
-
-    click(root, 'Try again');
-    await until(() => starts.length === 1, 'the grilling agent to start');
-    expect(starts[0]).toEqual({
-      kind: 'grilling',
-      folder: '/memory/Grillo/example-org/sample-project-1',
-      firstMessage: '/grillo-wayfinder .grillo/sources/S1.md',
-      title: 'Interview · Sample project 1',
-    });
-    expect((await store.listSources(PROJECT)).map((source) => source.code)).toEqual(['S1']);
-
-    await until(() => buttonNamed(root, 'Open the grilling agent') !== undefined, 'the agent to be started');
-    click(root, 'Open the grilling agent');
-    expect(navigate).toHaveBeenLastCalledWith('agent-tab', { agentId: 'agent-1' });
-
-    await leaveAndComeBack(context);
-    click(cardTitled(root, 'Your projects'), 'Open');
-    await until(() => navigate.mock.calls.some(([screenId]) => screenId === 'map'), 'the map, the agent being started now');
-    expect(starts).toHaveLength(1);
-  });
-
-  it('remembers a start refused after the member left the screen, while the run was still going', async () => {
-    const context = app({ failAgentStarts: 1 });
-    const { root, settings } = context;
-    await context.open();
-    click(root, 'New project');
-    await until(() => onWhere(root), 'the form');
-    fillNewProject(root);
-
-    click(root, 'Create project');
-    root.replaceChildren();
-    await until(() => JSON.stringify(settings.get(UNSTARTED_AGENTS_KEY, [])).includes(PROJECT), 'the refused start to be kept');
-
-    await context.open();
-    click(cardTitled(root, 'Your projects'), 'Open');
-    await until(() => buttonNamed(root, 'Try again') !== undefined, 'the failed step');
-  });
-
-  it('lists a project whose folder could not be opened, and from the failed start Open the map still leaves', async () => {
-    const context = app();
-    const { store, root, navigate } = context;
-    vi.useFakeTimers({ toFake: ['Date'], now: NOW });
-    vi.spyOn(store, 'openProjectFolder').mockRejectedValueOnce(new Error('git could not clone the repository'));
-    await refusedStart(context);
-    expect(text(root.querySelector('.note.err'))).toBe('git could not clone the repository');
-
-    await leaveAndComeBack(context);
-    const projects = cardTitled(root, 'Your projects');
-    expect(text(projects.querySelector('.rows .small'))).toBe(`${PROJECT} · created 2026-10-22`);
-    click(projects, 'Open');
-    await until(() => buttonNamed(root, 'Open the map') !== undefined, 'the failed step');
-
-    click(root, 'Open the map');
-    expect(navigate).toHaveBeenCalledWith('map', { project: PROJECT });
-  });
-
-  it('keeps the date of the first refusal as the created date, however many later tries are refused', async () => {
-    const context = app();
-    const { store, root } = context;
-    vi.useFakeTimers({ toFake: ['Date'], now: NOW });
-    vi.spyOn(store, 'openProjectFolder').mockRejectedValue(new Error('git could not clone the repository'));
-    await refusedStart(context);
-
-    vi.setSystemTime(new Date('2026-11-05T10:00:00.000Z'));
-    click(root, 'Try again');
-    await flush();
-    await until(() => buttonNamed(root, 'Try again')?.disabled === false, 'the second refusal');
-
-    await leaveAndComeBack(context);
-    expect(text(cardTitled(root, 'Your projects').querySelector('.rows .small'))).toBe(`${PROJECT} · created 2026-10-22`);
-  });
-
-  it('goes straight to the map, starting nothing, when the project has a map by now', async () => {
-    const context = app({ failAgentStarts: 1 });
-    const { store, root, starts, navigate, settings } = context;
-    await refusedStart(context);
-    await store.createMap(PROJECT, { destination: 'A PRD', notes: '', fog: [], outOfScope: [] });
-
-    await leaveAndComeBack(context);
-    click(cardTitled(root, 'Your projects'), 'Open');
-    await until(() => navigate.mock.calls.length > 0, 'the map');
-
-    expect(navigate).toHaveBeenCalledWith('map', { project: PROJECT });
-    expect(starts).toEqual([]);
-    expect(settings.get(UNSTARTED_AGENTS_KEY, [])).toEqual([]);
-  });
-
-  it.each([
-    ['text', 'not a list'],
-    ['a null entry and a half record', [null, { project: PROJECT }]],
-  ])('treats a settings file holding %s as no refused start', async (_case, value) => {
-    const context = app();
-    const { store, root, navigate, settings } = context;
-    await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-1' } });
-    await store.openProjectFolder(PROJECT);
-    settings.set(UNSTARTED_AGENTS_KEY, value as never);
-
-    await context.open();
-    click(cardTitled(root, 'Your projects'), 'Open');
-    await until(() => navigate.mock.calls.length > 0, 'the map');
-
-    expect(navigate).toHaveBeenCalledWith('map', { project: PROJECT });
-  });
 });
 
 describe('project creation: editing the structure of an existing project', () => {
@@ -1017,8 +678,8 @@ describe('project creation: editing the structure of an existing project', () =>
 });
 
 describe('project creation: registration', () => {
-  it("registers as the screen the header's project button opens", () => {
-    expect(PROJECT_SCREEN).toBe(screen.id);
+  it('registers as the screen "New project" opens', () => {
+    expect(NEW_PROJECT_SCREEN).toBe(screen.id);
   });
 });
 
@@ -1026,8 +687,6 @@ describe('project creation: the owner of a new repository', () => {
   async function formOf(options: AppOptions = {}) {
     const context = app(options);
     await context.open();
-    click(context.root, 'New project');
-    await until(() => onWhere(context.root), 'the form');
     const card = () => stepCard(context.root);
     const owner = () => card().querySelector('select') as HTMLSelectElement;
     const pick = (login: string) => {
@@ -1142,8 +801,6 @@ describe('project creation: the owner of a new repository', () => {
     const context = app({ seed: NO_ORGANISATION });
     vi.spyOn(context.store, 'signedInLogin').mockRejectedValue(new Error('gh is signed out'));
     await context.open();
-    click(context.root, 'New project');
-    await until(() => onWhere(context.root), 'the form');
 
     const card = stepCard(context.root);
     expect((card.querySelector('select') as HTMLSelectElement).disabled).toBe(true);
@@ -1161,8 +818,6 @@ describe('project creation: the owner of a new repository', () => {
     const context = app();
     vi.spyOn(context.store, 'signedInLogin').mockRejectedValue(new Error('gh is signed out'));
     await context.open();
-    click(context.root, 'New project');
-    await until(() => onWhere(context.root), 'the form');
 
     const select = stepCard(context.root).querySelector('select') as HTMLSelectElement;
     expect(texts(select.options)).toEqual(['example-org']);
@@ -1173,55 +828,51 @@ describe('project creation: the owner of a new repository', () => {
 describe('project creation: the guided steps', () => {
   const WAYS_IN = [
     ['New project', 'Create project'],
-    ['Connect existing', 'Connect and start'],
+    [CONNECT, 'Connect and start'],
   ] as const;
 
-  /** Opens the screen and takes a way in; on Connect existing a repository is chosen, so Where can be left. */
+  /** Opens the screen and takes a way in; on "Connect an existing one" a repository is chosen, so Where can be left. */
   async function wayIn(way: (typeof WAYS_IN)[number][0], options: AppOptions = {}) {
     const context = app(options);
     await context.open();
-    click(context.root, way);
-    await until(() => onWhere(context.root), 'the first step');
-    if (way === 'New project') type(context.root, PROJECT_NAME, 'Sample project 1');
-    else type(context.root, SEARCH, 'example-org/team-docs');
+    if (way === 'New project') {
+      type(context.root, PROJECT_NAME, 'Sample project 1');
+    } else {
+      click(context.root, CONNECT);
+      type(context.root, SEARCH, 'example-org/team-docs');
+    }
     return context;
   }
 
-  it('shows New project and Connect existing on the start page, with or without projects, each opening its own Where', async () => {
-    const { root, open } = app();
+  it('starts on Where with a new repository, offers an existing one there, and Cancel goes back to Projects', async () => {
+    const { root, navigate, open } = app();
     await open();
+    expect(pageNow(root)).toBe('Where');
+    expect(root.querySelector(PROJECT_NAME)).not.toBeNull();
+    expect(root.querySelector(SEARCH)).toBeNull();
 
-    click(root, 'Connect existing');
-    await until(() => onWhere(root), 'the first step');
+    click(root, CONNECT);
     expect(root.querySelector(SEARCH)).not.toBeNull();
     expect(root.querySelector(PROJECT_NAME)).toBeNull();
 
     click(root, 'Cancel');
-    await until(() => buttonNamed(root, 'New project') !== undefined, 'the start page');
-    click(root, 'New project');
-    await until(() => onWhere(root), 'the first step');
-    expect(root.querySelector(PROJECT_NAME)).not.toBeNull();
-    expect(root.querySelector(SEARCH)).toBeNull();
+    expect(navigate).toHaveBeenCalledWith('projects');
   });
 
-  it('says why when a list on the start page cannot be read, and both ways in still work', async () => {
-    const { store, root, open } = app();
-    vi.spyOn(store, 'listRecentProjects').mockRejectedValue(new Error('gh is signed out'));
-    vi.spyOn(store, 'listPendingInvitations').mockRejectedValue(new Error('gh is signed out'));
-    await open();
+  it('goes to Projects when the start it was opened to try again is no longer refused', async () => {
+    const { navigate, open } = app();
 
-    expect(text(cardTitled(root, 'Your projects').querySelector('.note.err'))).toBe('gh is signed out');
-    expect(text(cardTitled(root, 'Pending invitations').querySelector('.note.err'))).toBe('gh is signed out');
-    click(root, 'Connect existing');
-    await until(() => onWhere(root), 'the first step');
+    void open({ unfinished: 'example-org/sample-project-1' }).catch(() => undefined);
+
+    await until(() => navigate.mock.calls.length > 0, 'the Projects page');
+    expect(navigate).toHaveBeenCalledWith('projects');
   });
 
   it('says Grillo found no repository when the member can reach none, and why when the organisations cannot be read', async () => {
     const { store, root, open } = app({ seed: { repositories: [] } });
     vi.spyOn(store, 'listOrganisations').mockRejectedValue(new Error('gh is signed out'));
     await open();
-    click(root, 'Connect existing');
-    await until(() => onWhere(root), 'the first step');
+    click(root, CONNECT);
 
     expect(text(stepCard(root))).toContain('Grillo found no repository of yours.');
     expect(text(root.querySelector('.note.err'))).toBe('Grillo could not list your organisations: gh is signed out');
@@ -1231,20 +882,18 @@ describe('project creation: the guided steps', () => {
     {
       refused: 'organisations',
       why: 'Grillo could not list your organisations: gh is signed out',
-      refuse: (store: ReturnType<typeof app>['store']) => vi.spyOn(store, 'listOrganisations').mockRejectedValue(new Error('gh is signed out')),
+      refuse: (store: App['store']) => vi.spyOn(store, 'listOrganisations').mockRejectedValue(new Error('gh is signed out')),
     },
     {
       refused: 'own account',
       why: 'Grillo could not read your GitHub account: gh is signed out',
-      refuse: (store: ReturnType<typeof app>['store']) => vi.spyOn(store, 'signedInLogin').mockRejectedValue(new Error('gh is signed out')),
+      refuse: (store: App['store']) => vi.spyOn(store, 'signedInLogin').mockRejectedValue(new Error('gh is signed out')),
     },
   ])('keeps saying why the $refused could not be read each time Where is drawn, and on no other step', async ({ why, refuse }) => {
     const { store, root, open } = app();
     refuse(store);
     vi.spyOn(store, 'listRepositories').mockRejectedValue(new Error('gh is signed out'));
     await open();
-    click(root, 'New project');
-    await until(() => onWhere(root), 'the first step');
     expect(root.textContent).toContain(why);
     type(root, PROJECT_NAME, 'Sample project 1');
 
@@ -1254,7 +903,7 @@ describe('project creation: the guided steps', () => {
     click(root, 'Back');
     expect(root.textContent).toContain(why);
 
-    click(root, 'Connect an existing one');
+    click(root, CONNECT);
     expect(root.textContent).toContain(why);
     expect(text(stepCard(root))).toContain('Grillo could not list your repositories: gh is signed out');
   });
@@ -1279,8 +928,6 @@ describe('project creation: the guided steps', () => {
   it('stops Next on Where with the reason beside the name, for that step only, and takes the reason away when it is fixed', async () => {
     const { root, open } = app();
     await open();
-    click(root, 'New project');
-    await until(() => onWhere(root), 'the first step');
 
     click(root, 'Next');
 
@@ -1304,13 +951,13 @@ describe('project creation: the guided steps', () => {
   });
 
   it('puts a structure problem on the row that causes it, under the list when there is no row, and unfolds a folded structure', async () => {
-    const { root } = await wayIn('Connect existing');
+    const { root } = await wayIn(CONNECT);
     walkTo(root, 'Structure');
     click(root, 'Edit');
     type(root.querySelectorAll('.rows.structure > li')[1], 'input[aria-label="Section name"]', 'Problem');
     click(root, 'Back');
     click(root, 'Create a new repository');
-    click(root, 'Connect an existing one');
+    click(root, CONNECT);
     walkTo(root, 'Structure');
 
     expect(sectionNames(root)).toEqual([]);
@@ -1330,7 +977,7 @@ describe('project creation: the guided steps', () => {
 
   it('keeps everything typed on Back, in every step', async () => {
     const { root } = await wayIn('New project');
-    const domain = 'input[aria-label="Add a domain"]';
+    const domain = 'input[aria-label="Add a subject"]';
     type(root, REPOSITORY_NAME, 'my-own-name');
     walkTo(root, 'Structure');
     type(root.querySelectorAll('.rows.structure > li')[0], 'input[aria-label="Section note"]', 'Sample changed note');
@@ -1388,16 +1035,13 @@ describe('project creation: the guided steps', () => {
     const context = app({ failAgentStarts: 3, agentRefusal: `Error invoking remote method 'agents:start': Error: ${reason}` });
     const { root } = context;
     await context.open();
-    click(root, 'New project');
-    await until(() => onWhere(root), 'the first step');
     fillNewProject(root);
     click(root, 'Create project');
     await until(() => buttonNamed(root, 'Try again') !== undefined, 'the failed step');
     expect(text(root.querySelector('.note.err'))).toBe(reason);
 
-    root.replaceChildren();
-    await context.open();
-    click(cardTitled(root, 'Your projects'), 'Open');
+    await context.openProjects();
+    click(root, 'Finish set-up');
     await until(() => buttonNamed(root, 'Try again') !== undefined, 'the failed step again');
     expect(text(root.querySelector('.note.err'))).toBe(reason);
 
@@ -1410,11 +1054,11 @@ describe('project creation: the guided steps', () => {
 
   it('keeps what was typed for each way in when the switch on Where changes it', async () => {
     const { root } = await wayIn('New project');
-    click(root, 'Connect an existing one');
+    click(root, CONNECT);
     type(root, SEARCH, 'example-org/team-docs');
     click(root, 'Create a new repository');
     expect(value(root, PROJECT_NAME)).toBe('Sample project 1');
-    click(root, 'Connect an existing one');
+    click(root, CONNECT);
     expect(value(root, SEARCH)).toBe('example-org/team-docs');
   });
 
@@ -1427,8 +1071,8 @@ describe('project creation: the guided steps', () => {
     type(page, INVITE_LOGIN, 'ben-example');
     click(page, 'Invite');
     type(stepCard(page), '.field input', 'Sample role A');
-    type(page, 'input[aria-label="Add a domain"]', 'product');
-    click(page, 'Add domain');
+    type(page, 'input[aria-label="Add a subject"]', 'product');
+    click(page, 'Add subject');
     walkTo(page, 'Idea');
     type(page, THE_IDEA, IDEA);
     walkTo(page, 'Review');
@@ -1482,7 +1126,7 @@ describe('project creation: the guided steps', () => {
     click(root.querySelector('[aria-label="Visibility"]') as HTMLElement, 'Public');
     walkTo(root, 'People');
     type(root, INVITE_LOGIN, 'ben-example');
-    type(root, 'input[aria-label="Add a domain"]', 'platform');
+    type(root, 'input[aria-label="Add a subject"]', 'platform');
     walkTo(root, 'Idea');
     type(root, THE_IDEA, IDEA);
     walkTo(root, 'Review');
@@ -1490,12 +1134,12 @@ describe('project creation: the guided steps', () => {
     expect(text(answersOf(root, 'Where'))).toContain('Public means anyone on the internet can read this project');
     expect(texts(answersOf(root, 'People').querySelectorAll('.reason'))).toEqual([
       'You typed ben-example but did not press Invite, so ben-example will not be invited.',
-      'You typed platform but did not press Add domain, so it will not be saved.',
+      'You typed platform but did not press Add subject, so it will not be saved.',
     ]);
   });
 
   it('on the review of a connection names the access, says why nobody is invited, and warns of read access', async () => {
-    const { root } = await wayIn('Connect existing');
+    const { root } = await wayIn(CONNECT);
     type(root, SEARCH, 'example-org/company-handbook');
     walkTo(root, 'Idea');
     type(root, THE_IDEA, IDEA);
@@ -1529,8 +1173,6 @@ describe('project creation: the guided steps', () => {
   it('offers Where when GitHub refuses the new repository, keeps the answers, and creates once the name is changed', async () => {
     const { store, starts, root, open } = app();
     await open();
-    click(root, 'New project');
-    await until(() => onWhere(root), 'the first step');
     fillNewProject(root, 'team-code');
 
     click(root, 'Create project');
@@ -1564,8 +1206,7 @@ describe('project creation: the guided steps', () => {
     const { store, root } = context;
     await store.createProject({ connectRepository: { owner: 'example-org', name: 'sample-repo-3' } });
     await context.open();
-    click(root, 'Connect existing');
-    await until(() => onWhere(root), 'the first step');
+    click(root, CONNECT);
     type(root, SEARCH, problem === 'has issues turned off' ? 'example-org/sample-repo-4' : 'example-org/sample-repo-3');
     fillConnection(root);
 
