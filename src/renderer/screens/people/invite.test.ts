@@ -101,13 +101,14 @@ describe('inviting people', () => {
     expect(invitees()).toEqual(['raj-p', 'mei-t']);
   });
 
-  it('keeps who was invited when GitHub refuses the next one, and names who is left', async () => {
+  it('keeps who was invited when GitHub refuses the next one, names who is left, and takes a member after them as fine', async () => {
     const { invite, github, invitees } = await setup();
     github.refuse('collaborators/mei-t', 'gh: Forbidden (HTTP 403)');
 
-    const answer = done(await invite('raj-p, mei-t'));
+    const answer = done(await invite('raj-p, mei-t, ben-o'));
 
     expect(loginsOf(answer.invited)).toEqual(['raj-p']);
+    expect(loginsOf(answer.already)).toEqual(['ben-o']);
     expect(answer.failure).toMatchObject({ names: ['mei-t'], happened: 'Grillo could not finish inviting Mei Example.', forbidden: true });
     expect(answer.failure?.problem).toContain('GitHub refused to invite mei-t');
     expect(invitees()).toEqual(['raj-p']);

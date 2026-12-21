@@ -104,7 +104,10 @@ export async function invitePeople(store: Store, project: ProjectId, names: stri
           continue;
         }
       }
-      const left = accounts.slice(index);
+      // Whoever is in the project already is fine, also after the one that was refused.
+      const rest = accounts.slice(index);
+      already.push(...rest.flatMap(({ login }) => lineOf(login) ?? []));
+      const left = rest.filter(({ login }) => lineOf(login) === undefined);
       return { kind: 'done', invited, already, members: now, failure: failureOf(left.map(({ login }) => login), `Grillo could not finish inviting ${namesOf(left)}.`, error) };
     }
   }

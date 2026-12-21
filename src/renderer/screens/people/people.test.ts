@@ -360,6 +360,29 @@ describe('inviting a teammate', () => {
     expect(field(invite(root), 'Their GitHub name').value).toBe('raj-p');
   });
 
+  it('offers Try again after a refusal only once GitHub says that the person may invite', async () => {
+    const { root, store, refusals, open } = await openWindow();
+    await open();
+    const add = store.addMember;
+    store.addMember = async () => {
+      throw new StoreError('forbidden', 'GitHub refused to invite raj-p');
+    };
+    refusals.set('viewerPermission', 'gh: API rate limit exceeded (HTTP 403)');
+    send(root, 'raj-p');
+
+    await vi.waitFor(() => expect(textOf(invite(root))).toContain('Grillo could not finish inviting Raj Example.'));
+    expect([...invite(root).querySelectorAll('button')].filter((one) => !one.disabled).map(textOf)).toEqual(['Check again']);
+    expect(field(invite(root), 'Their GitHub name').value).toBe('raj-p');
+
+    refusals.clear();
+    store.addMember = add;
+    press(invite(root), 'Check again');
+    await vi.waitFor(() => expect(textOf(invite(root).querySelector('.error-card'))).toContain('Grillo could not finish inviting Raj Example.'));
+    press(invite(root), 'Try again');
+    await vi.waitFor(() => expect(textOf(invite(root).querySelector('.note'))).toContain('Raj Example is invited.'));
+    expect(invite(root).querySelector('.error-card')).toBeNull();
+  });
+
   it('is off until GitHub says whether the person may invite', async () => {
     const { root, refusals, open } = await openWindow();
     refusals.set('viewerPermission', SIGNED_OUT);

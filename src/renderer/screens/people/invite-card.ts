@@ -56,6 +56,8 @@ export function inviteCard({ me, invite, checkAgain }: InviteCardDeps): InviteCa
   let sending = false;
   /** "Check again" was pressed and GitHub has not answered yet. */
   let checking = false;
+  /** What became of the last invitation, to say again when it becomes known whether the person may invite. */
+  let last: Extract<InviteAnswer, { kind: 'done' }> | null = null;
 
   const input = element('input', []);
   input.type = 'text';
@@ -142,22 +144,34 @@ export function inviteCard({ me, invite, checkAgain }: InviteCardDeps): InviteCa
     });
   }
 
+  /** What is said of the people who were not invited. "Try again" is there only while the person may invite. */
+  function failureParts(failure: InviteFailure): HTMLElement[] {
+    if (access.state === 'allowed') return [failureCard(failure)];
+    // Not known whether they may: "Check again" above is the way on. Blocked: the button's own reason says why.
+    return access.state === 'unknown' ? [element('p', ['m0'], [failure.happened])] : [];
+  }
+
+  function drawOutcome(): void {
+    if (last === null) return;
+    const { invited, already, failure } = last;
+    outcome.replaceChildren(...resultNote(invited, already, me), ...(failure === null ? [] : failureParts(failure)));
+  }
+
   function showAnswer(answer: InviteAnswer): void {
     if (answer.kind === 'names') {
       outcome.replaceChildren();
       showNameProblem(answer.reason);
       return;
     }
-    const { invited, already, failure } = answer;
-    input.value = failure === null ? '' : failure.names.join(', ');
-    // Once the button is off, its own reason says why the rest was not invited: trying again would not help.
-    const stuck = failure === null || access.state === 'blocked' ? [] : [failureCard(failure)];
-    outcome.replaceChildren(...resultNote(invited, already, me), ...stuck);
+    last = answer;
+    input.value = answer.failure === null ? '' : answer.failure.names.join(', ');
+    drawOutcome();
   }
 
   async function send(): Promise<void> {
     if (sending || access.state !== 'allowed') return;
     const names = typedNames(input.value);
+    last = null;
     outcome.replaceChildren();
     showNameProblem(names.length === 0 ? 'Type a GitHub name first.' : '');
     if (names.length > 0) {
@@ -180,7 +194,10 @@ export function inviteCard({ me, invite, checkAgain }: InviteCardDeps): InviteCa
       const pressed = checking;
       checking = false;
       access = next;
-      if (answered) drawTrouble();
+      if (answered) {
+        drawTrouble();
+        drawOutcome();
+      }
       draw();
       // The pressed "Check again" is gone with its card.
       if (pressed) (trouble.querySelector('button') ?? input).focus();
