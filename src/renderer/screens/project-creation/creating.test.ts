@@ -167,6 +167,42 @@ describe('creating a project: the name was taken in the meantime', () => {
   });
 });
 
+describe('creating a project: stopped after the repository was made', () => {
+  const IN_THE_WAY = 'The folder sample-project-1 exists but is not a clone: move it away, then try again';
+
+  it.each([
+    ['says it is there', null],
+    ['cannot say whether it is there', noAnswer()],
+  ])('shows the reason with Try again, and never that nothing was created, when GitHub %s', async (_case, silence) => {
+    const context = app();
+    const { store, root, navigate } = context;
+    const { createProject, describePlace } = store;
+    const made = vi.spyOn(store, 'createProject').mockImplementationOnce(async (input) => {
+      await createProject(input);
+      throw new StoreError('conflict', IN_THE_WAY);
+    });
+    // The made-up store has a clock of its own; GitHub's runs with the laptop's.
+    const answer = async (id: string) => ({ ...(await describePlace(id)), createdAt: new Date().toISOString() });
+    const look = vi.spyOn(store, 'describePlace').mockImplementation(answer).mockImplementationOnce(answer);
+    if (silence !== null) look.mockRejectedValueOnce(silence);
+    await create(context);
+    await stopped(root);
+
+    expect(title(root)).toBe('Creating Sample project 1 stopped');
+    expect(happened(root)).toBe('Grillo could not finish creating the project on GitHub.');
+    expect(text(problem(root).querySelectorAll('p')[1])).toBe(
+      `${IN_THE_WAY}. Sort that out, then try again. Grillo carries on from step 1. Keep this page open until then: what is not saved yet is only here.`,
+    );
+    expect(text(root)).not.toMatch(/nothing was created|was not created|already taken/i);
+    expect(primary(root)).toEqual(['Try again']);
+
+    click(root, 'Try again');
+    await until(() => navigate.mock.calls.length > 0, 'the project to open by itself');
+    expect(made.mock.calls.filter(([input]) => 'newRepository' in input)).toHaveLength(1);
+    expect((await store.listProjects()).map(({ id }) => id)).toEqual([PROJECT]);
+  });
+});
+
 describe('creating a project: the agent could not start', () => {
   async function refusedAgent(refusals = 1) {
     const context = app({ failAgentStarts: refusals, agentRefusal: AGENT_REFUSED });

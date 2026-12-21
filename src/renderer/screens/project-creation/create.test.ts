@@ -1,5 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ProcessRunner } from '../../../main/store/gh';
+import { createRepoStore } from '../../../main/store/github/repo';
+import { createFakeGithub } from '../../../main/store/github/repo/fake-github';
 import { createMemoryStore } from '../../../main/store/memory';
+import { createMemorySettings } from '../../../main/store/memory/settings';
 import { DEFAULT_PRD_STRUCTURE } from '../../../main/store/defaults';
 import type { Store } from '../../../main/store/store';
 import type { GrilloApi } from '../../../shared/ipc';
@@ -81,15 +88,18 @@ describe('creating a project', () => {
     expect(starts).toEqual([]);
   });
 
-  /** The project's repository is on GitHub since `createdAt`, although the first try to create it got no answer. */
+  /** GitHub went silent during the first try, which found the name free; at the second one a repository is there since `createdAt`. */
   async function triedTwice(createdAt: string) {
     const repository = { owner: 'example-org', name: 'sample-project-1' };
     const store = createMemoryStore({ now: () => NOW, seed: { repositories: [{ repository, permission: 'admin', issuesEnabled: true, createdAt }] } });
-    vi.spyOn(store, 'createProject').mockRejectedValueOnce(new StoreError('backend', 'error connecting to api.github.com'));
+    const silence = new StoreError('backend', 'error connecting to api.github.com');
+    vi.spyOn(store, 'describePlace').mockRejectedValueOnce(new StoreError('not-found', 'No repository')).mockRejectedValueOnce(silence);
+    vi.spyOn(store, 'createProject').mockRejectedValueOnce(silence);
     const { grillo, starts } = fakeGrillo();
     const creation = startCreation({ store, grillo, now: () => NOW }, draft());
     await creation.run(() => undefined);
     expect(creation.steps[0].failure?.kind).toBe('retry');
+    expect(creation.mayBeOnGithub()).toBe(true);
     await creation.run(() => undefined);
     return { store, creation, starts };
   }
@@ -102,8 +112,11 @@ describe('creating a project', () => {
     expect(starts).toHaveLength(1);
   });
 
-  it('never goes on with an older repository of the same name: that name is taken', async () => {
-    const { store, creation } = await triedTwice('2026-01-05T10:00:00.000Z');
+  it.each([
+    ['an older repository', '2026-01-05T10:00:00.000Z'],
+    ['a repository somebody made an hour after the try', '2026-10-22T11:00:00.000Z'],
+  ])('never goes on with %s of the same name: that name is taken', async (_case, createdAt) => {
+    const { store, creation } = await triedTwice(createdAt);
 
     expect(creation.steps[0]).toMatchObject({ state: 'failed', failure: { kind: 'name-taken' } });
     expect(await store.listProjects()).toEqual([]);
@@ -127,6 +140,100 @@ describe('creating a project', () => {
     expect(creation.steps[2]).toMatchObject({ state: 'done', label: 'ben-example and carla-example invited', detail: null });
     expect(add.mock.calls.map(([, { login }]) => login)).toEqual(['ben-example', 'carla-example', 'carla-example']);
     expect((await store.listMembers(PROJECT)).map(({ login }) => login)).toEqual(['ada-example', 'ben-example', 'carla-example']);
+  });
+});
+
+describe('a "conflict" from the real store, over a made-up GitHub', () => {
+  const LEFTOVER = 'exists but is not a clone of example-org/sample-project-1: move it away, then try again';
+  const UNRELATED = 'fatal: refusing to merge unrelated histories';
+  const roots: string[] = [];
+
+  afterEach(async () => {
+    await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  });
+
+  async function onGithub() {
+    const root = await mkdtemp(join(tmpdir(), 'grillo-create-'));
+    roots.push(root);
+    const github = createFakeGithub();
+    const histories = { unrelated: false };
+    const git: ProcessRunner = async (command, args, options) =>
+      histories.unrelated && args[0] === 'merge' ? { exitCode: 128, stdout: '', stderr: UNRELATED } : github.git(command, args, options);
+    const store = createRepoStore({ gh: github.gh, git, settings: createMemorySettings(), folderRoot: root, now: () => NOW }) as unknown as Store;
+    const creation = startCreation({ store, grillo: fakeGrillo().grillo, now: () => NOW }, draft());
+    const folder = join(root, 'example-org', 'sample-project-1');
+    const creations = () => github.calls.filter((call) => call.startsWith('gh repo create'));
+    return { github, store, creation, folder, creations, histories };
+  }
+
+  type Setting = Awaited<ReturnType<typeof onGithub>>;
+
+  async function leftoverFolder({ folder }: Setting): Promise<void> {
+    await mkdir(folder, { recursive: true });
+  }
+
+  /** The project was deleted on GitHub, and its folder on this laptop still holds the old history. */
+  async function oldClone({ github, store, histories }: Setting): Promise<void> {
+    await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-1' } });
+    github.repositories.clear();
+    github.calls.length = 0;
+    histories.unrelated = true;
+  }
+
+  it.each([
+    ['a leftover folder that is no clone', leftoverFolder, LEFTOVER],
+    ['an old clone of a deleted project', oldClone, UNRELATED],
+  ])('gives its reason when the repository is made and %s stands in the way, and trying again goes on with it', async (_case, inTheWay, reason) => {
+    const setting = await onGithub();
+    const { github, creation, folder, creations, histories } = setting;
+    await inTheWay(setting);
+
+    // Tried again too early, it still gives the reason.
+    for (let tries = 0; tries < 2; tries++) {
+      await creation.run(() => undefined);
+      expect(creation.steps[0]).toMatchObject({ state: 'failed', failure: { kind: 'retry', refused: true, message: expect.stringContaining(reason) as unknown } });
+      expect(creation.mayBeOnGithub()).toBe(true);
+    }
+
+    await rm(folder, { recursive: true });
+    histories.unrelated = false;
+    await creation.run(() => undefined);
+
+    expect(creation.steps[0].state).toBe('done');
+    expect(creation.project()).toBe(PROJECT);
+    expect(creations()).toHaveLength(1);
+    expect([...github.repositories.keys()]).toEqual([PROJECT]);
+    expect(github.repositories.get(PROJECT)?.files.has('.grillo/members.json')).toBe(true);
+  });
+
+  it('calls the name taken when somebody made the repository just before, and changes nothing in it', async () => {
+    const { github, creation, creations } = await onGithub();
+    const theirs = github.addRepository(PROJECT, { createdAt: NOW.toISOString() });
+
+    for (let tries = 0; tries < 2; tries++) {
+      await creation.run(() => undefined);
+      expect(creation.steps[0]).toMatchObject({ state: 'failed', failure: { kind: 'name-taken' } });
+    }
+
+    expect(creation.mayBeOnGithub()).toBe(false);
+    expect(creations()).toEqual([]);
+    expect([...theirs.files.keys()]).toEqual(['README.md']);
+    expect(theirs.labels.size).toBe(0);
+  });
+
+  it('does not call the name taken when GitHub cannot say afterwards whether the repository was made', async () => {
+    const setting = await onGithub();
+    const { store, creation } = setting;
+    await leftoverFolder(setting);
+    const { describePlace } = store;
+    vi.spyOn(store, 'describePlace')
+      .mockImplementationOnce((id) => describePlace(id))
+      .mockRejectedValueOnce(new StoreError('backend', 'error connecting to api.github.com'));
+
+    await creation.run(() => undefined);
+
+    expect(creation.steps[0].failure).toMatchObject({ kind: 'retry', message: expect.stringContaining(LEFTOVER) as unknown });
+    expect(creation.mayBeOnGithub()).toBe(true);
   });
 });
 

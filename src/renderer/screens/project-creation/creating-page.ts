@@ -21,7 +21,7 @@ export interface CreatingActions {
   chooseAnotherName(): void;
   /** On with the project on GitHub that has the name, instead of a new one. */
   useExisting(): void;
-  /** Back to where the project is kept; offered only while nothing has been created, so the answers can still change. */
+  /** Back to where the project is kept; offered only while nothing can have been created, so the answers can still change. */
   changePlace(): void;
   openSettings(project: ProjectId): void;
   openProject(project: ProjectId): void;
@@ -135,12 +135,14 @@ function explain({ creation, repository }: CreatingSubject,step: CreationStep, f
     };
   }
 
-  const happened = `Grillo could not ${step.label[0].toLowerCase()}${step.label.slice(1)}.`;
+  const halfMade = creation.mayBeOnGithub();
+  const undone = halfMade ? 'finish creating the project on GitHub' : `${step.label[0].toLowerCase()}${step.label.slice(1)}`;
+  const happened = `Grillo could not ${undone}.`;
   const cause = failure.refused ? `${asSentence(failure.message)} Sort that out, then try again.` : 'Check that this laptop is online, then try again.';
   if (onlyAgentLeft(creation)) return { happened, advice: [cause, ...withoutQuestions], recovery: tryAgain };
   const at = creation.steps.indexOf(step) + 1;
   const carriesOn = ` Grillo carries on from step ${at}. Keep this page open until then: what is not saved yet is only here.`;
-  const elsewhere = project === null ? [' You can also ', wayOn('change where the project is kept', actions.changePlace), '.'] : [];
+  const elsewhere = project === null && !halfMade ?[' You can also ', wayOn('change where the project is kept', actions.changePlace), '.'] : [];
   return { happened, advice: [cause, carriesOn, ...elsewhere], recovery: tryAgain };
 }
 

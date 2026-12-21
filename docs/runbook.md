@@ -411,8 +411,11 @@ Review. The PRD tab opens this screen too, to edit the sections of a project.
     with Claude Code; then press **Finish set-up** on the project's row on the Projects page (the way back from Settings
     starts the agent too). A link opens the project without questions.
   - **Anything else,** such as no internet: **Try again** carries on from that step, and a finished step never runs
-    twice, not even the repository of a first step that stopped half-way. While nothing is created yet, a link leads to
-    changing where the project is kept. Close goes to Projects; an idea that was not saved yet is lost then.
+    twice. While nothing is created yet, a link leads to changing where the project is kept. Close goes to Projects; an
+    idea that was not saved yet is lost then.
+  - **"Grillo could not finish creating the project on GitHub":** the repository is there, or GitHub could not say. The
+    usual reason is an old folder `~/Grillo/<owner>/<name>` in the way: move it away, then press **Try again**, which
+    goes on with that same repository and never makes a second one.
 - **A repository that already holds a Grillo project** is not connected twice: "Open it" opens that project. One
   that cannot be connected (issues turned off, read access only) says why, with "Check again". Both offer "Pick
   another repository", which goes back to "Where it is kept" with every answer kept.
