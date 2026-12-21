@@ -1,0 +1,50 @@
+{
+  "run_id": "Grillo-20261221-185754-02d8",
+  "issue": 279,
+  "title": "Where a new project is kept is filled in for you",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 393,
+  "merged_at": "2026-12-21T19:21:40Z",
+  "merge_commit": "53ade698b6ad942a55e796e4dc9c665a6754660d",
+  "seam": "src/renderer/screens/project-creation/",
+  "story": "Step 3 of New project, Where it is kept, now opens on one card with the usual place already chosen: under the organisation of the member's last project, private. The owner, the folder name, Private or Public and the way to an existing project on GitHub sit behind the button 'Change where it is kept'. This replaces the owner dropdown, the Private/Public switch and the switch 'Create a new repository / Connect an existing one' as the first thing on the step; that last switch now shows only on the list of existing projects. The field 'Repository name' is now called 'Folder name on GitHub'.",
+  "checks": [
+    {
+      "key": "project-creation/where-usual-place",
+      "criterion": "With a last project under example-org, the summary names example-org and Private without any click.",
+      "steps": "On made-up data (GRILLO_STORE=memory, throwaway profile), have a last project under example-org (the setting lastMembership names example-org/waiting-room-display). Press New project, type the name 'Clinic booking app' and any idea, press Next on Idea and on People.",
+      "expected": "Step 3 shows one card: 'Grillo will keep Clinic booking app on GitHub under example-org and make it private', a Private pill, a line naming the last project, and the button 'Change where it is kept'. No field or radio button is on the page, and Next opens the review."
+    },
+    {
+      "key": "project-creation/where-change-owner",
+      "criterion": "The unfolded view offers radio groups for the owner and for who can see it; choosing an organisation forces Private and says why.",
+      "steps": "On step 3 press 'Change where it is kept'. Pick the own account, then an organisation, and try to pick Public.",
+      "expected": "'Keep it under' and 'Who can see it' are groups of radio cards, each saying what the choice means. Under an organisation Private is picked, Public is greyed out, and the line under it says a project kept under an organisation is always private."
+    },
+    {
+      "key": "project-creation/where-public",
+      "criterion": "Choosing the own account and Public shows the warning.",
+      "steps": "On step 3 press 'Change where it is kept', pick the own account, pick Public, open 'More', then press Next.",
+      "expected": "A warning appears at once under the choice: anyone on the internet will be able to read this project, and it is confirmed once more on the review. The review shows Public and repeats a warning."
+    },
+    {
+      "key": "project-creation/where-folder-name",
+      "criterion": "The folder name follows the project name until it is typed by hand, and the name check runs on it.",
+      "steps": "On step 3 press 'Change where it is kept' and read the folder name. Go back to Idea, rename the project and return. Then type 'team-code' as the folder name with example-org picked, and leave the field. Press 'Use team-code-2'. Go back to Idea, rename the project once more and return.",
+      "expected": "The folder name follows the first rename, and the line under it shows the full address and '✓ The name is free.'. For team-code a note says example-org already has a project with this name, and Next is held; 'Use team-code-2' opens Next again. After the last rename the folder name is still team-code-2."
+    },
+    {
+      "key": "project-creation/where-usual-again",
+      "criterion": "'Use the usual choice again' restores the default owner and Private.",
+      "steps": "On step 3 press 'Change where it is kept', type another folder name, pick the own account and Public, then press 'Use the usual choice again'. Press 'Change where it is kept' again.",
+      "expected": "The summary card returns with the usual organisation and private. Unfolded again, that organisation and Private are picked and the folder name is made from the project name."
+    },
+    {
+      "key": "project-creation/where-existing-project",
+      "criterion": "The link to an existing project on GitHub opens the existing list, and picking one there still works.",
+      "steps": "On step 3 press 'Change where it is kept', then 'Use a project that already exists on GitHub…'. Pick example-org/team-docs and press Next. Do not press 'Connect and start'.",
+      "expected": "The list of repositories opens with the access to each. The review names example-org/team-docs with Admin access, and its button reads 'Connect and start'."
+    }
+  ],
+  "no_qa_reason": null
+}

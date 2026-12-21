@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261221-185754-02d8",
+  "issue": 279,
+  "title": "Where a new project is kept is filled in for you",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-21T18:57:54Z",
+  "finished_at": "2026-12-21T19:21:47Z",
+  "outcome": "merged",
+  "pr": 393,
+  "summary": "Step 3 of New project opens on one card with the usual place already chosen (the last project's organisation, private); owner, folder name and who can see it sit behind 'Change where it is kept'.",
+  "agents": [
+    {
+      "name": "dev-279",
+      "model": "opus",
+      "tokens_total": 318671,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-279-r1",
+      "model": "opus",
+      "tokens_total": 223969,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-279-r2",
+      "model": "opus",
+      "tokens_total": 206445,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 825,
+    "review_seconds": 551,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}
