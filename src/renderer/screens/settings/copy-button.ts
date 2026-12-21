@@ -1,3 +1,4 @@
+import './copy-button.css';
 import { button, element } from '../../theme/components';
 
 export interface CopyButton {
@@ -23,5 +24,5 @@ export function copyButton(label: string, text: () => string): CopyButton {
       );
     },
   });
-  return { root: element('span', ['row'], [copy, outcome]), button: copy };
+  return { root: element('span', ['copy-button'], [copy, outcome]), button: copy };
 }
