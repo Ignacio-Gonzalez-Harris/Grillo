@@ -6,7 +6,7 @@ import { button } from '../../theme/components';
 import { FILE_KIND_WORDS } from './added-files';
 import { canInvite, connectsPublicRepository, ownedByMember, repositoryToConnect, STEP_NAMES, type AnswerPage } from './form';
 import { structureSummary } from './step-structure';
-import { ACCESS_BADGES, PUBLIC_WARNING, READ_ACCESS_HINT } from './step-where';
+import { ACCESS_BADGES, lostOwnerNote, PUBLIC_WARNING, READ_ACCESS_HINT } from './step-where';
 import type { WizardContext } from './wizard';
 import { el, note, type Content, type PageWords } from './view';
 
@@ -63,7 +63,7 @@ function whereAnswers(ctx: WizardContext): StepAnswers {
       ['Repository', `${form.organisation}/${form.repositoryName.trim()}`],
       ['Visibility', open ? 'Public' : 'Private'],
     ],
-    extra: open ? [note(PUBLIC_WARNING, 'warn')] : [],
+    extra: [...lostOwnerNote(form), ...(open ? [note(PUBLIC_WARNING, 'warn')] : [])],
   };
 }
 

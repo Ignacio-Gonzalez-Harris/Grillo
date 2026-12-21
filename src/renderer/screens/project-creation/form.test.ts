@@ -79,6 +79,29 @@ describe('the new-project form', () => {
     expect(again).toMatchObject({ organisation, visibility, projectName: 'Sample project 1' });
   });
 
+  const GONE = { login: 'ada-example', visibility: 'public' };
+  it.each([
+    ['nothing was answered', null, null, 'ada-example', 'public', null],
+    ['only the organisations were', ['other-org'], null, 'ada-example', 'public', null],
+    ['only the account was, and it is the same', null, 'ada-example', 'ada-example', 'public', null],
+    ['only the account was, and it is another', null, 'carla-example', 'carla-example', 'private', GONE],
+    ['all was, and the account is another', ['other-org'], 'carla-example', 'other-org', 'private', GONE],
+  ])('takes the own account away from a member who picked it only when GitHub answered another: %s', (_case, organisations, ownAccount, organisation, visibility, lostOwner) => {
+    const form = { ...newProjectForm(['example-org'], null, 'ada-example'), organisation: 'ada-example', visibility: 'public' as const };
+
+    const again = withGitHubAnswers(form, { organisations, ownAccount, repositories: null });
+
+    expect(again).toMatchObject({ organisation, visibility, lostOwner, ownAccount: ownAccount ?? 'ada-example' });
+  });
+
+  it('has no owner when GitHub offers none any more, and takes the first one offered when none was picked yet', () => {
+    const none = withGitHubAnswers(newProjectForm(['example-org'], null), { organisations: [], ownAccount: null, repositories: [] });
+    expect(none).toMatchObject({ organisation: '', lostOwner: { login: 'example-org', visibility: 'private' } });
+
+    const first = withGitHubAnswers(newProjectForm([], null), { organisations: null, ownAccount: 'ada-example', repositories: null });
+    expect(first).toMatchObject({ organisation: 'ada-example', lostOwner: null });
+  });
+
   it.each([
     ['', ['example-org/team-code', 'example-org/team-docs', 'other-org/Handbook']],
     ['  ', ['example-org/team-code', 'example-org/team-docs', 'other-org/Handbook']],

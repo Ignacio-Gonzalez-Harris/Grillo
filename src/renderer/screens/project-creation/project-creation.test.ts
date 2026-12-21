@@ -221,10 +221,18 @@ describe('project creation: connecting an existing repository', () => {
     type(context.root, SEARCH, repository);
   }
 
-  it('greys out inviting with the reason once the repository gives no admin rights, and still starts the agent', async () => {
+  it('greys out inviting with the reason once the repository gives no admin rights, invites nobody, and still starts the agent', async () => {
     const context = app();
     const { store, starts, root } = context;
+    const invited = vi.spyOn(store, 'addMember');
     await connectForm(context, 'example-org/team-code');
+    // Listed before the place was chosen, when nothing said yet that they could not be invited.
+    click(root, 'Create a new repository');
+    openStep(root, 'People');
+    type(root, INVITE_LOGIN, 'ben-example');
+    click(root, 'Invite');
+    await walkTo(root, WHERE);
+    click(root, CONNECT);
 
     click(root, 'Check access');
     await until(() => root.querySelector('.badge.warn') !== null, 'the access check');
@@ -238,6 +246,8 @@ describe('project creation: connecting an existing repository', () => {
     click(root, 'Connect and start');
     await until(() => starts.length === 1, 'the grilling agent to start');
 
+    expect(invited).not.toHaveBeenCalled();
+    expect(await store.listSources('example-org/team-code')).toEqual([expect.objectContaining({ code: 'S1', text: IDEA })]);
     expect((await store.getProject('example-org/team-code')).name).toBe('Sample project 1');
     expect(starts[0]).toMatchObject({ firstMessage: '/grillo-wayfinder .grillo/sources/S1.md', title: 'Interview · Sample project 1' });
   });
@@ -716,7 +726,7 @@ describe('project creation: the owner of a new repository', () => {
     expect(text(root.querySelector('.rows.card > li'))).toContain('Public repository ada-example/sample-project-1 created');
   });
 
-  it('takes the choice away and goes back to Private on moving to an organisation, keeping the project name', async () => {
+  it('takes the choice away and goes back to Private on moving to an organisation, keeping the project name and the idea', async () => {
     const { store, starts, root, card, pick } = await formOf();
     const created = vi.spyOn(store, 'createProject');
     pick('ada-example');
@@ -734,6 +744,7 @@ describe('project creation: the owner of a new repository', () => {
     await until(() => starts.length === 1, 'the grilling agent to start');
 
     expect(created.mock.calls[0][0]).toEqual(expect.objectContaining({ newRepository: { organisation: 'example-org', name: 'sample-project-1' }, projectName: 'Sample project 1' }));
+    expect(await store.listSources('example-org/sample-project-1')).toEqual([expect.objectContaining({ code: 'S1', text: IDEA })]);
   });
 
   it('says so when neither an organisation nor the own account can be read, and asks for an owner', async () => {
@@ -841,13 +852,17 @@ describe('project creation: the guided steps', () => {
     expect(text(stepCard(root))).toContain('Grillo could not list your repositories: gh is signed out');
   });
 
-  it('walks Idea, People, Where it is kept and Review in that order, the strip and the header saying which step it is', async () => {
+  it.each(WAYS_IN)('%s walks Idea, People, Where it is kept and Review in that order, the strip and the header saying which step it is', async (way) => {
     const { root, open, wizardHeader } = app();
     await open();
     describeProject(root);
     const seen: Array<{ strip: string[]; step: string | undefined }> = [];
     for (const page of PAGES) {
       await walkTo(root, page);
+      if (page === WHERE && way === CONNECT) {
+        click(root, CONNECT);
+        type(root, SEARCH, 'example-org/team-docs');
+      }
       seen.push({ strip: texts(root.querySelectorAll('.stepper li')), step: wizardHeader()?.step });
     }
 
@@ -909,7 +924,7 @@ describe('project creation: the guided steps', () => {
 
   it('puts a problem with the PRD sections on the row that causes it, or under the list when there is no row, and creates nothing', async () => {
     const context = app();
-    const { root, store } = context;
+    const { root, store, starts } = context;
     await toReview(context);
     openSections(root);
     type(root.querySelectorAll('.rows.structure > li')[1], 'input[aria-label="Section name"]', 'Problem');
@@ -927,6 +942,7 @@ describe('project creation: the guided steps', () => {
     expect(text(root.querySelector('.note.err'))).toBe('The PRD structure needs at least one section.');
     expect(root.querySelector('.note.err')?.parentElement?.textContent).toContain('Add section');
     expect(await store.listProjects()).toEqual([]);
+    expect(starts).toEqual([]);
   });
 
   it('keeps everything typed on Back, in every step', async () => {
@@ -1016,10 +1032,20 @@ describe('project creation: the guided steps', () => {
     type(root, REPOSITORY_NAME, 'my-own-name');
     click(root, CONNECT);
     type(root, SEARCH, 'example-org/team-docs');
+    await walkTo(root, 'Review');
+    openSections(root);
+    click(root.querySelector('.rows.structure > li') as HTMLElement, 'Remove');
+    const sections = sectionNames(root);
+    click(root, 'Back to review');
+    openStep(root, WHERE);
     click(root, 'Create a new repository');
     expect(value(root, REPOSITORY_NAME)).toBe('my-own-name');
     click(root, CONNECT);
     expect(value(root, SEARCH)).toBe('example-org/team-docs');
+    await walkTo(root, 'Review');
+    expect(text(answersOf(root, 'Idea'))).toContain('Sample project 1');
+    openSections(root);
+    expect(sectionNames(root)).toEqual(sections);
   });
 
   it('lists the answers of every step on the review, and Change goes back to that step and returns with the edit', async () => {
@@ -1101,13 +1127,18 @@ describe('project creation: the guided steps', () => {
     ]);
   });
 
-  it('on the review of a connection names the access, says who will not be invited and why, and warns of read access', async () => {
+  it.each([
+    ['somebody listed', ['ben-example'], ['ben-example will not be invited: inviting needs admin rights on example-org/company-handbook.']],
+    ['nobody listed', [], []],
+  ])('on the review of a connection with %s names the access, says why nobody is invited, and warns of read access', async (_case, listed, warnings) => {
     const { root, open } = app();
     await open();
     describeProject(root);
     await walkTo(root, 'People');
-    type(root, INVITE_LOGIN, 'ben-example');
-    click(root, 'Invite');
+    for (const login of listed) {
+      type(root, INVITE_LOGIN, login);
+      click(root, 'Invite');
+    }
     await walkTo(root, WHERE);
     click(root, CONNECT);
     type(root, SEARCH, 'example-org/company-handbook');
@@ -1116,9 +1147,8 @@ describe('project creation: the guided steps', () => {
     expect(text(answersOf(root, WHERE))).toContain('example-org/company-handbook');
     expect(text(answersOf(root, WHERE).querySelector('.badge'))).toBe('Read access only');
     expect(text(answersOf(root, WHERE).querySelector('.reason'))).toContain('Connecting needs write access.');
-    expect(texts(answersOf(root, 'People').querySelectorAll('.note.warn'))).toEqual([
-      'ben-example will not be invited: inviting needs admin rights on example-org/company-handbook.',
-    ]);
+    expect(text(answersOf(root, 'People'))).toContain('InvitedNobody: inviting needs admin rights');
+    expect(texts(answersOf(root, 'People').querySelectorAll('.note.warn'))).toEqual(warnings);
     expect(buttonNamed(root, 'Connect and start')).toBeDefined();
     expect(buttonNamed(root, 'Create project')).toBeUndefined();
   });
@@ -1226,11 +1256,14 @@ describe('project creation: the idea', () => {
   }
 
   it('says under each field why Next stopped, with the cursor in the first, and each reason goes when its field changes', async () => {
-    const { root, open } = app();
+    const { root, open, store, starts } = app();
     await open();
 
     click(root, 'Next');
+    await flush();
 
+    expect(await store.listProjects()).toEqual([]);
+    expect(starts).toEqual([]);
     expect(onFirstStep(root)).toBe(true);
     expect(errors(root)).toEqual(['Give your project a name.', 'Describe the idea in a few sentences, or add a file that holds it.']);
     expect(describedBy(root, PROJECT_NAME)[0]).toBe('Give your project a name.');
@@ -1443,17 +1476,44 @@ describe('project creation: GitHub is not connected', () => {
   const CONNECTED: IdentityResult = { ok: true, identity: { login: 'ada-example', name: 'Ada Example', email: null } };
   const SIGNED_OUT: IdentityResult = { ok: false, reason: 'signed-out' };
 
+  /** What Grillo asks GitHub for when the steps open; `gh` refuses all of it while it is signed out. */
+  const LISTS = ['listOrganisations', 'signedInLogin', 'listRepositories', 'listProjects'] as const;
+  type List = (typeof LISTS)[number];
+
   /** The steps with a connection a test can change, filled in as far as People. */
   async function atPeople(first: IdentityResult, options: AppOptions = {}) {
     let answer = first;
+    const refused = new Set<List>();
     const context = app({ ...options, identity: () => answer });
+    const store: Record<List, () => Promise<unknown>> = context.store;
+    for (const list of LISTS) {
+      const ask = store[list].bind(store);
+      vi.spyOn(store, list).mockImplementation(() =>
+        answer.ok && !refused.has(list) ? ask() : Promise.reject(new Error('GitHub did not answer')),
+      );
+    }
     await context.open();
     describeProject(context.root);
     await walkTo(context.root, 'People');
     type(stepCard(context.root), '.field input', 'Sample role A');
-    return { ...context, connect: (next: IdentityResult) => (answer = next) };
+    return { ...context, refused, connect: (next: IdentityResult) => (answer = next) };
   }
+  type Steps = Awaited<ReturnType<typeof atPeople>>;
   const card = (root: HTMLElement) => root.querySelector<HTMLElement>('.error-card');
+  const ownerField = (root: HTMLElement) => stepCard(root).querySelector('select') as HTMLSelectElement;
+  const pick = (select: HTMLSelectElement, choice: string) => {
+    select.value = choice;
+    select.dispatchEvent(new Event('change'));
+  };
+  const whereRow = (root: HTMLElement) => text(answersOf(root, WHERE));
+
+  /** From a page of the steps: GitHub is signed out, so the review gives way to the card with Open Settings. */
+  async function signOutOnReview({ root, connect }: Steps): Promise<void> {
+    connect(SIGNED_OUT);
+    openStep(root, 'People');
+    click(root, 'Back to review');
+    await until(() => card(root) !== null && root.querySelector<HTMLButtonElement>('.stepper button')?.disabled === false, 'the card');
+  }
 
   it('shows one card with only Open Settings on the step that needs it, and comes back to that step with every answer', async () => {
     const { root, navigate, open, connect } = await atPeople(SIGNED_OUT);
@@ -1493,7 +1553,127 @@ describe('project creation: GitHub is not connected', () => {
     expect(value(root, REPOSITORY_NAME)).toBe('sample-project-1');
   });
 
-  it.each<[string, (steps: Awaited<ReturnType<typeof atPeople>>) => Promise<void>]>([
+  const PERSONAL = { owner: 'ada-example', visibility: 'Public' };
+  const COMPANY = { owner: 'example-org', visibility: null };
+  it.each<[string, { owner: string; visibility: string | null }, (steps: Steps) => Promise<void>]>([
+    [
+      'after a return that was still signed out',
+      PERSONAL,
+      async ({ root, open }) => {
+        await open();
+        click(root, 'Open Settings');
+      },
+    ],
+    [
+      'when the earlier project is not listed any more',
+      COMPANY,
+      async ({ store }) => void vi.spyOn(store, 'listProjects').mockResolvedValue([]),
+    ],
+    ...LISTS.flatMap((list) =>
+      [PERSONAL, COMPANY].map((place): [string, typeof place, (steps: Steps) => Promise<void>] => [
+        `when ${list} is refused that once, for ${place.owner}`,
+        place,
+        async ({ refused }) => void refused.add(list),
+      ]),
+    ),
+  ])('keeps every answer on the review once connected again %s', async (_case, { owner, visibility }, before) => {
+    const steps = await atPeople(CONNECTED);
+    const { store, root, open, connect } = steps;
+    await store.createProject({
+      newRepository: { organisation: 'example-org', name: 'sample-project-0' },
+      structure: { sections: [{ name: 'Sample section 1', note: 'Note 1' }] },
+    });
+    // The earlier project is offered from the next time the steps ask.
+    connect(SIGNED_OUT);
+    await walkTo(root, WHERE);
+    await until(() => card(root) !== null, 'the card');
+    connect(CONNECTED);
+    openStep(root, 'People');
+    await walkTo(root, WHERE);
+    await until(() => card(root) === null, 'the step again');
+    pick(ownerField(root), owner);
+    if (visibility !== null) click(root.querySelector('[aria-label="Visibility"]') as HTMLElement, visibility);
+    await walkTo(root, 'Review');
+    openSections(root);
+    pick(ownerField(root), 'example-org/sample-project-0');
+    click(root, 'Back to review');
+    const answers = text(root.querySelector('.review'));
+    expect(answers).toContain(`${owner}/sample-project-1`);
+    expect(answers).toContain('sample-project-0 · 1 section');
+
+    await signOutOnReview(steps);
+    click(root, 'Open Settings');
+    await before(steps);
+    connect(CONNECTED);
+    await open();
+
+    expect(text(root.querySelector('.review'))).toBe(answers);
+    openSections(root);
+    expect(ownerField(root).value).toBe('example-org/sample-project-0');
+    click(root, 'Back to review');
+    openStep(root, WHERE);
+    expect(ownerField(root).value).toBe(owner);
+    expect([...ownerField(root).options].map((option) => option.value)).toEqual(['example-org', 'ada-example']);
+  });
+
+  it('says so when GitHub no longer offers the picked owner, and takes that owner back when it does again', async () => {
+    const steps = await atPeople(CONNECTED);
+    const { store, root, open, connect } = steps;
+    await walkTo(root, WHERE);
+    pick(ownerField(root), 'ada-example');
+    click(root.querySelector('[aria-label="Visibility"]') as HTMLElement, 'Public');
+    await walkTo(root, 'Review');
+    const answers = whereRow(root);
+    const signInAgain = async () => {
+      await signOutOnReview(steps);
+      click(root, 'Open Settings');
+      connect(CONNECTED);
+      await open();
+    };
+    const GONE = 'GitHub no longer offers you ada-example as the owner, so this project will be kept under example-org, in a private repository.';
+
+    const login = vi.spyOn(store, 'signedInLogin').mockResolvedValue('carla-example');
+    await signInAgain();
+    expect(whereRow(root)).toContain('example-org/sample-project-1');
+    expect(text(answersOf(root, WHERE).querySelector('.note.warn'))).toBe(GONE);
+    openStep(root, WHERE);
+    expect(ownerField(root).value).toBe('example-org');
+    expect(text(stepCard(root).querySelector('.note.warn'))).toBe(GONE);
+    click(root, 'Back to review');
+
+    login.mockResolvedValue('ada-example');
+    await signInAgain();
+    expect(whereRow(root)).toBe(answers);
+
+    login.mockResolvedValue('carla-example');
+    await signInAgain();
+    openStep(root, WHERE);
+    pick(ownerField(root), 'carla-example');
+    expect(root.textContent).not.toContain('no longer offers');
+  });
+
+  it('says nothing yet of who can be invited while GitHub is asked for the access', async () => {
+    const { root, store } = await atPeople(CONNECTED);
+    type(root, INVITE_LOGIN, 'ben-example');
+    click(root, 'Invite');
+    await walkTo(root, WHERE);
+    click(root, CONNECT);
+    type(root, SEARCH, 'example-org/not-listed');
+    let allow: (access: 'admin') => void = () => undefined;
+    vi.spyOn(store, 'viewerPermission').mockReturnValue(new Promise((resolve) => (allow = resolve)));
+    click(root, 'Next');
+
+    expect(pageNow(root)).toBe('Review');
+    expect(whereRow(root)).toContain('Your accessChecking…');
+    expect(text(answersOf(root, 'People'))).toContain('InvitedChecking…');
+    expect(root.textContent).not.toContain('will not be invited');
+
+    allow('admin');
+    await until(() => whereRow(root).includes('Admin access'), 'the access');
+    expect(text(answersOf(root, 'People'))).toContain('Invitedben-example');
+  });
+
+  it.each<[string, (steps: Steps) => Promise<void>]>([
     [
       'after Open Settings',
       async ({ root, open, connect }) => {

@@ -5,7 +5,16 @@
 import type { Permission } from '../../../main/store/types';
 import { asSentence } from '../../../shared/store';
 import { badge, button } from '../../theme/components';
-import { accessIn, connectsPublicRepository, listedRepository, matchingRepositories, ownedByMember, repositoryToConnect, type RepositoryMode } from './form';
+import {
+  accessIn,
+  connectsPublicRepository,
+  listedRepository,
+  matchingRepositories,
+  ownedByMember,
+  repositoryToConnect,
+  type ProjectForm,
+  type RepositoryMode,
+} from './form';
 import { placeIdOf } from './name-check';
 import { NAME_STATUS_ID, nameStatus } from './name-status';
 import type { WizardContext } from './wizard';
@@ -22,6 +31,15 @@ export const ACCESS_BADGES: Record<Permission, () => HTMLElement> = {
   write: () => badge('Write access', 'warn'),
   read: () => badge('Read access only', 'err'),
 };
+
+/** Says that GitHub no longer offers the owner the member picked, and where the project goes instead. */
+export function lostOwnerNote({ lostOwner, organisation }: ProjectForm): HTMLElement[] {
+  if (lostOwner === null) return [];
+  const gone = `GitHub no longer offers you ${lostOwner.login} as the owner`;
+  if (organisation === '') return [note(`${gone}. Pick another owner.`, 'warn')];
+  const madePrivate = lostOwner.visibility === 'public' ? ', in a private repository' : '';
+  return [note(`${gone}, so this project will be kept under ${organisation}${madePrivate}.`, 'warn')];
+}
 
 /** Makes this repository the one to connect; the list already says the access to any repository it holds. */
 function chooseRepository(ctx: WizardContext, id: string): void {
@@ -154,6 +172,7 @@ function newRepositoryFields(ctx: WizardContext): HTMLElement[] {
   owner.addEventListener('change', () => {
     form.organisation = owner.value;
     form.visibility = 'private';
+    form.lostOwner = null;
     ctx.clearReason();
     ctx.redraw();
     ctx.nameLeft();
@@ -177,6 +196,7 @@ function newRepositoryFields(ctx: WizardContext): HTMLElement[] {
                 form.visibility,
                 (visibility) => {
                   form.visibility = visibility;
+                  form.lostOwner = null;
                   ctx.redraw();
                 },
                 busy,
@@ -186,6 +206,7 @@ function newRepositoryFields(ctx: WizardContext): HTMLElement[] {
         : []),
     ]),
     nameStatus(ctx, 'where'),
+    ...lostOwnerNote(form),
     el('p', 'small muted m0', [
       own
         ? `A ${form.visibility} repository under your own GitHub account. Only you can invite people, close and reopen the project; the people you invite get write access.`

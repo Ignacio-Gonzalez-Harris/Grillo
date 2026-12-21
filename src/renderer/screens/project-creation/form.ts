@@ -44,6 +44,8 @@ export interface ProjectForm {
   ownAccount: Login | null;
   /** Chosen for the own account only; an organisation's repository is always private. */
   visibility: RepositoryVisibility;
+  /** The owner GitHub no longer offers, with what was chosen for it, while another stands in for it; null when none does. */
+  lostOwner: { login: Login; visibility: RepositoryVisibility } | null;
   /** The project's folder name on GitHub. */
   repositoryName: string;
   /** True once the member typed a repository name: the project name stops suggesting one. */
@@ -74,6 +76,7 @@ export function newProjectForm(organisations: readonly Login[], last: LastMember
     organisation: organisations[0] ?? ownAccount ?? '',
     ownAccount,
     visibility: 'private',
+    lostOwner: null,
     repositoryName: '',
     repositoryNameTyped: false,
     nameCheck: null,
@@ -91,26 +94,44 @@ export function newProjectForm(organisations: readonly Login[], last: LastMember
   };
 }
 
-/** What GitHub says about the member, as the form needs it. */
+/** What GitHub says about the member, as the form needs it; null for a question it did not answer. */
 export interface GitHubAnswers {
-  organisations: readonly Login[];
+  organisations: readonly Login[] | null;
   ownAccount: Login | null;
-  repositories: readonly RepositoryAccess[];
+  repositories: readonly RepositoryAccess[] | null;
 }
 
 /**
- * The same answers after GitHub was asked again, which may be under another account by now: an owner no longer on offer
- * gives way to the usual one, and what was known of a place or of an access is asked afresh.
+ * The owner once GitHub was asked again. The picked one gives way to the usual one only when GitHub answered without it,
+ * and comes back when GitHub offers it again; an unanswered question changes nothing.
  */
-export function withGitHubAnswers(form: ProjectForm, { organisations, ownAccount, repositories }: GitHubAnswers): ProjectForm {
-  const offered = [...organisations, ...(ownAccount === null ? [] : [ownAccount])];
-  const kept = form.organisation !== '' && offered.includes(form.organisation);
+function ownerAfter(form: ProjectForm, { organisations, ownAccount }: GitHubAnswers): Pick<ProjectForm, 'organisation' | 'visibility' | 'lostOwner'> {
+  const { organisation, visibility, lostOwner } = form;
+  const own = ownAccount ?? form.ownAccount;
+  const offered = [...(organisations ?? []), ...(own === null ? [] : [own])];
+  if (lostOwner !== null && offered.includes(lostOwner.login)) {
+    return { organisation: lostOwner.login, visibility: lostOwner.visibility, lostOwner: null };
+  }
+  const unanswered = (ownedByMember(form) ? ownAccount : organisations) === null;
+  if (organisation !== '' && (unanswered || offered.includes(organisation))) return { organisation, visibility, lostOwner };
+  return {
+    organisation: offered[0] ?? '',
+    visibility: 'private',
+    lostOwner: lostOwner ?? (organisation === '' ? null : { login: organisation, visibility }),
+  };
+}
+
+/**
+ * The same answers after GitHub was asked again, which may be under another account by now. What was known of a place or
+ * of an access is asked afresh.
+ */
+export function withGitHubAnswers(form: ProjectForm, answers: GitHubAnswers): ProjectForm {
   return {
     ...form,
-    ownAccount,
+    ...ownerAfter(form, answers),
+    ownAccount: answers.ownAccount ?? form.ownAccount,
     nameCheck: null,
-    access: form.connectTo === '' ? form.access : accessIn(repositories, form.connectTo),
-    ...(kept ? {} : { organisation: offered[0] ?? '', visibility: 'private' }),
+    access: form.connectTo === '' ? form.access : accessIn(answers.repositories ?? [], form.connectTo),
   };
 }
 

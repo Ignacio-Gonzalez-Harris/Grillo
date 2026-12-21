@@ -368,7 +368,8 @@ Review. The PRD tab opens this screen too, to edit the sections of a project.
 - **GitHub not connected.** Idea and People can be filled in without GitHub. On "Where it is kept" and Review one card
   takes the place of the step, and its only button is **Open Settings**; Grillo never signs in for you. Press
   **New project** again, or Settings' own way back, and the same step opens with every answer. The answers are kept
-  in memory only, so closing Grillo loses them.
+  in memory only, so closing Grillo loses them. An owner you picked changes only when GitHub no longer offers it (you
+  signed in as somebody else, say): the step and the review then say so and name the owner used instead.
 - **Create project** (or "Connect and start") lists each step as it runs: the repository with Grillo's labels and
   folder, your role and subjects, the invites, the idea saved as source S1 (the files as S2, S3, …), then a grilling
   agent started in the project folder with `/grillo-wayfinder .grillo/sources/S1.md`. A failed step shows its reason;

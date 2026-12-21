@@ -92,6 +92,9 @@ interface KeptAnswers {
   drafts: Drafts;
   formPage: FormPage;
   reviewSeen: boolean;
+  /** What GitHub offered last, for a question it does not answer the next time. */
+  organisations: Organisation[];
+  earlierProjects: Project[];
 }
 
 /** In memory only, so gone when Grillo closes; the next time the steps open they take it and go on from there. */
@@ -227,44 +230,54 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
 
   // ---------- The guided steps ----------
 
-  /** Asks GitHub for everything the steps offer, and whether it is connected at all. Never fails. */
+  /** The projects whose sections a new one can start from; one whose structure cannot be read is not offered. */
+  function startingPoints(projects: unknown[]): Project[] {
+    const readable: Project[] = [];
+    for (const project of projects.filter(isProject).filter(({ damaged }) => damaged === undefined)) {
+      try {
+        readable.push({ ...project, structure: checkedStructure(project.structure, `the structure of ${project.id}`) });
+      } catch {
+        // Not a starting point.
+      }
+    }
+    // The chosen one stays on offer whatever GitHub lists now: the sections on screen are a copy of it.
+    const chosen = earlierProjects.find(({ id }) => id === form.structureFrom);
+    return chosen === undefined || readable.some(({ id }) => id === chosen.id) ? readable : [...readable, chosen];
+  }
+
+  /**
+   * Asks GitHub for everything the steps offer, and whether it is connected at all. Never fails: what a question that
+   * got no answer offered before stays on offer.
+   */
   async function readGitHub(): Promise<GitHubAnswers> {
     const lists = Promise.allSettled([store.listOrganisations(), store.signedInLogin(), store.listRepositories(), store.listProjects()]);
     const who = await identityOf(grillo);
     const [orgs, own, repositoryList, projects] = await lists;
     notConnected = who.ok ? null : who.reason;
     myLogin = who.ok ? who.identity.login : null;
-    organisations = orgs.status === 'fulfilled' && Array.isArray(orgs.value) ? orgs.value.filter(isOrganisation) : [];
+    const orgsRead = orgs.status === 'fulfilled' && Array.isArray(orgs.value);
+    if (orgsRead) organisations = orgs.value.filter(isOrganisation);
     repositories = listOrError(repositoryList, isRepositoryAccess);
-    earlierProjects = [];
-    if (projects.status === 'fulfilled' && Array.isArray(projects.value)) {
-      for (const project of projects.value.filter(isProject).filter(({ damaged }) => damaged === undefined)) {
-        try {
-          earlierProjects.push({ ...project, structure: checkedStructure(project.structure, `the structure of ${project.id}`) });
-        } catch {
-          // A project whose structure cannot be read is simply not offered as a starting point.
-        }
-      }
-    }
+    if (projects.status === 'fulfilled' && Array.isArray(projects.value)) earlierProjects = startingPoints(projects.value);
     ownersProblem = null;
     if (orgs.status === 'rejected') ownersProblem = `Grillo could not list your organisations: ${messageOf(orgs.reason)}`;
     else if (own.status === 'rejected') ownersProblem = `Grillo could not read your GitHub account: ${messageOf(own.reason)}`;
     return {
-      organisations: organisations.map((organisation) => organisation.login),
+      organisations: orgsRead ? organisations.map((organisation) => organisation.login) : null,
       ownAccount: own.status === 'fulfilled' && isText(own.value) && own.value !== '' ? own.value : null,
-      repositories: Array.isArray(repositories) ? repositories : [],
+      repositories: Array.isArray(repositories) ? repositories : null,
     };
   }
 
   async function openForm(): Promise<void> {
     const kept = keptAnswers;
     keptAnswers = null;
-    if (kept !== null) ({ form, drafts, formPage, reviewSeen } = kept);
+    if (kept !== null) ({ form, drafts, formPage, reviewSeen, organisations, earlierProjects } = kept);
     // What GitHub said of the name before it was disconnected, if it said anything, is asked again.
     form.nameCheck = null;
     show({ name: 'loading', text: 'Loading your organisations…', steps: true });
     const [answers, last] = await Promise.all([readGitHub(), readLastMembership(grillo).catch(() => null)]);
-    form = kept === null ? newProjectForm(answers.organisations, last, answers.ownAccount) : withGitHubAnswers(form, answers);
+    form = kept === null ? newProjectForm(answers.organisations ?? [], last, answers.ownAccount) : withGitHubAnswers(form, answers);
     show({ name: 'form' });
     if (disposed) return;
     revealPage();
@@ -304,7 +317,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
 
   /** Leaves for the Settings page; the steps open again where they were left, with every answer. */
   function openSettings(): void {
-    keptAnswers = { form, drafts, formPage, reviewSeen };
+    keptAnswers = { form, drafts, formPage, reviewSeen, organisations, earlierProjects };
     navigate(SETTINGS_SCREEN);
   }
 
