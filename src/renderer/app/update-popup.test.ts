@@ -120,7 +120,7 @@ describe('update pop-up over any screen', () => {
     expect(buttonNamed(root, 'Later')).toBeDefined();
     expect(screenBehind(root)?.textContent).toContain('Map is not built yet.');
     expect(screenBehind(root)?.hasAttribute('inert')).toBe(true);
-    expect(root.querySelector('nav')?.hasAttribute('inert')).toBe(true);
+    expect([...root.querySelectorAll('nav')].map((nav) => nav.hasAttribute('inert'))).toEqual([true, true]);
   });
 
   it('shows the pop-up once per version: Later hides it until Grillo restarts, a newer version shows it again', async () => {

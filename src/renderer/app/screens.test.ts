@@ -50,13 +50,14 @@ describe('the header and navigation item of a screen', () => {
 
   it.each([
     ['project-creation', 'app', undefined],
-    ['setup-check', 'app', 'settings'],
+    ['setup-check', 'project', 'settings'],
     ['settings', 'project', 'settings'],
     ['support-agent', 'project', 'help'],
     ['help', 'project', 'help'],
     ['map', 'project', 'map'],
     ['tickets', 'project', 'tickets'],
     ['prd', 'project', 'prd'],
+    ['own-time', 'project', 'tickets'],
     ['agent-tab', 'project', undefined],
   ])('gives the existing screen %s the header %s and the navigation item %s when it declares none', (id, header, navItem) => {
     const screen = { id, title: 'Sample', mount };

@@ -18,7 +18,7 @@ import type { ProjectId, Source, Ticket, TicketKind } from '../../../main/store/
 import type { AgentId, AgentInfo } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import { asSentence } from '../../../shared/store';
-import { AGENT_SCREEN } from '../../app/navigation';
+import { AGENT_SCREEN, noProjectLine } from '../../app/navigation';
 import type { ScreenParams } from '../../app/screens';
 import { badge, button, dialog } from '../../theme/components';
 import { startMeetingAgent, type MeetingAgents } from '../meeting/meeting-agents';
@@ -59,7 +59,7 @@ import {
   type Content,
 } from './view';
 
-/** The PRD view's screen id (its tab in the project tab bar). */
+/** The PRD view's screen id (its item in the navigation row). */
 export const PRD_SCREEN = 'prd';
 
 export interface MapDeps {
@@ -71,7 +71,7 @@ export interface MapDeps {
   meetingAgents: MeetingAgents;
 }
 
-const NO_PROJECT = 'Open a project from the Project tab to see its map.';
+const NO_PROJECT = noProjectLine('to see its map');
 const BUILDING = 'The grilling agent is building the map and tickets from your idea. Tickets appear here as they are created.';
 const ARCHIVED = 'The repository is archived: everything stays readable and nothing can change.';
 const ARCHIVED_REASON = 'Archived: reopen the project to change anything.';

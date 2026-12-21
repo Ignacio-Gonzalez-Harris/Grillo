@@ -15,7 +15,7 @@ import type { Store } from '../../../main/store/store';
 import type { PrdVersion, ProjectId } from '../../../main/store/types';
 import type { AgentId, AgentInfo } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
-import { AGENT_SCREEN } from '../../app/navigation';
+import { AGENT_SCREEN, noProjectLine } from '../../app/navigation';
 import type { ScreenParams } from '../../app/screens';
 import { badge, button } from '../../theme/components';
 import { el, messageOf, note } from '../own-time/view';
@@ -30,7 +30,7 @@ export const STRUCTURE_EDITOR = { screenId: 'project-creation', view: 'structure
 /** The map screen "Open the map" opens. */
 export const MAP_SCREEN = 'map';
 
-export const NO_PROJECT = 'Open a project from the Project tab to read its PRD here.';
+export const NO_PROJECT = noProjectLine('to read its PRD here');
 const WRITING_TEXT = "Working through every answer, discussion and session transcript in stages, in this project's PRD structure.";
 const NO_VERSION_TEXT = 'Grillo writes the PRD automatically the moment the map is done.';
 const KEPT_TEXT = 'Every version is kept, numbered and dated.';

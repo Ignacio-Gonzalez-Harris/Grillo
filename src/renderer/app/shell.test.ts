@@ -73,11 +73,11 @@ afterEach(() => {
 });
 
 describe('app shell', () => {
-  it('keeps Map, Tickets, PRD and "+" in the old tab bar, without Project or Setup, and opens the setup check first', async () => {
+  it('keeps only "+" among the agent tabs when no agent runs, and opens the setup check first', async () => {
     const root = start(registry(), fakeGrillo().grillo);
     shell?.navigate('map');
 
-    expect(tabLabels(root)).toEqual(['Map', 'Tickets', 'PRD', '+']);
+    expect(tabLabels(root)).toEqual(['+']);
     shell?.dispose();
     const first = start(registry(), fakeGrillo().grillo);
     await flush();
@@ -97,21 +97,22 @@ describe('app shell', () => {
     expect(root.querySelector('.app-header .app-name')?.textContent).toBe('Grillo');
   });
 
-  it('opens the registered screen of a fixed tab and closes the screen it leaves', async () => {
+  it('opens the registered screen of a navigation item and closes the screen it leaves', async () => {
     const setup = screen('setup-check', 'Setup check');
     const cleanup = vi.fn();
     setup.mount.mockReturnValue(cleanup);
     const map = screen('map', 'The map');
     const root = start(registry(setup, map), fakeGrillo().grillo);
+    shell?.navigate('setup-check', { project: 'example-org/sample-project-1' });
     await flush();
 
-    (root.querySelector('nav') as HTMLElement).querySelectorAll<HTMLElement>('.tab')[0].click();
+    (root.querySelector('nav') as HTMLElement).querySelectorAll<HTMLElement>('.nav-item')[0].click();
 
     expect(cleanup).toHaveBeenCalledTimes(1);
     expect(map.mount).toHaveBeenCalledTimes(1);
     const [el, params, context] = map.mount.mock.calls[0];
     expect(content(root).contains(el)).toBe(true);
-    expect(params).toEqual({});
+    expect(params).toEqual({ project: 'example-org/sample-project-1' });
     expect(typeof context.navigate).toBe('function');
     expect(activeTab(root)).toBe('Map');
     expect(titlebarContext(root)).toBe('The map');
@@ -132,7 +133,7 @@ describe('app shell', () => {
     const root = start(registry(), grillo);
     await flush();
 
-    expect(tabLabels(root)).toEqual(['Map', 'Tickets', 'PRD', 'Grilling · Map', 'Task · Sample ticket 3', '+']);
+    expect(tabLabels(root)).toEqual(['Grilling · Map', 'Task · Sample ticket 3', '+']);
     expect(agentTab(root, 'a1')?.querySelector('.dot')?.hasAttribute('hidden')).toBe(false);
     expect(agentTab(root, 'a2')?.querySelector('.dot')?.hasAttribute('hidden')).toBe(true);
     const header = shell?.agentTabHeader('a1');
@@ -141,7 +142,7 @@ describe('app shell', () => {
 
     emit('agents:list-changed', [agent('a3', 'Generic · Sample note'), agent('a1', 'Grilling · Sample ticket 4', false)]);
 
-    expect(tabLabels(root)).toEqual(['Map', 'Tickets', 'PRD', 'Generic · Sample note', 'Grilling · Sample ticket 4', '+']);
+    expect(tabLabels(root)).toEqual(['Generic · Sample note', 'Grilling · Sample ticket 4', '+']);
     expect(agentTab(root, 'a2')).toBeNull();
     expect(shell?.agentTabHeader('a2')).toBeUndefined();
     expect(shell?.agentTabHeader('a1')).toBe(header);
@@ -189,7 +190,7 @@ describe('app shell', () => {
     const header = (root: HTMLElement, label: string) =>
       [...root.querySelectorAll<HTMLElement>('.app-header button')].find((button) => button.textContent === label)?.click();
     const click = (root: HTMLElement, label: string) =>
-      [...root.querySelectorAll<HTMLElement>('nav .tab')].find((tab) => tab.textContent === label)?.click();
+      [...root.querySelectorAll<HTMLElement>('nav .nav-item')].find((item) => item.textContent === label)?.click();
     const lastParams = (module: { mount: Mock<ScreenModule['mount']> }) => module.mount.mock.calls.at(-1)?.[1];
 
     function projectScreens(...extra: ScreenModule[]) {
@@ -204,7 +205,7 @@ describe('app shell', () => {
       return { ...screens, registry: registry(...Object.values(screens), ...extra) };
     }
 
-    it('opens the Map, Tickets and PRD tabs and "+" on the project the member opened, and follows a switch of project', () => {
+    it('opens Map, Tickets, PRD and "+" on the project the member opened, and follows a switch of project', () => {
       const screens = projectScreens();
       const root = start(screens.registry, fakeGrillo().grillo);
 
@@ -223,7 +224,7 @@ describe('app shell', () => {
       expect(lastParams(screens.prd)).toEqual({ project: PROJECT_B });
     });
 
-    it('names the current project in the header on its screens, never on Settings or the project list', () => {
+    it('names the current project in the header on its screens and on Settings, never on the project list', () => {
       const screens = projectScreens();
       const root = start(screens.registry, fakeGrillo().grillo);
       expect(titlebarProject(root)).toBeUndefined();
@@ -237,7 +238,7 @@ describe('app shell', () => {
       expect(titlebarProject(root)).toBeUndefined();
       header(root, 'Settings');
       expect(screens.setup.mount).toHaveBeenCalledTimes(1);
-      expect(titlebarProject(root)).toBeUndefined();
+      expect(titlebarProject(root)).toBe(PROJECT_A);
       click(root, 'PRD');
       expect(titlebarProject(root)).toBe(PROJECT_A);
     });
@@ -273,14 +274,15 @@ describe('app shell', () => {
       expect(titlebarProject(root)).toBe(PROJECT_B);
     });
 
-    it('opens the project tabs with no project before the member has opened one, and ignores a malformed one', () => {
+    it('shows no navigation row and opens "+" with no project before the member has opened one, and ignores a malformed one', () => {
       const screens = projectScreens();
       const root = start(screens.registry, fakeGrillo().grillo);
 
       shell?.navigate('map', { project: 'not a project id' });
-      click(root, 'PRD');
+      expect(root.querySelector<HTMLElement>('nav.app-nav')?.hidden).toBe(true);
+      root.querySelector<HTMLElement>('nav .add')?.click();
 
-      expect(lastParams(screens.prd)).toEqual({});
+      expect(lastParams(screens.generic)).toEqual({});
       expect(titlebarProject(root)).toBeUndefined();
     });
   });

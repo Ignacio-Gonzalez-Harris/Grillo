@@ -4,13 +4,16 @@ import type { GrilloApi } from '../../shared/ipc';
 import { glassPanel, pageTitle } from '../theme/components';
 import { createHeader, limitText } from './header';
 import { createProjectFactsReader, readMember, type MemberFacts } from './header-facts';
+import { createNavPills } from './nav-pills';
+import { createNavRow } from './nav-row';
 import {
   AGENT_SCREEN,
   GENERIC_AGENT_SCREEN,
   HELP_SCREEN,
+  isProjectPage,
   PROJECT_ID,
+  PROJECT_PAGES,
   PROJECT_SCREEN,
-  PROJECT_TABS,
   SETTINGS_SCREEN,
   SETUP_CHECK_SCREEN,
   START_SCREEN,
@@ -22,6 +25,7 @@ import {
   navItemOf,
   type HeaderRequest,
   type HeaderVariant,
+  type ScreenModule,
   type ScreenParams,
   type ScreenRegistry,
   type ShellContext,
@@ -47,13 +51,10 @@ function unbuiltName(screenId: string): string {
   return UNBUILT_SCREEN_NAMES.get(screenId) ?? screenId;
 }
 
-/** The tabs that open on the current project. */
-const OPENS_ON_PROJECT: ReadonlySet<string> = new Set([...PROJECT_TABS.map(({ screenId }) => screenId), GENERIC_AGENT_SCREEN]);
-
 /** What the shell has open before the first screen: nothing, and no tab is the active one. */
 const NO_SCREEN = '';
 
-/** The headers under which the old tab bar stays out of sight: the first run and the New project steps. */
+/** The headers under which the agent tabs stay out of sight: the first run and the New project steps. */
 const WITHOUT_TAB_BAR: ReadonlySet<HeaderVariant> = new Set(['first-run', 'wizard']);
 
 /** The headers that show the member's name, Help and Settings. */
@@ -81,8 +82,8 @@ function emptyState(title: string): HTMLElement {
 }
 
 /**
- * The frame every screen sits in: the app window with its header, the old tab bar, the page title row and the content
- * area. Screens come from the registry; agent tabs come from the agent runtime's list (`agents:list`, then
+ * The frame every screen sits in: the app window with its header, the navigation row of the open project, the agent
+ * tabs, the page title row and the content area. Screens come from the registry; agent tabs come from the agent runtime's list (`agents:list`, then
  * `agents:list-changed`). The update pop-up covers the whole window when a newer version is found.
  *
  * The first screen is chosen by `chooseStartScreen`. Any screen opened before that answer, such as a tab the member
@@ -90,8 +91,7 @@ function emptyState(title: string): HTMLElement {
  *
  * The current project is the one the member opened last in this window: the last screen opened with
  * `{ project }`, or the one a screen says it shows (`showProject`). The header's project button names it, and the
- * Map, Tickets and PRD tabs and "+" open on it, so with two projects open each screen shows the project the member is
- * working in. An agent's page names a project only when its panel says which one (a meeting agent's does): any other
+ * navigation row and "+" open on it, so with two projects open each screen shows the project the member is working in. An agent's page names a project only when its panel says which one (a meeting agent's does): any other
  * agent may work in a project other than the current one.
  */
 export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions): Shell {
@@ -113,6 +113,10 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   let readingMember = false;
   /** The project whose facts were read since it became the current one. */
   let projectRead: string | null = null;
+  /** The project whose navigation pills were read since it became the current one; null asks for them again. */
+  let pillsRead: string | null = null;
+  /** What the page title row shows now, so it is drawn again only when that changes: a new link would lose the focus. */
+  let titleShown = '';
   let disposed = false;
 
   const header = createHeader({
@@ -124,12 +128,15 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     if (!disposed && answered === project) drawHeader();
   });
 
-  const onProject = (screenId: string): ScreenParams =>
-    project !== null && OPENS_ON_PROJECT.has(screenId) ? { project } : {};
+  const navigateOnProject = (screenId: string): void => navigate(screenId, project === null ? {} : { project });
+  const navPills = createNavPills(grillo, () => drawNavRow());
+  const navRow = createNavRow(
+    [...PROJECT_PAGES.keys()].filter((page) => screens.has(page)),
+    { open: navigateOnProject, refresh: () => refresh() },
+  );
   const tabBar = createTabBar({
-    openScreen: (screenId) => navigate(screenId, onProject(screenId)),
     openAgent: (agentId) => navigate(AGENT_SCREEN, { agentId }),
-    openGenericAgent: () => navigate(GENERIC_AGENT_SCREEN, onProject(GENERIC_AGENT_SCREEN)),
+    openGenericAgent: () => navigateOnProject(GENERIC_AGENT_SCREEN),
   });
 
   const pageHead = document.createElement('div');
@@ -141,10 +148,10 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   const updatePopup = createUpdatePopup({
     grillo,
     screenShowsOffer: () => current.screenId === SETUP_CHECK_SCREEN,
-    behind: [header.el, tabBar.el, saveNotice.root, pageHead, content],
+    behind: [header.el, navRow.el, tabBar.el, saveNotice.root, pageHead, content],
   });
 
-  const appWindow = glassPanel([header.el, tabBar.el, saveNotice.root, pageHead, content, updatePopup.root]);
+  const appWindow = glassPanel([header.el, navRow.el, tabBar.el, saveNotice.root, pageHead, content, updatePopup.root]);
   appWindow.classList.add('window', 'overlay-host');
   const frame = document.createElement('div');
   frame.className = 'shell';
@@ -178,11 +185,23 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     },
   };
 
-  /** The context a mounted screen gets: the shell's, plus a header call that works only while that screen is open. */
-  function contextForScreen(): ShellContext {
-    const opened = openedScreens;
+  /** The context a screen starts with: the shell's, plus the pill of its own navigation item. */
+  function contextOf(screen: ScreenModule): ShellContext {
+    const item = navItemOf(screen.id, screen);
     return {
       ...shellContext,
+      setNavPill(target, pill) {
+        if (!disposed && isProjectPage(item)) navPills.set(target, item, pill);
+      },
+      onReadPills: (listener) => navPills.onRead(listener),
+    };
+  }
+
+  /** The context a mounted screen gets: its own, plus a header call that works only while that screen is open. */
+  function contextForMounted(screen: ScreenModule): ShellContext {
+    const opened = openedScreens;
+    return {
+      ...contextOf(screen),
       setHeader(request) {
         if (opened !== openedScreens || disposed) return;
         headerRequest = request;
@@ -195,10 +214,21 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     if (typeof candidate === 'string' && PROJECT_ID.test(candidate)) project = candidate;
   }
 
-  function headerVariant(): HeaderVariant {
-    const variant =
+  /** The header the open screen asks for, whether or not there is a project to name. */
+  function askedVariant(): HeaderVariant {
+    return (
       headerRequest?.variant ??
-      (firstRun && current.screenId === START_SCREEN ? 'first-run' : headerOf(current.screenId, screens.get(current.screenId)));
+      (firstRun && current.screenId === START_SCREEN ? 'first-run' : headerOf(current.screenId, screens.get(current.screenId)))
+    );
+  }
+
+  /** True on every screen of an open project, an agent's page included: there the navigation row shows. */
+  function insideProject(): boolean {
+    return project !== null && current.screenId !== NO_SCREEN && askedVariant() === 'project';
+  }
+
+  function headerVariant(): HeaderVariant {
+    const variant = askedVariant();
     const unnamedAgent = current.screenId === AGENT_SCREEN && !screenNamedProject;
     return variant === 'project' && (project === null || unnamedAgent) ? 'app' : variant;
   }
@@ -230,6 +260,27 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
       wizard: variant === 'wizard' ? wizardWords() : null,
     });
     tabBar.el.hidden = WITHOUT_TAB_BAR.has(variant);
+    if (project !== null && pillsRead !== project && insideProject()) {
+      pillsRead = project;
+      navPills.read(project);
+    }
+    drawNavRow();
+    drawPageTitle();
+  }
+
+  function drawNavRow(): void {
+    const item = navItemOf(current.screenId, screens.get(current.screenId));
+    navRow.render({
+      shown: insideProject(),
+      current: isProjectPage(item) ? item : undefined,
+      pills: project === null ? new Map() : navPills.of(project),
+    });
+  }
+
+  /** Opens the open page afresh, as it was opened, and reads the pills again. */
+  function refresh(): void {
+    pillsRead = null;
+    navigate(current.screenId, current.params);
   }
 
   /** Reads who the member is once a header shows their name; a read that failed is tried again on the next screen. */
@@ -256,13 +307,20 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     return screens.get(screenId)?.title ?? unbuiltName(screenId);
   }
 
-  /** The page title row above a screen that does not draw its own yet. */
+  /**
+   * The page title row above a screen that does not draw its own yet. With no project open it starts with the way to
+   * the project list, since neither the project button nor the navigation row is there.
+   */
   function drawPageTitle(): void {
-    if (current.screenId === NO_SCREEN || screens.get(current.screenId)?.ownPageTitle === true) {
-      pageHead.replaceChildren();
-      return;
-    }
-    pageHead.replaceChildren(pageTitle({ title: limitText(titleFor(current.screenId, current.params)) }));
+    const { screenId, params } = current;
+    const drawsOwn = screenId === NO_SCREEN || screens.get(screenId)?.ownPageTitle === true;
+    const title = drawsOwn ? '' : limitText(titleFor(screenId, params));
+    const toProjects = screenId !== PROJECT_SCREEN && headerVariant() === 'app' && !insideProject();
+    const wanted = JSON.stringify([title, toProjects]);
+    if (wanted === titleShown) return;
+    titleShown = wanted;
+    const back = toProjects ? { label: '← Projects', onClick: () => navigate(PROJECT_SCREEN) } : undefined;
+    pageHead.replaceChildren(...(drawsOwn ? [] : [pageTitle({ title, back })]));
   }
 
   function navigate(screenId: string, params: ScreenParams = {}): void {
@@ -278,7 +336,8 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     followProject(params['project']);
     content.replaceChildren();
     tabBar.setActive(activeTabFor(screenId, params));
-    drawPageTitle();
+    navRow.pageOpened();
+    if (isProjectPage(navItemOf(screenId, screens.get(screenId)))) pillsRead = null;
     drawHeader();
     readMemberOnce();
 
@@ -290,7 +349,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     const slot = document.createElement('div');
     slot.className = 'screen';
     content.append(slot);
-    closeScreen = screen.mount(slot, params, contextForScreen()) ?? undefined;
+    closeScreen = screen.mount(slot, params, contextForMounted(screen)) ?? undefined;
   }
 
   let heardFromRuntime = false;
@@ -314,7 +373,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   );
 
   drawHeader();
-  const stopScreens = [...screens.values()].flatMap((screen) => screen.start?.(shellContext) ?? []);
+  const stopScreens = [...screens.values()].flatMap((screen) => screen.start?.(contextOf(screen)) ?? []);
 
   void chooseStartScreen(grillo, () => {
     if (awaitingFirstScreen) content.replaceChildren(startCheckNote());
@@ -331,6 +390,8 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
       disposed = true;
       awaitingFirstScreen = false;
       stopListening();
+      navRow.dispose();
+      navPills.dispose();
       updatePopup.dispose();
       saveNotice.dispose();
       closeScreen?.();

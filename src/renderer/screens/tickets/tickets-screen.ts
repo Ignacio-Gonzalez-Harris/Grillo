@@ -14,7 +14,7 @@ import type { Store } from '../../../main/store/store';
 import type { Discussion, Member, ProjectId, Ticket, TicketKind } from '../../../main/store/types';
 import type { AgentId, AgentInfo } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
-import { AGENT_SCREEN } from '../../app/navigation';
+import { AGENT_SCREEN, noProjectLine } from '../../app/navigation';
 import type { ScreenParams } from '../../app/screens';
 import { asSentence } from '../../../shared/store';
 import { badge, button, dialog } from '../../theme/components';
@@ -73,7 +73,7 @@ export interface TicketsDeps {
   onAgentTabs(listener: (agents: readonly AgentInfo[]) => void): Unsubscribe;
 }
 
-const NO_PROJECT = 'Open a project from the Project tab to see its tickets.';
+const NO_PROJECT = noProjectLine('to see its tickets');
 const NO_TICKETS = 'No tickets yet. They appear here once the grilling agent has built the map.';
 const NO_MATCH = 'No ticket matches your search.';
 const ARCHIVED = 'The repository is archived: everything stays readable and nothing can change.';

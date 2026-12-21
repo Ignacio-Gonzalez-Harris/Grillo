@@ -1,14 +1,9 @@
 /**
  * The shell's fixed navigation (PRD section 5; prototype `docs/ux/prototypes/grillo/index.html`, screen
- * screen-shell-kit). Each tab and header button opens the screen registered under its id, which is the screen's folder
- * name under `src/renderer/screens/`.
+ * screen-shell-kit). Each navigation item and header button opens the screen registered under its id, which is the
+ * screen's folder name under `src/renderer/screens/`.
  */
-import type { HeaderVariant, NavItem } from './screens';
-
-export interface FixedTab {
-  screenId: string;
-  label: string;
-}
+import type { HeaderVariant, NavItem, ProjectNavItem } from './screens';
 
 /** The setup check, which shows the update offer itself (PRD section 4.1 item 4). */
 export const SETUP_CHECK_SCREEN = 'setup-check';
@@ -25,12 +20,22 @@ export const HELP_SCREEN = 'help';
 /** The support agent's screen, which Help opens until the Help screen exists. */
 export const SUPPORT_SCREEN = 'support-agent';
 
-/** Inside a project, as the old tab bar shows them, before the agent tabs. */
-export const PROJECT_TABS: readonly FixedTab[] = [
-  { screenId: 'map', label: 'Map' },
-  { screenId: 'tickets', label: 'Tickets' },
-  { screenId: 'prd', label: 'PRD' },
-];
+/**
+ * The pages of the navigation row, in their fixed order. Each item opens the screen registered under its own name, and
+ * shows only once that screen exists.
+ */
+export const PROJECT_PAGES: ReadonlyMap<ProjectNavItem, string> = new Map([
+  ['home', 'Home'],
+  ['tickets', 'Tickets'],
+  ['map', 'Map'],
+  ['meeting', 'Meeting'],
+  ['prd', 'PRD'],
+  ['people', 'People'],
+]);
+
+export function isProjectPage(item: NavItem | undefined): item is ProjectNavItem {
+  return (PROJECT_PAGES as ReadonlyMap<NavItem | undefined, string>).has(item);
+}
 
 /** A project as screens are opened with it: `{ project: '<owner>/<repo>' }`. */
 export const PROJECT_ID = /^[^/\s]+\/[^/\s]+$/;
@@ -45,20 +50,24 @@ export const AGENT_SCREEN = 'agent-tab';
 export const GENERIC_AGENT_SCREEN = 'generic-agent';
 
 /**
- * The header a screen gets when it declares none: the project list and the setup check stand outside any project;
- * every other screen shows the current project, when there is one.
+ * What a screen says when no project is open; `purpose` ends the sentence, such as "to see its map". The shell's
+ * "← Projects" link stands above it, in the page title row.
  */
-export const DEFAULT_HEADERS: ReadonlyMap<string, HeaderVariant> = new Map([
-  [PROJECT_SCREEN, 'app'],
-  [SETUP_CHECK_SCREEN, 'app'],
-]);
+export function noProjectLine(purpose: string): string {
+  return `No project is open. Choose one under Projects ${purpose}.`;
+}
+
+/**
+ * The header a screen gets when it declares none: the project list stands outside any project; every other screen
+ * shows the current project, when there is one.
+ */
+export const DEFAULT_HEADERS: ReadonlyMap<string, HeaderVariant> = new Map([[PROJECT_SCREEN, 'app']]);
 
 /** The navigation item a screen belongs to when it declares none. */
-export const DEFAULT_NAV_ITEMS: ReadonlyMap<string, NavItem> = new Map([
-  ['map', 'map'],
-  ['tickets', 'tickets'],
-  ['prd', 'prd'],
-  ['meeting', 'meeting'],
+export const DEFAULT_NAV_ITEMS: ReadonlyMap<string, NavItem> = new Map<string, NavItem>([
+  ...[...PROJECT_PAGES.keys()].map((page): [string, NavItem] => [page, page]),
+  // Answering a ticket in your own time belongs to Tickets.
+  ['own-time', 'tickets'],
   [SETTINGS_SCREEN, 'settings'],
   [SETUP_CHECK_SCREEN, 'settings'],
   [HELP_SCREEN, 'help'],
@@ -67,7 +76,7 @@ export const DEFAULT_NAV_ITEMS: ReadonlyMap<string, NavItem> = new Map([
 
 /** What the shell calls a screen it opens before the screen's own story has registered it. */
 export const UNBUILT_SCREEN_NAMES: ReadonlyMap<string, string> = new Map([
-  ...PROJECT_TABS.map((tab): [string, string] => [tab.screenId, tab.label]),
+  ...PROJECT_PAGES,
   [PROJECT_SCREEN, 'Projects'],
   [SETUP_CHECK_SCREEN, 'Settings'],
   [AGENT_SCREEN, 'The agent tab'],

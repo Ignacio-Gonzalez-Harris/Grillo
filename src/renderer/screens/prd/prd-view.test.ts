@@ -117,8 +117,7 @@ async function app(options: { opened?: boolean; startFails?: string } = {}) {
     setAgents,
     writer: (waiting: boolean): AgentInfo => ({ id: 'writer-1', kind: 'grilling', title: 'Interview · PRD', folder: FOLDER, waiting }),
     async openPrdTab() {
-      const tab = [...root.querySelectorAll<HTMLButtonElement>('nav .tab')].find((each) => text(each) === 'PRD');
-      tab?.click();
+      shell?.navigate('prd');
       await flush();
     },
   };
