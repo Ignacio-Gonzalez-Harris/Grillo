@@ -14,6 +14,7 @@ import type { IdentityFailure } from '../../../shared/tools';
 import { AGENT_SCREEN, justCreatedNote, LANDING_SCREEN, PROJECT_ID, PROJECT_SCREEN, SETTINGS_SCREEN } from '../../app/navigation';
 import type { ScreenParams, ShellContext } from '../../app/screens';
 import { actionRow, badge, button, pageTitle } from '../../theme/components';
+import type { OverlayHandle } from '../../theme/overlays';
 import { identityOf } from '../projects/read';
 import { resumeCreation, startCreation, type Creation, type ProjectDraft } from './create';
 import { creatingPage } from './creating-page';
@@ -21,6 +22,7 @@ import {
   FORM_STEPS,
   NO_REPOSITORY_PICKED,
   STEPS,
+  createsPublicProject,
   draftOf,
   firstBlockedPage,
   ideaReasons,
@@ -45,10 +47,12 @@ import { checkPlace, placeIdOf } from './name-check';
 import { NAME_CONTROL, NAME_TAKEN_REASON, refreshNameStatus, type NameStep } from './name-status';
 import { notConnectedCard } from './not-connected';
 import { joinRenames, keepRenames, readKeptRenames, startWriterWithRenames } from './renames';
-import { reviewList, reviewWords } from './review-page';
+import { createLabel, publicWarning, reviewList, reviewWords, TICK_FIRST, whatHappens } from './review-page';
+import { sectionsProblem } from './section-edits';
+import { SECTIONS_EDIT_WORDS, sectionsCard, sectionsEditor, sectionsWords, type SectionsDraft } from './sections-page';
 import { IDEA_WORDS, ideaCard } from './step-idea';
 import { PEOPLE_WORDS, peopleCard } from './step-people';
-import { SECTIONS_WORDS, structureCard, structureRows } from './step-structure';
+import { structureRows } from './step-structure';
 import { modeSwitch, whereCard, whereWords } from './step-where';
 import { isProject, isText, listOrError } from './store-lists';
 import { addSection, checkedStructure, editedStructure, renamedSections, structureProblem, type EditedStructure } from './structure';
@@ -69,8 +73,9 @@ export interface ProjectCreationDeps {
 
 type ConnectProblem = { repository: ProjectId } & ({ kind: 'grillo-project' } | { kind: 'refused'; message: string });
 
-/** The page of the guided steps on screen: one of the four steps, or the PRD sections. */
-type FormPage = Step | 'sections';
+/** The page of the guided steps on screen: one of the four steps, or the PRD sections, to read or to change. */
+type FormPage = Step | 'sections' | 'sections-edit';
+const isStep = (page: FormPage): page is Step => (STEPS as readonly FormPage[]).includes(page);
 
 type View =
   | { name: 'loading'; text: string; steps?: true }
@@ -85,11 +90,18 @@ const NEED_GITHUB: ReadonlySet<FormPage> = new Set<FormPage>(['where', 'review']
 
 const NEW_PROJECT = 'New project';
 const NEXT_REASON_ID = 'new-project-next-reason';
+const CREATE_REASON_ID = 'new-project-create-reason';
 
-/** Everything the member had filled in when they left through "Open Settings". */
-interface KeptAnswers {
+/** What the member filled in, typed but not added yet included. */
+interface Answers {
   form: ProjectForm;
   drafts: Drafts;
+}
+
+/** Everything the member had filled in when they left through "Open Settings". */
+interface KeptAnswers extends Answers {
+  /** The answers "Cancel change" goes back to, when a step was open from the review. */
+  beforeChange: Answers | null;
   formPage: FormPage;
   reviewSeen: boolean;
   /** What GitHub offered last, for a question it does not answer the next time. */
@@ -131,6 +143,12 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   let formPage: FormPage = 'idea';
   /** Once the review has been seen, every step offers a way straight back to it. */
   let reviewSeen = false;
+  /** The answers as they were when a step was opened from the review; null when the member is not changing one from there. */
+  let beforeChange: Answers | null = null;
+  /** The PRD sections while they are being changed; the project takes them on Save. */
+  let sectionsDraft: SectionsDraft = { from: form.sectionsFrom, edits: form.sections, problem: null };
+  /** The question asked before changed sections are replaced, while it is open. */
+  let question: OverlayHandle | null = null;
   /** Why GitHub is not connected, as it last answered; null while it is. */
   let notConnected: IdentityFailure | null = null;
   /** The question about the name that GitHub is answering now. */
@@ -187,12 +205,14 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     document.scrollingElement?.scrollTo?.(0, 0);
   }
 
-  /** Brings the first reason into view, and the keyboard to its field: a missing answer first, then a taken name. */
+  /** Brings the first reason into view, and the keyboard to its field: a missing answer first, then a taken name, then what the reason is about. */
   function revealReason(): void {
-    root.querySelector('[data-reason]')?.scrollIntoView?.({ block: 'center' });
+    const reason = root.querySelector('[data-reason]');
+    reason?.scrollIntoView?.({ block: 'center' });
     const missing = root.querySelector<HTMLElement>('[aria-invalid="true"]');
     const taken = placeTaken(form) ? root.querySelector<HTMLElement>(NAME_CONTROL) : null;
-    (missing ?? taken)?.focus();
+    const wayOut = reason?.id ? root.querySelector<HTMLElement>(`[aria-describedby="${reason.id}"]`) : null;
+    (missing ?? taken ?? wayOut)?.focus();
   }
 
   // ---------- An existing project ----------
@@ -241,7 +261,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
       }
     }
     // The chosen one stays on offer whatever GitHub lists now: the sections on screen are a copy of it.
-    const chosen = earlierProjects.find(({ id }) => id === form.structureFrom);
+    const chosen = earlierProjects.find(({ id }) => id === form.sectionsFrom);
     return chosen === undefined || readable.some(({ id }) => id === chosen.id) ? readable : [...readable, chosen];
   }
 
@@ -272,12 +292,13 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   async function openForm(): Promise<void> {
     const kept = keptAnswers;
     keptAnswers = null;
-    if (kept !== null) ({ form, drafts, formPage, reviewSeen, organisations, earlierProjects } = kept);
+    if (kept !== null) ({ form, drafts, beforeChange, formPage, reviewSeen, organisations, earlierProjects } = kept);
     // What GitHub said of the name before it was disconnected, if it said anything, is asked again.
     form.nameCheck = null;
     show({ name: 'loading', text: 'Loading your organisations…', steps: true });
     const [answers, last] = await Promise.all([readGitHub(), readLastMembership(grillo).catch(() => null)]);
-    form = kept === null ? newProjectForm(answers.organisations ?? [], last, answers.ownAccount) : withGitHubAnswers(form, answers);
+    if (kept === null) form = newProjectForm(answers.organisations ?? [], last, answers.ownAccount);
+    else takeGitHubAnswers(answers);
     show({ name: 'form' });
     if (disposed) return;
     revealPage();
@@ -286,9 +307,16 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     if (!disposed && kept !== null) revealPage();
   }
 
+  /** The answers after GitHub was asked again; the ones "Cancel change" goes back to must hold for what it said too. */
+  function takeGitHubAnswers(answers: GitHubAnswers): void {
+    form = withGitHubAnswers(form, answers);
+    if (beforeChange !== null) beforeChange.form = withGitHubAnswers(beforeChange.form, answers);
+  }
+
   function goTo(page: FormPage): void {
     formPage = page;
     if (page === 'review') {
+      beforeChange = null;
       reviewSeen = true;
       if (form.mode === 'new') form.placeSettled = true;
     }
@@ -307,7 +335,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     if (disposed || view.name !== 'form' || !NEED_GITHUB.has(formPage) || reason === notConnected) return;
     if (reason === null) {
       await act(async () => {
-        form = withGitHubAnswers(form, await readGitHub());
+        takeGitHubAnswers(await readGitHub());
       });
       void checkName();
       await askAccess();
@@ -320,7 +348,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
 
   /** Leaves for the Settings page; the steps open again where they were left, with every answer. */
   function openSettings(): void {
-    keptAnswers = { form, drafts, formPage, reviewSeen, organisations, earlierProjects };
+    keptAnswers = { form, drafts, beforeChange, formPage, reviewSeen, organisations, earlierProjects };
     navigate(SETTINGS_SCREEN);
   }
 
@@ -357,6 +385,11 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
 
   /** Puts the member on this page, with each reason beside the control that caused it and the keyboard on the first. */
   function stopAt(page: AnswerPage): void {
+    if (page === 'sections') {
+      editSections();
+      saveSections();
+      return;
+    }
     formPage = page;
     show({ name: 'form' });
     if (page === 'idea') shownIdeaReasons = ideaReasons(form);
@@ -397,6 +430,40 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   function next(step: FormStep): void {
     const following = STEPS[STEPS.indexOf(step) + 1];
     leave(step, following === 'review' ? toReview : () => goTo(following));
+  }
+
+  // ---------- Changing an answer from the review ----------
+
+  /** Opens a step from the review: "Back to review" keeps what is changed from here on, "Cancel change" takes it back. */
+  function changeStep(step: FormStep): void {
+    beforeChange = { form: structuredClone(form), drafts: structuredClone(drafts) };
+    goTo(step);
+  }
+
+  /** Back to the review with the answers it showed; what GitHub said of a name since then is still what it said. */
+  function cancelChange(): void {
+    if (beforeChange === null) return;
+    form = { ...beforeChange.form, nameCheck: form.nameCheck };
+    drafts = beforeChange.drafts;
+    beforeChange = null;
+    toReview();
+  }
+
+  function editSections(): void {
+    sectionsDraft = { from: form.sectionsFrom, edits: form.sections, problem: null };
+    goTo('sections-edit');
+  }
+
+  function saveSections(): void {
+    sectionsDraft.problem = sectionsProblem(sectionsDraft.edits);
+    if (sectionsDraft.problem !== null) {
+      draw();
+      revealReason();
+      return;
+    }
+    form.sectionsFrom = sectionsDraft.from;
+    form.sections = sectionsDraft.edits;
+    toReview();
   }
 
   /**
@@ -511,7 +578,12 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     };
   }
 
-  const stripOf = (current: Step): StepStrip => ({ current, allFinished: reviewSeen, disabled: busy, open: goTo });
+  const stripOf = (current: Step): StepStrip => ({
+    current,
+    allFinished: reviewSeen,
+    disabled: busy,
+    open: current === 'review' ? changeStep : goTo,
+  });
 
   const backTo = (page: FormPage): HTMLElement => button('Back', { disabled: busy, onClick: () => goTo(page) });
 
@@ -524,13 +596,18 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     const ctx = wizard();
     const words = { idea: IDEA_WORDS, people: PEOPLE_WORDS, where: whereWords(form) }[step];
     const at = FORM_STEPS.indexOf(step);
-    const back = at === 0 ? {} : { start: backTo(FORM_STEPS[at - 1]) };
+    const changing = beforeChange !== null;
+    const cancel = { start: button('Cancel change', { disabled: busy, onClick: cancelChange }) };
+    const back = changing ? cancel : at === 0 ? {} : { start: backTo(FORM_STEPS[at - 1]) };
     const title = stepTitle(stripOf(step), words);
     const unconnected = connectionCard(step);
     if (unconnected !== null) return [title, unconnected, actionRow([], back)];
 
     const card = { idea: ideaCard, people: peopleCard, where: whereCard }[step](ctx);
-    const nextButton = button('Next', { variant: 'primary', onClick: () => next(step) });
+    const backToReview = (): void => leave(step, toReview);
+    const nextButton = changing
+      ? button('Back to review', { variant: 'primary', onClick: backToReview })
+      : button('Next', { variant: 'primary', onClick: () => next(step) });
     const heldReason = el('p', 'reason', [NAME_TAKEN_REASON]);
     heldReason.id = NEXT_REASON_ID;
     holdNext = () => {
@@ -541,46 +618,78 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
       else nextButton.removeAttribute('aria-describedby');
     };
     holdNext();
-    const toTheReview = button('Back to review', { disabled: busy, onClick: () => leave(step, toReview) });
+    const toTheReview = button('Back to review', { disabled: busy, onClick: backToReview });
     return [
       title,
       ...(step === 'where' && ownersProblem !== null ? [note(ownersProblem, 'err')] : []),
       ...errorNote(),
       card,
-      actionRow([...(reviewSeen ? [toTheReview] : []), nextButton], back),
+      actionRow([...(reviewSeen && !changing ? [toTheReview] : []), nextButton], back),
       heldReason,
     ];
   }
 
   function reviewPage(): HTMLElement[] {
-    const action = form.mode === 'new' ? 'Create project' : 'Connect and start';
-    const title = stepTitle(stripOf('review'), reviewWords(action));
+    const title = stepTitle(stripOf('review'), reviewWords(form));
     const back = { start: backTo('where') };
     const unconnected = connectionCard('review');
     if (unconnected !== null) return [title, unconnected, actionRow([], back)];
+    const ctx = wizard();
+    const list = reviewList(ctx, (page) => (page === 'sections' ? goTo(page) : changeStep(page)));
+    const createButton = button(createLabel(form), { variant: 'primary', disabled: busy, onClick: () => void create() });
+    const happens = form.mode === 'new' ? [whatHappens(form)] : [];
+    if (!createsPublicProject(form)) return [title, ...errorNote(), list, ...happens, actionRow([createButton], back)];
+
+    const tickFirst = el('p', 'reason', [TICK_FIRST]);
+    tickFirst.id = CREATE_REASON_ID;
+    const holdCreate = (): void => {
+      createButton.disabled = busy || !form.publicUnderstood;
+      tickFirst.hidden = form.publicUnderstood;
+      if (form.publicUnderstood) createButton.removeAttribute('aria-describedby');
+      else createButton.setAttribute('aria-describedby', CREATE_REASON_ID);
+    };
+    holdCreate();
+    const warning = publicWarning(ctx, { onTick: holdCreate, makePrivate: () => changeStep('where') });
+    return [title, ...errorNote(), warning, list, ...happens, actionRow([createButton], back), tickFirst];
+  }
+
+  /** The PRD sections of the new project, opened from the review: to read first. */
+  function sectionsPage(): HTMLElement[] {
+    const { title, lead } = sectionsWords(form);
     return [
-      title,
-      ...errorNote(),
-      reviewList(wizard(), goTo),
-      actionRow([button(action, { variant: 'primary', disabled: busy, onClick: () => void create() })], back),
+      pageTitle({ title, sub: lead, back: { label: '← Review', onClick: toReview } }),
+      sectionsCard(form, earlierProjects),
+      actionRow([button('Change the sections…', { onClick: editSections }), button('Back to review', { variant: 'primary', onClick: toReview })]),
     ];
   }
 
-  /** The PRD sections of the new project, opened from the review. */
-  function sectionsPage(): HTMLElement[] {
-    const done = button('Back to review', { variant: 'primary', disabled: busy, onClick: () => leave('sections', toReview) });
-    return [pageTitle({ title: SECTIONS_WORDS.title, sub: SECTIONS_WORDS.lead }), ...errorNote(), structureCard(wizard()), actionRow([done])];
+  function sectionsEditPage(): HTMLElement[] {
+    const { title, lead } = SECTIONS_EDIT_WORDS;
+    const toList = (): void => goTo('sections');
+    return [
+      pageTitle({ title, sub: lead, back: { label: '← PRD sections', onClick: toList } }),
+      sectionsEditor({ draft: sectionsDraft, earlierProjects, onQuestion: (box) => (question = box) }),
+      actionRow([button('Save sections', { variant: 'primary', onClick: saveSections })], { start: button('Cancel', { onClick: toList }) }),
+    ];
   }
 
   function formPageParts(): HTMLElement[] {
-    if (formPage === 'review') return reviewPage();
-    return formPage === 'sections' ? sectionsPage() : stepPage(formPage);
+    switch (formPage) {
+      case 'review':
+        return reviewPage();
+      case 'sections':
+        return sectionsPage();
+      case 'sections-edit':
+        return sectionsEditPage();
+      default:
+        return stepPage(formPage);
+    }
   }
 
   /** Where the member is, for the header; null outside the New project steps, where the shell's own header stays. */
   function placeInSteps(): string | null {
     const pageWords = (page: FormPage): string =>
-      page === 'sections' ? 'PRD sections' : `Step ${STEPS.indexOf(page) + 1} of ${STEPS.length}`;
+      isStep(page) ? `Step ${STEPS.indexOf(page) + 1} of ${STEPS.length}${beforeChange === null ? '' : ', changing'}` : 'PRD sections';
     switch (view.name) {
       case 'loading':
         return view.steps ? pageWords(formPage) : null;
@@ -787,5 +896,6 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
 
   return () => {
     disposed = true;
+    question?.close();
   };
 }

@@ -1,14 +1,34 @@
 /**
- * Step 4, Review: each step's answers and the PRD sections, with a way back to change them. It reads the same facts
- * the draft is made from, so what it lists is what gets created.
+ * Step 4, Review (prototype states `review` and `review-public`): each step's answers and the PRD sections, with a way
+ * back to change them, and what pressing the button will do. It reads the same facts the draft is made from, so what
+ * it lists is what gets created. A public project leads the page with its warning and the tick that opens the button.
  */
-import { button } from '../../theme/components';
+import { badge, banner, button } from '../../theme/components';
 import { FILE_KIND_WORDS } from './added-files';
-import { canInvite, connectsPublicRepository, ownedByMember, repositoryToConnect, STEP_NAMES, type AnswerPage } from './form';
-import { structureSummary } from './step-structure';
-import { ACCESS_BADGES, lostOwnerNote, PUBLIC_WARNING, READ_ACCESS_HINT } from './step-where';
+import { listed } from './create';
+import {
+  canInvite,
+  connectsPublicRepository,
+  createsPublicProject,
+  ownedByMember,
+  repositoryToConnect,
+  STEP_NAMES,
+  type AnswerPage,
+  type ProjectForm,
+} from './form';
+import { sectionsSummary } from './sections-page';
+import {
+  ACCESS_BADGES,
+  lostOwnerNote,
+  ORGANISATION_MEANS,
+  OWN_ACCOUNT_MEANS,
+  PRIVATE_MEANS,
+  PUBLIC_WARNING,
+  publicMeans,
+  READ_ACCESS_HINT,
+} from './step-where';
 import type { WizardContext } from './wizard';
-import { answerList, el, note, type Answer, type Content, type PageWords } from './view';
+import { answerList, el, note, tag, type Answer, type Content, type PageWords } from './view';
 
 interface StepAnswers {
   rows: Answer[];
@@ -45,30 +65,32 @@ function whereAnswers(ctx: WizardContext): StepAnswers {
       ],
     };
   }
-  const own = ownedByMember(form);
-  const open = own && form.visibility === 'public';
+  const keptUnder = ownedByMember(form) ? `on GitHub, your own account. ${OWN_ACCOUNT_MEANS}` : `on GitHub. ${ORGANISATION_MEANS}`;
+  const whoSees = createsPublicProject(form) ? [badge('Public', 'warn'), ' Anyone on the internet.'] : [badge('Private', 'info'), ` ${PRIVATE_MEANS}`];
   return {
     rows: [
-      ['Owner', own ? `${form.organisation} (your account)` : form.organisation],
-      ['Repository', `${form.organisation}/${form.repositoryName.trim()}`],
-      ['Visibility', open ? 'Public' : 'Private'],
+      ['Kept under', `${form.organisation} ${keptUnder}`],
+      ['Address on GitHub', `${form.organisation}/${form.repositoryName.trim()}`],
+      ['Who can see it', el('span', '', whoSees)],
     ],
-    extra: [...lostOwnerNote(form), ...(open ? [note(PUBLIC_WARNING, 'warn')] : [])],
+    extra: lostOwnerNote(form),
   };
 }
 
-function sectionsAnswers(ctx: WizardContext): StepAnswers {
-  return {
-    rows: [
-      ['Starts from', structureSummary(ctx)],
-      ['Sections', ctx.form.structure.sections.map(({ name }) => name.trim()).join(', ')],
-    ],
-    extra: [],
-  };
+/** The member's own role and subjects. */
+function aboutYou({ role, domains }: ProjectForm): Content {
+  const says: Content[] = [role.trim() || 'No role yet', ...domains.flatMap((domain) => [' ', tag(domain)])];
+  return el('span', '', domains.length === 0 ? [...says, ', no subjects yet'] : says);
+}
+
+function invitedAnswer({ form }: WizardContext, allowed: boolean, asking: boolean): Answer {
+  const names = listed(form.invites) || 'Nobody yet';
+  if (form.mode === 'new') return ['Will be invited', names];
+  return ['Invited', allowed ? names : asking ? 'Checking…' : 'Nobody: inviting needs admin rights'];
 }
 
 function peopleAnswers(ctx: WizardContext): StepAnswers {
-  const { form, myLogin, drafts } = ctx;
+  const { form, drafts } = ctx;
   const allowed = canInvite(form);
   // While GitHub is asked for the access, nothing is said about what it allows.
   const asking = form.mode === 'connect' && form.access.state === 'checking';
@@ -79,15 +101,16 @@ function peopleAnswers(ctx: WizardContext): StepAnswers {
   if (!allowed && !asking && form.invites.length > 0) extra.push(note(`${form.invites.join(', ')} will not be invited: inviting needs admin rights on ${form.connectTo}.`, 'warn'));
   const domain = drafts.domain.trim();
   if (domain !== '') extra.push(note(`You typed ${domain} but did not press Add subject, so it will not be saved.`, 'warn'));
-  return {
-    rows: [
-      ['You', myLogin ?? 'You'],
-      ['Your role', form.role.trim() || 'Not set yet'],
-      ['Your subjects', form.domains.join(', ') || 'None yet'],
-      ['Invited', allowed ? form.invites.join(', ') || 'Nobody yet' : asking ? 'Checking…' : 'Nobody: inviting needs admin rights'],
-    ],
-    extra,
-  };
+  return { rows: [['You', aboutYou(form)], invitedAnswer(ctx, allowed, asking)], extra };
+}
+
+/** The first lines of the idea, and how long it is when there is more than one paragraph. */
+function ideaText(text: string): Content {
+  const paragraphs = text.split(/\n\s*\n/).filter((paragraph) => paragraph.trim() !== '').length;
+  return el('div', '', [
+    el('span', 'clamped', [text]),
+    ...(paragraphs > 1 ? [el('span', 'muted', [`(${paragraphs} paragraphs)`])] : []),
+  ]);
 }
 
 function ideaAnswers(ctx: WizardContext): StepAnswers {
@@ -98,29 +121,90 @@ function ideaAnswers(ctx: WizardContext): StepAnswers {
   return {
     rows: [
       ['Project name', form.projectName.trim()],
-      ['The idea', typed ? el('span', 'clamped', [form.ideaText]) : (files[0] ?? '')],
+      ['The idea', typed ? ideaText(form.ideaText) : (files[0] ?? '')],
       ...(others.length > 0 ? [['Files', others.join(' · ')] satisfies Answer] : []),
     ],
     extra: [],
   };
 }
 
-export function reviewWords(actionLabel: string): PageWords {
-  return { title: 'Does this look right?', lead: `Nothing has been created yet. Check your answers, then press ${actionLabel}.` };
+/** What the button at the bottom says. */
+export function createLabel(form: ProjectForm): string {
+  if (form.mode === 'connect') return 'Connect and start';
+  return createsPublicProject(form) ? 'Create public project' : 'Create project';
 }
 
-const PAGE_NAMES: Record<AnswerPage, string> = { ...STEP_NAMES, sections: 'PRD sections' };
+export function reviewWords(form: ProjectForm): PageWords {
+  const press = `press ${createLabel(form)}`;
+  if (form.mode === 'connect') return { title: 'Does this look right?', lead: `Nothing has been created yet. Check your answers, then ${press}.` };
+  return { title: 'Check and create', lead: `Nothing is created until you ${press}. Change anything that is not right.` };
+}
+
+/** How each card is called in the name of its own Change button. */
+const CHANGE_WHAT: Record<AnswerPage, string> = {
+  idea: 'the idea',
+  people: 'the people',
+  where: 'where it is kept',
+  sections: 'the PRD sections',
+};
 
 export function reviewList(ctx: WizardContext, change: (page: AnswerPage) => void): HTMLElement {
-  const row = (page: AnswerPage, { rows, extra }: StepAnswers): HTMLElement => {
+  const row = (page: AnswerPage, title: string, parts: HTMLElement[]): HTMLElement => {
     const changeIt = button('Change', { small: true, disabled: ctx.busy, onClick: () => change(page) });
-    changeIt.setAttribute('aria-label', `Change ${PAGE_NAMES[page]}`);
-    return el('li', '', [el('div', 'grow stack', [el('span', 'strong', [PAGE_NAMES[page]]), answerList(rows), ...extra]), changeIt]);
+    changeIt.setAttribute('aria-label', `Change ${CHANGE_WHAT[page]}`);
+    return el('li', '', [el('div', 'grow stack', [el('span', 'strong', [title]), ...parts]), changeIt]);
   };
+  const stepRow = (page: Exclude<AnswerPage, 'sections'>, { rows, extra }: StepAnswers): HTMLElement =>
+    row(page, STEP_NAMES[page], [answerList(rows), ...extra]);
   return el('ul', 'rows card review', [
-    row('idea', ideaAnswers(ctx)),
-    row('people', peopleAnswers(ctx)),
-    row('where', whereAnswers(ctx)),
-    row('sections', sectionsAnswers(ctx)),
+    stepRow('idea', ideaAnswers(ctx)),
+    stepRow('people', peopleAnswers(ctx)),
+    stepRow('where', whereAnswers(ctx)),
+    row('sections', 'PRD sections', [sectionsSummary(ctx.form, ctx.earlierProjects)]),
+  ]);
+}
+
+const UNDERSTOOD = 'I understand this project is public';
+export const TICK_FIRST = `Tick “${UNDERSTOOD}” first.`;
+
+/** The warning that leads the review of a public project, with the tick the button waits for. */
+export function publicWarning({ form, busy }: WizardContext, { onTick, makePrivate }: { onTick: () => void; makePrivate: () => void }): HTMLElement {
+  const tick = el('input', '');
+  tick.type = 'checkbox';
+  tick.checked = form.publicUnderstood;
+  tick.disabled = busy;
+  tick.addEventListener('change', () => {
+    form.publicUnderstood = tick.checked;
+    onTick();
+  });
+  const band = banner({
+    tone: 'warn',
+    message: publicMeans(),
+    actions: [button('Make it private instead', { small: true, disabled: busy, onClick: makePrivate })],
+  });
+  band.setAttribute('role', 'alert');
+  band.querySelector('.fill')?.append(el('label', 'check', [tick, UNDERSTOOD]));
+  return band;
+}
+
+/** What GitHub gets, and who hears of it. */
+function creates(form: ProjectForm): string {
+  const project = 'Grillo creates the project on GitHub';
+  const open = createsPublicProject(form) ? ', open for anyone to read' : '';
+  if (form.invites.length === 0) return `${project}${open}. Nobody is invited yet.`;
+  return `${project}${open && `${open},`} and invites ${listed(form.invites)}. GitHub sends ${form.invites.length === 1 ? 'them' : 'each of them'} an email.`;
+}
+
+/** What pressing the button will do, in order, for a new project. */
+export function whatHappens(form: ProjectForm): HTMLElement {
+  return el('div', 'note', [
+    el('h4', '', [`What happens when you press ${createLabel(form)}`]),
+    el('ol', 'steps', [
+      el('li', '', [creates(form)]),
+      el('li', '', [
+        'An agent (an AI assistant) reads your idea and writes the questions that need answers, grouped into tickets (a ticket is a group of questions on one topic). It runs on your own Claude subscription.',
+      ]),
+      el('li', '', ['You and your team answer the questions, in a meeting or in your own time, and Grillo writes the PRD.']),
+    ]),
   ]);
 }

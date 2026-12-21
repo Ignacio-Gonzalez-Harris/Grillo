@@ -105,8 +105,9 @@ const AGENT_STEP_LABEL = 'Grilling agent started; it is building the map and tic
 /** Where the typed idea came from, as its source's `where:` line. */
 export const IDEA_WHERE = 'the idea, given when the project was created';
 
-const listed = (logins: readonly string[]): string =>
-  logins.length <= 1 ? logins.join('') : `${logins.slice(0, -1).join(', ')} and ${logins.at(-1) ?? ''}`;
+/** Names in one phrase: "a", "a and b", "a, b and c". */
+export const listed = (names: readonly string[]): string =>
+  names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
 
 function repositoryLabel(input: RepositoryChoice): string {
   if ('newRepository' in input) {

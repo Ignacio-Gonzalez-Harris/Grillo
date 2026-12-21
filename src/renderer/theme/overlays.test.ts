@@ -572,14 +572,16 @@ describe('the undo strip', () => {
 
   it('goes without undoing when it is hidden, and only one strip shows in a place', () => {
     const onUndo = vi.fn();
+    const onHide = vi.fn();
     const { list, strip } = stripIn(onUndo);
-    const later = openUndoStrip({ within: list, message: '“Payments” is removed.', onUndo });
+    const later = openUndoStrip({ within: list, message: '“Payments” is removed.', onUndo, onHide });
 
     expect(strip.isOpen()).toBe(false);
     (later.root.querySelector('.chip-x') as HTMLButtonElement).click();
 
     expect(later.isOpen()).toBe(false);
     expect(onUndo).not.toHaveBeenCalled();
+    expect(onHide).toHaveBeenCalledOnce();
   });
 });
 

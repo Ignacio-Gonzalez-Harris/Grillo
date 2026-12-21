@@ -26,7 +26,7 @@ import {
 import { placeIdOf } from './name-check';
 import { CHANGE_PLACE, NAME_CONTROL, NAME_STATUS_ID, nameStatus } from './name-status';
 import type { WizardContext } from './wizard';
-import { answerList, el, field, note, reasonNote, segmented, textInput, type PageWords } from './view';
+import { answerList, el, field, note, reasonNote, segmented, textInput, type Content, type PageWords } from './view';
 
 const FOLDER_NAME = 'Folder name on GitHub';
 const SEARCH_LABEL = 'Search repositories';
@@ -152,9 +152,15 @@ function withReason(control: HTMLElement, reason: string | null): HTMLElement {
   return reason === null ? control : el('div', 'stack', [control, reasonNote(reason)]);
 }
 
-const ORGANISATION_MEANS = 'Everyone you invite can invite others and close the project.';
-const OWN_ACCOUNT_MEANS = 'Only you can invite people and close the project.';
-const PRIVATE_MEANS = 'Only you and the people you invite.';
+export const ORGANISATION_MEANS = 'Everyone you invite can invite others and close the project.';
+export const OWN_ACCOUNT_MEANS = 'Only you can invite people and close the project.';
+export const PRIVATE_MEANS = 'Only you and the people you invite.';
+
+/** What a public project means, in the words the banner of this step and the one of the review open with. */
+export const publicMeans = (): Content[] => [
+  el('strong', '', ['Anyone on the internet will be able to read this project:']),
+  ' every meeting transcript, every answer and the PRD.',
+];
 
 const OWNER_GROUP = 'new-project-owner';
 const VISIBILITY_GROUP = 'new-project-visibility';
@@ -270,10 +276,7 @@ function folderName(ctx: WizardContext, reason: string | null): HTMLElement[] {
 function publicBanner(): HTMLElement {
   const band = banner({
     tone: 'warn',
-    message: [
-      el('strong', '', ['Anyone on the internet will be able to read this project:']),
-      ' every meeting transcript, every answer and the PRD. You confirm this once more on the review.',
-    ],
+    message: [...publicMeans(), ' You confirm this once more on the review.'],
   });
   band.id = PUBLIC_BANNER_ID;
   band.setAttribute('role', 'alert');

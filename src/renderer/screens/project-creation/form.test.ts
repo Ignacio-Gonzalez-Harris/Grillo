@@ -101,11 +101,13 @@ describe('the new-project form', () => {
     ['only the account was, and it is another', null, 'carla-example', 'carla-example', 'private', GONE],
     ['all was, and the account is another', ['other-org'], 'carla-example', 'other-org', 'private', GONE],
   ])('takes the own account away from a member who picked it only when GitHub answered another: %s', (_case, organisations, ownAccount, organisation, visibility, lostOwner) => {
-    const form = { ...newProjectForm(['example-org'], null, 'ada-example'), organisation: 'ada-example', visibility: 'public' as const, placeSettled: true };
+    const form = { ...newProjectForm(['example-org'], null, 'ada-example'), organisation: 'ada-example', visibility: 'public' as const, placeSettled: true, publicUnderstood: true };
 
     const again = withGitHubAnswers(form, { organisations, ownAccount, repositories: null });
 
     expect(again).toMatchObject({ organisation, visibility, lostOwner, ownAccount: ownAccount ?? 'ada-example' });
+    // The tick on the review was for a public project under that account, and for no other.
+    expect(again.publicUnderstood).toBe(organisation === 'ada-example');
   });
 
   it('has no owner when GitHub offers none any more, and takes the first one offered when none was picked yet', () => {

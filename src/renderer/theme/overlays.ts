@@ -463,6 +463,8 @@ export interface UndoStripOptions {
   /** What just happened: "“Design system” is removed." */
   message: string;
   onUndo: () => void;
+  /** The person hid the strip: the change stays, and Undo is not offered any more. */
+  onHide?: () => void;
   /** The word on the button; "Undo" when left out. */
   undoLabel?: string;
 }
@@ -485,7 +487,10 @@ export function openUndoStrip(options: UndoStripOptions): OverlayHandle<HTMLDivE
       options.onUndo();
     },
   });
-  const hide = plainButton(['chip-x'], [CROSS], () => handle.close());
+  const hide = plainButton(['chip-x'], [CROSS], () => {
+    handle.close();
+    options.onHide?.();
+  });
   hide.setAttribute('aria-label', 'Hide this message');
   const root = element('div', ['undo-strip'], [element('span', ['fill'], [options.message]), undo, hide]);
   root.setAttribute('role', 'status');

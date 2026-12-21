@@ -367,11 +367,29 @@ Review. The PRD tab opens this screen too, to edit the sections of a project.
        shows a warning; it can still be connected. "Check access" asks GitHub again, and also checks a repository typed
        in full as `owner/repository` that the list does not hold. "Create a new repository" at the top goes back to the
        choices; what was typed for each is kept.
-  4. **Review.** Each step's answers, with Change going back to that step and "Back to review" returning. The
-     **PRD sections** row opens their editor: "Start from" Grillo's default of 13 sections or an earlier project's, then
-     move sections up or down, rename them, change their notes, remove them or add new ones. The review repeats the
-     Public warning, says when your access is read only, and says when a login or a subject was typed but never added,
-     because neither stops the project and neither is kept. Nothing is created until you press the button at the bottom.
+  4. **Review.** Four cards (Idea, People, Where it is kept, PRD sections), each with **Change**, and for a new project
+     a card that says what pressing the button will do and names who will be invited. Nothing is created until you press
+     the button at the bottom.
+     - **Changing a step from the review** (Change, or the strip at the top) shows only **Cancel change** and
+       **Back to review**, and the header adds "changing". Cancel change takes back everything changed since you left the
+       review, also on another step you went on to.
+     - **A public project** leads the page with a warning. The button reads **Create public project** and stays off, with
+       its reason, until "I understand this project is public" is ticked; another owner, or another choice of who can
+       see it, needs a new tick. **Make it private instead** opens step 3.
+     - The review also says when your access is read only, and when a login or a subject was typed but never added,
+       because neither stops the project and neither is kept. A public repository you connect shows its warning on
+       the "Where it is kept" card, with no tick.
+- **The PRD sections of a new project.** The row on the review opens them as a numbered list to read; **Change the
+  sections…** opens the editor, where nothing counts until **Save sections**.
+  - **Start from** takes Grillo's default of 13 sections or an earlier project's; **Reset to Grillo default** does the
+    same for the default. When you changed something, also in an earlier visit, a box asks first: **Keep my changes** or
+    **Replace the sections**.
+  - Rename a section, say what it covers, or add one. A removed section leaves a line in its place with **Undo**.
+  - The **↕** handle of a row is dragged with the mouse. With the keyboard, Enter on it opens **Move up** and
+    **Move down**.
+  - The line under the list counts what you added, removed and renamed, and says when the order or a description changed.
+  - Save stops when two sections have the same name (the reason is on the row you changed), when one has no name, and
+    with "Keep at least one section." when none is left.
 - **GitHub not connected.** Idea and People can be filled in without GitHub. On "Where it is kept" and Review one card
   takes the place of the step, and its only button is **Open Settings**; Grillo never signs in for you. Press
   **New project** again, or Settings' own way back, and the same step opens with every answer. The answers are kept

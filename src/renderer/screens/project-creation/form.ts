@@ -4,12 +4,12 @@
  */
 import { DEFAULT_PRD_STRUCTURE } from '../../../main/store/defaults';
 import { PROJECT_NAME_MAX_LENGTH, projectNameIn } from '../../../main/store/project-name';
-import type { Login, Permission, PrdStructure, ProjectId, RepositoryAccess, RepositoryRef, RepositoryVisibility } from '../../../main/store/types';
+import type { Login, Permission, ProjectId, RepositoryAccess, RepositoryRef, RepositoryVisibility } from '../../../main/store/types';
 import type { AddedFile } from './added-files';
 import { IDEA_WHERE, type IdeaPart, type ProjectDraft, type RepositoryChoice } from './create';
 import { cleanDomains, prefilledFrom, type LastMembership } from './membership';
 import { placeIdOf, type NameCheck } from './name-check';
-import { structureProblem } from './structure';
+import { keptSections, sectionsProblem, startEdits, type SectionEdits } from './section-edits';
 
 export type RepositoryMode = 'new' | 'connect';
 
@@ -33,7 +33,7 @@ export type Access =
   | { state: 'unknown'; message: string };
 
 /** The value of "Start from" that means Grillo's shipped default. */
-export const DEFAULT_STRUCTURE_CHOICE = 'default';
+export const DEFAULT_SECTIONS_CHOICE = 'default';
 
 export interface ProjectForm {
   mode: RepositoryMode;
@@ -44,6 +44,8 @@ export interface ProjectForm {
   ownAccount: Login | null;
   /** Chosen for the own account only; an organisation's repository is always private. */
   visibility: RepositoryVisibility;
+  /** True once the member ticked, on the review, that they understand the project is public; another owner or another choice of who can see it needs another tick. */
+  publicUnderstood: boolean;
   /** The last project the member created or joined: a new one is kept beside it when its owner is on offer. */
   lastProject: ProjectId | null;
   /** True once the member unfolded the choices behind the usual place; "Use the usual choice again" folds them away. */
@@ -63,9 +65,9 @@ export interface ProjectForm {
   /** `<owner>/<repo>` to connect: picked from the list, or typed in full in the search. */
   connectTo: string;
   access: Access;
-  /** `default`, or the id of the earlier project whose structure the member started from. */
-  structureFrom: string;
-  structure: PrdStructure;
+  /** `default`, or the id of the earlier project whose PRD sections the member started from. */
+  sectionsFrom: string;
+  sections: SectionEdits;
   invites: Login[];
   role: string;
   domains: string[];
@@ -95,6 +97,7 @@ export function newProjectForm(organisations: readonly Login[], last: LastMember
     organisation: usualOwner(organisations, ownAccount, last?.project ?? null),
     ownAccount,
     visibility: 'private',
+    publicUnderstood: false,
     lastProject: last?.project ?? null,
     placeOpen: false,
     placeSettled: false,
@@ -105,8 +108,8 @@ export function newProjectForm(organisations: readonly Login[], last: LastMember
     connectSearch: '',
     connectTo: '',
     access: { state: 'unchecked' },
-    structureFrom: DEFAULT_STRUCTURE_CHOICE,
-    structure: structuredClone(DEFAULT_PRD_STRUCTURE),
+    sectionsFrom: DEFAULT_SECTIONS_CHOICE,
+    sections: startEdits(DEFAULT_PRD_STRUCTURE),
     invites: [],
     role: last?.role ?? '',
     domains: [...(last?.domains ?? [])],
@@ -153,9 +156,11 @@ function ownerAfter(form: ProjectForm, { organisations, ownAccount }: GitHubAnsw
  * of an access is asked afresh.
  */
 export function withGitHubAnswers(form: ProjectForm, answers: GitHubAnswers): ProjectForm {
+  const place = ownerAfter(form, answers);
   return {
     ...form,
-    ...ownerAfter(form, answers),
+    ...place,
+    publicUnderstood: form.publicUnderstood && place.organisation === form.organisation,
     ownAccount: answers.ownAccount ?? form.ownAccount,
     nameCheck: null,
     access: form.connectTo === '' ? form.access : accessIn(answers.repositories ?? [], form.connectTo),
@@ -195,6 +200,7 @@ export function pickOwner(form: ProjectForm, owner: Login): void {
 
 export function pickVisibility(form: ProjectForm, visibility: RepositoryVisibility): void {
   form.visibility = visibility;
+  form.publicUnderstood = false;
   form.placeSettled = true;
   form.lostOwner = null;
 }
@@ -272,6 +278,11 @@ export function ownedByMember(form: ProjectForm): boolean {
   return form.organisation === form.ownAccount;
 }
 
+/** True when creating this project would put it where anyone on the internet can read it. */
+export function createsPublicProject(form: ProjectForm): boolean {
+  return form.mode === 'new' && ownedByMember(form) && form.visibility === 'public';
+}
+
 /** True unless GitHub has said the repository to connect is private, once its access is known: the member is warned first. */
 export function connectsPublicRepository(form: ProjectForm): boolean {
   return form.mode === 'connect' && form.access.state === 'known' && form.access.isPublic;
@@ -308,7 +319,7 @@ function whereReason(form: ProjectForm): string | null {
 /** The one reason a page other than the first shows beside the control that caused it; null when it has none. */
 export function pageReason(form: ProjectForm, page: AnswerPage): string | null {
   if (page === 'where') return whereReason(form);
-  if (page === 'sections') return structureProblem(form.structure);
+  if (page === 'sections') return sectionsProblem(form.sections)?.reason ?? null;
   return null;
 }
 
@@ -341,7 +352,7 @@ export function draftOf(form: ProjectForm): ProjectDraft {
   return {
     repository,
     projectName: form.projectName.trim(),
-    structure: { sections: form.structure.sections.map(({ name, note }) => ({ name: name.trim(), note: note.trim() })) },
+    structure: keptSections(form.sections),
     invites: canInvite(form) ? [...form.invites] : [],
     membership: { role: form.role.trim(), domains: cleanDomains(form.domains) },
     idea,
