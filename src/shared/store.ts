@@ -18,11 +18,14 @@ export type StoreErrorKind =
 
 export class StoreError extends Error {
   readonly kind: StoreErrorKind;
+  /** True only when `createProject` failed after GitHub had made the new repository: the proof that it is this call's own. */
+  readonly repositoryMade: boolean;
 
-  constructor(kind: StoreErrorKind, message: string) {
+  constructor(kind: StoreErrorKind, message: string, { repositoryMade = false }: { repositoryMade?: boolean } = {}) {
     super(message);
     this.name = 'StoreError';
     this.kind = kind;
+    this.repositoryMade = repositoryMade;
   }
 }
 
@@ -126,9 +129,10 @@ export function storeChannel<M extends StoreMethod>(method: M): StoreChannel<M> 
 
 /**
  * What a store channel answers. A refusal travels as data, because Electron keeps only the message of an
- * error thrown across IPC; the client turns it back into a `StoreError` with its kind.
+ * error thrown across IPC; the client turns it back into a `StoreError` with its kind. `repositoryMade` is there only
+ * when it is true.
  */
-export type StoreResult<T> = { ok: true; value: T } | { ok: false; error: { kind: StoreErrorKind; message: string } };
+export type StoreResult<T> = { ok: true; value: T } | { ok: false; error: { kind: StoreErrorKind; message: string; repositoryMade?: true } };
 
 /** What a settings value may be: anything that survives a JSON round trip. */
 export type SettingValue = string | number | boolean | null | SettingValue[] | { [key: string]: SettingValue };
@@ -162,7 +166,8 @@ export function createStoreClient(api: GrilloApi): Store {
     async (...args) => {
       const result = await invoke(storeChannel(method), args);
       if (!result.ok) {
-        throw new StoreError(result.error.kind, result.error.message);
+        const { kind, message, repositoryMade } = result.error;
+        throw new StoreError(kind, message, { repositoryMade });
       }
       return result.value;
     };

@@ -170,21 +170,14 @@ describe('creating a project: the name was taken in the meantime', () => {
 describe('creating a project: stopped after the repository was made', () => {
   const IN_THE_WAY = 'The folder sample-project-1 exists but is not a clone: move it away, then try again';
 
-  it.each([
-    ['says it is there', null],
-    ['cannot say whether it is there', noAnswer()],
-  ])('shows the reason with Try again, and never that nothing was created, when GitHub %s', async (_case, silence) => {
+  it('shows the reason with Try again, which goes on with that repository, and never says that nothing was created', async () => {
     const context = app();
     const { store, root, navigate } = context;
-    const { createProject, describePlace } = store;
+    const { createProject } = store;
     const made = vi.spyOn(store, 'createProject').mockImplementationOnce(async (input) => {
       await createProject(input);
-      throw new StoreError('conflict', IN_THE_WAY);
+      throw new StoreError('conflict', IN_THE_WAY, { repositoryMade: true });
     });
-    // The made-up store has a clock of its own; GitHub's runs with the laptop's.
-    const answer = async (id: string) => ({ ...(await describePlace(id)), createdAt: new Date().toISOString() });
-    const look = vi.spyOn(store, 'describePlace').mockImplementation(answer).mockImplementationOnce(answer);
-    if (silence !== null) look.mockRejectedValueOnce(silence);
     await create(context);
     await stopped(root);
 
@@ -200,6 +193,52 @@ describe('creating a project: stopped after the repository was made', () => {
     await until(() => navigate.mock.calls.length > 0, 'the project to open by itself');
     expect(made.mock.calls.filter(([input]) => 'newRepository' in input)).toHaveLength(1);
     expect((await store.listProjects()).map(({ id }) => id)).toEqual([PROJECT]);
+  });
+});
+
+describe('creating a project: GitHub never answered the try, and the name exists now', () => {
+  async function nobodyKnows() {
+    const context = app();
+    const { store, root } = context;
+    const { createProject } = store;
+    const tries = vi.spyOn(store, 'createProject').mockImplementationOnce(async (input) => {
+      await createProject(input);
+      throw noAnswer();
+    });
+    await create(context);
+    await stopped(root);
+    expect(happened(root)).toBe('Grillo could not finish creating the project on GitHub.');
+    expect(primary(root)).toEqual(['Try again']);
+    click(root, 'Try again');
+    await until(() => primary(root).includes('Choose another name'), 'the second try to stop');
+    return { ...context, tries };
+  }
+
+  it('says that it cannot tell whose the project is, with the single button Choose another name, and connects to nothing', async () => {
+    const { root, tries, wizardHeader } = await nobodyKnows();
+
+    expect(title(root)).toBe('Creating Sample project 1 stopped');
+    expect(wizardHeader()).toMatchObject({ step: 'New project · Stopped' });
+    expect(happened(root)).toBe('There is now a project with this name on GitHub.');
+    expect(text(problem(root).querySelectorAll('p')[1])).toBe(
+      'GitHub did not answer when Grillo tried to make example-org/sample-project-1, so Grillo cannot tell whether this project is the one it tried to make or somebody else’s. Choose another name. If you know it is the right one, use a project that already exists on GitHub instead.',
+    );
+    expect(text(root)).not.toMatch(/nothing was created|was not created|already taken/i);
+    expect(texts(root.querySelectorAll('.btn:not(.sm)'))).toEqual(['Choose another name']);
+    expect(tries).toHaveBeenCalledTimes(1);
+
+    click(root, 'Choose another name');
+    expect(onFirstStep(root)).toBe(true);
+    expect(root.querySelector<HTMLTextAreaElement>(THE_IDEA)?.value).toBe(IDEA);
+  });
+
+  it('leads to the projects on GitHub for using it on purpose', async () => {
+    const { root } = await nobodyKnows();
+
+    click(root, 'use a project that already exists on GitHub');
+
+    expect(pageNow(root)).toBe('Where it is kept');
+    expect(root.querySelector('input[aria-label="Search repositories"]')).not.toBeNull();
   });
 });
 

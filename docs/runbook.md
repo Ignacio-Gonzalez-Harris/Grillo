@@ -413,9 +413,12 @@ Review. The PRD tab opens this screen too, to edit the sections of a project.
   - **Anything else,** such as no internet: **Try again** carries on from that step, and a finished step never runs
     twice. While nothing is created yet, a link leads to changing where the project is kept. Close goes to Projects; an
     idea that was not saved yet is lost then.
-  - **"Grillo could not finish creating the project on GitHub":** the repository is there, or GitHub could not say. The
+  - **"Grillo could not finish creating the project on GitHub":** the repository was made, or GitHub never answered. The
     usual reason is an old folder `~/Grillo/<owner>/<name>` in the way: move it away, then press **Try again**, which
     goes on with that same repository and never makes a second one.
+  - **"There is now a project with this name on GitHub":** GitHub never answered the try, and the name exists now.
+    Grillo cannot tell whether that project is its own or a colleague's, so it leaves it alone. **Choose another name**,
+    or look at it on GitHub and, if it is yours, connect it with "Use a project that already exists on GitHub…".
 - **A repository that already holds a Grillo project** is not connected twice: "Open it" opens that project. One
   that cannot be connected (issues turned off, read access only) says why, with "Check again". Both offer "Pick
   another repository", which goes back to "Where it is kept" with every answer kept.

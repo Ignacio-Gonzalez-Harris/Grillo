@@ -212,7 +212,10 @@ export interface Store {
   // Projects. A project is never deleted: closing it archives its repository, and any member unarchives it.
   listProjects(): Promise<Project[]>;
   getProject(project: ProjectId): Promise<Project>;
-  /** A connected repository that already holds a Grillo project returns that project instead, under the name it has. */
+  /**
+   * A connected repository that already holds a Grillo project returns that project instead, under the name it has. A
+   * failure after a new repository was made says so (`StoreError.repositoryMade`): connecting it then goes on with it.
+   */
   createProject(input: CreateProjectInput): Promise<Project>;
   /** Admin only. */
   archiveProject(project: ProjectId): Promise<void>;

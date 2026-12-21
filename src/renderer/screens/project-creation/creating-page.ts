@@ -112,8 +112,20 @@ function explain({ creation, repository }: CreatingSubject,step: CreationStep, f
   const tryAgain = button('Try again', { variant: 'primary', onClick: actions.tryAgain });
   const withoutQuestions = project === null ? [] : [' Until then you can ', wayOn('open the project without questions', () => actions.openProject(project)), '.'];
 
-  if (failure.kind === 'name-taken' && repository !== null && 'newRepository' in repository) {
+  if ((failure.kind === 'name-taken' || failure.kind === 'maybe-made') && repository !== null && 'newRepository' in repository) {
     const { organisation, name } = repository.newRepository;
+    const recovery = button('Choose another name', { variant: 'primary', onClick: actions.chooseAnotherName });
+    if (failure.kind === 'maybe-made') {
+      return {
+        happened: 'There is now a project with this name on GitHub.',
+        advice: [
+          `GitHub did not answer when Grillo tried to make ${organisation}/${name}, so Grillo cannot tell whether this project is the one it tried to make or somebody else’s. Choose another name. If you know it is the right one, `,
+          wayOn('use a project that already exists on GitHub', actions.useExisting),
+          ' instead.',
+        ],
+        recovery,
+      };
+    }
     return {
       happened: 'That name is already taken on GitHub.',
       advice: [
@@ -121,7 +133,7 @@ function explain({ creation, repository }: CreatingSubject,step: CreationStep, f
         wayOn('use the project that exists instead', actions.useExisting),
         '.',
       ],
-      recovery: button('Choose another name', { variant: 'primary', onClick: actions.chooseAnotherName }),
+      recovery,
     };
   }
   if (failure.kind === 'agent' && project !== null) {

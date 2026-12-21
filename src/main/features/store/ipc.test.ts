@@ -58,6 +58,19 @@ describe('store IPC round trip through the in-process fake', () => {
     expect(error).toMatchObject({ kind: 'not-found', message: 'No project example-org/missing' });
   });
 
+  it.each([true, false])('carries whether the repository was made before the refusal: %s', async (repositoryMade) => {
+    const store = createMemoryStore();
+    vi.spyOn(store, 'createProject').mockRejectedValue(new StoreError('conflict', 'A folder is in the way', { repositoryMade }));
+    const bridge = connect(store);
+    bridge.register();
+
+    const input = { newRepository: { organisation: 'example-org', name: 'demo' } };
+    const error = await bridge.client.createProject(input).catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(StoreError);
+    expect(error).toMatchObject({ kind: 'conflict', message: 'A folder is in the way', repositoryMade });
+  });
+
   it('reads and writes the settings', async () => {
     const bridge = connect();
     bridge.register();

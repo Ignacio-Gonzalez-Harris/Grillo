@@ -9,7 +9,7 @@
  * invited and why, and the idea and the grilling agent follow.
  */
 import type { Store } from '../../../main/store/store';
-import type { Login, Member, PlaceDescription, PrdStructure, PrdVersionReason, ProjectId, RepositoryRef, RepositoryVisibility, SourceKind } from '../../../main/store/types';
+import type { Login, Member, PrdStructure, PrdVersionReason, ProjectId, RepositoryRef, RepositoryVisibility, SourceKind } from '../../../main/store/types';
 import { agentTitle } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
 import { StoreError } from '../../../shared/store';
@@ -77,8 +77,11 @@ export interface CreationDeps {
   now?: () => Date;
 }
 
-/** How a failed step is put right: another name, the Settings page, or the same step once more. */
-export type FailureKind = 'name-taken' | 'agent' | 'retry';
+/**
+ * How a failed step is put right: another name (`maybe-made`: the name exists now, and nobody knows whether this run
+ * made it), the Settings page, or the same step once more.
+ */
+export type FailureKind = 'name-taken' | 'maybe-made' | 'agent' | 'retry';
 
 export interface StepFailure {
   kind: FailureKind;
@@ -103,7 +106,7 @@ export interface Creation {
   /** Runs every step not yet done, in order; stops at the first that fails. */
   run(onChange: () => void): Promise<void>;
   project(): ProjectId | null;
-  /** True when the first step stopped although its new repository is on GitHub, or GitHub did not say that it is not. */
+  /** True when the first step stopped after its new repository was made, or without an answer that says whether it was. */
   mayBeOnGithub(): boolean;
   /** The people invited so far; null for a project created on an earlier visit, whose start is only tried again. */
   invited(): readonly Login[] | null;
@@ -146,9 +149,6 @@ const AGENT_WORDS: StepWords = {
   doing: 'Starting the agent (an AI assistant) that writes the questions…',
   done: 'The agent that writes the questions has started',
 };
-
-/** How far the laptop's clock and GitHub's may differ when Grillo asks whether a repository is one it has just made. */
-const CLOCK_DIFFERENCE_MS = 5 * 60 * 1000;
 
 /** Where the typed idea came from, as its source's `where:` line. */
 export const IDEA_WHERE = 'the idea, given when the project was created';
@@ -218,61 +218,49 @@ interface ProjectMaker {
 
 /**
  * Makes the project, or connects it. A new repository can be on GitHub although the store said no: the store makes it
- * first and then saves through its folder on this laptop, which may refuse. So Grillo looks before and after each try:
- * the name is taken only by a repository this run did not make, and its own one is gone on with, never made twice.
+ * first and then saves through its folder on this laptop, which may refuse. Trying again goes on with it, but only when
+ * the store said that it made it. Grillo never guesses that a repository is its own: a guess that is wrong would write
+ * the member's idea into somebody else's.
  */
-function projectMaker(store: Store, { repository, structure, projectName }: ProjectDraft, now: () => Date): ProjectMaker {
+function projectMaker(store: Store, { repository, structure, projectName }: ProjectDraft): ProjectMaker {
   if (!('newRepository' in repository)) {
     return { make: () => store.createProject({ ...repository, structure, projectName }), mayBeOnGithub: () => false };
   }
   const { organisation: owner, name } = repository.newRepository;
-  /** Whether a try has left the repository on GitHub; `unknown` until GitHub says. */
-  let left: 'no' | 'yes' | 'unknown' = 'no';
-  let triedFrom = 0;
-  let triedUntil = 0;
+  /** Whether a try has made the repository; `unknown` when GitHub never answered it. */
+  let made: 'no' | 'yes' | 'unknown' = 'no';
 
-  async function look(): Promise<PlaceDescription | null> {
+  async function nameExists(): Promise<boolean> {
     try {
-      return await store.describePlace(`${owner}/${name}`);
+      await store.viewerPermission(`${owner}/${name}`);
+      return true;
     } catch (error) {
-      if (error instanceof StoreError && error.kind === 'not-found') return null;
+      if (error instanceof StoreError && error.kind === 'not-found') return false;
       throw error;
     }
   }
 
-  /** Nothing was there before the try, and whoever makes a repository manages it. */
-  async function whatTheTryLeft(): Promise<typeof left> {
-    try {
-      return (await look())?.permission === 'admin' ? 'yes' : 'no';
-    } catch {
-      return 'unknown';
-    }
-  }
-
-  function datesFromTheTry({ permission, createdAt }: PlaceDescription): boolean {
-    const at = Date.parse(createdAt);
-    return permission === 'admin' && at >= triedFrom - CLOCK_DIFFERENCE_MS && at <= triedUntil + CLOCK_DIFFERENCE_MS;
+  function whatTheTryDid(error: unknown): typeof made {
+    if (error instanceof StoreError && error.repositoryMade) return 'yes';
+    return isRefusal(error) ? 'no' : 'unknown';
   }
 
   return {
-    mayBeOnGithub: () => left !== 'no',
+    mayBeOnGithub: () => made !== 'no',
     async make() {
-      const there = await look();
-      if (there !== null) {
-        if (left === 'unknown') left = datesFromTheTry(there) ? 'yes' : 'no';
-        if (left === 'no') throw new KnownFailure('name-taken', new StoreError('conflict', `Repository ${owner}/${name} already exists`));
-        return store.createProject({ connectRepository: { owner, name }, structure, projectName });
+      if (await nameExists()) {
+        if (made === 'yes') return store.createProject({ connectRepository: { owner, name }, structure, projectName });
+        const exists = new StoreError('conflict', `Repository ${owner}/${name} already exists`);
+        throw new KnownFailure(made === 'no' ? 'name-taken' : 'maybe-made', exists);
       }
-      left = 'unknown';
-      triedFrom = now().getTime();
       try {
-        return await store.createProject({ ...repository, structure, projectName });
+        const project = await store.createProject({ ...repository, structure, projectName });
+        made = 'yes';
+        return project;
       } catch (error) {
-        left = await whatTheTryLeft();
-        const taken = left === 'no' && error instanceof StoreError && error.kind === 'conflict';
+        made = whatTheTryDid(error);
+        const taken = made === 'no' && error instanceof StoreError && error.kind === 'conflict';
         throw taken ? new KnownFailure('name-taken', error) : error;
-      } finally {
-        triedUntil = now().getTime();
       }
     },
   };
@@ -290,7 +278,7 @@ export function startCreation(deps: CreationDeps, draft: ProjectDraft): Creation
 
   const inProject = (): ProjectId => project ?? unreadable('the new project');
   const who = (): string => (me === null ? '' : (me.name ?? me.login));
-  const maker = projectMaker(store, draft, now);
+  const maker = projectMaker(store, draft);
 
   /** Saves one piece of the idea and answers with its source's code. */
   async function savePart({ kind, where, text }: IdeaPart, what: string): Promise<string> {
