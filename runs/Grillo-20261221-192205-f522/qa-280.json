@@ -1,0 +1,56 @@
+{
+  "run_id": "Grillo-20261221-192205-f522",
+  "issue": 280,
+  "title": "A review that says what will happen, with the PRD sections as one row",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 395,
+  "merged_at": "2026-12-21T19:44:10Z",
+  "merge_commit": "7ba1d46d0d3995427d380cd8bd4df1bf73b1a02f",
+  "seam": "src/renderer/screens/project-creation",
+  "story": "The last step of New project now shows four cards with your answers and says what pressing the button will do, naming who will be invited. A public project shows a warning first and needs a tick before it can be created. A step you open from the review can be cancelled, which brings back the answers as they were. The PRD sections open as a list to read, and their editor can undo a removal, counts your changes and asks before replacing them.",
+  "checks": [
+    {
+      "key": "src/renderer/screens/project-creation/review-names-invited",
+      "criterion": "The review shows four cards with Change and says what Create project will do, naming who will be invited; nothing is created before the button.",
+      "steps": "Start Grillo on made-up data and press New project. Name it 'Clinic booking app', type one sentence as the idea, press Next. Invite ben-example and carla-example, press Next twice.",
+      "expected": "Cards Idea, People, Where it is kept and PRD sections each have Change. The card 'What happens when you press Create project' names ben-example and carla-example. No project exists yet."
+    },
+    {
+      "key": "src/renderer/screens/project-creation/public-needs-tick",
+      "criterion": "A public project leads the review with a warning, and its button waits for the tick.",
+      "steps": "On the review press Change on 'Where it is kept', then 'Change where it is kept'. Pick your own account and Public, press Back to review. Tick 'I understand this project is public'. Then press 'Make it private instead'.",
+      "expected": "The warning is above the cards. 'Create public project' is off with its reason until the tick, then on. 'Make it private instead' opens step 3."
+    },
+    {
+      "key": "src/renderer/screens/project-creation/cancel-change",
+      "criterion": "Cancel change restores the answers as they were when the step was opened from the review.",
+      "steps": "On the review press Change on Idea. Replace the project name and empty the idea. Press Cancel change.",
+      "expected": "The step offers only 'Cancel change' and 'Back to review', and the header says 'changing'. The review shows the first name and idea again."
+    },
+    {
+      "key": "src/renderer/screens/project-creation/sections-undo-and-count",
+      "criterion": "Sections open read-only first; a removed section leaves an Undo line, and the counter follows.",
+      "steps": "On the review press Change on PRD sections, then 'Change the sections…'. Remove 'Design system'. Press 'Add a section' and type 'No-show rules'. Then press Undo.",
+      "expected": "First a numbered list with nothing to type in. In the editor an Undo line stands where the section was and the line reads '1 added · 1 removed · 0 renamed'. Undo puts Design system back in its place."
+    },
+    {
+      "key": "src/renderer/screens/project-creation/sections-keyboard-reorder",
+      "criterion": "Sections can be reordered with the keyboard alone.",
+      "steps": "In the sections editor press Tab until the handle of section 2 has the focus. Press Enter, arrow down, Enter.",
+      "expected": "A menu offers Move up and Move down. Section 2 becomes section 3 and the focus stays on its handle."
+    },
+    {
+      "key": "src/renderer/screens/project-creation/sections-replace-question",
+      "criterion": "Switching 'Start from' with changes asks first.",
+      "steps": "Have one earlier project. In the sections editor remove a section, then pick the earlier project in 'Start from'. Press 'Keep my changes'. Pick it again and press 'Replace the sections'.",
+      "expected": "A box names the changes. Keep changes nothing and 'Start from' goes back. Replace shows the earlier project's sections and 'No changes yet.'"
+    },
+    {
+      "key": "src/renderer/screens/project-creation/sections-save-blocked",
+      "criterion": "Two same names, or no section left, stop Save with the reason where it was caused.",
+      "steps": "In the sections editor rename section 2 to 'Flows' and press Save sections. Then remove every section and press Save sections.",
+      "expected": "The reason about two sections called 'Flows' is under the renamed row. With none left it says 'Keep at least one section.'"
+    }
+  ],
+  "no_qa_reason": null
+}

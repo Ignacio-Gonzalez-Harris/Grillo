@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261221-192205-f522",
+  "issue": 280,
+  "title": "A review that says what will happen, with the PRD sections as one row",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-21T19:22:06Z",
+  "finished_at": "2026-12-21T19:44:17Z",
+  "outcome": "merged",
+  "pr": 395,
+  "summary": "The review of New project shows four cards and says what the button will do and who is invited; a public project needs a tick; the sections editor can undo a removal, counts changes and asks before replacing.",
+  "agents": [
+    {
+      "name": "dev-280",
+      "model": "opus",
+      "tokens_total": 168086,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-280-r1",
+      "model": "opus",
+      "tokens_total": 242748,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 978,
+    "review_seconds": 304,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}
