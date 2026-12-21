@@ -5,7 +5,7 @@ import type { FoundProject } from '../../../main/store/types';
 import { StoreError } from '../../../shared/store';
 import type { IdentityFailure } from '../../../shared/tools';
 import { PROJECT_SCREEN } from '../../app/navigation';
-import { app, buttonNamed, click, fillNewProject, flush, IDEA, NOW, onWhere, PROJECT_NAME, text, texts, THE_IDEA, type, until, walkTo, type App } from '../project-creation/fake-app';
+import { app, buttonNamed, click, fillNewProject, flush, IDEA, NOW, onFirstStep, text, texts, type, until, type App } from '../project-creation/fake-app';
 import { LAST_MEMBERSHIP_KEY } from '../project-creation/membership';
 import { UNSTARTED_AGENTS_KEY } from '../project-creation/unstarted';
 import * as screen from './index';
@@ -218,7 +218,7 @@ describe('projects: your projects', () => {
     expect(root.querySelector('.error-card')).toBeNull();
 
     click(root, 'New project');
-    await until(() => onWhere(root), 'the first step');
+    await until(() => onFirstStep(root), 'the first step');
   });
 
   it('leaves out what it cannot read in the lists', async () => {
@@ -331,7 +331,7 @@ describe('projects: joining', () => {
     await until(() => vi.mocked(store.acceptInvitation).mock.calls.length > 0, 'the call to GitHub');
     click(root, 'New project');
     answer();
-    await until(() => onWhere(root), 'the first step');
+    await until(() => onFirstStep(root), 'the first step');
     await flush();
     await openProjects();
     expect(names(projectsCard(root))).toContain('kickoff-notes');
@@ -703,7 +703,7 @@ describe('projects: Find my projects', () => {
     expect(foundRows(root)).toHaveLength(1);
 
     click(root, 'New project');
-    await until(() => onWhere(root), 'the first step');
+    await until(() => onFirstStep(root), 'the first step');
     await context.openProjects();
 
     expect(block(root)).toBeNull();
@@ -779,7 +779,7 @@ describe('projects: nothing yet, loading, and GitHub not connected', () => {
     expect(clipboard).toHaveBeenCalledWith('ada-example');
 
     click(root, 'New project');
-    await until(() => onWhere(root), 'the first step');
+    await until(() => onFirstStep(root), 'the first step');
   });
 
   it('Check again looks for an invitation, and shows it first once there is one', async () => {
@@ -887,10 +887,7 @@ describe('projects: starting the grilling agent again', () => {
   async function refusedStart(context: App) {
     const { root } = context;
     await context.open();
-    type(root, PROJECT_NAME, 'Sample project 1');
-    walkTo(root, 'Idea');
-    type(root, THE_IDEA, IDEA);
-    walkTo(root, 'Review');
+    await fillNewProject(root);
     click(root, 'Create project');
     await until(() => buttonNamed(root, 'Try again') !== undefined, 'the failed step');
   }
@@ -901,7 +898,7 @@ describe('projects: starting the grilling agent again', () => {
     await refusedStart(context);
 
     await context.openProjects();
-    expect(pills(rowOf(root, 'sample-project-1'))).toContain('Set-up not finished');
+    expect(pills(rowOf(root, 'Sample project 1'))).toContain('Set-up not finished');
     expect(filled(root)).toEqual(['Finish set-up']);
     expect(buttonNamed(projectsCard(root), 'Open')).toBeUndefined();
     click(root, 'Finish set-up');
@@ -935,7 +932,7 @@ describe('projects: starting the grilling agent again', () => {
     const context = app({ failAgentStarts: 1 });
     const { root, settings } = context;
     await context.open();
-    fillNewProject(root);
+    await fillNewProject(root);
 
     click(root, 'Create project');
     root.replaceChildren();
@@ -955,7 +952,7 @@ describe('projects: starting the grilling agent again', () => {
     expect(text(root.querySelector('.note.err'))).toBe('git could not clone the repository');
 
     await context.openProjects();
-    expect(text(rowOf(root, 'sample-project-1').querySelector('.project-status'))).toBe(
+    expect(text(rowOf(root, 'Sample project 1').querySelector('.project-status'))).toBe(
       'The project and your idea are saved, but Grillo could not start building the tickets. · created today',
     );
     click(root, 'Finish set-up');
@@ -978,7 +975,7 @@ describe('projects: starting the grilling agent again', () => {
     await until(() => buttonNamed(root, 'Try again')?.disabled === false, 'the second refusal');
 
     await context.openProjects();
-    expect(text(rowOf(root, 'sample-project-1').querySelector('.project-status'))).toContain('· created 22 Oct 2026');
+    expect(text(rowOf(root, 'Sample project 1').querySelector('.project-status'))).toContain('· created 22 Oct 2026');
   });
 
   it('opens a closed project whose set-up never finished on the map, since nothing can be started in it any more', async () => {
@@ -988,7 +985,7 @@ describe('projects: starting the grilling agent again', () => {
     await store.archiveProject(PROJECT);
 
     await context.openProjects();
-    click(rowOf(root, 'sample-project-1'), 'Open');
+    click(rowOf(root, 'Sample project 1'), 'Open');
     await until(() => navigate.mock.calls.length > 0, 'the project to open');
 
     expect(navigate.mock.calls).toEqual([['map', { project: PROJECT }]]);

@@ -331,7 +331,8 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
    */
   function drawPageTitle(): void {
     const { screenId, params } = current;
-    const drawsOwn = screenId === NO_SCREEN || screens.get(screenId)?.ownPageTitle === true;
+    // The slim header of the guided steps already names the page.
+    const drawsOwn = screenId === NO_SCREEN || screens.get(screenId)?.ownPageTitle === true || headerVariant() === 'wizard';
     const title = drawsOwn ? '' : limitText(titleFor(screenId, params));
     const toProjects = screenId !== PROJECT_SCREEN && headerVariant() === 'app' && !insideProject();
     const wanted = JSON.stringify([title, toProjects]);

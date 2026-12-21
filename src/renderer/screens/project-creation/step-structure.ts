@@ -1,6 +1,6 @@
 /**
- * Step 2, Structure, and the section rows the editor of an existing project shares with it (prototype states
- * `structure-step` and `structure`).
+ * The PRD sections, changed from the review page of a new project, and the section rows the editor of an existing
+ * project shares with that page.
  */
 import { DEFAULT_PRD_STRUCTURE } from '../../../main/store/defaults';
 import { button } from '../../theme/components';
@@ -15,7 +15,7 @@ import {
   type EditedStructure,
 } from './structure';
 import type { WizardContext } from './wizard';
-import { el, field, pageHead, reasonNote, textInput } from './view';
+import { el, field, reasonNote, textInput, type PageWords } from './view';
 
 function moveButton(arrow: string, label: string, disabled: boolean, onClick: () => void): HTMLButtonElement {
   const move = button(arrow, { small: true, disabled, onClick });
@@ -76,7 +76,7 @@ export function structureRows(structure: EditedStructure, { busy, reason, update
   return [list, ...(reason !== null && blamed === null ? [reasonNote(reason)] : [])];
 }
 
-/** Where the section list starts from, for the folded line and the review page. */
+/** Where the section list starts from, for the review page. */
 export function structureSummary(ctx: WizardContext): string {
   const { form, earlierProjects } = ctx;
   const earlier = earlierProjects.find((project) => project.id === form.structureFrom);
@@ -84,31 +84,13 @@ export function structureSummary(ctx: WizardContext): string {
   return `${earlier ? earlier.name : 'Grillo default'} · ${count} ${count === 1 ? 'section' : 'sections'}`;
 }
 
-export function structureHead(): HTMLElement {
-  return pageHead(
-    'How should the PRD be organised?',
-    'The PRD (product requirements document) is the document Grillo writes for this project. These are its sections. The default suits most projects, so you can press Next and change it later.',
-  );
-}
+export const SECTIONS_WORDS: PageWords = {
+  title: 'How should the PRD be organised?',
+  lead: 'The PRD (product requirements document) is the document Grillo writes for this project. These are its sections. The default suits most projects, and you can also change it later.',
+};
 
 export function structureCard(ctx: WizardContext): HTMLElement {
   const { form, earlierProjects, busy, reason } = ctx;
-  if (!form.structureOpen) {
-    return el('div', 'card stack', [
-      el('div', 'row', [
-        el('span', '', [structureSummary(ctx)]),
-        el('span', 'spacer'),
-        button('Edit', {
-          small: true,
-          disabled: busy,
-          onClick: () => {
-            form.structureOpen = true;
-            ctx.redraw();
-          },
-        }),
-      ]),
-    ]);
-  }
   const from = el('select', '', [
     Object.assign(el('option', '', ['Grillo default']), { value: DEFAULT_STRUCTURE_CHOICE }),
     ...earlierProjects.map((project) =>

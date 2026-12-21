@@ -84,7 +84,8 @@ function rowsOf(recents: readonly RecentProject[], projects: readonly Project[],
   });
 }
 
-function identityOf(grillo: GrilloApi): Promise<IdentityResult> {
+/** Who is signed in to GitHub. Never fails: a question without a usable answer counts as not connected. */
+export function identityOf(grillo: GrilloApi): Promise<IdentityResult> {
   return grillo.invoke('tools:identity', undefined).then(readIdentity, (error: unknown) => {
     console.warn('Grillo could not ask who is signed in to GitHub.', error);
     return { ok: false, reason: 'failed' };

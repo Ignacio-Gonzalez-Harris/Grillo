@@ -1,13 +1,24 @@
 /**
- * Step 1, Where: owner, name and visibility for a new repository, or the repository list with its access check for an
- * existing one (prototype states `new` and `connect-*`).
+ * Step 3, Where it is kept: owner, name and visibility for a new repository, or the repository list with its access
+ * check for an existing one.
  */
 import type { Permission } from '../../../main/store/types';
 import { asSentence } from '../../../shared/store';
 import { badge, button } from '../../theme/components';
-import { connectsPublicRepository, matchingRepositories, ownedByMember, repositoryToConnect, suggestedRepositoryName, type RepositoryMode } from './form';
+import {
+  accessIn,
+  connectsPublicRepository,
+  listedRepository,
+  matchingRepositories,
+  ownedByMember,
+  repositoryToConnect,
+  type ProjectForm,
+  type RepositoryMode,
+} from './form';
+import { placeIdOf } from './name-check';
+import { NAME_STATUS_ID, nameStatus } from './name-status';
 import type { WizardContext } from './wizard';
-import { el, note, pageHead, reasonNote, segmented, textInput } from './view';
+import { el, note, reasonNote, segmented, textInput, type PageWords } from './view';
 
 const SEARCH_LABEL = 'Search repositories';
 const SEARCH_SELECTOR = `input[aria-label="${SEARCH_LABEL}"]`;
@@ -21,14 +32,22 @@ export const ACCESS_BADGES: Record<Permission, () => HTMLElement> = {
   read: () => badge('Read access only', 'err'),
 };
 
-const idOf = ({ owner, name }: { owner: string; name: string }): string => `${owner}/${name}`;
+/** Says that GitHub no longer offers the owner the member picked, and where the project goes instead. */
+export function lostOwnerNote({ lostOwner, organisation }: ProjectForm): HTMLElement[] {
+  if (lostOwner === null) return [];
+  const gone = `GitHub no longer offers you ${lostOwner.login} as the owner`;
+  if (organisation === '') return [note(`${gone}. Pick another owner.`, 'warn')];
+  const madePrivate = lostOwner.visibility === 'public' ? ', in a private repository' : '';
+  return [note(`${gone}, so this project will be kept under ${organisation}${madePrivate}.`, 'warn')];
+}
 
 /** Makes this repository the one to connect; the list already says the access to any repository it holds. */
 function chooseRepository(ctx: WizardContext, id: string): void {
   const { form, repositories } = ctx;
-  const listed = (Array.isArray(repositories) ? repositories : []).find(({ repository }) => idOf(repository).toLowerCase() === id.toLowerCase());
-  form.connectTo = listed ? idOf(listed.repository) : id;
-  form.access = listed ? { state: 'known', permission: listed.permission, isPublic: listed.isPublic !== false } : { state: 'unchecked' };
+  const known = Array.isArray(repositories) ? repositories : [];
+  const listed = listedRepository(known, id);
+  form.connectTo = listed ? placeIdOf(listed.repository) : id;
+  form.access = accessIn(known, id);
   ctx.clearMessages();
 }
 
@@ -37,8 +56,8 @@ function searchRepositories(ctx: WizardContext, value: string): void {
   const { form, repositories, root } = ctx;
   form.connectSearch = value;
   const typed = repositoryToConnect(value);
-  if (typed !== null) chooseRepository(ctx, idOf(typed));
-  else if (!(Array.isArray(repositories) && repositories.some(({ repository }) => idOf(repository) === form.connectTo))) {
+  if (typed !== null) chooseRepository(ctx, placeIdOf(typed));
+  else if (!(Array.isArray(repositories) && repositories.some(({ repository }) => placeIdOf(repository) === form.connectTo))) {
     form.connectTo = '';
     form.access = { state: 'unchecked' };
   }
@@ -76,7 +95,7 @@ function repositoryList(ctx: WizardContext): HTMLElement[] {
     parts.push(el('p', 'small muted m0', [repositories.length === 0 ? 'Grillo found no repository of yours.' : 'No repository of yours matches this search.']));
   }
   const rows = visible.map(({ repository, permission }) => {
-    const id = idOf(repository);
+    const id = placeIdOf(repository);
     const radio = el('input', '');
     radio.type = 'radio';
     radio.name = 'repo-connect';
@@ -89,9 +108,9 @@ function repositoryList(ctx: WizardContext): HTMLElement[] {
     const label = el('label', 'check', [radio, id]);
     return (radio.checked ? accessRow(ctx, label) : null) ?? el('li', '', [label, ACCESS_BADGES[permission]()]);
   });
-  if (!visible.some(({ repository }) => idOf(repository) === form.connectTo)) {
+  if (!visible.some(({ repository }) => placeIdOf(repository) === form.connectTo)) {
     const repository = repositoryToConnect(form.connectTo);
-    const chosen = repository && accessRow(ctx, el('span', 'strong', [idOf(repository)]));
+    const chosen = repository && accessRow(ctx, el('span', 'strong', [placeIdOf(repository)]));
     if (chosen) rows.push(chosen);
   }
   if (rows.length > 0) parts.push(el('ul', 'rows', rows));
@@ -134,21 +153,11 @@ function newRepositoryFields(ctx: WizardContext): HTMLElement[] {
       form.repositoryName = value;
       form.repositoryNameTyped = true;
       ctx.clearReason();
+      ctx.nameChanged();
     },
   });
-  const projectName = textInput({
-    value: form.projectName,
-    label: 'Project name',
-    disabled: busy,
-    onInput: (value) => {
-      form.projectName = value;
-      if (!form.repositoryNameTyped) {
-        form.repositoryName = suggestedRepositoryName(value);
-        repositoryName.value = form.repositoryName;
-        ctx.clearReason();
-      }
-    },
-  });
+  repositoryName.addEventListener('blur', ctx.nameLeft);
+  repositoryName.setAttribute('aria-describedby', NAME_STATUS_ID);
   const ownerChoice = (login: string, label: string): HTMLOptionElement => {
     const option = el('option', '', [label]);
     option.value = login;
@@ -163,14 +172,15 @@ function newRepositoryFields(ctx: WizardContext): HTMLElement[] {
   owner.addEventListener('change', () => {
     form.organisation = owner.value;
     form.visibility = 'private';
+    form.lostOwner = null;
     ctx.clearReason();
     ctx.redraw();
+    ctx.nameLeft();
   });
   const own = ownedByMember(form);
   const noOwner = form.organisation === '';
   const parts: HTMLElement[] = [
     el('div', 'grid-2', [
-      el('label', 'field', ['Project name', projectName]),
       withReason(el('label', 'field', ['Owner', owner]), noOwner ? reason : null),
       withReason(el('label', 'field', ['Repository name', repositoryName]), noOwner ? null : reason),
       ...(own
@@ -186,6 +196,7 @@ function newRepositoryFields(ctx: WizardContext): HTMLElement[] {
                 form.visibility,
                 (visibility) => {
                   form.visibility = visibility;
+                  form.lostOwner = null;
                   ctx.redraw();
                 },
                 busy,
@@ -194,6 +205,8 @@ function newRepositoryFields(ctx: WizardContext): HTMLElement[] {
           ]
         : []),
     ]),
+    nameStatus(ctx, 'where'),
+    ...lostOwnerNote(form),
     el('p', 'small muted m0', [
       own
         ? `A ${form.visibility} repository under your own GitHub account. Only you can invite people, close and reopen the project; the people you invite get write access.`
@@ -207,17 +220,16 @@ function newRepositoryFields(ctx: WizardContext): HTMLElement[] {
   return parts;
 }
 
-export function whereHead(mode: RepositoryMode): HTMLElement {
-  return mode === 'new'
-    ? pageHead(
-        'Where should this project live?',
-        'Every Grillo project lives in its own GitHub repository (a shared folder on GitHub). Name your project and choose who owns it.',
-      )
-    : pageHead(
-        'Which repository should this project use?',
-        'Pick a repository you already have on GitHub. Grillo works beside what is there and leaves your existing issues alone.',
-      );
-}
+export const WHERE_WORDS: Record<RepositoryMode, PageWords> = {
+  new: {
+    title: 'Where should this project live?',
+    lead: 'Every Grillo project lives in its own GitHub repository (a shared folder on GitHub). Choose who owns it.',
+  },
+  connect: {
+    title: 'Which repository should this project use?',
+    lead: 'Pick a repository you already have on GitHub. Grillo works beside what is there and leaves your existing issues alone.',
+  },
+};
 
 /** The switch between the two ways in, which keeps what was typed for each. */
 export function modeSwitch(current: RepositoryMode, busy: boolean, onPick: (mode: RepositoryMode) => void): HTMLElement {
@@ -238,7 +250,6 @@ export function whereCard(ctx: WizardContext): HTMLElement {
   return el('div', 'card stack', [
     modeSwitch(form.mode, busy, (mode) => {
       form.mode = mode;
-      form.structureOpen = mode === 'new';
       ctx.clearReason();
       ctx.redraw();
     }),

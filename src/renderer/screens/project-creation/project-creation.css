@@ -12,28 +12,27 @@
 .project-creation .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
 
 /* ---------- Fields ---------- */
-.project-creation input[type="text"], .project-creation input[type="search"], .project-creation select, .project-creation textarea { font: inherit; color: var(--color-text); background: var(--color-input-fill); border: var(--border-width) solid var(--color-input-border); border-radius: var(--radius-s); padding: var(--space-2) var(--space-3); min-height: var(--size-control-height); width: 100%; }
+.project-creation input[type="text"], .project-creation input[type="search"], .project-creation select, .project-creation textarea { font: inherit; font-weight: var(--font-weight-regular); color: var(--color-text); background: var(--color-input-fill); border: var(--border-width) solid var(--color-input-border); border-radius: var(--radius-s); padding: var(--space-2) var(--space-3); min-height: var(--size-control-height); width: 100%; }
+.project-creation .field [aria-invalid="true"] { border-color: var(--color-danger); }
 .project-creation textarea { min-height: var(--size-textarea-min); resize: vertical; }
 .project-creation input:disabled, .project-creation select:disabled, .project-creation textarea:disabled { background: var(--color-disabled-fill); color: var(--color-text-disabled); }
 .project-creation .field { display: grid; gap: var(--space-1); font-size: var(--font-size-s); font-weight: var(--font-weight-strong); color: var(--color-text-muted); }
 .project-creation .file-input { display: none; }
 /* Starts wide, so beside a long domain tag it wraps to a line of its own instead of being squeezed to nothing. */
 .project-creation .domain-input { flex: 1 1 var(--size-side-column); min-width: 0; }
-.project-creation .reason { font-size: var(--font-size-s); color: var(--color-warning); }
 
-/* ---------- New repository / Connect an existing one, and the idea's format ---------- */
+/* ---------- New repository / Connect an existing one ---------- */
 .project-creation .seg { display: inline-flex; justify-self: start; flex-wrap: wrap; padding: var(--space-0); gap: var(--space-0); border-radius: var(--radius-pill); background: var(--color-disabled-fill); }
 .project-creation .seg button { font: inherit; border: 0; background: none; padding: var(--space-1) var(--space-4); border-radius: var(--radius-pill); color: var(--color-text-muted); cursor: pointer; min-height: var(--size-switch-height); }
 .project-creation .seg button[aria-pressed="true"] { background: var(--color-glass-fill-strong-fallback); color: var(--color-text); font-weight: var(--font-weight-strong); box-shadow: 0 var(--border-width) var(--space-1) var(--color-glass-shadow); }
 .project-creation .seg button:disabled { color: var(--color-text-disabled); cursor: not-allowed; }
 
-/* ---------- Domain and file tags ---------- */
+/* ---------- Domain tags ---------- */
 .project-creation .tag { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-0) var(--space-2); border-radius: var(--radius-pill); font-size: var(--font-size-s); font-weight: var(--font-weight-regular); color: var(--color-text); overflow-wrap: anywhere; }
 .project-creation .tag.d1 { background: var(--color-tag-1); }
 .project-creation .tag.d2 { background: var(--color-tag-2); }
 .project-creation .tag.d3 { background: var(--color-tag-3); }
 .project-creation .tag.d4 { background: var(--color-tag-4); }
-.project-creation .tag.none { background: var(--color-tag-none); }
 .project-creation .tag-remove { font: inherit; border: 0; background: none; padding: 0; color: var(--color-text-muted); cursor: pointer; }
 
 /* ---------- Rows: repositories, sections, members and the creating steps ---------- */
@@ -53,21 +52,42 @@
 .project-creation .note.err { background: var(--color-danger-soft); }
 .project-creation .note.ok { background: var(--color-success-soft); }
 
-/* ---------- The guided family: page heads, the stepper, page buttons and the review ---------- */
+/* ---------- The guided family: page heads, page buttons and the review ---------- */
 .project-creation .page-head { display: grid; gap: var(--space-1); }
 .project-creation .page-head h3 { margin: 0; font-size: var(--font-size-xl); }
 .project-creation .page-head h3:focus { outline: none; }
 .project-creation .page-head p { margin: 0; color: var(--color-text-muted); }
-.project-creation .step-progress { display: grid; gap: var(--space-1); }
-.project-creation .stepper { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); font-size: var(--font-size-s); font-weight: var(--font-weight-strong); }
-.project-creation .stepper li { padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill); background: var(--color-disabled-fill); color: var(--color-text-muted); }
-.project-creation .stepper li.done { background: var(--color-success-soft); color: var(--color-success); }
-.project-creation .stepper li[aria-current="step"] { background: var(--color-accent); color: var(--color-text-on-accent); }
 .project-creation .page-actions { justify-content: flex-end; }
 .project-creation .answers { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-3); margin: 0; font-size: var(--font-size-s); }
 .project-creation .answers dt { color: var(--color-text-muted); }
 .project-creation .answers dd { margin: 0; overflow-wrap: anywhere; }
 .project-creation .answers .clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; white-space: pre-wrap; }
+
+/* ---------- The guided steps are a reading column: fields and cards never run the full width of a wide window ---------- */
+.project-creation.steps > * { width: 100%; max-width: calc(var(--size-list-column) * 2.2); justify-self: center; }
+.project-creation .page-title h3:focus { outline: none; }
+.project-creation.steps .field { font-size: var(--font-size-m); color: var(--color-text); }
+
+/* The strip of steps sits above the page title. A finished step is a link back to it, one still to come is plain text. */
+.project-creation .page-title .stepper { flex-basis: 100%; }
+.project-creation .stepper { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); font-weight: var(--font-weight-strong); }
+.project-creation .stepper li { display: inline-flex; align-items: center; min-height: var(--size-control-height-s); padding: var(--space-1) var(--space-3); border: var(--border-width) solid transparent; border-radius: var(--radius-pill); background: var(--color-disabled-fill); color: var(--color-text-muted); }
+.project-creation .stepper li.done { padding: 0; background: var(--color-success-soft); color: var(--color-success-text); }
+.project-creation .stepper li[aria-current="step"] { background: var(--color-accent); color: var(--color-text-on-accent); }
+.project-creation .step-link { font: inherit; display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--size-control-height-s); padding: var(--space-1) var(--space-3); border: 0; border-radius: var(--radius-pill); background: none; color: inherit; cursor: pointer; }
+.project-creation .step-link:hover { text-decoration: underline; }
+.project-creation .step-link:disabled { text-decoration: none; cursor: not-allowed; }
+
+/* ---------- Step 1: the idea ---------- */
+/* The idea is the most important input of the project: about twelve lines high from the start. */
+.project-creation .idea-box { min-height: calc(var(--size-textarea-min) * 3); }
+.project-creation .nowrap { white-space: nowrap; }
+.project-creation .rows.files > li { align-items: center; }
+
+/* Forced colours (Windows contrast themes) drop every fill, so the steps get an edge to stay visible. */
+@media (forced-colors: active) {
+  .project-creation .stepper li { border-color: CanvasText; }
+}
 
 /* ---------- Phone width (breakpoint-narrow in tokens.css) ---------- */
 @media (max-width: 760px) {

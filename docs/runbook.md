@@ -20,9 +20,10 @@ and the screen below it.
     (until the Help panel is built). Each is marked as the current page while its screen is open.
   - **Four headers.** On the very first start, until set-up is finished: the logo and "Grillo" only, and no agent tabs.
     With no project open, on the Projects page, and on an agent's page that names no project: your name,
-    Help and Settings, but no project button. In the New project steps, once that screen uses it: a slim header
-    with the title, "Step n of 4" and Close, and no agent tabs (a screen that asks for it without its own words shows
-    its title, and Close opens Projects). In a project: everything.
+    Help and Settings, but no project button. In the New project steps: a slim header with the
+    project's name once it is typed ("New project" until then), "Step n of 4" and Close, and no agent tabs (a screen
+    that asks for this header without its own words shows its title, and Close opens Projects). In a project:
+    everything.
 - **The navigation row** shows only inside an open project, on every one of its screens (Settings, Help and an agent's
   page included). It leads to the project's pages, always in the order Home, Tickets, Map, Meeting, PRD, People; a page
   shows once it is built, so today the row reads Tickets, Map, PRD. The open page is marked, and answering a ticket
@@ -332,42 +333,53 @@ The first page once set-up is done, and the one shown whenever no project is ope
 
 ### The New project steps
 
-**New project** on the Projects page opens the first of four steps, one topic per page. On the first one, "Connect an
-existing one" uses a repository you already have. The PRD tab opens this screen too, to edit the sections of a project.
+**New project** on the Projects page opens the first of four steps, one topic per page: Idea, People, Where it is kept,
+Review. The PRD tab opens this screen too, to edit the sections of a project.
 
-- **Both ways** walk the same four steps, each saying which step of four it is. Back keeps everything typed, and Cancel
-  goes back to Projects. Next is stopped only by that step's
-  own problem, with the reason beside the control that caused it; the reason goes as soon as the control changes.
-  1. **Where.** A new repository: a project name (it suggests the repository name), the owner (the GitHub organisations
-     your sign-in belongs to and your own account; an organisation first, your own account when you have none) and
-     the repository name. For your own account, Private (the default) or Public; choosing Public warns that
-     transcripts, answers and the PRD are visible to anyone. An existing one: your repositories are listed with your
-     access to each. Search narrows the list; pick one. Read access only says it cannot be connected. Picking a public
-     repository shows the same warning; it can still be connected. "Check access"
+- **Moving around.** The strip at the top shows the four steps; a finished one is a link back to it. Back and Next keep
+  everything typed. Next is stopped only by that step's own problem, said beside the field that caused it, with the
+  cursor in the first such field on Idea; the reason goes as soon as the field changes. **Close** in the header goes back
+  to Projects and forgets the answers, without a question.
+  1. **Idea.** The project's name and the idea in your own words, both needed. **Add files** adds text files (`.txt`,
+     `.md`, `.vtt`, `.srt`); each one is marked **Notes** or **A transcript** (`.vtt` and `.srt` start as a transcript).
+     A file alone is enough: with nothing typed, the first file is the idea. Word and PDF files, and empty ones, are
+     left out with a line saying so.
+     When you leave the name, Grillo asks GitHub whether it is free: "✓ The name is free.", or a card with a button
+     such as "Use clinic-booking-app-2", which changes only the project's folder name on GitHub, never the name people
+     see. Next waits until the name is free. If GitHub gives no answer, the step says so and lets you go on. A private
+     project you cannot see can look free; creating the project then says it is taken.
+  2. **People.** Type a GitHub login and press Invite; invites are sent when the project is created. Set your own
+     role and subjects (pre-filled from the last project you joined, with a line saying so only when that project left
+     a role or subjects). Once a repository you cannot administer is chosen to connect, inviting is greyed out with the
+     reason, and the review says that the people listed will not be invited.
+  3. **Where it is kept.** A new repository: the owner (the GitHub organisations your sign-in belongs to and your own
+     account; an organisation first, your own account when you have none) and the repository name, suggested from the
+     project's name and checked again when either changes. For your own account, Private (the default) or Public;
+     choosing Public warns that transcripts, answers and the PRD are visible to anyone. "Connect an existing one":
+     your repositories are listed with your access to each. Search narrows the list; pick one. Read access only says it
+     cannot be connected. Picking a public repository shows the same warning; it can still be connected. "Check access"
      asks GitHub again, and also checks a repository typed in full as `owner/repository` that the list does not hold.
      The switch at the top changes between the two and keeps what was typed for each.
-  2. **Structure.** "Start from" Grillo's default of 13 sections or an earlier project's structure, then move
-     sections up or down, rename them, change their notes, remove them or add new ones. When connecting, it is
-     folded until you press Edit, and it opens by itself if a section needs fixing.
-  3. **People.** Type a GitHub login and press Invite; invites are sent when the project is created. Set your own
-     role and subjects (pre-filled from the last project you joined, with a line saying so only when that project left
-     a role or subjects). When connecting with write access only, inviting
-     is greyed out with the reason; admin access allows it.
-  4. **Idea.** Write or paste text, with documents attached (text files), or paste or upload a transcript.
-- **The review page** lists each step's answers, with Change going back to that step and "Back to review" returning.
-  It repeats the Public warning, for a new repository or a connected one, says when your access is read only, and says when a login or a subject was typed but
-  never added, because neither stops the project and neither is kept. Nothing is created until you press the button
-  at the bottom.
+  4. **Review.** Each step's answers, with Change going back to that step and "Back to review" returning. The
+     **PRD sections** row opens their editor: "Start from" Grillo's default of 13 sections or an earlier project's, then
+     move sections up or down, rename them, change their notes, remove them or add new ones. The review repeats the
+     Public warning, says when your access is read only, and says when a login or a subject was typed but never added,
+     because neither stops the project and neither is kept. Nothing is created until you press the button at the bottom.
+- **GitHub not connected.** Idea and People can be filled in without GitHub. On "Where it is kept" and Review one card
+  takes the place of the step, and its only button is **Open Settings**; Grillo never signs in for you. Press
+  **New project** again, or Settings' own way back, and the same step opens with every answer. The answers are kept
+  in memory only, so closing Grillo loses them. An owner you picked changes only when GitHub no longer offers it (you
+  signed in as somebody else, say): the step and the review then say so and name the owner used instead.
 - **Create project** (or "Connect and start") lists each step as it runs: the repository with Grillo's labels and
-  folder, your role and subjects, the invites, the idea saved as source S1 (attached documents as S2, S3, …), then a
-  grilling agent started in the project folder with `/grillo-wayfinder .grillo/sources/S1.md`. A failed step shows
-  its reason; "Try again" carries on from that step. If GitHub refuses the new repository, "Back to Where" changes
+  folder, your role and subjects, the invites, the idea saved as source S1 (the files as S2, S3, …), then a grilling
+  agent started in the project folder with `/grillo-wayfinder .grillo/sources/S1.md`. A failed step shows its reason;
+  "Try again" carries on from that step. If GitHub refuses the new repository, "Back to Where it is kept" changes
   the answers that caused it, with the others kept. Then open the map or the grilling agent.
 - **A grilling agent that was refused** can be started again later: press **Finish set-up** on the project's row on the
   Projects page.
 - **A repository that already holds a Grillo project** is not connected twice: "Open it" opens that project. One
   that cannot be connected (issues turned off, read access only) says why, with "Check again". Both offer "Pick
-  another repository", which goes back to Where with every answer kept.
+  another repository", which goes back to "Where it is kept" with every answer kept.
 - **Editing the structure later.** The PRD view's "Edit structure and regenerate" opens this screen with the
   project (`{ project: '<owner>/<repo>' }`): edit the sections, then "Save and regenerate" saves
   `.grillo/structure.json` and starts a grilling agent with `/grillo-prd regenerate sections-changed`; Cancel goes

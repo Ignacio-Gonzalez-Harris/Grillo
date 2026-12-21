@@ -1,13 +1,14 @@
 /**
- * The review page (prototype states `review*`): each step's answers with a way back to change them. It reads the same
- * facts the draft is made from, so what it lists is what gets created.
+ * Step 4, Review: each step's answers and the PRD sections, with a way back to change them. It reads the same facts
+ * the draft is made from, so what it lists is what gets created.
  */
 import { button } from '../../theme/components';
-import { canInvite, connectsPublicRepository, ideaOf, ownedByMember, repositoryToConnect, STEP_NAMES, type FormStep } from './form';
+import { FILE_KIND_WORDS } from './added-files';
+import { canInvite, connectsPublicRepository, ownedByMember, repositoryToConnect, STEP_NAMES, type AnswerPage } from './form';
 import { structureSummary } from './step-structure';
-import { ACCESS_BADGES, PUBLIC_WARNING, READ_ACCESS_HINT } from './step-where';
+import { ACCESS_BADGES, lostOwnerNote, PUBLIC_WARNING, READ_ACCESS_HINT } from './step-where';
 import type { WizardContext } from './wizard';
-import { el, note, pageHead, type Content } from './view';
+import { el, note, type Content, type PageWords } from './view';
 
 type Answer = [question: string, answer: Content];
 
@@ -30,6 +31,8 @@ function accessAnswer(ctx: WizardContext): Content {
   switch (access.state) {
     case 'known':
       return ACCESS_BADGES[access.permission]();
+    case 'checking':
+      return 'Checking…';
     case 'unknown':
       return 'Not known';
     default:
@@ -56,16 +59,15 @@ function whereAnswers(ctx: WizardContext): StepAnswers {
   const open = own && form.visibility === 'public';
   return {
     rows: [
-      ['Project name', form.projectName.trim() || 'Not given'],
       ['Owner', own ? `${form.organisation} (your account)` : form.organisation],
       ['Repository', `${form.organisation}/${form.repositoryName.trim()}`],
       ['Visibility', open ? 'Public' : 'Private'],
     ],
-    extra: open ? [note(PUBLIC_WARNING, 'warn')] : [],
+    extra: [...lostOwnerNote(form), ...(open ? [note(PUBLIC_WARNING, 'warn')] : [])],
   };
 }
 
-function structureAnswers(ctx: WizardContext): StepAnswers {
+function sectionsAnswers(ctx: WizardContext): StepAnswers {
   return {
     rows: [
       ['Starts from', structureSummary(ctx)],
@@ -78,17 +80,21 @@ function structureAnswers(ctx: WizardContext): StepAnswers {
 function peopleAnswers(ctx: WizardContext): StepAnswers {
   const { form, myLogin, drafts } = ctx;
   const allowed = canInvite(form);
+  // While GitHub is asked for the access, nothing is said about what it allows.
+  const asking = form.mode === 'connect' && form.access.state === 'checking';
   const extra: HTMLElement[] = [];
   const login = drafts.invite.trim();
-  if (allowed && login !== '') extra.push(el('p', 'reason m0', [`You typed ${login} but did not press Invite, so ${login} will not be invited.`]));
+  if (allowed && login !== '') extra.push(note(`You typed ${login} but did not press Invite, so ${login} will not be invited.`, 'warn'));
+  // People are listed before the place is chosen, and the chosen one may not let the member invite.
+  if (!allowed && !asking && form.invites.length > 0) extra.push(note(`${form.invites.join(', ')} will not be invited: inviting needs admin rights on ${form.connectTo}.`, 'warn'));
   const domain = drafts.domain.trim();
-  if (domain !== '') extra.push(el('p', 'reason m0', [`You typed ${domain} but did not press Add subject, so it will not be saved.`]));
+  if (domain !== '') extra.push(note(`You typed ${domain} but did not press Add subject, so it will not be saved.`, 'warn'));
   return {
     rows: [
       ['You', myLogin ?? 'You'],
       ['Your role', form.role.trim() || 'Not set yet'],
       ['Your subjects', form.domains.join(', ') || 'None yet'],
-      ['Invited', allowed ? form.invites.join(', ') || 'Nobody yet' : 'Nobody: inviting needs admin rights'],
+      ['Invited', allowed ? form.invites.join(', ') || 'Nobody yet' : asking ? 'Checking…' : 'Nobody: inviting needs admin rights'],
     ],
     extra,
   };
@@ -96,27 +102,35 @@ function peopleAnswers(ctx: WizardContext): StepAnswers {
 
 function ideaAnswers(ctx: WizardContext): StepAnswers {
   const { form } = ctx;
-  const written = form.ideaFormat === 'text';
-  const documents = written ? form.attachments.map(({ name }) => name) : [];
-  const rows: Answer[] = [[written ? 'Written text' : 'Transcript', el('span', 'clamped', [ideaOf(form)])]];
-  if (documents.length > 0) rows.push(['Documents', documents.join(', ')]);
-  return { rows, extra: [] };
+  const typed = form.ideaText.trim() !== '';
+  const files = form.files.map(({ name, kind }) => `${name} (${FILE_KIND_WORDS[kind]})`);
+  const others = typed ? files : files.slice(1);
+  return {
+    rows: [
+      ['Project name', form.projectName.trim()],
+      ['The idea', typed ? el('span', 'clamped', [form.ideaText]) : (files[0] ?? '')],
+      ...(others.length > 0 ? [['Files', others.join(' · ')] satisfies Answer] : []),
+    ],
+    extra: [],
+  };
 }
 
-export function reviewHead(actionLabel: string): HTMLElement {
-  return pageHead('Does this look right?', `Nothing has been created yet. Check your answers, then press ${actionLabel}.`);
+export function reviewWords(actionLabel: string): PageWords {
+  return { title: 'Does this look right?', lead: `Nothing has been created yet. Check your answers, then press ${actionLabel}.` };
 }
 
-export function reviewList(ctx: WizardContext, change: (step: FormStep) => void): HTMLElement {
-  const row = (step: FormStep, { rows, extra }: StepAnswers): HTMLElement => {
-    const changeIt = button('Change', { small: true, disabled: ctx.busy, onClick: () => change(step) });
-    changeIt.setAttribute('aria-label', `Change ${STEP_NAMES[step]}`);
-    return el('li', '', [el('div', 'grow stack', [el('span', 'strong', [STEP_NAMES[step]]), answerList(rows), ...extra]), changeIt]);
+const PAGE_NAMES: Record<AnswerPage, string> = { ...STEP_NAMES, sections: 'PRD sections' };
+
+export function reviewList(ctx: WizardContext, change: (page: AnswerPage) => void): HTMLElement {
+  const row = (page: AnswerPage, { rows, extra }: StepAnswers): HTMLElement => {
+    const changeIt = button('Change', { small: true, disabled: ctx.busy, onClick: () => change(page) });
+    changeIt.setAttribute('aria-label', `Change ${PAGE_NAMES[page]}`);
+    return el('li', '', [el('div', 'grow stack', [el('span', 'strong', [PAGE_NAMES[page]]), answerList(rows), ...extra]), changeIt]);
   };
   return el('ul', 'rows card review', [
-    row('where', whereAnswers(ctx)),
-    row('structure', structureAnswers(ctx)),
-    row('people', peopleAnswers(ctx)),
     row('idea', ideaAnswers(ctx)),
+    row('people', peopleAnswers(ctx)),
+    row('where', whereAnswers(ctx)),
+    row('sections', sectionsAnswers(ctx)),
   ]);
 }
