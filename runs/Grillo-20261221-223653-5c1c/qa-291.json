@@ -1,0 +1,68 @@
+{
+  "run_id": "Grillo-20261221-223653-5c1c",
+  "issue": 291,
+  "title": "One action row per ticket: Answer now, Take for later, Give back, Send, Take it over",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 401,
+  "merged_at": "2026-12-21T23:23:30Z",
+  "merge_commit": "4f6a9eb3d1218207c2599435faa28c800a91f257",
+  "seam": "src/renderer/screens/tickets/",
+  "story": "The open ticket now has one action row with a single main button for each state: Answer now (with a menu to answer in an interview or a form, the way picked last remembered on this laptop), Take for later, Give back, Send to someone (members whose subjects fit come first, invited-but-not-joined members greyed, Undo afterwards), Give it to someone else and Take it over (with a confirm box, only while nothing is answered), and Start research/prototype/task. Refusals, including losing a race for a ticket, show right under the buttons.",
+  "checks": [
+    {
+      "key": "free-row",
+      "criterion": "Exactly one main button on a free ticket",
+      "steps": "Open a free grilling ticket on the Tickets screen",
+      "expected": "Send to someone…, Take for later and a coloured Answer now with an arrow; a line says answering takes the ticket"
+    },
+    {
+      "key": "take-give-back",
+      "criterion": "Take for later and Give back change who has the ticket",
+      "steps": "Press Take for later, then Give back",
+      "expected": "Status shows With you, taken today, with Give back in the row; then Free and the free row again"
+    },
+    {
+      "key": "waiting",
+      "criterion": "A blocked ticket keeps Answer now and Take for later enabled",
+      "steps": "Open a ticket whose blocker is still open",
+      "expected": "'Waiting on another ticket' beside the title, a 'Waits for: <title> (with <name> …)' line, both buttons enabled"
+    },
+    {
+      "key": "take-over-confirm",
+      "criterion": "Take it over changes nothing until confirmed",
+      "steps": "On a ticket a colleague holds with no answer, press Take it over…, then 'Leave it with <name>'; then again and confirm",
+      "expected": "Cancel leaves it with the colleague; confirming moves it to you"
+    },
+    {
+      "key": "answered-no-takeover",
+      "criterion": "Take it over is offered only while nothing is answered",
+      "steps": "Open a colleague's ticket that has an answer",
+      "expected": "No take-over or give buttons; the line 'It has an answer already, so nobody can take it over or give it to someone else any more.'"
+    },
+    {
+      "key": "send-not-joined",
+      "criterion": "An invited member who has not joined is greyed with a reason",
+      "steps": "Press Send to someone… on any ticket in a project with an invited member",
+      "expected": "That member is greyed with '<name> has not joined the project yet.' and cannot be picked"
+    },
+    {
+      "key": "send-undo",
+      "criterion": "Send ends with the chosen person, and Undo puts it back",
+      "steps": "Send your own answered ticket to a joined member, then press Undo",
+      "expected": "'Sent to <name>.' with Undo and Copy a note; the ticket is with them; Undo brings it back to you"
+    },
+    {
+      "key": "answer-way",
+      "criterion": "The way answered last decides the main button",
+      "steps": "Pick Answer in a form from the arrow menu, go back to Tickets, hover and press Answer now",
+      "expected": "The form screen opens both times; the tooltip says 'Answers in a form, the way you used last.'"
+    },
+    {
+      "key": "lost-race",
+      "criterion": "Losing the race for Take for later shows a refusal under the buttons",
+      "steps": "Have a colleague take a free ticket on another laptop, then press Take for later without refreshing",
+      "expected": "A warning under the buttons names who took it; the card shows the ticket is with them"
+    }
+  ],
+  "no_qa_reason": null
+}

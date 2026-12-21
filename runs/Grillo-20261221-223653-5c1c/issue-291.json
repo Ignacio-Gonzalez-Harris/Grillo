@@ -1,0 +1,52 @@
+{
+  "run_id": "Grillo-20261221-223653-5c1c",
+  "issue": 291,
+  "title": "One action row per ticket: Answer now, Take for later, Give back, Send, Take it over",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-21T22:36:53Z",
+  "finished_at": "2026-12-21T23:23:38Z",
+  "outcome": "merged",
+  "pr": 401,
+  "summary": "The open ticket has one action row with a single main button per state: Answer now (interview or form, the last way remembered), Take for later, Give back, Send to someone with Undo, Give it to someone else and Take it over while nothing is answered, and Start research, prototype or task; refusals show right under the buttons.",
+  "agents": [
+    {
+      "name": "dev-291",
+      "model": "opus",
+      "tokens_total": 157985,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-291-r1",
+      "model": "opus",
+      "tokens_total": 204059,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-291-r2",
+      "model": "opus",
+      "tokens_total": 187468,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-291-r3",
+      "model": "opus",
+      "tokens_total": 144026,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1833,
+    "review_seconds": 902,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 3,
+    "ci": 1
+  },
+  "friction": [
+    "Send, Undo and Copy a note could not be pressed in the started app: the in-memory store only ever makes added members 'invited', so nobody can be picked; QA of any screen that picks a joined member needs a way to seed a joined member in the made-up store"
+  ],
+  "lessons_learned": [],
+  "deferred": []
+}
