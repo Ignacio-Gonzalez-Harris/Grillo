@@ -1,12 +1,6 @@
-/**
- * The PRD sections, changed from the review page of a new project, and the section rows the editor of an existing
- * project shares with that page.
- */
-import { DEFAULT_PRD_STRUCTURE } from '../../../main/store/defaults';
+/** The section rows of the editor of an existing project; a new project's own editor is in sections-page.ts. */
 import { button } from '../../theme/components';
-import { DEFAULT_STRUCTURE_CHOICE } from './form';
 import {
-  addSection,
   moveSection,
   removeSection,
   renameSection,
@@ -14,8 +8,7 @@ import {
   structureProblemRow,
   type EditedStructure,
 } from './structure';
-import type { WizardContext } from './wizard';
-import { el, field, reasonNote, textInput, type PageWords } from './view';
+import { el, reasonNote, textInput } from './view';
 
 function moveButton(arrow: string, label: string, disabled: boolean, onClick: () => void): HTMLButtonElement {
   const move = button(arrow, { small: true, disabled, onClick });
@@ -74,60 +67,4 @@ export function structureRows(structure: EditedStructure, { busy, reason, update
     ),
   );
   return [list, ...(reason !== null && blamed === null ? [reasonNote(reason)] : [])];
-}
-
-/** Where the section list starts from, for the review page. */
-export function structureSummary(ctx: WizardContext): string {
-  const { form, earlierProjects } = ctx;
-  const earlier = earlierProjects.find((project) => project.id === form.structureFrom);
-  const count = form.structure.sections.length;
-  return `${earlier ? earlier.name : 'Grillo default'} · ${count} ${count === 1 ? 'section' : 'sections'}`;
-}
-
-export const SECTIONS_WORDS: PageWords = {
-  title: 'How should the PRD be organised?',
-  lead: 'The PRD (product requirements document) is the document Grillo writes for this project. These are its sections. The default suits most projects, and you can also change it later.',
-};
-
-export function structureCard(ctx: WizardContext): HTMLElement {
-  const { form, earlierProjects, busy, reason } = ctx;
-  const from = el('select', '', [
-    Object.assign(el('option', '', ['Grillo default']), { value: DEFAULT_STRUCTURE_CHOICE }),
-    ...earlierProjects.map((project) =>
-      Object.assign(el('option', '', [`${project.name} (an earlier project of yours)`]), { value: project.id }),
-    ),
-  ]);
-  from.value = form.structureFrom;
-  from.disabled = busy;
-  from.addEventListener('change', () => {
-    form.structureFrom = from.value;
-    const earlier = earlierProjects.find((project) => project.id === from.value);
-    form.structure = structuredClone(earlier ? earlier.structure : DEFAULT_PRD_STRUCTURE);
-    ctx.clearReason();
-    ctx.redraw();
-  });
-  return el('div', 'card stack', [
-    field('Start from', from),
-    el('p', 'small muted m0', ['With no choice made, the default applies. Edit it now or at any time later.']),
-    ...structureRows(form.structure, {
-      busy,
-      reason,
-      update: (next, redraw) => {
-        form.structure = next;
-        ctx.clearReason();
-        if (redraw) ctx.redraw();
-      },
-    }),
-    el('div', 'row', [
-      button('Add section', {
-        small: true,
-        disabled: busy,
-        onClick: () => {
-          form.structure = addSection(form.structure);
-          ctx.clearReason();
-          ctx.redraw();
-        },
-      }),
-    ]),
-  ]);
 }

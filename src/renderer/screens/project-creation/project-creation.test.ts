@@ -33,6 +33,7 @@ import {
   WHO_CAN_SEE,
   type App,
   type AppOptions,
+  type Page,
 } from './fake-app';
 import * as screen from './index';
 import { LAST_MEMBERSHIP_KEY } from './membership';
@@ -46,23 +47,37 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** The names in the sections editor on screen: the one of a new project, or the one of an existing project. */
 const sectionNames = (root: ParentNode) =>
-  [...root.querySelectorAll<HTMLInputElement>('input[aria-label="Section name"]')].map((input) => input.value);
+  [...root.querySelectorAll<HTMLInputElement>('input[aria-label="Section name"], input[aria-label^="Name of section"]')].map((input) => input.value);
 /** The one card of the step on screen, which holds that step's fields. */
 const stepCard = (root: HTMLElement) => root.querySelector('.card') as HTMLElement;
 const value = (root: ParentNode, selector: string) => root.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)?.value;
 const SEARCH = 'input[aria-label="Search repositories"]';
 const INVITE_LOGIN = 'input[aria-label="GitHub login to invite"]';
 const SUBJECT = 'input[aria-label="Add a subject"]';
-const SECTION_NOTE = 'input[aria-label="Section note"]';
+const COVERS = 'input[aria-label^="What section"]';
 /** The way in that uses a project already on GitHub instead of making a new one. */
 const CONNECT = 'Connect an existing one';
 
 /** The row of the review page that holds one step's answers, or the PRD sections. */
 const answersOf = (root: HTMLElement, page: string) =>
   [...root.querySelectorAll<HTMLElement>('.review > li')].find((row) => text(row.querySelector('.strong')) === page) as HTMLElement;
-/** From the review: opens the editor of the PRD sections. */
-const openSections = (root: HTMLElement) => click(answersOf(root, 'PRD sections'), 'Change');
+/** From the review: opens the PRD sections, and there the editor. */
+const openSections = (root: HTMLElement) => {
+  click(answersOf(root, 'PRD sections'), 'Change');
+  click(root, 'Change the sections…');
+};
+/** The rows of a new project's sections editor, the lines of removed sections left out. */
+const sectionRows = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.section-rows > li')].filter((row) => row.querySelector('input') !== null);
+const removeSection = (root: HTMLElement, at: number) => sectionRows(root)[at].querySelector<HTMLButtonElement>('[aria-label^="Remove section"]')?.click();
+const nameSection = (root: HTMLElement, at: number, name: string) => type(sectionRows(root)[at], 'input', name);
+const addSection = (root: HTMLElement, name: string) => {
+  click(root, 'Add a section');
+  nameSection(root, sectionRows(root).length - 1, name);
+};
+const handleOf = (root: HTMLElement, at: number) => sectionRows(root)[at].querySelector('.handle') as HTMLButtonElement;
+const tickPublic = (root: HTMLElement) => root.querySelector<HTMLInputElement>('.banner input[type="checkbox"]') as HTMLInputElement;
 /** The titles of the cards picked on the step on screen: whose place it is, then who can see it. */
 const picked = (root: HTMLElement) => texts([...root.querySelectorAll('.choice')].filter((card) => card.querySelector('input')?.checked)).map((card) => card.split(/ \(|Only|Anyone/)[0]);
 const blur = (root: HTMLElement, selector: string) => root.querySelector(selector)?.dispatchEvent(new Event('blur'));
@@ -95,12 +110,11 @@ describe('project creation: a new repository', () => {
     openSections(root);
     const structure = stepCard(root);
     expect(sectionNames(structure)).toEqual(DEFAULT_PRD_STRUCTURE.sections.map((section) => section.name));
-    click(structure, 'Add section');
-    const names = root.querySelectorAll<HTMLInputElement>('input[aria-label="Section name"]');
-    type(names[names.length - 1].parentElement as HTMLElement, 'input[aria-label="Section name"]', 'Sample added section');
-    root.querySelectorAll<HTMLButtonElement>('button[aria-label="Move down"]')[0].click();
-    click(stepCard(root).querySelectorAll('.rows > li')[12], 'Remove');
-    click(root, 'Back to review');
+    addSection(root, 'Sample added section');
+    handleOf(root, 0).click();
+    click(root, 'Move down');
+    removeSection(root, 12);
+    click(root, 'Save sections');
 
     click(root, 'Create project');
     await until(() => starts.length === 1, 'the grilling agent to start');
@@ -161,7 +175,7 @@ describe('project creation: a new repository', () => {
     await walkTo(root, 'Review');
     openSections(root);
     const from = stepCard(root).querySelector('select') as HTMLSelectElement;
-    expect(texts(from.options)).toEqual(['Grillo default', 'sample-project-0 (an earlier project of yours)']);
+    expect(texts(from.options)).toEqual(['Grillo default (13 sections)', 'sample-project-0, an earlier project of yours (1 section)']);
     from.value = 'example-org/sample-project-0';
     from.dispatchEvent(new Event('change'));
     expect(sectionNames(root)).toEqual(['Sample section 1']);
@@ -355,7 +369,7 @@ describe('project creation: the repository list', () => {
       await walkTo(root, 'Review');
       expect(warningOn(root.querySelector('.review'))).toEqual([PUBLIC_WARNING]);
 
-      root.querySelector<HTMLButtonElement>('[aria-label="Change Where it is kept"]')?.click();
+      root.querySelector<HTMLButtonElement>('[aria-label="Change where it is kept"]')?.click();
       (radio(root, 'example-org/sample-repo-1') as HTMLInputElement).click();
       expect(warningOn(stepCard(root))).toEqual([]);
       click(root, 'Back to review');
@@ -771,7 +785,8 @@ describe('project creation: where a new project is kept', () => {
     letSee('Public');
     await walkTo(root, 'Review');
 
-    click(root, 'Create project');
+    tickPublic(root).click();
+    click(root, 'Create public project');
     await until(() => starts.length === 1, 'the grilling agent to start');
 
     expect(created.mock.calls[0][0]).toMatchObject({ newRepository: { organisation: 'ada-example', name: 'sample-project-1', visibility: 'public' } });
@@ -827,7 +842,7 @@ describe('project creation: where a new project is kept', () => {
     click(root, 'Use the usual choice again');
 
     await walkTo(root, 'Review');
-    expect(text(answersOf(root, WHERE))).toContain('Repositoryexample-org-2/sample-project-1Visibility');
+    expect(text(answersOf(root, WHERE))).toContain('Address on GitHubexample-org-2/sample-project-1Who can see it');
   });
 
   it('says how the folder is named and where, and the folder follows the project name until it is typed by hand', async () => {
@@ -1070,20 +1085,26 @@ describe('project creation: the guided steps', () => {
     const { root, store, starts } = context;
     await toReview(context);
     openSections(root);
-    type(root.querySelectorAll('.rows.structure > li')[1], 'input[aria-label="Section name"]', 'Problem');
+    nameSection(root, 1, 'Problem');
 
-    click(root, 'Back to review');
+    click(root, 'Save sections');
 
     expect(root.querySelector('.review')).toBeNull();
-    const row = root.querySelectorAll('.rows.structure > li')[1];
-    expect(text(row.querySelector('.note.err'))).toContain('Two sections are both called "Problem"');
+    const name = sectionRows(root)[1].querySelector('input') as HTMLInputElement;
+    expect(text(sectionRows(root)[1].querySelector('.field-error'))).toBe('Two sections are both called “Problem”. Give each section its own name.');
+    expect(root.querySelectorAll('.field-error')).toHaveLength(1);
+    expect(document.activeElement).toBe(name);
+    expect(document.getElementById(name.getAttribute('aria-describedby') ?? '')?.className).toBe('field-error');
 
-    for (let left = sectionNames(root).length; left > 0; left -= 1) {
-      click(root.querySelector('.rows.structure > li') as HTMLElement, 'Remove');
-    }
-    click(root, 'Back to review');
-    expect(text(root.querySelector('.note.err'))).toBe('The PRD structure needs at least one section.');
-    expect(root.querySelector('.note.err')?.parentElement?.textContent).toContain('Add section');
+    nameSection(root, 1, 'Problems');
+    expect(root.querySelector('.field-error')).toBeNull();
+    expect(name.hasAttribute('aria-invalid')).toBe(false);
+
+    for (let left = sectionNames(root).length; left > 0; left -= 1) removeSection(root, 0);
+    click(root, 'Save sections');
+    expect(texts(root.querySelectorAll('.field-error'))).toEqual(['Keep at least one section.']);
+    expect(root.querySelector('.field-error')?.parentElement?.textContent).toContain('Add a section');
+    expect(document.activeElement).toBe(buttonNamed(root, 'Add a section'));
     expect(await store.listProjects()).toEqual([]);
     expect(starts).toEqual([]);
   });
@@ -1104,10 +1125,11 @@ describe('project creation: the guided steps', () => {
     type(root, FOLDER_NAME, 'my-own-name');
     await walkTo(root, 'Review');
     openSections(root);
-    type(root.querySelectorAll('.rows.structure > li')[0], SECTION_NOTE, 'Sample changed note');
-    click(root, 'Back to review');
+    type(sectionRows(root)[0], COVERS, 'Sample changed note');
+    click(root, 'Save sections');
     openSections(root);
-    expect(value(root.querySelectorAll('.rows.structure > li')[0], SECTION_NOTE)).toBe('Sample changed note');
+    expect(value(sectionRows(root)[0], COVERS)).toBe('Sample changed note');
+    click(root, 'Cancel');
     click(root, 'Back to review');
 
     click(root, 'Back');
@@ -1180,15 +1202,16 @@ describe('project creation: the guided steps', () => {
     type(root, SEARCH, 'example-org/team-docs');
     await walkTo(root, 'Review');
     openSections(root);
-    click(root.querySelector('.rows.structure > li') as HTMLElement, 'Remove');
+    removeSection(root, 0);
     const sections = sectionNames(root);
-    click(root, 'Back to review');
+    expect(sections).toHaveLength(12);
+    click(root, 'Save sections');
     openStep(root, WHERE);
     click(root, 'Create a new repository');
     expect(value(root, FOLDER_NAME)).toBe('my-own-name');
     useExisting(root);
     expect(value(root, SEARCH)).toBe('example-org/team-docs');
-    await walkTo(root, 'Review');
+    click(root, 'Back to review');
     expect(text(answersOf(root, 'Idea'))).toContain('Sample project 1');
     openSections(root);
     expect(sectionNames(root)).toEqual(sections);
@@ -1214,8 +1237,7 @@ describe('project creation: the guided steps', () => {
     expect(text(answersOf(page, 'People'))).toContain('ben-example');
     expect(text(answersOf(page, WHERE))).toContain('example-org/sample-project-1');
     expect(text(answersOf(page, WHERE))).toContain('Private');
-    expect(text(answersOf(page, 'PRD sections'))).toContain('Grillo default · 13 sections');
-    expect(text(answersOf(page, 'PRD sections'))).toContain('Users and roles');
+    expect(text(answersOf(page, 'PRD sections'))).toContain('Grillo default, 13 sections.');
 
     click(answersOf(page, 'Idea'), 'Change');
     expect(pageNow(page)).toBe('Idea');
@@ -1252,7 +1274,7 @@ describe('project creation: the guided steps', () => {
     expect(texts(root.querySelectorAll('.field-error'))).toEqual(['Describe the idea in a few sentences, or add a file that holds it.']);
   });
 
-  it('repeats the Public warning on the review page, and says when a login or a domain was typed but never added', async () => {
+  it('leads the review of a public project with the warning, and says when a login or a domain was typed but never added', async () => {
     const { root, open } = app();
     await open();
     describeProject(root);
@@ -1265,7 +1287,10 @@ describe('project creation: the guided steps', () => {
     choice(root, WHO_CAN_SEE, 'Public').click();
     await walkTo(root, 'Review');
 
-    expect(text(answersOf(root, WHERE))).toContain('Public means anyone on the internet can read this project');
+    expect(text(root.querySelector('.page-title + .banner.warn[role="alert"]'))).toContain(
+      'Anyone on the internet will be able to read this project: every meeting transcript, every answer and the PRD.',
+    );
+    expect(text(answersOf(root, WHERE))).toContain('Public Anyone on the internet.');
     expect(texts(answersOf(root, 'People').querySelectorAll('.note.warn'))).toEqual([
       'You typed ben-example but did not press Invite, so ben-example will not be invited.',
       'You typed platform but did not press Add subject, so it will not be saved.',
@@ -1366,6 +1391,327 @@ describe('project creation: the guided steps', () => {
     expect(root.querySelector(SEARCH)).not.toBeNull();
     openStep(root, 'Idea');
     expect(value(root, THE_IDEA)).toBe(IDEA);
+  });
+});
+
+describe('project creation: the review of a new project', () => {
+  /** On the review, with these people listed to invite and the place left as it is, or public under the own account. */
+  async function atReview(options: { invites?: string[]; open?: boolean } = {}) {
+    const context = app();
+    const { root, store } = context;
+    const created = vi.spyOn(store, 'createProject');
+    await context.open();
+    describeProject(root);
+    await walkTo(root, 'People');
+    for (const login of options.invites ?? []) {
+      type(root, INVITE_LOGIN, login);
+      click(root, 'Invite');
+    }
+    await walkTo(root, WHERE);
+    if (options.open) {
+      changePlace(root);
+      choice(root, KEEP_UNDER, 'ada-example').click();
+      choice(root, WHO_CAN_SEE, 'Public').click();
+    }
+    await walkTo(root, 'Review');
+    return { ...context, created };
+  }
+  const happens = (root: HTMLElement) => root.querySelector('.note:has(ol.steps)');
+  const buttons = (root: HTMLElement) => texts(root.querySelectorAll('.actions button'));
+
+  it.each([
+    [[], 'Grillo creates the project on GitHub. Nobody is invited yet.', 'Nobody yet'],
+    [['ben-example'], 'Grillo creates the project on GitHub and invites ben-example. GitHub sends them an email.', 'ben-example'],
+    [
+      ['ben-example', 'carla-example', 'raj-example'],
+      'Grillo creates the project on GitHub and invites ben-example, carla-example and raj-example. GitHub sends each of them an email.',
+      'ben-example, carla-example and raj-example',
+    ],
+  ])('says what Create project will do and who is invited, %j, and creates nothing before it is pressed', async (invites, first, names) => {
+    const { root, created, starts } = await atReview({ invites });
+
+    expect(text(root.querySelector('.page-title .sub'))).toBe('Nothing is created until you press Create project. Change anything that is not right.');
+    expect(text(answersOf(root, 'People'))).toContain(`Will be invited${names}`);
+    expect(text(happens(root)?.querySelector('h4'))).toBe('What happens when you press Create project');
+    expect(texts(happens(root)?.querySelectorAll('li') ?? [])[0]).toBe(first);
+    expect(text(happens(root))).toContain('It runs on your own Claude subscription.');
+    expect(created).not.toHaveBeenCalled();
+
+    click(root, 'Create project');
+    await until(() => starts.length === 1, 'the grilling agent to start');
+    expect(created).toHaveBeenCalledOnce();
+  });
+
+  it('keeps Create public project off, with its reason, until the box is ticked, and asks again for another choice of who can see it', async () => {
+    const { root } = await atReview({ open: true, invites: ['ben-example'] });
+    const create = () => buttonNamed(root, 'Create public project') as HTMLButtonElement;
+    const reason = () => root.querySelector<HTMLElement>('.actions + .reason');
+
+    expect(create().disabled).toBe(true);
+    expect(text(document.getElementById(create().getAttribute('aria-describedby') ?? ''))).toBe('Tick “I understand this project is public” first.');
+    expect(text(happens(root))).toContain('Grillo creates the project on GitHub, open for anyone to read, and invites ben-example.');
+
+    const tick = tickPublic(root);
+    tick.focus();
+    tick.click();
+    expect(create().disabled).toBe(false);
+    expect(reason()?.hidden).toBe(true);
+    expect(document.activeElement).toBe(tick);
+    tick.click();
+    expect(create().disabled).toBe(true);
+    expect(reason()?.hidden).toBe(false);
+    tick.click();
+
+    click(root, 'Make it private instead');
+    expect(pageNow(root)).toBe(WHERE);
+    choice(root, WHO_CAN_SEE, 'Private').click();
+    click(root, 'Back to review');
+    expect(root.querySelector('.banner')).toBeNull();
+    expect(buttonNamed(root, 'Create project')?.disabled).toBe(false);
+
+    click(answersOf(root, WHERE), 'Change');
+    choice(root, WHO_CAN_SEE, 'Public').click();
+    click(root, 'Back to review');
+    expect(create().disabled).toBe(true);
+  });
+
+  it.each<[Page, (root: HTMLElement) => void]>([
+    [
+      'Idea',
+      (root) => {
+        type(root, PROJECT_NAME, 'Sample project 2');
+        type(root, THE_IDEA, '');
+      },
+    ],
+    [
+      'People',
+      (root) => {
+        click(root, 'Remove');
+        type(root, INVITE_LOGIN, 'half-typed');
+        type(root, SUBJECT, 'platform');
+        click(root, 'Add subject');
+      },
+    ],
+    [
+      WHERE,
+      (root) => {
+        changePlace(root);
+        choice(root, KEEP_UNDER, 'ada-example').click();
+        choice(root, WHO_CAN_SEE, 'Public').click();
+        type(root, FOLDER_NAME, 'not a folder name');
+      },
+    ],
+  ])('opens %s from the review with Cancel change, which restores every answer, also from a step reached through the strip', async (page, edit) => {
+    const { root, wizardHeader } = await atReview({ invites: ['ben-example'] });
+    const review = text(root);
+    const at = PAGES.indexOf(page) + 1;
+
+    for (const byStrip of [false, true]) {
+      if (byStrip) openStep(root, page);
+      else click(answersOf(root, page), 'Change');
+      expect(buttons(root)).toEqual(['Cancel change', 'Back to review']);
+      expect(wizardHeader()?.step).toBe(`New project · Step ${at} of 4, changing`);
+      edit(root);
+      if (byStrip) openStep(root, page === 'People' ? 'Idea' : 'People');
+      expect(buttons(root)).toEqual(['Cancel change', 'Back to review']);
+
+      click(root, 'Cancel change');
+
+      expect(pageNow(root)).toBe('Review');
+      expect(text(root)).toBe(review);
+    }
+    click(root, 'Back');
+    expect(buttons(root)).toEqual(['Back', 'Back to review', 'Next']);
+  });
+
+  it('holds Back to review of a step opened from the review while its name is taken; Cancel change still leads out', async () => {
+    const { root } = await atReview();
+    click(answersOf(root, 'Idea'), 'Change');
+
+    type(root, PROJECT_NAME, 'Team code');
+    blur(root, PROJECT_NAME);
+    await until(() => buttonNamed(root, 'Use team-code-2') !== undefined, 'the answer about the name');
+    expect(buttonNamed(root, 'Back to review')?.disabled).toBe(true);
+    expect(text(root.querySelector('.actions + .reason'))).toContain('Choose a free name first');
+
+    click(root, 'Cancel change');
+    expect(pageNow(root)).toBe('Review');
+    expect(text(answersOf(root, 'Idea'))).toContain('Sample project 1');
+  });
+});
+
+describe('project creation: the PRD sections of a new project', () => {
+  const LAST = DEFAULT_PRD_STRUCTURE.sections.length - 1;
+  const DEFAULT_NAMES = DEFAULT_PRD_STRUCTURE.sections.map(({ name }) => name);
+  const count = (root: HTMLElement) => text(root.querySelector('.card > .row [role="status"]'));
+  const strip = (root: HTMLElement) => root.querySelector<HTMLElement>('.undo-strip');
+  const from = (root: HTMLElement) => root.querySelector('select') as HTMLSelectElement;
+  const startFrom = (root: HTMLElement, project: string) => {
+    from(root).focus();
+    from(root).value = project;
+    from(root).dispatchEvent(new Event('change'));
+  };
+  const box = () => document.querySelector<HTMLElement>('.modal');
+
+  /** In the editor, with an earlier project of two sections to start from. */
+  async function inEditor() {
+    const context = app();
+    await context.store.createProject({
+      newRepository: { organisation: 'example-org', name: 'waiting-room' },
+      projectName: 'Waiting-room display',
+      structure: { sections: [{ name: 'Sample section 1', note: 'Note 1' }, { name: 'Sample section 2', note: '' }] },
+    });
+    await context.open();
+    await fillNewProject(context.root);
+    openSections(context.root);
+    return context;
+  }
+
+  it('opens as a read-only numbered list, and the editor only behind its button; Cancel there keeps the sections', async () => {
+    const { root } = await inEditor();
+    removeSection(root, 0);
+    click(root, 'Cancel');
+
+    expect(text(root.querySelector('h3'))).toBe('The PRD will have these 13 sections');
+    expect(texts(root.querySelectorAll('.section-list > li strong'))).toEqual(DEFAULT_NAMES);
+    expect(text(root.querySelector('.section-list > li'))).toBe('Problem · What goes wrong today, and the outcomes wanted');
+    expect(root.querySelectorAll('input, select')).toHaveLength(0);
+    click(root, '← Review');
+    expect(text(answersOf(root, 'PRD sections'))).toContain('Grillo default, 13 sections.');
+  });
+
+  it('leaves an Undo line where a section was removed, which puts it back in its place, and counts the changes', async () => {
+    const { root } = await inEditor();
+    expect(count(root)).toBe('No changes yet.');
+
+    removeSection(root, 8);
+    addSection(root, 'No-show rules');
+
+    expect(count(root)).toBe('Your changes: 1 added · 1 removed · 0 renamed');
+    expect(text(strip(root)?.querySelector('.fill'))).toBe('“Design system” is removed.');
+    expect(strip(root)?.closest('li')?.previousElementSibling?.querySelector('input')?.value).toBe('Build decisions');
+    expect(sectionNames(root)).toHaveLength(13);
+
+    click(root, 'Undo');
+    expect(sectionNames(root)).toEqual([...DEFAULT_NAMES, 'No-show rules']);
+    expect(document.activeElement).toBe(sectionRows(root)[8].querySelector('input'));
+    expect(count(root)).toBe('Your changes: 1 added · 0 removed · 0 renamed');
+
+    removeSection(root, 8);
+    expect(document.activeElement).toBe(buttonNamed(root, 'Undo'));
+    strip(root)?.querySelector<HTMLButtonElement>('[aria-label="Hide this message"]')?.click();
+    addSection(root, 'Prices');
+    expect(strip(root)).toBeNull();
+    expect(count(root)).toBe('Your changes: 2 added · 1 removed · 0 renamed');
+    click(root, 'Save sections');
+    expect(text(answersOf(root, 'PRD sections'))).toContain('Grillo default with your changes, 14 sections.');
+  });
+
+  it('counts a rename as it is typed, in the same field', async () => {
+    const { root } = await inEditor();
+    const field = sectionRows(root)[0].querySelector('input');
+
+    nameSection(root, 0, 'Need');
+
+    expect(sectionRows(root)[0].querySelector('input')).toBe(field);
+    expect(count(root)).toBe('Your changes: 0 added · 0 removed · 1 renamed');
+    expect(handleOf(root, 0).getAttribute('aria-label')).toBe('Move section 1, Need: drag it, or open for Move up and Move down');
+  });
+
+  it('moves a section with the keyboard alone, the focus staying on its handle, and never past an end', async () => {
+    const { root } = await inEditor();
+    const press = (key: string) => document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    const enter = () => (document.activeElement as HTMLElement).click();
+    handleOf(root, 1).focus();
+
+    enter();
+    expect(document.activeElement?.textContent).toBe('Move up');
+    press('ArrowDown');
+    enter();
+    expect(sectionNames(root).slice(0, 3)).toEqual(['Problem', 'Vocabulary', 'Users and roles']);
+    expect(document.activeElement).toBe(handleOf(root, 2));
+
+    for (let left = 2; left > 0; left -= 1) {
+      enter();
+      enter();
+    }
+    expect(sectionNames(root).slice(0, 3)).toEqual(['Users and roles', 'Problem', 'Vocabulary']);
+    expect(document.activeElement).toBe(handleOf(root, 0));
+    enter();
+    expect(buttonNamed(root, 'Move up')?.disabled).toBe(true);
+    press('Escape');
+    handleOf(root, LAST).click();
+    expect(buttonNamed(root, 'Move down')?.disabled).toBe(true);
+  });
+
+  it('moves a section dragged by its handle to where it is dropped', async () => {
+    const { root } = await inEditor();
+    const fire = (target: Element, name: string) => target.dispatchEvent(new Event(name, { bubbles: true, cancelable: true }));
+
+    fire(handleOf(root, 0), 'dragstart');
+    expect(fire(sectionRows(root)[2], 'dragover')).toBe(false);
+    expect(sectionRows(root)[2].classList.contains('drop-here')).toBe(true);
+    fire(sectionRows(root)[2], 'drop');
+
+    expect(sectionNames(root).slice(0, 3)).toEqual(['Users and roles', 'Vocabulary', 'Problem']);
+    expect(root.querySelector('.drop-here')).toBeNull();
+  });
+
+  it('asks before changes are replaced by another list: Keep my changes changes nothing, Replace the sections does', async () => {
+    const { root } = await inEditor();
+    removeSection(root, 8);
+    addSection(root, 'No-show rules');
+    const names = sectionNames(root);
+
+    startFrom(root, 'example-org/waiting-room');
+
+    expect(text(box()?.querySelector('h3'))).toBe('Replace your changes with the sections of Waiting-room display?');
+    expect(text(box()?.querySelector('p'))).toBe(
+      'You added “No-show rules” and removed “Design system”. Both changes go, and the list becomes the 2 sections of Waiting-room display. No PRD has been written yet, so no text is lost.',
+    );
+    expect(sectionNames(root)).toEqual(names);
+    click(document.body, 'Keep my changes');
+    expect(sectionNames(root)).toEqual(names);
+    expect(strip(root)).not.toBeNull();
+    expect(from(root).value).toBe('default');
+    expect(document.activeElement).toBe(from(root));
+
+    startFrom(root, 'example-org/waiting-room');
+    click(document.body, 'Replace the sections');
+    expect(box()).toBeNull();
+    expect(sectionNames(root)).toEqual(['Sample section 1', 'Sample section 2']);
+    expect(count(root)).toBe('No changes yet.');
+    expect(from(root).value).toBe('example-org/waiting-room');
+
+    click(root, 'Save sections');
+    expect(text(answersOf(root, 'PRD sections'))).toContain('Waiting-room display, 2 sections.');
+  });
+
+  it('still asks about changes saved before, on Reset to Grillo default too, and asks nothing when there are none', async () => {
+    const { root } = await inEditor();
+    startFrom(root, 'example-org/waiting-room');
+    expect(box()).toBeNull();
+    nameSection(root, 0, 'Need');
+    click(root, 'Save sections');
+    openSections(root);
+
+    click(root, 'Reset to Grillo default');
+
+    expect(text(box()?.querySelector('h3'))).toBe('Replace your changes with the Grillo default sections?');
+    expect(text(box()?.querySelector('p'))).toContain('You renamed “Sample section 1” to “Need”. This change goes, and the list becomes the 13 sections of the Grillo default.');
+    click(document.body, 'Replace the sections');
+    expect(sectionNames(root)).toEqual(DEFAULT_NAMES);
+    expect(from(root).value).toBe('default');
+  });
+
+  it('takes the question away with the screen', async () => {
+    const context = await inEditor();
+    removeSection(context.root, 0);
+    startFrom(context.root, 'example-org/waiting-room');
+
+    await context.openProjects();
+
+    expect(box()).toBeNull();
   });
 });
 
@@ -1743,12 +2089,13 @@ describe('project creation: GitHub is not connected', () => {
     choice(root, KEEP_UNDER, owner).click();
     if (visibility !== null) choice(root, WHO_CAN_SEE, visibility).click();
     await walkTo(root, 'Review');
+    if (visibility === 'Public') tickPublic(root).click();
     openSections(root);
     pick(startFrom(root), 'example-org/sample-project-0');
-    click(root, 'Back to review');
+    click(root, 'Save sections');
     const answers = text(root.querySelector('.review'));
     expect(answers).toContain(`${owner}/sample-project-1`);
-    expect(answers).toContain('sample-project-0 · 1 section');
+    expect(answers).toContain('sample-project-0, 1 section.');
 
     await signOutOnReview(steps);
     click(root, 'Open Settings');
@@ -1757,8 +2104,10 @@ describe('project creation: GitHub is not connected', () => {
     await open();
 
     expect(text(root.querySelector('.review'))).toBe(answers);
+    expect(root.querySelector<HTMLButtonElement>('.actions .primary')?.disabled).toBe(false);
     openSections(root);
     expect(startFrom(root).value).toBe('example-org/sample-project-0');
+    click(root, 'Cancel');
     click(root, 'Back to review');
     openStep(root, WHERE);
     expect(picked(root)).toEqual([owner, visibility ?? 'Private']);
@@ -1868,6 +2217,36 @@ describe('project creation: GitHub is not connected', () => {
     openStep(root, WHERE);
     changePlace(root);
     expect(picked(root)).toEqual(['ada-example', 'Private']);
+  });
+
+  it.each<[string, string, string, (steps: Steps) => void]>([
+    ['the organisations are not listed that once', 'ada-example', 'Public', ({ refused }) => void refused.add('listOrganisations')],
+    ['the own account is not read that once', 'ada-example', 'Public', ({ refused }) => void refused.add('signedInLogin')],
+    ['somebody else is signed in', 'example-org', 'Private', ({ store }) => void vi.spyOn(store, 'signedInLogin').mockResolvedValue('carla-example')],
+  ])('goes back on "Cancel change" to a place GitHub still offers, after a sign-out on the way: %s', async (_case, owner, visibility, before) => {
+    const steps = await atPeople(CONNECTED);
+    const { root, open, connect } = steps;
+    await walkTo(root, WHERE);
+    changePlace(root);
+    choice(root, KEEP_UNDER, 'ada-example').click();
+    choice(root, WHO_CAN_SEE, 'Public').click();
+    await walkTo(root, 'Review');
+    openStep(root, 'People');
+    connect(SIGNED_OUT);
+    openStep(root, WHERE);
+    await until(() => card(root) !== null, 'the card');
+    click(root, 'Open Settings');
+    before(steps);
+    connect(CONNECTED);
+    await open();
+    choice(root, KEEP_UNDER, 'example-org').click();
+
+    click(root, 'Cancel change');
+
+    await until(() => pageNow(root) === 'Review', 'the review');
+    expect(whereRow(root)).toContain(`${owner}/sample-project-1`);
+    expect(whereRow(root)).toContain(`Who can see it${visibility}`);
+    expect(whereRow(root).includes('GitHub no longer offers you ada-example')).toBe(owner !== 'ada-example');
   });
 
   it('says nothing yet of who can be invited while GitHub is asked for the access', async () => {
