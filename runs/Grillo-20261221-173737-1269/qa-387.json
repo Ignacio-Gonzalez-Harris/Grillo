@@ -1,0 +1,13 @@
+{
+  "run_id": "Grillo-20261221-173737-1269",
+  "issue": 387,
+  "title": "Agent tests clean up their folder link on every Node 24 version",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 388,
+  "merged_at": "2026-12-21T17:44:02Z",
+  "merge_commit": "6459ccbc1a576606373017edfdd62e86f8cbfbf6",
+  "seam": "src/main/features/agents/",
+  "story": "The agent tests now remove their temporary folder link in a way that works on Node 24.4.1 and on the pinned 24.22.2. Nothing in the app changed, and no earlier behaviour was replaced or removed.",
+  "checks": [],
+  "no_qa_reason": "Only the clean-up of a test changed; there is nothing a user could see or do."
+}

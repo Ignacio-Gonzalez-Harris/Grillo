@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261221-173737-1269",
+  "issue": 387,
+  "title": "Agent tests clean up their folder link on every Node 24 version",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-21T17:37:37Z",
+  "finished_at": "2026-12-21T17:44:45Z",
+  "outcome": "merged",
+  "pr": 388,
+  "summary": "The clean-up of two folder-link tests failed on Node 24.4.1. It now removes the link in a way that works there and on the pinned 24.22.2; no assertion and no app code changed.",
+  "agents": [
+    {
+      "name": "dev-387",
+      "model": "opus",
+      "tokens_total": 87697,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-387-r1",
+      "model": "opus",
+      "tokens_total": 88072,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 114,
+    "review_seconds": 194,
+    "ci_seconds": 160
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}
