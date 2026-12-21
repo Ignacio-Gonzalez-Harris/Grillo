@@ -1,0 +1,47 @@
+/*
+ * Home, ported from the UX prototype's screen-home (docs/ux/prototypes/grillo/index.html), with the prototype's helper
+ * classes this page needs, kept under .home-page so no other screen is touched. The legend and the numbers are
+ * buttons here, where the prototype has links. Every colour, spacing, radius and size comes from theme/tokens.css.
+ */
+.home-page { display: grid; gap: var(--space-5); align-content: start; }
+.home-page .m0 { margin: 0; }
+.home-page .split { display: grid; grid-template-columns: minmax(0, 1fr) var(--size-side-column); gap: var(--space-5); align-items: start; }
+.home-page .col { display: grid; gap: var(--space-5); align-content: start; min-width: 0; }
+.home-page p, .home-page strong, .home-page .muted { overflow-wrap: anywhere; }
+
+/* ---------- Next step: an accent edge; amber only when a person is needed to unblock the project; grey when nothing is needed ---------- */
+.home-page .next-step { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); padding: var(--space-5); border-left: var(--focus-ring-width) solid var(--color-accent); }
+.home-page .next-step.warn { background: var(--color-warning-soft); border-left-color: var(--color-warning); }
+.home-page .next-step.quiet { border-left-color: var(--color-input-border); }
+.home-page .next-step .fill { flex: 1; min-width: 0; display: grid; gap: var(--space-1); flex-basis: var(--size-list-column); }
+.home-page .next-step h3 { font-size: var(--font-size-m); color: var(--color-text-muted); }
+.home-page .next-step.warn h3 { color: var(--color-warning-text); }
+.home-page .next-step p { margin: 0; max-width: var(--size-doc-measure); }
+.home-page .next-step .headline { font-size: var(--font-size-xl); font-weight: var(--font-weight-strong); line-height: 1.25; }
+
+/* ---------- Rows and subject tags ---------- */
+.home-page .rows .grow { flex: 1; min-width: 0; display: grid; gap: var(--space-0); }
+.home-page .tag { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-0) var(--space-2); border-radius: var(--radius-pill); border: var(--border-width) solid transparent; font-size: var(--font-size-s); color: var(--color-text); overflow-wrap: anywhere; }
+.home-page .tag.d1 { background: var(--color-tag-1); }
+.home-page .tag.d2 { background: var(--color-tag-2); }
+.home-page .tag.d3 { background: var(--color-tag-3); }
+.home-page .tag.d4 { background: var(--color-tag-4); }
+
+/* ---------- Where the project stands: the legend and the numbers open their page ---------- */
+.home-page .text-link { font: inherit; padding: 0; border: 0; background: none; color: var(--color-accent-text); text-align: left; text-decoration: underline; cursor: pointer; }
+.home-page .facts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(var(--size-side-column) / 2), 1fr)); gap: var(--space-2); }
+.home-page .facts button { font: inherit; text-align: left; cursor: pointer; display: grid; gap: var(--space-0); align-content: start; width: 100%; height: 100%; padding: var(--space-3); border-radius: var(--radius-m); border: var(--border-width) solid var(--color-divider); background: var(--color-glass-fill-strong); color: var(--color-text); }
+.home-page .facts button:hover { border-color: var(--color-accent); }
+.home-page .facts .num { font-size: var(--font-size-xl); font-weight: var(--font-weight-strong); line-height: 1.25; color: var(--color-accent-text); }
+.home-page .facts .what { color: var(--color-text-muted); }
+
+/* ---------- Windows high contrast ---------- */
+@media (forced-colors: active) {
+  .home-page .tag { border: var(--border-width) solid CanvasText; }
+}
+
+/* ---------- Phone width (breakpoint-narrow in tokens.css) ---------- */
+@media (max-width: 760px) {
+  .home-page .split { grid-template-columns: minmax(0, 1fr); }
+  .home-page .rows .grow { flex-basis: 100%; }
+}
