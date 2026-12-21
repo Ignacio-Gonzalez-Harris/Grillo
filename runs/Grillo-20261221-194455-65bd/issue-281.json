@@ -1,0 +1,69 @@
+{
+  "run_id": "Grillo-20261221-194455-65bd",
+  "issue": 281,
+  "title": "Creating shows five honest steps, opens the project itself, and each failure has its fix",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-21T19:44:55Z",
+  "finished_at": "2026-12-21T20:25:42Z",
+  "outcome": "failed",
+  "pr": 396,
+  "summary": "Creating a project lists five steps in words, opens the project by itself, and sorts each failure. Stopped after three reviews: a clear refusal by GitHub to create the repository is still shown as no answer.",
+  "agents": [
+    {
+      "name": "dev-281",
+      "model": "opus",
+      "tokens_total": 234867,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-281-r1",
+      "model": "opus",
+      "tokens_total": 237674,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-281-r2",
+      "model": "opus",
+      "tokens_total": 190990,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-281-r3",
+      "model": "opus",
+      "tokens_total": 211255,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1610,
+    "review_seconds": 751,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 3,
+    "ci": 1
+  },
+  "friction": [
+    "three review rounds each found one more false message about a failed 'gh repo create' (about 50 minutes): the made-up store never fails the way the real gh does, so tests on it passed"
+  ],
+  "lessons_learned": [
+    "Sort failures of a gh command by the words and status the real gh prints: 'gh repo create' writes 'HTTP 403: …', 'gh api' writes '(HTTP 403)'; the made-up GitHub should refuse with the real words."
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/project-creation/",
+      "what": "Close after a failed step 2, 3 or 4 of creating a project loses the typed idea although the project already exists, and Projects lists it without 'Set-up not finished'.",
+      "why": "The issue keeps only a refused agent start; the page warns to stay open.",
+      "owner": "unowned — next harvest"
+    },
+    {
+      "severity": "medium",
+      "area": "src/main/store/github/repo/",
+      "what": "If GitHub stops answering right after making the repository, 'Try again' can finish it without the grillo-created topic, and people invited to it in an organisation then get write access instead of admin.",
+      "why": "Rare, and recorded in the pull request; needs a store change.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
