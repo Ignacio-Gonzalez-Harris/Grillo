@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261221-170204-e054",
+  "issue": 276,
+  "title": "Projects becomes its own page: your invitation first, then your projects in plain words",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 386,
+  "merged_at": "2026-12-21T17:31:40Z",
+  "merge_commit": "32d7aa793ba6d62e805ddd0d3c9f758bd903f77a",
+  "seam": "src/renderer/screens/projects/",
+  "story": "After set-up, and whenever no project is open, Grillo shows a Projects page. An invitation comes first with Join project, then every project opened on this laptop in one plain row with Open. A project that needs repair, a set-up that did not finish, an invitation that no longer works and a missing GitHub connection each say what to do next. New project now starts directly on its first step.",
+  "checks": [
+    {
+      "key": "projects/first-page-after-set-up",
+      "criterion": "A start with set-up done opens Projects, with no project pages offered there",
+      "steps": "Start Grillo with a throwaway user-data folder and GRILLO_STORE=memory. When every set-up row is green press Continue. Close Grillo and start it again with the same folder.",
+      "expected": "Both times the Projects page opens. There is no Home, Tickets, Map, Meeting, PRD or People item on it."
+    },
+    {
+      "key": "projects/join-invitation",
+      "criterion": "The invitation comes first and Join project is the only green button; joining leads to the page after joining",
+      "steps": "Start fresh with GRILLO_STORE=memory and open Projects. Look at the invitation to Kick-off notes, press Join project, type the role 'Sample role', add the subject 'product' and press Save and open the project.",
+      "expected": "The invitation card is first, says 'Ben Example invited you' with a date in words, and holds the only green button. The page 'You joined Kick-off notes' follows, and saving opens the map."
+    },
+    {
+      "key": "projects/new-project-and-cancel",
+      "criterion": "New project starts its steps directly, and connecting an existing repository is offered there",
+      "steps": "Start fresh with GRILLO_STORE=memory. On Projects press New project, press 'Connect an existing one', then press Cancel.",
+      "expected": "New project opens on step 1 of 4, the switch shows the list of repositories, and Cancel goes back to Projects."
+    },
+    {
+      "key": "projects/open-from-row",
+      "criterion": "Each project is one plain row with its name, one of Private, Public or Closed · read-only, and Open",
+      "steps": "Start fresh with GRILLO_STORE=memory. Join Kick-off notes and press Save and open the project. Press the project button in the header, then press Open on the project's row.",
+      "expected": "The row shows the name, one pill and Open, with no status line or date. Open shows the project's map."
+    },
+    {
+      "key": "projects/closed-folded",
+      "criterion": "Closed projects sit under a folded line with their number",
+      "steps": "Start fresh with GRILLO_STORE=memory, join Kick-off notes and save, close the project from the map, then press the project button in the header and unfold 'Closed projects (1)'.",
+      "expected": "The project is not among the open rows. Unfolded, its row says 'Closed · read-only' and has Open."
+    }
+  ],
+  "no_qa_reason": null
+}
