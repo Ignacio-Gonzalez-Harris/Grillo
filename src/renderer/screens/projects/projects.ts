@@ -1,7 +1,8 @@
 /**
  * The Projects page (PRD sections 4.2 and 5; the UX redesign decision record, sections 2 and 4; prototype
  * `screen-projects`): the first page once set-up is done, and the one shown whenever no project is open. It holds the
- * invitations, the projects opened on this laptop and the way to a new one, then the page after joining.
+ * invitations, the projects opened on this laptop, "Find my projects" and the way to a new one, then the welcome page
+ * after joining.
  */
 import './projects.css';
 import type { Store } from '../../../main/store/store';
@@ -9,15 +10,17 @@ import type { Invitation, ProjectId } from '../../../main/store/types';
 import type { GrilloApi } from '../../../shared/ipc';
 import { StoreError } from '../../../shared/store';
 import { agoText, MINUTE_MS } from '../../app/ago';
-import { firstVisitNote, LANDING_SCREEN, NEW_PROJECT_SCREEN, SETTINGS_SCREEN } from '../../app/navigation';
-import type { ScreenParams } from '../../app/screens';
+import { firstVisitNote, LANDING_SCREEN, NEW_PROJECT_SCREEN, PROJECT_SCREEN, SETTINGS_SCREEN } from '../../app/navigation';
+import type { ProjectNavItem, ScreenParams } from '../../app/screens';
 import { element } from '../../theme/components';
+import { openConfirmBox, type OverlayHandle } from '../../theme/overlays';
 import { readLastMembership } from '../project-creation/membership';
 import { UNFINISHED_PARAM, unstartedAgentOf } from '../project-creation/unstarted';
 import { messageOf } from '../project-creation/view';
-import { showJoinedPage } from './joined-page';
-import { projectsPage, showVisibility, type JoinProblem, type PageActions, type PageState } from './page';
-import { readProjects, type ProjectRow, type ProjectsReading } from './read';
+import { LOOK_UP_CLASS, type LookUp } from './look-up';
+import { projectsPage, showVisibility, type InvitationProblem, type PageActions, type PageState } from './page';
+import { findProjects, readProjects, type ProjectRow, type ProjectsReading } from './read';
+import { showWelcomePage } from './welcome-page';
 
 export interface ProjectsDeps {
   store: Store;
@@ -25,7 +28,10 @@ export interface ProjectsDeps {
   navigate(screenId: string, params?: ScreenParams): void;
 }
 
+const MAP_SCREEN: ProjectNavItem = 'map';
 const FOCUSABLE = 'button, summary';
+/** The invitation was taken back or answered elsewhere: no later try can work. */
+const isGone = (error: unknown): boolean => error instanceof StoreError && error.kind === 'not-found';
 const nameOf = (control: Element): string => control.getAttribute('aria-label') ?? control.textContent;
 
 export function mountProjects(container: HTMLElement, { store, grillo, navigate }: ProjectsDeps): () => void {
@@ -36,14 +42,17 @@ export function mountProjects(container: HTMLElement, { store, grillo, navigate 
   /** True once the page after joining has taken the place of the lists. */
   let joined = false;
   let reading: ProjectsReading | null = null;
-  let joining: Invitation['id'] | null = null;
-  const joinProblems = new Map<Invitation['id'], JoinProblem>();
+  let answering: PageState['answering'] = null;
+  const invitationProblems = new Map<Invitation['id'], InvitationProblem>();
+  let declineBox: OverlayHandle | null = null;
   let opening: ProjectId | null = null;
   let openProblem: PageState['openProblem'] = null;
   let checking = false;
   let checkedAt = Date.now();
   const isPublic = new Map<ProjectId, boolean>();
   let closedUnfolded = false;
+  /** Lives only as long as the page does: it is never written anywhere. */
+  let lookUp: LookUp = null;
 
   const listsShown = (): boolean => !disposed && !joined;
 
@@ -51,6 +60,8 @@ export function mountProjects(container: HTMLElement, { store, grillo, navigate 
     newProject: () => navigate(NEW_PROJECT_SCREEN),
     openSettings: () => navigate(SETTINGS_SCREEN),
     join: (invitation) => void join(invitation),
+    decline: askToDecline,
+    declineAgain: (invitation) => void decline(invitation),
     open: (row) => void open(row),
     checkAgain() {
       checking = true;
@@ -65,16 +76,20 @@ export function mountProjects(container: HTMLElement, { store, grillo, navigate 
     unfoldClosed(unfolded) {
       closedUnfolded = unfolded;
     },
+    find: () => void find(),
   };
 
   /** Draws the page afresh; the keyboard stays on the control it was on, or goes to the title when that one is gone. */
   function draw(): void {
     if (!listsShown()) return;
-    const focused = root.contains(document.activeElement) ? nameOf(document.activeElement as Element) : null;
+    const active = root.contains(document.activeElement) ? document.activeElement : null;
+    const focused = active && nameOf(active);
+    const onLookUp = active?.classList.contains(LOOK_UP_CLASS) === true;
     const checkedText = agoText(checkedAt);
     root.replaceChildren(
-      ...projectsPage({ reading, joining, joinProblems, opening, openProblem, checking, checkedText, isPublic, closedUnfolded }, actions),
+      ...projectsPage({ reading, answering, invitationProblems, opening, openProblem, checking, checkedText, isPublic, closedUnfolded, lookUp }, actions),
     );
+    if (onLookUp && focusLookUp()) return;
     if (focused === null) return;
     const same = [...root.querySelectorAll<HTMLButtonElement>(FOCUSABLE)].find((control) => nameOf(control) === focused && !control.disabled);
     if (same) same.focus();
@@ -86,6 +101,13 @@ export function mountProjects(container: HTMLElement, { store, grillo, navigate 
     if (!title) return;
     title.tabIndex = -1;
     title.focus();
+  }
+
+  /** False when there is no look-up on the page. */
+  function focusLookUp(): boolean {
+    const block = root.querySelector<HTMLElement>(`.${LOOK_UP_CLASS}`);
+    block?.focus();
+    return block !== null;
   }
 
   async function load(): Promise<void> {
@@ -113,32 +135,80 @@ export function mountProjects(container: HTMLElement, { store, grillo, navigate 
   }
 
   async function join(invitation: Invitation): Promise<void> {
-    if (joining !== null) return;
-    joining = invitation.id;
-    joinProblems.delete(invitation.id);
+    if (answering !== null || reading?.connected !== true) return;
+    const { login } = reading;
+    answering = { id: invitation.id, answer: 'join' };
+    invitationProblems.delete(invitation.id);
     draw();
     try {
       await store.acceptInvitation(invitation.id);
     } catch (error) {
-      joining = null;
-      joinProblems.set(invitation.id, { gone: error instanceof StoreError && error.kind === 'not-found', message: messageOf(error) });
+      answering = null;
+      invitationProblems.set(invitation.id, { answer: 'join', gone: isGone(error), message: messageOf(error) });
       draw();
       return;
     }
     const project = `${invitation.repository.owner}/${invitation.repository.name}`;
     // On this laptop from now on, so the project is listed even when the member leaves before saving their role. A
-    // refusal is not shown here: "Save and open the project" on the next page opens the folder again and says why.
+    // refusal is not shown here: saving on the welcome page opens the folder again and says why.
     await store.openProjectFolder(project).catch(() => undefined);
     const last = await readLastMembership(grillo).catch(() => null);
     if (!listsShown()) return;
     joined = true;
-    showJoinedPage(root, invitation, last, {
+    const leaveFor = (screenId: string, params?: ScreenParams) => () => {
+      if (!disposed) navigate(screenId, params);
+    };
+    showWelcomePage(root, invitation, last, {
       store,
       grillo,
-      openProject() {
-        if (!disposed) navigate(LANDING_SCREEN, { project, ...firstVisitNote(invitation.inviterName) });
-      },
+      login,
+      back: leaveFor(PROJECT_SCREEN),
+      openProject: leaveFor(LANDING_SCREEN, { project, ...firstVisitNote(invitation.inviterName) }),
+      openMap: leaveFor(MAP_SCREEN, { project }),
     });
+  }
+
+  function askToDecline(invitation: Invitation): void {
+    const { projectName, inviterName } = invitation;
+    declineBox = openConfirmBox({
+      title: `Decline the invitation to ${projectName}?`,
+      text: `The invitation leaves this page and you will not see the project in Grillo. You cannot bring it back yourself, but ${inviterName} can invite you again at any time.`,
+      confirmLabel: 'Decline invitation',
+      cancelLabel: 'Keep the invitation',
+      onConfirm: () => void decline(invitation),
+    });
+  }
+
+  async function decline({ id }: Invitation): Promise<void> {
+    if (answering !== null) return;
+    answering = { id, answer: 'decline' };
+    invitationProblems.delete(id);
+    draw();
+    try {
+      await store.declineInvitation(id);
+      dropInvitation(id);
+    } catch (error) {
+      // One GitHub no longer knows is what the member asked for: there is no invitation any more.
+      if (isGone(error)) dropInvitation(id);
+      else invitationProblems.set(id, { answer: 'decline', gone: false, message: messageOf(error) });
+    }
+    answering = null;
+    draw();
+  }
+
+  function dropInvitation(id: Invitation['id']): void {
+    if (reading?.connected !== true || !Array.isArray(reading.invitations)) return;
+    reading = { ...reading, invitations: reading.invitations.filter((invitation) => invitation.id !== id) };
+  }
+
+  async function find(): Promise<void> {
+    if (lookUp === 'running') return;
+    lookUp = 'running';
+    draw();
+    // The pressed button is off now, so the keyboard waits where the answer will show.
+    focusLookUp();
+    lookUp = await findProjects(store);
+    draw();
   }
 
   /**
@@ -174,5 +244,6 @@ export function mountProjects(container: HTMLElement, { store, grillo, navigate 
   return () => {
     disposed = true;
     clearInterval(clock);
+    declineBox?.close();
   };
 }

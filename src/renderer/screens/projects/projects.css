@@ -34,8 +34,30 @@
 .projects-page .how-strip li { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-m); background: var(--color-disabled-fill); }
 .projects-page .how-strip .n { display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--size-icon); height: var(--size-icon); border-radius: var(--radius-pill); background: var(--color-glass-fill-strong-fallback); font-size: var(--font-size-s); font-weight: var(--font-weight-strong); }
 
+/* ---------- "Find my projects": its answer takes the focus only so the keyboard waits there ---------- */
+.projects-page .look-up:focus { outline: none; }
+
+/* ---------- The welcome page after joining: it reads as a letter, so its lines keep to reading width ---------- */
+.projects-page .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+/* Two cards side by side keep their content at the top when the neighbour is taller. */
+.projects-page .grid-2 > .stack { align-content: start; }
+.projects-page .welcome-text > * { max-width: var(--size-doc-measure); }
+.projects-page .script { font-style: italic; padding: var(--space-3); border-left: var(--focus-ring-width) solid var(--color-accent); background: var(--color-accent-soft); border-radius: var(--radius-s); }
+/* The whole idea can be pages long: this card shows how it starts. */
+.projects-page .script > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 12; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
+.projects-page ol.steps { margin: 0; padding-left: var(--space-5); }
+.projects-page ol.steps li { margin-bottom: var(--space-1); }
+.projects-page .field { display: grid; gap: var(--space-1); font-weight: var(--font-weight-strong); color: var(--color-text); }
+.projects-page .field input { width: 100%; font-weight: var(--font-weight-regular); }
+/* Chips and the small button inside a labelled group are values, not labels: regular weight. */
+.projects-page .field .row { font-weight: var(--font-weight-regular); }
+.projects-page .picked-subjects { display: contents; }
+.projects-page .save-outcome:empty { display: none; }
+.projects-page .new-subject { flex: 1 1 calc(var(--size-side-column) / 2); min-width: 0; }
+.projects-page .chip { white-space: normal; overflow-wrap: anywhere; }
+
 /* ---------- Phone width (breakpoint-narrow in tokens.css) ---------- */
 @media (max-width: 760px) {
-  .projects-page .how-strip { grid-template-columns: minmax(0, 1fr); }
+  .projects-page .how-strip, .projects-page .grid-2 { grid-template-columns: minmax(0, 1fr); }
   .projects-page .rows .grow { flex-basis: 100%; }
 }

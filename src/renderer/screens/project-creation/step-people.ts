@@ -1,6 +1,5 @@
 /**
- * Step 3, People: invites, and the member's own role and subjects (stored as `domains`), which the page after joining shares
- * (prototype states `people` and `invitee`).
+ * Step 3, People: invites, and the member's own role and subjects (stored as `domains`) (prototype state `people`).
  */
 import type { ProjectId } from '../../../main/store/types';
 import { badge, button } from '../../theme/components';
@@ -40,7 +39,7 @@ function domainsField(busy: boolean, drafts: Drafts, domains: string[], onChange
   ]);
 }
 
-export function roleAndDomains(
+function roleAndDomains(
   busy: boolean,
   drafts: Drafts,
   current: { role: string; domains: string[]; prefilledFrom: ProjectId | null },
