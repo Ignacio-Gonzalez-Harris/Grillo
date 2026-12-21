@@ -11,7 +11,7 @@ import type { Store } from '../../../main/store/store';
 import type { ProjectId } from '../../../main/store/types';
 import { agentTitle } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
-import { AGENT_SCREEN } from '../../app/navigation';
+import { AGENT_SCREEN, noProjectLine, PROJECT_SCREEN } from '../../app/navigation';
 import type { ScreenParams } from '../../app/screens';
 import { button, dialog } from '../../theme/components';
 import { el, messageOf, note } from '../own-time/view';
@@ -19,10 +19,9 @@ import { projectFolder, projectToShow } from '../prd/data';
 
 export const GENERIC_COMMAND = '/grillo-generic';
 export const HELP_TEXT = 'A generic agent can change anything the engine can, after it shows clashes and asks you.';
-export const NO_PROJECT = 'Open a project from the Project tab to start a generic agent in it.';
-/** Where Cancel goes: the project's map, or the project screen when no project is open. */
+export const NO_PROJECT = noProjectLine('to start a generic agent in it');
+/** Where Cancel goes: the project's map, or the Projects page when no project is open. */
 const MAP_SCREEN = 'map';
-const PROJECT_SCREEN = 'project-creation';
 
 export interface GenericAgentDeps {
   store: Store;

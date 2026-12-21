@@ -75,8 +75,8 @@ one line that the command takes a ticket number or `pickup`, and stop.
 ## The own-time chat: `/grillo-answer <ticket number>`
 
 1. Run grillo-wayfinder's Step 0 and its structure-section step (`grillo-wayfinder`, "Step 0: check GitHub and the
-   project folder" and "The structure-section step"). When the `git pull --ff-only` is refused, say so in one line and
-   stop: no answer can be recorded without saving its source to `main`.
+   project folder" and "The structure-section step"). When the `git fetch origin` or `git merge --ff-only '@{upstream}'`
+   is refused, say so in one line and stop: no answer can be recorded without saving its source to `main`.
 2. **Check the ticket**: `gh issue view <N> --json number,title,state,labels,assignees`. Not a ticket (no kind label,
    or the map itself): say so and stop. Closed: say so, with its settled gist when it has one, and stop; reopening is a
    screen action, never this skill's.
@@ -140,7 +140,8 @@ Re-read the ticket and every comment, fresh from GitHub, then:
 - **Either way**, then let go of its hold (`grillo-wayfinder`, "Holding a ticket on this laptop"), so another
   grilling agent on this laptop may take it; a ticket you never claimed here has no hold of yours to let go of.
 
-After done, **an own-time agent stops**: report, and take no other ticket.
+After done, **an own-time agent stops**: report, take no other ticket, and take the closing step
+([Telling Grillo you have finished](#telling-grillo-you-have-finished)).
 
 ## The comment pickup: `/grillo-answer pickup`
 
@@ -148,9 +149,9 @@ A member may answer from GitHub's web or phone app by writing a plain comment on
 it into the recorded answer, marked `via: github`, even on a ticket taken by or sent to someone else.
 
 1. Run grillo-wayfinder's Step 0 and its structure-section step (`grillo-wayfinder`, "Step 0: check GitHub and the
-   project folder" and "The structure-section step"), so a section added to the structure mid-project has a ticket
-   or a fog line before a close can make the map look done. When the `git pull --ff-only` is refused, say so in one
-   line and stop: no source can be saved.
+   project folder" and "The structure-section step"), so a section added to the structure mid-project has a ticket or a
+   fog line before a close can make the map look done. When the `git fetch origin` or
+   `git merge --ff-only '@{upstream}'` is refused, say so in one line and stop: no source can be saved.
 2. Read the runner's login and `.grillo/members.json`.
 3. **List every open ticket**, every page, of the four kinds (`grillo-wayfinder`, "Making and changing issues"), and
    read each one's body and every comment with the command Ground rules give for this repository. Closed
@@ -229,6 +230,26 @@ Short, one fact per line, tickets by title:
    its open questions; then whether the map is done.
 2. **Pickup:** each comment turned into an answer, with its author and the question it answered; each ticket closed,
    with its gist; the comments left waiting and why; whether the map is done.
+
+After the report of either, with nothing left to ask the runner, take the closing step:
+[Telling Grillo you have finished](#telling-grillo-you-have-finished).
+
+## Telling Grillo you have finished
+
+Grillo shows the member in one word what you are doing: Working, Needs you or Finished. Whenever you go quiet it reads
+"Needs you", unless you have said you finished. Say it only once everything you were started for is done and you wait
+for nothing from the member: no question asked, no yes pending, no choice on the screen. Then, after your report and
+as the very last thing you do, run this command in the project folder, in bash (Git Bash on Windows):
+
+```bash
+case "$GRILLO_AGENT_ID" in ''|*[!A-Za-z0-9_-]*) ;; *) (cd .git && mkdir -p "grillo-agents/$GRILLO_AGENT_ID" && : > "grillo-agents/$GRILLO_AGENT_ID/finished") ;; esac
+```
+
+Run it exactly as written: it takes no name, no ticket and no words of yours or anyone else's, so put nothing into it.
+It writes one empty file inside the project folder's `.git`, never committed, under the id Grillo started you with
+(`GRILLO_AGENT_ID`); with no such id, or outside that folder, it writes nothing. Never run it while you wait for an answer: a wrong
+"Finished" makes the member walk away from an open question, and a wrong "Needs you" only costs them a glance. When the
+member writes to you again Grillo takes the file away, so run the command again once that work is done too.
 
 ## Mistakes to avoid
 

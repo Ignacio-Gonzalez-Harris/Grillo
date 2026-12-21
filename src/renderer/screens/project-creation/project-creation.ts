@@ -1,122 +1,104 @@
 /**
- * Project creation and invites, with the PRD structure (PRD sections 4.2 and 7, section 5 screen 2; prototype
- * `screen-project-creation`). Opened with no params it shows the member's recent projects and pending invitations, and
- * from there the two ways in: four guided steps (Where, Structure, People, Idea) and a review. Opened with
+ * The New project steps, with the PRD structure (PRD sections 4.2 and 7, section 5 screen 2; prototype
+ * `screen-project-creation`). Opened with no params it starts the four guided steps (Idea, People, Where it is kept,
+ * Review), or goes on at the step that was left through "Open Settings". Opened with
+ * `{ unfinished: '<owner>/<repo>' }` (from Projects) it shows that project's refused start again. Opened with
  * `{ project: '<owner>/<repo>' }` (from the PRD view) it shows that project's structure editor.
  */
 import './project-creation.css';
 import type { Store } from '../../../main/store/store';
-import type {
-  Invitation,
-  Organisation,
-  PrdStructure,
-  Project,
-  ProjectId,
-  RecentProject,
-  RepositoryAccess,
-} from '../../../main/store/types';
+import type { Organisation, Project, ProjectId, RepositoryAccess } from '../../../main/store/types';
 import { agentTitle } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
-import { AGENT_SCREEN } from '../../app/navigation';
-import type { ScreenParams } from '../../app/screens';
-import { badge, button } from '../../theme/components';
-import { REGENERATE_COMMAND, resumeCreation, startCreation, type Creation } from './create';
+import type { IdentityFailure } from '../../../shared/tools';
+import { AGENT_SCREEN, justCreatedNote, LANDING_SCREEN, PROJECT_ID, PROJECT_SCREEN, SETTINGS_SCREEN } from '../../app/navigation';
+import type { ScreenParams, ShellContext } from '../../app/screens';
+import { actionRow, badge, button, pageTitle } from '../../theme/components';
+import { identityOf } from '../projects/read';
+import { resumeCreation, startCreation, type Creation, type ProjectDraft } from './create';
 import { creatingPage } from './creating-page';
 import {
   FORM_STEPS,
   NO_REPOSITORY_PICKED,
+  STEPS,
   draftOf,
-  firstStepWithProblem,
+  firstBlockedPage,
+  ideaReasons,
+  isBlocked,
+  nameCheckDue,
+  nameCheckOf,
   newProjectForm,
+  pageReason,
+  placeOf,
+  placeTaken,
   repositoryToConnect,
-  stepProblem,
+  withGitHubAnswers,
+  type AnswerPage,
   type FormStep,
+  type GitHubAnswers,
+  type IdeaReasons,
   type ProjectForm,
-  type RepositoryMode,
+  type Step,
 } from './form';
-import { cleanDomains, readLastMembership, saveLastMembership, type LastMembership } from './membership';
-import { reviewHead, reviewList } from './review-page';
-import { startPage, type RecentRow, type StartData } from './start-page';
-import { ideaCard, ideaHead } from './step-idea';
-import { peopleCard, peopleHead, roleAndDomains } from './step-people';
-import { structureCard, structureHead, structureRows } from './step-structure';
-import { modeSwitch, whereCard, whereHead } from './step-where';
-import { addSection, checkedStructure, structureProblem } from './structure';
-import { forgetUnstartedAgent, readUnstartedAgents, type UnstartedAgent } from './unstarted';
-import { dropReason, el, messageOf, note, pageActions, pageHead, plainReason, stepProgress, type Content } from './view';
+import { readLastMembership } from './membership';
+import { checkPlace, placeIdOf } from './name-check';
+import { NAME_STATUS_ID, NAME_TAKEN_REASON, refreshNameStatus, type NameStep } from './name-status';
+import { notConnectedCard } from './not-connected';
+import { joinRenames, keepRenames, readKeptRenames, startWriterWithRenames } from './renames';
+import { reviewList, reviewWords } from './review-page';
+import { IDEA_WORDS, ideaCard } from './step-idea';
+import { PEOPLE_WORDS, peopleCard } from './step-people';
+import { SECTIONS_WORDS, structureCard, structureRows } from './step-structure';
+import { modeSwitch, whereCard, WHERE_WORDS } from './step-where';
+import { isProject, isText, listOrError } from './store-lists';
+import { addSection, checkedStructure, editedStructure, renamedSections, structureProblem, type EditedStructure } from './structure';
+import { readUnstartedAgents, UNFINISHED_PARAM, unstartedAgentOf, type UnstartedAgent } from './unstarted';
+import { dropReason, el, messageOf, note, pageActions, pageHead, plainReason, stepTitle, type Content, type StepStrip } from './view';
 import type { Drafts, WizardContext } from './wizard';
 
-/** The project tabs this screen opens (src/renderer/app/navigation.ts, PROJECT_TABS), with `{ project }`. */
-export const MAP_SCREEN = 'map';
+/** The page the structure editor goes back to, with `{ project }`. */
 export const PRD_SCREEN = 'prd';
 
 export interface ProjectCreationDeps {
   store: Store;
   grillo: GrilloApi;
   navigate(screenId: string, params?: ScreenParams): void;
+  setHeader?: ShellContext['setHeader'];
   now?: () => Date;
 }
 
-const PROJECT_ID = /^[^/\s]+\/[^/\s]+$/;
-
 type ConnectProblem = { repository: ProjectId } & ({ kind: 'grillo-project' } | { kind: 'refused'; message: string });
 
-interface Joined {
-  invitation: Invitation;
-  project: ProjectId;
-  role: string;
-  domains: string[];
-  prefilledFrom: ProjectId | null;
-}
-
-/** The page of the guided steps on screen: one of the four steps, or the review. */
-type FormPage = FormStep | 'review';
+/** The page of the guided steps on screen: one of the four steps, or the PRD sections. */
+type FormPage = Step | 'sections';
 
 type View =
-  | { name: 'loading'; text: string }
+  | { name: 'loading'; text: string; steps?: true }
   | { name: 'failed'; message: string }
-  | { name: 'start'; data: StartData }
   | { name: 'form' }
   | { name: 'problem'; problem: ConnectProblem }
-  | { name: 'invitee'; joined: Joined }
-  | { name: 'creating'; creation: Creation }
-  | { name: 'structure'; project: ProjectId; structure: PrdStructure };
+  | { name: 'creating'; creation: Creation; projectName: string }
+  | { name: 'structure'; project: ProjectId; structure: EditedStructure };
 
-const date = (iso: string): string => iso.slice(0, 10);
-const isText = (value: unknown): value is string => typeof value === 'string';
-const idOf = ({ owner, name }: { owner: string; name: string }): ProjectId => `${owner}/${name}`;
+/** The steps that cannot be done without GitHub: choosing the place, and creating the project. */
+const NEED_GITHUB: ReadonlySet<FormPage> = new Set<FormPage>(['where', 'review']);
 
-function listOrError<T>(result: PromiseSettledResult<T[]>, keep: (item: unknown) => item is T): T[] | { error: string } {
-  if (result.status === 'rejected') return { error: messageOf(result.reason) };
-  return Array.isArray(result.value) ? result.value.filter(keep) : { error: 'Grillo could not read this list from the store.' };
+const NEW_PROJECT = 'New project';
+const NEXT_REASON_ID = 'new-project-next-reason';
+
+/** Everything the member had filled in when they left through "Open Settings". */
+interface KeptAnswers {
+  form: ProjectForm;
+  drafts: Drafts;
+  formPage: FormPage;
+  reviewSeen: boolean;
+  /** What GitHub offered last, for a question it does not answer the next time. */
+  organisations: Organisation[];
+  earlierProjects: Project[];
 }
 
-function isRecent(value: unknown): value is RecentProject {
-  const recent = value as Partial<Record<keyof RecentProject, unknown>> | null;
-  return isText(recent?.project) && PROJECT_ID.test(recent.project) && isText(recent.lastOpened);
-}
-
-function isInvitation(value: unknown): value is Invitation {
-  const invitation = value as Partial<Record<keyof Invitation, unknown>> | null;
-  const repository = invitation?.repository as { owner?: unknown; name?: unknown } | null | undefined;
-  return (
-    typeof invitation?.id === 'number' &&
-    isText(repository?.owner) &&
-    isText(repository.name) &&
-    isText(invitation.inviter) &&
-    isText(invitation.createdAt)
-  );
-}
-
-function isProject(value: unknown): value is Project {
-  const project = value as Partial<Record<keyof Project, unknown>> | null;
-  return (
-    isText(project?.id) &&
-    isText(project.name) &&
-    typeof project.archived === 'boolean' &&
-    (project.damaged === undefined || isText(project.damaged))
-  );
-}
+/** In memory only, so gone when Grillo closes; the next time the steps open they take it and go on from there. */
+let keptAnswers: KeptAnswers | null = null;
 
 function isRepositoryAccess(value: unknown): value is RepositoryAccess {
   const entry = value as Partial<Record<keyof RepositoryAccess, unknown>> | null;
@@ -142,24 +124,33 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   let actionError: string | null = null;
   /** Why the page stopped the member, shown beside the control that caused it. */
   let stepReason: string | null = null;
-  let view: View = { name: 'loading', text: 'Loading your projects…' };
+  /** The same for step 1, one reason for each of its fields. */
+  let shownIdeaReasons: IdeaReasons = {};
+  let view: View = { name: 'loading', text: 'Loading…' };
   let form: ProjectForm = newProjectForm([], null);
-  let formPage: FormPage = 'where';
+  let formPage: FormPage = 'idea';
   /** Once the review has been seen, every step offers a way straight back to it. */
   let reviewSeen = false;
+  /** Why GitHub is not connected, as it last answered; null while it is. */
+  let notConnected: IdentityFailure | null = null;
+  /** The question about the name that GitHub is answering now. */
+  let askingName: Promise<void> = Promise.resolve();
+  /** Brings the Next button of the page on screen in line with what is known of the name. */
+  let holdNext: () => void = () => undefined;
   let organisations: Organisation[] = [];
   /** Why the Owner list may be short. It lasts until the form is opened again, so Where says it each time it is drawn. */
   let ownersProblem: string | null = null;
   let repositories: RepositoryAccess[] | { error: string } = [];
   let earlierProjects: Project[] = [];
   let myLogin: string | null = null;
-  const drafts: Drafts = { invite: '', inviteError: null, domain: '' };
+  let drafts: Drafts = { invite: '', inviteError: null, domain: '', filesError: null };
 
   function show(next: View): void {
     if (disposed) return;
     view = next;
     actionError = null;
     stepReason = null;
+    shownIdeaReasons = {};
     draw();
   }
 
@@ -187,7 +178,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
 
   /** Brings the new page to the top and to the keyboard: the page before may have been scrolled a long way down. */
   function revealPage(): void {
-    const heading = root.querySelector<HTMLElement>('.page-head h3');
+    const heading = root.querySelector<HTMLElement>('.page-title h3, .page-head h3');
     if (heading) {
       heading.tabIndex = -1;
       heading.focus();
@@ -196,172 +187,220 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     document.scrollingElement?.scrollTo?.(0, 0);
   }
 
+  /** Brings the first reason into view, and the keyboard to its field: a missing answer first, then a taken name. */
   function revealReason(): void {
     root.querySelector('[data-reason]')?.scrollIntoView?.({ block: 'center' });
+    const missing = root.querySelector<HTMLElement>('[aria-invalid="true"]');
+    const taken = placeTaken(form) ? root.querySelector<HTMLElement>(`[aria-describedby~="${NAME_STATUS_ID}"]`) : null;
+    (missing ?? taken)?.focus();
   }
 
-  // ---------- Your projects and invitations ----------
+  // ---------- An existing project ----------
 
-  async function loadStart(): Promise<void> {
-    show({ name: 'loading', text: 'Loading your projects…' });
-    const [recents, projects, invitations, unstartedAgents] = await Promise.allSettled([
-      store.listRecentProjects(),
-      store.listProjects(),
-      store.listPendingInvitations(),
-      readUnstartedAgents(grillo),
-    ]);
-    const known = new Map(
-      (projects.status === 'fulfilled' && Array.isArray(projects.value) ? projects.value.filter(isProject) : []).map(
-        (project) => [project.id, project],
-      ),
-    );
-    const recentList = listOrError(recents, isRecent);
-    const rowOf = (project: ProjectId, when: string): RecentRow => ({
-      id: project,
-      name: known.get(project)?.name ?? project.slice(project.indexOf('/') + 1),
-      archived: known.get(project)?.archived ?? false,
-      when,
-      damaged: known.get(project)?.damaged ?? null,
-    });
-    // A refused start can come before the project was ever opened: it still needs a row to start again from.
-    const neverOpened = (list: readonly RecentProject[]): RecentRow[] =>
-      (unstartedAgents.status === 'fulfilled' ? unstartedAgents.value : [])
-        .filter(({ project }) => PROJECT_ID.test(project) && !list.some((recent) => recent.project === project))
-        .map(({ project, at }) => rowOf(project, `created ${date(at)}`));
-    show({
-      name: 'start',
-      data: {
-        recents: Array.isArray(recentList)
-          ? [...neverOpened(recentList), ...recentList.map(({ project, lastOpened }) => rowOf(project, `opened ${date(lastOpened)}`))]
-          : recentList,
-        invitations: listOrError(invitations, isInvitation),
-      },
-    });
+  function showUnfinished(unstarted: UnstartedAgent): void {
+    const projectName = unstarted.project.slice(unstarted.project.indexOf('/') + 1);
+    show({ name: 'creating', creation: resumeCreation({ store, grillo, now: deps.now }, unstarted), projectName });
   }
 
-  /** The refused start to try again for this project; none once the project has a map, however it came by one. */
-  async function unstartedAgentOf(project: ProjectId): Promise<UnstartedAgent | null> {
-    const unstarted = (await readUnstartedAgents(grillo)).find((entry) => entry.project === project);
-    if (!unstarted) return null;
-    const hasMap = await store.getMap(project).then(
-      () => true,
-      () => false,
+  /** The refused start "Finish set-up" was pressed for; back to Projects when it has been started since. */
+  async function loadUnfinished(project: string): Promise<void> {
+    const unstarted = await readUnstartedAgents(grillo).then(
+      (entries) => entries.find((entry) => entry.project === project),
+      () => undefined,
     );
-    if (!hasMap) return unstarted;
-    await forgetUnstartedAgent(grillo, project);
-    return null;
+    if (unstarted) showUnfinished(unstarted);
+    else toProjects();
+  }
+
+  function toProjects(): void {
+    if (!disposed) navigate(PROJECT_SCREEN);
   }
 
   function openProject(project: ProjectId): Promise<void> {
     return act(async () => {
-      const unstarted = await unstartedAgentOf(project);
+      const unstarted = await unstartedAgentOf(store, grillo, project);
       if (unstarted) {
-        show({ name: 'creating', creation: resumeCreation({ store, grillo, now: deps.now }, unstarted) });
+        showUnfinished(unstarted);
         return;
       }
       await store.openProjectFolder(project);
-      if (!disposed) navigate(MAP_SCREEN, { project });
-    });
-  }
-
-  function accept(invitation: Invitation): Promise<void> {
-    return act(async () => {
-      await store.acceptInvitation(invitation.id);
-      const last = await readLastMembership(grillo);
-      show({
-        name: 'invitee',
-        joined: {
-          invitation,
-          project: idOf(invitation.repository),
-          role: last?.role ?? '',
-          domains: [...(last?.domains ?? [])],
-          prefilledFrom: last?.project ?? null,
-        },
-      });
+      if (!disposed) navigate(LANDING_SCREEN, { project });
     });
   }
 
   // ---------- The guided steps ----------
 
-  async function openForm(mode: RepositoryMode): Promise<void> {
-    show({ name: 'loading', text: 'Loading your organisations…' });
-    const [orgs, own, repositoryList, projects, last, identity] = await Promise.allSettled([
-      store.listOrganisations(),
-      store.signedInLogin(),
-      store.listRepositories(),
-      store.listProjects(),
-      readLastMembership(grillo),
-      grillo.invoke('tools:identity', undefined),
-    ]);
-    organisations = orgs.status === 'fulfilled' && Array.isArray(orgs.value) ? orgs.value.filter(isOrganisation) : [];
-    repositories = listOrError(repositoryList, isRepositoryAccess);
-    earlierProjects = [];
-    if (projects.status === 'fulfilled' && Array.isArray(projects.value)) {
-      for (const project of projects.value.filter(isProject).filter(({ damaged }) => damaged === undefined)) {
-        try {
-          earlierProjects.push({ ...project, structure: checkedStructure(project.structure, `the structure of ${project.id}`) });
-        } catch {
-          // A project whose structure cannot be read is simply not offered as a starting point.
-        }
+  /** The projects whose sections a new one can start from; one whose structure cannot be read is not offered. */
+  function startingPoints(projects: unknown[]): Project[] {
+    const readable: Project[] = [];
+    for (const project of projects.filter(isProject).filter(({ damaged }) => damaged === undefined)) {
+      try {
+        readable.push({ ...project, structure: checkedStructure(project.structure, `the structure of ${project.id}`) });
+      } catch {
+        // Not a starting point.
       }
     }
-    const identityResult = identity.status === 'fulfilled' ? (identity.value as { ok?: unknown; identity?: { login?: unknown } }) : null;
-    myLogin = identityResult?.ok === true && isText(identityResult.identity?.login) ? identityResult.identity.login : null;
-    form = newProjectForm(
-      organisations.map((organisation) => organisation.login),
-      last.status === 'fulfilled' ? last.value : null,
-      own.status === 'fulfilled' && isText(own.value) && own.value !== '' ? own.value : null,
-    );
-    form.mode = mode;
-    form.structureOpen = mode === 'new';
-    formPage = 'where';
-    reviewSeen = false;
-    drafts.invite = '';
-    drafts.inviteError = null;
-    drafts.domain = '';
+    // The chosen one stays on offer whatever GitHub lists now: the sections on screen are a copy of it.
+    const chosen = earlierProjects.find(({ id }) => id === form.structureFrom);
+    return chosen === undefined || readable.some(({ id }) => id === chosen.id) ? readable : [...readable, chosen];
+  }
+
+  /**
+   * Asks GitHub for everything the steps offer, and whether it is connected at all. Never fails: what a question that
+   * got no answer offered before stays on offer.
+   */
+  async function readGitHub(): Promise<GitHubAnswers> {
+    const lists = Promise.allSettled([store.listOrganisations(), store.signedInLogin(), store.listRepositories(), store.listProjects()]);
+    const who = await identityOf(grillo);
+    const [orgs, own, repositoryList, projects] = await lists;
+    notConnected = who.ok ? null : who.reason;
+    myLogin = who.ok ? who.identity.login : null;
+    const orgsRead = orgs.status === 'fulfilled' && Array.isArray(orgs.value);
+    if (orgsRead) organisations = orgs.value.filter(isOrganisation);
+    repositories = listOrError(repositoryList, isRepositoryAccess);
+    if (projects.status === 'fulfilled' && Array.isArray(projects.value)) earlierProjects = startingPoints(projects.value);
     ownersProblem = null;
     if (orgs.status === 'rejected') ownersProblem = `Grillo could not list your organisations: ${messageOf(orgs.reason)}`;
     else if (own.status === 'rejected') ownersProblem = `Grillo could not read your GitHub account: ${messageOf(own.reason)}`;
+    return {
+      organisations: orgsRead ? organisations.map((organisation) => organisation.login) : null,
+      ownAccount: own.status === 'fulfilled' && isText(own.value) && own.value !== '' ? own.value : null,
+      repositories: Array.isArray(repositories) ? repositories : null,
+    };
+  }
+
+  async function openForm(): Promise<void> {
+    const kept = keptAnswers;
+    keptAnswers = null;
+    if (kept !== null) ({ form, drafts, formPage, reviewSeen, organisations, earlierProjects } = kept);
+    // What GitHub said of the name before it was disconnected, if it said anything, is asked again.
+    form.nameCheck = null;
+    show({ name: 'loading', text: 'Loading your organisations…', steps: true });
+    const [answers, last] = await Promise.all([readGitHub(), readLastMembership(grillo).catch(() => null)]);
+    form = kept === null ? newProjectForm(answers.organisations ?? [], last, answers.ownAccount) : withGitHubAnswers(form, answers);
     show({ name: 'form' });
-    if (!disposed) revealPage();
+    if (disposed) return;
+    revealPage();
+    void checkName();
+    await askAccess();
+    if (!disposed && kept !== null) revealPage();
   }
 
   function goTo(page: FormPage): void {
     formPage = page;
     if (page === 'review') reviewSeen = true;
     show({ name: 'form' });
+    if (disposed) return;
+    revealPage();
+    if (!NEED_GITHUB.has(page)) return;
+    void checkName();
+    void checkConnection();
+  }
+
+  /** Asks again on a step that needs GitHub: it may have been signed out, or connected, since the steps opened. */
+  async function checkConnection(): Promise<void> {
+    const who = await identityOf(grillo);
+    const reason = who.ok ? null : who.reason;
+    if (disposed || view.name !== 'form' || !NEED_GITHUB.has(formPage) || reason === notConnected) return;
+    if (reason === null) {
+      await act(async () => {
+        form = withGitHubAnswers(form, await readGitHub());
+      });
+      void checkName();
+      await askAccess();
+    } else {
+      notConnected = reason;
+      draw();
+    }
     if (!disposed) revealPage();
   }
 
-  /** Puts the member on this step with the reason beside the control that caused it. */
-  function stopAt(step: FormStep, reason: string): void {
-    formPage = step;
-    if (step === 'structure') form.structureOpen = true;
+  /** Leaves for the Settings page; the steps open again where they were left, with every answer. */
+  function openSettings(): void {
+    keptAnswers = { form, drafts, formPage, reviewSeen, organisations, earlierProjects };
+    navigate(SETTINGS_SCREEN);
+  }
+
+  // ---------- The name ----------
+
+  /** Asks GitHub whether the place the project would get is free, unless that is known or being asked already. */
+  function checkName(): Promise<void> {
+    const place = placeOf(form);
+    const known = nameCheckOf(form)?.state;
+    if (known === 'checking') return askingName;
+    if (place === null || notConnected !== null || known === 'free' || known === 'taken') return Promise.resolve();
+    const id = placeIdOf(place);
+    form.nameCheck = { place: id, state: 'checking' };
+    showNameCheck();
+    askingName = checkPlace(store, place).then((check) => {
+      // The name or the owner changed while GitHub was answering: that place has a question of its own.
+      if (form.nameCheck?.place !== id) return;
+      form.nameCheck = check;
+      showNameCheck();
+    });
+    return askingName;
+  }
+
+  const showsName = (page: FormPage): page is NameStep => page === 'idea' || page === 'where';
+
+  /** Says what is known of the name on the page as it stands: the member may be typing in the field beside it. */
+  function showNameCheck(): void {
+    if (disposed || view.name !== 'form' || !showsName(formPage)) return;
+    refreshNameStatus(wizard(), formPage);
+    holdNext();
+  }
+
+  // ---------- From page to page ----------
+
+  /** Puts the member on this page, with each reason beside the control that caused it and the keyboard on the first. */
+  function stopAt(page: AnswerPage): void {
+    formPage = page;
     show({ name: 'form' });
-    stepReason = reason;
+    if (page === 'idea') shownIdeaReasons = ideaReasons(form);
+    else stepReason = pageReason(form, page);
     draw();
     revealReason();
   }
 
-  /** The review, unless some step has a problem by now: then that step, saying why. */
+  /** Goes on from this page unless something on it stops the member; a name nobody asked about yet is asked about first. */
+  function leave(page: AnswerPage, go: () => void): void {
+    if (isBlocked(form, page)) {
+      stopAt(page);
+      return;
+    }
+    if (notConnected !== null || !nameCheckDue(form)) {
+      go();
+      return;
+    }
+    void act(checkName).then(() => {
+      if (disposed) return;
+      if (isBlocked(form, page)) stopAt(page);
+      else go();
+    });
+  }
+
+  /** The review, unless some page has a problem by now: then that page, saying why. */
   function toReview(): void {
     // A repository typed in full and never checked: the review must still warn when it is public.
-    if (form.mode === 'connect' && form.access.state === 'unchecked') void checkAccess();
-    const step = firstStepWithProblem(form);
-    if (step === null) goTo('review');
-    else stopAt(step, stepProblem(form, step) as string);
+    void askAccess();
+    const page = firstBlockedPage(form);
+    if (page === null) goTo('review');
+    else stopAt(page);
   }
 
   /** Next is stopped by this step's own problem and by nothing else. */
   function next(step: FormStep): void {
-    const problem = stepProblem(form, step);
-    if (problem !== null) {
-      stopAt(step, problem);
-      return;
-    }
-    const following = FORM_STEPS[FORM_STEPS.indexOf(step) + 1];
-    if (following === undefined) toReview();
-    else goTo(following);
+    const following = STEPS[STEPS.indexOf(step) + 1];
+    leave(step, following === 'review' ? toReview : () => goTo(following));
+  }
+
+  /**
+   * Asks for the access to the repository to connect when nothing is known of it, as after GitHub was connected again:
+   * the review must say who can be invited and warn of a public repository. Not while GitHub is not connected.
+   */
+  function askAccess(): Promise<void> {
+    const due = form.mode === 'connect' && form.access.state === 'unchecked' && repositoryToConnect(form.connectTo) !== null;
+    return due && notConnected === null ? checkAccess() : Promise.resolve();
   }
 
   function checkAccess(): Promise<void> {
@@ -371,7 +410,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
       draw();
       return Promise.resolve();
     }
-    const id = idOf(repository);
+    const id = placeIdOf(repository);
     return act(async () => {
       form.access = { state: 'checking' };
       draw();
@@ -403,26 +442,26 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   }
 
   function create(): Promise<void> {
-    const step = firstStepWithProblem(form);
-    if (step !== null) {
-      stopAt(step, stepProblem(form, step) as string);
+    const page = firstBlockedPage(form);
+    if (page !== null) {
+      stopAt(page);
       return Promise.resolve();
     }
     const draft = draftOf(form);
     return act(async () => {
       if ('connectRepository' in draft.repository) {
-        const repository = idOf(draft.repository.connectRepository);
+        const repository = placeIdOf(draft.repository.connectRepository);
         if (await holdsProject(repository)) {
           show({ name: 'problem', problem: { repository, kind: 'grillo-project' } });
           return;
         }
       }
-      await runCreation(startCreation({ store, grillo, now: deps.now }, draft), draft.repository);
+      await runCreation(startCreation({ store, grillo, now: deps.now }, draft), draft);
     });
   }
 
-  async function runCreation(creation: Creation, repository: ReturnType<typeof draftOf>['repository']): Promise<void> {
-    show({ name: 'creating', creation });
+  async function runCreation(creation: Creation, { projectName, repository }: ProjectDraft): Promise<void> {
+    show({ name: 'creating', creation, projectName });
     await creation.run(() => {
       if (!disposed && view.name === 'creating') draw();
     });
@@ -430,7 +469,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     if (first.state === 'failed' && 'connectRepository' in repository) {
       show({
         name: 'problem',
-        problem: { repository: idOf(repository.connectRepository), kind: 'refused', message: first.error ?? '' },
+        problem: { repository: placeIdOf(repository.connectRepository), kind: 'refused', message: first.error ?? '' },
       });
     }
   }
@@ -441,6 +480,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
       form,
       busy,
       reason: stepReason,
+      ideaReasons: shownIdeaReasons,
       organisations,
       repositories,
       earlierProjects,
@@ -449,56 +489,118 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
       redraw: draw,
       act,
       clearReason,
+      forgetIdeaReason: (field) => {
+        shownIdeaReasons = { ...shownIdeaReasons, [field]: undefined };
+      },
       clearMessages: () => {
         stepReason = null;
         actionError = null;
       },
       checkAccess,
+      nameChanged: () => {
+        showHeader();
+        showNameCheck();
+      },
+      // Not at once: a page being redrawn takes the focus from the field too, and must be whole before it changes again.
+      nameLeft: () => void Promise.resolve().then(checkName),
     };
   }
 
-  function drawStep(step: FormStep): HTMLElement[] {
+  const stripOf = (current: Step): StepStrip => ({ current, allFinished: reviewSeen, disabled: busy, open: goTo });
+
+  const backTo = (page: FormPage): HTMLElement => button('Back', { disabled: busy, onClick: () => goTo(page) });
+
+  /** What stands in place of a step that needs GitHub while GitHub is not connected; null while the step can be shown. */
+  function connectionCard(page: FormPage): HTMLElement | null {
+    return notConnected !== null && NEED_GITHUB.has(page) ? notConnectedCard(notConnected, busy, openSettings) : null;
+  }
+
+  function stepPage(step: FormStep): HTMLElement[] {
     const ctx = wizard();
-    const pages: Record<FormStep, () => [HTMLElement, HTMLElement]> = {
-      where: () => [whereHead(form.mode), whereCard(ctx)],
-      structure: () => [structureHead(), structureCard(ctx)],
-      people: () => [peopleHead(), peopleCard(ctx)],
-      idea: () => [ideaHead(), ideaCard(ctx)],
-    };
-    const [head, card] = pages[step]();
+    const words = { idea: IDEA_WORDS, people: PEOPLE_WORDS, where: WHERE_WORDS[form.mode] }[step];
     const at = FORM_STEPS.indexOf(step);
+    const back = at === 0 ? {} : { start: backTo(FORM_STEPS[at - 1]) };
+    const title = stepTitle(stripOf(step), words);
+    const unconnected = connectionCard(step);
+    if (unconnected !== null) return [title, unconnected, actionRow([], back)];
+
+    const card = { idea: ideaCard, people: peopleCard, where: whereCard }[step](ctx);
+    const nextButton = button('Next', { variant: 'primary', onClick: () => next(step) });
+    const heldReason = el('p', 'reason', [NAME_TAKEN_REASON]);
+    heldReason.id = NEXT_REASON_ID;
+    holdNext = () => {
+      const held = showsName(step) && placeTaken(form);
+      nextButton.disabled = busy || held;
+      heldReason.hidden = !held;
+      if (held) nextButton.setAttribute('aria-describedby', NEXT_REASON_ID);
+      else nextButton.removeAttribute('aria-describedby');
+    };
+    holdNext();
+    const toTheReview = button('Back to review', { disabled: busy, onClick: () => leave(step, toReview) });
     return [
-      stepProgress(step),
-      head,
+      title,
       ...(step === 'where' && ownersProblem !== null ? [note(ownersProblem, 'err')] : []),
       ...errorNote(),
       card,
-      pageActions(
-        [
-          button('Cancel', { disabled: busy, onClick: () => void loadStart() }),
-          ...(reviewSeen ? [button('Back to review', { disabled: busy, onClick: toReview })] : []),
-          button('Next', { variant: 'primary', disabled: busy, onClick: () => next(step) }),
-        ],
-        at === 0 ? [] : [button('Back', { disabled: busy, onClick: () => goTo(FORM_STEPS[at - 1]) })],
-      ),
+      actionRow([...(reviewSeen ? [toTheReview] : []), nextButton], back),
+      heldReason,
     ];
   }
 
-  function drawReview(): HTMLElement[] {
+  function reviewPage(): HTMLElement[] {
     const action = form.mode === 'new' ? 'Create project' : 'Connect and start';
+    const title = stepTitle(stripOf('review'), reviewWords(action));
+    const back = { start: backTo('where') };
+    const unconnected = connectionCard('review');
+    if (unconnected !== null) return [title, unconnected, actionRow([], back)];
     return [
-      stepProgress('review'),
-      reviewHead(action),
+      title,
       ...errorNote(),
       reviewList(wizard(), goTo),
-      pageActions(
-        [
-          button('Cancel', { disabled: busy, onClick: () => void loadStart() }),
-          button(action, { variant: 'primary', disabled: busy, onClick: () => void create() }),
-        ],
-        [button('Back', { disabled: busy, onClick: () => goTo('idea') })],
-      ),
+      actionRow([button(action, { variant: 'primary', disabled: busy, onClick: () => void create() })], back),
     ];
+  }
+
+  /** The PRD sections of the new project, opened from the review. */
+  function sectionsPage(): HTMLElement[] {
+    const done = button('Back to review', { variant: 'primary', disabled: busy, onClick: () => leave('sections', toReview) });
+    return [pageTitle({ title: SECTIONS_WORDS.title, sub: SECTIONS_WORDS.lead }), ...errorNote(), structureCard(wizard()), actionRow([done])];
+  }
+
+  function formPageParts(): HTMLElement[] {
+    if (formPage === 'review') return reviewPage();
+    return formPage === 'sections' ? sectionsPage() : stepPage(formPage);
+  }
+
+  /** Where the member is, for the header; null outside the New project steps, where the shell's own header stays. */
+  function placeInSteps(): string | null {
+    const pageWords = (page: FormPage): string =>
+      page === 'sections' ? 'PRD sections' : `Step ${STEPS.indexOf(page) + 1} of ${STEPS.length}`;
+    switch (view.name) {
+      case 'loading':
+        return view.steps ? pageWords(formPage) : null;
+      case 'creating':
+        return 'Creating';
+      case 'problem':
+        return pageWords('where');
+      case 'form':
+        return pageWords(formPage);
+      default:
+        return null;
+    }
+  }
+
+  /** The slim header: the project's name once there is one, where the member is, and Close. */
+  function showHeader(): void {
+    const place = placeInSteps();
+    if (place === null) return;
+    const name = (view.name === 'creating' ? view.projectName : form.projectName).trim();
+    deps.setHeader?.({
+      variant: 'wizard',
+      title: name === '' ? NEW_PROJECT : name,
+      step: name === '' ? place : `${NEW_PROJECT} · ${place}`,
+      onClose: toProjects,
+    });
   }
 
   // ---------- Connect: repository problems ----------
@@ -527,12 +629,13 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
             button('Check again', { small: true, disabled: busy, onClick: () => back('connect') }),
           ]);
     return [
-      stepProgress('where'),
-      pageHead("This repository can't be used as it is", 'Your other answers are safe. Sort this out, or pick another repository.'),
+      stepTitle(stripOf('where'), {
+        title: "This repository can't be used as it is",
+        lead: 'Your other answers are safe. Sort this out, or pick another repository.',
+      }),
       el('div', 'card stack', [modeSwitch('connect', busy, back), el('ul', 'rows', [row])]),
       ...errorNote(),
-      pageActions([
-        button('Cancel', { disabled: busy, onClick: () => void loadStart() }),
+      actionRow([
         button('Pick another repository', {
           disabled: busy,
           onClick: () => {
@@ -549,8 +652,15 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   function drawCreating(creation: Creation): HTMLElement[] {
     return creatingPage(creation, {
       busy,
-      backToWhere: () => goTo('where'),
-      openMap: (project) => navigate(MAP_SCREEN, { project }),
+      backToWhere: () => {
+        // Whatever was known of the name, GitHub has just refused it.
+        form.nameCheck = null;
+        goTo('where');
+      },
+      openMap: (project) => {
+        const invited = creation.invited();
+        navigate(LANDING_SCREEN, { project, ...(invited === null ? {} : justCreatedNote(invited)) });
+      },
       openAgent: (agentId) => navigate(AGENT_SCREEN, { agentId }),
       tryAgain: () =>
         void act(async () => {
@@ -559,52 +669,16 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     });
   }
 
-  // ---------- After accepting an invite ----------
-
-  function drawInvitee(joined: Joined): HTMLElement[] {
-    const save = () =>
-      act(async () => {
-        const member: unknown = await store.currentMember(joined.project);
-        const login = (member as { login?: unknown } | null)?.login;
-        if (!isText(login) || login === '') throw new Error('Grillo could not read who you are in this project.');
-        const membership = { role: joined.role.trim(), domains: cleanDomains(joined.domains) };
-        await store.updateMember(joined.project, login, membership);
-        const last: LastMembership = { project: joined.project, ...membership };
-        await saveLastMembership(grillo, last);
-        await store.openProjectFolder(joined.project);
-        if (!disposed) navigate(MAP_SCREEN, { project: joined.project });
-      });
-    return [
-      pageHead(
-        `You joined ${joined.invitation.repository.name}`,
-        `Invited by ${joined.invitation.inviter} · repository ${joined.project}. Tell Grillo your role and domains (the subjects you know about), so the right questions reach you.`,
-        badge('Invite accepted', 'ok'),
-      ),
-      el('div', 'card stack', [
-        ...roleAndDomains(
-          busy,
-          drafts,
-          joined,
-          (role) => {
-            joined.role = role;
-          },
-          (domains) => {
-            joined.domains = domains;
-            draw();
-          },
-        ),
-      ]),
-      ...errorNote(),
-      pageActions([button('Save and open the project', { variant: 'primary', disabled: busy, onClick: () => void save() })]),
-    ];
-  }
-
   // ---------- Editing the structure of an existing project ----------
 
   async function loadStructure(project: ProjectId): Promise<void> {
     show({ name: 'loading', text: 'Loading the PRD structure…' });
     try {
-      show({ name: 'structure', project, structure: checkedStructure(await store.getStructure(project), `the structure of ${project}`) });
+      show({
+        name: 'structure',
+        project,
+        structure: editedStructure(checkedStructure(await store.getStructure(project), `the structure of ${project}`)),
+      });
     } catch (error) {
       show({ name: 'failed', message: messageOf(error) });
     }
@@ -620,18 +694,21 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
         return;
       }
       void act(async () => {
+        const { project } = current;
         const structure = {
           sections: current.structure.sections.map(({ name, note: line }) => ({ name: name.trim(), note: line.trim() })),
         };
-        await store.updateStructure(current.project, structure);
-        const folder = await store.openProjectFolder(current.project);
-        await grillo.invoke('agents:start', {
-          kind: 'grilling',
-          folder,
-          firstMessage: REGENERATE_COMMAND,
-          title: agentTitle('grilling', 'PRD'),
-        });
-        if (!disposed) navigate(PRD_SCREEN, { project: current.project });
+        const sectionNames = structure.sections.map(({ name }) => name);
+        const renames = joinRenames(await readKeptRenames(grillo, project), renamedSections(current.structure), sectionNames);
+        await store.updateStructure(project, structure);
+        // Saved: the kept renames now carry this edit's, so a save again from here starts from the saved names.
+        current.structure = editedStructure(structure);
+        await keepRenames(grillo, project, renames).catch(() => undefined);
+        const folder = await store.openProjectFolder(project);
+        await startWriterWithRenames(grillo, project, { renames, reason: 'sections-changed' }, (firstMessage) =>
+          grillo.invoke('agents:start', { kind: 'grilling', folder, firstMessage, title: agentTitle('grilling', 'PRD') }),
+        );
+        if (!disposed) navigate(PRD_SCREEN, { project });
       });
     };
     return [
@@ -670,29 +747,18 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   }
 
   function draw(): void {
+    showHeader();
+    root.classList.toggle('steps', placeInSteps() !== null);
     const parts: Content[] = (() => {
       switch (view.name) {
         case 'loading':
           return [el('p', 'muted', [view.text])];
         case 'failed':
           return [pageHead("This structure can't be opened", 'Grillo could not read it. Try again from the PRD view.'), note(view.message, 'err')];
-        case 'start':
-          return [
-            ...errorNote(),
-            ...startPage(view.data, {
-              busy,
-              onNewProject: () => void openForm('new'),
-              onConnectExisting: () => void openForm('connect'),
-              onOpen: (project) => void openProject(project),
-              onAccept: (invitation) => void accept(invitation),
-            }),
-          ];
         case 'form':
-          return formPage === 'review' ? drawReview() : drawStep(formPage);
+          return formPageParts();
         case 'problem':
           return drawProblem(view.problem);
-        case 'invitee':
-          return drawInvitee(view.joined);
         case 'creating':
           return drawCreating(view.creation);
         case 'structure':
@@ -703,11 +769,14 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   }
 
   const project = params['project'];
+  const unfinished = params[UNFINISHED_PARAM];
   if (typeof project === 'string' && project !== '') {
     if (PROJECT_ID.test(project)) void loadStructure(project);
     else show({ name: 'failed', message: `'${project}' is not a project: expected owner/repository.` });
+  } else if (unfinished !== undefined) {
+    void loadUnfinished(unfinished);
   } else {
-    void loadStart();
+    void openForm();
   }
 
   return () => {

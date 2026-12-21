@@ -1,8 +1,9 @@
 /**
  * Grillo's records (PRD section 6.1), as every screen and backend sees them. Where each one lives in
  * GitHub is pinned in docs/store-layout.md. A field that may have no value is typed `| null`; nothing is
- * optional by omission, except `damaged`, which only a list item that could not be read carries. Every record
- * survives a structured clone, so it crosses IPC unchanged.
+ * optional by omission, except `damaged`, which only a list item that could not be read carries, a PRD version's
+ * `why`, left out when its file does not say, and a ticket's history (`claim`, `closedAt`, `closedBy`), which only a
+ * ticket that was read carries. Every record survives a structured clone, so it crosses IPC unchanged.
  */
 
 /**
@@ -59,6 +60,9 @@ export interface PrdStructure {
   sections: PrdSection[];
 }
 
+/** Invited until the member's own first save of their role and subjects in Grillo; joined from then on. */
+export type MemberStatus = 'invited' | 'joined';
+
 export interface Member {
   login: Login;
   /** From GitHub; null when the account has not set one. */
@@ -69,11 +73,20 @@ export interface Member {
   role: string;
   /** Free-text subject tags, kept by Grillo in the members file. */
   domains: string[];
+  /** When they were invited from Grillo; null when not recorded: the creator, or a line written before the dates. */
+  invitedAt: IsoDateTime | null;
+  /** Who invited them; null when not recorded. */
+  invitedBy: Login | null;
+  /** When they first saved their own role and subjects in Grillo; null until then, or when not recorded. */
+  joinedAt: IsoDateTime | null;
+  /** `invited` while `invitedAt` is set and `joinedAt` is not; otherwise `joined`, a line with no dates included. */
+  status: MemberStatus;
 }
 
 export interface Project extends Damage {
   /** `<owner>/<repo>`. */
   id: ProjectId;
+  /** The name its creator typed; the repository's name when none is stored. */
   name: string;
   repository: RepositoryRef;
   structure: PrdStructure;
@@ -120,6 +133,14 @@ export interface Question {
   answered: boolean;
 }
 
+/** Since when the member holding a ticket holds it, and who gave it to them (docs/store-layout.md, "Ticket history"). */
+export interface TicketClaim {
+  /** When the holder was assigned, exactly as GitHub recorded it. */
+  since: IsoDateTime;
+  /** Who did the assigning: the holder when they took it, another member when it was sent; null when GitHub names nobody. */
+  by: Login | null;
+}
+
 export interface Ticket extends Damage {
   id: TicketId;
   title: string;
@@ -140,6 +161,16 @@ export interface Ticket extends Damage {
   /** Set when the ticket was merged into another (closed as its duplicate). */
   duplicateOf: number | null;
   questions: Question[];
+  /**
+   * Since when and through whom the assignee holds the ticket. Null while the ticket is free or closed, and when
+   * GitHub's record of it cannot be read. Only `getTicket` and `listTickets` fill it: the ticket a change hands back
+   * leaves it out, as "not read here".
+   */
+  claim?: TicketClaim | null;
+  /** When the ticket was closed, exactly as GitHub recorded it; null while it is open, reopened ones included. */
+  closedAt?: IsoDateTime | null;
+  /** Who closed it; null while it is open, and when GitHub names nobody. */
+  closedBy?: Login | null;
 }
 
 /** How an answer reached the store when no member typed it in Grillo: `via:` in the comment header. */
@@ -229,6 +260,20 @@ export interface Score {
   sections: ScoreItem[];
 }
 
+/**
+ * Why a PRD version was written, one fixed word (docs/store-layout.md, `prd/v<n>.md`): every question was answered
+ * (`all-answered`), a member asked for a new one (`asked`), the sections were changed (`sections-changed`), or a
+ * member said what was wrong with the PRD (`feedback`).
+ */
+export type PrdVersionReason = 'all-answered' | 'asked' | 'sections-changed' | 'feedback';
+
+/** Why a PRD version was written and who asked for it. */
+export interface PrdVersionWhy {
+  reason: PrdVersionReason;
+  /** The member who asked; null exactly when the reason is `all-answered`: Grillo wrote it by itself. */
+  askedBy: Login | null;
+}
+
 export interface PrdVersion extends Damage {
   number: number;
   date: IsoDateTime;
@@ -238,6 +283,8 @@ export interface PrdVersion extends Damage {
   appendix: string;
   /** Null until the version is scored. */
   score: Score | null;
+  /** Left out when the version's file does not say, as one written before Grillo kept it: "not recorded". */
+  why?: PrdVersionWhy;
 }
 
 export interface Organisation {
@@ -248,8 +295,78 @@ export interface Organisation {
 export interface Invitation {
   id: number;
   repository: RepositoryRef;
+  /** The project's own name, read from the repository's GitHub description; the repository's name when it holds none. */
+  projectName: string;
   inviter: Login;
+  /** The inviter's real name on GitHub; their login when the account has none. */
+  inviterName: string;
   createdAt: IsoDateTime;
+}
+
+/**
+ * One row of "Find my projects": a Grillo project on GitHub the member's own account can already reach and that was
+ * never opened on this laptop. It is handed to the caller and kept nowhere (docs/store-layout.md, "Find my projects").
+ */
+export interface FoundProject {
+  /** `<owner>/<repo>`: what opening the project takes. */
+  id: ProjectId;
+  /** The project's own name; the repository's name when none is stored. */
+  name: string;
+  /** The account or organisation the repository sits under. */
+  owner: Login;
+  /** False only when GitHub says it is private. */
+  isPublic: boolean;
+  /** True for a closed project: its repository is archived. */
+  archived: boolean;
+}
+
+/**
+ * A GitHub account as a list of people shows it. It is looked up on GitHub when a screen asks, handed to the caller
+ * and kept nowhere (docs/store-layout.md, "People look-ups").
+ */
+export interface Person {
+  /** The GitHub name, as GitHub spells it. */
+  login: Login;
+  /** The real name on GitHub, as one plain line; null when the account has none. */
+  name: string | null;
+}
+
+/** What `checkAccounts` says of one GitHub name typed in full. */
+export interface AccountCheck {
+  /** The name as it was typed, without the spaces around it. */
+  asked: string;
+  /** The person's account; null for "no such account". */
+  account: Person | null;
+}
+
+/**
+ * What a place on GitHub (a repository) says before the member uses it, in one answer (docs/store-layout.md,
+ * "Describing a place"). Read from GitHub when asked and kept nowhere.
+ */
+export interface PlaceDescription {
+  permission: Permission;
+  /** True when a person's own account owns it, false when an organisation does. */
+  personal: boolean;
+  createdByGrillo: boolean;
+  /** False only when GitHub says it is private. */
+  isPublic: boolean;
+  /** True for a closed place: the repository is archived. */
+  archived: boolean;
+  issuesEnabled: boolean;
+  /** True when it already holds a Grillo project. */
+  holdsProject: boolean;
+  /**
+   * True when GitHub says the main branch has a protection rule, so saves may have to wait for approval as a pull
+   * request. Whether this member's save waits is known only when the save is tried: an admin may be let past the
+   * rule, and a rule may ask for no pull request.
+   */
+  mainProtected: boolean;
+  createdAt: IsoDateTime;
+  /**
+   * Who can manage the project: the owner of a personal-account project, always; the admins of an organisation
+   * project when GitHub returns them to this member, otherwise an empty list.
+   */
+  managers: Person[];
 }
 
 export interface RecentProject {

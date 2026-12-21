@@ -51,8 +51,8 @@ It takes no argument: it always scores the latest version, the PRD the members r
 ## Scoring a version
 
 1. Run grillo-wayfinder's Step 0 (`grillo-wayfinder`, "Step 0: check GitHub and the project folder"). When its
-   `git pull --ff-only` is refused, say so in one line and stop: a score written on a stale `main` may score a
-   version that is no longer the latest.
+   `git fetch origin` or `git merge --ff-only '@{upstream}'` is refused, say so in one line and stop: a score written on
+   a stale `main` may score a version that is no longer the latest.
 2. **Find the version**: the highest `n` among `.grillo/prd/v<n>.md` on `main`. There is none: say the PRD has not
    been written yet, and stop.
 3. **Read** that version (the body above the line `<!-- grillo:appendix -->`; the appendix only to look up what a
@@ -71,7 +71,8 @@ It takes no argument: it always scores the latest version, the PRD the members r
 
 ## Saving a score
 
-1. `git pull --ff-only`.
+1. `git fetch origin`, then `git merge --ff-only '@{upstream}'`. If either command fails, wait a second and run both
+   once more; only then treat the folder as not up to date.
 2. Write the score to `.grillo/prd/v<n>.score.json`, `n` being the version you scored, without a byte-order mark. A
    score already there is replaced: that is a rerun.
 3. `git add .grillo/prd/v<n>.score.json` (that file only), `git commit -m "chore(grillo): score PRD version v<n>"`

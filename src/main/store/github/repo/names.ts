@@ -7,13 +7,45 @@ import type { ProjectId, RepositoryRef } from '../../types';
 
 /** GitHub logins: letters, digits and single hyphens, never at either end. */
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9]))*$/;
+/**
+ * A GitHub name as GitHub lists it or a person types it, for a row that is only passed on: `LOGIN`'s characters plus
+ * the underscore of a company-managed account, 39 characters at most. Nothing in it can leave a `gh api` path.
+ */
+const LISTED_LOGIN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$/;
 /** GitHub repository names: letters, digits, '.', '-' and '_'. */
 const REPOSITORY_NAME = /^[A-Za-z0-9._-]+$/;
 const SOURCE_CODE = /^S([1-9]\d*)$/;
 const SESSION_ID = /^\d{4}-\d{2}-\d{2}-\d{6}$/;
 
+/** Zero-width characters (U+200B to U+200D, U+2060, U+FEFF): invisible on screen, yet they make two names differ. */
+const HIDDEN_CHARACTERS = /[\u200B-\u200D\u2060\uFEFF]/g;
+
+/** Text GitHub sent, without the hidden characters a profile may carry: every reader of a name, login or email uses it. */
+export function withoutHiddenCharacters(text: string): string {
+  return text.replace(HIDDEN_CHARACTERS, '');
+}
+
+/** Line breaks, tabs and every other control character, and the separators Unicode has for lines and paragraphs. */
+const LINE_BREAKS_AND_CONTROLS = /[\p{Cc}\p{Zl}\p{Zp}]/gu;
+/** Characters that draw nothing: zero-width ones, and those that turn the reading direction of what follows. */
+const FORMAT_CHARACTERS = /\p{Cf}/gu;
+
+/**
+ * Free text a stranger wrote on GitHub (a real name, a pull request's title) as one plain line of at most `maxLength`
+ * characters: no line breaks, control characters or characters that cannot be seen, one space between words. It
+ * stays plain text: what looks like markup in it is passed on letter for letter, for a screen to show as text.
+ */
+export function plainLine(text: string, maxLength: number): string {
+  const line = text.replace(LINE_BREAKS_AND_CONTROLS, ' ').replace(FORMAT_CHARACTERS, '').replace(/\s+/g, ' ').trim();
+  return Array.from(line).slice(0, maxLength).join('').trimEnd();
+}
+
 export function isLogin(value: unknown): value is string {
   return typeof value === 'string' && LOGIN.test(value);
+}
+
+export function isListedLogin(value: unknown): value is string {
+  return typeof value === 'string' && LISTED_LOGIN.test(value);
 }
 
 /** GitHub logins ignore case: `Ben-Example` and `ben-example` are one account. */
@@ -27,6 +59,15 @@ export function isRepositoryName(value: unknown): value is string {
 
 export function projectIdOf({ owner, name }: RepositoryRef): ProjectId {
   return `${owner}/${name}`;
+}
+
+/** How the branch of every save to a protected main begins (docs/store-layout.md, "Saves to a protected main"). */
+export const SAVE_BRANCH_OPENING = 'grillo/save-';
+const SAVE_BRANCH = new RegExp(`^${SAVE_BRANCH_OPENING}\\d+(?:-\\d+)?$`);
+
+/** True for a branch Grillo names for a save: `grillo/save-<milliseconds>`, with `-2`, `-3`… when two share a millisecond. */
+export function isSaveBranch(value: unknown): value is string {
+  return typeof value === 'string' && SAVE_BRANCH.test(value);
 }
 
 /** `<owner>/<repo>` as a repository; anything else is refused as `invalid`. */
@@ -59,6 +100,7 @@ export function sessionIdOf(date: Date): string {
 
 /** The Grillo folder's files (docs/store-layout.md), relative to the repository root, with forward slashes. */
 export const GRILLO_FILES = {
+  project: '.grillo/project.json',
   members: '.grillo/members.json',
   structure: '.grillo/structure.json',
   sources: '.grillo/sources',

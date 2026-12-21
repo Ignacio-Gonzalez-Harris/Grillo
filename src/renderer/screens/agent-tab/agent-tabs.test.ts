@@ -102,7 +102,7 @@ describe('agent tab', () => {
     expect(pty.written).toEqual(['2']);
     expect(pty.sizes).toEqual([[100, 30]]);
     expect(views[0].focusCount).toBe(1);
-    expect(root.querySelector('.titlebar .context')?.textContent).toBe('Grilling · Sample ticket 3');
+    expect(root.querySelector('.page-head h3')?.textContent).toBe('Grilling · Sample ticket 3');
   });
 
   it('keeps the same terminal, with the output it missed, when the member comes back to the tab', async () => {
@@ -145,7 +145,7 @@ describe('agent tab', () => {
     expect(pty.written).toEqual(['…sample live transcript words', '\r', 'Sample typed answer', '\r']);
   });
 
-  it('mounts controls beside the body and header panels inside the tab, for the kinds they serve, highest first', async () => {
+  it('mounts controls beside the body and status panels in the row above it, for the kinds they serve, highest first, and nothing inside the tab', async () => {
     const { grillo, startAgent } = runtime();
     const { panel } = fakeTerminalBody();
     const labelled = (text: string, overrides: Partial<TabPanel>): TabPanel => ({
@@ -160,16 +160,18 @@ describe('agent tab', () => {
         panel,
         labelled('Present', { kinds: ['grilling'], priority: 2 }),
         labelled('Recording', { kinds: ['grilling'] }),
-        labelled('Channel', { slot: 'header' }),
-        labelled('Host', { slot: 'header', kinds: ['grilling'], priority: 5 }),
+        labelled('Sample status', { slot: 'status' }),
+        labelled('Sample host status', { slot: 'status', kinds: ['grilling'], priority: 5 }),
       ]),
       grillo,
     );
     const grilling = await startAgent('grilling', 'Grilling · Sample ticket 3');
     const generic = await startAgent('generic', 'Generic · Sample note');
+    const statusParts = () => [...content(root).querySelectorAll('.agent-tab-status > .agent-tab-part')].map((el) => el.textContent);
 
-    expect(agentTab(root, grilling.id)?.querySelector('.tab-header')?.textContent).toBe('HostChannel');
-    expect(agentTab(root, generic.id)?.querySelector('.tab-header')?.textContent).toBe('Channel');
+    // The tab in the tab bar holds its name and waiting dot only: no panel is mounted inside it.
+    expect(agentTab(root, grilling.id)?.querySelector('.tab-header')?.textContent).toBe('');
+    expect(agentTab(root, generic.id)?.querySelector('.tab-header')?.textContent).toBe('');
     expect(agentTab(root, grilling.id)?.querySelector('.tab-name')?.textContent).toBe('Grilling · Sample ticket 3');
 
     shell?.navigate('agent-tab', { agentId: grilling.id });
@@ -177,29 +179,40 @@ describe('agent tab', () => {
     expect(grillingTab?.classList.contains('with-controls')).toBe(true);
     expect([...(grillingTab?.querySelectorAll('.agent-tab-control') ?? [])].map((el) => el.textContent)).toEqual(['Present', 'Recording']);
     expect(grillingTab?.querySelector('.agent-tab-body .agent-terminal')).not.toBeNull();
+    expect(statusParts()).toEqual(['Sample host status', 'Sample status']);
 
     shell?.navigate('agent-tab', { agentId: generic.id });
     expect(content(root).querySelector('.agent-tab')?.classList.contains('with-controls')).toBe(false);
     expect(content(root).querySelector('.agent-tab-controls')).toBeNull();
+    expect(statusParts()).toEqual(['Sample status']);
   });
 
-  it('puts above and aside panels around the body, and a tab that fills neither has neither slot', async () => {
+  it('puts above, status and aside panels around the body, the status row directly above it, and a tab that fills none has none of the slots', async () => {
     const { grillo, startAgent } = runtime();
     const { panel } = fakeTerminalBody();
-    const part = (slot: 'above' | 'aside', label: string, priority: number): TabPanel => ({
+    const part = (slot: 'above' | 'aside' | 'status', label: string, priority: number): TabPanel => ({
       kinds: ['grilling'],
       slot,
       priority,
       mount: (el) => void (el.textContent = label),
     });
-    const root = open(screenWith([panel, part('above', 'Question', 1), part('aside', 'Note', 1), part('aside', 'Questions', 2)]), grillo);
+    const root = open(
+      screenWith([panel, part('status', 'Status', 1), part('above', 'Question', 1), part('aside', 'Note', 1), part('aside', 'Questions', 2)]),
+      grillo,
+    );
     const grilling = await startAgent('grilling', 'Grilling · Sample ticket 3');
     const generic = await startAgent('generic', 'Generic · Sample note');
 
     shell?.navigate('agent-tab', { agentId: grilling.id });
     const tab = content(root).querySelector('.agent-tab') as HTMLElement;
-    expect([...tab.children].map((slot) => slot.className)).toEqual(['agent-tab-above stack', 'agent-tab-body', 'agent-tab-aside stack']);
+    expect([...tab.children].map((slot) => slot.className)).toEqual([
+      'agent-tab-above stack',
+      'agent-tab-status row',
+      'agent-tab-body',
+      'agent-tab-aside stack',
+    ]);
     expect(tab.querySelector('.agent-tab-above')?.textContent).toBe('Question');
+    expect(tab.querySelector('.agent-tab-status')?.textContent).toBe('Status');
     expect([...(tab.querySelector('.agent-tab-aside')?.children ?? [])].map((el) => el.textContent)).toEqual(['Questions', 'Note']);
 
     shell?.navigate('agent-tab', { agentId: generic.id });
@@ -285,9 +298,9 @@ describe('agent tab', () => {
   it("takes an agent's panels down when it stops, and says so if its tab is opened after", async () => {
     const { grillo, startAgent } = runtime();
     const { panel, views } = fakeTerminalBody();
-    const headerGone = vi.fn();
-    const header: TabPanel = { kinds: 'all', slot: 'header', priority: 1, mount: () => ({ dispose: headerGone }) };
-    const root = open(screenWith([panel, header]), grillo);
+    const statusGone = vi.fn();
+    const status: TabPanel = { kinds: 'all', slot: 'status', priority: 1, mount: () => ({ dispose: statusGone }) };
+    const root = open(screenWith([panel, status]), grillo);
     const { id } = await startAgent('task', 'Task · Sample ticket 5');
     shell?.navigate('agent-tab', { agentId: id });
 
@@ -295,7 +308,7 @@ describe('agent tab', () => {
     shell?.navigate('agent-tab', { agentId: id });
 
     expect(views[0].disposed).toBe(true);
-    expect(headerGone).toHaveBeenCalledTimes(1);
+    expect(statusGone).toHaveBeenCalledTimes(1);
     expect(agentTab(root, id)).toBeNull();
     expect(content(root).textContent).toBe('This agent is not running.');
   });
@@ -308,7 +321,7 @@ describe('agent tab', () => {
       { kinds: 'all', slot: 'controls', priority: 3, mount: () => { throw new Error('made-up mount failure'); } },
       { kinds: 'all', slot: 'controls', priority: 2, mount: () => 42 as never },
       { kinds: 'all', slot: 'controls', priority: 1, mount: () => ({ shown: 'yes', dispose: null }) as never },
-      { kinds: 'all', slot: 'header', priority: 1, mount: () => ({ shown: () => { throw new Error('made-up show failure'); } }) },
+      { kinds: 'all', slot: 'status', priority: 1, mount: () => ({ shown: () => { throw new Error('made-up show failure'); } }) },
     ];
     const root = open(screenWith([panel, ...broken]), grillo);
     const { id, pty } = await startAgent('grilling', 'Grilling · Sample ticket 3');
@@ -322,13 +335,14 @@ describe('agent tab', () => {
     expect(error).toHaveBeenCalledWith(`A tab panel of agent ${id} failed to show; the rest of the tab still works.`, expect.any(Error));
   });
 
-  it('ignores agent list entries that are not agents, and opens each agent once', () => {
+  it('ignores agent list entries that are not agents, opens each agent once, and never asks the shell for a place inside the tab', () => {
     const { panel, views } = fakeTerminalBody();
     let tell: (agents: readonly AgentInfo[]) => void = () => undefined;
+    const agentTabHeader = vi.fn(() => undefined);
     const shellContext: ShellContext = {
       grillo: runtime().grillo,
       navigate: () => undefined,
-      agentTabHeader: () => undefined,
+      agentTabHeader,
       onAgentTabs: (listener) => {
         tell = listener;
         return () => undefined;
@@ -341,6 +355,7 @@ describe('agent tab', () => {
     tell([null, 'a1', 42, {}, { id: '', kind: 'grilling' }, { id: 'a2', kind: 'wizard' }, { id: 7, kind: 'task' }, good, good] as never);
 
     expect(views).toHaveLength(1);
+    expect(agentTabHeader).not.toHaveBeenCalled();
     const el = document.createElement('div');
     tabs.show(el, 'a2');
     expect(el.textContent).toBe('This agent is not running.');
@@ -359,7 +374,8 @@ describe('agent tab', () => {
     expect(content(root).querySelector('.agent-tab-body .agent-terminal-screen .xterm')).not.toBeNull();
     expect(typeBoxInput(root)).not.toBeNull();
     // The fixture tab-panel.ts (src/renderer/app/__fixtures__/screens/fixture-panels/) is found by discovery.
-    expect(agentTab(root, id)?.querySelector('.tab-header')?.textContent).toBe('Fixture header');
+    expect(content(root).querySelector('.agent-tab-status')?.textContent).toBe('Fixture status');
+    expect(agentTab(root, id)?.querySelector('.tab-header')?.textContent).toBe('');
     expect(content(root).querySelector('.agent-tab-control')?.textContent).toBe('Fixture controls');
   });
 });

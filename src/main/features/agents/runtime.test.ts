@@ -1,6 +1,10 @@
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_ID_VARIABLE, type AgentInfo, type StartAgentRequest } from '../../../shared/agents';
 import { FakePty } from './fake-pty';
+import { finishedFileOf } from './finished-file';
 import {
   ClaudeNotFoundError,
   createAgentRuntime,
@@ -72,7 +76,7 @@ describe('agent runtime', () => {
     expect(ptys[0].args).toEqual([]);
     // The agent's skills read the id to say which tab holds what (grillo-meeting, "Holding a ticket in this session").
     expect(ptys[0].options.env).toEqual({ PATH: '/opt/made-up/bin', [AGENT_ID_VARIABLE]: id });
-    const expected = { id, kind: 'grilling', title: 'Grilling · Login flow', folder: request.folder, waiting: false };
+    const expected = { id, kind: 'grilling', title: 'Grilling · Login flow', folder: request.folder, waiting: false, state: 'working' };
     expect(runtime.list()).toEqual([expected]);
     expect(lists.at(-1)).toEqual([expected]);
   });
@@ -195,6 +199,150 @@ describe('agent runtime', () => {
     ptys[0].print('more output');
     expect(waiting()).toBe(false);
     expect(lists.at(-1)?.[0].waiting).toBe(false);
+  });
+
+  describe('what the agent says it is doing', () => {
+    /** A question the agent asks, as Claude Code draws it: a numbered list, the glyph beside the first option. */
+    const NUMBERED_LIST = `${RULE}\r\n Which colour should the sample app use?\r\n ❯ 1. Red\r\n   2. Blue\r\n Enter to select · Esc to cancel`;
+    /** A made-up project folder: only its .git folder matters to the finished file. */
+    let project: string;
+
+    beforeEach(() => {
+      project = mkdtempSync(join(tmpdir(), 'grillo-agent-state-'));
+      mkdirSync(join(project, '.git'));
+    });
+    afterEach(() => {
+      rmSync(project, { recursive: true, force: true });
+    });
+
+    async function agentIn(extra: Partial<StartAgentRequest> = {}) {
+      const started = setup();
+      const id = await started.runtime.startAgent({ ...request, folder: project, firstMessage: '', ...extra });
+      const finishedFile = finishedFileOf(project, id) ?? '';
+      return {
+        ...started,
+        pty: started.ptys[0],
+        finishedFile,
+        /** What the agent's record says, as the list and the latest list-changed event both carry it. */
+        says() {
+          const { state, asks, waiting } = started.runtime.list()[0];
+          expect(started.lists.at(-1)?.[0]).toMatchObject({ state, waiting });
+          expect(started.lists.at(-1)?.[0].asks).toBe(asks);
+          return { state, asks, waiting };
+        },
+        /** The agent says it has finished, as its skill's closing step does. */
+        sayFinished(content = '') {
+          mkdirSync(dirname(finishedFile), { recursive: true });
+          writeFileSync(finishedFile, content);
+        },
+        goQuiet: () => vi.advanceTimersByTime(WAITING_AFTER_MS),
+      };
+    }
+
+    it('is working from the start and while it prints, asking nothing', async () => {
+      const { pty, says } = await agentIn();
+
+      expect(says()).toEqual({ state: 'working', asks: undefined, waiting: false });
+      pty.print(READY_PROMPT);
+      vi.advanceTimersByTime(WAITING_AFTER_MS - 1);
+      expect(says()).toEqual({ state: 'working', asks: undefined, waiting: false });
+    });
+
+    it('needs the person, asking for text, once it is quiet at the plain prompt', async () => {
+      const { pty, says, goQuiet } = await agentIn();
+
+      pty.print(READY_PROMPT);
+      goQuiet();
+
+      expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+    });
+
+    it('needs the person, asking for a choice, once it is quiet with a numbered list on the screen', async () => {
+      const { pty, says, goQuiet } = await agentIn();
+
+      pty.print(READY_PROMPT + NUMBERED_LIST);
+      goQuiet();
+
+      expect(says()).toEqual({ state: 'needs-you', asks: 'choice', waiting: true });
+    });
+
+    it('has finished when its finished file is there as it goes quiet, even one written while it still printed', async () => {
+      const { pty, says, sayFinished, goQuiet, finishedFile } = await agentIn();
+
+      pty.print(READY_PROMPT);
+      sayFinished();
+      pty.print('Sample closing words.');
+      expect(existsSync(finishedFile)).toBe(true);
+      goQuiet();
+
+      expect(says()).toEqual({ state: 'finished', asks: undefined, waiting: true });
+    });
+
+    it('needs the person, not finished, when a numbered list is on the screen beside the finished file', async () => {
+      const { pty, says, sayFinished, goQuiet } = await agentIn();
+
+      pty.print(READY_PROMPT + NUMBERED_LIST);
+      sayFinished();
+      goQuiet();
+
+      expect(says()).toEqual({ state: 'needs-you', asks: 'choice', waiting: true });
+    });
+
+    it.each([
+      ['a word', 'finished'],
+      ['markup', '<img src=x onerror=alert(1)>'],
+      ['control and invisible characters', '\u0000\u001b[2J\u200b'],
+    ])('needs the person, not finished, when the finished file holds %s, and shows none of it', async (_what, content) => {
+      const { pty, says, sayFinished, goQuiet, runtime, output } = await agentIn();
+
+      pty.print(READY_PROMPT);
+      sayFinished(content);
+      goQuiet();
+
+      expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+      expect(JSON.stringify([runtime.list(), output])).not.toContain(JSON.stringify(content).slice(1, -1));
+    });
+
+    it.each([
+      ['finished', true, 'finished'],
+      ['needs-you', false, 'needs-you'],
+    ] as const)('goes back to working on new output after %s, and the finished file is gone', async (_from, finishedFirst, state) => {
+      const { pty, says, sayFinished, goQuiet, finishedFile } = await agentIn();
+      pty.print(READY_PROMPT);
+      if (finishedFirst) sayFinished();
+      goQuiet();
+      expect(says().state).toBe(state);
+      // Written, or still there, while the agent is quiet: the work that follows is not the work it spoke of.
+      sayFinished();
+
+      pty.print('Sample new output.');
+
+      expect(says()).toEqual({ state: 'working', asks: undefined, waiting: false });
+      expect(existsSync(finishedFile)).toBe(false);
+      goQuiet();
+      expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+    });
+
+    it("repeats a generic agent's purpose in its record, and leaves it out when the request names none", async () => {
+      const filing = await agentIn({ kind: 'generic', title: 'Sample customer email', purpose: 'filing' });
+      const plain = await agentIn({ kind: 'generic', title: 'Sample note' });
+
+      expect(filing.runtime.list()[0]).toMatchObject({ kind: 'generic', purpose: 'filing' });
+      expect(filing.lists.at(-1)?.[0].purpose).toBe('filing');
+      expect('purpose' in plain.runtime.list()[0]).toBe(false);
+    });
+
+    it.each([
+      ['an unknown purpose', { kind: 'generic', purpose: 'no-such-purpose' }],
+      ['a purpose that is no text', { kind: 'generic', purpose: 7 }],
+      ['a null purpose', { kind: 'generic', purpose: null }],
+      ['a purpose on an agent that is not generic', { kind: 'grilling', purpose: 'filing' }],
+    ])('refuses a start request with %s, starting nothing', async (_what, extra) => {
+      const { runtime, ptys } = setup();
+
+      await expect(runtime.startAgent({ ...request, ...extra } as unknown as StartAgentRequest)).rejects.toThrow('Invalid agent start request');
+      expect(ptys).toEqual([]);
+    });
   });
 
   it('renames an agent with setTitle', async () => {
@@ -364,6 +512,232 @@ describe('agent runtime', () => {
     ptys[0].print(READY_PROMPT);
 
     await expect(runtime.ready(id)).resolves.toBeUndefined();
+  });
+
+  describe('a choice menu on the screen', () => {
+    /** A question the agent asks, as Claude Code draws it: numbered options, the first one picked, below a rule. */
+    const QUESTION_MENU =
+      `${RULE}\r\n Which database should the sample app use?\r\n\x1b[1C❯ 1. Postgres\r\n   2. SQLite\r\n` +
+      '   3. Type something.\r\n Enter to select · ↑/↓ to navigate · Esc to cancel';
+    /** A question the agent asks with its options described, the glyph beside the option `picked`. */
+    function officeMenu(picked: number): string {
+      const options = [
+        ['First floor (Recommended)', 'Small rooms, low risk.'],
+        ['Ground floor', 'Tests the busiest rooms.'],
+        ['Whole building at once', 'All four rooms on one day.'],
+        ['Type something else'],
+      ];
+      const lines = options.map(([option, description], at) => {
+        const line = `${at + 1 === picked ? ' ❯' : '  '} ${at + 1}. ${option}\r\n`;
+        return description === undefined ? line : `${line}      ${description}\r\n`;
+      });
+      return (
+        ' Ask · First office\r\n Which part of the office should get the app first?\r\n' +
+        `${lines.join('')} ↑/↓ to navigate · enter to select · esc to cancel`
+      );
+    }
+    /** The folder-trust question with its numbered options. */
+    const NUMBERED_TRUST_MENU =
+      `${RULE}\r\n Do you trust the files in this folder?\r\n /home/ada/demo-project\r\n` +
+      ' ❯ 1. Yes, proceed\r\n   2. No, exit\r\n Enter to confirm · Esc to exit';
+    /** Claude Code asking leave to run a command. */
+    const PERMISSION_PROMPT =
+      `${RULE}\r\n Bash command\r\n   npm test\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n` +
+      "   2. Yes, and don't ask again for npm test commands in /home/ada/demo-project\r\n" +
+      '   3. No, and tell Claude what to do differently (esc)';
+    /** Every real menu: each counts as a menu, whatever Grillo typed or sent before it. */
+    const REAL_MENUS: [string, string][] = [
+      ['a question with numbered options', QUESTION_MENU],
+      ['a question with described options', officeMenu(1)],
+      ['the folder-trust question', NUMBERED_TRUST_MENU],
+      ['a permission prompt', PERMISSION_PROMPT],
+    ];
+    /** Claude Code's spinner redrawn above the input box, its token count a decimal. */
+    const SPINNER = '\x1b[4A✻ Thinking… (3s · ↓ 2.1k tokens · esc to interrupt)';
+
+    async function readyAgent() {
+      const started = setup();
+      const id = await started.runtime.startAgent({ ...request, firstMessage: '' });
+      started.ptys[0].print(READY_PROMPT);
+      return { ...started, id, pty: started.ptys[0] };
+    }
+
+    it.each([
+      ['the input box', READY_PROMPT, false],
+      ['the input box redrawn around typed text, without its rule', `${READY_PROMPT}\x1b[2K❯ Sample answer 1. first`, false],
+      ['a question with numbered options', `${READY_PROMPT}${QUESTION_MENU}`, true],
+      ['a question with described options, the first picked', `${READY_PROMPT}${officeMenu(1)}`, true],
+      ['the same with a middle option picked', `${READY_PROMPT}${officeMenu(3)}`, true],
+      ['the same with the last option picked', `${READY_PROMPT}${officeMenu(4)}`, true],
+      ['the folder-trust question', NUMBERED_TRUST_MENU, true],
+      ['a permission prompt', `${READY_PROMPT}${PERMISSION_PROMPT}`, true],
+      ['the next option picked with the arrow keys, only that line redrawn', `${QUESTION_MENU}\x1b[2A\x1b[2K❯ 2. SQLite`, true],
+      ['the input box again once the question has gone', `${QUESTION_MENU}${READY_PROMPT}`, false],
+      ['a spinner with a decimal token count', `${READY_PROMPT}\r\n${SPINNER}`, false],
+    ])('is told apart from the input box: %s', async (_case, screen, menu) => {
+      const { runtime, id, pty } = await readyAgent();
+
+      pty.print(screen);
+
+      expect(runtime.showsMenu(id)).toBe(menu);
+    });
+
+    it.each(REAL_MENUS)('counts as soon as its first option shows, its options arriving in two chunks: %s', async (_case, menu) => {
+      const { runtime, id, pty } = await readyAgent();
+      const secondOption = menu.indexOf(' 2. ');
+
+      pty.print(menu.slice(0, secondOption));
+      const afterFirstChunk = runtime.showsMenu(id);
+      pty.print(menu.slice(secondOption));
+
+      expect([afterFirstChunk, runtime.showsMenu(id)]).toEqual([true, true]);
+    });
+
+    it.each([
+      ['two numbers on one line', '2. Ground floor, then 3. top floor.'],
+      ['two numbered lines', '1. The first floor.\n2. The ground floor.'],
+      ['a version-like start', '1.2.3 is the version we ship.'],
+    ])('never takes a line it typed for one, half-typed, whole or just sent, a spinner count after it: %s', async (_case, text) => {
+      const { runtime, id, pty } = await readyAgent();
+      const shown = text.replace(/\n/g, '\r\n  ');
+      const half = Math.ceil(shown.length / 2);
+      const seen: boolean[] = [];
+
+      runtime.write(id, text);
+      pty.print(`\x1b[2K❯ ${shown.slice(0, half)}`);
+      seen.push(runtime.showsMenu(id));
+      pty.print(`${shown.slice(half)}\r\n  ? for shortcuts${SPINNER}`);
+      seen.push(runtime.showsMenu(id));
+      runtime.write(id, '\r');
+      pty.print(`\x1b[2K❯ ${shown}\r\n${SPINNER}`);
+      seen.push(runtime.showsMenu(id));
+
+      expect(seen).toEqual([false, false, false]);
+    });
+
+    it.each(REAL_MENUS)('still counts right after a numbered line it typed was sent: %s', async (_case, menu) => {
+      const { runtime, id, pty } = await readyAgent();
+
+      runtime.write(id, '1. Yes');
+      runtime.write(id, '\r');
+      pty.print(menu);
+
+      expect(runtime.showsMenu(id)).toBe(true);
+    });
+
+    it.each([
+      ...REAL_MENUS.flatMap(([name, menu]): [string, string, string][] => [
+        [`"1" unsent, then ${name}`, '1', menu],
+        [`"1." unsent, then ${name}`, '1.', menu],
+      ]),
+      ['the first option\'s label unsent, then a question with it', '1. First floor', officeMenu(1)],
+    ])('still counts, and is dismissed with Esc, after text Grillo typed that it begins with: %s', async (_case, typed, menu) => {
+      const { runtime, id, pty } = await readyAgent();
+      runtime.write(id, typed);
+      pty.print(`\x1b[2K❯ ${typed}`);
+
+      pty.print(menu);
+      const shows = runtime.showsMenu(id);
+      void runtime.dismissMenu(id);
+
+      expect(shows).toBe(true);
+      expect(pty.written).toEqual([typed, '\x1b']);
+    });
+
+    it('takes a line Grillo typed after the person pressed Enter by hand for no menu: the person\'s Enter forgot the text before', async () => {
+      const { runtime, id, pty } = await readyAgent();
+      runtime.write(id, 'Sample words');
+      runtime.keystrokes(id, '\r');
+
+      runtime.write(id, '2. Ground floor, then 3. top floor.');
+      pty.print('\x1b[2K❯ 2. Ground floor, then 3. top floor.');
+      void runtime.dismissMenu(id);
+
+      expect(runtime.showsMenu(id)).toBe(false);
+      expect(pty.written).toEqual(['Sample words', '\r', '2. Ground floor, then 3. top floor.']);
+    });
+
+    it('takes a line Grillo typed for no menu after a focus report from the terminal view, which changes nothing', async () => {
+      const { runtime, id, pty } = await readyAgent();
+      runtime.write(id, '2. Ground floor, then 3. top floor.');
+      pty.print('\x1b[2K❯ 2. Ground floor, then 3. top floor.');
+
+      runtime.keystrokes(id, '\x1b[I');
+      runtime.keystrokes(id, '\x1b[O');
+      void runtime.dismissMenu(id);
+
+      expect(runtime.showsMenu(id)).toBe(false);
+      expect(pty.written).toEqual(['2. Ground floor, then 3. top floor.', '\x1b[I', '\x1b[O']);
+    });
+
+    it('is dismissed with Esc, and the call resolves only once the screen has gone quiet', async () => {
+      const { runtime, id, pty } = await readyAgent();
+      pty.print(QUESTION_MENU);
+      let dismissed = false;
+
+      const dismissing = runtime.dismissMenu(id).then(() => {
+        dismissed = true;
+      });
+      expect(pty.written).toEqual(['\x1b']);
+      await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS - 1);
+      pty.print(READY_PROMPT);
+      await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS - 1);
+      expect(dismissed).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await dismissing;
+
+      expect(dismissed).toBe(true);
+      expect(pty.written).toEqual(['\x1b']);
+    });
+
+    it('is dismissed before a sent message (done, an imported transcript) is typed, so it is never taken as the answer', async () => {
+      const { runtime, id, pty } = await readyAgent();
+      pty.print(QUESTION_MENU);
+
+      const sending = runtime.send(id, 'done');
+      expect(pty.written).toEqual(['\x1b']);
+      pty.print(READY_PROMPT);
+      await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+      expect(pty.written).toEqual(['\x1b', 'done']);
+      pty.print(`${RULE}❯ done`);
+      await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+      await sending;
+
+      expect(pty.written).toEqual(['\x1b', 'done', '\r']);
+    });
+
+    it('is never dismissed when none shows: no Esc reaches a running turn', async () => {
+      const { runtime, id, pty } = await readyAgent();
+      pty.print(`${RULE}❯ \r\n✻ Thinking… (esc to interrupt)`);
+
+      await runtime.dismissMenu(id);
+
+      expect(pty.written).toEqual([]);
+    });
+
+    it('tells when it has closed, at once when none shows, and refuses once the agent ends', async () => {
+      const { runtime, id, pty } = await readyAgent();
+      await expect(runtime.menuClosed(id)).resolves.toBeUndefined();
+      let closed = false;
+
+      pty.print(QUESTION_MENU);
+      const closing = runtime.menuClosed(id).then(() => {
+        closed = true;
+      });
+      pty.print(`\x1b[2A\x1b[2K❯ 2. SQLite`);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(closed).toBe(false);
+      pty.print(READY_PROMPT);
+      await closing;
+      expect(closed).toBe(true);
+
+      pty.print(QUESTION_MENU);
+      const lost = runtime.menuClosed(id);
+      const quieting = runtime.dismissMenu(id);
+      pty.exit(1);
+      await expect(lost).rejects.toThrow(`The agent '${id}' has gone`);
+      await expect(quieting).rejects.toThrow(`The agent '${id}' has gone`);
+    });
   });
 
   it('refuses readiness for an agent that ends before it is ready, and for an unknown agent', async () => {

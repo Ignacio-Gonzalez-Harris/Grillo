@@ -14,7 +14,7 @@ describe('tab-panel discovery', () => {
 
     expect(panels.panelsFor('grilling', 'controls')).toHaveLength(1);
     expect(panels.panelsFor('generic', 'controls')).toEqual([]);
-    expect(panels.panelsFor('research', 'header')).toHaveLength(1);
+    expect(panels.panelsFor('research', 'status')).toHaveLength(1);
     expect(panels.bodyFor('grilling')).toBe(terminal);
   });
 
@@ -22,14 +22,26 @@ describe('tab-panel discovery', () => {
     const low = panel({ priority: -1 });
     const early = panel({ kinds: ['grilling', 'generic'] });
     const late = panel({});
-    const header = panel({ slot: 'header', kinds: ['support'] });
+    const status = panel({ slot: 'status', kinds: ['support'] });
 
-    const panels = registerTabPanels({ [at('zeta')]: { default: [late, header] }, [at('alpha')]: { default: early }, [at('mid')]: { default: low } }, [terminal]);
+    const panels = registerTabPanels({ [at('zeta')]: { default: [late, status] }, [at('alpha')]: { default: early }, [at('mid')]: { default: low } }, [terminal]);
 
     expect(panels.panelsFor('grilling', 'controls')).toEqual([early, late, low]);
     expect(panels.panelsFor('task', 'controls')).toEqual([late, low]);
-    expect(panels.panelsFor('support', 'header')).toEqual([header]);
-    expect(panels.panelsFor('task', 'header')).toEqual([]);
+    expect(panels.panelsFor('support', 'status')).toEqual([status]);
+    expect(panels.panelsFor('task', 'status')).toEqual([]);
+  });
+
+  it.each([
+    ['as its only panel', (retired: unknown) => retired],
+    ['among panels that are fine', (retired: unknown) => [panel({}), retired]],
+  ])("refuses a tab-panel.ts that still registers a 'header' panel %s, naming its folder: nothing is drawn inside a tab any more", (_case, exported) => {
+    const retired = { ...panel({}), slot: 'header' };
+
+    expect(() => registerTabPanels({ [at('old-screen')]: { default: exported(retired) } }, [terminal])).toThrow(
+      "Folder 'old-screen' registers a 'header' panel in its tab-panel.ts: nothing is drawn inside an agent's tab any more. " +
+        "Use 'status', the row above the terminal or the chat, instead",
+    );
   });
 
   it('offers a slot above the body and a right-hand column, by kind and priority like the controls', () => {

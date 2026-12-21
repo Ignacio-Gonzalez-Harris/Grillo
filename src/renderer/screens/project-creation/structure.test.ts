@@ -5,12 +5,15 @@ import { StoreError } from '../../../shared/store';
 import {
   addSection,
   checkedStructure,
+  editedStructure,
   moveSection,
   removeSection,
+  renamedSections,
   renameSection,
   setSectionNote,
   structureProblem,
   structureProblemRow,
+  type EditedStructure,
 } from './structure';
 
 // Made-up section names only.
@@ -85,5 +88,30 @@ describe('a structure read from the store', () => {
 
     expect(read).toThrow(StoreError);
     expect(read).toThrow('Grillo could not read the structure of example-org/sample-project-1');
+  });
+});
+
+describe('the sections renamed since the structure was loaded', () => {
+  it.each([
+    ['no edit', (structure: EditedStructure) => structure, []],
+    ['only a note changed', (structure: EditedStructure) => setSectionNote(structure, 0, 'A new note'), []],
+    ['a section added and named', (structure: EditedStructure) => renameSection(addSection(structure), 3, 'Sample added section'), []],
+    [
+      'a renamed section whose note also changed',
+      (structure: EditedStructure) => setSectionNote(renameSection(structure, 1, 'Sample renamed section'), 1, 'A new note'),
+      [['Sample section 2', 'Sample renamed section']],
+    ],
+    [
+      'a row renamed after being moved, beside a removed and an added one',
+      (structure: EditedStructure) =>
+        renameSection(addSection(removeSection(moveSection(structure, 2, -1), 0)), 0, ' Sample renamed section '),
+      [['Sample section 3', 'Sample renamed section']],
+    ],
+  ])('follows each row, not its place: %s', (_case, edit, renames) => {
+    expect(renamedSections(edit(editedStructure(THREE)))).toEqual(renames);
+  });
+
+  it('names no rename in a structure that was never loaded, such as the new-project form', () => {
+    expect(renamedSections(renameSection(THREE, 0, 'Sample renamed section'))).toEqual([]);
   });
 });

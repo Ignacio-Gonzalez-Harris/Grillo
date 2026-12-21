@@ -1,0 +1,1 @@
+The meeting now knows whether it is recording, paused by a person or stopped by itself, and since when; pausing no longer drops Listen or sends the words in the agent's box, so a break costs no answer.

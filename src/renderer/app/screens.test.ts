@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadScreens, registerScreens } from './screens';
+import { headerOf, loadScreens, navItemOf, registerScreens } from './screens';
 
 const mount = () => undefined;
 
@@ -19,6 +19,9 @@ describe('screen discovery', () => {
     ['no title', { id: 'x', mount }],
     ['no mount function', { id: 'x', title: 'T', mount: 'not a function' }],
     ['a start that is not a function', { id: 'x', title: 'T', mount, start: 'soon' }],
+    ['an unknown header', { id: 'x', title: 'T', mount, header: 'sidebar' }],
+    ['an unknown navigation item', { id: 'x', title: 'T', mount, navItem: 'Settings' }],
+    ['an own page title that is not true or false', { id: 'x', title: 'T', mount, ownPageTitle: 'yes' }],
     ['nothing at all', null],
   ])('names the folder whose index.ts exports %s', (_case, module) => {
     expect(() => registerScreens({ '/src/renderer/screens/broken/index.ts': module })).toThrow(
@@ -33,5 +36,33 @@ describe('screen discovery', () => {
     };
 
     expect(() => registerScreens(modules)).toThrow("Screen id 'same' is registered by both 'one' and 'two'");
+  });
+});
+
+describe('the header and navigation item of a screen', () => {
+  const declared = { id: 'sample-steps', title: 'Sample steps', mount, header: 'wizard', navItem: 'people' } as const;
+
+  it('accepts a header variant and a navigation item a screen declares', () => {
+    const screen = registerScreens({ '/src/renderer/screens/sample-steps/index.ts': declared }).get('sample-steps');
+
+    expect([headerOf('sample-steps', screen), navItemOf('sample-steps', screen)]).toEqual(['wizard', 'people']);
+  });
+
+  it.each([
+    ['projects', 'app', undefined],
+    ['project-creation', 'app', undefined],
+    ['setup-check', 'project', 'settings'],
+    ['settings', 'project', 'settings'],
+    ['support-agent', 'project', 'help'],
+    ['help', 'project', 'help'],
+    ['map', 'project', 'map'],
+    ['tickets', 'project', 'tickets'],
+    ['prd', 'project', 'prd'],
+    ['own-time', 'project', 'tickets'],
+    ['agent-tab', 'project', undefined],
+  ])('gives the existing screen %s the header %s and the navigation item %s when it declares none', (id, header, navItem) => {
+    const screen = { id, title: 'Sample', mount };
+
+    expect([headerOf(id, screen), navItemOf(id, screen)]).toEqual([header, navItem]);
   });
 });

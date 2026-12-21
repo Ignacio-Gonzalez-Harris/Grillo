@@ -46,7 +46,7 @@ describe('agent IPC channels', () => {
     ptys[0].print('claude says hi');
 
     expect(output).toEqual([{ id, data: 'claude says hi' }]);
-    expect(lists.at(-1)).toEqual([{ id, kind: 'task', title: request.title, folder: request.folder, waiting: false }]);
+    expect(lists.at(-1)).toEqual([{ id, kind: 'task', title: request.title, folder: request.folder, waiting: false, state: 'working' }]);
     await expect(grillo.invoke('agents:list', undefined)).resolves.toEqual(lists.at(-1));
   });
 
@@ -127,6 +127,17 @@ describe('agent IPC channels with GRILLO_AGENT_RUNTIME unset', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it("never remembers the person's keys from the terminal view as text Grillo typed, so a menu after them still counts", async () => {
+    const { grillo, ptys, runtime } = connectDefault();
+    const id = await grillo.invoke('agents:start', request);
+    ptys[0].print('──────\r\n❯ ');
+
+    await grillo.invoke('agents:write', { id, text: '1' });
+    ptys[0].print('──────\r\n Which database should the sample app use?\r\n ❯ 1. Postgres\r\n');
+
+    expect(runtime.showsMenu(id)).toBe(true);
+  });
+
   it("takes the live session's transcript slices into the agent's input box as they are spoken", async () => {
     const { grillo, ptys, runtime } = connectDefault();
     const id = await grillo.invoke('agents:start', request);
@@ -148,7 +159,7 @@ describe('agent IPC channels over the chosen runtime', () => {
     expect(chats).toHaveLength(2);
     expect(ptys).toEqual([]);
     await expect(grillo.invoke('agents:list', undefined)).resolves.toEqual(
-      ids.map((id) => ({ id, kind: 'task', title: request.title, folder: request.folder, waiting: false, runtime: 'chat' })),
+      ids.map((id) => ({ id, kind: 'task', title: request.title, folder: request.folder, waiting: false, state: 'working', runtime: 'chat' })),
     );
   });
 

@@ -2,13 +2,20 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { runProcess } from '../../gh';
 import { DEFAULT_PRD_STRUCTURE } from '../../defaults';
+import { joinedAtAfterSave, memberOf, NO_MEMBER_DATES } from '../../member-dates';
+import { searchTextOf, typedAccountNames } from '../../people';
+import { checkPrdVersionWhy } from '../../prd-version-why';
+import { checkProjectName, projectDescriptionOf } from '../../project-name';
 import { readRecentProjects, recordRecentProject } from '../../recent-projects';
 import { StoreError, type NewMember, type Store, type StoreMethod } from '../../store';
 import type { Member, PrdStructure, PrdVersion, Project, ProjectId, RepositoryRef, RepositoryVisibility, Score } from '../../types';
 import type { GithubDeps } from '..';
 import { damageOf } from '../damage';
+import { findProjects } from './find-projects';
 import { createProjectFolders, type FolderReader, type SavePlan } from './folder';
-import { createGithubApi, type RepositoryInfo } from './github-api';
+import { createGithubApi, type GithubIdentity, type RepositoryInfo } from './github-api';
+import { checkAccounts, findPeople } from './people';
+import { describePlace } from './place';
 import {
   GRILLO_FILES,
   isLogin,
@@ -25,13 +32,16 @@ import {
 import {
   formatMembers,
   formatPrdVersion,
+  formatProjectName,
   formatScore,
   formatSession,
   formatSource,
   formatStructure,
   holdsAppendixMarker,
+  holdsWhyLine,
   parseMembers,
   parsePrdVersion,
+  parseProjectName,
   parseScore,
   parseSession,
   parseSource,
@@ -53,6 +63,12 @@ export const REPO_METHODS = [
   'listRepositories',
   'listPendingInvitations',
   'acceptInvitation',
+  'declineInvitation',
+  'findMyProjects',
+  'describePlace',
+  'listWaitingSaves',
+  'findPeople',
+  'checkAccounts',
   'listProjects',
   'getProject',
   'createProject',
@@ -143,6 +159,10 @@ function checkScore(score: Score): void {
   }
 }
 
+function checkInvitationId(id: unknown): number {
+  return typeof id === 'number' && Number.isSafeInteger(id) ? id : refuse('invalid', `'${String(id)}' is not an invitation id`);
+}
+
 function checkDomains(domains: unknown): string[] {
   if (!Array.isArray(domains) || domains.some((domain) => typeof domain !== 'string')) {
     refuse('invalid', 'Domains must be a list of text');
@@ -160,6 +180,11 @@ function memberLoginsOf(lines: MemberLine[], logins: string[], id: ProjectId): s
 }
 
 const noGrilloProject = (id: ProjectId): never => refuse('not-found', `${id} holds no Grillo project`);
+
+/** A member as the screens see them: the GitHub identity with the role, domains and dates of their line. */
+function toMember({ login, name, email }: GithubIdentity, { role, domains, invitedAt, invitedBy, joinedAt }: Omit<MemberLine, 'login'>): Member {
+  return memberOf({ login, name, email, role, domains: [...domains], invitedAt, invitedBy, joinedAt });
+}
 
 /** Admin-only actions are refused with the reason the screen shows next to the greyed-out control. */
 function checkAdmin(repository: RepositoryInfo, id: ProjectId, action: string): void {
@@ -198,37 +223,46 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
     return parseStructure((await files.read(GRILLO_FILES.structure)) ?? noGrilloProject(id), GRILLO_FILES.structure);
   }
 
+  /** The project's own name; the repository's name while no name file holds one. */
+  async function nameOf(files: FolderReader, ref: RepositoryRef): Promise<string> {
+    const content = await files.read(GRILLO_FILES.project);
+    return content === null ? ref.name : parseProjectName(content, GRILLO_FILES.project);
+  }
+
   async function withProfile(line: MemberLine): Promise<Member> {
-    const { name, email } = await api.profile(line.login);
-    return { login: line.login, name, email, role: line.role, domains: [...line.domains] };
+    return toMember({ login: line.login, ...(await api.profile(line.login)) }, line);
   }
 
   const withProfiles = (lines: MemberLine[]): Promise<Member[]> => Promise.all(lines.map(withProfile));
 
   async function readProject(ref: RepositoryRef, repository: RepositoryInfo): Promise<Project> {
     const id = projectIdOf(ref);
-    const { structure, lines } = await folders.reading(ref, async (files) => ({
+    const { name, structure, lines } = await folders.reading(ref, async (files) => ({
+      name: await nameOf(files, ref),
       structure: await structureOf(files, id),
       lines: await memberLines(files, id),
     }));
-    return { id, name: ref.name, repository: ref, structure, members: await withProfiles(lines), archived: repository.archived };
+    return { id, name, repository: ref, structure, members: await withProfiles(lines), archived: repository.archived };
   }
 
-  /** Labels, then the members file (the signed-in member alone) and the structure, saved to main. */
-  async function startProject(ref: RepositoryRef, repository: RepositoryInfo, structure: PrdStructure): Promise<Project> {
+  /**
+   * Labels, then the members file (the signed-in member alone, joined now), the structure and, when a name was
+   * typed, the name file, saved to main.
+   */
+  async function startProject(ref: RepositoryRef, repository: RepositoryInfo, structure: PrdStructure, projectName: string | null): Promise<Project> {
     const me = await api.identity();
-    const lines: MemberLine[] = [{ login: me.login, role: '', domains: [] }];
+    const creator: MemberLine = { login: me.login, role: '', domains: [], ...NO_MEMBER_DATES, joinedAt: timestamp() };
     await api.addLabels(ref);
     await folders.saving(ref, repository.defaultBranch, async () => ({
       changes: [
-        { path: GRILLO_FILES.members, content: formatMembers(lines) },
+        ...(projectName === null ? [] : [{ path: GRILLO_FILES.project, content: formatProjectName(projectName) }]),
+        { path: GRILLO_FILES.members, content: formatMembers([creator]) },
         { path: GRILLO_FILES.structure, content: formatStructure(structure) },
       ],
       message: 'grillo: start the project',
       result: undefined,
     }));
-    const members: Member[] = [{ ...me, role: '', domains: [] }];
-    return { id: projectIdOf(ref), name: ref.name, repository: ref, structure, members, archived: false };
+    return { id: projectIdOf(ref), name: projectName ?? ref.name, repository: ref, structure, members: [toMember(me, creator)], archived: false };
   }
 
   /** A save to an open project's main branch. */
@@ -252,7 +286,7 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
   async function unscoredVersionIn(files: FolderReader, number: number): Promise<PrdVersion> {
     const path = GRILLO_FILES.version(number);
     const content = isVersionNumber(number) ? await files.read(path) : null;
-    return { ...parsePrdVersion(content ?? refuse('not-found', `No PRD version ${String(number)}`), path), number, score: null };
+    return { ...parsePrdVersion(content ?? refuse('not-found', `No PRD version ${String(number)}`), path, number), number, score: null };
   }
 
   async function versionIn(files: FolderReader, number: number): Promise<PrdVersion> {
@@ -280,8 +314,7 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
     async currentMember(id) {
       const lines = await read(id, (files) => memberLines(files, id));
       const me = await api.identity();
-      const line = lineOf(lines, me.login);
-      return { ...me, role: line?.role ?? '', domains: line?.domains ?? [] };
+      return toMember(me, lineOf(lines, me.login) ?? { role: '', domains: [], ...NO_MEMBER_DATES });
     },
     async viewerPermission(id) {
       return (await api.repository(repositoryOf(id))).permission;
@@ -296,11 +329,28 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
     listRepositories: () => api.repositories(),
     listPendingInvitations: () => api.invitations(),
     async acceptInvitation(id) {
-      if (!Number.isSafeInteger(id)) {
-        refuse('invalid', `'${String(id)}' is not an invitation id`);
-      }
-      await api.acceptInvitation(id);
+      await api.acceptInvitation(checkInvitationId(id));
     },
+    async declineInvitation(id) {
+      await api.declineInvitation(checkInvitationId(id));
+    },
+    /** Only reads: the recent projects say what is already on this laptop, and nothing is written back. */
+    async findMyProjects() {
+      const opened = readRecentProjects(settings).map(({ project }) => project);
+      return findProjects(api, opened);
+    },
+    /** Only reads GitHub: no project folder is opened for it. */
+    describePlace: async (id) => describePlace(api, repositoryOf(id)),
+    /** Read from GitHub on every call: the saves this run remembers are only those it made itself. */
+    listWaitingSaves: async (id) => api.waitingSaves(repositoryOf(id)),
+    async findPeople(organisation, text) {
+      if (!isLogin(organisation)) {
+        refuse('invalid', `'${String(organisation)}' is not an organisation`);
+      }
+      const wanted = searchTextOf(text);
+      return wanted === null ? [] : findPeople(api, organisation, wanted);
+    },
+    checkAccounts: async (logins) => checkAccounts(api, typedAccountNames(logins)),
 
     /**
      * The projects this laptop knows: the recent projects, minus any whose repository is gone or closed to the member.
@@ -339,6 +389,7 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
       fieldsOf(input, 'a new or a connected repository');
       const structure = input.structure ?? DEFAULT_PRD_STRUCTURE;
       checkStructure(structure);
+      const projectName = input.projectName === undefined ? null : checkProjectName(input.projectName);
       if ('newRepository' in input) {
         const { organisation, name, visibility = 'private' } = input.newRepository;
         if (!isLogin(organisation)) {
@@ -354,8 +405,8 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
           refuse('forbidden', `A public repository can be created only under your own GitHub account, not under ${organisation}`);
         }
         const ref = { owner: organisation, name };
-        await api.createRepository(ref, visibility);
-        return startProject(ref, await api.repository(ref), structure);
+        await api.createRepository(ref, visibility, projectName === null ? null : projectDescriptionOf(projectName));
+        return startProject(ref, await api.repository(ref), structure, projectName);
       }
       const ref = repositoryOf(projectIdOf(input.connectRepository ?? { owner: '', name: '' }));
       const id = projectIdOf(ref);
@@ -373,7 +424,7 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
       if (repository.archived) {
         refuse('read-only', `${id} is archived: unarchive it before connecting it`);
       }
-      return startProject(ref, repository, structure);
+      return startProject(ref, repository, structure, projectName);
     },
     async archiveProject(id) {
       const ref = repositoryOf(id);
@@ -415,21 +466,28 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
         refuse('conflict', `${login} is already a member of ${id}`);
       }
       const account = (await api.account(login)) ?? refuse('invalid', `No GitHub account ${login}`);
-      const line: MemberLine = { login: account.login, ...fields };
+      const invitedBy = (await api.identity()).login;
+      const line: MemberLine = { login: account.login, ...fields, invitedAt: timestamp(), invitedBy, joinedAt: null };
       await api.invite(ref, account.login, repository.personal ? null : repository.createdByGrillo ? 'admin' : 'push');
       await folders.saving(ref, repository.defaultBranch, async (files) => {
         const others = (await memberLines(files, id)).filter((entry) => !sameLogin(entry.login, account.login));
         return { changes: [{ path: GRILLO_FILES.members, content: formatMembers([...others, line]) }], message: `grillo: add member ${account.login}`, result: undefined };
       });
-      return { ...account, ...fields };
+      return toMember(account, line);
     },
     async updateMember(id, login, patch) {
       const { role, domains: newDomains } = fieldsOf(patch, 'the member fields to change');
       const domains = newDomains === undefined ? undefined : checkDomains(newDomains);
+      const me = (await api.identity()).login;
       const updated = await save(id, async (files) => {
         const lines = await memberLines(files, id);
         const line = lineOf(lines, login) ?? refuse('not-found', `${String(login)} is not a member of ${id}`);
-        const next: MemberLine = { ...line, role: role === undefined ? line.role : checkText(role, 'role'), domains: domains ?? line.domains };
+        const next: MemberLine = {
+          ...line,
+          role: role === undefined ? line.role : checkText(role, 'role'),
+          domains: domains ?? line.domains,
+          joinedAt: joinedAtAfterSave(line, sameLogin(me, line.login), timestamp()),
+        };
         const content = formatMembers(lines.map((entry) => (entry === line ? next : entry)));
         return { changes: [{ path: GRILLO_FILES.members, content }], message: `grillo: update member ${login}`, result: next };
       });
@@ -538,12 +596,16 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
       const fields = fieldsOf(input, 'a new PRD version');
       const body = checkText(fields.body, 'body');
       const appendix = checkText(fields.appendix, 'appendix');
+      const why = checkPrdVersionWhy(fields.why);
       if (holdsAppendixMarker(body)) {
         refuse('invalid', 'A PRD body cannot hold the appendix marker line');
       }
+      if (holdsWhyLine(body) || holdsWhyLine(appendix)) {
+        refuse('invalid', 'A PRD version cannot hold a line that starts like the two lines saying why it was written');
+      }
       return save(id, async (files) => {
         const number = await nextNumber(files, GRILLO_FILES.prd, 'v', '.md');
-        const version: PrdVersion = { number, date: timestamp(), body, appendix, score: null };
+        const version: PrdVersion = { number, date: timestamp(), body, appendix, score: null, ...(why === undefined ? {} : { why }) };
         return { changes: [{ path: GRILLO_FILES.version(number), content: formatPrdVersion(version) }], message: `grillo: add PRD version ${number}`, result: version };
       });
     },

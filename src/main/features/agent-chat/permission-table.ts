@@ -1,0 +1,322 @@
+/**
+ * The one table every permission request of a chat agent is sorted by (the decision record for the UX redesign,
+ * section 7, Agents). It is an allow-list: a step is "reads" or "changes" only when its tool, or its command with
+ * every word and every flag, is written here. Anything that is not here "runs something on the laptop", the most
+ * careful kind. A new Claude Code tool, a new `gh` or `git` subcommand or a new flag is therefore "runs" until
+ * someone adds a row, and a row is added only after checking that the step can do nothing but what its kind says.
+ */
+
+/** What a word or a flag's value must look like. None of them may start with a dash. */
+export type ValueKind =
+  /** A ticket or pull request number, or a count: digits only, never an address. */
+  | 'number'
+  /** Field names for `--json`, split by commas. */
+  | 'fields'
+  /** A path into JSON for `--jq`: names and list positions only, so it can call nothing (not even `env`). */
+  | 'jq-path'
+  | 'state'
+  /** Label, branch or login names. */
+  | 'names'
+  /** A branch, tag or commit name, optionally `~<n>` back, or two of them with `..` between; never a path that climbs. */
+  | 'revision'
+  /** The word `origin`, the remote Grillo sets up: any other word could be a folder or an address. */
+  | 'origin'
+  /** A branch to push, or `from:to`; never a `+` (force) and never an empty side (delete). */
+  | 'push-target'
+  /** Any text, plainly quoted. Only steps that change take it. */
+  | 'text'
+  /** A file whose real path is inside the project folder, outside the guarded folders. Only steps that change take it. */
+  | 'project-file'
+  /** A project file that a step sends to GitHub or stages for a push: one file, never a folder or a secrets file. */
+  | 'sent-file';
+
+/**
+ * Files a `sent-file` may not be, by the last name it is written with or really has, in any letter case: by common
+ * convention they hold secrets, and sending or staging one publishes them. `.env.example` lists only the names.
+ */
+export const SECRET_FILES: { readonly named: RegExp; readonly except: readonly string[] } = {
+  named: /^\.env(?:\..*)?$/is,
+  except: ['.env.example'],
+};
+
+/** The words a command takes besides its flags, by position. */
+export interface CommandWords {
+  each: readonly ValueKind[];
+  atLeast: number;
+  /** Whether the last kind may come again and again. */
+  lastRepeats: boolean;
+}
+
+export interface CommandEntry {
+  /** The words the command starts with, exactly. */
+  command: string;
+  reach: 'reads' | 'changes';
+  words: CommandWords;
+  /** Every flag the command may carry: 'none' when nothing follows it, else the kind of the value that does. */
+  flags: Readonly<Record<string, ValueKind | 'none'>>;
+}
+
+const NO_WORDS: CommandWords = { each: [], atLeast: 0, lastRepeats: false };
+/** These words, in this order; the first `atLeast` must be there. */
+const words = (atLeast: number, ...each: ValueKind[]): CommandWords => ({ each, atLeast, lastRepeats: false });
+const severalFiles = (atLeast: number, kind: ValueKind = 'project-file'): CommandWords => ({ each: [kind], atLeast, lastRepeats: true });
+
+/** The output flags of `gh`: which fields, and a plain path into them. `--template` and `--web` are left out. */
+const JSON_OUTPUT = { '--json': 'fields', '--jq': 'jq-path', '-q': 'jq-path' } as const;
+const WHAT_CHANGED = { '--stat': 'none', '--name-only': 'none', '--name-status': 'none' } as const;
+const TITLE = { '--title': 'text', '-t': 'text' } as const;
+const BODY = { '--body': 'text', '-b': 'text', '--body-file': 'sent-file', '-F': 'sent-file' } as const;
+
+/**
+ * No flag that names another repository or host (`--repo`, `-R`, `--hostname`), opens a browser (`--web`), formats
+ * with a template, prints a secret (`--show-token`) or names a file to write (`--output`) is in any row. No row
+ * exists for `gh api` (it reads or sends depending on its flags), `gh auth token`, `gh alias`, `gh extension`,
+ * `git config`, `git remote -v` (an address can hold a token) or any `git` flag written before the subcommand.
+ */
+export const COMMAND_TABLE: readonly CommandEntry[] = [
+  // gh: only reads. The ticket or pull request is a number, so it is always one of the project's own.
+  { command: 'gh issue view', reach: 'reads', words: words(1, 'number'), flags: { ...JSON_OUTPUT, '--comments': 'none', '-c': 'none' } },
+  {
+    command: 'gh issue list',
+    reach: 'reads',
+    words: NO_WORDS,
+    flags: {
+      ...JSON_OUTPUT,
+      '--label': 'names',
+      '-l': 'names',
+      '--state': 'state',
+      '-s': 'state',
+      '--limit': 'number',
+      '-L': 'number',
+      '--assignee': 'names',
+      '-a': 'names',
+      '--author': 'names',
+      '-A': 'names',
+    },
+  },
+  { command: 'gh pr view', reach: 'reads', words: words(0, 'number'), flags: { ...JSON_OUTPUT, '--comments': 'none', '-c': 'none' } },
+  {
+    command: 'gh pr list',
+    reach: 'reads',
+    words: NO_WORDS,
+    flags: {
+      ...JSON_OUTPUT,
+      '--state': 'state',
+      '-s': 'state',
+      '--limit': 'number',
+      '-L': 'number',
+      '--label': 'names',
+      '-l': 'names',
+      '--base': 'names',
+      '-B': 'names',
+      '--head': 'names',
+      '-H': 'names',
+    },
+  },
+  { command: 'gh label list', reach: 'reads', words: NO_WORDS, flags: { ...JSON_OUTPUT, '--limit': 'number', '-L': 'number' } },
+  { command: 'gh repo view', reach: 'reads', words: NO_WORDS, flags: JSON_OUTPUT },
+  // Says who is logged in, with the token hidden behind stars.
+  { command: 'gh auth status', reach: 'reads', words: NO_WORDS, flags: {} },
+
+  // git: only reads.
+  {
+    command: 'git status',
+    reach: 'reads',
+    words: NO_WORDS,
+    flags: { '--short': 'none', '-s': 'none', '--branch': 'none', '-b': 'none', '-sb': 'none', '--porcelain': 'none' },
+  },
+  {
+    command: 'git diff',
+    reach: 'reads',
+    words: words(0, 'revision', 'revision', 'revision'),
+    flags: { ...WHAT_CHANGED, '--staged': 'none', '--cached': 'none' },
+  },
+  {
+    command: 'git log',
+    reach: 'reads',
+    words: words(0, 'revision', 'revision'),
+    flags: { ...WHAT_CHANGED, '--oneline': 'none', '-n': 'number', '--max-count': 'number', '--all': 'none' },
+  },
+  { command: 'git show', reach: 'reads', words: words(0, 'revision', 'revision'), flags: { ...WHAT_CHANGED, '--oneline': 'none' } },
+  // With a word after it, `git branch` and `git tag` make one: the listing forms take none.
+  {
+    command: 'git branch',
+    reach: 'reads',
+    words: NO_WORDS,
+    flags: {
+      '--show-current': 'none',
+      '--list': 'none',
+      '--all': 'none',
+      '-a': 'none',
+      '--remotes': 'none',
+      '-r': 'none',
+      '-v': 'none',
+      '-vv': 'none',
+    },
+  },
+  { command: 'git tag', reach: 'reads', words: NO_WORDS, flags: { '--list': 'none', '-l': 'none' } },
+  // Names only: `-v` prints the addresses, and an address can hold a token.
+  { command: 'git remote', reach: 'reads', words: NO_WORDS, flags: {} },
+  { command: 'git stash list', reach: 'reads', words: NO_WORDS, flags: {} },
+  { command: 'git worktree list', reach: 'reads', words: NO_WORDS, flags: { '--porcelain': 'none' } },
+  {
+    command: 'git rev-parse',
+    reach: 'reads',
+    words: words(0, 'revision'),
+    flags: { '--abbrev-ref': 'none', '--short': 'none', '--show-toplevel': 'none', '--is-inside-work-tree': 'none' },
+  },
+  { command: 'git ls-files', reach: 'reads', words: NO_WORDS, flags: {} },
+
+  // gh: changes the project. A file handed to gh is sent to GitHub, so it must be a file of the project.
+  { command: 'gh issue comment', reach: 'changes', words: words(1, 'number'), flags: BODY },
+  {
+    command: 'gh issue edit',
+    reach: 'changes',
+    words: words(1, 'number'),
+    flags: {
+      ...TITLE,
+      ...BODY,
+      '--add-label': 'text',
+      '--remove-label': 'text',
+      '--add-assignee': 'text',
+      '--remove-assignee': 'text',
+      '--milestone': 'text',
+      '-m': 'text',
+    },
+  },
+  {
+    command: 'gh issue close',
+    reach: 'changes',
+    words: words(1, 'number'),
+    flags: { '--reason': 'text', '-r': 'text', '--comment': 'text', '-c': 'text' },
+  },
+  {
+    command: 'gh issue create',
+    reach: 'changes',
+    words: NO_WORDS,
+    flags: { ...TITLE, ...BODY, '--label': 'text', '-l': 'text', '--assignee': 'text', '-a': 'text', '--milestone': 'text', '-m': 'text' },
+  },
+  {
+    command: 'gh label create',
+    reach: 'changes',
+    words: words(1, 'text'),
+    flags: { '--description': 'text', '-d': 'text', '--color': 'text', '-c': 'text' },
+  },
+  {
+    command: 'gh pr create',
+    reach: 'changes',
+    words: NO_WORDS,
+    flags: {
+      ...TITLE,
+      ...BODY,
+      '--base': 'text',
+      '-B': 'text',
+      '--head': 'text',
+      '-H': 'text',
+      '--draft': 'none',
+      '-d': 'none',
+      '--label': 'text',
+      '-l': 'text',
+      '--assignee': 'text',
+      '-a': 'text',
+    },
+  },
+
+  // git: changes the project. The remote is always `origin`; nothing forces, deletes, rewrites or skips a check.
+  { command: 'git fetch', reach: 'changes', words: words(0, 'origin', 'revision'), flags: {} },
+  { command: 'git pull', reach: 'changes', words: words(0, 'origin', 'revision'), flags: { '--ff-only': 'none' } },
+  { command: 'git merge', reach: 'changes', words: words(1, 'revision'), flags: { '--ff-only': 'none', '--no-edit': 'none' } },
+  // Named files only: a folder, `--all` or `--update` could stage a secrets file without naming it.
+  { command: 'git add', reach: 'changes', words: severalFiles(0, 'sent-file'), flags: {} },
+  {
+    command: 'git commit',
+    reach: 'changes',
+    words: NO_WORDS,
+    flags: { '--message': 'text', '-m': 'text', '--all': 'none', '-a': 'none' },
+  },
+  {
+    command: 'git push',
+    reach: 'changes',
+    words: words(0, 'origin', 'push-target'),
+    flags: { '--set-upstream': 'none', '-u': 'none' },
+  },
+  {
+    command: 'git rm',
+    reach: 'changes',
+    words: severalFiles(1),
+    flags: { '--cached': 'none', '--quiet': 'none', '-q': 'none' },
+  },
+  { command: 'git reset', reach: 'changes', words: words(0, 'revision'), flags: { '--soft': 'none', '--mixed': 'none' } },
+  {
+    command: 'git restore',
+    reach: 'changes',
+    words: severalFiles(1),
+    flags: { '--staged': 'none', '-S': 'none', '--worktree': 'none', '-W': 'none' },
+  },
+];
+
+/** What one input of a tool must be. A kind ending in `?` may be left out; `any` may always be. */
+export type InputKind =
+  /** A file or folder whose real path is inside the project folder, outside the guarded folders. */
+  | 'project-path'
+  | 'project-path?'
+  /** A file name pattern that cannot leave the folder it starts in. */
+  | 'pattern-below'
+  | 'pattern-below?'
+  /** The command text, sorted by the command table. */
+  | 'command'
+  /** A value that cannot change where the step reaches: text to write, a line count. */
+  | 'any';
+
+export interface ToolEntry {
+  /** The tool's name, exactly as Claude Code sends it. */
+  tool: string;
+  reach: 'reads' | 'changes' | 'by-command';
+  /** Every input the tool may carry. An input that is not listed makes the step "runs". */
+  inputs: Readonly<Record<string, InputKind>>;
+}
+
+/** Claude Code's own tools. Any other tool (web access, sub-agents, connectors, a tool of a later version) is "runs". */
+export const TOOL_TABLE: readonly ToolEntry[] = [
+  { tool: 'Read', reach: 'reads', inputs: { file_path: 'project-path', offset: 'any', limit: 'any', pages: 'any' } },
+  { tool: 'Glob', reach: 'reads', inputs: { pattern: 'pattern-below', path: 'project-path?' } },
+  {
+    tool: 'Grep',
+    reach: 'reads',
+    inputs: {
+      pattern: 'any',
+      path: 'project-path?',
+      glob: 'pattern-below?',
+      type: 'any',
+      output_mode: 'any',
+      '-A': 'any',
+      '-B': 'any',
+      '-C': 'any',
+      context: 'any',
+      '-n': 'any',
+      '-i': 'any',
+      head_limit: 'any',
+      offset: 'any',
+      multiline: 'any',
+    },
+  },
+  { tool: 'Write', reach: 'changes', inputs: { file_path: 'project-path', content: 'any' } },
+  { tool: 'Edit', reach: 'changes', inputs: { file_path: 'project-path', old_string: 'any', new_string: 'any', replace_all: 'any' } },
+  {
+    tool: 'NotebookEdit',
+    reach: 'changes',
+    inputs: { notebook_path: 'project-path', cell_id: 'any', new_source: 'any', cell_type: 'any', edit_mode: 'any' },
+  },
+  // Not `run_in_background` and not `dangerouslyDisableSandbox`: a command that carries either is "runs".
+  { tool: 'Bash', reach: 'by-command', inputs: { command: 'command', description: 'any', timeout: 'any' } },
+];
+
+/**
+ * Folders inside the project that a step may not touch and still be "reads" or "changes". `.git` holds hooks and
+ * settings that start programs, and may hold a token in an address. `.claude` holds Claude Code's own settings:
+ * hooks that start programs, and rules that would let later steps run without asking.
+ */
+export const GUARDED_FOLDERS = {
+  reads: ['.git'],
+  changes: ['.git', '.claude'],
+} as const satisfies Record<'reads' | 'changes', readonly string[]>;

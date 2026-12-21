@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { createFakeRunner, exited, type FakeAnswers, NOT_FOUND } from './fake-runner';
 import { createIdentityReader, IdentityError } from './identity';
 
+/** Both questions name github.com: without a host gh asks its default server, which is not github.com for every member. */
+const ASK_USER = 'gh api user --hostname github.com';
+const ASK_EMAILS = 'gh api user/emails --hostname github.com';
+
 const USER = JSON.stringify({ login: 'ada-example', name: 'Ada Example', email: 'ada@example.test', id: 1 });
 const USER_WITHOUT_EMAIL = JSON.stringify({ login: 'ada-example', name: 'Ada Example', email: null });
 
@@ -18,7 +22,7 @@ async function failureOf(answers: FakeAnswers): Promise<unknown> {
 
 describe('identity', () => {
   it('returns the login, name and email GitHub gives for the signed-in member', async () => {
-    await expect(identityFrom({ 'gh api user': exited(0, USER) })).resolves.toEqual({
+    await expect(identityFrom({ [ASK_USER]: exited(0, USER) })).resolves.toEqual({
       login: 'ada-example',
       name: 'Ada Example',
       email: 'ada@example.test',
@@ -32,7 +36,7 @@ describe('identity', () => {
     ]);
 
     await expect(
-      identityFrom({ 'gh api user': exited(0, USER_WITHOUT_EMAIL), 'gh api user/emails': exited(0, emails) }),
+      identityFrom({ [ASK_USER]: exited(0, USER_WITHOUT_EMAIL), [ASK_EMAILS]: exited(0, emails) }),
     ).resolves.toEqual({ login: 'ada-example', name: 'Ada Example', email: 'ada@example.test' });
   });
 
@@ -49,8 +53,8 @@ describe('identity', () => {
 
     for (const emailsAnswer of answers) {
       const identity = await identityFrom({
-        'gh api user': exited(0, USER_WITHOUT_EMAIL),
-        'gh api user/emails': emailsAnswer,
+        [ASK_USER]: exited(0, USER_WITHOUT_EMAIL),
+        [ASK_EMAILS]: emailsAnswer,
       });
       expect(identity.email, JSON.stringify(emailsAnswer)).toBeNull();
     }
@@ -66,17 +70,33 @@ describe('identity', () => {
     ]);
 
     const identity = await identityFrom({
-      'gh api user': exited(0, USER_WITHOUT_EMAIL),
-      'gh api user/emails': exited(0, emails),
+      [ASK_USER]: exited(0, USER_WITHOUT_EMAIL),
+      [ASK_EMAILS]: exited(0, emails),
     });
 
     expect(identity.email).toBe('ada@example.test');
   });
 
+  it.each([
+    ['zero width space', '​'],
+    ['zero width non-joiner', '‌'],
+    ['zero width joiner', '‍'],
+    ['word joiner', '⁠'],
+    ['byte order mark', '﻿'],
+  ])('removes a %s from the login, name and email GitHub gives', async (_case, hidden) => {
+    const user = JSON.stringify({ login: `${hidden}ada-example`, name: `${hidden}Ada ${hidden}Example${hidden}`, email: `${hidden}ada@example.test` });
+
+    await expect(identityFrom({ [ASK_USER]: exited(0, user) })).resolves.toEqual({
+      login: 'ada-example',
+      name: 'Ada Example',
+      email: 'ada@example.test',
+    });
+  });
+
   it('turns a missing or non-text name into null', async () => {
     for (const name of [null, undefined, 7]) {
       const user = JSON.stringify({ login: 'ada-example', name, email: 'ada@example.test' });
-      const identity = await identityFrom({ 'gh api user': exited(0, user) });
+      const identity = await identityFrom({ [ASK_USER]: exited(0, user) });
       expect(identity.name).toBeNull();
     }
   });
@@ -88,14 +108,14 @@ describe('identity', () => {
     ];
 
     for (const answer of signedOut) {
-      const error = await failureOf({ 'gh api user': answer });
+      const error = await failureOf({ [ASK_USER]: answer });
       expect(error).toBeInstanceOf(IdentityError);
       expect((error as IdentityError).reason).toBe('signed-out');
     }
   });
 
   it('throws a typed not-installed error when gh is missing', async () => {
-    const error = await failureOf({ 'gh api user': NOT_FOUND });
+    const error = await failureOf({ [ASK_USER]: NOT_FOUND });
     expect(error).toBeInstanceOf(IdentityError);
     expect((error as IdentityError).reason).toBe('not-installed');
   });
@@ -114,7 +134,7 @@ describe('identity', () => {
     ];
 
     for (const answer of failures) {
-      const error = await failureOf({ 'gh api user': answer });
+      const error = await failureOf({ [ASK_USER]: answer });
       expect(error, JSON.stringify(answer)).toBeInstanceOf(IdentityError);
       expect((error as IdentityError).reason).toBe('failed');
     }

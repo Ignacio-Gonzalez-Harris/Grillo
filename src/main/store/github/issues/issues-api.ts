@@ -7,8 +7,8 @@
  */
 import { GhError, type Gh } from '../../gh';
 import { StoreError } from '../../store';
-import type { Login, RepositoryRef } from '../../types';
-import { isLogin, projectIdOf, sameLogin } from '../repo/names';
+import type { IsoDateTime, Login, RepositoryRef } from '../../types';
+import { isListedLogin, isLogin, projectIdOf, sameLogin } from '../repo/names';
 import { parseMembers, type MemberLine } from '../repo/records';
 import type { RawComment } from './bodies';
 
@@ -25,12 +25,20 @@ export interface IssueData {
   /** How many comments the issue has: none means no comment call is needed. */
   comments: number;
   pullRequest: boolean;
+  /** When it was closed, exactly as GitHub wrote it; null while it is open, and when GitHub gives no moment. */
+  closedAt: IsoDateTime | null;
+  /** Who closed it; null while it is open, and when GitHub names nobody. */
+  closedBy: Login | null;
 }
 
 /** An `assigned` or `unassigned` event of an issue's timeline, oldest first. */
 export interface AssignmentEvent {
   event: 'assigned' | 'unassigned';
   assignee: Login;
+  /** When it happened, exactly as GitHub wrote it; null when GitHub gives no moment. */
+  at: IsoDateTime | null;
+  /** Who did it; null when GitHub names nobody, as for an account that no longer exists. */
+  by: Login | null;
 }
 
 export interface IssueChange {
@@ -48,6 +56,11 @@ export type IssueState = 'open' | 'closed' | 'all';
 
 /** GitHub's largest page; a list of fewer items is the last page. */
 const PAGE_SIZE = 100;
+/**
+ * How many pages of a timeline a ticket's history reads: 999 events, comments included, is far more than a ticket
+ * has, and a timeline that goes on past it would otherwise be asked for without end.
+ */
+const HISTORY_TIMELINE_PAGES = 10;
 const MEMBERS_FILE = '.grillo/members.json';
 /** GitHub's name for an account that no longer exists. */
 const GHOST = 'ghost';
@@ -123,6 +136,33 @@ function text(value: unknown, what: string): string {
   return value;
 }
 
+/** A moment as GitHub writes it: ISO 8601 in UTC, to the second or the millisecond. */
+const UTC_MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/;
+const TO_THE_SECOND = 'YYYY-MM-DDTHH:MM:SS'.length;
+
+/**
+ * A moment exactly as GitHub wrote it, never converted; null for anything that is no moment in UTC. A day that does
+ * not exist (30 February) is none either: JavaScript would read it as a day of the next month.
+ */
+function momentOrNull(value: unknown): IsoDateTime | null {
+  if (typeof value !== 'string' || !UTC_MOMENT.test(value)) {
+    return null;
+  }
+  const time = Date.parse(value);
+  const exists = !Number.isNaN(time) && new Date(time).toISOString().slice(0, TO_THE_SECOND) === value.slice(0, TO_THE_SECOND);
+  return exists ? value : null;
+}
+
+/**
+ * The account GitHub names for something that happened (who assigned, who closed), as a name that is only passed on
+ * to a screen: the underscore of a company-managed account is read. Null when GitHub names nobody, as for an account
+ * that no longer exists, or gives what is no GitHub name, as for an app.
+ */
+function accountOrNull(value: unknown): Login | null {
+  const name = isObject(value) ? value.login : null;
+  return isListedLogin(name) ? name : null;
+}
+
 /** A label is an object with a name; GitHub also accepts plain names, so both are read. */
 function labelName(value: unknown): string {
   return typeof value === 'string' ? value : text(object(value, 'a label').name, 'a label name');
@@ -143,6 +183,8 @@ export function parseIssue(value: unknown): IssueData {
   if (typeof comments !== 'number' || !Number.isSafeInteger(comments) || comments < 0) {
     throw new Error('expected the comment count as a whole number');
   }
+  // An open issue has no close to tell of, whatever a reopened one still carries.
+  const closed = state === 'closed';
   return {
     id: positiveInteger(issue.id, 'the issue id'),
     number: positiveInteger(issue.number, 'the issue number'),
@@ -153,6 +195,8 @@ export function parseIssue(value: unknown): IssueData {
     assignees: unique(list(issue.assignees, 'assignees').map((entry) => login(object(entry, 'an assignee').login, 'an assignee'))),
     comments,
     pullRequest: issue.pull_request !== undefined && issue.pull_request !== null,
+    closedAt: closed ? momentOrNull(issue.closed_at) : null,
+    closedBy: closed ? accountOrNull(issue.closed_by) : null,
   };
 }
 
@@ -190,13 +234,37 @@ function parseRepositoryComments(value: unknown): RepositoryComment[] {
   });
 }
 
+const isAssignment = (event: unknown): event is AssignmentEvent['event'] => event === 'assigned' || event === 'unassigned';
+
+/** When an assignment event happened and who did it: neither decides who holds the ticket, so neither is ever refused. */
+const whenAndWho = (event: Record<string, unknown>): Pick<AssignmentEvent, 'at' | 'by'> => ({
+  at: momentOrNull(event.created_at),
+  by: accountOrNull(event.actor),
+});
+
+/** For the claim rule, which must know every assignment: one it cannot read refuses the whole timeline. */
 function parseAssignmentEvents(value: unknown): AssignmentEvent[] {
   return list(value, 'timeline events').flatMap((entry): AssignmentEvent[] => {
-    const event = object(entry, 'a timeline event').event;
-    if (event !== 'assigned' && event !== 'unassigned') {
+    const event = object(entry, 'a timeline event');
+    if (!isAssignment(event.event)) {
       return [];
     }
-    return [{ event, assignee: login(object(object(entry, 'a timeline event').assignee, 'the assignee').login, 'the assignee') }];
+    return [{ event: event.event, assignee: login(object(event.assignee, 'the assignee').login, 'the assignee'), ...whenAndWho(event) }];
+  });
+}
+
+/**
+ * For a ticket's history, which only tells what it can: an entry that is no assignment of a GitHub login (another
+ * kind of event, a kind added later, an account that no longer exists, no object at all) is passed over. A name is
+ * checked as GitHub's own letters before it is ever compared, so a look-alike letter never reads as a member.
+ */
+function parseReadableAssignmentEvents(value: unknown): AssignmentEvent[] {
+  return list(value, 'timeline events').flatMap((entry): AssignmentEvent[] => {
+    if (!isObject(entry) || !isAssignment(entry.event)) {
+      return [];
+    }
+    const assignee = isObject(entry.assignee) ? entry.assignee.login : null;
+    return isLogin(assignee) ? [{ event: entry.event, assignee, ...whenAndWho(entry) }] : [];
   });
 }
 
@@ -225,8 +293,11 @@ const json = (value: unknown): { input: string } => ({ input: JSON.stringify(val
 export type IssuesApi = ReturnType<typeof createIssuesApi>;
 
 export function createIssuesApi(gh: Gh) {
-  /** Every page of a list, `PAGE_SIZE` items at a time. */
-  async function paged<T>(path: string, parse: (value: unknown) => T[]): Promise<T[]> {
+  /**
+   * Every page of a list, `PAGE_SIZE` items at a time. With `maxPages`, a list still not at its end after that many
+   * pages is refused as a backend error instead of being read on: no further call is made.
+   */
+  async function paged<T>(path: string, parse: (value: unknown) => T[], maxPages = Number.POSITIVE_INFINITY): Promise<T[]> {
     const items: T[] = [];
     for (let page = 1; ; page++) {
       const separator = path.includes('?') ? '&' : '?';
@@ -237,6 +308,9 @@ export function createIssuesApi(gh: Gh) {
       items.push(...batch.items);
       if (batch.size < PAGE_SIZE) {
         return items;
+      }
+      if (page >= maxPages) {
+        throw new StoreError('backend', `${path} did not end after ${maxPages} pages of ${PAGE_SIZE}: it is not read further`);
       }
     }
   }
@@ -316,11 +390,24 @@ export function createIssuesApi(gh: Gh) {
       return refusing(paged(`${issuePath(ref, number)}/timeline`, parseAssignmentEvents), noIssue(ref, number));
     },
 
+    /**
+     * The assignment events of the issue's timeline that can be read, oldest first, for the ticket's history: one
+     * call per 100 timeline events, each made once, and `HISTORY_TIMELINE_PAGES` calls at most: a longer timeline is
+     * refused, since its newest events are the ones not read. A failure is the caller's to turn into "not known".
+     */
+    readableAssignmentEvents(ref: RepositoryRef, number: number): Promise<AssignmentEvent[]> {
+      return paged(`${issuePath(ref, number)}/timeline`, parseReadableAssignmentEvents, HISTORY_TIMELINE_PAGES);
+    },
+
     comments(ref: RepositoryRef, number: number): Promise<RawComment[]> {
       return refusing(paged(`${issuePath(ref, number)}/comments`, parseComments), noIssue(ref, number));
     },
 
-    /** Every comment on every issue of the repository, oldest first: one listing instead of one per issue. */
+    /**
+     * Every comment on every issue and pull request of the repository, oldest first: one listing instead of one per
+     * issue, read to its last page however long. A page GitHub fails to give refuses the whole listing: no part of it
+     * is ever handed back as if it were all.
+     */
     repositoryComments(ref: RepositoryRef): Promise<RepositoryComment[]> {
       return refusing(paged(`${repoPath(ref)}/issues/comments`, parseRepositoryComments), `No repository ${projectIdOf(ref)}`);
     },

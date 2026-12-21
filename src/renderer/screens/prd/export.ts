@@ -21,7 +21,7 @@ export type ExportFormat = 'markdown' | 'html';
 /** How long a download's address stays valid: long enough for the save dialog, then its memory is freed. */
 const KEEP_DOWNLOAD_URL_MS = 60_000;
 
-type ExportedVersion = Pick<PrdVersion, 'number' | 'date' | 'body' | 'appendix'>;
+type ExportedVersion = Pick<PrdVersion, 'number' | 'date' | 'body' | 'appendix' | 'why'>;
 
 /** The day of an ISO moment, as the screen and the files show it (`2026-10-22`). */
 export function dayOf(moment: string): string {
@@ -40,7 +40,10 @@ function fileName(project: string, number: number, extension: string): string {
   return `${safe}-prd-v${number}.${extension}`;
 }
 
-/** The stored file, byte for byte as the store writes it: header lines, body, the appendix marker, the appendix. */
+/**
+ * The stored file, byte for byte as the store writes it: header lines, the two lines saying why it was written and
+ * who asked (when the version has them), body, the appendix marker, the appendix.
+ */
 export function markdownExport(project: string, version: ExportedVersion): ExportFile {
   return { name: fileName(project, version.number, 'md'), type: 'text/markdown', content: formatPrdVersion(version) };
 }

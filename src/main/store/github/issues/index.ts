@@ -1,5 +1,5 @@
 import { StoreError, type CloseResult, type CommentInput, type Store, type StoreMethod, type TicketTags } from '../../store';
-import type { Answer, Decision, Discussion, Login, PickupComment, ProjectMap, RepositoryRef, Ticket, TicketId, TicketKind } from '../../types';
+import type { Answer, Decision, Discussion, Login, PickupComment, ProjectMap, RepositoryRef, Ticket, TicketClaim, TicketId, TicketKind } from '../../types';
 import type { GithubDeps } from '..';
 import { damageOf } from '../damage';
 import { createGithubApi } from '../repo/github-api';
@@ -41,6 +41,7 @@ import {
   type RawComment,
   type TicketBody,
 } from './bodies';
+import { claimFrom } from './history';
 import { createIssuesApi, type IssueData, type IssueState } from './issues-api';
 
 /**
@@ -68,6 +69,7 @@ export const ISSUES_METHODS = [
   'removeQuestion',
   'createAnswer',
   'listAnswers',
+  'listProjectAnswers',
   'updateAnswer',
   'deleteAnswer',
   'createDiscussion',
@@ -255,6 +257,8 @@ function toTicket(ref: RepositoryRef, issue: IssueData, comments: IssueComment[]
         const code = questionCode(issue.number, k);
         return { code, text: text ?? '', answered: answered.has(code) };
       }),
+    closedAt: issue.closedAt,
+    closedBy: issue.closedBy,
   };
 }
 
@@ -278,6 +282,8 @@ function damagedTicket(ref: RepositoryRef, issue: IssueData, damaged: string): T
     state: issue.state,
     duplicateOf: null,
     questions: [],
+    closedAt: issue.closedAt,
+    closedBy: issue.closedBy,
     damaged,
   };
 }
@@ -285,6 +291,8 @@ function damagedTicket(ref: RepositoryRef, issue: IssueData, damaged: string): T
 const headerOf = (ticket: TicketId, { id, who, when, sources, via }: MarkedComment) => ({ id, ticket, who, when, sources, via });
 
 const toAnswer = (ticket: TicketId, comment: AnswerComment): Answer => ({ ...headerOf(ticket, comment), question: comment.question, text: comment.text });
+/** The answers among a ticket's comments: the one reading behind a ticket's answers and a whole project's. */
+const answersOn = (ticket: TicketId, comments: IssueComment[]): Answer[] => answersIn(comments).map((comment) => toAnswer(ticket, comment));
 const toDiscussion = (ticket: TicketId, comment: DiscussionComment): Discussion => ({
   ...headerOf(ticket, comment),
   question: comment.question,
@@ -410,23 +418,69 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
     return read;
   }
 
+  /** The ticket issues, each once in number order; the list of every kind is read at the same time. */
   async function listTicketIssues(ref: RepositoryRef, state: IssueState): Promise<IssueData[]> {
-    const found = new Map<number, IssueData>();
-    for (const kind of TICKET_KINDS) {
-      for (const issue of await api.listIssues(ref, state, kindLabel(kind))) {
-        found.set(issue.number, issue);
-      }
-    }
+    const byKind = await Promise.all(TICKET_KINDS.map((kind) => api.listIssues(ref, state, kindLabel(kind))));
+    const found = new Map(byKind.flat().map((issue) => [issue.number, issue]));
     return [...found.values()].filter(isListedTicketIssue).sort((a, b) => a.number - b.number);
   }
 
-  /** A ticket for a list: one whose issue or comments are damaged is flagged, never fails the list. */
-  async function listedTicket(ref: RepositoryRef, issue: IssueData, gate: CommentGate): Promise<Ticket> {
+  /**
+   * Since when and through whom the holder holds an open ticket, read from the issue's timeline (docs/store-layout.md,
+   * "Ticket history"): one more GitHub call for an open ticket someone holds, none for a free or a closed one. A
+   * timeline GitHub refuses, fails to give or gives in another shape leaves the claim null: the call is made once,
+   * and the ticket is read as if nothing had happened, never flagged as damaged.
+   */
+  async function claimOf(ref: RepositoryRef, issue: IssueData): Promise<TicketClaim | null> {
+    const holder = issue.assignees.at(0);
+    if (issue.state === 'closed' || holder === undefined) {
+      return null;
+    }
+    try {
+      return claimFrom(await api.readableAssignmentEvents(ref, issue.number), holder);
+    } catch (error) {
+      if (error instanceof StoreError) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  /** A ticket for a list, without its claim: one whose issue or comments are damaged is flagged, never fails the list. */
+  async function listedTicketRecord(ref: RepositoryRef, issue: IssueData, gate: CommentGate): Promise<Ticket> {
     try {
       return toTicket(ref, issue, await commentsOf(ref, issue, gate));
     } catch (error) {
       return damagedTicket(ref, issue, damageOf(error));
     }
+  }
+
+  /** A ticket for a list, its comments and its timeline read at the same time. */
+  async function listedTicket(ref: RepositoryRef, issue: IssueData, gate: CommentGate): Promise<Ticket> {
+    const [ticket, claim] = await Promise.all([listedTicketRecord(ref, issue, gate), claimOf(ref, issue)]);
+    return { ...ticket, claim };
+  }
+
+  /**
+   * The readable comments on the project's tickets in `state`, in ticket order and oldest first on each, from one
+   * repository-wide listing: a comment on the map or on a pull request is on no ticket, so it is never read. A
+   * listing GitHub fails to give refuses the whole read; a damaged marked comment is passed over, so it is neither an
+   * answer nor a plain comment waiting to be turned into one.
+   */
+  async function ticketComments(ref: RepositoryRef, state: IssueState): Promise<{ issue: number; entry: IssueComment }[]> {
+    const tickets = new Set((await listTicketIssues(ref, state)).map((issue) => issue.number));
+    const readable = await commentGate(ref);
+    const comments = (await api.repositoryComments(ref)).filter((comment) => tickets.has(comment.issue) && readable(comment));
+    return comments
+      .flatMap((comment) => {
+        try {
+          return [{ issue: comment.issue, entry: parseComment(comment) }];
+        } catch (error) {
+          damageOf(error);
+          return [];
+        }
+      })
+      .sort((a, b) => a.issue - b.issue);
   }
 
   /**
@@ -686,7 +740,8 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
       return toTicket(ref, issue, []);
     },
     async getTicket(id) {
-      return (await readTicket(id, false)).ticket;
+      const { ref, issue, ticket } = await readTicket(id, false);
+      return { ...ticket, claim: await claimOf(ref, issue) };
     },
     async listTickets(project, filter = {}) {
       const ref = repositoryOf(project);
@@ -862,7 +917,12 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
     },
     async listAnswers(id) {
       const { comments, ticket } = await readTicket(id, false);
-      return answersIn(comments).map((comment) => toAnswer(ticket.id, comment));
+      return answersOn(ticket.id, comments);
+    },
+    async listProjectAnswers(project) {
+      const ref = repositoryOf(project);
+      const comments = await ticketComments(ref, 'all');
+      return comments.flatMap(({ issue, entry }) => answersOn({ project: projectIdOf(ref), number: issue }, [entry]));
     },
     async updateAnswer(id, answerId, text) {
       const content = checkText(text, 'text');
@@ -944,22 +1004,10 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
     },
     async listProjectPickupComments(project) {
       const ref = repositoryOf(project);
-      const open = new Set((await listTicketIssues(ref, 'open')).map((issue) => issue.number));
-      const readable = await commentGate(ref);
-      const comments = (await api.repositoryComments(ref)).filter((comment) => open.has(comment.issue) && readable(comment));
-      const parsed = comments.flatMap((comment) => {
-        try {
-          return [{ issue: comment.issue, entry: parseComment(comment) }];
-        } catch (error) {
-          // A damaged marked comment is no plain comment waiting to be turned into an answer.
-          damageOf(error);
-          return [];
-        }
-      });
+      const parsed = await ticketComments(ref, 'open');
       const turned = new Set(parsed.flatMap(({ issue, entry }) => (entry.kind === 'answer' && entry.from !== null ? [`${issue}:${entry.from}`] : [])));
       return parsed
         .filter(({ issue, entry }) => entry.kind === 'plain' && !turned.has(`${issue}:${entry.id}`))
-        .sort((a, b) => a.issue - b.issue)
         .map(({ issue, entry }) => {
           const { id: commentId, author, when, text } = entry as PlainComment;
           return { id: commentId, ticket: { project: projectIdOf(ref), number: issue }, author, when, text };

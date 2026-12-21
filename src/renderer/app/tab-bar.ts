@@ -1,11 +1,10 @@
 import type { AgentId, AgentInfo } from '../../shared/agents';
-import { GENERIC_AGENT_SCREEN, PROJECT_TAB, PROJECT_TABS, SETUP_TAB, type FixedTab } from './navigation';
+import { GENERIC_AGENT_SCREEN } from './navigation';
 
-/** Which tab the member is on: a fixed tab's screen, an agent's tab, or "+". */
+/** What the member has open: an agent's tab, or a screen, which is "+" or nothing in this row. */
 export type ActiveTab = { screenId: string } | { agentId: AgentId };
 
 export interface TabBarHandlers {
-  openScreen(screenId: string): void;
   openAgent(agentId: AgentId): void;
   openGenericAgent(): void;
 }
@@ -24,12 +23,6 @@ interface AgentTab {
   header: HTMLElement;
 }
 
-function separator(): HTMLElement {
-  const el = document.createElement('span');
-  el.className = 'tab-sep';
-  return el;
-}
-
 function markActive(el: HTMLElement, active: boolean): void {
   el.classList.toggle('active', active);
   if (active) el.setAttribute('aria-current', 'page');
@@ -37,27 +30,15 @@ function markActive(el: HTMLElement, active: boolean): void {
 }
 
 /**
- * The project tab bar of the prototype: Project, then Map, Tickets and PRD, then one tab per running agent (its name,
- * the waiting dot and an empty header slot), then "+", all in a strip that scrolls; then Setup at the far right, outside
- * the strip, so it stays in reach however many agent tabs are open. Agent tabs are kept across updates, so whatever a
- * later story mounts in a tab's header stays there while the agent runs. The support agent's tab comes first (prototype
+ * The row of agent tabs under the navigation row, until the agents row story redraws it: one tab per running agent
+ * (its name, the waiting dot and an empty header slot), then "+", all in a strip that scrolls. Agent tabs are kept
+ * across updates, so whatever a later story mounts in a tab's header stays there while the agent runs. The support agent's tab comes first (prototype
  * screen-support-agent-tab). A tab is moved only when it is out of place, as moving one takes keyboard focus off it.
  */
 export function createTabBar(handlers: TabBarHandlers): TabBar {
   const el = document.createElement('nav');
   el.className = 'tabbar';
-  el.setAttribute('aria-label', 'Navigation');
-
-  const fixedTabs = new Map<string, HTMLButtonElement>();
-  function fixedTab({ screenId, label }: FixedTab): HTMLButtonElement {
-    const tab = document.createElement('button');
-    tab.type = 'button';
-    tab.className = 'tab';
-    tab.textContent = label;
-    tab.addEventListener('click', () => handlers.openScreen(screenId));
-    fixedTabs.set(screenId, tab);
-    return tab;
-  }
+  el.setAttribute('aria-label', 'Agents (AI assistants)');
 
   const agentStrip = document.createElement('span');
   agentStrip.className = 'agent-tabs';
@@ -71,8 +52,8 @@ export function createTabBar(handlers: TabBarHandlers): TabBar {
 
   const strip = document.createElement('div');
   strip.className = 'tab-strip';
-  strip.append(fixedTab(PROJECT_TAB), separator(), ...PROJECT_TABS.map(fixedTab), separator(), agentStrip, add);
-  el.append(strip, separator(), fixedTab(SETUP_TAB));
+  strip.append(agentStrip, add);
+  el.append(strip);
 
   const agentTabs = new Map<AgentId, AgentTab>();
   let active: ActiveTab | undefined;
@@ -95,9 +76,6 @@ export function createTabBar(handlers: TabBarHandlers): TabBar {
   }
 
   function refreshActive(): void {
-    for (const [screenId, tab] of fixedTabs) {
-      markActive(tab, active !== undefined && 'screenId' in active && active.screenId === screenId);
-    }
     for (const [id, tab] of agentTabs) {
       markActive(tab.root, active !== undefined && 'agentId' in active && active.agentId === id);
     }

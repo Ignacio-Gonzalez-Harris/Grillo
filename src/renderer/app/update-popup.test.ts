@@ -2,20 +2,23 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EventChannel, EventPayload, GrilloApi } from '../../shared/ipc';
 import type { ToolStatus } from '../../shared/tools';
-import type { UpdateState } from '../../shared/updates';
+import type { UpdatesStatus } from '../../shared/updates';
 import { RELEASE_PAGE_URL } from '../screens/setup-check/update-card';
 import { registerScreens } from './screens';
 import { createShell, type Shell } from './shell';
 
-const NO_UPDATE: UpdateState = {
+const NO_UPDATE: UpdatesStatus = {
   currentVersion: '1.0.0',
   phase: 'none',
   version: null,
   percent: null,
   autoUpdate: false,
+  choice: 'ask',
   manualInstall: false,
+  lastCheckedAt: null,
+  lastCheckFailed: false,
 };
-const OFFER: UpdateState = { ...NO_UPDATE, phase: 'available', version: '1.1.0' };
+const OFFER: UpdatesStatus = { ...NO_UPDATE, phase: 'available', version: '1.1.0' };
 const READY_TOOL: ToolStatus = { installed: true, signedIn: true, version: '1.0.0', guidance: null };
 
 type Handler = (payload: unknown) => unknown;
@@ -25,11 +28,8 @@ function fakeGrillo(overrides: Record<string, Handler> = {}) {
   const handlers: Record<string, Handler> = {
     'agents:list': () => [],
     'updates:get-state': () => NO_UPDATE,
-    'updates:set-auto-update': (enabled) => ({ ...NO_UPDATE, autoUpdate: enabled }),
     'updates:install': () => undefined,
     'updates:later': () => undefined,
-    'transcription:get-model-updates': () => 'ask',
-    'transcription:set-model-updates': () => undefined,
     ...overrides,
   };
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
@@ -94,7 +94,8 @@ const dialog = (root: HTMLElement) => popup(root)?.querySelector<HTMLElement>('[
 const buttonNamed = (root: HTMLElement, label: string) =>
   [...(popup(root)?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((b) => b.textContent === label);
 const screenBehind = (root: HTMLElement) => root.querySelector<HTMLElement>('main.window-body');
-const activeTab = (root: HTMLElement) => root.querySelector('nav [aria-current="page"]')?.textContent;
+/** The open screen's name, in the page title row the shell draws above it. */
+const openScreen = (root: HTMLElement) => root.querySelector('.page-head h3')?.textContent;
 
 afterEach(() => {
   shells.splice(0).forEach((shell) => shell.dispose());
@@ -119,7 +120,7 @@ describe('update pop-up over any screen', () => {
     expect(buttonNamed(root, 'Later')).toBeDefined();
     expect(screenBehind(root)?.textContent).toContain('Map is not built yet.');
     expect(screenBehind(root)?.hasAttribute('inert')).toBe(true);
-    expect(root.querySelector('nav')?.hasAttribute('inert')).toBe(true);
+    expect([...root.querySelectorAll('nav')].map((nav) => nav.hasAttribute('inert'))).toEqual([true, true]);
   });
 
   it('shows the pop-up once per version: Later hides it until Grillo restarts, a newer version shows it again', async () => {
@@ -212,7 +213,7 @@ describe('update pop-up over any screen', () => {
     expect(isShown(root)).toBe(false);
   });
 
-  it.each<[string, UpdateState, string]>([
+  it.each<[string, UpdatesStatus, string]>([
     ['downloading', { ...OFFER, phase: 'downloading', percent: 42 }, 'Downloading Grillo 1.1.0: 42%.'],
     ['ready to install', { ...OFFER, phase: 'ready' }, 'Grillo 1.1.0 is downloaded.'],
   ])('opens for a version already %s when the pop-up started listening', async (_case, state, says) => {
@@ -223,7 +224,7 @@ describe('update pop-up over any screen', () => {
   });
 
   it('does not bring back a version Later put off, when the window reads the update state again', async () => {
-    let state: UpdateState = OFFER;
+    let state: UpdatesStatus = OFFER;
     const fake = fakeGrillo({
       ...LATER_START,
       'updates:get-state': () => state,
@@ -290,7 +291,7 @@ describe('update pop-up over any screen', () => {
     it('offers a version found after the start through the pop-up', async () => {
       const fake = fakeGrillo(LATER_START);
       const root = await start(fake.grillo);
-      expect(activeTab(root)).toBe('Project');
+      expect(openScreen(root)).toBe('Projects');
       expect(isShown(root)).toBe(false);
 
       fake.emit('updates:update-available', { version: '1.1.0' });
@@ -301,7 +302,7 @@ describe('update pop-up over any screen', () => {
     it('offers a version found before the window was listening', async () => {
       const root = await start(fakeGrillo({ ...LATER_START, 'updates:get-state': () => OFFER }).grillo);
 
-      expect(activeTab(root)).toBe('Project');
+      expect(openScreen(root)).toBe('Projects');
       expect(isShown(root)).toBe(true);
       expect(dialog(root)?.textContent).toContain('Grillo 1.1.0 is available.');
     });
@@ -323,7 +324,7 @@ describe('update pop-up over any screen', () => {
       answerCheck({ claude: READY_TOOL, gh: READY_TOOL });
       await flush();
 
-      expect(activeTab(root)).toBe('Project');
+      expect(openScreen(root)).toBe('Projects');
       expect(isShown(root)).toBe(true);
     });
   });
@@ -341,7 +342,7 @@ describe('update pop-up over any screen', () => {
       shells.push(shell);
       await flush();
 
-      expect(activeTab(root)).toBe('Setup');
+      expect(openScreen(root)).toBe('Settings');
       expect(isShown(root)).toBe(false);
 
       shell.navigate('map');

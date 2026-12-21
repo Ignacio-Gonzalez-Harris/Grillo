@@ -1,5 +1,6 @@
 import type { GrilloApi, Unsubscribe } from '../../shared/ipc';
 import type { AgentId, AgentInfo } from '../../shared/agents';
+import { DEFAULT_HEADERS, DEFAULT_NAV_ITEMS } from './navigation';
 
 /** What a screen is opened with, such as `{ agentId: 'a1' }` for an agent's tab. */
 export type ScreenParams = Readonly<Record<string, string>>;
@@ -13,16 +14,81 @@ export interface ShellContext {
   /** The empty element inside an agent's tab, beside its name and waiting dot, where a header control mounts. */
   agentTabHeader(agentId: AgentId): HTMLElement | undefined;
   /**
-   * Calls `listener` with the agent tabs the tab bar shows now, then again after every change, once the tab bar has
+   * Calls `listener` with the agent tabs the agents row shows now, then again after every change, once that row has
    * drawn them (so `agentTabHeader` finds each one).
    */
   onAgentTabs(listener: (agents: readonly AgentInfo[]) => void): Unsubscribe;
   /**
    * Tells the shell which project the open screen is about (`<owner>/<repo>`), when its params do not say so (a
-   * meeting agent's tab): the title bar names it, and the Map, Tickets and PRD tabs and "+" open on it.
+   * meeting agent's tab): the header names it, and the navigation row and "+" open on it.
    */
   showProject(project: string): void;
+  /**
+   * Changes the header while this screen is open, such as the title and step of the New project steps, or the first
+   * run until set-up is finished. It lasts until the member leaves the screen; a call after that is ignored. Optional
+   * only so hand-built contexts in tests need not carry it: the shell always gives it to a mounted screen.
+   */
+  setHeader?(header: HeaderRequest): void;
+  /**
+   * Sets the pill of this screen's own navigation item in one project, or clears it with null; no other item can be
+   * reached. It stays until it is set again, whichever page is open. Optional as `setHeader` is.
+   */
+  setNavPill?(project: string, pill: NavPill | null): void;
+  /**
+   * Calls `listener` with the open project each time the navigation pills are read: when a project opens, when a page
+   * of the navigation row opens, and on Refresh. A screen's `start` uses it to set its pill before its page is opened.
+   */
+  onReadPills?(listener: (project: string) => void): Unsubscribe;
+  /**
+   * The way back to the page the member came from, ready for the page title row; to the project list when there was
+   * none. Optional as `setHeader` is.
+   */
+  back?: BackLink;
+  /** Opens the Help screen; left out while no such screen exists. Optional as `setHeader` is. */
+  openHelp?(): void;
 }
+
+/** A link back to an earlier page: its words, such as "← Map", and what it does. */
+export interface BackLink {
+  label: string;
+  onClick: () => void;
+}
+
+/** A pill of the navigation row: a few words, never a colour alone. */
+export interface NavPill {
+  /** What everyone sees, such as "New" or "2 new"; a blank text shows no pill. */
+  text: string;
+  /** Words only screen readers get, right after `text`, such as " version". */
+  hiddenText?: string;
+  /** `info` unless given: something new or waiting. `live` adds the red dot of a recording; `plain` is grey. */
+  tone?: 'info' | 'live' | 'plain';
+}
+
+/**
+ * The four headers of the prototype (screen-shell-kit, state shell-variants): `first-run` shows the logo and the
+ * name only; `app` (no project open) adds the member's name, Help and Settings; `wizard` is the slim header of the
+ * New project steps; `project` adds the project button. A `project` header with no current project shows as `app`.
+ */
+export type HeaderVariant = 'first-run' | 'app' | 'wizard' | 'project';
+
+/** The pages of an open project, one item each in the navigation row. */
+export type ProjectNavItem = 'home' | 'tickets' | 'map' | 'meeting' | 'prd' | 'people';
+
+/** The places of the prototype's navigation a screen can belong to; Help and Settings sit in the header. */
+export type NavItem = ProjectNavItem | 'help' | 'settings';
+
+/** What a screen asks of the header while it is open. */
+export type HeaderRequest =
+  | { variant: 'first-run' | 'app' | 'project' }
+  | {
+      variant: 'wizard';
+      /** "New project", or the project's name once it has one. */
+      title: string;
+      /** "Step 1 of 4". */
+      step?: string;
+      /** What Close does; the project list opens when it is left out. */
+      onClose?: () => void;
+    };
 
 /**
  * The contract of `src/renderer/screens/<name>/index.ts`: named exports `id`, `title` and `mount`.
@@ -31,6 +97,12 @@ export interface ShellContext {
 export interface ScreenModule {
   id: string;
   title: string;
+  /** Optional: the header the screen opens with. Without it the shell's default for the screen applies. */
+  header?: HeaderVariant;
+  /** Optional: the navigation item the screen belongs to, such as `tickets` for a page that answers a ticket. */
+  navItem?: NavItem;
+  /** Optional: true once the screen draws its own page title row; until then the shell draws one above the page. */
+  ownPageTitle?: boolean;
   mount(el: HTMLElement, params: ScreenParams, shell: ShellContext): void | (() => void);
   /**
    * Optional: runs once when the shell starts, for work that outlives the screen (such as decorating every agent
@@ -40,6 +112,16 @@ export interface ScreenModule {
 }
 
 export type ScreenRegistry = ReadonlyMap<string, ScreenModule>;
+
+/** The header a screen opens with: its own, else the shell's default for its id, else the project header. */
+export function headerOf(screenId: string, screen: ScreenModule | undefined): HeaderVariant {
+  return screen?.header ?? DEFAULT_HEADERS.get(screenId) ?? 'project';
+}
+
+/** The navigation item a screen belongs to: its own, else the shell's default for its id, else none. */
+export function navItemOf(screenId: string, screen: ScreenModule | undefined): NavItem | undefined {
+  return screen?.navItem ?? DEFAULT_NAV_ITEMS.get(screenId);
+}
 
 const SCREEN_FOLDER = /([^/\\]+)[/\\]index\.ts$/;
 
@@ -51,6 +133,9 @@ function folderName(path: string): string {
   return match[1];
 }
 
+const HEADER_VARIANTS: ReadonlySet<unknown> = new Set<HeaderVariant>(['first-run', 'app', 'wizard', 'project']);
+const NAV_ITEMS: ReadonlySet<unknown> = new Set<NavItem>(['home', 'tickets', 'map', 'meeting', 'prd', 'people', 'help', 'settings']);
+
 function isScreenModule(module: unknown): module is ScreenModule {
   const candidate = module as Partial<ScreenModule> | null;
   return (
@@ -58,7 +143,10 @@ function isScreenModule(module: unknown): module is ScreenModule {
     candidate.id !== '' &&
     typeof candidate.title === 'string' &&
     typeof candidate.mount === 'function' &&
-    (candidate.start === undefined || typeof candidate.start === 'function')
+    (candidate.start === undefined || typeof candidate.start === 'function') &&
+    (candidate.header === undefined || HEADER_VARIANTS.has(candidate.header)) &&
+    (candidate.navItem === undefined || NAV_ITEMS.has(candidate.navItem)) &&
+    (candidate.ownPageTitle === undefined || typeof candidate.ownPageTitle === 'boolean')
   );
 }
 
@@ -72,7 +160,9 @@ export function registerScreens(modules: Record<string, unknown>): ScreenRegistr
   const folderOf = new Map<string, string>();
   for (const { folder, module } of folders) {
     if (!isScreenModule(module)) {
-      throw new Error(`Screen folder '${folder}' must export id, title and mount(el, params) from its index.ts`);
+      throw new Error(
+        `Screen folder '${folder}' must export id, title and mount(el, params) from its index.ts; header, navItem and ownPageTitle, when given, must be known values`,
+      );
     }
     const earlier = folderOf.get(module.id);
     if (earlier !== undefined) {

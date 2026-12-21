@@ -41,6 +41,12 @@ export async function saveLastMembership(grillo: GrilloApi, last: LastMembership
   await grillo.invoke('settings:set', { key: LAST_MEMBERSHIP_KEY, value });
 }
 
+/** The project the role and domains were pre-filled from; null when there is no last membership or it filled nothing. */
+export function prefilledFrom(last: LastMembership | null): ProjectId | null {
+  if (last === null || (last.role.trim() === '' && last.domains.length === 0)) return null;
+  return last.project;
+}
+
 /** Domains trimmed, blanks dropped, each once (the first spelling wins, compared without regard to case). */
 export function cleanDomains(domains: readonly string[]): string[] {
   const seen = new Set<string>();

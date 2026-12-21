@@ -4,30 +4,70 @@ How to use each part of Grillo, one section per feature. Each feature's story ed
 
 ## App shell
 
-Every screen sits in one window: the title bar ("Grillo", where you are and the project you are in), the tab bar,
+Every screen sits in one window: the header, the navigation row (in a project), the agent tabs, the screen's title,
 and the screen below it.
 
-- **The tab bar**, left to right: Project; then Map, Tickets and PRD; then one tab per running agent; then "+"; and
-  Setup at the far right. With many agent tabs the tabs scroll sideways, but Setup stays where it is, always in reach.
-  A screen whose own story has not landed yet says "<name> is not built yet."
+- **The header**, left to right: the Grillo logo and "Grillo"; in a project, a button with the project's name and
+  one pill, "Private", "Public · anyone can read it" or "Closed · read-only" (a closed project reads closed whatever
+  its visibility); then, on the right, your name (hover over it for your GitHub name), Help and Settings.
+  - **The project button** opens Projects (where you open, create or join a project). It shows the name the
+    store gives the project; until the store answers, or when it cannot, it shows `<owner>/<repo>` and no pill, so a
+    pill is only ever one the store confirmed. A very long name is cut short with "…". In a narrow window the
+    header wraps onto more lines rather than letting anything overlap; the pill always keeps its words. The window
+    cannot be made narrower than 480 pixels. Each project's answers are kept for that project: switching project never shows the
+    previous project's pill.
+  - **Settings** opens the Settings page (see The Settings page, below) and **Help** opens the support agent
+    (until the Help panel is built). Each is marked as the current page while its screen is open.
+  - **Four headers.** On the very first start, until set-up is finished: the logo and "Grillo" only, and no agent tabs.
+    With no project open, on the Projects page, and on an agent's page that names no project: your name,
+    Help and Settings, but no project button. In the New project steps: a slim header with the
+    project's name once it is typed ("New project" until then), "Step n of 4" and Close, and no agent tabs (a screen
+    that asks for this header without its own words shows its title, and Close opens Projects). In a project:
+    everything.
+- **The navigation row** shows only inside an open project, on every one of its screens (Settings, Help and an agent's
+  page included). It leads to the project's pages, always in the order Home, Tickets, Map, Meeting, PRD, People; a page
+  shows once it is built, so today the row reads Tickets, Map, PRD. The open page is marked, and answering a ticket
+  marks Tickets. There is no row on a first run, on the Projects page, in the New project steps, or on any screen while
+  no project is open.
+  - **Tickets** carries the number of open tickets that are with you (taken by you or sent to you), and nothing at zero
+    or when GitHub cannot be read. It is read when a project opens, when you open a page of the row, and on Refresh.
+  - **Meeting**, once its page exists, says "Live" with a red dot while this project's meeting is recorded, and a grey
+    "Open" while the meeting is open and nothing is recorded.
+  - **Refresh**, on the right, loads the open page again as it was first opened and reads the pills again. Text you
+    typed on the page and did not save is gone, as when you leave the page. **Updated … ago** beside it says how long
+    ago the page was loaded; a window narrower than 760 pixels leaves it out.
+- **With no project open**, "← Projects" above the screen's title opens Projects; a screen that needs a project
+  says "No project is open. Choose one under Projects …". In a project, press the project button in the header.
+  Where this run-book says "the Map tab", "the Tickets tab" and "the PRD tab" it means the items of the navigation row.
+- **The agent tabs** sit in their own row under the navigation: one tab per running agent, then "+". With many agents
+  the tabs scroll sideways. A screen whose own story has not landed yet says "<name> is not built yet."
+- **The screen's title** sits in a row above the screen, no longer in the header.
 - **Which screen Grillo opens on** is explained under Setup, Where Grillo opens, below.
-- **The current project** is the one you opened last in this window: opening a project (from the Project tab, a
-  link such as Open the map, or a meeting agent's tab) makes it current. The title bar names it (`<owner>/<repo>`),
-  and Map, Tickets, PRD and "+" open on it, so with two projects open you never see one project's map, tickets or
-  PRD while working in the other. Setup and the Project tab stand outside any project and show none, and so does
-  an agent's tab, unless it says which project it works for (a meeting agent's tab does). Before you
-  have opened a project, Map, Tickets and PRD fall back to the project opened last on this laptop.
-- **Agent tabs** are named "kind · ticket" (for example "Grilling · Sample ticket 1") and follow the agent when it
-  renames itself. A meeting agent's tab is named after the ticket it is grilling (see The meeting panel, below). An orange dot on a tab means that agent is waiting for you. Click the name to open the agent. Keyboard focus stays on an agent tab or its Channel switch when agents start or stop.
+- **The current project** is the one you opened last in this window: opening a project (from Projects, a
+  link such as Open the map, or a meeting agent's tab) makes it current. The header's project button names it,
+  and the navigation row and "+" open on it, so with two projects open you never see one project's map, tickets or
+  PRD while working in the other. Settings opened from a project stays in it. Projects and the New project steps stand
+  outside any project. An agent's page names no project in the header, unless it says which one it works for (a meeting agent's
+  page does); its navigation row leads to the current project. Before you have opened a project, "+" and Support work
+  in the project opened last on this laptop.
+- **Agent tabs** are named "kind · ticket": "Interview · Sample ticket 1" for an interview (grilling) agent, "Research · Sample ticket 5" and the like for the other kinds, and only the name you typed for a generic agent ("Sample customer email"). They follow the agent when it
+  renames itself. A meeting agent's tab is named after the ticket it is grilling (see The meeting panel, below). An orange dot on a tab means that agent is waiting for you. Click the name to open the agent. A tab holds its name and dot only: nothing else is drawn inside it. Keyboard focus stays on an agent tab when agents start or stop.
 - **"+"** opens the generic agent tab.
-- **The window frame is Grillo's own.** There is no separate system title bar: drag Grillo's title bar (the strip
-  with the logo and "Grillo") to move the window, and double-click it to maximise or restore. The system window
-  buttons sit inside that title bar: minimise, maximise and close at the top right on Windows (hover over maximise
+- **The window frame is Grillo's own.** There is no separate system title bar: drag Grillo's header (the strip
+  with the logo and "Grillo", anywhere but on its buttons) to move the window, and double-click it to maximise or
+  restore. The system window buttons sit inside that header: minimise, maximise and close at the top right on Windows (hover over maximise
   for the snap layouts), the red, yellow and green buttons at the top left on Mac. Drag any window edge to resize.
 - **Windows fallback.** The panels are frosted glass. Where the blur is unavailable, or the system asks for less
   transparency (on Windows: Settings, Personalisation, Colours, Transparency effects off), they turn nearly opaque so
-  text stays readable. To preview it, open the developer tools console and run
-  `document.body.classList.add('no-glass')`.
+  text stays readable. To see it at any time, turn on "Solid panels" on the Settings page.
+- **Text size and keyboard focus.** Body text, labels and controls are 15 pixels; pills, dates and table headers
+  are 13 pixels, and so is the terminal in an agent's tab. A control reached with the keyboard shows a solid green
+  ring, and text fields, checkboxes and buttons have a darker edge. A filled button (green or red) also shows a white
+  ring inside its edge while it has keyboard focus, so the focus is visible on the fill. The words in a coloured
+  status pill (green, amber or red; no pill is blue) and every link use a darker tone of that colour, readable on
+  the pill's soft fill. These values come from the redesigned UX prototype (December 2026). The screens keep their
+  earlier layout until each one's redesign story lands, so until then the app does not look like the prototype, and
+  a long ticket title in the Tickets list takes one line more.
 - **On a Mac, opened from the Dock or Finder.** Grillo finds Claude Code, `gh`, `git` and `node` exactly as your
   Terminal does, wherever they came from (the Claude Code installer's `~/.local/bin`, Homebrew, nvm, volta or fnm).
   At start-up it asks your login shell (the one in `SHELL`, or `/bin/zsh` when that is unset) for its PATH once, and
@@ -42,9 +82,32 @@ and the screen below it.
   `mount(el, params, shell)`; no shared file changes. It may also export `start(shell)`, run once when the shell
   starts (for work that outlives the screen; it may return a cleanup function), and `shell.onAgentTabs(listener)`
   tells it the agent tabs now and after every change, once each tab's header slot (`shell.agentTabHeader(id)`)
-  exists. Every colour and spacing value is a `var(--...)` token from
+  exists. A screen may also export `header` (`first-run`, `app`, `wizard` or `project`; default `app` for the
+  Projects page and the New project steps, `project` for the rest), `navItem` (the item of the navigation row it belongs to, or `settings` or
+  `help` for those header buttons, marked while it is open; a screen registered as `home`, `tickets`, `map`,
+  `meeting`, `prd` or `people` is that item's own page, and its item appears with it) and `ownPageTitle: true` once
+  it draws its own page title row (until then the shell draws one). While open, `shell.setHeader?.(...)` changes its header, such as
+  `{ variant: 'wizard', title: 'New project', step: 'Step 1 of 4', onClose }`; a call after the member left the
+  screen is ignored. `shell.setNavPill?.(project, { text: 'New', hiddenText: ' version' })` sets the pill of the
+  screen's own navigation item in that project and `null` clears it; it stays while other pages are open, and no
+  other item can be reached. To show a pill before the page is opened, a screen's `start` listens with
+  `shell.onReadPills?.((project) => …)`, called whenever the pills are read. Screens registered as `settings` and
+  `help` are opened by those header buttons, with no edit to the shell. Every colour and spacing value is a `var(--...)` token from
   `src/renderer/theme/tokens.css`, an exact copy of the UX prototype's token file: the token lint test fails on a
   literal value, and on a copy that differs from the prototype.
+- **Developers: the shared building blocks.** `src/renderer/theme/components.ts` builds the blocks every screen
+  shares, and `src/renderer/theme/glass.css` draws them under the class names of the prototype's kit: error card
+  (what happened, what you can do, exactly one recovery button, folded Technical details with the screen's own
+  small Copy button under the text), empty state, loading
+  line, step list (Waiting, Working…, Done, Failed), status pills (a pill without words cannot be built; the busy
+  one carries a spinner), banner, page title row, action row, filter and removable chips, journey, segmented
+  progress bar with its legend, question card, message box, quick replies, radio cards, and the quiet, icon and
+  split buttons. The reason line (`.reason`, with its lock), the field hint (`.hint`), the field error
+  (`.field-error`) and the plain progress bar (`.progress`) are one class each and have no builder. The spinner
+  turns only when the system allows motion and is three still dots otherwise. No screen uses the new blocks yet:
+  each screen's redesign story switches to them. Until then the Map, Tickets, Meeting, PRD, PRD score, project
+  creation and Setup screens keep their own reason line: the shared one stops at those screens' roots (the list in
+  the `@scope` rule of `glass.css`), and a screen's story takes its root off that list when it moves over.
 
 ## Setup
 
@@ -57,10 +120,10 @@ is on GitHub. It holds no credentials: it only asks each tool about its own sign
   folder's `settings.json`. A setting that cannot be read, or holds anything but `true`, counts as a first launch, and
   so does the first start of a member who used Grillo before this setting existed.
 - **Every later start** runs the same checks while the screen says "Checking your setup…". Everything passing opens
-  Project. Anything failing opens the setup check, which shows what is wrong; that includes a check that itself fails.
-  The setting stays stored, so the next passing start opens Project again.
+  Projects. Anything failing opens the setup check, which shows what is wrong; that includes a check that itself fails.
+  The setting stays stored, so the next passing start opens Projects again.
 - **A tab you press while the check runs** stays open: the check's answer does not move you.
-- **To see the setup check again**, press Setup at the far right of the tab bar. It behaves as on a first launch.
+- **To see the setup check again**, start over as a first launch; what it checks is also on the Settings page.
 - **To start over as a first launch**, close Grillo and delete `setupFinished` from `settings.json`.
 
 ### The setup check screen
@@ -69,43 +132,115 @@ is on GitHub. It holds no credentials: it only asks each tool about its own sign
   first, then green when it is ready.
 - **A tool not found** shows the install steps and "Open install guide", which opens the guide in your browser.
 - **A tool signed out** shows the exact sign-in command to run in a terminal, such as `gh auth login --web`.
+- **No internet** is no longer shown as "Signed out". The gh row stays "Installed" and "Signed in", because nothing
+  says you are signed out, and the GitHub account row reads "Could not read": connect this laptop to the internet,
+  then press "Check again". Running `gh auth login` does not help here.
 - **"Check again"** asks the tools afresh (it skips the 10-second cache) once you have installed or signed in.
 - **Your GitHub account** shows your login, name and email once gh is signed in. No email means gh may not read it
   yet: the row shows `gh auth refresh -h github.com -s user:email`; run it once in a terminal, approve it in your
   browser, then press "Check again" and Grillo reads your email again. Sign-in itself stays `gh auth login --web`.
-- **Continue** opens the Project screen and remembers that setup is finished (see Where Grillo opens). It unlocks when
+- **Continue** opens Projects and remembers that setup is finished (see Where Grillo opens). It unlocks when
   every row is green; a missing email does not lock it.
-- **The update card** appears below the rows once the first check has finished. It always holds the two update
-  settings: the app updates switch ("Install automatically on the next restart") and speech model updates
-  (Automatic, Ask or Never). Both are saved at once in the app data folder's `settings.json`, by the updates and
-  transcription features.
+- **The update card** shows below the rows only while a newer Grillo is offered. It holds no setting: the Updates
+  choice is on the Settings page.
 - **When a newer Grillo is offered**, the card says which version and which you have, with "Download and install"
   and "Later". While it downloads it shows the percent; once downloaded the button reads "Restart and install".
   "Later" hides the offer until Grillo offers it again.
 - **On a Mac that cannot install updates itself** (an unsigned build), "Download and install" opens the latest
   release page on GitHub instead: download the new version there and drag it into Applications.
 
-### How Grillo checks the tools
+### The Settings page
+
+Press Settings at the right of the header, at any time. The page is about this laptop and is the same for every
+project. The link above the title leads back to the page you came from.
+
+- **This laptop** lists Claude Code, GitHub and Git. The first two read Connected, Not connected or Not installed; Git
+  reads Installed or Not installed. A row that is not fine has one line saying what you do yourself, such as "Open a
+  terminal and run `gh auth login --web`, then press Check again."; Grillo signs nobody in and installs nothing. The
+  card reads "Ready" or "Needs you", says when it last checked, and checks each time the page opens. **Check again**
+  asks the tools afresh. **Technical details** is folded; its Copy button copies the text shown there.
+- **Updates** says where Grillo stands (newest version, update available, downloading, downloaded, put off with Later,
+  or a check that failed) and holds one dropdown, Off, Auto or Ask, with a line saying what the chosen one does (see
+  Updates). **Check for updates** checks now; it is not there with Off. On a Mac that cannot install updates itself a
+  line adds that Auto also asks.
+- **Speech-to-text** reads Ready, shows how far the download is, or reads Not ready with **Try again**. Opening the
+  page starts the download when the file is missing. With Ask, a newer file is offered here with **Update
+  speech-to-text** (see Speech model).
+- **Appearance:** "Solid panels (no see-through effect)" takes effect at once and at every later start. It is stored
+  as `solidPanels` (`true` or `false`) in the app data folder's `settings.json`.
+- **Help** opens the help page of the download site in your browser and copies the details for a colleague who helps
+  you: the text of Technical details, nothing from a project. "See how Grillo works" joins them once that screen exists.
+- **About** shows the version and this laptop's system, with links to what is new in this version and to the older
+  versions.
+- **Developers:** `createStatusList` in `src/renderer/screens/settings/status-list.ts` is the three rows with their help
+  lines and Check again; the set-up page and the panel of a later start use the same piece.
+
+### How Grillo checks this laptop
+
+Grillo only checks. It runs no sign-in and no installer, and every command below only asks a question.
 
 | Tool | Installed when | Signed in when | What Grillo tells the member when it is missing |
 |---|---|---|---|
 | Claude Code | `claude --version` runs | `claude auth status --json` prints `"loggedIn": true` | Install: <https://code.claude.com/docs/en/setup>. Sign in: `claude auth login` |
 | GitHub command-line tool | `gh --version` runs | `gh auth status --hostname github.com --active` exits with 0 (only the account Grillo uses); a gh older than 2.57.0, which lacks `--active`, is asked `gh auth status --hostname github.com` | Install: <https://cli.github.com/>. Sign in: `gh auth login --web` |
+| Git | `git --version` runs and answers without an error | Not checked: Git has no sign-in that Grillo reads, and whether it can save to GitHub is not checked | Get it yourself: <https://git-scm.com/downloads> |
+
+- **Git is checked too**, with its version. The Settings page shows it; the setup check keeps its three rows and its
+  own rule until its redesign story.
+- **Git on a Mac:** a Mac without Apple's developer tools has a `git` command that only opens Apple's installer.
+  Grillo never runs it: it first asks `xcode-select -p`, which only prints where the developer tools are, and
+  reports Git as not installed when they are missing. A Git that answers `git --version` with an error, as on a Mac
+  whose developer tools broke after a system upgrade, is reported as not installed too; one stopped at the time limit
+  stays installed, without a version, and is named as a failed check.
+- **"No internet" is told apart from "signed out".** gh says "the token is invalid" both for a sign-in GitHub refused
+  and for a GitHub it could not reach. So when gh's status says no, Grillo asks github.com one harmless question
+  (`gh api user --hostname github.com`) and reads the answer. The question names github.com because gh otherwise asks
+  its default server, which is a company GitHub server for some members:
+
+  | What `gh api user --hostname github.com` gives | GitHub | gh is reported as |
+  |---|---|---|
+  | GitHub answers. It refuses (`HTTP 401`, or any `HTTP 4xx`): the stored sign-in is no longer accepted, or gh is signed in to another GitHub server only and sent none. Or it accepts the question although gh's status said no (seen when the system keyring holds a github.com sign-in that gh's own settings do not list): gh's status still decides | Reached | Signed out |
+  | gh stops with exit code 4: it holds no sign-in, so it asked nothing | Not checked | Signed out |
+  | Anything else: no connection, a time limit, or GitHub in trouble (`HTTP 5xx`) | Could not be reached | Not signed out: the stored sign-in is only not confirmed |
+
+  A `gh auth status` that never answers counts as "could not be reached" too: with no stored sign-in gh answers at
+  once, so it was waiting for GitHub. Claude Code's status is read from the laptop alone and does not need the internet.
+- **This laptop is ready** when both tools are installed and signed in, Git is installed and GitHub was reached. This
+  one rule decides "Ready" on the Settings page; the setup check of today does not use it yet.
+- **A check that runs out of time is named.** A command stopped at the 15-second limit is listed with its check and
+  its exact command line, such as gh and `gh auth status --hostname github.com --active`, for Technical details.
+- **Details to copy for help.** Grillo can hand over a short text: the Grillo version, the operating system with its
+  version and processor (never the laptop's own name), each tool's version and state, whether GitHub was reached and
+  every check that ran out of time. It is built from those facts alone: no token, no password, no login, no e-mail
+  address and nothing from a project. "Copy" and "Copy details for help" on the Settings page copy it. A sample:
+
+  ```
+  Grillo 0.1.0
+  System: Windows 10.0.26200 (x64)
+  Claude Code: 2.1.0, signed in
+  GitHub tool (gh): 2.60.1, sign-in not confirmed
+  Git: 2.47.0.windows.1, installed
+  GitHub: could not be reached
+  Failed check (gh): 'gh auth status --hostname github.com --active' did not answer in time
+  ```
 
 - **No model usage is spent.** `claude auth status` reads Claude Code's own local sign-in and prints it; it starts no
   session and sends no prompt. Grillo never reads the credentials file or the keychain itself.
-- Any status answer Grillo cannot read counts as signed out, so the member sees the sign-in command.
+- Any status answer of Claude Code that Grillo cannot read counts as signed out, so the member sees the sign-in
+  command. For gh, the table above says what each answer means.
 - Grillo looks for each tool on the PATH first, then in the folders installers use even when the PATH does not list
-  them yet: `~/.local/bin` on every system; `/opt/homebrew/bin` and `/usr/local/bin` on a Mac; the GitHub CLI and
-  WinGet folders on Windows. So a tool installed while Grillo is open is found by "Check again", without a restart.
+  them yet: `~/.local/bin` on every system; `/opt/homebrew/bin` and `/usr/local/bin` on a Mac; the GitHub CLI, Git
+  and WinGet folders on Windows. So a tool installed while Grillo is open is found by "Check again", without a restart.
 - A tool that does not answer within 15 seconds is stopped and reported without a version.
 - Results are kept for 10 seconds; "Check again" asks the tools afresh.
 
 ### Who the member is on GitHub
 
-Grillo reads the login, name and email with `gh api user`. When the profile keeps the email private, Grillo asks
-`gh api user/emails` for the primary address. That second call needs the read-only `user:email` scope (permission), which a plain
-`gh auth login` does not grant, so the email then stays empty. To show it, run `gh auth refresh -h github.com -s user:email`.
+Grillo reads the login, name and email with `gh api user --hostname github.com`. When the profile keeps the email
+private, Grillo asks `gh api user/emails --hostname github.com` for the primary address. Both questions name
+github.com: without a host gh asks its default server, which is a company GitHub server for some members, and an
+account there is never shown as the GitHub account. The email question needs the read-only `user:email` scope
+(permission), which a plain `gh auth login` does not grant, so the email then stays empty. To show it, run `gh auth refresh -h github.com -s user:email`.
 A signed-out `gh` is reported as signed out, never as an error.
 
 ## Projects
@@ -116,8 +251,12 @@ The project screens arrive with their own stories. What already works underneath
   (`gh auth setup-git` once, plus `git config --global user.name` and `user.email`). Without that, a save stops
   with the error `git` printed.
 - **The project folder** is `~/Grillo/<owner>/<repo>`: cloned with `gh repo clone` the first time, brought up to
-  date with `git pull --ff-only` after that. Every agent runs there. If it holds changes that are not on GitHub,
-  opening the project stops and lists them; Grillo never resets or deletes them. Save or discard them yourself.
+  date with `git fetch origin`, then `git merge --ff-only @{upstream}` after that; a failed try is tried once more a
+  second later, as an agent's own git may be busy in the same folder. Every agent runs there. If it holds changes
+  that are not on GitHub, opening the project stops and lists them; Grillo never resets or deletes them. Save or
+  discard them yourself.
+- **Member names** read from GitHub lose any hidden zero-width characters a profile carries, so a name never shows
+  or saves an invisible character in front of it.
 - **A new project** is a new repository under the owner you pick, tagged with the topic `grillo-created`, with
   Grillo's labels and a `.grillo/` folder (`members.json`, `structure.json`) on main. In an organisation it is always
   private. Under your own GitHub account it is private unless you choose public.
@@ -127,8 +266,9 @@ The project screens arrive with their own stories. What already works underneath
   refused with the reason: GitHub keeps those for repository admins.
 - **Invitations** are GitHub repository invitations: an admin in a repository Grillo created in an organisation,
   write access in a connected one. A repository under a personal account has only its owner and collaborators, so
-  only the owner can invite, close and reopen; a collaborator sees those greyed out with the reason. Pending
-  invitations to you are listed and accepted inside Grillo.
+  only the owner can invite, close and reopen; a collaborator sees those greyed out with the reason. Invitations
+  to you are listed first on the Projects page and accepted there with "Join project", or declined. Joining with one that no longer
+  works says so and tells you to ask the person who invited you to invite you again.
 - **A public project exposes its data:** anyone can read its transcripts, answers and PRD. Anyone can also comment on
   it, so Grillo counts only comments from the repository's owner, a collaborator, or an organisation member listed in
   `.grillo/members.json`. Others, an organisation member with no place in the project included, are never answers,
@@ -143,61 +283,127 @@ The project screens arrive with their own stories. What already works underneath
   pushes a `grillo/save-<time>` branch and opens a pull request instead; main changes once someone merges it.
 - **Closing a project** archives its repository (admins only): everything stays readable and every change is
   refused until someone reopens it.
-- **The project list** is the recent projects on this laptop (opened before), minus any whose repository is gone.
+- **The projects listed** are the recent projects on this laptop (opened before), minus any whose repository is gone.
 
-### The project screen
+### The Projects page
 
-The Project tab. It opens on **Your projects** (the projects opened on this laptop, last opened first, each with
-Open), the two ways in, **New project** and **Connect existing**, and **Pending invitations** (each with Accept).
+The first page once set-up is done, and the one shown whenever no project is open. It has one green button at a time:
+**New project**, unless something needs you first (**Join project**, **Finish set-up**, or the fix of an error).
 
-- **Accept** takes the GitHub repository invite in one click, then asks for your role (free text) and domains,
-  pre-filled from the last project you joined. "Save and open the project" saves them and opens the map.
-- **New project** and **Connect existing** walk the same four steps, one topic per page, each saying which step of
-  four it is. Back keeps everything typed, and Cancel goes back to Your projects. Next is stopped only by that step's
-  own problem, with the reason beside the control that caused it; the reason goes as soon as the control changes.
-  1. **Where.** New project: a project name (it suggests the repository name), the owner (the GitHub organisations
-     your sign-in belongs to and your own account; an organisation first, your own account when you have none) and
-     the repository name. For your own account, Private (the default) or Public; choosing Public warns that
-     transcripts, answers and the PRD are visible to anyone. Connect existing: your repositories are listed with your
-     access to each. Search narrows the list; pick one. Read access only says it cannot be connected. Picking a public
-     repository shows the same warning; it can still be connected. "Check access"
+- **Your invitations come first**, in a card of their own: the project's name, who invited you and when ("2 days ago",
+  or "22 Oct 2026" once it is over a week old). **Join project** shows "Joining…" while Grillo accepts the invitation
+  and brings the project onto this laptop, then opens the welcome page.
+- **Decline** beside it asks once. **Decline invitation** deletes the invitation on GitHub and takes it off the page;
+  only the person who invited you can bring it back, by inviting you again. **Keep the invitation** and Escape change
+  nothing. When GitHub does not answer, a card in the row offers **Try again**.
+- **The welcome page** shows how the idea starts (the project's first source, twelve lines at most), who is in the
+  project and what each person does, who is invited but has not joined yet, whether the project is private or public,
+  and what you will do. A part that cannot be read says so and stops nothing. Under **About you** you say what you do and
+  your subjects, filled in from the last project you joined; a subject already used in this project is added with one
+  click and taken off with the next. **Save and see my questions** saves both, which marks you as joined, remembers
+  them for the next project and opens the project (on the map, for now). **Look at the whole map** saves the same and
+  opens the map. A subject typed but not added yet is saved too. If you leave with **← All projects** before saving,
+  the project is still in your list, and you still count as invited.
+- **An invitation that no longer works** shows one card saying whom to ask for a new one, with **Copy my GitHub name**.
+  When joining failed for another reason, such as no internet, the card offers **Try again** instead.
+- **Your projects** are the ones opened on this laptop, last opened first. A row shows the project's name, one of
+  Private, Public or "Closed · read-only", and **Open**, which opens the map. The pill comes a moment after the list,
+  because GitHub is asked once per project; no pill means GitHub did not say. Closed projects are folded under "Closed
+  projects (n)". Drawing the list reads no tickets, PRD versions or summaries, and looks for no other projects.
+- **Find my projects**, under the list, looks on GitHub for Grillo projects your account can already reach that are not
+  on this laptop yet. It looks once per press and never by itself, and can take several seconds; the rest of the page
+  works meanwhile. Each one found shows its name, one of Private, Public or "Closed · read-only", and **Open**, which
+  brings it onto this laptop, so it is under "Your projects" from then on. The found list is saved nowhere: it is gone
+  once you leave the page. When nothing is found, the page shows your GitHub name to copy; when GitHub does not
+  answer, a card offers **Try again**.
+- **"Needs repair"** means Grillo cannot read the project (see Damaged records). Open is off, and **Copy details for a
+  helper** copies the project's GitHub address and the reason, to send to whoever can repair it.
+- **"Set-up not finished"** means the grilling agent of a new project was refused, for example because Claude Code was
+  missing. **Finish set-up** shows the failed step with its reason, "Try again" and "Open the map", also after
+  closing Grillo and even if the project's folder never opened. Once the agent has started, the row is an ordinary one.
+  If the project has a map by now, the row still says "Set-up not finished", because drawing the page does not look for
+  a map; pressing **Finish set-up** once opens the map, and the row is an ordinary one from then on. The refusals are kept in the app data folder's `settings.json` under
+  `unstartedGrillingAgents`.
+- **Nothing yet:** the page explains Grillo in three steps and shows your GitHub name with **Copy**, for the person who
+  will invite you. **Check again** looks for an invitation. **Find my projects** is there too, for a project you used on
+  another laptop.
+- **GitHub not connected:** one panel takes the place of the page, and its only button is **Open Settings**. Grillo
+  never signs in for you.
+- **A list that cannot be read** shows a card with the reason under Technical details and **Try again**.
+
+### The New project steps
+
+**New project** on the Projects page opens the first of four steps, one topic per page: Idea, People, Where it is kept,
+Review. The PRD tab opens this screen too, to edit the sections of a project.
+
+- **Moving around.** The strip at the top shows the four steps; a finished one is a link back to it. Back and Next keep
+  everything typed. Next is stopped only by that step's own problem, said beside the field that caused it, with the
+  cursor in the first such field on Idea; the reason goes as soon as the field changes. **Close** in the header goes back
+  to Projects and forgets the answers, without a question.
+  1. **Idea.** The project's name and the idea in your own words, both needed. **Add files** adds text files (`.txt`,
+     `.md`, `.vtt`, `.srt`); each one is marked **Notes** or **A transcript** (`.vtt` and `.srt` start as a transcript).
+     A file alone is enough: with nothing typed, the first file is the idea. Word and PDF files, and empty ones, are
+     left out with a line saying so.
+     When you leave the name, Grillo asks GitHub whether it is free: "✓ The name is free.", or a card with a button
+     such as "Use clinic-booking-app-2", which changes only the project's folder name on GitHub, never the name people
+     see. Next waits until the name is free. If GitHub gives no answer, the step says so and lets you go on. A private
+     project you cannot see can look free; creating the project then says it is taken.
+  2. **People.** Type a GitHub login and press Invite; invites are sent when the project is created. Set your own
+     role and subjects (pre-filled from the last project you joined, with a line saying so only when that project left
+     a role or subjects). Once a repository you cannot administer is chosen to connect, inviting is greyed out with the
+     reason, and the review says that the people listed will not be invited.
+  3. **Where it is kept.** A new repository: the owner (the GitHub organisations your sign-in belongs to and your own
+     account; an organisation first, your own account when you have none) and the repository name, suggested from the
+     project's name and checked again when either changes. For your own account, Private (the default) or Public;
+     choosing Public warns that transcripts, answers and the PRD are visible to anyone. "Connect an existing one":
+     your repositories are listed with your access to each. Search narrows the list; pick one. Read access only says it
+     cannot be connected. Picking a public repository shows the same warning; it can still be connected. "Check access"
      asks GitHub again, and also checks a repository typed in full as `owner/repository` that the list does not hold.
-     The switch at the top changes between the two ways in and keeps what was typed for each.
-  2. **Structure.** "Start from" Grillo's default of 13 sections or an earlier project's structure, then move
-     sections up or down, rename them, change their notes, remove them or add new ones. When connecting, it is
-     folded until you press Edit, and it opens by itself if a section needs fixing.
-  3. **People.** Type a GitHub login and press Invite; invites are sent when the project is created. Set your own
-     role and domains (pre-filled from the last project you joined). When connecting with write access only, inviting
-     is greyed out with the reason; admin access allows it.
-  4. **Idea.** Write or paste text, with documents attached (text files), or paste or upload a transcript.
-- **The review page** lists each step's answers, with Change going back to that step and "Back to review" returning.
-  It repeats the Public warning, for a new repository or a connected one, says when your access is read only, and says when a login or a domain was typed but
-  never added, because neither stops the project and neither is kept. Nothing is created until you press the button
-  at the bottom.
+     The switch at the top changes between the two and keeps what was typed for each.
+  4. **Review.** Each step's answers, with Change going back to that step and "Back to review" returning. The
+     **PRD sections** row opens their editor: "Start from" Grillo's default of 13 sections or an earlier project's, then
+     move sections up or down, rename them, change their notes, remove them or add new ones. The review repeats the
+     Public warning, says when your access is read only, and says when a login or a subject was typed but never added,
+     because neither stops the project and neither is kept. Nothing is created until you press the button at the bottom.
+- **GitHub not connected.** Idea and People can be filled in without GitHub. On "Where it is kept" and Review one card
+  takes the place of the step, and its only button is **Open Settings**; Grillo never signs in for you. Press
+  **New project** again, or Settings' own way back, and the same step opens with every answer. The answers are kept
+  in memory only, so closing Grillo loses them. An owner you picked changes only when GitHub no longer offers it (you
+  signed in as somebody else, say): the step and the review then say so and name the owner used instead.
 - **Create project** (or "Connect and start") lists each step as it runs: the repository with Grillo's labels and
-  folder, your role and domains, the invites, the idea saved as source S1 (attached documents as S2, S3, …), then a
-  grilling agent started in the project folder with `/grillo-wayfinder .grillo/sources/S1.md`. A failed step shows
-  its reason; "Try again" carries on from that step. If GitHub refuses the new repository, "Back to Where" changes
+  folder, your role and subjects, the invites, the idea saved as source S1 (the files as S2, S3, …), then a grilling
+  agent started in the project folder with `/grillo-wayfinder .grillo/sources/S1.md`. A failed step shows its reason;
+  "Try again" carries on from that step. If GitHub refuses the new repository, "Back to Where it is kept" changes
   the answers that caused it, with the others kept. Then open the map or the grilling agent.
-- **A grilling agent that was refused** can be started again later, also after leaving this screen or closing Grillo:
-  press Open on the project under Your projects (it is listed even if its folder never opened, as "created <date>").
-  It shows the failed start with its reason, "Try again" and "Open the map"; once the agent has started, or the
-  project has a map, Open goes to the map as usual. The refusals are kept in the app data folder's `settings.json`
-  under `unstartedGrillingAgents`.
+- **A grilling agent that was refused** can be started again later: press **Finish set-up** on the project's row on the
+  Projects page.
 - **A repository that already holds a Grillo project** is not connected twice: "Open it" opens that project. One
   that cannot be connected (issues turned off, read access only) says why, with "Check again". Both offer "Pick
-  another repository", which goes back to Where with every answer kept.
+  another repository", which goes back to "Where it is kept" with every answer kept.
 - **Editing the structure later.** The PRD view's "Edit structure and regenerate" opens this screen with the
   project (`{ project: '<owner>/<repo>' }`): edit the sections, then "Save and regenerate" saves
-  `.grillo/structure.json` and starts a grilling agent with `/grillo-prd regenerate`; Cancel goes back unsaved.
-- **Your last role and domains** are kept in the app data folder's `settings.json` under `lastMembership`.
+  `.grillo/structure.json` and starts a grilling agent with `/grillo-prd regenerate sections-changed`; Cancel goes
+  back unsaved. The word `sections-changed` tells the writer why the version is written (see PRD, below).
+  When sections were renamed (each row is followed, so moving rows does not count), the first message names them:
+  `/grillo-prd regenerate sections-changed renamed: [["Assumptions","Assumptions and risks"]]`, JSON
+  `[old name, new name]` pairs.
+  The writer then moves the old name's tickets to the new name, keeps the section's text from the latest version,
+  opens no ticket for it and writes a new version. A section added and named is not a rename: it gets its ticket.
+- **A rename whose writer could not be started** (Claude Code missing, say) is not lost: from the save until a writer
+  has started with it, the pairs are kept in the app data folder's `settings.json` under `keptSectionRenames`, per
+  project. The next "Save and regenerate" or the PRD tab's **Regenerate** sends them; a further rename of the same
+  section is joined into one pair (`A` to `B`, then `B` to `C`, is sent as `A` to `C`), a name changed back or a
+  section removed since is dropped. They live on this laptop only. Once a writer has started with them they
+  are forgotten, so if that writer stops before it finishes, the rename is not sent again by any later regenerate.
+- **Your last role and subjects** are kept in the app data folder's `settings.json` under `lastMembership`.
 
 ## Map and tickets
 
 The map and ticket screens arrive with their own stories. What already works underneath them, through `gh`:
 
 - **The map** is one issue titled "Map" with the label `wayfinder:map`. Its body holds five sections: destination,
-  notes, settled (one line per ticket, with its latest decision's gist), fog and out of scope. A ticket closed as out
+  notes, settled (one line per ticket, with its latest decision's gist, in ticket order), fog and out of scope. A
+  map an older Grillo wrote out of order is put in order by its next settled line. A ticket closed as out
   of scope shows only under Out of scope, even if it carried a decision. If two laptops change the map at the same
   moment Grillo writes its change again on the fresh map; if that keeps failing it says the map keeps changing, and
   trying again in a moment works.
@@ -231,7 +437,8 @@ The map and ticket screens arrive with their own stories. What already works und
 ### The map screen
 
 The Map tab shows where the project stands. It opens the current project (see App shell, above), or else the
-project you opened last on this laptop; with neither it says to open a project from the Project tab.
+project you opened last on this laptop; with neither it says "No project is open. Choose one under Projects to see
+its map."
 
 - **The four map cards:** the destination, settled (one line per closed ticket: its title and the decision's gist),
   fog and out of scope.
@@ -250,8 +457,10 @@ project you opened last on this laptop; with neither it says to open a project f
 - **Map done:** when a close or merge from this screen leaves no open ticket and no fog, Grillo starts the PRD writer
   (a grilling agent typing `/grillo-prd`) and says so, with buttons to open it and the PRD tab.
 - **Sources** lists every source with its code, kind, who, the day and where; **Open** shows its full text.
-- **Close project** archives the repository; the map then shows "archived", greys out every change, and **Reopen**
-  unarchives it. Both need repository admin rights; without them the button is greyed out with the reason.
+- **Close project** asks first, in a card inside the Project card: "Close this project? It becomes read-only; you
+  can reopen it." **Close project** there archives the repository; **Cancel** changes nothing. The map then shows
+  "archived", greys out every change, and **Reopen** unarchives it in one click. Both need repository admin rights;
+  without them the button is greyed out with the reason.
 
 ### The tickets screen
 
@@ -269,6 +478,9 @@ built the map.
 - **Take** assigns the ticket to you, and **Send** to the member you pick. If someone else took it on another laptop
   first, the refusal shows and the ticket shows as locked to them. **Release** (on your own ticket) puts it back in
   the pool, unlocked. **Reassign** moves a held ticket to any member until it has an answer.
+- **Take, Release and a domain change show at once:** as soon as GitHub confirms the change, the ticket shows its new
+  state in the list and on its card, and the rest of the list is read again in the background. If that read fails,
+  the change stays on screen and the error shows above the list.
 - **Domains:** remove a tag with its ×, or add one from "Add a domain…" (the members' declared domains, and "no
   domain", which replaces every other tag). Every change here is a change by hand: it also writes the tags-by-hand
   comment, so no later tagging round changes those tags. Removing the last domain leaves "no domain"; removing "no
@@ -291,7 +503,7 @@ built the map.
 
 ## Agents
 
-Each agent shows in its own tab: click the agent's name on the tab bar.
+Each agent shows in its own tab: click the agent's name in the row of agent tabs.
 
 - **Two runtimes, one choice: terminal (the default) or chat.** Every agent tab is a **terminal agent** by default:
   the release-1 plain terminal, where you type into the tab and answer clickable options and permission prompts
@@ -304,8 +516,8 @@ Each agent shows in its own tab: click the agent's name on the tab bar.
   logs a warning naming the variable. The choice applies to every agent tab until Grillo restarts.
 - **Messages from the screens are one chat message each.** The meeting's "use it", own-time's "use it" and Done,
   and the meeting's control lines (`session:`, `mode:`, `present:`, `skip`, `jump`) each reach a chat agent as one
-  message. With the Open channel on, the live transcript goes into the chat view's message box; how Use it and the
-  other control lines send that box is under Chat view, Open channel, below.
+  message. While the agent hears the meeting, the live transcript goes into the chat view's message box; how Use it
+  and the other control lines send that box is under Chat view, Hears the meeting, below.
 - **Claude Code must be installed and on PATH.** Each agent is your own `claude`, started in the project folder
   (a terminal agent with no extra flags). Without it, starting an agent fails with "Claude Code was not found:
   there is no `claude` command on PATH".
@@ -324,6 +536,22 @@ Each agent shows in its own tab: click the agent's name on the tab bar.
   withdrawing the question; a tool that runs, or the agent thinking, after its turn ended counts as work too. A terminal agent counts
   as waiting once it has printed nothing for 3 seconds after printing something, and stops waiting as soon as it
   prints again.
+- **Working, Needs you, Finished:** behind the dot Grillo keeps, for every agent, one of three states and what the
+  agent waits for. No screen shows these words yet (the agents row and the agent page will); the dot is on exactly
+  for "Needs you" and "Finished".
+  - **Working:** the agent prints, or its chat turn runs. It waits for nothing.
+  - **Needs you:** the agent has gone quiet. It waits for a **choice** when a numbered list is on its terminal, or a
+    question or permission is open in the chat view; otherwise it waits for **text** at its prompt.
+  - **Finished:** the agent has gone quiet and has said itself that it finished, by leaving an empty file,
+    `.git/grillo-agents/<agent id>/finished`, in the project folder (never committed). Only the filing
+    (`/grillo-generic`), engine (`/grillo-wayfinder`) and interview (`/grillo-answer`) skills do this, as their last
+    step; an agent of any other skill reads "Needs you" when it goes quiet. A choice still open always reads "Needs
+    you", whatever the agent said.
+  - **Anything else at that path says nothing:** a folder, a link or a file with something in it reads "Needs you",
+    and Grillo never reads or shows what such a file holds.
+  - **New output takes the agent back to Working** and Grillo deletes the file, so the agent has to say "finished"
+    again for the work that followed. If a finished agent reads "Needs you" after you typed into it or its terminal
+    redrew, that is this rule at work: nothing is lost, and a wrong "Needs you" only costs a glance.
 
 ### The agent tab
 
@@ -331,6 +559,21 @@ Each agent shows in its own tab: click the agent's name on the tab bar.
   follows its size. **A chat agent's tab** (`GRILLO_AGENT_RUNTIME=chat`) shows the chat view (see Chat view below).
 - **Around the terminal or chat** a tab may show parts above it and in columns on either side (the meeting and own-time
   screens, the relayed note); a tab with nothing to show there gives the room to the terminal or chat.
+- **Hears the meeting** is a switch in the row directly above the terminal or chat, on the page of every kind of
+  agent. It is there only while a meeting is being recorded on this laptop: it appears when recording starts and
+  goes when recording is paused, stops by itself or the meeting ends, without the page being reopened. It is off
+  until you turn it on. While it is on, the agent gets what is said in the meeting as text (see The live session,
+  below); the moment recording stops, nothing more reaches any agent. When the meeting ends, every agent is turned
+  off and the switch leaves the page at once, even while Grillo is still releasing the meeting's tickets; every
+  meeting also starts with every agent off, so nobody hears a meeting they were not turned on in. An agent can be
+  turned on only while the meeting records: a click that arrives just after recording stopped is refused, and the
+  page shows what is true. After a pause in the same meeting an agent you had turned on hears again, and the switch
+  shows on. The switch always shows what the session says, also when the meeting's
+  Listen turned it on. If a change does not go through, the switch goes back and words under it say so: "Not turned
+  on: this agent does not hear the meeting." or "Not turned off: this agent still hears the meeting.", then the
+  reason. If Grillo cannot check either, it says "Grillo cannot tell right now whether this agent hears the
+  meeting." until the session answers again. Keyboard: Tab reaches the switch, Space turns it on or off, and a
+  screen reader reads it as the switch "Hears the meeting", on or off.
 - **Typing in a terminal agent's tab is always available.** Click into the terminal and type, exactly as in a
   normal terminal (arrow keys, Esc and Enter included). Or use the box under it ("Type to the agent…"): Enter or
   Send types the line into the agent, then presses Enter. Send on an empty box presses Enter alone.
@@ -340,8 +583,11 @@ Each agent shows in its own tab: click the agent's name on the tab bar.
 - **Developers: tab panels.** A story adds to the agent tab with a file `src/renderer/screens/<name>/tab-panel.ts`
   that exports as `default` one panel or an array of panels, each `{ kinds, slot, priority, mount }`: `kinds` is
   `'all'` or a list of agent kinds; `slot` is `body` (the main view: only the highest priority shows; the built-in
-  terminal has priority 0), `controls` (a column beside the body, as on the meeting screen) or `header` (inside the
-  agent's tab on the tab bar, beside its name and dot, such as the Channel switch); higher priority comes first.
+  terminal has priority 0), `controls` (a column beside the body, as on the meeting screen), `above`, `aside` or
+  `status` (the row directly above the body, where the agent page's own "Hears the meeting" switch sits); higher
+  priority comes first. Nothing is drawn inside an agent's tab on the tab bar any more: a `tab-panel.ts` that still
+  registers the retired `header` slot stops Grillo at start with "Folder '<name>' registers a 'header' panel in its
+  tab-panel.ts".
   `mount(el, context)` runs once per agent when its tab appears and may return `shown()` (each time the tab is
   opened), `dispose()` (when the agent stops) and, for a body, `setInput(text)`. `context.setInput(text)` puts text
   into the type box. A malformed `tab-panel.ts`, or two body panels tied for one kind, stops Grillo at start with
@@ -353,8 +599,8 @@ The body of every chat agent's tab (opt-in: `GRILLO_AGENT_RUNTIME=chat`, see Age
 answering, the generic agent, the support agent and every launched agent then all show their agent as a chat. Every
 label is in English.
 
-- **The head** names the agent ("Grilling agent · Sample ticket 4"), shows "Channel open · receiving the transcript
-  live" while the tab's Open channel is on, and carries the **Show terminal** switch.
+- **The head** names the agent ("Grilling agent · Sample ticket 4"), shows "Hears the meeting · receiving the
+  transcript live" while the agent hears the meeting, and carries the **Show terminal** switch.
 - **Bubbles:** what the agent says on the left, what was written to it on the right as "You": your own messages,
   the first message the agent was started with, the meeting's and own-time's messages, and relays from the Support
   agent. Nothing is lost: a tab shows its agent's messages from the very first one, even those sent before the tab
@@ -381,9 +627,9 @@ label is in English.
   the chat, read-only: a chat agent has no terminal to type into. Questions and permission prompts are highlighted,
   prompts written into the agent and tool results have colours of their own. Only the newest 2000 lines are kept,
   on screen as in memory.
-- **Open channel:** while the session holds live transcript words for the agent, they are added to the end of the
-  message box as they are spoken, and "Channel open · receiving the transcript live" shows in the head only while
-  the channel is open. On a grilling agent the line "Use it sends what the message box shows, your edits included,
+- **Hears the meeting:** while the session holds live transcript words for the agent, they are added to the end of
+  the message box as they are spoken, and "Hears the meeting · receiving the transcript live" shows in the head only
+  while the agent hears the meeting. On a grilling agent the line "Use it sends what the message box shows, your edits included,
   as one message…" shows under the box; other agents have no Use it, so they show no such line. The box stays yours
   on every agent tab: edit it and press **Send** to send all of it as one message, and the words it showed are no
   longer held (words spoken since stay held for the next message). On the meeting's grilling agent, **Use it** (or
@@ -392,14 +638,14 @@ label is in English.
   those words are held any more. Words spoken after your last edit are added to the box and go with it. Line breaks
   between transcript slices show as spaces in the one-line box and are sent as line breaks. On other agents, which
   have no Use it, a meeting message (the session line) takes only the held words, and they leave the box; what you
-  typed yourself stays. Closing the channel or ending the session keeps any held words in the box, ready to send
-  or delete.
+  typed yourself stays. Turning "Hears the meeting" off or ending the session keeps any held words in the box, ready
+  to send or delete.
 
 ### Agent chat protocol (release 2)
 
 The chat view's engine, and what every agent tab runs on under the chat runtime. Its `agent-chat:*` channels take a
 tab's id, since the tab and its chat agent share it; stop a tab with `agents:stop` or `agent-chat:stop`, and either
-takes it off the tab bar (`agent-chat:stop` reports the end on `agent-chat:exited` with no exit code). While a chat agent's Open channel holds transcript words, main sends them on `session:held` (`''` once sent);
+takes it off the tab bar (`agent-chat:stop` reports the end on `agent-chat:exited` with no exit code). While a chat agent hears the meeting and the session holds transcript words for it, main sends them on `session:held` (`''` once sent);
 `session:sendBox` sends the message box with the held words it showed, so they are never sent twice;
 `session:editBox` keeps a grilling agent's box as the member edits it, so a meeting control sends what the box shows
 (`session:held` then carries `sent: true` and the view empties the box); `session:releaseHeld` forgets the box when
@@ -417,6 +663,19 @@ an answer took it.
   code and the last lines of its stderr) and `error` (a line it could not read; the agent carries on). A withdrawal
   for a request Claude Code never sent, or one with no id, is an `error`; one for a request already answered is
   ignored. Every raw line also goes out on `agent-chat:raw`, for the "show terminal" switch.
+- **The kind of each step:** every `permission` message carries `reach`, Grillo's own sorting of the step into
+  `reads` (it only reads), `changes` (it changes the project) or `runs` (it runs something on the laptop), and a
+  `sentence` that is never empty: the agent's own description as one plain line, or Grillo's fixed sentence for that
+  kind when the agent gave none. The sorting is one strict table (`src/main/features/agent-chat/permission-table.ts`):
+  Claude Code's reading tools and the listed `gh` and `git` commands that only read are `reads`; file edits inside
+  the project folder and the listed `gh` and `git` commands that write are `changes`; everything else is `runs`,
+  including a known command with a pipe, a redirect, a second command or an unlisted flag, a file outside the
+  project folder, an edit inside its `.git` or `.claude` folder (programs can be started from there), a file named
+  like a Windows device (`CON`, `NUL`, `COM1`, `LPT1`, with any extension, on every system), a step that sends or
+  stages a secrets file (`.env` or `.env.<anything>`, except `.env.example`) or stages a folder or everything (`git
+  add .`, `-A`, `-u`), and every tool or subcommand the table does not name. The chat
+  view does not show the kind yet; the prompt still reads "Asks permission". Every step asks: nothing remembers an
+  answer, and a second equal step asks again.
 - **Answering:** `agent-chat:answer` with the question's id and the chosen label (or free text; with several
   questions, question text to answer), `agent-chat:allow` and `agent-chat:deny` with the permission's id. Deny also
   dismisses a question. Each id is answered once; a second answer, an unknown id or an empty answer comes back as
@@ -438,9 +697,10 @@ The meeting screen arrives with its own story. What already works underneath it:
 - The model (about 148 MB) is downloaded once, on first use, from its public home on Hugging Face into the app data
   folder: `%APPDATA%\Grillo\models\ggml-base.en.bin` on Windows, `~/Library/Application Support/Grillo/models/` on
   a Mac. Its size and SHA-256 checksum are checked; a damaged or cut-short file is downloaded again.
-- Model updates follow the `speechModelUpdates` value in the app data folder's `settings.json`: `automatic` (download
-  a newer model straight away), `ask` (the default: ask first) or `never` (no check at all, not even a network call).
-  The toggle for it arrives with the setup check screen.
+- Model updates follow the one Updates choice (see Updates): Off makes no check at all, not even a network call; Auto
+  downloads a newer model by itself, at every start of Grillo and when the Settings page opens; Ask offers it on the
+  Settings page and waits. Choosing Off while a model update downloads lets that download finish. An older
+  `speechModelUpdates` value in the app data folder's `settings.json` stays there and is no longer read.
 - Developers: the real-transcription smoke test (`*.model.test.ts`) joins `npm test` only on a machine where that
   model file exists; delete the file to leave it out again.
 
@@ -462,6 +722,18 @@ The meeting screen's record button arrives with its own story; the capture under
   is unplugged, recording says so instead of silently using another one.
 - **Call audio on Windows** needs no permission and shows no picker; it captures every sound the computer plays,
   including notification sounds.
+- **Sound level:** while a recording runs, the capture reports how loud the sound is about ten times a second, as
+  one number from 0 (silence) to 1 (the loudest sound it can hold); it reads 0 once the recording stops. The level
+  rises in even steps of loudness, so quiet speech already moves it. The meeting bar that shows it arrives with the
+  live Meeting page.
+- **Sound check:** the capture can open the chosen source (the picked microphone, or the call audio) only to
+  measure that level. Nothing heard in a sound check is kept or sent anywhere: no sound leaves the window, only the
+  level number. Stopping it frees the microphone, so a recording can start right after; picking another microphone
+  while it runs restarts it on that one, and says why if that one cannot be opened. A recording and a sound check
+  never run together. On a Mac the call-audio sound check waits for the first sound frame, as a recording does. The
+  "Say something to test" step that shows it arrives with the get-ready checklist.
+- **Developers:** `npx vitest run src/renderer/audio src/main/features/audio` proves the level and the sound check
+  on a made-up tone; no test opens a real microphone.
 
 ### Mac call audio
 
@@ -486,15 +758,29 @@ The meeting panel's controls arrive with their own story; the session logic unde
 - **Consent:** Record stays disabled until the host, the member signed in on this laptop, ticks "everyone here
   agreed". The file records who ticked and when; a second tick changes nothing.
 - **Recording** turns every 5-second slice into one line of the transcript, in the order spoken, and writes the
-  whole transcript to the file as it grows. Silence (`[BLANK_AUDIO]`) adds nothing. A slice that fails to
+  whole transcript to the file as it grows. Silence adds nothing: a slice too quiet to hold speech (below about
+  -50 dBFS, so an all-zero slice or room hiss) never reaches the speech model, and a line that is only `[BLANK_AUDIO]`
+  or a word the model makes up for silence ("you", "thank you", "thanks for watching", any case, with or without a
+  full stop) counts as silence. A longer sentence with "you" in it is kept. A slice that fails to
   transcribe, or takes more than 15 seconds once the speech model starts on it, is left out and the stream goes on.
   Switching the recording off returns once the file holds every slice heard; if that last write fails, the host
   is told and the text is kept for the next try. Switching it on again carries on in the same file.
-- **Open channel** on an agent writes each new line into that agent's input box without sending it. "Use it",
-  Listen / Type, skip and jump each send one message: the protocol line on a line of its own under the transcript
-  (`resources/skills/README.md`). While an agent is in Type mode no transcript goes into its box. An agent whose
-  channel opens during a session is first told the session file. Several channels can be open at once; an agent
-  that has stopped simply loses its channel.
+- **Recording, paused or stopped by itself:** the session holds one state for the meeting, which every screen reads:
+  not started, recording, paused by a person, or stopped by itself (the microphone or the call sound stopped
+  arriving), with the moment that state began, when the meeting started, and the total time recorded with paused and
+  stopped stretches left out. A pause keeps each agent's Listen or Type and the words already in its box; resuming
+  carries on in the same file. Every transcript line keeps the time its slice arrived, and the session also knows when
+  speech was last heard and how many seconds of sound still wait for the speech model. Kept in memory only, never in
+  the session file: a marker for each pause, for each stretch not recorded after a stop by itself, and for each slice
+  that could not be transcribed. The sound source (room microphone or call audio) changes only while not recording.
+  The screens that show these facts (the meeting bar, the recording banner on other pages) come with their own stories.
+- **Hears the meeting** on an agent (the switch on its page, or the meeting's Listen) writes each new line into
+  that agent's input box without sending it. "Use it", Listen / Type, skip and jump each send one message: the
+  protocol line on a line of its own under the transcript (`resources/skills/README.md`). While an agent is in Type
+  mode no transcript goes into its box. An agent that starts hearing during a session is first told the session
+  file. Several agents can hear at once; an agent that has stopped simply hears no more. Lines reach an agent only
+  while the meeting records: a pause or a stop by itself ends that at once and keeps who was turned on for when
+  recording goes on; ending the session turns every agent off.
 
 ### Meeting grilling skill
 
@@ -523,10 +809,33 @@ drive it by typing the protocol messages (`resources/skills/README.md`).
   agent with `GRILLO_AGENT_ID`) into the folder's `tab` file, so the host's screen names the tab after it. A ticket another agent of the session holds is
   skipped (or a jump to it is refused); the agent removes its hold when it leaves the ticket. When a tab stops
   mid-ticket (closed, ended on its own, or stopped as Grillo quits), Grillo removes every hold whose `tab` file names
-  that tab, so the other agents can take the ticket at once.
-- **The question at hand:** just before each question the agent writes `<n> of <m>` into the `question` file of its
-  hold folder, and the host's question card shows it (see The meeting panel, below). The agent's only message to a
-  screen is that file (`resources/skills/README.md`, Agent-to-screen protocol).
+  that tab, so the other agents can take the ticket at once. When the tab is closed or ends on its own, Grillo also
+  releases on GitHub each ticket that tab held in the running session, back to the pool with its open questions.
+  When the session ends, the tickets its meeting agents still hold are released the same way, and so they are when
+  Grillo quits mid-meeting: the quit waits, with no question asked, until they are released, at most 20 seconds. A
+  release that fails or takes longer never stops the quit; its ticket stays assigned on GitHub until it is released
+  on the Tickets screen. One that takes longer leaves one warning line in Grillo's log, naming the project and the
+  tickets. A ticket already closed, back in the pool or held by another member is left
+  alone. A release that fails shows in red above the open screen, naming the ticket, until Dismiss: release it on the
+  Tickets screen. The skill's own release on Done, Skip and Jump is unchanged.
+- **The question at hand:** just before each question the agent writes three things into the `question` file of its
+  hold folder: the question's code (`Q3.2`), its place `<n> of <m>` and up to four short answers the room can pick
+  from, one per line. The host's question card shows the place (see The meeting panel, below); the code, the answers
+  and the moment Grillo first saw the question reach the window too, for the question card of the redesigned Meeting
+  page. The older one-line file, `<n> of <m>` alone, is still read.
+- **What happened:** right after it records an answer, cannot record one, skips a question, or finds no ticket to
+  take, the agent adds one line to its own file `meeting-holds/<session id>/outcomes/<its tab id>` inside `.git`:
+  `recorded Q3.2`, `not recorded: <one sentence why>`, `skipped Q3.2`, `nothing fits` or `everything answered`. The
+  lines stay in the file, so nothing is lost while the screen is not reading. Grillo passes each one on to the window
+  once and counts the questions answered and skipped in the meeting: a question counts once, and the counts start at
+  zero with every meeting and are not stored. No screen shows the outcomes or the counts yet.
+- **Both files are read with suspicion**, since the agent writes them from what a room said: only the first 16 KB of
+  a question file and 256 KB of an outcomes file, plain text only, an answer cut at 80 characters and a reason at 200,
+  four answers at most. Characters that show nothing (a zero-width space, a soft hyphen) are left out, so an answer
+  or a reason made only of them counts as not written and two answers that look the same are one. A question file that is not exactly what the skill writes, and an outcome line that is none
+  of the five (or names a ticket that agent never held), count as nothing said: the question card then names the
+  ticket and its tags only, and the meeting goes on. These two files are the agent's only messages to a screen
+  (`resources/skills/README.md`, Agent-to-screen protocol).
 - **Drift:** what else the room says may add a question to the ticket, a new ticket (with no domain until the next
   tagging round), a fog line or an out-of-scope line. The agent says what it added.
 - **Run it by hand (developers):** in a clone of a made-up test project with a map and tagged tickets on `main`, copy
@@ -543,7 +852,7 @@ drive it by typing the protocol messages (`resources/skills/README.md`).
 The host starts a live session from the **Map** tab: **Start meeting** sits in the Tickets card's header, beside Add
 ticket and Run tagging round.
 
-- **Pressing it** starts a grilling agent in the project folder that types `/grillo-meeting`, named "Grilling · Live
+- **Pressing it** starts a grilling agent in the project folder that types `/grillo-meeting`, named "Interview · Live
   session", and opens its tab, where the meeting panel shows (below).
 - **One meeting agent at a time:** while this project's meeting agent is running, Start meeting opens its tab
   instead of starting a second one. Once that agent has stopped, it starts a new one.
@@ -566,7 +875,7 @@ separate session screen. **Start meeting** on the Map tab starts one (see Starti
 
 - **Opening the tab** starts the live session for the project if none is running, ticks the host present, and once
   the agent has gone quiet after starting types `session: <session file>`, `present: <host>` and `mode: type` into
-  it, so every answer it records cites the session, channel open or not.
+  it, so every answer it records cites the session, whether it hears the meeting or not.
 - **Present:** one tick per member, with their domains and a Host badge on the member signed in. Each tick is
   written to the session file and typed into the agent as a new `present:` message.
 - **Preparing speech model:** before the first recording on a laptop the speech model downloads, with its progress.
@@ -575,30 +884,32 @@ separate session screen. **Start meeting** on the Map tab starts one (see Starti
   here agreed". Record stays disabled until the host ticks it;
   the card then says who ticked and when.
 - **Record** captures the source chosen above it (see Recording source, below) and shows the red Recording banner with the
-  time since Record went on. Switching it off saves the transcript file and goes back to Type. If the microphone
+  time since Record went on. Switching it off pauses the recording: the transcript file is saved, Listen or Type
+  stays as it was, and the words already in the agent's box stay there, unsent. Switching it on again resumes in the
+  same file, and Listen goes on adding to the box. If the microphone
   cannot be opened, the recording turns back off and the reason shows. The session has one microphone: every
   grilling agent's tab shows the same Record switch, and turning it off in any tab stops the capture, even one
   started in a tab whose agent has since stopped.
 - **The question card**, above the terminal, names the ticket the agent holds, its domain tags and "Question 2 of 3",
   once the agent has gone quiet after asking. With no ticket held the row stays away; an agent that has not said which
   question it asks shows the ticket and tags with no count. The question's own words stay in the terminal or chat.
-- **Listen / Type** per question; Listen needs the recording on and opens this agent's channel. **Use it** (Listen
+- **Listen / Type** per question; Listen needs the recording on and makes this agent hear the meeting. **Use it** (Listen
   only) sends the transcript in the agent's box with `use it`. **Skip question** and **Jump to ticket** type `skip` and
   `jump <number>`. **Import a transcript** pastes or uploads a text file and sends it with `use it`.
 - **The transcript strip** under the terminal shows each transcribed line with the time it appeared.
-- **Channel**, the switch inside every agent's tab, opens or closes that agent's channel; while open, the live
-  transcript goes into its type box. It can be turned on before any session runs: the agent is then told the
-  session file when one starts.
+- **Hears the meeting**, the switch on every agent's page while the meeting records (see The agent tab, above),
+  turns on or off whether that agent gets the live transcript in its type box. It is no longer inside the agent's
+  tab, and it cannot be turned on while nothing records.
 - **Grilling agents** (shown once consent is ticked) lists the session's grilling agents by tab name, this tab's agent
-  highlighted, each with "Channel open" or "Channel closed"; one opened from here carries a New badge until its
-  channel opens. **Open another grilling agent** starts one more grilling agent with `/grillo-meeting` in the same
-  session and opens its tab: it is told the same session file, who is present and `mode: type`, and starts with its
-  channel closed. Each agent receives the transcript only while its own Channel switch is on, and each takes a
+  highlighted, each with "Hears the meeting" or "Does not hear the meeting"; one opened from here carries a New badge
+  until it hears the meeting. **Open another grilling agent** starts one more grilling agent with `/grillo-meeting` in
+  the same session and opens its tab: it is told the same session file, who is present and `mode: type`, and starts
+  not hearing the meeting. Each agent gets what is said only while "Hears the meeting" is on, on its own page, and each takes a
   different ticket (see Meeting grilling skill, above). If the agent cannot start, the reason shows and you stay on
   this tab.
-- **The tab's name** follows the ticket the agent holds: "Grilling · Live session" until it takes one, then
-  "Grilling · <ticket title>" once it goes quiet after taking it (for example "Grilling · Sample ticket 3"), renamed
-  each time it moves to another ticket (Done, Skip past the last question, Jump), and back to "Grilling · Live
+- **The tab's name** follows the ticket the agent holds: "Interview · Live session" until it takes one, then
+  "Interview · <ticket title>" once it goes quiet after taking it (for example "Interview · Sample ticket 3"), renamed
+  each time it moves to another ticket (Done, Skip past the last question, Jump), and back to "Interview · Live
   session" while it holds none. The Grilling agents card lists the same names. A ticket added during the meeting is
   read afresh, and appears under Jump to ticket too.
 - **The title bar** names the meeting's project while its tab is open, and Map, Tickets and PRD then open on it.
@@ -621,9 +932,12 @@ separate session screen. **Start meeting** on the Map tab starts one (see Starti
 ### When spoken words could be lost
 
 - **Microphone unplugged, or call audio no longer shared:** the recording stops by itself, Record turns off, the red
-  banner goes, and the meeting panel says why in red. Everything heard before that is kept in the transcript; nothing
-  said after it is recorded. Listen falls back to Type. Plug the microphone back in (or pick the other source), then
-  turn Record on again; the session goes on in the same file.
+  banner goes, and the meeting panel says why in red. The computer also plays its own alert sound once, and Grillo's
+  icon asks for attention once: on Windows the taskbar icon flashes and stays lit until you click back into Grillo,
+  on a Mac the dock icon bounces one time. (A Mac does not bounce the icon while Grillo is the app in front; a muted
+  computer plays no sound.) Everything heard before that is kept in the transcript; nothing said after it is
+  recorded. Listen falls back to Type. Plug the microphone back in (or pick the other source), then turn Record on
+  again; the session goes on in the same file.
 - **Transcription behind:** when more than two slices wait for the speech model (a busy laptop can take longer than
   a slice lasts), a yellow line above the transcript strip says how many and about how many seconds of talk. Their
   words come late; a slice the model takes more than 15 seconds over is still left out (see the next point), and the
@@ -639,6 +953,18 @@ separate session screen. **Start meeting** on the Map tab starts one (see Starti
 - **Sending a message to a terminal agent** waits until Claude Code has shown the whole message and gone quiet before
   pressing Enter, so a long message is never left unsent in the input box. If the message never shows, Enter is
   pressed anyway after 10 seconds.
+- **A choice menu on the agent's screen** (a question with numbered options the agent asks, a permission prompt):
+  nothing is typed into it. A control (Use it, Skip, Jump, Listen / Type, a presence change, Done, an imported
+  transcript) presses Esc first, which closes the menu without picking an option, waits until the screen is quiet,
+  then types its line as a new message: the control wins over the menu. Live transcript lines heard while the menu
+  shows are held and typed in order once it has gone, none lost, even if "Hears the meeting" was turned off meanwhile. With no menu showing, no Esc is sent, so a running
+  turn is never interrupted. Grillo takes the screen for a menu when the prompt glyph stands beside a number and a full
+  stop ("1. Yes"), not right after the input box's rule. The one exception is text Grillo itself typed (a control, a
+  transcript line, a message: "2. ...", "1.2.3 ..."), unsent or just sent, with no next numbered option after it: a
+  real menu always wins, even when Grillo's unsent text is only "1.". An Enter the person presses in the terminal
+  makes Grillo forget its unsent text; other keys and focus changes do not.
+  Not covered: a numbered line the person types or edits by hand and leaves unsent, and text Grillo typed that repeats
+  a menu option's own wording from its first character. `/exit` typed by hand in the tab is the member's own keystrokes and is not checked.
 
 ## Grilling engine
 
@@ -711,6 +1037,7 @@ opens. A closed ticket, or one someone else holds, is shown with the reason and 
 - **In a form:** type under a question and press **Save answer**. Your words are saved word for word as an
   own-time source (`S<n>`, "Grillo, own-time form on ticket #<n>"), then as the answer citing it, and the question
   turns "Answered". **Edit** changes an answer the same way: the new answer is saved first, then the old one is
+  deleted. The earlier source stays as a record of what was said: sources are only ever added, never changed or
   deleted. A save that fails says why and keeps what you typed.
 - **With a grilling agent:** starts `/grillo-answer <ticket>` in the project folder and opens its tab: the ticket's
   heading above the terminal, the questions with their answered state in the column on its right. They refresh when the agent goes
@@ -720,8 +1047,11 @@ opens. A closed ticket, or one someone else holds, is shown with the reason and 
   upload)**, paste it or press **Upload transcript file**, then **Use it**. Grillo types the transcript into the
   agent with `use it` on its last line, then Enter; the agent takes the answers from it (treated as Listen without
   the recording).
-- **Done:** in the form, every question answered closes the ticket ("All questions answered…"); questions still
-  open return it to the pool, unlocked, with the open ones listed. When closing it leaves no open ticket and no fog,
+- **Done:** in the form, every question answered first writes the ticket's decision, then closes the ticket, so its
+  line shows under Settled on the map ("All questions answered… its decision is on the map"). The decision has one
+  line per question (`<question code>: <answer>`, in question order), a gist of each answer's first line joined
+  with `; ` (cut to 160 characters, ending in `…`), and the answers' sources, each once. A ticket that already has a
+  decision gets no second one. Questions still open return it to the pool, unlocked, with the open ones listed. When closing it leaves no open ticket and no fog,
   Grillo starts the PRD writer (`/grillo-prd`) in a new tab. With an agent, Done only types `done`: the agent
   closes or releases the ticket and starts the PRD writer itself, and the panel shows the outcome once it has.
   The form's Done does the same while the agent it started for that ticket is still answering it, so the ticket
@@ -751,7 +1081,8 @@ check, then the source file pushed to `main`, then the answer comment.
   as it is. A ticket left with every question answered is closed as Done does.
 - **Undo a picked-up answer:** delete its answer comment; the plain comment waits for the next pickup. When that
   pickup also closed the ticket, reopen the ticket too (on the map screen), which takes its line off Settled: the
-  pickup leaves closed tickets out, so the comment waits again only once the ticket is open.
+  pickup leaves closed tickets out, so the comment waits again only once the ticket is open. The next pickup reads
+  the comment afresh, so an edit made to it in GitHub since is what the new answer records.
 - **Run it by hand (developers):** in a clone of a made-up test project with a map, tickets and `.grillo/` on `main`,
   copy `resources/skills/grillo-wayfinder/`, `resources/skills/grillo-prd/` and `resources/skills/grillo-answer/` into
   `.claude/skills/`, start `claude` there and type `/grillo-answer <ticket number>` or `/grillo-answer pickup`. Never
@@ -813,19 +1144,19 @@ by hand.
 
 ## Generic agent tab
 
-"+" on the tab bar opens the "New generic agent" dialog: you name the tab, and Grillo starts a generic agent
+"+" after the agent tabs opens the "New generic agent" dialog: you name the tab, and Grillo starts a generic agent
 (`/grillo-generic`, above) in the project folder.
 
 - **Name the tab:** type a name in "Tab name" (for example "Sample customer email"). "Open agent" stays locked
   while the name is empty or only spaces. Enter in the field does the same as "Open agent".
 - **Open agent** starts the agent in the folder of the current project (see App shell, above; with none, the
-  project opened last on this laptop), in a tab named "Generic · <your name>", and opens that tab. From there it is an ordinary agent tab: the
+  project opened last on this laptop), in a tab named exactly what you typed, and opens that tab. From there it is an ordinary agent tab: the
   agent's terminal and the box under it ("Type to the agent…"); paste the material and say where it came from.
-- **No project open:** the dialog says "Open a project from the Project tab to start a generic agent in it." and
+- **No project open:** the dialog says "No project is open. Choose one under Projects to start a generic agent in it." and
   "Open agent" stays locked.
 - **The agent did not start** (for example Claude Code is not installed): the dialog says why in red, keeps the
   name, and "Open agent" can be pressed again.
-- **Cancel** goes back to the project's map, or to the Project screen when no project is open. Nothing is started.
+- **Cancel** goes back to the project's map, or to Projects when no project is open. Nothing is started.
 - **Developers:** the screen is `src/renderer/screens/generic-agent/`, registered as `generic-agent`;
   `npx vitest run src/renderer/screens/generic-agent` checks it.
 
@@ -838,7 +1169,7 @@ The Support tab (below) starts it with `/grillo-support` as the first message; a
   open, what an agent tab is for. It reads GitHub and the project folder fresh and **writes nothing**: no issue,
   comment, label or file.
 - **Pass a message to another agent tab on this laptop**: say what it should hear. The support agent shows the exact
-  message and the tab it goes to (`Grilling · Who may lend tools`) and asks Send, Change it or Cancel. Only after
+  message and the tab it goes to (`Interview · Who may lend tools`) and asks Send, Change it or Cancel. Only after
   Send does it write a relay request, and Grillo posts the message into that tab's chat as
   `[from Support, for <your login>] <message>`; the reply shows in that tab.
 - **The relay request** is a fenced block in the support agent's message: ` ```grillo-relay `, then `to: <tab name>`,
@@ -858,13 +1189,13 @@ The Support tab (below) starts it with `/grillo-support` as the first message; a
 
 ## Support agent tab
 
-From release 2 the tab bar always shows **Support** as the first agent tab, right after PRD. It is where you talk to
+From release 2 the row of agent tabs always shows **Support** first. It is where you talk to
 the support agent (above).
 
 - **Open Support:** the first time, Grillo starts the support agent in the folder of the project opened last, with
   `/grillo-support`, in a tab named "Support", and opens that tab. While it starts, the screen shows the "Support
   agent" card and the line "Opening the Support tab: Grillo starts the support agent with `/grillo-support`."
-- **From then on** the Support tab is the agent's own tab: its waiting dot and Open channel switch, kept first
+- **From then on** the Support tab is the agent's own tab, with its waiting dot, kept first
   among the agent tabs. Pressing it again opens the same agent; Grillo never starts a second one. When the agent
   stops, the plain Support tab comes back and starts a new one the next time.
 - **Pass a message on:** ask the support agent to tell another tab something. It shows the message and the tab and
@@ -878,7 +1209,7 @@ the support agent (above).
 - **Relays need chat agents.** With the terminal runtime (the default until the chat view lands, see Agents) the
   Support tab still starts and opens the agent, but no relay request is read and nothing is posted. Start Grillo
   with `GRILLO_AGENT_RUNTIME=chat` to relay.
-- **No project open:** the card says "Open a project from the Project tab to start the support agent in it." and
+- **No project open:** the card says "No project is open. Choose one under Projects to start the support agent in it." and
   nothing starts.
 - **The agent did not start** (for example Claude Code is not installed): the card says why in red, with "Try
   again".
@@ -934,6 +1265,22 @@ and regenerate the PRD on the PRD tab ([The PRD view](#the-prd-view) below).
 - **What it writes:** the next version `.grillo/prd/v<n>.md` on `main`, numbered and dated. An earlier version is
   never changed; when another laptop saves a version at the same moment, yours takes the next number and both are
   kept.
+- **Why and who:** each version says why it was written and who asked, in two lines after its header lines:
+  `[//]: # (grillo:v<n>:asked-by: <login>)` and `[//]: # (grillo:v<n>:reason: <reason>)`, both naming the version.
+  The reason comes from the command:
+  `/grillo-prd` is `all-answered` (nobody asked, so the first line is `[//]: # (grillo:v<n>:asked-by:)`),
+  `/grillo-prd regenerate` is `asked`, `/grillo-prd regenerate sections-changed` is `sections-changed` and
+  `/grillo-prd feedback` is `feedback`. No screen shows them yet. A version written before these lines, or whose two
+  lines are not exactly that (lines copied from another version name that version, so they count for nothing), reads
+  as "not recorded" and still opens; nothing stored is rewritten. An older Grillo
+  on the same project still reads the new versions: the lines are Markdown comments, so it shows nothing of them.
+- **How far the writing is:** while it writes, the writer keeps `.git/prd-writing` in the project folder (inside
+  `.git`, never committed): its tab, the version number, which of four steps it is on (`reading-answers`,
+  `reading-discussions`, `writing-sections`, `adding-sources`) and which section. It removes the file once the
+  version is saved. Grillo's main process reads the file for the window every two seconds: the step and the section
+  while that tab runs, "stopped" when the file is left behind and the tab is gone, and no progress when the file is
+  missing or is anything else. No screen shows it yet. A file left behind by a writer that stopped goes away when
+  the next writer saves a version, or delete it by hand: `rm .git/prd-writing` in the project folder.
 - **Codes:** every statement ends with the codes of the answers it rests on, `[S4, Q12.3]` (source 4, question 3 of
   ticket 12), or `[no source]` when no answer supports it. The audit appendix at the end lists every cited source and
   question with who, when, where and the exact words, then every `[no source]` statement under Unsourced.
@@ -946,8 +1293,9 @@ and regenerate the PRD on the PRD tab ([The PRD view](#the-prd-view) below).
   `resources/skills/grillo-prd/` and `resources/skills/grillo-wayfinder/` into `.claude/skills/`, start `claude`
   there and type `/grillo-prd`. Never use a real transcript or customer text.
 - **Developers:** `npx vitest run resources/skills/grillo-prd` checks the skill's frontmatter and commands against
-  the catalogue, the version format it teaches, and its fixture of a project after one round of feedback with
-  `resources/skills/grillo-prd/prd-check.ts`: version numbers, codes on every statement, sections resting on
+  the catalogue, the version format it teaches, the two lines each command sets, the progress file its commands
+  write (run in bash and read back by Grillo's own reader), and its fixture of a project after one round of feedback
+  with `resources/skills/grillo-prd/prd-check.ts`: version numbers, codes on every statement, sections resting on
   decisions, and an appendix listing every cited code word for word.
 
 ### The PRD view
@@ -957,7 +1305,7 @@ this laptop). A screen may open it on another project.
 
 - **No PRD yet:** says the PRD is written the moment the map is done, and what is still left (open tickets and fog
   items). **Open the map** goes to the map.
-- **Writing:** the screen shows "Writing version <n>" with **Open the writer** while a "Grilling · PRD" tab of this
+- **Writing:** the screen shows "Writing version <n>" with **Open the writer** while a "Interview · PRD" tab of this
   project is still working (no waiting dot), and also when the map is done, no version is kept yet and any agent of
   this project runs: the agent that closed the last ticket writes the PRD in its own tab. When an agent of the
   project goes quiet or stops, the screen reads the versions again and shows the new one. Earlier versions stay
@@ -966,16 +1314,22 @@ this laptop). A screen may open it on another project.
   its entry in the audit appendix; `[no source]` is marked in amber. Raw HTML in a version is shown as text, and
   images as links: nothing in a PRD runs or loads.
 - **Versions:** every kept version, numbered and dated, each with **Open**, **Markdown** and **HTML**.
-- **Export:** **Download Markdown** saves the stored file `.grillo/prd/v<n>.md` as it is; **Download HTML** saves one
+- **Export:** **Download Markdown** saves the stored file `.grillo/prd/v<n>.md` as it is, the two lines saying why
+  it was written and who asked included; **Download HTML** saves one
   self-contained page (styles inlined from the liquid glass tokens, nothing fetched) that opens in any browser. Files
   are named `<repo>-prd-v<n>.md` and `.html`; Grillo asks where to save them.
-- **Regenerate** starts `/grillo-prd regenerate` in a new "Grilling · PRD" tab and shows Writing; it is greyed while
-  a writer is working. **Edit structure and regenerate** opens the structure editor on the Project tab.
-  **Talk to an agent about this PRD** starts `/grillo-prd feedback` in a "Grilling · PRD feedback" tab and opens it.
+- **Regenerate** starts `/grillo-prd regenerate` (the plain command: a member asked for the version) in a new
+  "Interview · PRD" tab and shows Writing; it is greyed while
+  a writer is working. Section renames kept after a refused writer start are sent with it, once (see the structure
+  editor under The New project steps). **Edit structure and regenerate** opens the structure editor.
+  **Talk to an agent about this PRD** starts `/grillo-prd feedback` in a "Interview · PRD feedback" tab and opens it.
+- **A closed (archived) project:** Talk to an agent, Edit structure and regenerate, Regenerate and the score's
+  **Rerun** are greyed out, with "Archived: reopen the project to change anything." under the heading. Reading,
+  **Open** on any version and every download still work. Reopen the project from the map.
 - **Score (release 3):** above the document, the score of the version on show: the overall mark out of 10, then one
   mark (a badge, green from 8, amber at 5 or below, and a bar) and one comment per quality criterion and per section of
   the PRD structure. Each version in the list shows "Score <n.n>" once scored; one not scored yet says so. **Rerun**
-  starts `/grillo-score` in a new "Grilling · PRD score" tab and shows "Scoring…" until that tab goes quiet, then the
+  starts `/grillo-score` in a new "Interview · PRD score" tab and shows "Scoring…" until that tab goes quiet, then the
   new score. Rerun is offered only on the latest version, the only one `/grillo-score` scores. A score file with a
   mark outside 0 to 10 or an empty name shows as an error in the score panel, and the PRD stays readable. A score
   file that is not JSON, or lacks a field, is refused by the store while it reads the versions, so the whole PRD tab
@@ -1013,8 +1367,30 @@ view shows its score, with a **Rerun** button ([The PRD view](#the-prd-view) abo
 
 ## Updates
 
-Grillo looks for a newer version on its GitHub Releases page when it starts and then every hour while it is open. It
-never opens a separate system window: the offer is the update card, drawn inside Grillo.
+Grillo looks for a newer version on its GitHub Releases page when it starts and then every hour while it is open,
+unless the Updates choice is Off. It never opens a separate system window: the offer is the update card, drawn inside
+Grillo.
+
+- **The Updates choice** is one setting with three values, saved as `updatesChoice` in the app data folder's
+  `settings.json`:
+  - `ask` (where a new laptop starts): Grillo offers a new version and waits. Downloading it and restarting to
+    install it are two separate acts, and a downloaded version is installed only when the member restarts for it.
+  - `auto`: Grillo downloads a new version quietly and installs it the next time Grillo closes.
+  - `off`: Grillo never checks (not at start, not every hour, not on request), offers nothing and installs nothing.
+- **Changing the choice takes effect at once.** To Off: the checks stop, a running download is stopped and the offer
+  goes away; a version already downloaded is kept but neither shown nor installed while the choice is Off (one limit
+  on a signed Mac, below). From Off: Grillo checks straight away and every hour again, and a kept download is ready
+  again.
+- **A laptop from before the choice existed** has only the old `autoUpdate` switch in `settings.json`. While
+  `updatesChoice` is missing, `autoUpdate: true` reads as Auto and anything else as Ask. Grillo never rewrites
+  `autoUpdate`; the first change of the choice adds `updatesChoice` beside it, and from then on only that is read.
+- **Where to choose:** the Updates card of the Settings page. The speech-to-text file follows the same choice.
+- **What the screens can ask for** (the Settings page is built on these, and the header pill will be): download the offered
+  version without restarting, stop a running download (the offer goes back to "available"), restart to install a
+  downloaded version, and check for updates now. A check on request is refused while the choice is Off and while a
+  download runs. The update state says when the last check finished, whether it failed, and which version "Later"
+  hides (`putOffVersion`).
+- **A download stopped with Auto** starts again at the next hourly check; choose Ask or Off to keep it stopped.
 
 - **Where the offer shows.** On the setup screen, the update card below the rows. On any other screen, the same card
   as a pop-up over the whole window, which blurs the screen behind it and blocks it until the member answers.
@@ -1027,14 +1403,49 @@ never opens a separate system window: the offer is the update card, drawn inside
 
 - **Download and install** downloads the new version, then closes Grillo, installs it and opens it again.
 - **Later** hides that version until Grillo starts again, and closes the pop-up; a newer version is still offered.
-- **App updates switch** (`autoUpdate` in the app data folder's `settings.json`, off by default): when on, Grillo
-  downloads a new version quietly and installs it the next time Grillo closes.
 - **On a Mac, Grillo installs updates itself only once the app is signed.** Until then the update state carries
-  `manualInstall: true`, so the card explains how to install the new version by hand from the Releases page. The
-  release job that signs the Mac app builds with `MAIN_VITE_MAC_SIGNED=true`.
-- A failed check (no network, no release yet) is only written to the log; the member sees nothing and the next hourly
-  check tries again.
-- Developers: `npm run dev` never checks for updates; the log says "Update check skipped: this is a development run".
+  `manualInstall: true`, so the card explains how to install the new version by hand from the Releases page, nothing
+  is downloaded, and Auto behaves as Ask: the version is offered and the member installs it by hand. The release job
+  that signs the Mac app builds with `MAIN_VITE_MAC_SIGNED=true`.
+- **Limit on a signed Mac (no build is signed today):** a version downloaded while the choice was Auto is already
+  handed to the system's own updater, which may install it when Grillo quits even after the choice became Off.
+  Windows honours Off at quit. Whoever turns Mac signing on must close this gap or tell members about it.
+- A failed check (no network, no release yet) is written to the log and kept in the update state (the time of the
+  last check, and that it failed); the next hourly check tries again.
+- Developers: `npm run dev` never checks for updates, not even on request; the log says "Update check skipped: this
+  is a development run".
+
+## Uninstalling
+
+**On Windows**, uninstall Grillo from Settings, Apps. It asks one question ("Are you sure?") and nothing about files.
+
+- **Removed:**
+  - the app itself and its shortcuts;
+  - in the app data folder, `%APPDATA%\Grillo`: the speech model (`models`) and every cache and other file there,
+    except the two named below;
+  - the update folder, `%LOCALAPPDATA%\grillo-updater`, with the installers Grillo downloaded.
+- **Kept:**
+  - `settings.json` in the app data folder, and `settings.json.corrupt` when there is one (the copy Grillo makes of a
+    damaged settings file): this is the one place on the laptop meant to hold unfinished work, such as drafts and
+    answers not sent yet. Installing Grillo again picks the settings up. With neither file there, the whole app data
+    folder goes;
+  - the project copies in the `Grillo` folder of your home folder: they are your work;
+  - Claude Code, Git and the GitHub command-line tool: Grillo did not install them.
+- **To remove the rest too**, delete `%APPDATA%\Grillo` by hand, and the home folder's `Grillo` folder once
+  everything in it is sent to GitHub.
+- **Updating Grillo, or installing a version over another, removes none of this.** The speech model is not downloaded
+  again.
+- **A version from before this clean-up existed** (0.1.5, for example) removes only the app and its shortcuts. Update
+  Grillo first, or delete `%LOCALAPPDATA%\grillo-updater` and the `models` folder in `%APPDATA%\Grillo` by hand.
+
+**On a Mac** there is no uninstaller. Quit Grillo, move it from Applications to the Bin, then delete these by hand (in
+Finder: Go, Go to Folder), where they exist:
+
+1. `~/Library/Application Support/Grillo`: the speech model, the caches and the settings. Keep `settings.json` (and
+   `settings.json.corrupt`) if you may come back to unfinished work.
+2. `~/Library/Caches/grillo-updater`: downloaded updates.
+
+Leave the `Grillo` folder in your home folder: it holds your project copies.
 
 ## Store
 
@@ -1069,8 +1480,9 @@ request (`docs/store-layout.md`, "Saves to a protected main"):
 A file in the Grillo folder or a ticket issue edited by hand so that Grillo cannot read it no longer hides the
 whole list it belongs to:
 
-- **Project list:** the project shows **Damaged** with the reason (also when its project folder cannot be
-  brought up to date with GitHub). Fix the file on GitHub, or the folder, then open the project again.
+- **Projects page:** the project shows **Needs repair**, with the reason under Technical details (also when its project
+  folder cannot be brought up to date with GitHub), and cannot be opened. Fix the file on GitHub, or the folder, then
+  open the Projects page again: Open works once Grillo can read the project.
 - **Map and tickets screens:** the ticket shows **Damaged** with the reason, and offers no action. Fix the issue
   on GitHub (one kind label, the sections as Grillo writes them, the comment header). Closing or merging another
   ticket still reports success.
@@ -1087,9 +1499,11 @@ that changes the app; the download site is published from `main`.
 - **Automatic releases.** Once CI is green on a push to `main`, the `auto-release` workflow runs (one run at a
   time) and asks `scripts/release/next-release.mts` whether the app changed since the latest published release.
   1. **What counts as the app:** `src/`, `resources/`, `build/`, `package.json`, `package-lock.json`,
-     `electron-builder.yml`, `electron.vite.config.mts` and `.nvmrc`. A merge that changes nothing on that list
-     (docs, agent rules under `.claude/`, the download site, the UX prototype, the workflows, tests outside `src/`)
-     ends green with "no app change since `<tag>`" and publishes nothing.
+     `electron-builder.yml`, `electron.vite.config.mts` and `.nvmrc`. Test files (any file whose name ends in
+     `.test.ts`) never count, wherever they sit, inside `src/` and `resources/` included. A merge that changes
+     nothing on that list (docs, agent rules under `.claude/`, the download site, the UX prototype, the workflows)
+     or only test files ends green with "no app change since `<tag>`" and publishes nothing; a merge that changes a
+     test file and an app file publishes a version.
   2. **The version:** the latest release's last number plus one (`0.1.0` then `0.1.1`). `package.json` on `main`
      keeps the version a person set: the workflow writes the new one into `package.json` on its runners only and
      never commits anything to `main`.
@@ -1138,12 +1552,65 @@ that changes the app; the download site is published from `main`.
   2. Settings, Secrets and variables, Actions, Variables: add the repository variable `PAGES_ENABLED` = `true`.
   3. Under Actions, run the `pages` workflow by hand once (or push to `main`).
 
-  The page asks GitHub for the latest release when it opens and points the download buttons at its installers;
-  without an answer they open the releases page. It also puts the download button for the visitor's own system
-  (Windows or Mac) first and fills only it; on any other system both stay filled, Windows first. Its "What you need
-  first" list asks for a GitHub account, not a company one: a personal account works too.
-- **Once the installers are signed**, set `data-installers="signed"` on the `<html>` element of `site/index.html`:
-  the "Run anyway" and "Open Anyway" steps disappear, and the hero badge and the
-  install section say the installers are signed.
-- Open `site/index.html` from disk to check its look; putting the visitor's own system first and the latest-release
-  lookup only run when it is served by a web server (any local static server will do).
+  - **One download button.** The page shows one filled button, for the visitor's own system (Windows or Mac), and
+    the other system as a text link under it ("Using a Mac? Download for Mac"); on any other computer Windows is
+    the button. A phone or tablet gets no download at all (see "On a phone or tablet" below).
+  - **Version and release day.** The page asks GitHub for the latest release when it opens, points both downloads
+    at its installers, and writes "Version 1.0.0 · free" under the button and "Released 22 Oct 2026" beside "Older
+    versions". Nothing is typed in by hand. Until the answer arrives, and in a browser with scripts switched off,
+    both downloads open the releases page, the button says "Free" and no day is shown. The page never shows a file
+    size, and file names appear only in the install steps.
+  - **When the newest version is not found** (no network, no release published yet, or an answer from GitHub the
+    page cannot read) the button stays and still opens the releases page. It then says "Free · opens the list of
+    versions", a line under it reads "We could not find the newest version automatically. On the page that opens,
+    choose the file ending in .exe (Windows) or .dmg (Mac).", and step 1 of the install steps says "On the page
+    that opens, choose the file ending in .exe." (.dmg on a Mac). No day is shown. Nothing needs fixing on the site:
+    check that a release is published and that GitHub answers, then reload the page.
+  - **After pressing Download.** A press on a download that leads straight to an installer (the button, the other
+    system's link or the button of step 1) starts the download and moves the page to the numbered steps of that
+    system: step 1 is ticked and reads "Downloading Grillo-Setup-1.0.0.exe", with "Your browser shows the download
+    at the top or the bottom of its window. Nothing started? Download again" in place of its button, and step 2 is
+    framed and marked "Do this now". A download that still opens the releases page marks nothing.
+  - **On a phone or tablet** (iPhone, iPad, Android) neither installer runs, so the page offers no download. In
+    place of the button a card reads "Grillo runs on Windows and Mac computers. Open this page on your laptop.",
+    with two controls. "Copy link" copies the page's address and answers "Link copied." (or "The link could not be
+    copied. Copy the address from the top of your browser." when the browser refuses). "Email me this link" opens
+    the visitor's own mail program with the address in the text and nobody filled in to send it to: the site sends
+    nothing itself. The address is the page's own, without anything added after it. Under "Install" the page says
+    "Five steps, on your computer" and that the steps appear on a Windows or Mac computer.
+  - **What the page says.** In order: what Grillo does, the strip "Invited by a colleague?", "Before you start"
+    (a GitHub account, personal or not, a Claude subscription, and the two helper programs the visitor installs
+    themselves: Claude Code and the GitHub tool), the install steps, "What Grillo is", "How it works", "Where your
+    data goes", "Stuck?" and the footer with "By Ignacio Gonzalez".
+  - **The install guide.** Under "Install" the page shows the steps of one system at a time: the visitor's own
+    (Windows on any other system), with a Windows | Mac switch that changes them in place. The heading reads "Get
+    Grillo running on Windows" or "Get Grillo running on your Mac". First comes the card "Good to know: You will see
+    a security warning. That is expected.", with a small drawing of each dialog and the control to click outlined
+    ("Keep" in the browser, then "More info" and "Run anyway" on Windows; "Done", "Privacy & Security" and "Open
+    Anyway" on a Mac) and the line "Your company laptop refuses to run it? Stop here and tell the person who invited
+    you." Then five numbered steps: download Grillo, open the file in the Downloads folder, confirm the security
+    warning, open Grillo, and look at the set-up page ("Open Grillo; its set-up page shows what is connected."). Once
+    the latest release is read, step 1 downloads the installer itself and step 2 names its file ("It is called
+    Grillo-Setup-1.0.0.exe."); before that step 2 says "It is the file you just chose, ending in .exe." No step has
+    Grillo sign anyone in or install anything. The drawings are text and boxes, not pictures, and a screen reader
+    skips them: the instruction beside each one says the same. In a browser with scripts switched off both systems'
+    steps show, one under the other ("On Windows", "On a Mac"), and the switch stays away.
+  - **The wording of the dialogs** is the UX prototype's. The Windows, browser and macOS dialogs change between
+    versions: when a tester sees a button that reads differently, the wording is corrected in the prototype first,
+    then in `site/index.html` (the instruction and its drawing, both).
+  - **Facts the page may state** are fixed by the decision record for the UX redesign
+    (`docs/ADRs/adr-ux-redesign.md`, "Facts the screens may state"): no Claude plan or price, no smallest Windows
+    version, no installer size, no help e-mail address, no company name and no install time. A test fails when one
+    of them, or one of the old words ("domain", "grilling", "tagging round", "setup check", "gh"), reaches the
+    page.
+  - **Windows contrast themes** get the name as solid text, no glow, and an edge around every button, pill and
+    card.
+- **If Grillo is one day registered with Microsoft and Apple** (not planned), set `data-installers="signed"` on the
+  `<html>` element of `site/index.html`: the security-warning card and the step that confirms the warning disappear
+  (four steps, under "4 steps. Checked by Microsoft and Apple: no security warning."), and the line "Pilot version:
+  shared with a small group first" gives way to "Checked by Microsoft and Apple: no security warning."
+- Open `site/index.html` from disk to check its look. Choosing the visitor's own system and the latest-release
+  lookup only run when it is served by a web server (any local static server will do); from disk the page stays
+  as it is written, with the Windows button and both systems' install steps, one under the other. Served that way,
+  the phone card shows when the browser's developer tools imitate a phone (reload after choosing one), and the
+  "newest version not found" words show when those tools block requests to `api.github.com`.

@@ -71,7 +71,7 @@ async function app(options: { opened?: boolean; startFails?: string } = {}) {
     screens: registerScreens({
       '/src/renderer/screens/generic-agent/index.ts': genericAgentScreen,
       '/src/renderer/screens/map/index.ts': recorder('map'),
-      '/src/renderer/screens/project-creation/index.ts': recorder('project-creation'),
+      '/src/renderer/screens/projects/index.ts': recorder('projects'),
       '/src/renderer/screens/agent-tab/index.ts': recorder('agent-tab'),
     }),
   });
@@ -139,7 +139,7 @@ describe('generic agent tab: Naming the new tab', () => {
 
     expect(GENERIC_COMMAND).toBe('/grillo-generic');
     expect(starts).toEqual([
-      { kind: 'generic', folder: folderOf(PROJECT), firstMessage: GENERIC_COMMAND, title: 'Generic · Sample customer email' },
+      { kind: 'generic', folder: folderOf(PROJECT), firstMessage: GENERIC_COMMAND, title: 'Sample customer email' },
     ]);
     expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'agent-1' } });
   });
@@ -157,7 +157,7 @@ describe('generic agent tab: Naming the new tab', () => {
 
     typeName(dialog(), 'Sample hallway note');
     await pressEnter();
-    expect(starts.map((start) => start.title)).toEqual(['Generic · Sample hallway note']);
+    expect(starts.map((start) => start.title)).toEqual(['Sample hallway note']);
   });
 
   it('starts the agent in the project the screen was opened with', async () => {
@@ -192,10 +192,10 @@ describe('generic agent tab: Naming the new tab', () => {
     expect(visited.some(({ screenId }) => screenId === 'agent-tab')).toBe(false);
   });
 
-  it('goes back to the map of the project on Cancel, and to the project screen when none is open', async () => {
+  it('goes back to the map of the project on Cancel, and to Projects when none is open', async () => {
     for (const [opened, expected] of [
       [true, { screenId: 'map', params: { project: PROJECT } }],
-      [false, { screenId: 'project-creation', params: {} }],
+      [false, { screenId: 'projects', params: {} }],
     ] as const) {
       const { dialog, starts, visited, pressPlus } = await app({ opened });
       await pressPlus();

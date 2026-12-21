@@ -1,7 +1,7 @@
 /**
  * Creating a project (PRD section 4.2 items 1-6), as the steps the Creating state lists: the repository (new or
  * connected) with Grillo's labels and folder, the member's own role and domains, the invites, the idea saved as
- * source S1 (and each attached document as a further source), then the grilling agent started in the project folder
+ * source S1 (and each further file as a source of its own), then the grilling agent started in the project folder
  * with `/grillo-wayfinder <path to the idea's source file>` (resources/skills/README.md, Commands).
  *
  * A step that fails stops the run; running again starts at that step, so nothing already done is done twice. An
@@ -9,7 +9,7 @@
  * idea and the grilling agent follow, since the member can invite them later.
  */
 import type { Store } from '../../../main/store/store';
-import type { Login, Member, PrdStructure, ProjectId, RepositoryRef, RepositoryVisibility, SourceKind } from '../../../main/store/types';
+import type { Login, Member, PrdStructure, PrdVersionReason, ProjectId, RepositoryRef, RepositoryVisibility, SourceKind } from '../../../main/store/types';
 import { agentTitle, type AgentId } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
 import { StoreError } from '../../../shared/store';
@@ -20,6 +20,22 @@ export const WAYFINDER_COMMAND = '/grillo-wayfinder';
 /** Regenerates the PRD in the current structure (resources/skills/README.md, Commands). */
 export const REGENERATE_COMMAND = '/grillo-prd regenerate';
 
+/**
+ * Why a new version is asked for, which the writer keeps with the version: the member pressed "Regenerate" (`asked`),
+ * or saved the sections in the structure editor (`sections-changed`).
+ */
+export type RegenerateReason = Extract<PrdVersionReason, 'asked' | 'sections-changed'>;
+
+/**
+ * The writer's first message: the regenerate command, alone when the member asked for a new version and followed by
+ * the word `sections-changed` when the sections were just saved (resources/skills/README.md, Commands). Then, when
+ * sections were renamed, `renamed: ` and the `[old name, new name]` pairs as JSON, since section names are free text.
+ */
+export function regenerateMessage(renames: readonly (readonly [string, string])[], reason: RegenerateReason = 'asked'): string {
+  const command = reason === 'asked' ? REGENERATE_COMMAND : `${REGENERATE_COMMAND} ${reason}`;
+  return renames.length === 0 ? command : `${command} renamed: ${JSON.stringify(renames)}`;
+}
+
 /** The idea's source file, relative to the project folder with `/` between folders (docs/store-layout.md). */
 export function sourcePath(code: string): string {
   return `.grillo/sources/${code}.md`;
@@ -29,14 +45,11 @@ export function wayfinderMessage(code: string): string {
   return `${WAYFINDER_COMMAND} ${sourcePath(code)}`;
 }
 
-export interface Attachment {
-  name: string;
-  text: string;
-}
-
-/** The idea as written text (`pasted-text`) or a recorded conversation's transcript (`meeting`). */
-export interface Idea {
-  kind: Extract<SourceKind, 'pasted-text' | 'meeting'>;
+/** One piece of the idea, saved as a source of its own: the typed text, or a file marked as notes or a transcript. */
+export interface IdeaPart {
+  kind: Extract<SourceKind, 'pasted-text' | 'document' | 'meeting'>;
+  /** Where it came from, as its source's `where:` line: `IDEA_WHERE` for the typed text, or the file's name. */
+  where: string;
   text: string;
 }
 
@@ -47,14 +60,15 @@ export type RepositoryChoice =
 
 export interface ProjectDraft {
   repository: RepositoryChoice;
-  /** The name the member gave the project: the grilling agent's tab is named after it. */
+  /** The project's own name, as the member typed it: the store keeps it, and the grilling agent's tab carries it. */
   projectName: string;
   structure: PrdStructure;
   invites: string[];
   membership: Membership;
-  idea: Idea;
-  /** Documents attached to a written idea; each becomes a source of its own. */
-  attachments: Attachment[];
+  /** The first source, which the grilling agent starts from. */
+  idea: IdeaPart;
+  /** The added files that follow it. */
+  files: IdeaPart[];
 }
 
 export interface CreationDeps {
@@ -80,17 +94,16 @@ export interface Creation {
   run(onChange: () => void): Promise<void>;
   project(): ProjectId | null;
   agent(): AgentId | null;
+  /** The people invited so far; null for a project created on an earlier visit, whose start is only tried again. */
+  invited(): readonly Login[] | null;
 }
 
 type CreationWork = { label: string; run: () => Promise<StepOutcome> };
 
 const AGENT_STEP_LABEL = 'Grilling agent started; it is building the map and tickets';
 
-/** Where the idea came from, as its source's `where:` line. */
-export const IDEA_WHERE: Record<Idea['kind'], string> = {
-  'pasted-text': 'the idea, given when the project was created',
-  meeting: 'a transcript, given when the project was created',
-};
+/** Where the typed idea came from, as its source's `where:` line. */
+export const IDEA_WHERE = 'the idea, given when the project was created';
 
 const listed = (logins: readonly string[]): string =>
   logins.length <= 1 ? logins.join('') : `${logins.slice(0, -1).join(', ')} and ${logins.at(-1) ?? ''}`;
@@ -141,21 +154,27 @@ export function startCreation(deps: CreationDeps, draft: ProjectDraft): Creation
   let agentId: AgentId | null = null;
   const ideaCodes: string[] = [];
   const invited = new Set<string>();
-  const savedDocuments: string[] = [];
+  const fileCodes: string[] = [];
 
   const inProject = (): ProjectId => project ?? unreadable('the new project');
   const who = (): string => (me === null ? '' : (me.name ?? me.login));
+
+  /** Saves one piece of the idea and answers with its source's code. */
+  async function savePart({ kind, where, text }: IdeaPart, what: string): Promise<string> {
+    const source: unknown = await store.createSource(inProject(), { kind, who: who(), when: now().toISOString(), where, text });
+    return textOf((source as { code?: unknown } | null)?.code, `${what}'s source code`);
+  }
 
   const work: CreationWork[] = [
     {
       label: repositoryLabel(draft.repository),
       async run() {
-        const created: unknown = await store.createProject({ ...draft.repository, structure: draft.structure });
+        const created: unknown = await store.createProject({ ...draft.repository, structure: draft.structure, projectName: draft.projectName });
         project = textOf((created as { id?: unknown } | null)?.id, 'the new project');
       },
     },
     {
-      label: 'Your role and domains saved',
+      label: 'Your role and subjects saved',
       async run() {
         const id = inProject();
         const member: unknown = await store.currentMember(id);
@@ -190,34 +209,17 @@ export function startCreation(deps: CreationDeps, draft: ProjectDraft): Creation
   work.push({
     label: 'The idea saved as source S1',
     async run() {
-      if (ideaCodes.length === 0) {
-        const source = await store.createSource(inProject(), {
-          kind: draft.idea.kind,
-          who: who(),
-          when: now().toISOString(),
-          where: IDEA_WHERE[draft.idea.kind],
-          text: draft.idea.text,
-        });
-        ideaCodes.push(textOf((source as { code?: unknown } | null)?.code, 'the idea\'s source code'));
-      }
+      if (ideaCodes.length === 0) ideaCodes.push(await savePart(draft.idea, 'the idea'));
       return `The idea saved as source ${ideaCodes[0]}`;
     },
   });
-  if (draft.attachments.length > 0) {
+  if (draft.files.length > 0) {
+    const saved = draft.files.length === 1 ? 'The added file saved as source' : 'The added files saved as sources';
     work.push({
-      label: `${draft.attachments.length === 1 ? 'The attached document' : 'The attached documents'} saved as sources`,
+      label: saved,
       async run() {
-        for (const attachment of draft.attachments.slice(savedDocuments.length)) {
-          const source = await store.createSource(inProject(), {
-            kind: 'document',
-            who: who(),
-            when: now().toISOString(),
-            where: attachment.name,
-            text: attachment.text,
-          });
-          savedDocuments.push(textOf((source as { code?: unknown } | null)?.code, 'a document\'s source code'));
-        }
-        return `${savedDocuments.length === 1 ? 'The attached document' : 'The attached documents'} saved as ${savedDocuments.length === 1 ? 'source' : 'sources'} ${listed(savedDocuments)}`;
+        for (const file of draft.files.slice(fileCodes.length)) fileCodes.push(await savePart(file, 'an added file'));
+        return `${saved} ${listed(fileCodes)}`;
       },
     });
   }
@@ -228,13 +230,13 @@ export function startCreation(deps: CreationDeps, draft: ProjectDraft): Creation
       agentId = await startGrillingAgent(deps, {
         project: id,
         firstMessage: wayfinderMessage(ideaCodes[0] ?? unreadable('the idea\'s source code')),
-        title: agentTitle('grilling', draft.projectName.trim() === '' ? id : draft.projectName.trim()),
+        title: agentTitle('grilling', draft.projectName),
       });
     },
   });
 
   const steps: CreationStep[] = work.map(({ label }) => ({ label, state: 'waiting', error: null, warning: null }));
-  return runnerOf(work, steps, () => project, () => agentId);
+  return { ...runnerOf(work, steps), project: () => project, agent: () => agentId, invited: () => [...invited] };
 }
 
 /** The Creating state of a project whose grilling agent was refused earlier: that one step, failed, to run again. */
@@ -249,10 +251,11 @@ export function resumeCreation(deps: CreationDeps, unstarted: UnstartedAgent): C
       },
     },
   ];
-  return runnerOf(work, [{ label: AGENT_STEP_LABEL, state: 'failed', error, warning: null }], () => project, () => agentId);
+  const steps: CreationStep[] = [{ label: AGENT_STEP_LABEL, state: 'failed', error, warning: null }];
+  return { ...runnerOf(work, steps), project: () => project, agent: () => agentId, invited: () => null };
 }
 
-function runnerOf(work: CreationWork[], steps: CreationStep[], project: () => ProjectId | null, agent: () => AgentId | null): Creation {
+function runnerOf(work: CreationWork[], steps: CreationStep[]): Pick<Creation, 'steps' | 'run'> {
   let running = false;
 
   return {
@@ -286,7 +289,5 @@ function runnerOf(work: CreationWork[], steps: CreationStep[], project: () => Pr
         running = false;
       }
     },
-    project,
-    agent,
   };
 }

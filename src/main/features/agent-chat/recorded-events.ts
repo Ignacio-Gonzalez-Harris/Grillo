@@ -82,6 +82,26 @@ export const recorded = {
       tool_use_id: 'toolu_made_up_2',
     },
   }),
+  /**
+   * A permission request for a command, with its own request id. No such line was recorded: it is built in the shape
+   * of the recorded `Write` request above, with the `Bash` tool's `command` input. An empty description is left out.
+   */
+  commandRequest: (requestId: string, command: string, description = ''): string =>
+    line({
+      type: 'control_request',
+      request_id: requestId,
+      request: {
+        subtype: 'can_use_tool',
+        tool_name: 'Bash',
+        display_name: 'Bash',
+        input: { command },
+        ...(description === '' ? {} : { description }),
+        permission_suggestions: [
+          { type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: command }], behavior: 'allow', destination: 'localSettings' },
+        ],
+        tool_use_id: `toolu_made_up_${requestId}`,
+      },
+    }),
   /** Claude Code withdrawing a control request it sent (the Agent SDK's `control_cancel_request`). */
   cancelRequest: (requestId: string): string => line({ type: 'control_cancel_request', request_id: requestId }),
   thinkingTokens: line({ type: 'system', subtype: 'thinking_tokens', estimated_tokens: 50, session_id: SESSION }),

@@ -10,11 +10,12 @@ import type { Store } from '../../../main/store/store';
 import { createGrilloApi } from '../../../preload/bridge';
 import type { AgentInfo, StartAgentRequest } from '../../../shared/agents';
 import { createStoreClient, StoreError } from '../../../shared/store';
+import { KEPT_RENAMES_KEY } from '../project-creation/renames';
 import { registerScreens, type ScreenModule } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
 import type { ExportFile } from './export';
 import * as prdScreen from './index';
-import { readVersions } from './data';
+import { readArchived, readVersions } from './data';
 import { mountPrdView, NO_PROJECT } from './prd-view';
 
 // Made-up project, members and PRD text only.
@@ -51,7 +52,8 @@ async function app(options: { opened?: boolean; startFails?: string } = {}) {
   const fake = createFakeIpc();
   const ipc = createMainIpc(fake.main, () => [fake.window]);
   const store: MemoryStore = createMemoryStore({ now: () => new Date('2026-10-22T10:00:00.000Z') });
-  registerStoreIpc(ipc, store, createMemorySettings());
+  const settings = createMemorySettings();
+  registerStoreIpc(ipc, store, settings);
 
   let running: AgentInfo[] = [];
   const starts: StartAgentRequest[] = [];
@@ -107,15 +109,15 @@ async function app(options: { opened?: boolean; startFails?: string } = {}) {
   const content = () => root.querySelector('main') as HTMLElement;
   return {
     store,
+    settings,
     starts,
     saved,
     visited,
     content,
     setAgents,
-    writer: (waiting: boolean): AgentInfo => ({ id: 'writer-1', kind: 'grilling', title: 'Grilling · PRD', folder: FOLDER, waiting }),
+    writer: (waiting: boolean): AgentInfo => ({ id: 'writer-1', kind: 'grilling', title: 'Interview · PRD', folder: FOLDER, waiting }),
     async openPrdTab() {
-      const tab = [...root.querySelectorAll<HTMLButtonElement>('nav .tab')].find((each) => text(each) === 'PRD');
-      tab?.click();
+      shell?.navigate('prd');
       await flush();
     },
   };
@@ -215,7 +217,7 @@ describe('PRD view: Writing', () => {
     await store.createMap(PROJECT, { destination: 'A PRD for a sample product', notes: '', fog: [], outOfScope: [] });
     const last = await store.createTicket(PROJECT, { title: 'Sample ticket 3', question: 'A made-up question?', whyItMatters: '', assumptions: [], kind: 'grilling', blockers: [], questions: [] });
     await store.closeTicket(last.id);
-    const closer: AgentInfo = { id: 'closer-1', kind: 'grilling', title: 'Grilling · Sample ticket 3', folder: FOLDER, waiting: false };
+    const closer: AgentInfo = { id: 'closer-1', kind: 'grilling', title: 'Interview · Sample ticket 3', folder: FOLDER, waiting: false };
     setAgents([closer, { ...closer, id: 'other', folder: '/memory/Grillo/example-org/another' }]);
     await openPrdTab();
 
@@ -336,15 +338,71 @@ describe('PRD view: Versions list', () => {
     expect(saved[3].content).toContain('Sample decision statement one.');
   });
 
+  it('downloads a version that says why it was written and who asked with its two lines, as the store keeps it', async () => {
+    const context = await app();
+    const version = await context.store.createPrdVersion(PROJECT, { ...V1, why: { reason: 'feedback', askedBy: 'sample-member' } });
+    await context.openPrdTab();
+
+    await click(context.content(), 'Download Markdown');
+
+    expect(context.saved[0].content).toBe(formatPrdVersion(version));
+    expect(context.saved[0].content).toContain('\n\n[//]: # (grillo:v1:asked-by: sample-member)\n[//]: # (grillo:v1:reason: feedback)\n\n# Sample PRD');
+  });
+
   it('Regenerate starts the PRD writer with /grillo-prd regenerate and shows Writing above the kept versions', async () => {
     const { content, starts } = await withTwoVersions();
 
     await click(content(), 'Regenerate');
 
-    expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: '/grillo-prd regenerate', title: 'Grilling · PRD' }]);
+    expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: '/grillo-prd regenerate', title: 'Interview · PRD' }]);
     expect(text(content().querySelector('.prd-view > .card h3'))).toBe('Writing version 3');
     expect(text(content().querySelector('.split h3'))).toBe('PRD · version 2');
     expect(buttonNamed(content(), 'Regenerate')?.disabled).toBe(true);
+  });
+
+  describe('section renames kept after a refused writer start', () => {
+    const kept = [{ project: PROJECT, renames: [['Assumptions', 'Open risks']] }];
+
+    async function withKeptRenames(value: unknown, options: { startFails?: string } = {}) {
+      const context = await app(options);
+      context.settings.set(KEPT_RENAMES_KEY, value as never);
+      await context.store.createPrdVersion(PROJECT, V1);
+      await context.openPrdTab();
+      return context;
+    }
+
+    it('Regenerate sends the kept pairs once, and the next Regenerate the plain command', async () => {
+      const { content, starts, settings, setAgents } = await withKeptRenames(kept);
+
+      await click(content(), 'Regenerate');
+      expect(starts.map(({ firstMessage }) => firstMessage)).toEqual(['/grillo-prd regenerate renamed: [["Assumptions","Open risks"]]']);
+      expect(settings.get(KEPT_RENAMES_KEY, [])).toEqual([]);
+
+      setAgents([]);
+      await flush();
+      await click(content(), 'Regenerate');
+      expect(starts.map(({ firstMessage }) => firstMessage).at(-1)).toBe('/grillo-prd regenerate');
+    });
+
+    it('keeps the pairs when the writer\'s start is refused again', async () => {
+      const { content, settings } = await withKeptRenames(kept, { startFails: 'Claude Code is not installed on this laptop' });
+
+      await click(content(), 'Regenerate');
+
+      expect(settings.get(KEPT_RENAMES_KEY, [])).toEqual(kept);
+    });
+
+    it.each([
+      ['text', 'not a list'],
+      ['a null entry, a half record and a pair of three names', [null, { project: PROJECT }, { project: PROJECT, renames: [['A', 'B', 'C']] }]],
+      ['another project\'s pairs', [{ project: 'example-org/another', renames: [['Assumptions', 'Open risks']] }]],
+    ])('sends the plain command when the settings file holds %s', async (_case, value) => {
+      const { content, starts } = await withKeptRenames(value);
+
+      await click(content(), 'Regenerate');
+
+      expect(starts.map(({ firstMessage }) => firstMessage)).toEqual(['/grillo-prd regenerate']);
+    });
   });
 
   it('Talk to an agent starts a grilling agent with /grillo-prd feedback and opens its tab', async () => {
@@ -352,16 +410,51 @@ describe('PRD view: Versions list', () => {
 
     await click(content(), 'Talk to an agent about this PRD');
 
-    expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: '/grillo-prd feedback', title: 'Grilling · PRD feedback' }]);
+    expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: '/grillo-prd feedback', title: 'Interview · PRD feedback' }]);
     expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'agent-1' } });
   });
 
-  it('Edit structure and regenerate opens the structure editor on the project screen', async () => {
+  it('Edit structure and regenerate opens the structure editor on the New project screen', async () => {
     const { content, visited } = await withTwoVersions();
 
     await click(content(), 'Edit structure and regenerate');
 
     expect(visited.at(-1)).toEqual({ screenId: 'project-creation', params: { project: PROJECT, view: 'structure' } });
+  });
+});
+
+describe('PRD view: Closed project, archived', () => {
+  const ARCHIVED_REASON = 'Archived: reopen the project to change anything.';
+  const CHANGES = ['Talk to an agent about this PRD', 'Edit structure and regenerate', 'Regenerate', 'Rerun'];
+
+  async function withVersions(archived: boolean) {
+    const context = await app();
+    await context.store.createPrdVersion(PROJECT, V1);
+    await context.store.createPrdVersion(PROJECT, V2);
+    if (archived) await context.store.archiveProject(PROJECT);
+    await context.openPrdTab();
+    return context;
+  }
+
+  it.each([
+    ['an archived project greys out every control that changes the PRD and says why', true],
+    ['an open project keeps them and shows no reason', false],
+  ])('%s', async (_case, archived) => {
+    const { content } = await withVersions(archived);
+
+    expect(CHANGES.map((label) => buttonNamed(content(), label)?.disabled)).toEqual(CHANGES.map(() => archived));
+    expect(text(content().querySelector('.split > .stack > .reason'))).toBe(archived ? ARCHIVED_REASON : '');
+  });
+
+  it('an archived project still opens earlier versions and exports them', async () => {
+    const { content, saved } = await withVersions(true);
+
+    await click(versionRow(content(), 1), 'Open');
+    await click(content(), 'Download Markdown');
+    await click(versionRow(content(), 2), 'HTML');
+
+    expect(text(content().querySelector('.split h3'))).toBe('PRD · version 1');
+    expect(saved.map(({ name }) => name)).toEqual(['sample-project-1-prd-v1.md', 'sample-project-1-prd-v2.html']);
   });
 });
 
@@ -394,6 +487,46 @@ describe('PRD view: refusals', () => {
   ])('refuses %s from the store as one backend error', async (_case, listed) => {
     const store = { listPrdVersions: async () => listed } as unknown as Store;
     await expect(readVersions(store, PROJECT)).rejects.toMatchObject({ kind: 'backend', message: `Grillo could not read the PRD versions of ${PROJECT} from the store.` });
+  });
+
+  it.each([
+    ['no project', null],
+    ['a project with no archived flag', { name: 'sample-project-1' }],
+    ['an archived flag that is not true or false', { name: 'sample-project-1', archived: 'yes' }],
+  ])('refuses %s from the store as one backend error', async (_case, project) => {
+    const store = { getProject: async () => project } as unknown as Store;
+    await expect(readArchived(store, PROJECT)).rejects.toMatchObject({ kind: 'backend', message: `Grillo could not read project ${PROJECT} from the store.` });
+  });
+
+  it('keeps why each version was written and who asked, and nothing for a version that does not say', async () => {
+    const version = (number: number, why?: object) => ({ number, date: '2026-10-22T10:00:00.000Z', body: 'body', appendix: '', score: null, ...(why ? { why } : {}) });
+    const listed = [version(1), version(2, { reason: 'asked', askedBy: 'sample-member' }), version(3, { reason: 'all-answered', askedBy: null })];
+    const store = { listPrdVersions: async () => listed } as unknown as Store;
+
+    expect(await readVersions(store, PROJECT)).toEqual([listed[2], listed[1], listed[0]]);
+  });
+
+  // The why is the writing agent's own report: a slip there never hides the version, and is never shown as a fact.
+  it.each([
+    ['null', null],
+    ['text', 'asked by sample-member'],
+    ['a list', ['asked', 'sample-member']],
+    ['an unknown reason', { reason: 'because', askedBy: 'sample-member' }],
+    ['a reason that is not text', { reason: 4, askedBy: 'sample-member' }],
+    ['a member asked, with nobody named', { reason: 'asked', askedBy: null }],
+    ['a member asked, with no name at all', { reason: 'asked' }],
+    ['every question answered, with someone named', { reason: 'all-answered', askedBy: 'sample-member' }],
+    ['a name that is no login', { reason: 'feedback', askedBy: '<img src=x onerror=alert(1)>' }],
+    ['a name that is a list', { reason: 'feedback', askedBy: ['sample-member'] }],
+    ['a name longer than any GitHub login', { reason: 'asked', askedBy: 's'.repeat(40) }],
+  ])('reads a version whose why is %s as "not recorded", the version itself kept', async (_case, why) => {
+    const version = { number: 1, date: '2026-10-22T10:00:00.000Z', body: 'body', appendix: '', score: null };
+    const store = { listPrdVersions: async () => [{ ...version, why }] } as unknown as Store;
+
+    const [read] = await readVersions(store, PROJECT);
+
+    expect(read).toEqual(version);
+    expect(read).not.toHaveProperty('why');
   });
 
   it('keeps each version number once and lists the newest first', async () => {
@@ -447,7 +580,7 @@ describe('PRD view: Score', () => {
 
     await click(panel(content()), 'Rerun');
 
-    expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: '/grillo-score', title: 'Grilling · PRD score' }]);
+    expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: '/grillo-score', title: 'Interview · PRD score' }]);
     expect(buttonNamed(panel(content()), 'Rerun')?.disabled).toBe(true);
     expect(text(panel(content()).querySelector('.badge.warn'))).toBe('Scoring…');
 

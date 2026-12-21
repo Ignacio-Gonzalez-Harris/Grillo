@@ -11,7 +11,7 @@ import type { Gh, ProcessRunner, RunResult } from '../../gh';
 import { StoreError, type PullRequestNotice } from '../../store';
 import type { ProjectId, RepositoryRef } from '../../types';
 import type { GithubApi } from './github-api';
-import { projectIdOf } from './names';
+import { projectIdOf, SAVE_BRANCH_OPENING } from './names';
 
 /** One file a save writes; null content deletes it. Paths are relative to the repository, with forward slashes. */
 export interface FileChange {
@@ -60,10 +60,14 @@ export interface ProjectFoldersOptions {
   root: string;
   now: () => Date;
   onPullRequest: (notice: PullRequestNotice) => void;
+  /** Waits before a failed pull is tried again; a real timer when left out. */
+  pause?: (ms: number) => Promise<void>;
 }
 
 /** How often a save is tried again after someone else pushed first. */
 const SAVE_ATTEMPTS = 3;
+/** How long a failed pull waits before its one more try: long enough for another git process to let go of the folder. */
+export const PULL_RETRY_PAUSE_MS = 1000;
 const GIT = 'git';
 const PROTECTED = /protected branch|GH006|GH013|rule violations|\[remote rejected\]/i;
 const RACED = /\[rejected\]|fetch first|non-fast-forward/i;
@@ -81,7 +85,9 @@ const unixLines = (text: string): string => text.replace(/\r\n/g, '\n');
 
 export type ProjectFolders = ReturnType<typeof createProjectFolders>;
 
-export function createProjectFolders({ gh, api, git, root, now, onPullRequest }: ProjectFoldersOptions) {
+const waitFor = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+export function createProjectFolders({ gh, api, git, root, now, onPullRequest, pause = waitFor }: ProjectFoldersOptions) {
   /** One operation per project folder at a time: two git commands in one clone would trip over its lock. */
   const queues = new Map<ProjectId, Promise<unknown>>();
   /** Per project, the saves this run of Grillo sent to a pull request that is still open, oldest first. */
@@ -156,9 +162,24 @@ export function createProjectFolders({ gh, api, git, root, now, onPullRequest }:
     return heads.exitCode === 0 && heads.stdout.trim() === '';
   }
 
+  /**
+   * Fetches, then fast-forwards to the branch's upstream by name: unlike `git pull`, it never reads `FETCH_HEAD`,
+   * which another git process in the same folder (an agent's skill) may have just written.
+   */
+  async function fastForward(ref: RepositoryRef): Promise<RunResult> {
+    const fetched = await runGit(ref, ['fetch', 'origin']);
+    return fetched.exitCode === 0 ? runGit(ref, ['merge', '--ff-only', '@{upstream}']) : fetched;
+  }
+
+  /** Brings the folder up to date; a failure is tried once more after a pause, as another git process may hold its lock. */
   async function pull(ref: RepositoryRef): Promise<void> {
-    const result = await runGit(ref, ['pull', '--ff-only']);
-    if (result.exitCode !== 0 && !(await isEmptyRepository(ref))) {
+    let result = await fastForward(ref);
+    if (result.exitCode === 0 || (await isEmptyRepository(ref))) {
+      return;
+    }
+    await pause(PULL_RETRY_PAUSE_MS);
+    result = await fastForward(ref);
+    if (result.exitCode !== 0) {
       throw new StoreError(
         'conflict',
         `The project folder ${pathOf(ref)} could not be brought up to date with GitHub; Grillo changed nothing in it: ${result.stderr.trim()}`,
@@ -311,7 +332,7 @@ export function createProjectFolders({ gh, api, git, root, now, onPullRequest }:
 
   /** A branch name no save of this run has used: the save's moment, plus a count when two share a millisecond. */
   function newHead(): string {
-    const base = `grillo/save-${now().getTime()}`;
+    const base = `${SAVE_BRANCH_OPENING}${now().getTime()}`;
     let head = base;
     for (let count = 2; usedHeads.has(head); count++) {
       head = `${base}-${count}`;

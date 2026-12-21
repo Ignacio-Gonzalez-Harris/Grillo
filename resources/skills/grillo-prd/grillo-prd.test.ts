@@ -1,12 +1,20 @@
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { dirname, join, normalize, relative } from 'node:path';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, normalize, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
+import { PRD_WRITING_FILE, readPrdWriting } from '../../../src/main/features/prd-writing/progress';
 import { formatPrdVersion, parsePrdVersion } from '../../../src/main/store/github/repo/records';
+import { PRD_COMMAND } from '../../../src/renderer/screens/own-time/agents';
+import { FEEDBACK_COMMAND } from '../../../src/renderer/screens/prd/agents';
+import { regenerateMessage } from '../../../src/renderer/screens/project-creation/create';
+import { AGENT_ID_VARIABLE } from '../../../src/shared/agents';
+import { PRD_WRITING_STEPS } from '../../../src/shared/prd-writing';
 import { readCommandCatalogue } from '../catalogue';
 import { checkProjectFixture, readFixtureFolder } from '../fixture-check';
+import { runInProject } from '../project-shell';
 import { checkPrdFixture, readPrdVersion } from './prd-check';
 
 /**
@@ -38,6 +46,23 @@ function frontmatterOf(markdown: string): Record<string, unknown> {
 function codeBlocksOf(markdown: string): string[] {
   return [...markdown.matchAll(/^```[a-z]*\n([\s\S]*?)^```$/gm)].map((match) => match[1]);
 }
+
+/** One `## ` section of a Markdown file, up to the next one. */
+function sectionOf(markdown: string, heading: string): string {
+  const start = markdown.indexOf(`\n## ${heading}\n`);
+  return start === -1 ? '' : markdown.slice(start + 1).split(/\n## /)[0];
+}
+
+/** The cells of the table rows in a section, the header and divider left out, each without its code ticks. */
+function tableRows(section: string): string[][] {
+  return section
+    .split('\n')
+    .filter((line) => line.startsWith('|'))
+    .slice(2)
+    .map((line) => line.slice(1, -1).split('|').map((cell) => cell.trim().replace(/^`(.*)`$/, '$1')));
+}
+
+const readCatalogueFile = async (): Promise<string> => unixLines(await readFile(join(SKILLS_ROOT, 'README.md'), 'utf8'));
 
 async function readFixture(): Promise<Record<string, string>> {
   return Object.fromEntries(Object.entries(await readFixtureFolder(FIXTURE)).map(([path, text]) => [path, unixLines(text)]));
@@ -96,6 +121,23 @@ describe('the grillo-prd skill', () => {
     expect(named.filter((name) => !headings.has(name))).toEqual([]);
   });
 
+  it('carries the renamed-section rule in its section check and the catalogue, for the message the structure editor sends', async () => {
+    const skill = await read('SKILL.md');
+    const sectionCheck = /^## The section check\n([\s\S]*?)^## /m.exec(skill)?.[1] ?? '';
+    const catalogue = unixLines(await readFile(join(SKILLS_ROOT, 'README.md'), 'utf8')).replace(/\s+/g, ' ');
+    const sent = regenerateMessage([['Assumptions', 'Assumptions and risks']]);
+
+    expect(sent.startsWith('/grillo-prd regenerate renamed: [')).toBe(true);
+    expect(catalogue).toContain('`/grillo-prd regenerate` ends in ` renamed: <pairs>`, where `<pairs>` is a JSON list of `[old name, new name]` pairs');
+    expect(catalogue).toContain(`\`${sent}\``);
+    expect(sectionCheck).toContain('`/grillo-prd regenerate renamed: <pairs>`');
+    expect(sectionCheck).toContain('a JSON list of `[old name, new name]` pairs');
+    expect(sectionCheck).toMatch(/rewrite that prefix to the new name/);
+    expect(sectionCheck.replace(/\s+/g, ' ')).toContain('from the names they had before any rewrite, then rewrite each once');
+    expect(sectionCheck).toMatch(/open no ticket and add no fog line for it/);
+    expect(sectionCheck).toMatch(/the latest version's text of the section under its old name is that section's text/);
+  });
+
   it('shows the version file in a shape the store reads back unchanged and the PRD checker accepts', async () => {
     const examples = codeBlocksOf(await read('references/prd-format.md')).filter((block) => block.startsWith('version: '));
 
@@ -110,6 +152,201 @@ describe('the grillo-prd skill', () => {
   });
 });
 
+describe('why a version is written and who asked', () => {
+  const WHY = 'Why a version is written';
+  const LINK = '(#why-a-version-is-written)';
+  const NOBODY = 'empty';
+  const THE_MEMBER = "the member's login";
+  // The two lines of the version example in prd-format.md (its version is 2), and a made-up member who asked.
+  const EXAMPLE_VERSION = 2;
+  const EXAMPLE_LINES = '[//]: # (grillo:v2:asked-by: ada-example)\n[//]: # (grillo:v2:reason: asked)\n';
+  const TEMPLATE = '[//]: # (grillo:v<n>:asked-by: <login>)\n[//]: # (grillo:v<n>:reason: <reason>)\n';
+  const NOBODY_LINE = '[//]: # (grillo:v<n>:asked-by:)';
+  /** The two lines as the format reference writes them, for one version. */
+  const linesOf = (version: number, reason: string, asker: string | null): string =>
+    `${asker === null ? NOBODY_LINE : TEMPLATE.split('\n')[0].replace('<login>', asker)}\n${TEMPLATE.split('\n')[1].replace('<reason>', reason)}\n`.replaceAll('<n>', String(version));
+  const ASKER = 'ben-example';
+
+  it('sets both lines for each of its three commands, and sections-changed when the command says so', async () => {
+    const skill = await read('SKILL.md');
+    const format = await read('references/prd-format.md');
+    const rows = tableRows(sectionOf(skill, WHY)).map(([command, reason, askedBy]) => ({ command, reason, askedBy }));
+    const [template] = codeBlocksOf(format).filter((block) => block.startsWith('[//]: # (grillo:v<n>:asked-by:'));
+    const [example] = codeBlocksOf(format).filter((block) => block.startsWith('version: '));
+
+    // The first column is what the screens type, taken from the screens' own code.
+    expect(rows).toEqual([
+      { command: PRD_COMMAND, reason: 'all-answered', askedBy: NOBODY },
+      { command: regenerateMessage([], 'asked'), reason: 'asked', askedBy: THE_MEMBER },
+      { command: regenerateMessage([], 'sections-changed'), reason: 'sections-changed', askedBy: THE_MEMBER },
+      { command: FEEDBACK_COMMAND, reason: 'feedback', askedBy: THE_MEMBER },
+    ]);
+    const commands = (await readCommandCatalogue()).filter((entry) => entry.folder === SKILL_NAME).map((entry) => entry.command);
+    expect(commands.filter((command) => !rows.some((row) => row.command === command))).toEqual([]);
+
+    // Each row, written as prd-format.md writes the two lines, is read back by the store as that reason and that member.
+    expect(template).toBe(TEMPLATE);
+    expect(format).toContain(`\`${NOBODY_LINE}\``);
+    expect(example).toContain(`\n\n${EXAMPLE_LINES}\n# `);
+    for (const row of rows) {
+      const lines = linesOf(EXAMPLE_VERSION, row.reason, row.askedBy === NOBODY ? null : ASKER);
+      const version = parsePrdVersion(example.replace(EXAMPLE_LINES, lines), row.command);
+
+      expect(version.why, row.command).toEqual({ reason: row.reason, askedBy: row.askedBy === NOBODY ? null : ASKER });
+      expect(version.body.startsWith('# '), row.command).toBe(true);
+    }
+
+    // Every version passes through "Saving a version", which sets the two lines; feedback names its own reason.
+    expect(sectionOf(skill, 'Saving a version')).toContain(LINK);
+    expect(sectionOf(skill, 'Feedback: `/grillo-prd feedback`')).toContain(LINK);
+    expect(sectionOf(skill, WHY)).toContain('`gh api user --hostname github.com --jq .login`');
+  });
+
+  // An editor that knows nothing of the two lines copies them with the body it edits: they must not speak for the copy.
+  it('writes the version number into both lines, so lines copied from another version say nothing about this one', async () => {
+    const format = await read('references/prd-format.md');
+    const [example] = codeBlocksOf(format).filter((block) => block.startsWith('version: '));
+    const withLinesOf = (version: number) => parsePrdVersion(example.replace(EXAMPLE_LINES, linesOf(version, 'feedback', ASKER)), 'v2.md');
+
+    expect(example.startsWith(`version: ${EXAMPLE_VERSION}\n`)).toBe(true);
+    expect(withLinesOf(EXAMPLE_VERSION).why).toEqual({ reason: 'feedback', askedBy: ASKER });
+    expect(withLinesOf(EXAMPLE_VERSION - 1)).not.toHaveProperty('why');
+    expect(withLinesOf(EXAMPLE_VERSION + 1)).not.toHaveProperty('why');
+    expect(sectionOf(await read('SKILL.md'), 'Saving a version')).toContain('`v<n>`');
+  });
+
+  it("says in the catalogue's command table which command means which reason", async () => {
+    const catalogue = await readCatalogueFile();
+    const rowOf = (command: string) => catalogue.split('\n').find((line) => line.startsWith(`| \`${command}\` |`)) ?? '';
+
+    expect(rowOf(PRD_COMMAND)).toContain('`all-answered`');
+    expect(rowOf(regenerateMessage([], 'asked'))).toContain('`asked`');
+    expect(rowOf(regenerateMessage([], 'asked'))).toContain('`sections-changed`');
+    expect(rowOf(FEEDBACK_COMMAND)).toContain('`feedback`');
+    expect(catalogue.replace(/\s+/g, ' ')).toContain(`\`${regenerateMessage([], 'sections-changed')}\``);
+    expect(catalogue.replace(/\s+/g, ' ')).toContain(`\`${regenerateMessage([['Assumptions', 'Assumptions and risks']], 'sections-changed')}\``);
+  });
+});
+
+describe('telling the screen how far the writing is', () => {
+  const TELLING = 'Telling the screen how far you are';
+  const LINK = '(#telling-the-screen-how-far-you-are)';
+  const TAB = 'tab-1';
+  // A made-up project: one plain section name, and one that needs the quoting the skill teaches.
+  const SECTIONS = ['Flows', "The member's flow"];
+
+  let project: string | undefined;
+  afterEach(() => {
+    if (project) rmSync(project, { recursive: true, force: true });
+    project = undefined;
+  });
+
+  function projectFolder(): string {
+    project = mkdtempSync(join(tmpdir(), 'grillo-prd-writing-'));
+    mkdirSync(join(project, '.git'));
+    mkdirSync(join(project, '.grillo'));
+    writeFileSync(join(project, '.grillo', 'structure.json'), JSON.stringify({ sections: SECTIONS.map((name) => ({ name, note: '' })) }));
+    return project;
+  }
+
+  async function commands(): Promise<{ tell: string; remove: string }> {
+    const blocks = codeBlocksOf(sectionOf(await read('SKILL.md'), TELLING)).map((block) => block.trim());
+    expect(blocks).toHaveLength(2);
+    return { tell: blocks[0], remove: blocks[1] };
+  }
+
+  /** The skill's command with its placeholders filled, a `'` in the section written as the skill says. */
+  const telling = (tell: string, version: number, step: string, section: string) =>
+    `export ${AGENT_ID_VARIABLE}=${TAB}; ${tell.replace('<n>', String(version)).replace('<step>', step).replace('<section>', section.replaceAll("'", "'\\''"))}`;
+
+  it('writes the progress file at each of the four steps with a command Grillo reads back, and removes it when the version is saved', async () => {
+    const skill = await read('SKILL.md');
+    const { tell, remove } = await commands();
+    const steps = tableRows(sectionOf(skill, TELLING)).map(([step]) => step);
+    const folder = projectFolder();
+
+    expect(steps).toEqual([...PRD_WRITING_STEPS]);
+    expect(sectionOf(skill, TELLING)).toContain("`'\\''`");
+    for (const step of steps) {
+      const sections = step === 'writing-sections' ? SECTIONS : [''];
+      for (const section of sections) {
+        await runInProject(telling(tell, 3, step, section), folder);
+
+        await expect(readPrdWriting(folder, [TAB]), `${step} ${section}`).resolves.toEqual({ state: 'writing', version: 3, step, section: section === '' ? null : section });
+      }
+    }
+    // The tab stopped before the version was saved: the file it left behind says the writing stopped.
+    await expect(readPrdWriting(folder, [])).resolves.toMatchObject({ state: 'stopped', step: 'adding-sources' });
+
+    await runInProject(remove, folder);
+
+    await expect(readPrdWriting(folder, [TAB])).resolves.toEqual({ state: 'none' });
+    expect(existsSync(join(folder, PRD_WRITING_FILE))).toBe(false);
+  });
+
+  // A section name is typed by a member, and the agent puts it into a shell command: written as the skill says, with
+  // each `'` as `'\''`, it stays one word of the command whatever it holds.
+  it.each([
+    ['a command in dollar brackets', '$(touch escaped)'],
+    ['a command in backticks', '`touch escaped`'],
+    ['a quote that ends the word, then a command', "'; touch escaped; '"],
+    ['a quote, a command and a comment', "Flows' ; touch escaped #"],
+    ['the escape the skill teaches, written by the member', "'\\''; touch escaped; '\\''"],
+    ['a double quote, then a command', '"; touch escaped; "'],
+    ['a redirection and a pipe', 'Flows > escaped | tee escaped'],
+    ['a command after an ampersand', 'Flows && touch escaped'],
+    ['a variable and a format word', '$GRILLO_AGENT_ID %s %d \\n $HOME'],
+    ['a backslash at the end', 'Flows\\'],
+  ])('keeps a section name from ending or escaping the command: %s', async (_case, name) => {
+    const { tell } = await commands();
+    const folder = projectFolder();
+    writeFileSync(join(folder, '.grillo', 'structure.json'), JSON.stringify({ sections: [{ name, note: '' }] }));
+
+    await runInProject(telling(tell, 3, 'writing-sections', name), folder);
+
+    expect(readFileSync(join(folder, PRD_WRITING_FILE), 'utf8')).toBe(`tab: ${TAB}\nversion: 3\nstep: writing-sections\nsection: ${name}\n`);
+    expect(readdirSync(folder).sort()).toEqual(['.git', '.grillo']);
+    expect(readdirSync(join(folder, '.git'))).toEqual([basename(PRD_WRITING_FILE)]);
+    await expect(readPrdWriting(folder, [TAB])).resolves.toMatchObject({ state: 'writing', section: name });
+  });
+
+  it('keeps the file inside .git, so it is never committed, and names it as the catalogue does', async () => {
+    const { tell, remove } = await commands();
+    const file = PRD_WRITING_FILE.replaceAll('\\', '/');
+    const row = tableRows(sectionOf(await readCatalogueFile(), 'Agent-to-screen protocol')).find(([message]) => message === 'PRD writing progress') ?? [];
+
+    expect(file.startsWith('.git/')).toBe(true);
+    expect(tell.endsWith(`> ${file}`)).toBe(true);
+    expect(remove).toBe(`rm -f ${file}`);
+    expect(row[1]).toBe(file);
+    for (const step of PRD_WRITING_STEPS) expect(row.join(' '), step).toContain(`\`${step}\``);
+    for (const line of ['tab:', 'version:', 'step:', 'section:']) expect(row[3], line).toContain(`\`${line} `);
+  });
+
+  it('tells the screen at each stage of writing a version, and removes the file where every version is saved', async () => {
+    const skill = await read('SKILL.md');
+    const writing = sectionOf(skill, 'Writing a version');
+    const at = PRD_WRITING_STEPS.map((step) => writing.indexOf(`\`${step}\``));
+
+    expect(writing).toContain(LINK);
+    expect(at.every((index) => index !== -1)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(sectionOf(skill, 'Saving a version')).toContain('`rm -f .git/prd-writing`');
+    expect(sectionOf(skill, 'Saving a version')).toContain(LINK);
+    expect(sectionOf(skill, 'Feedback: `/grillo-prd feedback`')).toContain(LINK);
+  });
+
+  it('writes, at the third step, exactly the progress file kept as a fixture', async () => {
+    const { tell } = await commands();
+    const folder = projectFolder();
+    const fixture = unixLines(readFileSync(join(SKILL_FOLDER, 'fixtures', 'progress-file', 'writing-sections'), 'utf8'));
+
+    await runInProject(telling(tell, 3, 'writing-sections', 'Flows'), folder);
+
+    expect(readFileSync(join(folder, PRD_WRITING_FILE), 'utf8')).toBe(fixture);
+  });
+});
+
 describe('the fixture of a project after one round of feedback: two PRD versions', () => {
   it('writes the latest version, once the map is done, in every structure section in order', async () => {
     const files = await readFixture();
@@ -119,6 +356,22 @@ describe('the fixture of a project after one round of feedback: two PRD versions
     expect(project.mapDone).toBe(true);
     expect(versions.map((version) => version.number)).toEqual([1, 2]);
     expect(versions.at(-1)?.sections.map((section) => section.name)).toEqual(structure);
+  });
+
+  it('says why the second version was written, and reads the first, written before Grillo kept that, as "not recorded"', async () => {
+    const files = await readFixture();
+    const [v1, v2] = checkPrdFixture(files).versions;
+
+    expect(v1.why).toBeNull();
+    expect(v2.why).toEqual({ reason: 'all-answered', askedBy: null });
+    expect(files['.grillo/prd/v2.md'].split('\n').slice(0, 6)).toEqual([
+      'version: 2',
+      'date: 2026-10-26T15:00:00.000Z',
+      '',
+      '[//]: # (grillo:v2:asked-by:)',
+      '[//]: # (grillo:v2:reason: all-answered)',
+      '',
+    ]);
   });
 
   it('turns a confirmed [no source] statement into one with codes in the next version, the earlier version kept', async () => {
@@ -154,6 +407,7 @@ describe('the fixture of a project after one round of feedback: two PRD versions
       ...withFog,
       '.grillo/prd/v3.md': files['.grillo/prd/v2.md']
         .replace('version: 2\ndate: 2026-10-26T15:00:00.000Z', 'version: 3\ndate: 2026-10-27T09:00:00.000Z')
+        .replaceAll('grillo:v2:', 'grillo:v3:')
         .replace('<!-- grillo:appendix -->', '## Costs\n\n- Members pay no deposit. [no source]\n\n<!-- grillo:appendix -->')
         .replace('## Unsourced\n\nNone.', '## Unsourced\n\n- Costs: Members pay no deposit.'),
     };

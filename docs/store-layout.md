@@ -16,9 +16,15 @@ others. The records themselves are PRD section 6.1; the interface over them is `
 8. [Tags set by hand](#tags-set-by-hand)
 9. [Codes: S, Q and v](#codes-s-q-and-v)
 10. [The claim rule](#the-claim-rule)
-11. [Saves to a protected main](#saves-to-a-protected-main)
-12. [Merging and reopening tickets](#merging-and-reopening-tickets)
-13. [Recent projects](#recent-projects)
+11. [Ticket history](#ticket-history)
+12. [Saves to a protected main](#saves-to-a-protected-main)
+13. [Merging and reopening tickets](#merging-and-reopening-tickets)
+14. [Recent projects](#recent-projects)
+15. [Invitations](#invitations)
+16. [Find my projects](#find-my-projects)
+17. [Describing a place](#describing-a-place)
+18. [People look-ups](#people-look-ups)
+19. [The PRD writer's progress file](#the-prd-writers-progress-file)
 
 ## One project, one repository
 
@@ -37,6 +43,14 @@ organisation become repository admins (PRD section 7); members invited to a conn
 get write access. **A personal repository** (GitHub's `owner.type` is `User`), created or connected, has only an
 owner and collaborators: an invite sends no `permission` value, a collaborator reads as write access, and only the
 owner can invite, close and reopen. The Grillo folder lives on the repository's default branch, called `main` in this document.
+
+**The project's own name** is apart from the repository's name: the member types it (one line of 1 to 100
+characters, kept without the spaces around it) and it lives in `.grillo/project.json` (below). A project with no
+such file goes by its repository's name. A repository Grillo creates also carries the name as its GitHub
+description, always in the form `Grillo project: <name>`, so the name can be read without opening the repository.
+Only a description that starts with exactly `Grillo project: ` and holds a name after it is read as a name; any
+other description was written by someone else and is never shown as the project's name. Grillo writes the
+description once, when it creates the repository, and never touches the description of a connected repository.
 
 ## Header lines
 
@@ -57,18 +71,45 @@ Everything long lives as files in `.grillo/` on `main` of the project repository
 
 | File | Holds |
 |---|---|
-| `.grillo/members.json` | One entry per member: `login`, `role`, `domains`. Name and email come from GitHub. |
+| `.grillo/project.json` | The project's own name. No file when no name was typed: the project goes by its repository's name. |
+| `.grillo/members.json` | One entry per member: `login`, `role`, `domains`, and the dates `invitedAt`, `invitedBy`, `joinedAt` when recorded. Name and email come from GitHub. |
 | `.grillo/structure.json` | The PRD structure. |
 | `.grillo/sources/S<n>.md` | One source. |
 | `.grillo/sessions/<date>-<time>.md` | One grilling session. |
-| `.grillo/prd/v<n>.md` | One PRD version: its body, then its audit appendix. |
+| `.grillo/prd/v<n>.md` | One PRD version: why it was written and who asked, its body, then its audit appendix. |
 | `.grillo/prd/v<n>.score.json` | The score of PRD version `n`; no file until the version is scored. |
+
+**`project.json`**, one object holding the name:
+
+```json
+{ "name": "Clinic booking app" }
+```
 
 **`members.json`**, a JSON list in members-file order:
 
 ```json
-[{ "login": "ada-example", "role": "developer", "domains": ["platform"] }]
+[
+  { "login": "ada-example", "role": "developer", "domains": ["platform"], "joinedAt": "2026-10-24T09:15:00.000Z" },
+  { "login": "ben-example", "role": "product", "domains": [], "invitedAt": "2026-10-24T09:20:00.000Z", "invitedBy": "ada-example" },
+  { "login": "cy-example", "role": "", "domains": [] }
+]
 ```
+
+`login`, `role` and `domains` are always there. The three dates are each left out when not recorded (a `null`
+reads the same):
+
+- `invitedAt`: the moment the member was invited from Grillo, and `invitedBy`: the login of who invited them.
+  Both are written when the line is added. The project's creator has neither.
+- `joinedAt`: the moment the member first saved their own role and subjects in Grillo. The creator's line gets it
+  when the project is created; an invited member's line gets it at their own first save, and no later save moves
+  it. A save by anyone else never sets it.
+
+A member with `invitedAt` and no `joinedAt` is **invited**; every other member is **joined**. A line with no dates
+(the third above: every line written before the dates were kept) reads as joined with the dates not recorded, and
+is written back as it was: no date is ever added to it, not even at that member's own save. An older Grillo reads
+a file with the dates, since it reads `login`, `role` and `domains` and ignores the rest; when it saves the
+members file it writes those three fields only, so the dates of every member are lost and the members read as
+joined with the dates not recorded.
 
 **`structure.json`**, the sections in order:
 
@@ -101,19 +142,46 @@ consent-at: 2026-10-24T09:16:00.000Z
 The transcript, as spoken.
 ```
 
-**`prd/v<n>.md`**: header lines `version:` and `date:`, then the Markdown body with its `[S<n>, Q<n>.<k>]`
-codes. The audit appendix starts at the first line that reads exactly `<!-- grillo:appendix -->`; the body
-is everything before that line and never contains it, the appendix everything after it.
+**`prd/v<n>.md`**: header lines `version:` and `date:`, then two lines saying who asked for the version and why
+it was written, an empty line, then the Markdown body with its `[S<n>, Q<n>.<k>]` codes. The audit appendix starts
+at the first line that reads exactly `<!-- grillo:appendix -->`; the body is everything before that line and never
+contains it, the appendix everything after it.
 
 ```
 version: 2
 date: 2026-10-24T11:00:00.000Z
+
+[//]: # (grillo:v2:asked-by: ada-example)
+[//]: # (grillo:v2:reason: asked)
 
 # The PRD body ...
 
 <!-- grillo:appendix -->
 # Audit appendix ...
 ```
+
+- `v2`: the version the line belongs to, the same number as the `version:` line and the file name, on both lines.
+- `asked-by`: the GitHub login of the member who asked for the version. Empty (`[//]: # (grillo:v2:asked-by:)`)
+  exactly when the reason is `all-answered`: Grillo wrote the version by itself.
+- `reason`: one fixed word. `all-answered`: every question was answered, so the map-done rule wrote it. `asked`: a
+  member asked for a new version. `sections-changed`: a member saved the sections. `feedback`: a member said what was
+  wrong with the PRD, and the version holds the edits.
+
+The two lines are not header lines: they are the first lines after the header's empty line, each a Markdown comment (a
+link definition nothing links to), followed by one empty line. A Grillo older than these lines refuses a version
+file with more than its two header lines, and would show every new version as damaged; written this way it reads
+them as part of the body, shows nothing of them, and exports the file byte for byte. The format is final.
+
+Each line names its version because that older Grillo, editing version 3 into version 4, copies the two lines with
+the body: without the number, version 4 would say version 3's reason and asker as its own.
+
+Only the exact pair is read: the two lines in this order, both naming the file's own version (the number in its file
+name and on its `version:` line, which must agree), a reason from the list, a login (39 characters at most, GitHub's
+limit) when someone asked and none when nobody did, then the empty line and at least one line of body, and no other
+line in the file that starts like one of the two (`[//]: # (grillo:`, also in from the margin). Anything
+else stays part of the body and the version reads as **not recorded**: a pair copied from another version, a file
+copied whole under another number, a pair written twice, and every version written before the lines were kept. A version is never rewritten to add them. A new
+version's body and appendix may not hold a line that starts like one of the two.
 
 **`prd/v<n>.score.json`**: every mark is a number from 0 to 10.
 
@@ -160,7 +228,8 @@ Free text.
 
 Settled holds one line per ticket, `- #<ticket issue number> <gist>`, with the gist of its latest decision: a new
 decision replaces the line, and editing or deleting the latest one follows on it (deleting it brings back the one
-before, or takes the line off). Fog and out of scope hold one `- ` line per item. A line under Out of scope that
+before, or takes the line off). Settled lines are kept in ticket order, whatever order the tickets closed in; a map
+written out of order is put in order by its next settled line. Fog and out of scope hold one `- ` line per item. A line under Out of scope that
 names a ticket as `#<number>` means that ticket was closed as out of scope: it has no line under Settled, even if
 it carried a decision, until it is reopened.
 
@@ -176,8 +245,8 @@ covered.
 ## Ticket issues
 
 Every ticket is a native sub-issue of the map. Its title is the ticket's title; its kind and domains are
-labels; its assignee is its claim; its state is the issue's state. Its body holds these sections, in this
-order:
+labels; its assignee is its claim; its state is the issue's state. Since when it is held and when it was closed
+are read from the issue's own record (see "Ticket history"). Its body holds these sections, in this order:
 
 ```
 ### Question
@@ -304,8 +373,8 @@ domains: product, platform
 - **Questions:** `Q<issue number>.<k>`, the `k`-th question of the ticket with that issue number. Unique
   because GitHub allocates issue numbers. A removed question's code is never reused.
 - **Sources and PRD versions:** `S<n>` and `v<n>` take the next free number read from `main` after
-  `git pull --ff-only`, then the file is written and pushed. A rejected push means someone wrote first: pull,
-  renumber your own file to the next free number, push again. On a protected `main`, a number held by one of the
+  `git fetch origin` and `git merge --ff-only @{upstream}`, then the file is written and pushed. A rejected push
+  means someone wrote first: pull, renumber your own file to the next free number, push again. On a protected `main`, a number held by one of the
   app's own saves still waiting in a pull request counts as taken too (see "Saves to a protected main").
 - **A number never changes once pushed.** PRD versions cite sources and questions by these codes.
 
@@ -322,6 +391,45 @@ Agents follow the same rule through `gh`. The grilling agents of one live sessio
 each first holds the ticket on the laptop (`grillo-meeting`, "Holding a ticket in this session"): a folder inside
 the project folder's `.git`, never committed and never on GitHub, whose `tab` file holds the id of the agent's tab
 (`GRILLO_AGENT_ID`), so Grillo can name each tab after its ticket.
+
+## Ticket history
+
+Who holds a ticket since when, who gave it to them, and when and by whom a ticket was closed are read from GitHub's
+own record of the issue. Grillo stores none of it and writes nothing for it (the decision record for the UX redesign,
+section 10, New stored facts).
+
+| Field of the ticket | Where it comes from |
+|---|---|
+| `claim.since` | `created_at` of the holder's `assigned` event in the issue's timeline, when it is the newest of the holder's `assigned` and `unassigned` events |
+| `claim.by` | `actor.login` of that same event: the holder when they took the ticket, another member when it was sent to them |
+| `closedAt` | `closed_at` of the issue |
+| `closedBy` | `closed_by.login` of the issue, which a list answer carries on every row too |
+
+- **When the claim is read:** by `getTicket` and `listTickets` only, for an open ticket that has an assignee: one more
+  GitHub call for each such ticket (one per 100 events of its timeline, ten calls at most). A free ticket and a
+  closed one have `claim: null` and cost no call. The ticket a change hands back (`claimTicket`, `updateTicket` and the like) leaves
+  `claim` out: read the ticket again for it.
+- **Times** are passed on exactly as GitHub wrote them (ISO 8601, UTC), never converted.
+- **What GitHub does not say stays null.** An event with no actor (an account that no longer exists) or with an actor
+  whose name is no GitHub name (an app) gives `by: null`; a closed issue that names no closer gives `closedBy: null`.
+  An `assigned` or `unassigned` event of the holder with no time GitHub wrote as a moment in UTC gives `claim: null`,
+  even when an older assignment has one: it could be the newest. No time and no name is ever made up.
+- **A hold the record does not show.** When the newest event of the holder is an `unassigned` one, the timeline does
+  not show the hold the issue says they have: `claim: null`, never the assignment of a hold that ended.
+- **A timeline of 1,000 events or more** (comments count) is not read past its tenth page: `claim: null`, since the
+  newest events are the ones not read.
+- **Names that are only passed on** (`claim.by`, `closedBy`) may hold the underscore of a company-managed account.
+  The assignee of an event is checked as a GitHub login before it is compared with the holder, so a look-alike
+  letter never reads as a member.
+- **A timeline that cannot be read** (GitHub refuses it, fails, has no rate limit left, or answers in another shape)
+  gives `claim: null`. The call is not made again, the ticket is not flagged as damaged, and a list still returns
+  every ticket.
+- **Odd timelines.** Events of other kinds, of kinds added later, or of no readable shape are passed over. Events
+  listed twice or out of order change nothing: the newest time wins.
+- **Open tickets** have `closedAt` and `closedBy` null, reopened ones included, whatever the issue still carries.
+- **The in-memory backend** keeps the same facts itself, at the moment of each change, and answers the same way.
+- **Not recorded:** who left a fog item out, and when. A fog or out-of-scope line is one line of text with no author
+  and no date.
 
 ## Saves to a protected main
 
@@ -345,6 +453,18 @@ While that pull request is open, the save is **waiting**:
 - **Only for this run of the app.** The app remembers its waiting saves in memory. After a restart it reads
   `main` alone again, so a save then can take a number an unmerged pull request also uses; GitHub then shows
   the two pull requests in conflict, and one of them is renumbered by hand.
+- **The list of waiting saves comes from GitHub, not from that memory.** `listWaitingSaves` asks GitHub each time
+  for the repository's open pull requests (`gh pr list --repo github.com/<owner>/<repo> --state open --json
+  url,title,headRefName,isCrossRepository --limit 500`) and answers with those that hold a Grillo save, oldest
+  first, each with its address and title. So a save made before a restart is still listed, and one whose pull
+  request was merged or closed is not. Nothing of the list is kept in the settings file, and the project folder is
+  not opened for it. A pull request holds a Grillo save when its branch is named `grillo/save-<digits>` (with
+  `-<digits>` after it, or not), it sits in the repository itself and not in a stranger's copy of it
+  (`isCrossRepository` is false), and its address is a pull request of this repository: `github.com`, the two names
+  in GitHub's own characters and equal to this repository's but for capitals, and a whole number. Any other row is
+  left out. The address handed on is written from those checked parts, never passed on as GitHub sent it.
+  The title is free text anyone with access may have changed: it is passed on as one plain line of at most 200
+  characters, without line breaks, control characters or characters that cannot be seen, and never as markup.
 
 ## Merging and reopening tickets
 
@@ -364,3 +484,173 @@ While that pull request is open, the save is **waiting**:
 
 Not in GitHub: a list in the app's settings file under the key `recentProjects`, one entry per project,
 `{ "project": "<owner>/<repo>", "lastOpened": "<ISO 8601>" }`, last opened first.
+
+## Invitations
+
+An invitation is GitHub's own repository invitation; Grillo keeps no copy. The store reads the pending ones from
+`user/repository_invitations` (`listPendingInvitations`) and answers one in two ways:
+
+- **Accept** (`acceptInvitation`): `PATCH user/repository_invitations/<id>`.
+- **Decline** (`declineInvitation`): `DELETE user/repository_invitations/<id>`. The pending invitation is deleted on
+  GitHub and nothing else changes, so the inviter can invite again.
+
+An invitation that no longer works (withdrawn, already answered, or run out) is refused as `not-found` by both, with
+one message a page can show. The message never says how long an invitation lasts.
+
+Each invitation is read back with two names beside the logins:
+
+- `inviterName`: the inviter's real name from their GitHub account, read once per inviter; their login when the
+  account has no real name or is gone.
+- `projectName`: the project's own name, read from the repository's description in the invitation
+  (`Grillo project: <name>`, see [One project, one repository](#one-project-one-repository)); the repository's name
+  when the description holds none. An invited person cannot read `.grillo/project.json` yet, so the description is the
+  only place the name can come from.
+
+## Find my projects
+
+A look-up, not a record: `findMyProjects` answers with the Grillo projects on GitHub that the signed-in account can
+already reach and that are not among the [recent projects](#recent-projects) of this laptop (compared without
+regard to case), closed ones included. Each carries its id (`<owner>/<repo>`), its own name, its owner, whether it is
+public and whether it is closed (archived), and nothing more.
+
+- **It runs only when the call is made**, by the app itself through `gh`, never by an agent. No other store call
+  starts it.
+- **Nothing is kept.** The result goes back to the caller alone: nothing is written to the settings file, to the
+  recent projects or to any cache, and no project folder is cloned. Opening a found project is the ordinary open.
+- **The reachable places** are the pages of `user/repos`, archived repositories included.
+- **A place holds a Grillo project** when `.grillo/structure.json` is on its default branch. The check is batched:
+  one GraphQL question, sent as the body of `gh api graphql --input -`, asks up to 50 repositories at once for that
+  file and for `.grillo/project.json`, so forty places cost two reads (one page of the list, one check) instead of
+  forty.
+- **The name** is the one in `.grillo/project.json`; the repository's name when there is no such file or it cannot be
+  read.
+- **A place that cannot be read is left out** and the rest is still listed. GitHub answers the readable repositories
+  and null for the other, but `gh` then fails the whole question, so such a question is asked again in halves until
+  that repository stands alone. This happens only when GitHub's own words say it will not read a repository
+  (`Could not resolve to a Repository`, `Resource protected by organization SAML enforcement`,
+  `Resource not accessible`). Only when no place at all could be read is the call refused.
+- **Every other failure ends the look-up at once**, and nothing is asked again: a connection or a GitHub server that
+  failed, a spent rate limit (which GitHub answers as a success with an error in it), or words not listed above say
+  nothing of any one place.
+- Every question of the look-up names its host (`--hostname github.com`).
+
+## Describing a place
+
+A look-up, not a record: `describePlace` says in one answer what a place on GitHub (`<owner>/<repo>`) is like
+before the member uses it. It only reads GitHub through `gh`, every question names its host
+(`--hostname github.com`), no project folder is opened and nothing is kept.
+
+| Fact | Read from |
+|---|---|
+| The member's permission (`admin`, `write` or `read`) | `permissions` of `repos/<owner>/<repo>` |
+| A person or an organisation owns it (`personal`) | `owner.type` of the same read: `User` or `Organization` |
+| Grillo created it | the topic `grillo-created` in the same read |
+| It is public | `private` of the same read; false only when GitHub says it is private |
+| It is closed | `archived` of the same read |
+| Issues are switched on | `has_issues` of the same read |
+| When it was created | `created_at` of the same read |
+| GitHub says its main branch has a protection rule (`mainProtected`), so saves may have to wait for approval | `protected` of `repos/<owner>/<repo>/branches/<main>` |
+| It already holds a Grillo project | `.grillo/structure.json` on its main branch, asked as in [Find my projects](#find-my-projects) |
+| Who can manage the project | below |
+
+- **Who can manage the project.** For a personal-account project it is the owner, always, with the real name from
+  `users/<owner>`. For an organisation's it is the admins GitHub lists in
+  `repos/<owner>/<repo>/collaborators?permission=admin&affiliation=all`: at most the first ten rows that are a person
+  (`type` is `User`) with `permissions.admin` true and a GitHub name, each once, each with the real name from one
+  `users/<login>` read. GitHub lists collaborators only to someone who can change the repository, so with read
+  access the list is not even asked for and is empty. It is also empty when GitHub answers "not found" or in its
+  own words for a list it will not show (`Must have push access`, `Resource protected by organization SAML
+  enforcement`, `Resource not accessible`). The screens then say "an admin of (project)". The list is never stored.
+- **A bounded number of questions.** One for the place, then at most three more at once (the main branch, the
+  Grillo folder, the owner or the admins), then at most ten for the admins' real names: fourteen at most, four for
+  a personal-account project. Nothing is asked twice.
+- **When GitHub does not answer, the call is refused and nothing is guessed.** A connection or a GitHub server that
+  failed, a spent rate limit, a refusal in words not listed above, or an answer that is not shaped as expected (no
+  creation date, an owner that is neither a person nor an organisation, a branch that does not say whether it is
+  protected) refuses the whole description with one error. A place that does not exist, or that the member cannot
+  see, is refused as `not-found`.
+- **`mainProtected` says only that a rule is there**, not what it asks: an admin who may bypass it, or a rule that
+  asks for no pull request, still saves straight in. Whether this member's save waits is known only when the save
+  is tried ([Saves to a protected main](#saves-to-a-protected-main)), so a screen says "may have to wait", never
+  "will wait".
+- **A repository with no commit** has no main branch yet: GitHub answers "not found" for the branch, and the place
+  reads as not protected.
+- **The main branch's name is text GitHub sent**: it goes into the question as one encoded word, so a name with a
+  slash, a question mark or braces reaches no other question. A name that cannot be written that way (it holds
+  half of a character that takes two parts) refuses the description as an answer not shaped as expected.
+- **A real name is free text a stranger wrote**: it is passed on as one plain line of at most 100 characters,
+  without line breaks, control characters or characters that cannot be seen, and never as markup; null when the
+  account has none, or when the account is gone or is not a person's.
+
+## People look-ups
+
+Two look-ups, not records. Each runs only when its call is made, by the app itself through `gh`, never by an
+agent; its result goes back to the caller alone and is kept nowhere: not in the settings file, not in a cache, not
+in a log. Each person is `{ login, name }`: the GitHub name as GitHub spells it and the real name as one plain line
+(see [Describing a place](#describing-a-place)), or null when the account has none.
+
+**`findPeople(organisation, text)`** answers with the people of one organisation whose real name or GitHub name
+holds the typed text, by name.
+
+- **Nobody for fewer than two letters.** A text with fewer than two letters or digits, or longer than 100
+  characters, finds nobody and asks GitHub nothing.
+- **Only the organisation's members, as GitHub lists them to this member.** The members come from one GraphQL
+  question, `organization(login: …) { membersWithRole(first: 100, after: …) { nodes { login name } } }`, sent as the
+  body of `gh api graphql --hostname github.com --input -` with the organisation and the place to go on from as
+  values beside the question. GitHub shows a member of the organisation all its members and anyone else only the
+  public ones, so the look-up says nothing GitHub would not show. People outside the organisation are never found
+  by name: they are reached by their full GitHub name (below).
+- **The typed text never leaves the laptop.** The match is made in the app, without regard to capitals, accents or
+  the spaces around, against each member's real name and GitHub name.
+- **Bounded.** One search hands back ten people at most and asks GitHub five times at most, so it looks through an
+  organisation's first 500 members and no further, and stops asking as soon as it has ten. A search can therefore
+  never list an organisation.
+- **An organisation GitHub will not read finds nobody**, without an error: an account that is no organisation (the
+  member's own), or GitHub's own words `Could not resolve to an Organization`, `Resource protected by organization
+  SAML enforcement`, `Resource not accessible`. Every other failure refuses the search at once, and nothing is asked
+  again: a connection or a GitHub server that failed, a spent rate limit, or words not listed here.
+- **A row with no GitHub name is left out** (null, a wrong type, characters no GitHub name has), and a person is
+  listed once.
+
+**`checkAccounts(logins)`** says, for each GitHub name typed in full, the person's account with the real name, or
+"no such account" (`account` is null), in the order typed.
+
+- **Twenty names at most** in one call; more are refused as `invalid`. One `users/<name>` read per different name
+  (compared without regard to case), one after the other.
+- **A leading `@`** is not part of the name. A text that can be no GitHub name (a space, a slash, more than 39
+  characters) is "no such account" without asking GitHub, so no typed character reaches another question.
+- **Only a person's account counts.** An organisation's or a program's account (`type` is not `User`) is "no such
+  account": it cannot be invited.
+- **When GitHub does not answer, the whole check is refused**, at the first read that fails, and no name is called
+  unknown: only GitHub's "not found" means "no such account". So does an answer that is about another account than
+  the one asked for, or that does not say of what kind the account is.
+
+**A company-managed GitHub name** (one with an underscore, such as `ada_acme`) is passed on by both look-ups, and
+by the list of admins, as GitHub spells it. Inviting such a person is still refused by `addMember`, whose check of
+a GitHub name does not take the underscore yet.
+
+In the in-memory store both look-ups answer from its made-up people (`people` of its seed).
+
+## The PRD writer's progress file
+
+While it writes a version, the PRD writer keeps one small file, `.git/prd-writing`, in the project folder
+(`grillo-prd`, "Telling the screen how far you are"). Like a hold, it lives inside `.git`: never committed, never on
+GitHub, and not part of the store. Four lines, in this order:
+
+```
+tab: <the writer's tab id, GRILLO_AGENT_ID>
+version: 3
+step: writing-sections
+section: Flows
+```
+
+`version` is the number the version is to get. `step` is one of `reading-answers`, `reading-discussions`,
+`writing-sections` and `adding-sources`. `section` is the section being written, as `structure.json` spells it, and
+is empty outside `writing-sections`. The writer rewrites the file at each step and before each section, and removes
+it once the version is saved.
+
+The main process reads it for the window (`src/shared/prd-writing.ts`): the step and the section while the tab
+named in it runs; "stopped" when the file is left behind and that tab no longer runs; and no progress for a missing
+file, for anything but these four lines, for a section named at another step than `writing-sections`, and for a
+section the project does not have. Only a plain file of at most 2 KB is opened: a link or a named pipe at that path
+is never followed or read.

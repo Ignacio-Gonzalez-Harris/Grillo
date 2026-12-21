@@ -1,21 +1,20 @@
 /**
- * Step 3, People: invites, and the member's own role and domains, which the view after accepting an invitation shares
- * (prototype states `people` and `invitee`).
+ * Step 2, People: invites, and the member's own role and subjects (stored as `domains`) (prototype state `people`).
  */
 import type { ProjectId } from '../../../main/store/types';
 import { badge, button } from '../../theme/components';
 import { canInvite, inviteProblem, repositoryToConnect } from './form';
 import { cleanDomains } from './membership';
 import type { Drafts, WizardContext } from './wizard';
-import { el, field, note, pageHead, tag, textInput } from './view';
+import { el, field, note, tag, textInput, type PageWords } from './view';
 
 const LOGIN_SELECTOR = 'input[aria-label="GitHub login to invite"]';
 
 function domainsField(busy: boolean, drafts: Drafts, domains: string[], onChange: (next: string[]) => void): HTMLElement {
   const adding = textInput({
     value: drafts.domain,
-    label: 'Add a domain',
-    placeholder: 'A domain, for example product',
+    label: 'Add a subject',
+    placeholder: 'A subject, for example product',
     disabled: busy,
     onInput: (value) => {
       drafts.domain = value;
@@ -31,16 +30,16 @@ function domainsField(busy: boolean, drafts: Drafts, domains: string[], onChange
     if (event.key === 'Enter') add();
   });
   return el('div', 'field', [
-    'Your domains',
+    'Your subjects',
     el('span', 'row', [
       ...domains.map((domain) => tag(domain, busy ? undefined : () => onChange(domains.filter((entry) => entry !== domain)))),
       el('span', 'domain-input', [adding]),
-      button('Add domain', { small: true, disabled: busy, onClick: add }),
+      button('Add subject', { small: true, disabled: busy, onClick: add }),
     ]),
   ]);
 }
 
-export function roleAndDomains(
+function roleAndDomains(
   busy: boolean,
   drafts: Drafts,
   current: { role: string; domains: string[]; prefilledFrom: ProjectId | null },
@@ -57,12 +56,10 @@ export function roleAndDomains(
   return parts;
 }
 
-export function peopleHead(): HTMLElement {
-  return pageHead(
-    'Who is working on this with you?',
-    'Invite the people who should take part. Your role and domains (the subjects you know about) tell Grillo which questions to send you.',
-  );
-}
+export const PEOPLE_WORDS: PageWords = {
+  title: 'Who is working on this with you?',
+  lead: 'Invite the people who should take part. Your role and subjects (what you know about) tell Grillo which questions to send you.',
+};
 
 export function peopleCard(ctx: WizardContext): HTMLElement {
   const { form, busy, drafts, myLogin, root } = ctx;
@@ -97,7 +94,7 @@ export function peopleCard(ctx: WizardContext): HTMLElement {
     const why =
       form.access.state === 'known'
         ? `you have ${form.access.permission} access`
-        : 'Grillo has not confirmed your access yet (press Check access on the Where step)';
+        : 'Grillo has not confirmed your access yet (press Check access on the step Where it is kept)';
     card.append(el('p', 'reason m0', [`Inviting needs admin rights on ${where}, and ${why}. Ask one of its admins to add people.`]));
   } else {
     card.append(el('p', 'small muted m0', ['An invite is a GitHub repository access invite.']));
@@ -126,7 +123,7 @@ export function peopleCard(ctx: WizardContext): HTMLElement {
       el('span', 'row', [el('span', 'strong', [entry])]),
       el('span', 'row', [
         badge('Invited on create', 'warn'),
-        el('span', 'small muted', ['sets their own role and domains']),
+        el('span', 'small muted', ['sets their own role and subjects']),
         button('Remove', {
           small: true,
           disabled: busy,

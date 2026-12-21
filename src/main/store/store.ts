@@ -1,7 +1,9 @@
 import type {
+  AccountCheck,
   Answer,
   Decision,
   Discussion,
+  FoundProject,
   GrillingSession,
   Invitation,
   IsoDateTime,
@@ -9,9 +11,12 @@ import type {
   Member,
   Organisation,
   Permission,
+  Person,
   PickupComment,
+  PlaceDescription,
   PrdStructure,
   PrdVersion,
+  PrdVersionWhy,
   Project,
   ProjectId,
   ProjectMap,
@@ -36,12 +41,14 @@ export { STORE_METHODS, StoreError, type StoreErrorKind, type StoreMethod } from
 /**
  * Two ways in (PRD section 4.2 item 1). The structure defaults to the 13 shipped sections. `organisation` is the new
  * repository's owner: one of the member's organisations or their own account. `visibility` defaults to private, and
- * public is refused for any owner but the signed-in account.
+ * public is refused for any owner but the signed-in account. `projectName` is the project's own name, apart from the
+ * repository's: one line of 1 to 100 characters, kept without the spaces around it; left out, the project goes by its
+ * repository's name.
  */
 export type CreateProjectInput = (
   | { newRepository: { organisation: Login; name: string; visibility?: RepositoryVisibility } }
   | { connectRepository: RepositoryRef }
-) & { structure?: PrdStructure };
+) & { structure?: PrdStructure; projectName?: string };
 
 export interface NewMember {
   login: Login;
@@ -130,6 +137,8 @@ export interface NewSource {
 export interface NewPrdVersion {
   body: string;
   appendix: string;
+  /** Why it is written and who asked; left out, the version keeps neither ("not recorded"). */
+  why?: PrdVersionWhy;
 }
 
 /**
@@ -168,12 +177,42 @@ export interface Store {
   /** Every repository the member can reach, except archived ones, which cannot be connected. */
   listRepositories(): Promise<RepositoryAccess[]>;
   listPendingInvitations(): Promise<Invitation[]>;
+  /** An invitation that no longer works is refused with `not-found`, in words a page can show. */
   acceptInvitation(id: number): Promise<void>;
+  /** Deletes the pending invitation on GitHub; the inviter can invite again. One that is gone is refused with `not-found`. */
+  declineInvitation(id: number): Promise<void>;
+  /**
+   * "Find my projects": every Grillo project the member's own account can already reach on GitHub that was never
+   * opened on this laptop, closed ones included, by name. It runs only when called, and its result goes to the
+   * caller alone: nothing is written to the settings file, the recent projects or any cache.
+   */
+  findMyProjects(): Promise<FoundProject[]>;
+  /**
+   * What a place on GitHub says before the member uses it, in one answer: their permission, who owns it, whether it
+   * is public, closed, protected or already a Grillo project, and who can manage it. Read from GitHub when called and
+   * kept nowhere; when GitHub does not answer, the call is refused and nothing is guessed.
+   */
+  describePlace(project: ProjectId): Promise<PlaceDescription>;
+  /**
+   * The project's saves that still wait for approval: the open pull requests that hold Grillo saves, oldest first.
+   * Read from GitHub on every call, so a save made before a restart of Grillo is still listed.
+   */
+  listWaitingSaves(project: ProjectId): Promise<PullRequestNotice[]>;
+  /**
+   * The people of one organisation whose real name or GitHub name holds the typed text, ten at most, and nobody for
+   * fewer than two letters. It runs only when called, and its result goes to the caller alone: nothing is saved.
+   */
+  findPeople(organisation: Login, text: string): Promise<Person[]>;
+  /**
+   * For each GitHub name typed in full, twenty at most: the person's account with their real name, or no such
+   * account. It runs only when called, and its result goes to the caller alone: nothing is saved.
+   */
+  checkAccounts(logins: string[]): Promise<AccountCheck[]>;
 
   // Projects. A project is never deleted: closing it archives its repository, and any member unarchives it.
   listProjects(): Promise<Project[]>;
   getProject(project: ProjectId): Promise<Project>;
-  /** A connected repository that already holds a Grillo project returns that project instead. */
+  /** A connected repository that already holds a Grillo project returns that project instead, under the name it has. */
   createProject(input: CreateProjectInput): Promise<Project>;
   /** Admin only. */
   archiveProject(project: ProjectId): Promise<void>;
@@ -187,8 +226,9 @@ export interface Store {
   // Members: repository access plus one line each in the members file.
   listMembers(project: ProjectId): Promise<Member[]>;
   getMember(project: ProjectId, login: Login): Promise<Member>;
-  /** Invites the login to the repository and writes their line in the members file. Admin only. */
+  /** Invites the login to the repository and writes their line in the members file, with when and by whom. Admin only. */
   addMember(project: ProjectId, member: NewMember): Promise<Member>;
+  /** An invited member's own first save is the moment they joined; no later save moves that date. */
   updateMember(project: ProjectId, login: Login, patch: MemberPatch): Promise<Member>;
   /** Admin only. */
   removeMember(project: ProjectId, login: Login): Promise<void>;
@@ -238,6 +278,13 @@ export interface Store {
   // Answers, discussions and decisions: comments on their ticket. Deleting one is how a member undoes it.
   createAnswer(id: TicketId, answer: NewAnswer): Promise<Answer>;
   listAnswers(id: TicketId): Promise<Answer[]>;
+  /**
+   * Every answer of every ticket of the project, open or closed, in ticket order and each ticket's in its own order:
+   * one call for the whole project, such as to count the answers that use each source. A damaged answer comment
+   * (Grillo's marker with a broken header) is left out here, while `listAnswers` refuses that ticket, so a count
+   * from this list may miss it.
+   */
+  listProjectAnswers(project: ProjectId): Promise<Answer[]>;
   updateAnswer(id: TicketId, answerId: string, text: string): Promise<Answer>;
   deleteAnswer(id: TicketId, answerId: string): Promise<void>;
   createDiscussion(id: TicketId, discussion: NewDiscussion): Promise<Discussion>;

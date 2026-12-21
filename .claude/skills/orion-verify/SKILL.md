@@ -46,7 +46,7 @@ It prints one line per finding (`ok`, `WARN`, `FAIL`) and a closing count; exit 
 script is missing, orion is not installed here: say so, say that orion is installed by running its `init` against this project, and stop.
 
 Apply the fix for every `FAIL` **without asking** — these only repair what orion installed and never change what the
-project wrote:
+project wrote — except where its row says the fix **needs a yes**:
 
 | Finding | Fix |
 |---|---|
@@ -56,6 +56,9 @@ project wrote:
 | `claude-md-old-import` | Delete the retired `@.claude/orion/ORION.md` line |
 | `settings-hook` more than once | Remove the duplicate `SessionStart` entries whose command contains `/.claude/orion/orion.sh`, keep one |
 | `settings-json`, `config-json`, `config-update-mode` | Read the file, repair the syntax or the value (`ask`, `auto` or `off`; a `config.json` saved as UTF-16 is saved again as UTF-8); if the intent is unclear, ask |
+| `config-branch-limit`, `config-worktree-limit` | Read `.claude/orion/config.json` and repair the value of `branchLimit` or `worktreeLimit`: a whole number (the default is `20`) or `off`, nothing else (`"Off"` becomes `off`); if the intent is unclear, ask |
+| `claude-md` (the file is missing) | `bash .claude/orion/orion.sh repair`: it writes the starter `CLAUDE.md` (the import line and the slots to fill), which is the project's own from then on; step 2 reports its slots as still to fill |
+| `skill-duplicate` | Two folders under `.claude/skills/` declare the same `name:`. When one of the two folders is the project's own (no `.orion-managed` marker), the fix **needs a yes**: name both folders, then offer to rename the project's skill (its folder and its `name:` together) or remove it; never touch it without the yes. When both are orion's, one of them also has a `skill-name` `FAIL`, and `repair` fixes both |
 
 `WARN` lines are **reported** (slots, a locally edited rules copy, a user-level skill shadowing a project one) except
 `changelog-missing`, fixed **without asking** since it only adds a file (create `docs/changelog/README.md` holding a
@@ -67,7 +70,7 @@ the blank commands in step 2, `origin-head`, fixed **without asking** since it m
 handled as `github-default` below), and these, which **need a yes**:
 
 - `branches-undeclared` — `.claude/orion/config.json` does not name the development branch (where daily work starts
-  from and merges into) and the release branch (the one the project deploys from), as on an install from before orion
+  from and merges into) and the release branch (the one the project deploys production from), as on an install from before orion
   asked for them. This skill asks for the two names, in one question each, with the repository's current default
   branch as the recommended answer for both (the same name for both means a one-branch project), and says that
   naming another development branch makes it the repository's default branch on GitHub. It runs
@@ -76,6 +79,10 @@ handled as `github-default` below), and these, which **need a yes**:
 - `github-default` — GitHub's default branch is not the declared development branch, so the skills merge daily work
   into the wrong branch. Offer the command the finding prints (it makes GitHub match the declared names), run only on
   a yes; or, when the person says the declared name is the wrong one, the same command with the right names.
+- `ci-branches` — a workflow checks only pull requests into the branches its `pull_request` filter lists, and the
+  development or the release branch is not one of them, so a pull request into that branch gets no checks there,
+  which the rules count as red. Read the file: offer the exact edit (the branch added to that filter, shown as a
+  before/after), applied only on a yes. The workflow is the project's file: never edit it without the yes.
 
 - `git-ignored` — teammates would not get orion with a clone. Read `.gitignore` (and any nested one the files sit
   under), then propose the exact lines that make every listed file tracked, and show them as a before/after. Git
@@ -113,9 +120,10 @@ Then judge the project's file against the mandatory one:
    commands below. Only the commands table is also checked by the script (`claude-md-row`); the sentence sections
    (stack and layout, worktrees, boundaries, pending questions) are judged by reading alone. The release branch is
    written in two places: read `releaseBranch` in `.claude/orion/config.json` against the release branch the
-   Boundaries section names (its deploy line); when they differ, this skill reports the disagreement and offers, as
+   Boundaries section names (its production deploy line, which an older starter wrote as "Deploys to"; never with its
+   staging line, which names the development branch); when they differ, this skill reports the disagreement and offers, as
    **needs a yes**, to correct the one the person says is wrong (`CLAUDE.md` by the smallest edit, `config.json`
-   through `orion.sh branches`).
+   through `orion.sh branches`). The staging line is optional: its absence alone is never reported.
 4. **The blank and missing commands** — every row of the commands table that still reads `TBD`, and every row a
    `claude-md-row` warning says the table lacks, stops the skills that rely on it (`/dev-next` cannot run with one
    missing from its gate). For each, work out the real command from the project's own files, in this order: the CI
@@ -133,7 +141,15 @@ Then judge the project's file against the mandatory one:
    number of parallel workers): never work out or fill its command. Offer once, as **needs a yes**, to delete the
    row; kept, it changes nothing.
 5. **Stale references** — a path, command or file the project's `CLAUDE.md` names that does not exist in the project.
-   **Reported**.
+   **Reported**. So is every skill it names (as `/<name>`, by its folder name, or by a path into one, such as
+   `~/.claude/skills/<name>/`) that is not installed under `.claude/skills/`, even when it exists at user level on
+   this computer: teammates without it cannot follow that rule, and step 3 never reads it, so nothing vouches that it
+   keeps the mandatory rules. A command in the project's `.claude/commands/` and a built-in Claude Code command are
+   not such skills. Name the skill and the line, and offer the two fixes, each applied only on a yes in step 5: copy
+   the skill into the project's `.claude/skills/` (the person first reads it for personal data and machine paths,
+   since it becomes a shared file; step 3 then judges it like any project skill), or remove the reference. A plugin
+   skill (`<plugin>:<skill>`) cannot be copied: offer only to remove the reference, or to name the plugin in
+   `CLAUDE.md` as something every teammate installs.
 
 Edit only after a yes, with the smallest change: never reorder or rewrite the rest of the file.
 
@@ -171,6 +187,34 @@ title (or is added there when there was none), and nothing else in the file chan
 skill that reads it asks the same question. No `docs/ADRs/` folder, or every line known → nothing to report. A
 skill's `VERIFY.md` that checks the same lines (step 3) adds no second line for the same ADR: each is listed once,
 here.
+
+### The CI workflows
+
+Read every workflow under `.github/workflows/`, if any. CI must check every pull request into the development branch
+and into the release branch (`developBranch`, `releaseBranch` in `.claude/orion/config.json`), and only a workflow that
+deploys stays limited: production to the release branch, a stated staging website to the development branch.
+`ci-branches` in step 1 already lists a `pull_request` filter that leaves a branch out; add only what it cannot see:
+
+- **No workflow checks pull requests at all** (none has a `pull_request` trigger) — **reported**: every pull request
+  gets no checks, which counts as red, so no agent can merge.
+- **A deploy that runs from the development branch** when it differs from the release branch (a workflow that
+  publishes the product, triggered by a push to it or on a schedule: GitHub runs a schedule on the default branch).
+  Production is the version real users use, staging any test copy they do not depend on: judge by what it is, not by
+  its name. A staging line that still holds `<environment>` counts as not stated. One of four cases:
+  - **Staging is stated** in `CLAUDE.md` and the workflow deploys only that: accepted, nothing is reported.
+  - **Staging is not stated** and the workflow does not deploy production: quote the trigger and ask whether this is
+    staging. On a yes, write the line in `CLAUDE.md` under the production deploy line: `- Staging website: deploys to
+    <where>, from the development branch <name>.` (several test copies go on that one line). When the starter's unfilled
+    line is there, fill that line in place, never add a second one. On a no, limit the deploy to the release branch.
+    Asked in step 5, with the options named there.
+  - **It could deploy production** from the development branch, staging stated or not: warn, quote the trigger, and
+    offer as **needs a yes** the exact edit that limits production to the release branch (a stated staging deploy in
+    the same workflow stays).
+  - **The files do not show which one it deploys**: ask, never guess, then treat it as the case the answer names.
+- **A filter the script cannot read** (a flow-style trigger such as `on: { pull_request: { branches: [...] } }`, or a
+  `!<name>` entry that excludes a branch) — judged by reading, as `ci-branches` would.
+
+No `.github/workflows/` folder → **reported** as "no CI workflows found; pull requests get no checks".
 
 ## Step 3 — the skills
 
@@ -226,6 +270,9 @@ call for the rest), phrased for someone who has never seen these files: what is 
 three options instead: edit their file, propose the change to orion, or leave it; recommend editing their file unless
 orion's rule is clearly wrong for every project. An ADR's unknown status line has four: the three status lines, in
 plain words, and "Leave it"; recommend the line its text suggests (for a replaced one, ask which ADR replaced it).
+A deploy from the development branch that may be staging (not stated, or the files do not show which one it deploys)
+has three: it is staging (write the line), it is not (limit the deploy to the release branch), or leave it; recommend
+the one the files point to, or none when they point to neither.
 Apply exactly what was accepted. No questions when nothing needs one.
 
 ## Step 6 — report

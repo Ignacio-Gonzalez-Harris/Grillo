@@ -1,0 +1,1 @@
+The store now hands back every recorded answer of a project, open and closed tickets alike, from one comment listing, so the Sources list can count the answers that use each source without one call per ticket; nothing changes on screen yet.

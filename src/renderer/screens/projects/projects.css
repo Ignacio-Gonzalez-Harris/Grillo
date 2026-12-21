@@ -1,0 +1,63 @@
+/*
+ * The Projects page, ported from the UX prototype's screen-projects (docs/ux/prototypes/grillo/index.html), with the
+ * prototype's helper classes this page needs, kept under .projects-page so no other screen is touched.
+ * Every colour, spacing, radius and size comes from theme/tokens.css.
+ */
+.projects-page { display: grid; gap: var(--space-5); align-content: start; }
+.projects-page .card h3, .projects-page .card p { margin: 0; }
+.projects-page > p { margin: 0; }
+.projects-page .page-title h3:focus { outline: none; }
+.projects-page .page-title > p { flex-basis: 100%; }
+.projects-page .nowrap { white-space: nowrap; }
+
+/* ---------- The invitation card: first on the page and set apart, because it is what an invited person came for ---------- */
+.projects-page .invite-card { border-color: var(--color-accent); border-left: var(--focus-ring-width) solid var(--color-accent); background: var(--color-accent-soft); }
+/* An error inside the tinted invitation card gets a solid base, so its red does not mix with the green behind it. */
+.projects-page .invite-card .error-card { background: linear-gradient(var(--color-danger-soft), var(--color-danger-soft)), var(--color-glass-fill-strong-fallback); }
+
+/* ---------- Rows: a name and its pills on one line; only an invitation and an unfinished set-up have a line under it ---------- */
+.projects-page .rows > li { align-items: center; }
+.projects-page .rows .grow { flex: 1; min-width: 0; }
+.projects-page .rows > li > .error-card, .projects-page .rows > li > p { flex-basis: 100%; }
+.projects-page .project-name { font-size: var(--font-size-l); font-weight: var(--font-weight-strong); min-width: 0; overflow-wrap: anywhere; }
+.projects-page .rows .project-status { margin: var(--space-1) 0 0; }
+.projects-page .visibility:empty { display: none; }
+.projects-page details > summary { cursor: pointer; }
+
+/* ---------- Placeholder rows while the lists are read: a grey bar where a name will be ---------- */
+.projects-page .placeholder-rows .bar { display: block; height: var(--space-3); border-radius: var(--radius-pill); background: var(--color-disabled-fill); }
+.projects-page .placeholder-rows .bar.name { width: 30%; height: var(--space-4); }
+.projects-page .placeholder-rows .bar.button { width: calc(var(--size-control-height) * 2); height: var(--size-control-height); }
+
+/* ---------- "How Grillo works" in three steps, inside the empty state ---------- */
+.projects-page .how-strip { list-style: none; margin: var(--space-2) 0; padding: 0; width: 100%; max-width: var(--size-doc-measure); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); text-align: left; }
+.projects-page .how-strip li { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-m); background: var(--color-disabled-fill); }
+.projects-page .how-strip .n { display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--size-icon); height: var(--size-icon); border-radius: var(--radius-pill); background: var(--color-glass-fill-strong-fallback); font-size: var(--font-size-s); font-weight: var(--font-weight-strong); }
+
+/* ---------- "Find my projects": its answer takes the focus only so the keyboard waits there ---------- */
+.projects-page .look-up:focus { outline: none; }
+
+/* ---------- The welcome page after joining: it reads as a letter, so its lines keep to reading width ---------- */
+.projects-page .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+/* Two cards side by side keep their content at the top when the neighbour is taller. */
+.projects-page .grid-2 > .stack { align-content: start; }
+.projects-page .welcome-text > * { max-width: var(--size-doc-measure); }
+.projects-page .script { font-style: italic; padding: var(--space-3); border-left: var(--focus-ring-width) solid var(--color-accent); background: var(--color-accent-soft); border-radius: var(--radius-s); }
+/* The whole idea can be pages long: this card shows how it starts. */
+.projects-page .script > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 12; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
+.projects-page ol.steps { margin: 0; padding-left: var(--space-5); }
+.projects-page ol.steps li { margin-bottom: var(--space-1); }
+.projects-page .field { display: grid; gap: var(--space-1); font-weight: var(--font-weight-strong); color: var(--color-text); }
+.projects-page .field input { width: 100%; font-weight: var(--font-weight-regular); }
+/* Chips and the small button inside a labelled group are values, not labels: regular weight. */
+.projects-page .field .row { font-weight: var(--font-weight-regular); }
+.projects-page .picked-subjects { display: contents; }
+.projects-page .save-outcome:empty { display: none; }
+.projects-page .new-subject { flex: 1 1 calc(var(--size-side-column) / 2); min-width: 0; }
+.projects-page .chip { white-space: normal; overflow-wrap: anywhere; }
+
+/* ---------- Phone width (breakpoint-narrow in tokens.css) ---------- */
+@media (max-width: 760px) {
+  .projects-page .how-strip, .projects-page .grid-2 { grid-template-columns: minmax(0, 1fr); }
+  .projects-page .rows .grow { flex-basis: 100%; }
+}

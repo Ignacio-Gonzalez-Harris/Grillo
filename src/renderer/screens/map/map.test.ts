@@ -216,7 +216,7 @@ describe('the map screen: engine building the map', () => {
 
   it('reads the store again when an agent goes quiet, so the first tickets appear as the engine creates them', async () => {
     const { store, project, grillo, ptys, content, open } = await app();
-    await grillo.invoke('agents:start', { kind: 'grilling', folder: FOLDER, firstMessage: '', title: 'Grilling · Map' });
+    await grillo.invoke('agents:start', { kind: 'grilling', folder: FOLDER, firstMessage: '', title: 'Interview · Map' });
     await open();
     expect(text(card(content(), 'Destination')?.querySelector('p'))).toBe('A PRD for Sample project 1.');
     expect(text(card(content(), 'Tickets')?.querySelector('.note'))).toContain('building the map');
@@ -258,7 +258,7 @@ describe('the map screen: tickets untagged', () => {
     await click(content(), 'Run tagging round');
 
     expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: TAGGING_COMMAND, title: TAGGING_TITLE }]);
-    expect(TAGGING_TITLE).toBe('Grilling · Tagging round');
+    expect(TAGGING_TITLE).toBe('Interview · Tagging round');
     expect(text(card(content(), 'Tickets')?.querySelector('.note'))).toContain('The tagging round runs in its own tab.');
     await click(content(), 'Open the tagging round');
     expect(document.querySelector('.tab.active')?.textContent).toContain(TAGGING_TITLE);
@@ -320,7 +320,7 @@ describe('the map screen: starting a live meeting', () => {
     await click(content(), 'Start meeting');
 
     expect(starts.map(({ firstMessage }) => firstMessage)).toEqual([MEETING_COMMAND]);
-    expect(text(document.querySelector('.tab.active'))).toBe('Map');
+    expect(text(document.querySelector('nav [aria-current="page"]'))).toBe('Map');
     const warning = ticketsHead(content()).parentElement?.querySelector('.note.warn');
     expect(text(warning)).toBe(
       `A live session of ${PROJECT} is running on this laptop, and Grillo runs one live session at a time. ` +
@@ -331,7 +331,7 @@ describe('the map screen: starting a live meeting', () => {
 
     expect(document.querySelector('.tab.active')?.textContent).toContain(MEETING_AGENT_TITLE);
     expect(meetingPanel()?.hidden).toBe(false);
-    expect(text(document.querySelector('.titlebar .project'))).toBe(PROJECT);
+    expect(text(document.querySelector('.app-header .project-name'))).toBe((await store.getProject(PROJECT)).name);
   });
 });
 
@@ -577,7 +577,28 @@ describe('the map screen: map done', () => {
 });
 
 describe('the map screen: closing and reopening the project', () => {
-  it('Close project archives the repository; the archived map is readable, nothing changes, and Reopen unarchives it', async () => {
+  it('Close project asks first, and Cancel leaves the project open', async () => {
+    const { store, project, content, open } = await app();
+    await sampleTickets(store, project);
+    await open();
+
+    await click(card(content(), 'Project') as HTMLElement, 'Close project');
+
+    const confirmation = theDialog(content());
+    expect(confirmation.closest('.card:not([role="dialog"])')).toBe(card(content(), 'Project'));
+    expect(text(confirmation.querySelector('h4'))).toBe('Close this project?');
+    expect(text(confirmation.querySelector('p'))).toBe('It becomes read-only; you can reopen it.');
+    expect(buttonNamed(confirmation, 'Close project')?.classList.contains('danger')).toBe(true);
+    expect((await store.getProject(project)).archived).toBe(false);
+
+    await click(confirmation, 'Cancel');
+
+    expect(theDialog(content())).toBeNull();
+    expect((await store.getProject(project)).archived).toBe(false);
+    expect(content().querySelector('.note.warn')).toBeNull();
+  });
+
+  it('Close project archives the repository once confirmed; the archived map is readable, nothing changes, and Reopen unarchives it', async () => {
     const { store, project, content, open } = await app();
     await sampleTickets(store, project);
     await open();
@@ -586,8 +607,10 @@ describe('the map screen: closing and reopening the project', () => {
       'Closing archives the repository: everything stays readable and nothing can change. A repository admin can reopen it.',
     );
     await click(card(content(), 'Project') as HTMLElement, 'Close project');
+    await click(theDialog(content()), 'Close project');
 
     expect((await store.getProject(project)).archived).toBe(true);
+    expect(theDialog(content())).toBeNull();
     expect(text(content().querySelector('.note.warn'))).toContain('The repository is archived');
     expect(card(content(), 'Project')).toBeUndefined();
     expect(buttonNamed(content(), 'Add ticket')?.disabled).toBe(true);
@@ -630,7 +653,7 @@ describe('the map screen: which project, and what it cannot read', () => {
     const { content, open } = await app();
     await open({});
 
-    expect(text(content().querySelector('.note.err'))).toBe('Open a project from the Project tab to see its map.');
+    expect(text(content().querySelector('.note.err'))).toBe('No project is open. Choose one under Projects to see its map.');
   });
 
   it('shows a store refusal in place of the map', async () => {
@@ -678,6 +701,11 @@ describe('readMapView: what the store answers is checked before it is drawn', ()
     ['a ticket of an unknown kind', { tickets: [{ ...goodTicket, kind: 'meeting' }] }],
     ['a blocker that is no issue number', { tickets: [{ ...goodTicket, blockers: ['#1'] }] }],
     ['a ticket list that is no list', { tickets: null }],
+    ['a claim with no time', { tickets: [{ ...goodTicket, claim: { since: null, by: 'ada-example' } }] }],
+    ['a claim given by something that is no name', { tickets: [{ ...goodTicket, claim: { since: '2026-11-02T08:30:00Z', by: 7 } }] }],
+    ['a claim that is no record', { tickets: [{ ...goodTicket, claim: 'ada-example' }] }],
+    ['a close time that is no text', { tickets: [{ ...goodTicket, closedAt: 1793608200 }] }],
+    ['a closer that is no name', { tickets: [{ ...goodTicket, closedBy: { login: 'ada-example' } }] }],
     ['a null source', { sources: [null] }],
     ['a map with a null fog line', { map: { number: 1, destination: '', notes: '', settled: [], fog: [null], outOfScope: [] } }],
     ['a settled line with no ticket number', { map: { number: 1, destination: '', notes: '', settled: [{ gist: 'x' }], fog: [], outOfScope: [] } }],
@@ -687,6 +715,17 @@ describe('readMapView: what the store answers is checked before it is drawn', ()
     const refusal = readMapView(storeAnswering(answers), PROJECT);
     await expect(refusal).rejects.toBeInstanceOf(StoreError);
     await expect(refusal).rejects.toMatchObject({ kind: 'backend' });
+  });
+
+  it('reads the history a ticket carries (who holds it since when, when and by whom it was closed), and a ticket that carries none', async () => {
+    const held = { ...goodTicket, id: { project: PROJECT, number: 3 }, assignee: 'ada-example', claim: { since: '2026-11-02T08:30:00Z', by: 'ben-example' }, closedAt: null, closedBy: null };
+    const heldThroughNobody = { ...held, id: { project: PROJECT, number: 4 }, claim: { since: '2026-11-02T08:30:00Z', by: null } };
+    const closed = { ...goodTicket, id: { project: PROJECT, number: 5 }, state: 'closed', claim: null, closedAt: '2026-11-09T12:00:00Z', closedBy: 'ada-example' };
+    const closedByNobody = { ...closed, id: { project: PROJECT, number: 6 }, closedBy: null };
+
+    const view = await readMapView(storeAnswering({ tickets: [goodTicket, held, heldThroughNobody, closed, closedByNobody] }), PROJECT);
+
+    expect(view.tickets).toEqual([goodTicket, held, heldThroughNobody, closed, closedByNobody]);
   });
 
   it('keeps each ticket number and source code once, the first wins, and puts the tickets in number order', async () => {

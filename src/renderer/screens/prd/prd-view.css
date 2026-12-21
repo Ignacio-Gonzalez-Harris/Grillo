@@ -21,6 +21,8 @@
 .prd-view .note { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-accent-soft); }
 .prd-view .note.warn { background: var(--color-warning-soft); }
 .prd-view .note.err { background: var(--color-danger-soft); }
+/* Why a control is greyed out (the prototype's .reason). */
+.prd-view .reason { margin: 0; font-size: var(--font-size-s); color: var(--color-warning); }
 
 /* ---------- Phone width (breakpoint-narrow in tokens.css) ---------- */
 @media (max-width: 760px) {

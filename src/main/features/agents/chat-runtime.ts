@@ -2,6 +2,7 @@ import type { AgentId, AgentInfo, StartAgentRequest } from '../../../shared/agen
 import type { ChatMessage } from '../../../shared/agent-chat';
 import type { Unsubscribe } from '../../../shared/ipc';
 import type { ChatDriver, ChatDriverEvents } from '../agent-chat/driver';
+import { goQuiet, resumeWork, startedAgent } from './agent-state';
 import { assertSendableMessage, assertValidStartRequest, type AgentRuntime, type AgentRuntimeEvents } from './runtime';
 
 /** The exit code reported for a chat agent whose Claude Code could not start or was killed by a signal. */
@@ -16,8 +17,9 @@ const SETTLED_MESSAGES: ReadonlySet<string> = new Set(['answered', 'cancelled'])
 const TALKING_MESSAGES: ReadonlySet<string> = new Set(['init', 'assistant', 'user']);
 
 /**
- * What the tab's dot follows: the questions and permissions still waiting for the member, and whether the agent's
- * turn has ended. The agent waits for the member while either holds.
+ * What the agent's state follows: the questions and permissions still waiting for the member, and whether the
+ * agent's turn has ended. The agent is quiet while either holds: with a request open it asks for a choice; after a
+ * turn that ended with none open it has finished if it said so, else it asks for text.
  */
 interface ChatStatus {
   open: Set<string>;
@@ -81,10 +83,9 @@ export function createChatAgentRuntime(deps: ChatAgentRuntimeDeps): AgentRuntime
     const type = messageType(message);
     if (!info || !status || type === undefined) return;
     advance(status, type, message);
-    const waiting = status.turnOver || status.open.size > 0;
-    if (waiting === info.waiting) return;
-    info.waiting = waiting;
-    announce();
+    const choiceOpen = status.open.size > 0;
+    const changed = status.turnOver || choiceOpen ? goQuiet(info, choiceOpen) : resumeWork(info);
+    if (changed) announce();
   }
 
   deps.observe({
@@ -107,26 +108,41 @@ export function createChatAgentRuntime(deps: ChatAgentRuntimeDeps): AgentRuntime
     announce();
   }
 
+  /** A chat agent has no terminal: typing into one is refused. */
+  function refuseTyping(id: AgentId): never {
+    find(id);
+    throw new Error(`The agent '${id}' is a chat agent and has no terminal to type into: send it a message`);
+  }
+
   return {
     choice: 'chat',
     async startAgent(request: StartAgentRequest) {
       assertValidStartRequest(request);
-      const { kind, folder, title, firstMessage } = request;
+      const { kind, folder, firstMessage } = request;
       const id = await deps.driver.startChatAgent({ kind, folder, firstMessage });
-      agents.set(id, { id, kind, title, folder, waiting: false, runtime: 'chat' });
+      agents.set(id, { ...startedAgent(id, request), runtime: 'chat' });
       statuses.set(id, { open: new Set(), turnOver: false });
       announce();
       return id;
     },
-    write(id) {
-      find(id);
-      throw new Error(`The agent '${id}' is a chat agent and has no terminal to type into: send it a message`);
-    },
+    write: refuseTyping,
+    keystrokes: refuseTyping,
     async send(id, text) {
       find(id);
       assertSendableMessage(text);
       const sent = deps.driver.send(id, text);
       if (!sent.ok) throw new Error(sent.reason);
+    },
+    /** A chat agent has no screen, so no choice menu ever takes a message meant for it. */
+    showsMenu(id) {
+      find(id);
+      return false;
+    },
+    async dismissMenu(id) {
+      find(id);
+    },
+    async menuClosed(id) {
+      find(id);
     },
     /** A chat agent takes messages as soon as it is started: the driver hands them over in turn. */
     async ready(id) {

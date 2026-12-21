@@ -15,16 +15,16 @@ import { createMemoryStore } from '../../../main/store/memory';
 import { createMemorySettings } from '../../../main/store/memory/settings';
 import { createGrilloApi } from '../../../preload/bridge';
 import type { TicketHold } from '../../../main/features/session/holds';
-import type { StartCaptureResult } from '../../../shared/audio';
+import type { CaptureEndReason, StartCaptureResult } from '../../../shared/audio';
 import type { AudioCapture } from '../../audio';
-import { MICROPHONE_ENDED } from '../../audio/capture';
+import { CALL_AUDIO_ENDED, MICROPHONE_ENDED } from '../../audio/capture';
 import { registerScreens, type ScreenModule } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
 import { FakeTerminalView } from '../../components/terminal/fake-terminal-view';
 import { createAgentTabs, type AgentTabs } from '../agent-tab/agent-tabs';
+import { hearsMeetingPanel } from '../agent-tab/hears-meeting';
 import { registerTabPanels } from '../agent-tab/tab-panels';
 import { terminalPanel } from '../agent-tab/terminal-panel';
-import { channelSwitchPanel } from './channel-switch';
 import {
   BEHIND_AFTER_SLICES,
   behindText,
@@ -75,15 +75,15 @@ class FakeCapture implements AudioCapture {
   async stopCapture(): Promise<void> {
     this.calls.push('stop');
   }
-  private readonly endedListeners = new Set<(message: string) => void>();
-  onEnded(listener: (message: string) => void): () => void {
+  private readonly endedListeners = new Set<(message: string, reason: CaptureEndReason) => void>();
+  onEnded(listener: (message: string, reason: CaptureEndReason) => void): () => void {
     this.endedListeners.add(listener);
     return () => this.endedListeners.delete(listener);
   }
   /** The capture stops by itself, as when the microphone is unplugged. */
   end(message: string): void {
     this.calls.push('ended');
-    for (const listener of [...this.endedListeners]) listener(message);
+    for (const listener of [...this.endedListeners]) listener(message, 'microphone-ended');
   }
   listInputDevices = async () => [];
   selectInputDevice = async () => undefined;
@@ -171,7 +171,8 @@ async function app() {
   const panels = registerTabPanels({}, [
     terminalPanel(() => new FakeTerminalView()),
     ...meetingPanels({ agents: meetingAgents, capture: makeCapture }),
-    channelSwitchPanel(),
+    // The agent page's own switch, as the agent tab adds it beside the panels it discovers.
+    hearsMeetingPanel(),
   ]);
   const agentTabScreen: ScreenModule = {
     id: 'agent-tab',
@@ -250,6 +251,8 @@ const checkNamed = (scope: HTMLElement, label: string) =>
 const questionControls = (scope: HTMLElement) => scope.querySelector<HTMLElement>('.meeting-head') as HTMLElement;
 const meetingPanelOf = (tab: HTMLElement) => tab.querySelector<HTMLElement>('.meeting-panel') as HTMLElement;
 const recordSwitch = (scope: HTMLElement) => scope.querySelector<HTMLInputElement>('.switch input.rec') as HTMLInputElement;
+/** "Hears the meeting" on the agent page on show; null while nothing records (its own tests: ../agent-tab/hears-meeting.test.ts). */
+const hearsSwitch = (scope: HTMLElement) => scope.querySelector<HTMLInputElement>('.agent-tab-status .hears-meeting .switch input');
 const visible = (el: Element | null) => el !== null && !(el as HTMLElement).closest('[hidden]');
 const sourceChoice = (scope: HTMLElement) => scope.querySelector<HTMLElement>('[role="group"][aria-label="Recording source"]') as HTMLElement;
 /** The recording source as the group shows it: each choice with whether it is pressed and whether it can be pressed. */
@@ -273,9 +276,9 @@ async function flip(box: HTMLInputElement, checked: boolean): Promise<void> {
 const typedAfterCommand = (pty: FakePty) => pty.written.slice(pty.written.indexOf(MEETING_COMMAND) + 2);
 
 describe('meeting screen: where the panels show', () => {
-  it('shows the meeting controls on a meeting agent only, and the Open channel switch inside every agent tab', async () => {
+  it('shows the meeting controls on a meeting agent only, and draws nothing inside an agent tab', async () => {
     const { grillo, folder, panel, startMeeting } = await app();
-    await grillo.invoke('agents:start', { kind: 'grilling', folder, firstMessage: '/grillo-tagging', title: 'Grilling · Tagging round' });
+    await grillo.invoke('agents:start', { kind: 'grilling', folder, firstMessage: '/grillo-tagging', title: 'Interview · Tagging round' });
     await settle();
 
     const { id } = await startMeeting();
@@ -283,12 +286,11 @@ describe('meeting screen: where the panels show', () => {
     expect(meetingPanelOf(panel()).hidden).toBe(false);
     expect(visible(panel().querySelector('.agent-tab-above .meeting-head'))).toBe(true);
     const tabs = [...document.querySelectorAll<HTMLElement>('nav .tab[data-agent-id]')];
-    expect(tabs.map((tab) => text(tab.querySelector('.tab-name')))).toEqual(['Grilling · Tagging round', 'Grilling · Live session']);
-    for (const tab of tabs) {
-      const channel = tab.querySelector<HTMLInputElement>('.tab-header .switch input[aria-label="Open channel"]');
-      expect(text(channel?.closest('label'))).toBe('Channel');
-      expect(channel?.checked).toBe(false);
-    }
+    expect(tabs.map((tab) => text(tab.querySelector('.tab-name')))).toEqual(['Interview · Tagging round', 'Interview · Live session']);
+    // Each tab holds its name and waiting dot only; the switch that sat there is on the agent's page, and only
+    // while a meeting is recorded.
+    for (const tab of tabs) expect(tab.querySelector('.tab-header input')).toBeNull();
+    expect(hearsSwitch(panel())).toBeNull();
     shell?.navigate('agent-tab', { agentId: tabs[0].dataset['agentId'] ?? '' });
     await settle();
     expect(meetingPanelOf(panel()).hidden).toBe(true);
@@ -296,7 +298,7 @@ describe('meeting screen: where the panels show', () => {
     expect(tabs[1].dataset['agentId']).toBe(id);
   });
 
-  it('is found by the agent tab through its tab-panel.ts: the controls for grilling agents, the switch for all kinds', () => {
+  it('is found by the agent tab through its tab-panel.ts: the controls for grilling agents, and no switch of its own', () => {
     const panels = registerTabPanels({ '/src/renderer/screens/meeting/tab-panel.ts': { default: meetingTabPanels } }, [terminalPanel()]);
 
     expect(panels.panelsFor('grilling', 'controls')).toHaveLength(1);
@@ -304,7 +306,7 @@ describe('meeting screen: where the panels show', () => {
     expect(panels.panelsFor('generic', 'controls')).toEqual([]);
     expect(panels.panelsFor('generic', 'above')).toEqual([]);
     for (const kind of ['grilling', 'research', 'prototype', 'task', 'support', 'generic'] as const) {
-      expect(panels.panelsFor(kind, 'header')).toHaveLength(1);
+      expect(panels.panelsFor(kind, 'status')).toEqual([]);
     }
   });
 });
@@ -397,7 +399,7 @@ describe('meeting screen: its states', () => {
     await click(buttonNamed(panel(), 'Listen'));
     expect(buttonNamed(panel(), 'Listen').getAttribute('aria-pressed')).toBe('true');
     expect(host.state()?.channels).toEqual([id]);
-    expect(document.querySelector<HTMLInputElement>(`nav .tab[data-agent-id="${id}"] .tab-header input`)?.checked).toBe(true);
+    expect(hearsSwitch(panel())?.checked).toBe(true);
     expect(text(panel().querySelector('.meeting-head .card:not([role]) p'))).toBe(USE_IT_HINT);
     pty.written.length = 0;
 
@@ -445,6 +447,7 @@ describe('meeting screen: its states', () => {
 
     await click(buttonNamed(sourceChoice(panel()), 'Call audio'));
     expect(sources(panel()).map(({ pressed }) => pressed)).toEqual([false, true]);
+    expect(host.state()?.source).toBe('call');
     await flip(recordSwitch(panel()), true);
 
     expect(capture.calls).toEqual(['start call']);
@@ -453,6 +456,33 @@ describe('meeting screen: its states', () => {
       { label: 'Room microphone', pressed: false, disabled: true },
       { label: 'Call audio', pressed: true, disabled: true },
     ]);
+  });
+
+  it("Paused, Listen: Record off pauses without leaving Listen or sending the agent's box, and Record on again resumes", async () => {
+    const { host, bus, capture, panel, modelReady, startMeeting } = await app();
+    const { pty } = await startMeeting();
+    await modelReady();
+    await flip(checkNamed(cardNamed(panel(), 'Consent'), 'Everyone here agreed'), true);
+    await flip(recordSwitch(panel()), true);
+    await click(buttonNamed(panel(), 'Listen'));
+    bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(6) });
+    await settle();
+    pty.written.length = 0;
+
+    await flip(recordSwitch(panel()), false);
+    expect(host.state()).toMatchObject({ recording: false, recordingState: 'paused' });
+    expect(pty.written).toEqual([]);
+    expect(buttonNamed(panel(), 'Listen').getAttribute('aria-pressed')).toBe('true');
+    await flip(recordSwitch(panel()), true);
+    bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(7) });
+    await settle();
+
+    expect(capture.calls).toEqual(['start microphone', 'stop', 'start microphone']);
+    expect(host.state()?.recordingState).toBe('recording');
+    expect(host.state()?.lines.map(({ kind }) => kind)).toEqual(['line', 'paused', 'line']);
+    expect(buttonNamed(panel(), 'Listen').getAttribute('aria-pressed')).toBe('true');
+    await click(buttonNamed(questionControls(panel()), 'Use it'));
+    expect(pty.written).toEqual([`${LINE_BREAK}Sample words 7.`, `${LINE_BREAK}use it`, ENTER]);
   });
 
   it('switching the source while recording is refused: the choice is locked, with the hint to turn Record off', async () => {
@@ -492,7 +522,7 @@ describe('meeting screen: its states', () => {
     capture.end(MICROPHONE_ENDED);
     await settle();
 
-    expect(host.state()?.recording).toBe(false);
+    expect(host.state()).toMatchObject({ recording: false, recordingState: 'stopped', stopReason: 'microphone' });
     expect(recordSwitch(panel()).checked).toBe(false);
     expect(visible(panel().querySelector('.rec-banner'))).toBe(false);
     expect(text(panel().querySelector('.note.err'))).toBe(MICROPHONE_ENDED);
@@ -502,8 +532,24 @@ describe('meeting screen: its states', () => {
 
     await flip(recordSwitch(panel()), true);
     expect(capture.calls).toEqual(['start microphone', 'ended', 'start microphone']);
-    expect(host.state()?.recording).toBe(true);
+    expect(host.state()).toMatchObject({ recording: true, recordingState: 'recording', stopReason: null });
+    expect(host.state()?.lines.map(({ kind }) => kind)).toEqual(['line', 'not-recorded']);
     expect(panel().querySelector('.note.err')).toBeNull();
+  });
+
+  it('Recording stopped by itself on call audio: the session learns that the call sound stopped', async () => {
+    const { host, capture, panel, modelReady, startMeeting } = await app();
+    await startMeeting();
+    await modelReady();
+    await flip(checkNamed(cardNamed(panel(), 'Consent'), 'Everyone here agreed'), true);
+    await click(buttonNamed(sourceChoice(panel()), 'Call audio'));
+    await flip(recordSwitch(panel()), true);
+
+    capture.end(CALL_AUDIO_ENDED);
+    await settle();
+
+    expect(host.state()).toMatchObject({ recordingState: 'stopped', stopReason: 'call', source: 'call' });
+    expect(text(panel().querySelector('.note.err'))).toBe(CALL_AUDIO_ENDED);
   });
 
   it('Recording stopped by itself while the transcript cannot be saved: the panel says both', async () => {
@@ -557,7 +603,7 @@ describe('meeting screen: its states', () => {
 
     await flip(recordSwitch(panel()), true);
 
-    expect(host.state()?.recording).toBe(false);
+    expect(host.state()).toMatchObject({ recording: false, recordingState: 'stopped', stopReason: 'microphone' });
     expect(recordSwitch(panel()).checked).toBe(false);
     expect(text(panel().querySelector('.note.err'))).toBe('Grillo may not use the microphone. Allow it in Settings.');
   });
@@ -575,7 +621,7 @@ describe('meeting screen: another grilling agent', () => {
     await tickConsent(panel());
 
     const card = cardNamed(panel(), 'Grilling agents');
-    expect(agentRows(panel()).map(text)).toEqual(['Grilling · Live sessionChannel closed']);
+    expect(agentRows(panel()).map(text)).toEqual(['Interview · Live sessionDoes not hear the meeting']);
     expect(agentRows(panel())[0].classList.contains('selected')).toBe(true);
     expect(buttonNamed(card, OPEN_ANOTHER).disabled).toBe(false);
     expect(text(card.querySelector('p'))).toBe(HINT_PARALLEL);
@@ -600,11 +646,16 @@ describe('meeting screen: another grilling agent', () => {
     const secondId = tabs[1].dataset['agentId'] ?? '';
     expect(secondId).not.toBe(first.id);
     expect(tabs[1].classList.contains('active')).toBe(true);
-    expect(tabs[1].querySelector<HTMLInputElement>('.tab-header input[aria-label="Open channel"]')?.checked).toBe(false);
+    // The new agent does not hear the meeting, and nothing records, so its page has no switch to say otherwise.
+    expect(host.channels()).toEqual([]);
+    expect(hearsSwitch(panel())).toBeNull();
     // One session for both: the new agent hears the same session file and who is present, in Type until it listens.
     expect(host.state()?.id).toBe(sessionBefore?.id);
     expect(typedAfterCommand(second)).toEqual([`session: ${sessionBefore!.file}`, ENTER, `present: ${HOST}`, ENTER, 'mode: type', ENTER]);
-    expect(agentRows(panel()).map(text)).toEqual(['Grilling · Live sessionChannel closed', 'Grilling · Live session NewChannel closed']);
+    expect(agentRows(panel()).map(text)).toEqual([
+      'Interview · Live sessionDoes not hear the meeting',
+      'Interview · Live session NewDoes not hear the meeting',
+    ]);
     expect(agentRows(panel()).map((row) => row.classList.contains('selected'))).toEqual([false, true]);
     expect(text(cardNamed(panel(), 'Grilling agents').querySelector('p'))).toBe(HINT_CHANNELS);
   });
@@ -621,9 +672,6 @@ describe('meeting screen: another grilling agent', () => {
     showPromptAndTakeCommand(second);
     await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS + ENTER_AFTER_QUIET_MS);
     await settle();
-    const channelOf = (id: string) =>
-      document.querySelector<HTMLInputElement>(`nav .tab[data-agent-id="${id}"] .tab-header input`) as HTMLInputElement;
-    const secondId = [...document.querySelectorAll<HTMLElement>('nav .tab[data-agent-id]')][1].dataset['agentId'] ?? '';
     first.pty.written.length = 0;
     second.written.length = 0;
 
@@ -631,11 +679,18 @@ describe('meeting screen: another grilling agent', () => {
     await settle();
     expect(first.pty.written).toEqual(['Sample words 1.']);
     expect(second.written).toEqual([]);
-    expect(agentRows(panel()).map(text)).toEqual(['Grilling · Live sessionChannel open', 'Grilling · Live session NewChannel closed']);
+    expect(agentRows(panel()).map(text)).toEqual([
+      'Interview · Live sessionHears the meeting',
+      'Interview · Live session NewDoes not hear the meeting',
+    ]);
 
+    // The second agent's page is on show: Listen there turns its own switch on.
     await click(buttonNamed(panel(), 'Listen'));
-    expect(channelOf(secondId).checked).toBe(true);
-    await flip(channelOf(first.id), false);
+    expect(hearsSwitch(panel())?.checked).toBe(true);
+    // The first agent's switch is on its own page.
+    shell?.navigate('agent-tab', { agentId: first.id });
+    await settle();
+    await flip(hearsSwitch(panel()) as HTMLInputElement, false);
     first.pty.written.length = 0;
     second.written.length = 0;
     bus.publish({ source: 'microphone', index: 1, pcm: Int16Array.of(2) });
@@ -643,7 +698,10 @@ describe('meeting screen: another grilling agent', () => {
 
     expect(first.pty.written).toEqual([]);
     expect(second.written).toEqual(['Sample words 2.']);
-    expect(agentRows(panel()).map(text)).toEqual(['Grilling · Live sessionChannel closed', 'Grilling · Live sessionChannel open']);
+    expect(agentRows(panel()).map(text)).toEqual([
+      'Interview · Live sessionDoes not hear the meeting',
+      'Interview · Live sessionHears the meeting',
+    ]);
   });
 
   /** Opens another grilling agent from the panel on show and lets its Claude Code take the command and go quiet. */
@@ -745,16 +803,16 @@ describe("meeting screen: each meeting agent's tab names its ticket", () => {
     await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS + ENTER_AFTER_QUIET_MS);
     await settle();
     const secondId = [...document.querySelectorAll<HTMLElement>('nav .tab[data-agent-id]')][1].dataset['agentId'] ?? '';
-    expect(tabNames()).toEqual(['Grilling · Live session', 'Grilling · Live session']);
+    expect(tabNames()).toEqual(['Interview · Live session', 'Interview · Live session']);
 
     held.push({ ticket: one.id.number, agentId: first.id, heldAt: 1 }, { ticket: five.id.number, agentId: secondId, heldAt: 1 });
     await talkThenWait(first.pty);
     await talkThenWait(second);
 
-    expect(tabNames()).toEqual(['Grilling · Sample ticket 1', 'Grilling · Sample ticket 5']);
+    expect(tabNames()).toEqual(['Interview · Sample ticket 1', 'Interview · Sample ticket 5']);
     expect([...cardNamed(panel(), 'Grilling agents').querySelectorAll('li > span:first-child')].map(text)).toEqual([
-      'Grilling · Sample ticket 1',
-      'Grilling · Sample ticket 5 New',
+      'Interview · Sample ticket 1',
+      'Interview · Sample ticket 5 New',
     ]);
 
     // The first agent closes its ticket and takes one added during the meeting, which the panel has not read yet.
@@ -770,13 +828,13 @@ describe("meeting screen: each meeting agent's tab names its ticket", () => {
     held.splice(0, 1, { ticket: added.id.number, agentId: first.id, heldAt: 2 });
     await talkThenWait(first.pty);
 
-    expect(tabNames()).toEqual(['Grilling · Sample ticket 7', 'Grilling · Sample ticket 5']);
+    expect(tabNames()).toEqual(['Interview · Sample ticket 7', 'Interview · Sample ticket 5']);
 
     // Nothing left that matches who is present: the agent holds no ticket, and its tab says so again.
     held.splice(0, 1);
     await talkThenWait(first.pty);
 
-    expect(tabNames()).toEqual(['Grilling · Live session', 'Grilling · Sample ticket 5']);
+    expect(tabNames()).toEqual(['Interview · Live session', 'Interview · Sample ticket 5']);
   });
 
   it('never shows the red Recording banner while nothing records, by the real stylesheet', async () => {
@@ -870,12 +928,12 @@ describe("meeting screen: each meeting agent's tab names its ticket", () => {
     warn.mockRestore();
   });
 
-  it("names the meeting's project in the title bar while its tab is open", async () => {
-    const { startMeeting } = await app();
+  it("names the meeting's project in the header while its tab is open", async () => {
+    const { store, startMeeting } = await app();
 
     await startMeeting();
 
-    expect(text(document.querySelector('.titlebar .project'))).toBe(PROJECT);
+    expect(text(document.querySelector('.app-header .project-name'))).toBe((await store.getProject(PROJECT)).name);
   });
 });
 
@@ -967,35 +1025,24 @@ describe('meeting screen: the controls call the session', () => {
     expect(text(panel().querySelector('.note.ok'))).toBe('Transcript sent with "use it": the agent takes the answer from it.');
   });
 
-  it('shows the channel as the session holds it when no session runs: it stays on, and turns off again', async () => {
-    const { host, grillo, folder } = await app();
-    const generic = await grillo.invoke('agents:start', { kind: 'generic', folder, firstMessage: '/grillo-generic', title: 'Generic · Sample notes' });
-    await settle();
-    const channel = document.querySelector<HTMLInputElement>(`nav .tab[data-agent-id="${generic}"] .tab-header input`) as HTMLInputElement;
-
-    await flip(channel, true);
-    expect(host.state()).toBeNull();
-    expect(host.channels()).toEqual([generic]);
-    expect(channel.checked).toBe(true);
-    await flip(channel, false);
-
-    expect(host.channels()).toEqual([]);
-    expect(channel.checked).toBe(false);
-  });
-
-  it("opens and closes any agent's channel from the switch in its tab", async () => {
-    const { host, grillo, folder, startMeeting } = await app();
+  it("lets any agent hear the meeting from the switch on its own page, while the meeting's Record is on", async () => {
+    const { host, grillo, folder, panel, modelReady, startMeeting } = await app();
     await startMeeting();
+    await modelReady();
+    await flip(checkNamed(cardNamed(panel(), 'Consent'), 'Everyone here agreed'), true);
+    await flip(recordSwitch(panel()), true);
     const generic = await grillo.invoke('agents:start', { kind: 'generic', folder, firstMessage: '/grillo-generic', title: 'Generic · Sample notes' });
     await settle();
-    const channel = document.querySelector<HTMLInputElement>(`nav .tab[data-agent-id="${generic}"] .tab-header input`) as HTMLInputElement;
+    shell?.navigate('agent-tab', { agentId: generic });
+    await settle();
+    const hears = hearsSwitch(panel()) as HTMLInputElement;
 
-    await flip(channel, true);
+    await flip(hears, true);
     expect(host.state()?.channels).toEqual([generic]);
-    await flip(channel, false);
+    await flip(hears, false);
 
     expect(host.state()?.channels).toEqual([]);
-    expect(channel.checked).toBe(false);
+    expect(hears.checked).toBe(false);
   });
 
   it('keeps the session running while another meeting agent remains, and drops the stopped one from the list', async () => {
@@ -1010,7 +1057,7 @@ describe('meeting screen: the controls call the session', () => {
 
     expect(host.state()?.id).toBe(sessionId);
     expect([...cardNamed(panel(), 'Grilling agents').querySelectorAll('li')].map(text)).toEqual([
-      'Grilling · Live session NewChannel closed',
+      'Interview · Live session NewDoes not hear the meeting',
     ]);
   });
 

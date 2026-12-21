@@ -1,0 +1,169 @@
+/**
+ * For tests only: the Projects page and the New project steps as they run together, over the in-memory store and the
+ * settings behind the real store IPC, with the started agents recorded; and the few hands a test needs to use them.
+ */
+import { vi } from 'vitest';
+import { registerStoreIpc } from '../../../main/features/store/ipc';
+import { createMainIpc } from '../../../main/ipc/bridge';
+import { createFakeIpc } from '../../../main/ipc/fake-ipc';
+import { createMemoryStore, type MemoryStore, type MemoryStoreOptions } from '../../../main/store/memory';
+import { createMemorySettings } from '../../../main/store/memory/settings';
+import { createGrilloApi } from '../../../preload/bridge';
+import type { StartAgentRequest } from '../../../shared/agents';
+import type { IdentityResult } from '../../../shared/tools';
+import type { HeaderRequest, ScreenParams, ShellContext } from '../../app/screens';
+import * as projects from '../projects/index';
+import * as newProject from './index';
+
+// Made-up organisations, people, repositories and ideas only.
+export const NOW = new Date('2026-10-22T10:00:00.000Z');
+export const IDEA = 'Sample idea: a short description of the product, written in the member\'s own words.';
+
+const IDENTITY: IdentityResult = { ok: true, identity: { login: 'ada-example', name: 'Ada Example', email: null } };
+
+export const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+export async function until(condition: () => boolean, what: string): Promise<void> {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (condition()) return;
+    await flush();
+  }
+  throw new Error(`Timed out waiting for ${what}; the screen shows: ${document.body.textContent}`);
+}
+
+export interface AppOptions {
+  seed?: MemoryStoreOptions['seed'];
+  failAgentStarts?: number;
+  /** What the GitHub identity check answers; the default is signed in as `ada-example`. */
+  identity?: () => IdentityResult;
+  /** What a refused agent start says; the default is a plain reason, with none of Electron's wrapping. */
+  agentRefusal?: string;
+}
+
+export function app(options: AppOptions = {}) {
+  const fake = createFakeIpc();
+  const ipc = createMainIpc(fake.main, () => [fake.window]);
+  const store: MemoryStore = createMemoryStore({ now: () => NOW, seed: options.seed });
+  const settings = createMemorySettings();
+  registerStoreIpc(ipc, store, settings);
+  const starts: StartAgentRequest[] = [];
+  let failures = options.failAgentStarts ?? 0;
+  ipc.handle('agents:start', (request) => {
+    if (failures > 0) {
+      failures -= 1;
+      throw new Error(options.agentRefusal ?? 'Claude Code is not installed on this laptop');
+    }
+    starts.push(request);
+    return `agent-${starts.length}`;
+  });
+  ipc.handle('tools:identity', options.identity ?? (() => IDENTITY));
+
+  const grillo = createGrilloApi(fake.renderer);
+  /** Every channel the screens have called, in order. */
+  const asked: string[] = [];
+  const recording = {
+    ...grillo,
+    invoke: ((channel: string, payload: unknown) => {
+      asked.push(channel);
+      return (grillo.invoke as (channel: string, payload: unknown) => Promise<unknown>)(channel, payload);
+    }) as typeof grillo.invoke,
+  };
+
+  const root = document.createElement('div');
+  document.body.append(root);
+  let close: (() => void) | undefined;
+  let header: HeaderRequest | null = null;
+  /** Leaves the open screen, as the shell does, and opens the next when it is one of these two. */
+  function show(screenId: string, params: ScreenParams = {}): void {
+    close?.();
+    close = undefined;
+    header = null;
+    const next = [projects, newProject].find(({ id }) => id === screenId);
+    if (next) close = next.mount(root, params, shell);
+  }
+  const navigate = vi.fn<(screenId: string, params?: ScreenParams) => void>(show);
+  const shell: ShellContext = {
+    grillo: recording,
+    navigate,
+    agentTabHeader: () => undefined,
+    onAgentTabs: () => () => undefined,
+    showProject: () => undefined,
+    setHeader: (request) => {
+      header = request;
+    },
+  };
+  return {
+    store,
+    settings,
+    starts,
+    asked,
+    navigate,
+    root,
+    /** The slim header the open screen asked for: its title, where the member is, and its Close; null when it asked for none. */
+    wizardHeader: () => (header?.variant === 'wizard' ? header : null),
+    /** Opens the New project screen: on its first step, or on the project its params name. */
+    async open(params: ScreenParams = {}) {
+      show(newProject.id, params);
+      await until(() => root.querySelector('.project-creation > p.muted') === null, 'the screen to load');
+    },
+    async openProjects() {
+      show(projects.id);
+      await until(() => root.querySelector('.loading-line') === null, 'the Projects page to load');
+    },
+  };
+}
+export type App = ReturnType<typeof app>;
+
+export const text = (el: Element | null | undefined) => el?.textContent?.trim() ?? '';
+export const texts = (els: Iterable<Element>) => [...els].map(text);
+export const buttonNamed = (scope: ParentNode, label: string) =>
+  [...scope.querySelectorAll<HTMLButtonElement>('button')].find((candidate) => text(candidate) === label);
+export function click(scope: ParentNode, label: string): void {
+  const target = buttonNamed(scope, label);
+  if (!target) throw new Error(`No button '${label}' in: ${(scope as Element).textContent}`);
+  target.click();
+}
+export function type(scope: ParentNode, selector: string, value: string): void {
+  const field = scope.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector);
+  if (!field) throw new Error(`No field ${selector}`);
+  field.value = value;
+  field.dispatchEvent(new Event('input'));
+}
+
+export type Page = 'Idea' | 'People' | 'Where it is kept' | 'Review';
+export const PAGES: readonly Page[] = ['Idea', 'People', 'Where it is kept', 'Review'];
+/** The step on screen, as the strip of steps marks it; null off the steps, the PRD sections included. */
+export const pageNow = (root: HTMLElement): Page | null =>
+  (text(root.querySelector('.stepper [aria-current="step"]')).replace(/^\d+ /, '') as Page) || null;
+export const onFirstStep = (root: HTMLElement) => pageNow(root) === 'Idea';
+/**
+ * Presses Next until the page shows. Next may wait for GitHub to say whether the name is free; one that stays put is a
+ * failure of the test that asked for this walk.
+ */
+export async function walkTo(root: HTMLElement, page: Page): Promise<void> {
+  while (pageNow(root) !== page) {
+    const before = pageNow(root);
+    if (before === null || PAGES.indexOf(before) > PAGES.indexOf(page)) throw new Error(`Cannot walk from ${before} to ${page}`);
+    click(root, 'Next');
+    await until(() => pageNow(root) !== before, `Next to leave ${before}`);
+  }
+}
+/** Opens a finished step from the strip. */
+export function openStep(root: HTMLElement, page: Page): void {
+  const link = [...root.querySelectorAll<HTMLButtonElement>('.stepper button')].find((step) => text(step).includes(page));
+  if (!link) throw new Error(`${page} is not a link in: ${text(root.querySelector('.stepper'))}`);
+  link.click();
+}
+export const PROJECT_NAME = 'input[aria-label="Project name"]';
+export const REPOSITORY_NAME = 'input[aria-label="Repository name"]';
+export const THE_IDEA = 'textarea[aria-label="Describe the idea"]';
+/** Fills in step 1: the project's name and the idea. */
+export function describeProject(root: HTMLElement, name = 'Sample project 1'): void {
+  type(root, PROJECT_NAME, name);
+  type(root, THE_IDEA, IDEA);
+}
+/** From step 1: fills it in and goes on to the review page, with a new repository. */
+export async function fillNewProject(root: HTMLElement, name?: string): Promise<void> {
+  describeProject(root, name);
+  await walkTo(root, 'Review');
+}

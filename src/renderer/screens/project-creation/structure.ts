@@ -5,16 +5,41 @@
 import type { PrdSection, PrdStructure } from '../../../main/store/types';
 import { StoreError } from '../../../shared/store';
 
-function withSections(sections: PrdSection[]): PrdStructure {
+/**
+ * A section as the editor holds it. `loadedAs` is the name it had when the structure was read from the store, kept
+ * through every move, rename and removal, so a rename is told by the row and not by its place; a section added in the
+ * editor has none. It never reaches the store.
+ */
+export interface EditedSection extends PrdSection {
+  loadedAs?: string;
+}
+
+export interface EditedStructure {
+  sections: EditedSection[];
+}
+
+function withSections(sections: EditedSection[]): EditedStructure {
   return { sections };
 }
 
-function copy(structure: PrdStructure): PrdSection[] {
+function copy(structure: EditedStructure): EditedSection[] {
   return structure.sections.map((section) => ({ ...section }));
 }
 
+/** A structure read from the store, each section remembering the name it was read with. */
+export function editedStructure(structure: PrdStructure): EditedStructure {
+  return withSections(structure.sections.map((section) => ({ ...section, loadedAs: section.name })));
+}
+
+/** Each section whose name changed since it was read from the store, as `[old name, new name]`, in the structure's order. */
+export function renamedSections(structure: EditedStructure): [string, string][] {
+  return structure.sections.flatMap(({ name, loadedAs }): [string, string][] =>
+    loadedAs === undefined || loadedAs === name.trim() ? [] : [[loadedAs, name.trim()]],
+  );
+}
+
 /** Moves a section one place up (`-1`) or down (`1`); the first cannot go up nor the last down. */
-export function moveSection(structure: PrdStructure, index: number, step: -1 | 1): PrdStructure {
+export function moveSection(structure: EditedStructure, index: number, step: -1 | 1): EditedStructure {
   const sections = copy(structure);
   const target = index + step;
   if (target < 0 || target >= sections.length) return withSections(sections);
@@ -23,19 +48,19 @@ export function moveSection(structure: PrdStructure, index: number, step: -1 | 1
 }
 
 /** A new section with no name or note yet, at the end. */
-export function addSection(structure: PrdStructure): PrdStructure {
+export function addSection(structure: EditedStructure): EditedStructure {
   return withSections([...copy(structure), { name: '', note: '' }]);
 }
 
-export function removeSection(structure: PrdStructure, index: number): PrdStructure {
+export function removeSection(structure: EditedStructure, index: number): EditedStructure {
   return withSections(copy(structure).filter((_section, at) => at !== index));
 }
 
-export function renameSection(structure: PrdStructure, index: number, name: string): PrdStructure {
+export function renameSection(structure: EditedStructure, index: number, name: string): EditedStructure {
   return withSections(copy(structure).map((section, at) => (at === index ? { ...section, name } : section)));
 }
 
-export function setSectionNote(structure: PrdStructure, index: number, note: string): PrdStructure {
+export function setSectionNote(structure: EditedStructure, index: number, note: string): EditedStructure {
   return withSections(copy(structure).map((section, at) => (at === index ? { ...section, note } : section)));
 }
 

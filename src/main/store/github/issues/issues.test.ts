@@ -12,9 +12,10 @@ type IssuesStore = ReturnType<typeof createIssuesStore>;
 const PROJECT = 'example-org/demo';
 const OTHER = 'ben-example';
 const START = new Date('2026-10-24T09:15:00.000Z');
+/** The creator and a member invited from Grillo who has joined, with the dates the members file keeps (docs/store-layout.md). */
 const MEMBERS = [
-  { login: 'ada-example', role: 'developer', domains: ['platform'] },
-  { login: OTHER, role: 'product owner', domains: ['product'] },
+  { login: 'ada-example', role: 'developer', domains: ['platform'], joinedAt: '2026-10-20T09:00:00.000Z' },
+  { login: OTHER, role: 'product owner', domains: ['product'], invitedAt: '2026-10-20T09:05:00.000Z', invitedBy: 'ada-example', joinedAt: '2026-10-21T08:00:00.000Z' },
 ];
 
 function newTicket(overrides: Partial<NewTicket> = {}): NewTicket {
@@ -149,6 +150,9 @@ describe('GitHub issues backend: tickets', () => {
         { code: 'Q2.1', text: 'Which provider?', answered: false },
         { code: 'Q2.2', text: 'Is single sign-on needed?', answered: false },
       ],
+      claim: null,
+      closedAt: null,
+      closedBy: null,
     });
     expect(issue(2).labels).toEqual(['wayfinder:grilling']);
     expect(issue(1).subIssues).toEqual([issue(2).id]);
@@ -255,6 +259,21 @@ describe('GitHub issues backend: tickets', () => {
     expect(await titles({ state: 'open' })).toEqual(['Hosting', 'Pricing', 'Glossary']);
     expect(await titles({ domains: ['product'] })).toEqual(['Hosting', 'Pricing', 'Glossary']);
     expect(await titles({ domains: ['platform'] })).toEqual(['Hosting', 'Glossary']);
+  });
+
+  it('starts the list calls of every ticket kind together, not one after the other', async () => {
+    const { store, github } = await projectWithTicket();
+    await store.createTicket(PROJECT, newTicket({ title: 'Hosting', kind: 'research' }));
+    const before = github.calls.length;
+    const kindLists = () => github.calls.slice(before).filter((call) => call.includes(`repos/${PROJECT}/issues?state=all&labels=`));
+    const release = github.hold(`GET repos/${PROJECT}/issues`);
+
+    const listed = store.listTickets(PROJECT);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(kindLists()).toHaveLength(4);
+    release();
+
+    expect((await listed).map((entry) => entry.title)).toEqual(['Login flow', 'Hosting']);
   });
 
   it('filters by any declared domain names, "none" and blank ones included, as the members file allows them', async () => {
@@ -382,6 +401,23 @@ describe('GitHub issues backend: map bookkeeping', () => {
       { ticket: 3, gist: 'Merged into #4' },
     ]);
     expect(issue(1).body).toContain('### Settled\n- #2 GitHub only\n- #3 Merged into #4\n');
+  });
+
+  it('keeps Settled in ticket order after tickets are closed out of order, and reorders an older map on its next write', async () => {
+    const { store, issue, ticket } = await projectWithTicket();
+    const second = await store.createTicket(PROJECT, newTicket({ title: 'Pricing' }));
+    const third = await store.createTicket(PROJECT, newTicket({ title: 'Hosting' }));
+
+    await decide(store, third.id, 'Self-hosted');
+    await store.closeTicket(third.id);
+    await decide(store, ticket, 'GitHub only');
+    await store.closeTicket(ticket);
+    await decide(store, second.id, 'Free for all');
+
+    expect(issue(1).body).toContain('### Settled\n- #2 GitHub only\n- #3 Free for all\n- #4 Self-hosted\n');
+    issue(1).body = issue(1).body!.replace('- #3 Free for all\n', '').replace('- #4 Self-hosted\n', '- #9 Later one\n- #4 Self-hosted\n- #7 Earlier one\n');
+    await decide(store, second.id, 'Free for members');
+    expect((await settled(store)).map((line) => line.ticket)).toEqual([2, 3, 4, 7, 9]);
   });
 
   it('collapses the several lines an older version left for a ticket into the one with the latest gist', async () => {
@@ -753,10 +789,10 @@ describe('GitHub issues backend: the claim rule', () => {
     expect(await refusal(store.claimTicket(ticket))).toBe('conflict');
 
     expect(issue(2).assignees).toEqual([OTHER]);
-    expect(issue(2).events).toEqual([
-      { event: 'assigned', assignee: OTHER },
-      { event: 'assigned', assignee: 'ada-example' },
-      { event: 'unassigned', assignee: 'ada-example' },
+    expect(issue(2).events.map(({ event, assignee, actor }) => ({ event, assignee, actor }))).toEqual([
+      { event: 'assigned', assignee: OTHER, actor: OTHER },
+      { event: 'assigned', assignee: 'ada-example', actor: 'ada-example' },
+      { event: 'unassigned', assignee: 'ada-example', actor: 'ada-example' },
     ]);
   });
 
@@ -1052,6 +1088,71 @@ describe('GitHub issues backend: lists that survive one damaged ticket', () => {
     expect(github.calls.filter((call) => call.includes('/comments'))).toEqual([`gh api repos/${PROJECT}/issues/comments?per_page=100&page=1`]);
     expect(github.calls.filter((call) => /issues\/\d+/.test(call))).toEqual([]);
   });
+
+  it('lists every answer of the open and closed tickets of a 30-ticket project once, with one comment listing', async () => {
+    const { store, github, ticket } = await projectWithTicket();
+    const others: TicketId[] = [];
+    for (let count = 2; count <= 30; count++) {
+      others.push((await store.createTicket(PROJECT, newTicket({ title: `Ticket ${count}` }))).id);
+    }
+    const [second, third, , fifth] = others;
+    const typed = await store.createAnswer(ticket, { question: 'Q2.1', text: 'GitHub', sources: ['S1', 'S4'], via: 'generic-agent', fromComment: null });
+    const turned = github.addComment(PROJECT, second.number, OTHER, 'Free for all');
+    const fromComment = await store.createAnswer(second, { question: 'Q3.2', text: 'Free for all', sources: [], via: 'github', fromComment: String(turned.id) });
+    const settled = await store.createAnswer(third, { question: 'Q4.1', text: 'Self-hosted', sources: ['S2'], via: null, fromComment: null });
+    await store.createDecision(third, { text: 'Self-hosted', gist: 'Self-hosted', sources: ['S2'], via: null });
+    await store.closeTicket(third);
+    const later = await store.createAnswer(ticket, { question: 'Q2.2', text: 'No', sources: ['S4'], via: null, fromComment: null });
+    await store.createDiscussion(ticket, { question: 'Q2.1', transcript: 'We talked', sessionFile: null, sources: ['S1'], via: null });
+    await store.mergeTicket(fifth, second);
+    github.addComment(PROJECT, fifth.number, OTHER, '<!-- grillo:answer -->\nwho: ben-example\n\nDamaged');
+    const forged = formatComment({ kind: 'answer', who: OTHER, when: START.toISOString(), sources: ['S9'], via: null, question: 'Q2.1', from: null, text: 'Forged' });
+    github.addComment(PROJECT, 1, OTHER, forged);
+    const pullRequest = github.addIssue(PROJECT, { title: 'Save', labels: ['wayfinder:grilling'], pullRequest: true });
+    github.addComment(PROJECT, pullRequest.number, OTHER, forged);
+    github.calls.length = 0;
+
+    const answers = await store.listProjectAnswers(PROJECT);
+
+    expect(answers).toEqual([typed, later, fromComment, settled]);
+    expect(answers.map(({ ticket: { number }, question, sources }) => [number, question, sources])).toEqual([
+      [2, 'Q2.1', ['S1', 'S4']],
+      [2, 'Q2.2', ['S4']],
+      [3, 'Q3.2', []],
+      [4, 'Q4.1', ['S2']],
+    ]);
+    expect(github.calls.filter((call) => call.includes('/comments'))).toEqual([`gh api repos/${PROJECT}/issues/comments?per_page=100&page=1`]);
+    expect(github.calls.filter((call) => /issues\/\d+/.test(call))).toEqual([]);
+    // The list of each of the four kinds, the repository (public or not) and the comment listing.
+    expect(github.calls).toHaveLength(6);
+  });
+
+  it('refuses the whole list when a page of the comment listing fails, and never hands back the pages before it', async () => {
+    const { store, github, ticket } = await projectWithTicket();
+    await store.createAnswer(ticket, plainAnswer());
+    for (let count = 0; count < 100; count++) {
+      github.addComment(PROJECT, 2, OTHER, `Remark ${count}`);
+    }
+    github.failNext(`GET repos/${PROJECT}/issues/comments`, 1);
+
+    expect(await refusal(store.listProjectAnswers(PROJECT))).toBe('backend');
+    expect(await store.listProjectAnswers(PROJECT)).toHaveLength(1);
+  });
+
+  it('reads a connected repository of more than 10,000 comments to its end: the answers and waiting comments after them are all there', async () => {
+    const { store, github, ticket } = await projectWithTicket();
+    const older = github.addIssue(PROJECT, { title: 'An issue from before Grillo' });
+    for (let count = 0; count < 10_100; count++) {
+      github.addComment(PROJECT, older.number, OTHER, 'An old remark');
+    }
+    const answer = await store.createAnswer(ticket, plainAnswer());
+    const waiting = github.addComment(PROJECT, 2, OTHER, 'Use GitHub');
+    github.calls.length = 0;
+
+    expect(await store.listProjectAnswers(PROJECT)).toEqual([answer]);
+    expect((await store.listProjectPickupComments(PROJECT)).map((comment) => comment.id)).toEqual([String(waiting.id)]);
+    expect(github.calls.filter((call) => call.includes('/issues/comments?'))).toHaveLength(2 * 102);
+  });
 });
 
 describe('GitHub issues backend: what GitHub hands back is checked', () => {
@@ -1175,6 +1276,7 @@ describe('GitHub issues backend: comments in a public repository', () => {
     expect(await store.listDecisions(ticket)).toEqual([]);
     expect(await store.listPickupComments(ticket)).toEqual([]);
     expect(await store.listProjectPickupComments(PROJECT)).toEqual([]);
+    expect(await store.listProjectAnswers(PROJECT)).toEqual([]);
     const read = await store.getTicket(ticket);
     expect(read.questions.map((question) => question.answered)).toEqual([false, false]);
     expect((await store.listTickets(PROJECT))[0]).toEqual(read);
@@ -1210,8 +1312,33 @@ describe('GitHub issues backend: comments in a public repository', () => {
     github.addComment(PROJECT, 2, 'org-stranger-example', 'A plain comment', 'MEMBER');
 
     expect(await store.listAnswers(ticket)).toEqual([]);
+    expect(await store.listProjectAnswers(PROJECT)).toEqual([]);
     expect(await store.listPickupComments(ticket)).toEqual([]);
     expect((await store.getTicket(ticket)).questions[0].answered).toBe(false);
+  });
+
+  it.each([
+    ['a public', true],
+    ['a private', false],
+  ])('gives in one call exactly the answers each ticket gives on its own, in %s repository', async (_case, isPublic) => {
+    const { github, repository, store, ticket } = await projectWithTicket();
+    repository.isPublic = isPublic;
+    const other = await store.createTicket(PROJECT, newTicket({ title: 'Pricing' }));
+    const forgedOnOther = forgedAnswer.replace('question: Q2.1', 'question: Q3.2');
+    await store.createAnswer(ticket, { question: 'Q2.2', text: 'No', sources: ['S3'], via: null, fromComment: null });
+    github.addComment(PROJECT, 2, 'owner-example', forgedAnswer, 'OWNER');
+    github.addComment(PROJECT, 2, OUTSIDER, forgedAnswer, 'NONE');
+    github.addComment(PROJECT, 2, 'org-stranger-example', forgedAnswer, 'MEMBER');
+    github.addComment(PROJECT, 3, OTHER, forgedOnOther, 'MEMBER');
+    github.addComment(PROJECT, 3, 'collaborator-example', forgedOnOther, 'COLLABORATOR');
+    github.addComment(PROJECT, 3, OUTSIDER, forgedOnOther, 'CONTRIBUTOR');
+    await store.createDecision(other.id, { text: 'Paid', gist: 'Paid', sources: [], via: null });
+    await store.closeTicket(other.id);
+
+    const oneByOne = [...(await store.listAnswers(ticket)), ...(await store.listAnswers(other.id))];
+
+    expect(await store.listProjectAnswers(PROJECT)).toEqual(oneByOne);
+    expect(oneByOne).toHaveLength(isPublic ? 4 : 7);
   });
 
   it('stops at a members file it cannot read: no organisation member is counted by default', async () => {

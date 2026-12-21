@@ -1,12 +1,13 @@
 /**
  * The live grilling session on the host's laptop (PRD section 4.5 items 1-5, section 7 recording consent): who is
- * present, the consent tick, one recording switch that turns audio slices into the session transcript file, and a
+ * present, the consent tick, a recording that starts, pauses and resumes and turns audio slices into the session
+ * transcript file (it knows whether it records, is paused by a person or stopped by itself, and since when), and a
  * per-agent channel that writes the live transcript into an agent's input box and types the protocol messages of
  * `resources/skills/README.md`. A chat agent has no input box: its transcript is held here and goes out with the
  * next protocol message, as one chat message.
  */
 import type { AgentId } from '../../../shared/agents';
-import type { AudioSlice } from '../../../shared/audio';
+import { type AudioSlice, type CaptureSource, isCaptureSource, SLICE_SECONDS } from '../../../shared/audio';
 import type { Unsubscribe } from '../../../shared/ipc';
 import {
   type AgentMode,
@@ -14,11 +15,14 @@ import {
   jumpLine,
   modeLine,
   presentLine,
+  type SeenOutcome,
   sessionLine,
   SessionError,
   type SessionState,
   SKIP,
   type SliceCounts,
+  type StopReason,
+  type TranscriptEntry,
   USE_IT,
   type QuestionAtHand,
 } from '../../../shared/session';
@@ -29,7 +33,11 @@ import type { Consent, GrillingSession } from '../../store/types';
 import { type AgentRuntime, ENTER_AFTER_QUIET_MS } from '../agents/runtime';
 import type { SliceListener } from '../audio/slices';
 import type { Transcriber } from '../transcription/transcriber';
+import { createHandOvers, type HandOver, type HandOvers } from './hand-overs';
 import type { TicketHold } from './holds';
+import { type Halt, halted, NOT_STARTED, PAUSED, type Recording, recordingFacts, resumed } from './recording';
+import { isSilenceFiller } from './silence';
+import type { ReleaseTickets } from './ticket-release';
 
 /**
  * How long the slice at the head of the stream may take to transcribe before it is left out, so one outlier never
@@ -40,6 +48,8 @@ export const OUTLIER_AFTER_MS = 15_000;
 export const LINE_BREAK = '\n';
 const ENTER = '\r';
 const TRANSCRIPT_LINE_SEPARATOR = '\n';
+/** The sound source of a meeting until the host picks another: the room microphone. */
+const DEFAULT_SOURCE: CaptureSource = 'microphone';
 /** Everything a terminal reads as a key press or an escape code rather than text, line breaks included. */
 // eslint-disable-next-line no-control-regex -- the point is to find control characters
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/g;
@@ -55,8 +65,11 @@ export interface SessionHostDeps {
   /** Where captured slices arrive in main (`audioSlices`). */
   slices: { subscribe(listener: SliceListener): Unsubscribe };
   transcriber: Transcriber;
-  /** Nothing is typed or sent to an agent before its `ready` resolves. */
-  agents: Pick<AgentRuntime, 'choice' | 'write' | 'send' | 'list' | 'ready'>;
+  /**
+   * Nothing is typed or sent to an agent before its `ready` resolves, and nothing is typed into a choice menu on its
+   * screen: a control line dismisses the menu first, and transcript lines wait until it has gone.
+   */
+  agents: Pick<AgentRuntime, 'choice' | 'write' | 'send' | 'list' | 'ready' | 'showsMenu' | 'dismissMenu' | 'menuClosed'>;
   /**
    * Told the words a chat agent's channel holds each time they change, for its chat view's box: `''` once none are
    * held, with `sent` true when a protocol message took the whole box (the view then empties it).
@@ -66,23 +79,60 @@ export interface SessionHostDeps {
   sliceHeard?(): void;
   /** The tickets the session's grilling agents hold in a project folder (`readTicketHolds`); none when left out. */
   holds?(folder: string, sessionId: string): Promise<readonly TicketHold[]>;
+  /** A meeting agent's outcomes file in the session, as written so far (`readOutcomes`); nothing when left out. */
+  outcomes?(folder: string, sessionId: string, agentId: AgentId): Promise<string | undefined>;
+  /** Told each outcome once, the first time the host reads it, for the screens to show. */
+  outcomeSeen?(agentId: AgentId, outcome: SeenOutcome): void;
+  /** Releases on the store the tickets the session's meeting agents still hold when it ends; none when left out. */
+  releaseTickets?: ReleaseTickets;
+  /**
+   * Told when the session changed before a call has answered: a meeting that ends says recording stopped and every
+   * agent off at once, before it spends seconds releasing the tickets still held.
+   */
+  changed?(): void;
+  /** Told what went wrong outside any call, for the screens to show: the held tickets could not be read. */
+  report?(message: string): void;
+  /** The clock the recording state and the line times read; the computer's when left out. */
+  now?(): Date;
 }
 
 /** One host's session. Every refusal is a `SessionError`. */
 export interface SessionHost {
-  /** Creates the session file, named by the moment it starts, and tells every open channel about it. */
+  /** Creates the session file, named by the moment it starts, and closes every channel: each agent starts it off. */
   startSession(project: string): Promise<SessionState>;
   /** Replaces the list of members present, in the session file too. */
   setPresent(logins: string[]): Promise<void>;
   /** The host ticks "everyone here agreed"; recorded once, with the login and the time. */
   tickConsent(login: string): Promise<void>;
-  /** On (only after consent): slices are transcribed into the file. Off resolves once the file holds them all. */
+  /** Kept for existing callers: on starts the recording (only after consent) or resumes it, off pauses it. */
   setRecording(on: boolean): Promise<void>;
-  /** Stops the recording, closes every channel and forgets the session. */
+  /**
+   * A person pauses the recording; resolves once the file holds every slice heard. Each agent keeps its answer mode
+   * and the words held for it. Changes nothing unless the meeting records.
+   */
+  pause(): Promise<void>;
+  /**
+   * Recording goes on after a pause or a stop by itself (or starts, only after consent): slices are transcribed into
+   * the file again, and the stretch not recorded becomes a marker in the line list. Answers at once, even while
+   * slices heard before the halt still wait for the speech model.
+   */
+  resume(): Promise<void>;
+  /**
+   * The window reports that its capture ended by itself, and which sound stopped arriving. Resolves once the file
+   * holds every slice heard. Changes nothing unless the meeting records.
+   */
+  captureStopped(reason: StopReason): Promise<void>;
+  /** Picks the sound source the meeting records next; refused while it records. */
+  setSource(source: CaptureSource): Promise<void>;
+  /** Stops the recording, closes every channel, says so at once (`changed`), then releases tickets and forgets the session. */
   endSession(): Promise<void>;
-  /** Open: each transcribed slice is written into the agent's input box, without Enter. */
+  /**
+   * Open: each transcribed slice is written into the agent's input box, without Enter. Opening is refused
+   * (`not-recording`) unless the meeting records and is not ending; closing works at any time. A channel opened
+   * stays open over a pause of the same meeting, and every channel closes when a meeting ends or starts.
+   */
   setChannel(agentId: AgentId, open: boolean): Promise<void>;
-  /** The agents whose channel is open, in opening order, with or without a session running. */
+  /** The agents whose channel is open, in opening order. */
   channels(): AgentId[];
   /** Types `session: <file>` into a meeting agent, channel open or not; once per agent and session. */
   tellSession(agentId: AgentId): Promise<void>;
@@ -110,14 +160,22 @@ export interface SessionHost {
   state(): SessionState | null;
   /**
    * The ticket a meeting agent works on: the newest it holds in this session (`grillo-meeting`, "Holding a ticket
-   * in this session"). Null before a session, or while the agent holds none.
+   * in this session"). Null before a session, or while the agent holds none. This call and the two below each read
+   * afresh what the agent handed the screen: an outcome any of them reads first is announced once and counted.
    */
   ticketAtHand(agentId: AgentId): Promise<number | null>;
   /**
-   * The question a meeting agent says it asks on its ticket at hand (`resources/skills/README.md`, Agent-to-screen
-   * protocol). Null before a session, while it holds no ticket, or until it has said.
+   * The question a meeting agent says it asks on its ticket at hand, with its code, the answers it offers and the
+   * moment the host first saw it (`resources/skills/README.md`, Agent-to-screen protocol). Null before a session,
+   * while it holds no ticket, or until it has said; anything malformed counts as not said.
    */
   questionAtHand(agentId: AgentId): Promise<QuestionAtHand | null>;
+  /**
+   * The last thing a meeting agent says happened in this meeting, with the moment the host first saw it: an answer
+   * recorded or not (and why), a question skipped, or, while it holds no ticket, that nothing fits the people here or
+   * that everything for them is answered. Null before a session or until it has said.
+   */
+  lastOutcome(agentId: AgentId): Promise<SeenOutcome | null>;
 }
 
 interface RunningSession {
@@ -127,10 +185,17 @@ interface RunningSession {
   date: string;
   present: string[];
   consent: Consent | null;
-  transcriptLines: string[];
+  /** The line list: the spoken lines in the order heard, and the markers between them. */
+  entries: TranscriptEntry[];
   /** The transcript as the file last held it. */
   savedTranscript: string;
   slices: SliceCounts;
+  recording: Recording;
+  source: CaptureSource;
+  /** When the last slice that held speech arrived, as an ISO time. */
+  lastSpeechAt: string | null;
+  /** What the meeting agents handed the screen in this meeting, and the questions counted from it. */
+  handOvers: HandOvers;
 }
 
 interface AgentBox {
@@ -145,6 +210,8 @@ interface AgentBox {
   edited: { text: string; covers: number } | undefined;
   /** The session file this agent has been told about. */
   toldSession: string | undefined;
+  /** Transcript lines heard while a choice menu showed on a terminal agent's screen, typed in order once it has gone. */
+  heldLines: string[];
   /** Writes to this agent, one after another, so a control line is never overtaken by a slice. */
   queue: Promise<void>;
 }
@@ -161,7 +228,7 @@ function messageOf(error: unknown): string {
 function outcomeOf(text: unknown): SliceOutcome {
   if (typeof text !== 'string') return DROPPED;
   const line = text.replace(NON_SPEECH_MARKER, ' ').replace(CONTROL_CHARACTERS, ' ').replace(WHITESPACE, ' ').trim();
-  return line === '' ? { kind: 'silent' } : { kind: 'text', line };
+  return line === '' || isSilenceFiller(line) ? { kind: 'silent' } : { kind: 'text', line };
 }
 
 function isConsent(value: unknown): value is Consent {
@@ -227,10 +294,14 @@ async function withinOutlierLimit(transcriber: Transcriber, pcm: Int16Array): Pr
 export function createSessionHost(deps: SessionHostDeps): SessionHost {
   let session: RunningSession | undefined;
   let starting = false;
+  /** True from the moment `endSession` is called until it has answered. */
+  let ending = false;
   const boxes = new Map<AgentId, AgentBox>();
   /** The agents whose channel is open, in opening order. */
   const channels: AgentId[] = [];
+  const now = deps.now ?? (() => new Date());
 
+  /** Set exactly while the session's recording state is `recording`. */
   let stopListening: Unsubscribe | undefined;
   let heardThisRecording = new Set<string>();
   /** Every slice heard, in order; each link settles once its text is in the transcript or it was left out. */
@@ -251,8 +322,11 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     return result;
   }
 
+  /** The spoken lines only: the markers never reach the session file. */
   function transcriptOf(current: RunningSession): string {
-    return current.transcriptLines.join(TRANSCRIPT_LINE_SEPARATOR);
+    return current.entries
+      .flatMap((entry) => (entry.kind === 'line' ? [entry.text] : []))
+      .join(TRANSCRIPT_LINE_SEPARATOR);
   }
 
   /** Writes the whole transcript; a failure is kept quiet here and shows as an unsaved transcript. */
@@ -276,15 +350,33 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     }
   }
 
-  /** The agent's ticket at hand: the newest it holds in this session; none before a session or a hold. */
-  async function newestHold(agentId: AgentId): Promise<TicketHold | undefined> {
+  /** The agent's outcomes file; one that cannot be read says nothing, and the meeting goes on. */
+  async function writtenOutcomes(folder: string, sessionId: string, agentId: AgentId): Promise<string | undefined> {
+    try {
+      return await deps.outcomes?.(folder, sessionId, agentId);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * What the agent hands the screen now, read from its hold folders and its outcomes file in its project folder; none
+   * before a session, or when the session ended while they were read. An outcome read for the first time is announced.
+   */
+  async function handOverOf(agentId: AgentId): Promise<HandOver | undefined> {
     const agent = deps.agents.list().find(({ id }) => id === agentId);
     if (agent === undefined) throw new SessionError('unknown-agent', `No running agent with id '${String(agentId)}'`);
     const { holds } = deps;
-    if (!session || !holds) return undefined;
-    const { id } = session;
-    const held = await fromStore('Grillo could not read the tickets held in this session', () => holds(agent.folder, id));
-    return held.filter((hold) => hold.agentId === agentId).sort((a, b) => b.heldAt - a.heldAt)[0];
+    const current = session;
+    if (!current || !holds) return undefined;
+    const [held, written] = await Promise.all([
+      fromStore('Grillo could not read the tickets held in this session', () => holds(agent.folder, current.id)),
+      writtenOutcomes(agent.folder, current.id, agentId),
+    ]);
+    if (session !== current) return undefined;
+    const handOver = current.handOvers.read(agentId, held.filter((hold) => hold.agentId === agentId), written, now());
+    for (const outcome of handOver.newOutcomes) deps.outcomeSeen?.(agentId, outcome);
+    return handOver;
   }
 
   function knownBox(agentId: AgentId): AgentBox {
@@ -301,6 +393,7 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
         draft: [],
         edited: undefined,
         toldSession: undefined,
+        heldLines: [],
         // Every write waits behind the agent's readiness, so nothing lands in a start-up question.
         queue: deps.agents.ready(agentId).catch(() => undefined),
       };
@@ -313,6 +406,13 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     box.open = false;
     const at = channels.indexOf(box.id);
     if (at >= 0) channels.splice(at, 1);
+  }
+
+  function closeEveryChannel(): void {
+    for (const id of [...channels]) {
+      const box = boxes.get(id);
+      if (box) closeChannel(box);
+    }
   }
 
   function inBox<T>(box: AgentBox, write: () => T | Promise<T>): Promise<T> {
@@ -390,6 +490,12 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
         await sendChatMessage(box, controlLine);
         return;
       }
+      try {
+        await deps.agents.dismissMenu(box.id);
+      } catch (error) {
+        throw agentGone(box, error);
+      }
+      typeHeldLines(box);
       typeOrRefuse(box, box.holdsText ? LINE_BREAK + controlLine : controlLine);
       // Claude Code swallows an Enter that arrives before it has echoed the text typed just before it.
       await delay(ENTER_AFTER_QUIET_MS);
@@ -409,6 +515,68 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     sendSessionLine(box, current).catch(() => undefined);
   }
 
+  /** Types a transcript line into a terminal agent's input box, below the lines already there; false once it has gone. */
+  function typeLine(box: AgentBox, line: string): boolean {
+    try {
+      deps.agents.write(box.id, box.holdsText ? LINE_BREAK + line : line);
+      box.holdsText = true;
+      return true;
+    } catch {
+      closeChannel(box);
+      return false;
+    }
+  }
+
+  /**
+   * Types the lines held while a menu showed, in order. They were heard while the channel was open, so they go even if
+   * it has closed since: without the menu they would already be in the input box.
+   */
+  function typeHeldLines(box: AgentBox): void {
+    const held = box.heldLines;
+    box.heldLines = [];
+    for (const line of held) {
+      if (!typeLine(box, line)) return;
+    }
+  }
+
+  /** Once the menu has gone, the held lines are typed, in line with the box's other writes; a new menu holds them again. */
+  function typeHeldLinesOnceMenuCloses(box: AgentBox): void {
+    deps.agents.menuClosed(box.id).then(
+      () =>
+        inBox(box, () => {
+          if (box.heldLines.length === 0) return;
+          if (menuShows(box)) typeHeldLinesOnceMenuCloses(box);
+          else typeHeldLines(box);
+        }),
+      () => undefined,
+    );
+  }
+
+  function menuShows(box: AgentBox): boolean {
+    try {
+      return deps.agents.showsMenu(box.id);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * A transcript line for a terminal agent: typed into its input box, or, while a choice menu shows (or lines held for
+   * one still wait), held so it never lands in the menu as an answer.
+   */
+  function deliverLine(box: AgentBox, line: string): void {
+    if (box.heldLines.length > 0) {
+      box.heldLines.push(line);
+      return;
+    }
+    if (menuShows(box)) {
+      box.heldLines.push(line);
+      typeHeldLinesOnceMenuCloses(box);
+      return;
+    }
+    typeLine(box, line);
+  }
+
   function writeSliceToChannels(line: string): void {
     for (const id of [...channels]) {
       const box = boxes.get(id);
@@ -419,19 +587,16 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
           setDraft(box, [...box.draft, line]);
           return;
         }
-        try {
-          deps.agents.write(id, box.holdsText ? LINE_BREAK + line : line);
-          box.holdsText = true;
-        } catch {
-          closeChannel(box);
-        }
+        deliverLine(box, line);
       });
     }
   }
 
-  function apply(current: RunningSession, outcome: SliceOutcome): void {
+  /** What became of a slice that arrived at `heardAt`: a spoken line, a gap marker, or nothing for silence. */
+  function apply(current: RunningSession, outcome: SliceOutcome, heardAt: string): void {
     if (outcome.kind === 'dropped') {
       current.slices.dropped += 1;
+      current.entries.push({ kind: 'gap', at: heardAt });
       return;
     }
     if (outcome.kind === 'silent') {
@@ -439,7 +604,8 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
       return;
     }
     current.slices.transcribed += 1;
-    current.transcriptLines.push(outcome.line);
+    current.entries.push({ kind: 'line', text: outcome.line, at: heardAt });
+    current.lastSpeechAt = heardAt;
     void writeTranscript(current);
     writeSliceToChannels(outcome.line);
   }
@@ -449,20 +615,62 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     if (heardThisRecording.has(key)) return;
     heardThisRecording.add(key);
     current.slices.heard += 1;
+    const heardAt = now().toISOString();
     const outcome = withinOutlierLimit(deps.transcriber, slice.pcm);
-    stream = stream.then(async () => apply(current, await outcome)).catch(() => undefined);
+    stream = stream.then(async () => apply(current, await outcome, heardAt)).catch(() => undefined);
     deps.sliceHeard?.();
   }
 
-  async function stopRecording(current: RunningSession): Promise<void> {
+  /**
+   * Recording starts, or goes on after a pause or a stop by itself: slices are heard again at once, numbered from 0.
+   * The stretch not recorded becomes a marker in the line list, behind every line heard before it; slices from before
+   * the halt may still be with the speech model, and the window opens its capture on this answer, so it never waits
+   * for them.
+   */
+  function record(current: RunningSession): void {
+    if (ending) throw new SessionError('no-session', 'The meeting is ending: start a new one to record');
+    if (!current.consent) {
+      throw new SessionError('no-consent', 'Record stays disabled until the host ticks "everyone here agreed"');
+    }
+    if (stopListening) return;
+    const { recording, marker } = resumed(current.recording, now().getTime());
+    current.recording = recording;
+    heardThisRecording = new Set();
+    stopListening = deps.slices.subscribe((slice) => hear(current, slice));
+    if (marker !== undefined) stream = stream.then(() => void current.entries.push(marker));
+  }
+
+  /** Recording halts, by a person or by itself; resolves once the file holds every slice heard. */
+  async function halt(current: RunningSession, as: Halt): Promise<void> {
     if (stopListening) {
       stopListening();
       stopListening = undefined;
+      current.recording = halted(current.recording, now().getTime(), as);
     }
     await saveTranscript(current);
   }
 
+  /**
+   * The tickets the session's meeting agents still hold as it ends, released on the store: in each running agent's
+   * project folder, the holds of this session. A failure is reported, never thrown: the session ends all the same.
+   */
+  async function releaseLeftTickets(current: RunningSession): Promise<void> {
+    const { holds, releaseTickets } = deps;
+    if (!holds || !releaseTickets) return;
+    const folders = new Set(deps.agents.list().map((agent) => agent.folder));
+    const tickets: number[] = [];
+    for (const folder of folders) {
+      try {
+        tickets.push(...(await holds(folder, current.id)).map((hold) => hold.ticket));
+      } catch (error) {
+        deps.report?.(`Grillo could not read the tickets the meeting agents held, to release them: ${messageOf(error)}`);
+      }
+    }
+    await releaseTickets(current.project, tickets);
+  }
+
   function snapshot(current: RunningSession): SessionState {
+    const { heard, transcribed, silent, dropped } = current.slices;
     return {
       project: current.project,
       id: current.id,
@@ -470,10 +678,15 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
       date: current.date,
       present: [...current.present],
       consent: current.consent ? { ...current.consent } : null,
-      recording: stopListening !== undefined,
+      ...recordingFacts(current.recording, now().getTime()),
       channels: [...channels],
       transcript: transcriptOf(current),
       slices: { ...current.slices },
+      source: current.source,
+      lines: current.entries.map((entry) => ({ ...entry })),
+      lastSpeechAt: current.lastSpeechAt,
+      waitingSeconds: (heard - transcribed - silent - dropped) * SLICE_SECONDS,
+      questions: current.handOvers.counts(),
     };
   }
 
@@ -495,15 +708,17 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
           date: created.date,
           present: [...created.present],
           consent: created.consent,
-          transcriptLines: [],
+          entries: [],
           savedTranscript: '',
           slices: { heard: 0, transcribed: 0, silent: 0, dropped: 0 },
+          recording: NOT_STARTED,
+          source: DEFAULT_SOURCE,
+          lastSpeechAt: null,
+          handOvers: createHandOvers(),
         };
         session = current;
-        for (const id of channels) {
-          const box = boxes.get(id);
-          if (box) tellSession(box, current);
-        }
+        // Nobody hears a meeting they were not turned on in: every agent starts it off.
+        closeEveryChannel();
         return snapshot(current);
       } finally {
         starting = false;
@@ -541,27 +756,51 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     async setRecording(on) {
       const current = running();
       if (typeof on !== 'boolean') throw new SessionError('invalid', 'The recording switch is on or off');
-      if (!on) {
-        await stopRecording(current);
-        return;
+      if (on) record(current);
+      else await halt(current, PAUSED);
+    },
+
+    async pause() {
+      await halt(running(), PAUSED);
+    },
+
+    async resume() {
+      record(running());
+    },
+
+    async captureStopped(reason) {
+      const current = running();
+      if (!isCaptureSource(reason)) {
+        throw new SessionError('invalid', `'${String(reason)}' is not a stop reason: microphone or call`);
       }
-      if (!current.consent) {
-        throw new SessionError('no-consent', 'Record stays disabled until the host ticks "everyone here agreed"');
+      await halt(current, { state: 'stopped', reason });
+    },
+
+    async setSource(source) {
+      const current = running();
+      if (!isCaptureSource(source)) {
+        throw new SessionError('invalid', `'${String(source)}' is not a sound source: microphone or call`);
       }
-      if (stopListening) return;
-      heardThisRecording = new Set();
-      stopListening = deps.slices.subscribe((slice) => hear(current, slice));
+      if (stopListening) throw new SessionError('recording', 'Pause the recording to change the sound source');
+      current.source = source;
     },
 
     async endSession() {
       const current = running();
-      await stopRecording(current);
-      for (const id of [...channels]) {
-        const box = boxes.get(id);
-        if (box) closeChannel(box);
+      ending = true;
+      try {
+        await halt(current, PAUSED);
+        closeEveryChannel();
+        deps.changed?.();
+        await releaseLeftTickets(current);
+        await storeQueue;
+        // No sound outlives the meeting it was heard for, whatever happened while it ended.
+        stopListening?.();
+        stopListening = undefined;
+        session = undefined;
+      } finally {
+        ending = false;
       }
-      await storeQueue;
-      session = undefined;
     },
 
     async setChannel(agentId, open) {
@@ -572,6 +811,9 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
         return;
       }
       const box = knownBox(agentId);
+      if (!session || !stopListening || ending) {
+        throw new SessionError('not-recording', 'An agent hears the meeting only while it is being recorded');
+      }
       if (!box.open) {
         box.open = true;
         channels.push(box.id);
@@ -666,11 +908,13 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
       return session ? snapshot(session) : null;
     },
     async ticketAtHand(agentId) {
-      return (await newestHold(agentId))?.ticket ?? null;
+      return (await handOverOf(agentId))?.ticket ?? null;
     },
     async questionAtHand(agentId) {
-      const hold = await newestHold(agentId);
-      return hold?.question ? { ticket: hold.ticket, ...hold.question } : null;
+      return (await handOverOf(agentId))?.question ?? null;
+    },
+    async lastOutcome(agentId) {
+      return (await handOverOf(agentId))?.outcome ?? null;
     },
   };
 }
