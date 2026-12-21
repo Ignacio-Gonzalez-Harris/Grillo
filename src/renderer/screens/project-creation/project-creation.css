@@ -1,5 +1,5 @@
 /*
- * Project creation and invites, ported from the UX prototype's screen-project-creation
+ * The New project steps and the page after joining a project, ported from the UX prototype's screen-project-creation
  * (docs/ux/prototypes/grillo/index.html). The prototype's helper classes this screen needs, kept under
  * .project-creation so no other screen is touched. Every colour, spacing, radius and size comes from theme/tokens.css.
  */
@@ -36,7 +36,7 @@
 .project-creation .tag.none { background: var(--color-tag-none); }
 .project-creation .tag-remove { font: inherit; border: 0; background: none; padding: 0; color: var(--color-text-muted); cursor: pointer; }
 
-/* ---------- Rows: projects, invitations, sections, members and the creating steps ---------- */
+/* ---------- Rows: repositories, sections, members and the creating steps ---------- */
 .project-creation .rows .grow { flex: 1; min-width: 0; }
 .project-creation .rows > li.selected { background: var(--color-accent-soft); border-radius: var(--radius-s); padding-left: var(--space-2); padding-right: var(--space-2); }
 .project-creation .rows.card { padding: 0 var(--space-4); }
@@ -53,7 +53,7 @@
 .project-creation .note.err { background: var(--color-danger-soft); }
 .project-creation .note.ok { background: var(--color-success-soft); }
 
-/* ---------- The guided family: page heads, the stepper, page buttons, the ways in and the review ---------- */
+/* ---------- The guided family: page heads, the stepper, page buttons and the review ---------- */
 .project-creation .page-head { display: grid; gap: var(--space-1); }
 .project-creation .page-head h3 { margin: 0; font-size: var(--font-size-xl); }
 .project-creation .page-head h3:focus { outline: none; }
@@ -64,8 +64,6 @@
 .project-creation .stepper li.done { background: var(--color-success-soft); color: var(--color-success); }
 .project-creation .stepper li[aria-current="step"] { background: var(--color-accent); color: var(--color-text-on-accent); }
 .project-creation .page-actions { justify-content: flex-end; }
-.project-creation .way-ins { border-top: var(--border-width) solid var(--color-divider); padding-top: var(--space-3); }
-.project-creation .way-in { display: grid; gap: var(--space-1); justify-items: start; }
 .project-creation .answers { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-3); margin: 0; font-size: var(--font-size-s); }
 .project-creation .answers dt { color: var(--color-text-muted); }
 .project-creation .answers dd { margin: 0; overflow-wrap: anywhere; }

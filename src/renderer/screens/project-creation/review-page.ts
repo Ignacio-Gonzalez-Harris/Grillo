@@ -82,12 +82,12 @@ function peopleAnswers(ctx: WizardContext): StepAnswers {
   const login = drafts.invite.trim();
   if (allowed && login !== '') extra.push(el('p', 'reason m0', [`You typed ${login} but did not press Invite, so ${login} will not be invited.`]));
   const domain = drafts.domain.trim();
-  if (domain !== '') extra.push(el('p', 'reason m0', [`You typed ${domain} but did not press Add domain, so it will not be saved.`]));
+  if (domain !== '') extra.push(el('p', 'reason m0', [`You typed ${domain} but did not press Add subject, so it will not be saved.`]));
   return {
     rows: [
       ['You', myLogin ?? 'You'],
       ['Your role', form.role.trim() || 'Not set yet'],
-      ['Your domains', form.domains.join(', ') || 'None yet'],
+      ['Your subjects', form.domains.join(', ') || 'None yet'],
       ['Invited', allowed ? form.invites.join(', ') || 'Nobody yet' : 'Nobody: inviting needs admin rights'],
     ],
     extra,

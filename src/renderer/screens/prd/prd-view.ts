@@ -25,7 +25,7 @@ import { dayOf, exportFile, versionTitle, type ExportFile, type ExportFormat } f
 import { renderPrdVersion } from './render';
 import { scoreBadge, scoreCard, startScore, workingScorers } from './score/score';
 
-/** The screen and parameters "Edit structure and regenerate" opens: the structure editor on the project screen. */
+/** The screen and parameters "Edit structure and regenerate" opens: the structure editor on the New project screen. */
 export const STRUCTURE_EDITOR = { screenId: 'project-creation', view: 'structure' } as const;
 /** The map screen "Open the map" opens. */
 export const MAP_SCREEN = 'map';

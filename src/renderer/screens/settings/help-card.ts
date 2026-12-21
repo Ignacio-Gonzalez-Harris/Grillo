@@ -1,6 +1,6 @@
 import { button, element, list } from '../../theme/components';
+import { copyButton } from '../../theme/copy-button';
 import { card, type Card } from './card';
-import { copyButton } from './copy-button';
 import { outsideLink } from './outside-link';
 
 /** The "Stuck?" part of the published download site (`site/index.html`, deployed by GitHub Pages). */

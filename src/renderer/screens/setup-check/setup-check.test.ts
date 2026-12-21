@@ -194,7 +194,7 @@ describe('setup check screen: the requirement rows', () => {
     expect(rowNamed(el, CLAUDE)?.querySelector('code')?.textContent).toBe('claude auth login');
   });
 
-  it('shows the login, name and email when all is green, and Continue opens the project screen', async () => {
+  it('shows the login, name and email when all is green, and Continue opens Projects', async () => {
     const el = await open(fakeGrillo().grillo);
 
     const account = rowNamed(el, ACCOUNT);
@@ -206,7 +206,7 @@ describe('setup check screen: the requirement rows', () => {
     ]);
     expect(buttonNamed(el, 'Check again')).toBeUndefined();
     continueButton(el)?.click();
-    expect(navigate).toHaveBeenCalledWith('project-creation');
+    expect(navigate).toHaveBeenCalledWith('projects');
   });
 
   it('stores that setup is finished when Continue is pressed, and only then', async () => {
@@ -220,14 +220,14 @@ describe('setup check screen: the requirement rows', () => {
     expect(fake.calls('settings:set')).toEqual([{ key: 'setupFinished', value: true }]);
   });
 
-  it('still opens the project screen when the setting cannot be stored', async () => {
+  it('still opens Projects when the setting cannot be stored', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const el = await open(fakeGrillo({ 'settings:set': () => Promise.reject(new Error('disk full')) }).grillo);
 
     continueButton(el)?.click();
     await flush();
 
-    expect(navigate).toHaveBeenCalledWith('project-creation');
+    expect(navigate).toHaveBeenCalledWith('projects');
     expect(warn).toHaveBeenCalledWith('Grillo could not store that setup is finished; it opens on Setup next time.', expect.any(Error));
     warn.mockRestore();
   });

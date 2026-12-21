@@ -7,9 +7,9 @@
 import type { GrilloApi } from '../../../shared/ipc';
 import type { ModelDownloadProgress } from '../../../shared/transcription';
 import { badge, button, element, errorCard, loadingLine, tickBadge, type Content } from '../../theme/components';
+import { copyButton } from '../../theme/copy-button';
 import { readDownloadProgress, readModelUpdateStatus } from '../setup-check/answers';
 import { card, type Card } from './card';
-import { copyButton } from './copy-button';
 
 const BYTES_PER_MB = 1_000_000;
 

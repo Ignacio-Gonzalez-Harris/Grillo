@@ -109,9 +109,9 @@ describe('the header: its four variants', () => {
 
   it("adds the member's name, Help and Settings with no project open, and the project button in a project", async () => {
     const fake = fakeGrillo();
-    const root = start(registry(screen('project-creation'), screen('map')), fake.grillo);
+    const root = start(registry(screen('projects'), screen('map')), fake.grillo);
 
-    shell?.navigate('project-creation');
+    shell?.navigate('projects');
     await flush();
     expect(shown(root)).toEqual(['logo', 'Grillo', '|', 'Sample Member', 'Help', 'Settings']);
     expect(root.querySelector<HTMLElement>('.app-header .person')?.title).toBe('GitHub name: member-a');
@@ -141,7 +141,7 @@ describe('the header: its four variants', () => {
   });
 
   it('closes the New project steps onto the project list when the screen gives no Close of its own', async () => {
-    const projects = screen('project-creation');
+    const projects = screen('projects');
     const steps = screen('sample-steps', { mount: vi.fn((_el, _params, context: ShellContext) => context.setHeader?.({ variant: 'wizard', title: 'New project' })) });
     const root = start(registry(steps, projects), fakeGrillo().grillo);
     shell?.navigate('sample-steps');
@@ -154,7 +154,7 @@ describe('the header: its four variants', () => {
   });
 
   it('gives a screen that declares the New project header but never fills it its own title and a Close to the project list', () => {
-    const projects = screen('project-creation');
+    const projects = screen('projects');
     const root = start(registry(screen('sample-steps', { header: 'wizard' }), projects), fakeGrillo().grillo);
 
     shell?.navigate('sample-steps');
@@ -167,12 +167,12 @@ describe('the header: its four variants', () => {
   it('opens a screen with the header it declares, and ignores a header call from a screen already left', async () => {
     let leftContext: ShellContext | undefined;
     const first = screen('sample-first', { header: 'first-run', mount: vi.fn((_el, _params, context: ShellContext) => void (leftContext = context)) });
-    const root = start(registry(first, screen('project-creation')), fakeGrillo().grillo);
+    const root = start(registry(first, screen('projects')), fakeGrillo().grillo);
 
     shell?.navigate('sample-first');
     expect(shown(root)).toEqual(['logo', 'Grillo']);
 
-    shell?.navigate('project-creation');
+    shell?.navigate('projects');
     leftContext?.setHeader?.({ variant: 'wizard', title: 'Too late' });
     await flush();
 
@@ -181,22 +181,22 @@ describe('the header: its four variants', () => {
 
   it("leaves the member's name out when GitHub cannot say who it is, and asks again on the next screen", async () => {
     const identity = vi.fn<Handler>().mockRejectedValueOnce(new Error('made-up failure')).mockResolvedValue(MEMBER);
-    const root = start(registry(screen('project-creation')), fakeGrillo({ 'tools:identity': identity }).grillo);
+    const root = start(registry(screen('projects')), fakeGrillo({ 'tools:identity': identity }).grillo);
 
-    shell?.navigate('project-creation');
+    shell?.navigate('projects');
     await flush();
     expect(shown(root)).toEqual(['logo', 'Grillo', '|', 'Help', 'Settings']);
 
-    shell?.navigate('project-creation');
+    shell?.navigate('projects');
     await flush();
     expect(shown(root)).toContain('Sample Member');
   });
 
   it("names a member with no name on GitHub by their login", async () => {
     const noName = { ok: true, identity: { login: 'member-b', name: null, email: null } };
-    const root = start(registry(screen('project-creation')), fakeGrillo({ 'tools:identity': () => noName }).grillo);
+    const root = start(registry(screen('projects')), fakeGrillo({ 'tools:identity': () => noName }).grillo);
 
-    shell?.navigate('project-creation');
+    shell?.navigate('projects');
     await flush();
 
     expect(shown(root)).toContain('member-b');
@@ -227,7 +227,7 @@ describe('the header: the project button', () => {
     ['the project answer is about another project', { 'store:getProject': () => project(PROJECT_B, 'Sample project 2') }, PROJECT_A],
     ['the closed state is not yes or no', { 'store:getProject': () => stored({ id: PROJECT_A, name: 'Sample project 1', archived: 'no' }) }, 'Sample project 1'],
   ])('stays usable when %s: the name falls back and no pill is shown', async (_case, overrides, name) => {
-    const projects = screen('project-creation');
+    const projects = screen('projects');
     const root = start(registry(screen('map'), projects), fakeGrillo(overrides).grillo);
 
     shell?.navigate('map', { project: PROJECT_A });
@@ -317,11 +317,11 @@ describe('the header: the project button', () => {
   });
 
   it("is absent outside a project and on an agent's page that names no project", async () => {
-    const root = start(registry(screen('map'), screen('project-creation'), screen('setup-check'), screen('agent-tab')), fakeGrillo().grillo);
+    const root = start(registry(screen('map'), screen('projects'), screen('setup-check'), screen('agent-tab')), fakeGrillo().grillo);
 
     shell?.navigate('map', { project: PROJECT_A });
     expect(projectShown(root)).toBeDefined();
-    for (const [screenId, params] of [['project-creation', {}], ['agent-tab', { agentId: 'a1' }]] as const) {
+    for (const [screenId, params] of [['projects', {}], ['agent-tab', { agentId: 'a1' }]] as const) {
       shell?.navigate(screenId, params);
       expect(projectShown(root)).toBeUndefined();
     }
@@ -331,7 +331,7 @@ describe('the header: the project button', () => {
   });
 
   it('opens the project list when pressed, by keyboard as by pointer, since it is a button', async () => {
-    const projects = screen('project-creation');
+    const projects = screen('projects');
     const root = start(registry(screen('map'), projects), fakeGrillo().grillo);
     shell?.navigate('map', { project: PROJECT_A });
 
@@ -351,8 +351,8 @@ describe('the header: Help and Settings', () => {
     ['Help', ['support-agent'], 'support-agent'],
   ])('%s opens the first of %j that is registered, and is marked current while it is open', (label, registered, opened) => {
     const screens = registered.map((id) => screen(id));
-    const root = start(registry(...screens, screen('project-creation')), fakeGrillo().grillo);
-    shell?.navigate('project-creation');
+    const root = start(registry(...screens, screen('projects')), fakeGrillo().grillo);
+    shell?.navigate('projects');
     expect(headerButton(root, label).hasAttribute('aria-current')).toBe(false);
 
     headerButton(root, label).click();
@@ -431,8 +431,8 @@ describe('the header: the window drag area', () => {
 
   it('draws no part of the header that is not shown, the project button included', () => {
     useRealStylesheets();
-    const root = start(registry(screen('project-creation')), fakeGrillo().grillo);
-    shell?.navigate('project-creation');
+    const root = start(registry(screen('projects')), fakeGrillo().grillo);
+    shell?.navigate('projects');
     const drawn = [...header(root).children].filter((part) => getComputedStyle(part).display !== 'none');
 
     expect(drawn.map((part) => part.className)).toEqual(['logo', 'app-name', 'spacer', 'btn sm quiet', 'btn sm quiet']);

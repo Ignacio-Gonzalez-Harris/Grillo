@@ -4,8 +4,8 @@
  */
 import type { GrilloApi } from '../../../shared/ipc';
 import { badge, element, tickBadge } from '../../theme/components';
+import { copyButton } from '../../theme/copy-button';
 import { card, type Card } from './card';
-import { copyButton } from './copy-button';
 import { isReady, type LaptopView } from './laptop-check';
 import { createStatusList } from './status-list';
 

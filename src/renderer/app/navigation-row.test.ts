@@ -161,14 +161,14 @@ describe('the navigation row: outside a project', () => {
     const steps = screen('sample-steps', {
       mount: vi.fn((_el, _params, context: ShellContext) => context.setHeader?.({ variant: 'wizard', title: 'New project' })),
     });
-    const root = start(registry(...everyPage(), screen('project-creation'), screen('setup-check'), steps), fakeGrillo().grillo);
+    const root = start(registry(...everyPage(), screen('projects'), screen('setup-check'), steps), fakeGrillo().grillo);
     expect(row(root).hidden).toBe(true);
 
     shell?.navigate('setup-check');
     expect(row(root).hidden).toBe(true);
     shell?.navigate('map', { project: PROJECT_A });
     expect(row(root).hidden).toBe(false);
-    for (const screenId of ['project-creation', 'sample-steps']) {
+    for (const screenId of ['projects', 'sample-steps']) {
       shell?.navigate(screenId, { project: PROJECT_A });
       expect(row(root).hidden, screenId).toBe(true);
     }
@@ -198,7 +198,7 @@ describe('the navigation row: outside a project', () => {
   it.each(['map', 'tickets', 'prd', 'setup-check', 'support-agent', 'generic-agent', 'agent-tab'])(
     'leads to the project list from %s, above its title, when no project is open',
     (screenId) => {
-      const projects = screen('project-creation');
+      const projects = screen('projects');
       const root = start(registry(...everyPage(), projects), fakeGrillo().grillo);
 
       shell?.navigate(screenId);
@@ -457,7 +457,7 @@ describe('the navigation row: Refresh and Updated', () => {
 
   it.each([
     ['a project page', 'tickets', { project: PROJECT_A, view: 'sample' }, '← Sample tickets'],
-    ['the project list', 'project-creation', {}, '← Projects'],
+    ['the project list', 'projects', {}, '← Projects'],
   ])('gives a page that draws its own title the way back to %s, even when it is opened twice', (_case, from, params, label) => {
     const page = screen(from);
     const settings = screen('settings', { ownPageTitle: true });

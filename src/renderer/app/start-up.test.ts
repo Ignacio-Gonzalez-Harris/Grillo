@@ -76,7 +76,7 @@ function registry(...modules: ScreenModule[]): ScreenRegistry {
 
 function screens() {
   const setup = screen('setup-check');
-  const project = screen('project-creation');
+  const project = screen('projects');
   const map = screen('map');
   return { setup, project, map, registry: registry(setup, project, map) };
 }
@@ -138,7 +138,7 @@ describe('which screen Grillo opens on', () => {
     expect(activeTab(root)).toBeUndefined();
   });
 
-  it('opens Project on a later start when every check passes, showing a checking note and never Setup meanwhile', async () => {
+  it('opens Projects on a later start when every check passes, showing a checking note and never Setup meanwhile', async () => {
     const check = deferred<ToolsReport>();
     const modules = screens();
     const fake = fakeGrillo({ [SETUP_FINISHED]: true }, { 'tools:check': () => check.promise });
@@ -157,14 +157,14 @@ describe('which screen Grillo opens on', () => {
 
     expect(modules.project.mount).toHaveBeenCalledTimes(1);
     expect(modules.setup.mount).not.toHaveBeenCalled();
-    expect(openScreen(root)).toBe('project-creation');
+    expect(openScreen(root)).toBe('projects');
     expect(checkingNote(root)).toBeNull();
     expect(fake.calls('tools:check').map(([, payload]) => payload)).toEqual([{ force: false }]);
     // Once for the check, once for the member's name in the header.
     expect(fake.calls('tools:identity')).toHaveLength(2);
   });
 
-  it('opens Project when GitHub shares no email, as Continue does not ask for one either', async () => {
+  it('opens Projects when GitHub shares no email, as Continue does not ask for one either', async () => {
     const modules = screens();
     const noEmail: IdentityResult = { ok: true, identity: { login: 'member-b', name: null, email: null } };
     startGrillo(modules.registry, fakeGrillo({ [SETUP_FINISHED]: true }, { 'tools:identity': () => noEmail }).grillo);
@@ -252,14 +252,14 @@ describe('which screen Grillo opens on', () => {
 
 describe('from a first launch to later starts, through the real setup check', () => {
   const realScreens = () => {
-    const project = screen('project-creation');
+    const project = screen('projects');
     const setup = { ...setupCheck, mount: vi.fn(setupCheck.mount) };
     return { project, setup, registry: registry(setup, project) };
   };
   const continueButton = (root: HTMLElement) =>
     [...root.querySelectorAll<HTMLButtonElement>('main button')].find((button) => button.textContent === 'Continue') as HTMLButtonElement;
 
-  it('stores the setting on Continue, opens Project on the next start, Setup on a failing one, and Project again after that', async () => {
+  it('stores the setting on Continue, opens Projects on the next start, Setup on a failing one, and Projects again after that', async () => {
     const stored: Record<string, unknown> = {};
     let report: ToolsReport = ALL_GREEN;
     const fake = fakeGrillo(stored, { 'tools:check': () => report });
@@ -309,7 +309,7 @@ describe('from a first launch to later starts, through the real setup check', ()
     continueButton(root).click();
     await flush();
     expect(headerButton(root, 'Settings').hasAttribute('aria-current')).toBe(false);
-    expect(openScreen(root)).toBe('project-creation');
+    expect(openScreen(root)).toBe('projects');
     expect(modules.project.mount).toHaveBeenCalledTimes(2);
   });
 

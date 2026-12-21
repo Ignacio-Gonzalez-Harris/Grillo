@@ -199,7 +199,7 @@ describe('app shell', () => {
         tickets: screen('tickets', 'Tickets'),
         prd: screen('prd', 'PRD'),
         generic: screen('generic-agent', 'Generic agent'),
-        project: screen('project-creation', 'Project creation and invites'),
+        project: screen('projects', 'Projects'),
         setup: screen('setup-check', 'Setup check'),
       };
       return { ...screens, registry: registry(...Object.values(screens), ...extra) };

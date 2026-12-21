@@ -1,5 +1,6 @@
+/** The shared copy button: every "Copy" of the app, from the small one under technical details to a card's main action. */
 import './copy-button.css';
-import { button, element } from '../../theme/components';
+import { button, element, type ButtonOptions } from './components';
 
 export interface CopyButton {
   /** The button, and beside it a word that says how the copy went. */
@@ -7,12 +8,12 @@ export interface CopyButton {
   button: HTMLButtonElement;
 }
 
-/** A small button that copies `text()` as it is when pressed, and says whether it worked. */
-export function copyButton(label: string, text: () => string): CopyButton {
+/** A button, small unless `look` says otherwise, that copies `text()` as it is when pressed, and says whether it worked. */
+export function copyButton(label: string, text: () => string, look: Pick<ButtonOptions, 'small' | 'variant'> = { small: true }): CopyButton {
   const outcome = element('span', ['muted']);
   outcome.setAttribute('role', 'status');
   const copy = button(label, {
-    small: true,
+    ...look,
     onClick: () => {
       outcome.textContent = '';
       navigator.clipboard.writeText(text()).then(

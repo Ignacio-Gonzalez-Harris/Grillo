@@ -49,6 +49,7 @@ describe('the header and navigation item of a screen', () => {
   });
 
   it.each([
+    ['projects', 'app', undefined],
     ['project-creation', 'app', undefined],
     ['setup-check', 'project', 'settings'],
     ['settings', 'project', 'settings'],

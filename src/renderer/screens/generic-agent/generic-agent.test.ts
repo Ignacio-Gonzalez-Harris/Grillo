@@ -71,7 +71,7 @@ async function app(options: { opened?: boolean; startFails?: string } = {}) {
     screens: registerScreens({
       '/src/renderer/screens/generic-agent/index.ts': genericAgentScreen,
       '/src/renderer/screens/map/index.ts': recorder('map'),
-      '/src/renderer/screens/project-creation/index.ts': recorder('project-creation'),
+      '/src/renderer/screens/projects/index.ts': recorder('projects'),
       '/src/renderer/screens/agent-tab/index.ts': recorder('agent-tab'),
     }),
   });
@@ -192,10 +192,10 @@ describe('generic agent tab: Naming the new tab', () => {
     expect(visited.some(({ screenId }) => screenId === 'agent-tab')).toBe(false);
   });
 
-  it('goes back to the map of the project on Cancel, and to the project screen when none is open', async () => {
+  it('goes back to the map of the project on Cancel, and to Projects when none is open', async () => {
     for (const [opened, expected] of [
       [true, { screenId: 'map', params: { project: PROJECT } }],
-      [false, { screenId: 'project-creation', params: {} }],
+      [false, { screenId: 'projects', params: {} }],
     ] as const) {
       const { dialog, starts, visited, pressPlus } = await app({ opened });
       await pressPlus();

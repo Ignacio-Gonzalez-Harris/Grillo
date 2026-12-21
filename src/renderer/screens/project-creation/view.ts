@@ -1,5 +1,5 @@
 /**
- * Small DOM parts of the project screen, with the prototype's class names (styled by project-creation.css).
+ * Small DOM parts of the New project screen, with the prototype's class names (styled by project-creation.css).
  */
 import { button } from '../../theme/components';
 import { FORM_STEPS, STEP_NAMES, type FormStep } from './form';

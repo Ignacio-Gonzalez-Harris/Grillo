@@ -414,7 +414,7 @@ describe('PRD view: Versions list', () => {
     expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'agent-1' } });
   });
 
-  it('Edit structure and regenerate opens the structure editor on the project screen', async () => {
+  it('Edit structure and regenerate opens the structure editor on the New project screen', async () => {
     const { content, visited } = await withTwoVersions();
 
     await click(content(), 'Edit structure and regenerate');
