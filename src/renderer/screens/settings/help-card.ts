@@ -1,6 +1,7 @@
 import { button, element, list } from '../../theme/components';
 import { card, type Card } from './card';
 import { copyButton } from './copy-button';
+import { outsideLink } from './outside-link';
 
 /** The "Stuck?" part of the published download site (`site/index.html`, deployed by GitHub Pages). */
 export const HELP_PAGE_URL = 'https://ignacio-gonzalez-harris.github.io/Grillo/#dl-stuck';
@@ -13,9 +14,8 @@ export interface HelpCard extends Pick<Card, 'root'> {
 /** The card "Help". `openHelp` opens the Help screen, and is left out while Grillo has none. */
 export function createHelpCard(openHelp?: () => void): HelpCard {
   const { root } = card('Help');
-  const helpPage = element('a', ['btn', 'sm'], ['Open the help page']);
-  helpPage.href = HELP_PAGE_URL;
-  helpPage.target = '_blank';
+  const helpPage = outsideLink('Open the help page', HELP_PAGE_URL);
+  helpPage.classList.add('btn', 'sm');
   let details = '';
   const copy = copyButton('Copy details for help', () => details);
 

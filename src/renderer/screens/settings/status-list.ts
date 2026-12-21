@@ -10,6 +10,7 @@ import { agoText, MINUTE_MS } from '../../app/ago';
 import { badge, button, element, errorCard, list, tickBadge, type Content } from '../../theme/components';
 import { copyButton } from './copy-button';
 import { isGitHubConnected, runLaptopCheck, type LaptopView } from './laptop-check';
+import { outsideLink } from './outside-link';
 
 const NAMES: Record<CheckName, string> = { claude: 'Claude Code', gh: 'GitHub', git: 'Git' };
 
@@ -43,10 +44,7 @@ function helpLine(check: CheckName, guidance: ToolGuidance): Content {
     return ['Open a terminal and run ', element('code', [], [guidance.command]), THEN_CHECK_AGAIN];
   }
   const [what, joint, words] = INSTALLS[check];
-  const link = element('a', [], [words]);
-  link.href = guidance.url;
-  link.target = '_blank';
-  return [`Install ${what} yourself ${joint} `, link, THEN_CHECK_AGAIN];
+  return [`Install ${what} yourself ${joint} `, outsideLink(words, guidance.url), THEN_CHECK_AGAIN];
 }
 
 /** A tool that is not connected. One that ran out of time, or a GitHub out of reach, is not helped by signing in. */

@@ -9,6 +9,7 @@ import { openMenu, popoverHost } from '../../theme/overlays';
 import { readEventVersion, readPercent, readUpdateState } from '../setup-check/answers';
 import { RELEASES_URL } from '../setup-check/update-card';
 import { card, type Card } from './card';
+import { outsideLink } from './outside-link';
 
 const CHOICES: Record<UpdatesChoice, { label: string; meaning: string }> = {
   off: { label: 'Off', meaning: 'Grillo never checks and never updates.' },
@@ -32,12 +33,7 @@ function whenText(iso: string): string {
 
 const muted = (text: string): HTMLElement => element('span', ['muted'], [text]);
 
-function whatIsNewLink(version: string): HTMLElement {
-  const link = element('a', [], ['What is new']);
-  link.href = whatIsNewUrl(version);
-  link.target = '_blank';
-  return link;
-}
+const whatIsNewLink = (version: string): HTMLElement => outsideLink('What is new', whatIsNewUrl(version));
 
 /** Where Grillo stands, in words. */
 function standing(status: UpdatesStatus): Content {

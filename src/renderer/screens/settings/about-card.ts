@@ -1,19 +1,13 @@
 import { element } from '../../theme/components';
 import { RELEASES_URL } from '../setup-check/update-card';
 import { card, type Card } from './card';
+import { outsideLink } from './outside-link';
 import { whatIsNewUrl } from './updates-card';
 
 export interface AboutCard extends Pick<Card, 'root'> {
   setVersion(version: string): void;
   /** This laptop's system in words; null when the check could not tell. */
   setSystem(system: string | null): void;
-}
-
-function outsideLink(words: string, url: string): HTMLAnchorElement {
-  const link = element('a', [], [words]);
-  link.href = url;
-  link.target = '_blank';
-  return link;
 }
 
 /** The card "About": the version Grillo runs, this laptop's system, and where the versions are published. */
