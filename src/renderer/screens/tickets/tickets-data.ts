@@ -1,12 +1,12 @@
 /**
  * What the tickets screen reads and writes through the store (PRD sections 4.3 items 2-5, 4.4 items 1 and 5; screen 4):
- * the list's reading, the open ticket's questions with their answers and discussions, the GitHub comments waiting to be
- * picked up, and the hand-changed domain tags.
+ * the list's reading, the open ticket's questions with their answers and discussions, and the GitHub comments waiting to
+ * be picked up. Subjects set by hand are written by ticket-form-data.ts.
  *
  * Store results are checked before they are drawn. Anything Grillo cannot read is refused with one `StoreError`
  * (`backend`), the only error the screen handles; it shows that error's message.
  */
-import type { Store, TicketTags } from '../../../main/store/store';
+import type { Store } from '../../../main/store/store';
 import type { Answer, Discussion, Member, Source, SourceKind, Ticket, TicketId } from '../../../main/store/types';
 import { StoreError } from '../../../shared/store';
 import { checkedTicket, readMapView, type MapView } from '../map/map-data';
@@ -24,7 +24,7 @@ export interface TicketDetail {
   discussions: Discussion[];
 }
 
-/** The "no domain" choice of the tag picker, beside the declared domains; the page shows it as "anyone". */
+/** The "no domain" tick, "Fits nobody: open to anyone", beside the declared subjects; the page shows it as "anyone". */
 export const NO_DOMAIN = 'no domain';
 
 const isText = (value: unknown): value is string => typeof value === 'string';
@@ -121,28 +121,4 @@ export function answerLine(answer: Answer, sources: readonly Source[]): AnswerLi
     sourceKind: SOURCE_KINDS.has(source?.kind) ? (source as Source).kind : null,
     sources: codes,
   };
-}
-
-/** The domains the tag picker offers: every declared domain the ticket lacks, then "no domain" unless it has it. */
-export function tagChoices(ticket: Ticket, declared: readonly string[]): string[] {
-  const choices = declared.filter((domain) => !ticket.domains.includes(domain));
-  return ticket.noDomain ? choices : [...choices, NO_DOMAIN];
-}
-
-/** Adds a domain by hand (PRD section 4.3 item 2); "no domain" replaces every domain, and a domain replaces it. */
-export function withTag(ticket: Ticket, tag: string): TicketTags {
-  if (tag === NO_DOMAIN) return { domains: [], noDomain: true };
-  const domain = tag.trim();
-  if (domain === '') throw new StoreError('invalid', 'Pick a subject to add.');
-  return { domains: ticket.domains.includes(domain) ? [...ticket.domains] : [...ticket.domains, domain], noDomain: false };
-}
-
-/**
- * Removes a domain by hand; removing the last one leaves "no domain", the tag the hand-set marker can name. Removing
- * "no domain" leaves the ticket untagged, which hands it back to the tagging round.
- */
-export function withoutTag(ticket: Ticket, tag: string): TicketTags {
-  if (tag === NO_DOMAIN) return { domains: [...ticket.domains], noDomain: false };
-  const domains = ticket.domains.filter((domain) => domain !== tag);
-  return { domains, noDomain: domains.length === 0 };
 }

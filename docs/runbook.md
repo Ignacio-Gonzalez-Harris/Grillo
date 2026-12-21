@@ -585,7 +585,7 @@ your list. With no ticket yet it says the interview agent has not built the map.
   the map's Out of scope. "Waits for: <title> (with <name> for 3 days)" and "2 tickets wait for this one: <titles>"
   name the other tickets; click a title to open that ticket.
 - **One action row per open ticket**, with exactly one main (coloured) button wherever the next step is yours, and a
-  line under it saying what the buttons do. Edit, Merge and Close as out of scope sit at its start.
+  line under it saying what the buttons do. The **⋯** menu of the rare actions sits at its start (below).
   - **A free ticket:** **Send to someone…**, **Take for later** (puts it on your list without starting) and **Answer
     now**. Answering takes the ticket for you first.
   - **Your own ticket:** **Send to someone…**, **Give back** (free again, anyone can take it; its answers stay) and
@@ -611,11 +611,32 @@ your list. With no ticket yet it says the interview agent has not built the map.
 - **Take for later, Give back, Send and a subject change show at once:** as soon as GitHub confirms the change, the ticket shows its new
   state in the list and on its card, and the rest of the list is read again in the background. If that read fails,
   the change stays on screen and the error shows above the list.
-- **Subjects:** remove one with its ×, or add one from "Add a subject…" (the members' declared subjects, and
-  "anyone", which replaces every other subject). Every change here is a change by hand: it also writes the
-  tags-by-hand comment, so no later tagging round changes those subjects. Removing the last subject leaves "anyone";
-  removing "anyone" leaves the ticket not sorted yet, deletes its tags-by-hand comments and hands it back to the next
-  tagging round.
+- **Subjects** are read-only in the status line, with **Change** beside them (also **Change the subjects…** in the ⋯
+  menu). It opens "Whose subject is this ticket?": one tick per subject the members declared, with who has it ("you",
+  a name, or "<name>, not joined yet"), and **Fits nobody: open to anyone** as its own choice (ticking it clears the
+  subjects, and ticking a subject clears it). **Save subjects** sets them by hand: it also writes the tags-by-hand
+  comment, so the next sorting keeps them. With nothing ticked the ticket is open to anyone ("anyone"). Handing a ticket
+  back to the sorting is no longer offered here. **Cancel** changes nothing.
+- **Add ticket**, in the page's title row, opens one plain form in place of the ticket card, so the list stays in view:
+  **What needs deciding?** (the title), **Why does it matter?** (optional), **Questions to ask, one on each line** (at
+  least one), **What does this ticket need?** (Answers from people, Research, A prototype, A task done) and **Whose
+  subject is it?** (optional ticks). Without a title or a question the form stays open and says why. With subjects
+  ticked they are set by hand right after the ticket is added (if GitHub refuses that, the ticket stays added and its
+  card says so); with nothing ticked it reads "Not sorted yet" and the next sorting decides. The ticket's own stored
+  question is its title. In a closed project **Add ticket** is greyed, with "Closed project. Reopen it to add a
+  ticket."
+- **The ⋯ menu** holds **Edit the ticket…**, **Change the subjects…**, **Copy a link for answering on a phone**,
+  **Merge with another ticket…** and **Leave out of scope…**. What cannot be done stays in the menu, greyed, with why:
+  merging when no other ticket is open, and merging or leaving out a ticket somebody else has.
+  - **Edit the ticket…** opens the same form, filled in, questions included. Saving changes only what changed: a line
+    you reword changes that question under the same code, a new line adds a question, a line you delete removes its
+    question. A question with an answer is never removed: the form says why and nothing is saved. An edit keeps the
+    ticket's own stored question.
+  - **Copy a link for answering on a phone** copies the address of the ticket's page on GitHub
+    (`https://github.com/<owner>/<repo>/issues/<number>`) and says so on the card. Whoever opens it writes the answer
+    as a GitHub comment; it then waits here, under **Pick up GitHub comments**, to be recorded.
+  - **Merge with another ticket…** and **Leave out of scope…** open the same boxes as before (Merge, and Close as out of
+    scope).
 - **Questions** show "To answer" or "Answered", with how many are answered beside the heading. An answer is shown as
   normal text, then one small line: who recorded it, how (in a meeting, in your or their own time, from added
   material) and when, as in "You, in a meeting, 2 days ago (20 Oct 2026)", then its source codes. An answer made from
@@ -628,8 +649,8 @@ your list. With no ticket yet it says the interview agent has not built the map.
   no discussion recorded." A discussion of a question merged away shows at the end, under "What was said about
   questions no longer on this ticket".
 - **Questions that cannot be read** show why in the ticket's card; the list and the other tickets work as usual.
-- **Edit**, **Merge** and **Close as out of scope** work as on the map, on tickets nobody else holds. When a merge or
-  close leaves no open ticket and no fog, Grillo starts the PRD writer (`/grillo-prd`) and says so.
+- **Merge** and **Close as out of scope** (from the ⋯ menu) work as on the map, on tickets nobody else holds. When a
+  merge or close leaves no open ticket and no fog, Grillo starts the PRD writer (`/grillo-prd`) and says so.
 - **Pick up GitHub comments** shows while members' plain comments on open tickets wait to be recorded. It opens a
   grilling agent in its own tab that types `/grillo-answer pickup`; the answers appear when the agent goes quiet.
 - **Start research**, **Start prototype** or **Start task** (release 3) is the main button of a free research,

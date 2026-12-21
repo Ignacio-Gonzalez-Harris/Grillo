@@ -1,9 +1,10 @@
 /**
  * Ticket-and-question management (PRD sections 4.3 items 2-6, 4.4 items 1-3 and 5; section 5 screen 4; prototype
  * `screen-ticket-management`): the list of counted groups (ticket-list.ts), then per ticket its questions with their
- * answered state and source, subjects changed by hand, one action row (action-row.ts: Answer now, Take for later, Give
- * back, Send to someone, Take it over, under the store's claim rule), Edit, Merge, Close as out of scope, and Undo on a
- * recorded answer. A refused action is explained right under the buttons.
+ * answered state and source, its subjects with "Change" (subjects.ts), one action row (action-row.ts: Answer now, Take
+ * for later, Give back, Send to someone, Take it over, under the store's claim rule) that starts with the "⋯" menu of
+ * the rare actions (more-menu.ts), and Undo on a recorded answer. A refused action is explained right under the buttons.
+ * "Add ticket" and "Edit the ticket…" open one plain form in place of the ticket card (ticket-form.ts).
  * "Pick up GitHub comments" starts the agent that turns members' GitHub comments into answers. Release 3: a research,
  * prototype or task ticket can start an agent tab running its catalogue command (`launch/`).
  *
@@ -12,7 +13,7 @@
  */
 import './tickets.css';
 import type { Store } from '../../../main/store/store';
-import type { Discussion, Login, ProjectId, Ticket, TicketKind } from '../../../main/store/types';
+import type { Discussion, Login, ProjectId, Ticket } from '../../../main/store/types';
 import type { AgentId, AgentInfo } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import { AGENT_SCREEN, noProjectLine } from '../../app/navigation';
@@ -20,10 +21,10 @@ import type { ScreenParams } from '../../app/screens';
 import { asSentence } from '../../../shared/store';
 import { badge, button, dialog, pageTitle } from '../../theme/components';
 import { copyButton } from '../../theme/copy-button';
+import { openPopover } from '../../theme/overlays';
 import {
   closeAsOutOfScope,
   declaredDomains,
-  editTicket,
   mergeTicket,
   projectFolder,
   projectFrom,
@@ -33,11 +34,9 @@ import {
   choice,
   DAMAGED_TICKET_HINT,
   el,
-  kindChoice,
   messageOf,
   note,
   subjectTags,
-  textArea,
   textField,
   type Content,
 } from '../map/view';
@@ -50,7 +49,12 @@ import { keepAnswerWay, readAnswerWay, type AnswerWay } from './answer-way';
 import { startKindAgent, type Launch } from './launch/launch';
 import { personName } from './person-words';
 import { GROUP_HEADINGS, type Fact } from './row-words';
+import { closeRefusedFor, moreMenu, NO_OTHER_TICKET } from './more-menu';
+import { personWords } from './person-words';
 import { sentNote, type SendCandidate } from './send-to';
+import { subjectChoices, subjectsPicker, type SubjectChoice } from './subjects';
+import { ticketForm, type TicketForm } from './ticket-form';
+import { addFromForm, formProblem, phoneLink, saveFromForm, setSubjects, ticksOf } from './ticket-form-data';
 import { createFolding, focusSearch, keepPlace, needBadge, ticketList } from './ticket-list';
 import { firstTicket, groupTickets, isLeftOut, openBlockersOf } from './ticket-groups';
 import { answerFacts, holderWords, leftOutReason, lostRace, noDiscussionWords, recordedFact, statusLine, waitingCount, waitingOn, type LostRace } from './ticket-words';
@@ -58,13 +62,9 @@ import {
   answerLine,
   type AnswerLine,
   lockedByOther,
-  NO_DOMAIN,
   readTicketDetail,
   sameLogin,
   readTicketsView,
-  tagChoices,
-  withoutTag,
-  withTag,
   withTicket,
   type TicketDetail,
   type TicketsView,
@@ -127,6 +127,10 @@ const ELSEWHERE_KEY = ' elsewhere';
 /** The Map's screen id; the source code of an answer opens it on that source. */
 const MAP_SCREEN = 'map';
 const WRITING_PRD = 'Grillo is writing the PRD now.';
+const CLOSED_PROJECT = 'Closed project. Reopen it to add a ticket.';
+const ADD_REASON_ID = 'tk-add-reason';
+const PHONE_LINK_COPIED = 'Link copied. Whoever opens it on a phone writes the answer as a comment on GitHub; it then waits on this page to be recorded.';
+const PHONE_LINK_FAILED = 'Grillo could not copy the link. Try again.';
 
 type Phase =
   | { name: 'loading' }
@@ -146,17 +150,6 @@ function pickupWaiting(count: number): string {
     ? '1 comment written in GitHub waits to be recorded as an answer.'
     : `${count} comments written in GitHub wait to be recorded as answers.`;
 }
-
-/** A labelled list of `[value, label]` options with a first placeholder option that picks nothing. */
-function picker(label: string, placeholder: string, options: ReadonlyArray<readonly [string, string]>): HTMLSelectElement {
-  const select = el('select', 'w-auto', [placeholder, ...options.map(([, text]) => text)].map((text) => el('option', '', [text])));
-  [...select.options].forEach((option, index) => (option.value = index === 0 ? '' : options[index - 1][0]));
-  select.setAttribute('aria-label', label);
-  return select;
-}
-
-/** The subject as the page names it: the choice that opens a ticket to everybody reads "anyone". */
-const subjectName = (tag: string): string => (tag === NO_DOMAIN ? 'anyone' : tag);
 
 /** A small fact, with what hovering over it adds. */
 function factSpan({ text, hover }: Fact): HTMLElement {
@@ -200,6 +193,12 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   /** The questions whose "What was said" the person unfolded, so a redraw keeps them open. */
   let saidOpen = new Set<string>();
   let editor: Editor | null = null;
+  /** The add or edit form, in place of the ticket card; kept across redraws, so what the person typed survives. */
+  let form: TicketForm | null = null;
+  /** Whether the phone link of a ticket was copied, so its card says so. */
+  let copied: { ticket: number; ok: boolean } | null = null;
+  /** The open ticket's "Change" as drawn last: "Change the subjects…" in the menu presses it. */
+  let changeOpener: HTMLButtonElement | null = null;
   let pickupAgent: AgentId | null = null;
   let prdWriter: AgentId | null = null;
   let prdError: string | null = null;
@@ -285,6 +284,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     actionError = null;
     refusal = null;
     sent = null;
+    copied = null;
     draw();
     try {
       await work(project);
@@ -413,14 +413,16 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   }
 
   function select(ticket: Ticket): void {
-    if (ticket.id.number === selected) return;
+    if (ticket.id.number === selected && form === null) return;
     selected = ticket.id.number;
     detail = null;
     detailError = null;
     saidOpen = new Set();
     editor = null;
+    form = null;
     refusal = null;
     sent = null;
+    copied = null;
     keeper.closeAll();
     draw();
     void loadDetail(ticket).then(() => {
@@ -446,25 +448,99 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     ];
   }
 
-  function editEditor(ticket: Ticket): Editor {
-    const title = textField('Title', ticket.title);
-    const kind = kindChoice(ticket.kind);
-    const question = textArea('Question', ticket.question);
-    const why = textArea('Why it matters', ticket.whyItMatters);
-    const actions = editorActions('Save', () =>
-      void write(() =>
-        editTicket(store, ticket.id, {
-          title: title.input.value,
-          kind: kind.input.value as TicketKind,
-          question: question.input.value,
-          whyItMatters: why.input.value,
-        }),
-      ),
+  // ---------- The add and edit form ----------
+
+  /** The ticks offered for a ticket's subjects: the declared subjects with who has them, then "Fits nobody". */
+  function choicesFor(view: TicketsView, ticket: Ticket | null): SubjectChoice[] {
+    return subjectChoices(declaredDomains(view), view.project.members, view.member.login, ticket === null ? [] : ticksOf(ticket));
+  }
+
+  /** Opens the form in place of the ticket card: empty to add a ticket, filled in to edit one. A closed project opens none. */
+  function openForm(ticket: Ticket | null): void {
+    if (busy || phase.name !== 'ready' || phase.view.project.archived) return;
+    actionError = null;
+    refusal = null;
+    sent = null;
+    copied = null;
+    editor = null;
+    keeper.closeAll();
+    form = ticketForm({ ticket, choices: choicesFor(phase.view, ticket), onCancel: closeForm, onSave: () => void saveForm() });
+    draw();
+    form.el.querySelector('input')?.focus();
+  }
+
+  function closeForm(): void {
+    form = null;
+    draw();
+  }
+
+  /**
+   * Saves the form. Until it is saved it stays open with why; a ticket added whose subjects the store then refused is
+   * open beside the list, saying so, since adding it again would make a second ticket.
+   */
+  async function saveForm(): Promise<void> {
+    const current = form;
+    if (current === null || busy || phase.name !== 'ready') return;
+    const { project } = phase;
+    const values = current.values();
+    const problem = formProblem(values);
+    current.showProblem(problem);
+    if (problem !== null) return;
+    busy = true;
+    actionError = null;
+    refusal = null;
+    draw();
+    let saved = false;
+    try {
+      if (current.ticket === null) {
+        const added = await addFromForm(store, project, values);
+        selected = added.ticket.id.number;
+        saidOpen = new Set();
+        if (added.subjectsRefused !== null) {
+          refusal = { ticket: selected, message: `The ticket was added, but its subjects were not set: ${asSentence(added.subjectsRefused)}`, race: null, gaveBack: false };
+        }
+      } else {
+        await saveFromForm(store, { project, number: current.ticket }, values);
+      }
+      saved = true;
+      if (form === current) form = null;
+    } catch (error) {
+      current.showProblem(messageOf(error));
+    }
+    try {
+      await reload(project);
+    } catch (error) {
+      // A refused save already says why in the form; the list stays as it was.
+      if (saved) actionError = messageOf(error);
+    } finally {
+      busy = false;
+      if (!disposed) draw();
+    }
+  }
+
+  /** Copies the address of the ticket's page on GitHub, and says on the card whether it worked. */
+  function copyPhoneLink(ticket: Ticket): void {
+    const { number } = ticket.id;
+    copied = null;
+    navigator.clipboard.writeText(phoneLink(ticket.id)).then(
+      () => {
+        copied = { ticket: number, ok: true };
+        draw();
+      },
+      (error: unknown) => {
+        console.warn('Grillo could not copy the link to the clipboard.', error);
+        copied = { ticket: number, ok: false };
+        draw();
+      },
     );
-    return {
-      el: dialog({ title: `Edit ${ticket.title}`, body: [title.root, kind.root, question.root, why.root], actions }),
-      controls: [title.input, kind.input, question.input, why.input, ...actions],
-    };
+  }
+
+  function copiedNote(ticket: Ticket): HTMLElement[] {
+    if (copied === null || copied.ticket !== ticket.id.number) return [];
+    if (!copied.ok) return [note(PHONE_LINK_FAILED, 'err')];
+    const done = note([el('p', '', [PHONE_LINK_COPIED]), el('p', 'muted', [phoneLink(ticket.id)])], 'ok');
+    done.setAttribute('role', 'status');
+    return [done];
   }
 
   function mergeEditor(ticket: Ticket, view: TicketsView): Editor {
@@ -521,32 +597,36 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
 
   // ---------- The open ticket ----------
 
-  /** The subjects of the ticket, each with its × and then the subject picker when they can be changed. */
-  function subjectControls(ticket: Ticket, declared: string[], canChange: boolean): HTMLElement[] {
+  /**
+   * "Change" beside the subjects (prototype state `change-subjects`): the ticks in a pop-over that stays open across
+   * redraws. Saving sets the subjects by hand, which writes the mark that makes the next sorting keep them.
+   */
+  function changeSubjects(ticket: Ticket, view: TicketsView): HTMLElement {
+    const opener = el('button', 'tk-change', ['Change']);
+    opener.type = 'button';
+    opener.disabled = busy;
+    opener.setAttribute('aria-label', 'Change the subjects of this ticket');
+    const host = keeper.host(`${ticket.id.number}:subjects`, opener, (from, onClose) => {
+      const picker = subjectsPicker({
+        choices: choicesFor(view, ticket),
+        ticked: ticksOf(ticket),
+        onSave: (ticks) => {
+          handle.close();
+          void writeTicket(() => setSubjects(store, ticket.id, ticks));
+        },
+        onCancel: () => handle.close(),
+      });
+      const handle = openPopover(from, { title: 'Whose subject is this ticket?', wide: true, onClose, body: picker.body });
+      return handle;
+    });
+    changeOpener = host.querySelector<HTMLButtonElement>('button.tk-change');
+    return host;
+  }
+
+  /** The subjects of the ticket, read-only, then "Change" when they can be changed. */
+  function subjectControls(ticket: Ticket, view: TicketsView, declared: string[], canChange: boolean): HTMLElement[] {
     const tags = subjectTags(ticket, declared);
-    if (canChange && (ticket.noDomain || ticket.domains.length > 0)) {
-      const names = ticket.noDomain ? [NO_DOMAIN] : ticket.domains;
-      tags.forEach((tag, index) => {
-        const remove = el('button', '', ['×']);
-        remove.type = 'button';
-        remove.disabled = busy;
-        remove.setAttribute('aria-label', `Remove ${subjectName(names[index])}`);
-        remove.addEventListener('click', () => void writeTicket(() => store.tagTicketByHand(ticket.id, withoutTag(ticket, names[index]))));
-        tag.append(remove);
-      });
-    }
-    const parts: HTMLElement[] = [...tags];
-    const choices = tagChoices(ticket, declared);
-    if (canChange && choices.length > 0) {
-      const add = picker('Add a subject', 'Add a subject…', choices.map((domain) => [domain, subjectName(domain)] as const));
-      add.disabled = busy;
-      add.addEventListener('change', () => {
-        const tag = add.value;
-        if (tag !== '') void writeTicket(() => store.tagTicketByHand(ticket.id, withTag(ticket, tag)));
-      });
-      parts.push(add);
-    }
-    return parts;
+    return canChange ? [...tags, changeSubjects(ticket, view)] : tags;
   }
 
   /** Prototype `.tk-status`: "With you · taken 2 days ago · 1 of 3 answered · product"; "With your agent" while it runs. */
@@ -556,7 +636,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     const pill = kind?.name === 'agent' ? { text: 'With your agent', tone: 'info' as const } : line.pill;
     const status = badge(pill.text, pill.tone);
     if (pill.hover !== undefined) status.title = pill.hover;
-    const subjects = subjectControls(ticket, declared, canChange);
+    const subjects = subjectControls(ticket, view, declared, canChange);
     const words = withDots(facts.map(factSpan));
     const between = words.length > 0 && subjects.length > 0 ? [dot()] : [];
     return el('div', 'tk-status', [status, ...words, ...between, ...subjects]);
@@ -609,12 +689,27 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     return lines.length === 0 ? [] : [note(lines)];
   }
 
-  function manageActions(ticket: Ticket, view: TicketsView): HTMLElement[] {
-    return [
-      button('Edit', { small: true, disabled: busy, onClick: () => openEditor(() => editEditor(ticket)) }),
-      button('Merge', { small: true, disabled: busy, onClick: () => openEditor(() => mergeEditor(ticket, view)) }),
-      button('Close as out of scope', { small: true, disabled: busy, onClick: () => openEditor(() => outOfScopeEditor(ticket)) }),
-    ];
+  /** The ticket as the page holds it now: a menu kept open across redraws acts on the latest one. */
+  function latest(ticket: Ticket): Ticket {
+    return (phase.name === 'ready' ? currentTicket(phase.view) : undefined) ?? ticket;
+  }
+
+  /** The "⋯" menu: edit, subjects, the phone link, then merging and leaving out, greyed with why when they cannot be done. */
+  function moreActions(ticket: Ticket, view: TicketsView, kind: RowKind, answered: boolean): HTMLElement {
+    const others = view.tickets.some((other) => other.state === 'open' && other.id.number !== ticket.id.number);
+    const holder = kind.name === 'other' ? personWords(kind.holder, view.project.members).text : null;
+    return moreMenu({
+      ticket,
+      busy,
+      keeper,
+      closeRefused: holder === null ? null : closeRefusedFor(holder, answered),
+      mergeRefused: others ? null : NO_OTHER_TICKET,
+      onEdit: () => openForm(latest(ticket)),
+      onChangeSubjects: () => changeOpener?.click(),
+      onCopyLink: () => copyPhoneLink(ticket),
+      onMerge: () => openEditor(() => mergeEditor(latest(ticket), phase.name === 'ready' ? phase.view : view)),
+      onLeaveOut: () => openEditor(() => outOfScopeEditor(latest(ticket))),
+    });
   }
 
   /** The person's own interview agent answering this ticket, when one runs on this laptop. */
@@ -634,7 +729,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
       answered,
       waiting: openBlockersOf(ticket, view.tickets).length > 0,
       answerWay,
-      manage: kind.name === 'other' ? [] : manageActions(ticket, view),
+      manage: [moreActions(ticket, view, kind, answered)],
       keeper,
       onAnswer: (way) => void answer(ticket, way),
       onTake: () => void writeTicket(() => store.claimTicket(ticket.id), { race: 'Take for later' }),
@@ -815,7 +910,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
       ...leftOutNote(ticket, view),
       ...waitsNote(ticket, view),
     ];
-    parts.push(...(kind === null ? refusalNote(ticket, view) : actionsWithRefusal(ticket, view, kind, answered)), ...sentNoteOf(ticket, view));
+    parts.push(...(kind === null ? refusalNote(ticket, view) : actionsWithRefusal(ticket, view, kind, answered)), ...sentNoteOf(ticket, view), ...copiedNote(ticket));
     if (editor) {
       editor.controls.forEach((control) => (control.disabled = busy || control.dataset['off'] === 'true'));
       parts.push(editor.el);
@@ -881,22 +976,38 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     if (actionError !== null) parts.push(note(actionError, 'err'));
     const pickup = pickupNote(view);
     if (pickup) parts.push(pickup);
+    // A project closed meanwhile takes no new ticket and no edit.
+    if (view.project.archived) form = null;
+    if (form !== null) form.controls.forEach((control) => (control.disabled = busy));
     if (view.tickets.length === 0) {
-      parts.push(el('div', 'card', [el('p', 'muted', [NO_TICKETS])]));
+      parts.push(form?.el ?? el('div', 'card', [el('p', 'muted', [NO_TICKETS])]));
       return parts;
     }
-    const declared = declaredDomains(view);
-    const ticket = currentTicket(view);
-    const side: HTMLElement = ticket
-      ? ticketCard(ticket, view, declared)
-      : el('div', 'card', [el('p', 'muted', ['Pick a ticket from the list.'])]);
-    parts.push(el('div', 'split', [listColumn(view), side]));
+    parts.push(el('div', 'split', [listColumn(view), form?.el ?? ticketSide(view)]));
     return parts;
+  }
+
+  function ticketSide(view: TicketsView): HTMLElement {
+    const ticket = currentTicket(view);
+    return ticket ? ticketCard(ticket, view, declaredDomains(view)) : el('div', 'card', [el('p', 'muted', ['Pick a ticket from the list.'])]);
+  }
+
+  /** "Add ticket" in the title row: pressed while the form adds one, greyed with why in a closed project. */
+  function titleRow(): HTMLElement[] {
+    const closed = phase.name === 'ready' && phase.view.project.archived;
+    const add = button('Add ticket', { disabled: busy || phase.name !== 'ready' || closed, onClick: () => openForm(null) });
+    add.setAttribute('aria-pressed', String(form !== null && form.ticket === null));
+    if (!closed) return [pageTitle({ title: 'Tickets', sub: PURPOSE, actions: [add] })];
+    add.setAttribute('aria-describedby', ADD_REASON_ID);
+    const reason = el('p', 'reason', [CLOSED_PROJECT]);
+    reason.id = ADD_REASON_ID;
+    return [pageTitle({ title: 'Tickets', sub: PURPOSE, actions: [add] }), reason];
   }
 
   function draw(): void {
     if (disposed) return;
-    keepPlace(root, () => root.replaceChildren(pageTitle({ title: 'Tickets', sub: PURPOSE }), ...drawPhase(phase)));
+    changeOpener = null;
+    keepPlace(root, () => root.replaceChildren(...titleRow(), ...drawPhase(phase)));
   }
 
   function drawPhase(now: Phase): HTMLElement[] {

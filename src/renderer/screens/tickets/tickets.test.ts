@@ -21,7 +21,9 @@ import * as ticketsScreen from './index';
 import { calendarDate, wordedDate } from '../../project-summary/dates';
 import { BEN, CARLA, ME, SAMPLE_PROJECT, sampleView } from './sample-list';
 import { groupTickets } from './ticket-groups';
-import { answerLine, NO_DOMAIN, readTicketDetail, readTicketsView, withoutTag, withTag } from './tickets-data';
+import { PHONE_LINK_LINE } from './more-menu';
+import { tagsOf as tagsFromTicks, ticksOf } from './ticket-form-data';
+import { answerLine, NO_DOMAIN, readTicketDetail, readTicketsView } from './tickets-data';
 
 // Made-up projects, members, tickets, comments and sources only.
 const NOW = new Date('2026-10-22T10:00:00.000Z');
@@ -146,6 +148,7 @@ afterEach(() => {
   shell = undefined;
   document.body.replaceChildren();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 const text = (el: Element | null | undefined) => el?.textContent?.trim() ?? '';
@@ -157,14 +160,6 @@ async function click(scope: Element, label: string): Promise<void> {
   if (!target) throw new Error(`No button '${label}' in: ${scope.textContent}`);
   if (target.disabled) throw new Error(`Button '${label}' is disabled`);
   target.click();
-  await settle();
-}
-const picker = (scope: Element, label: string) => scope.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`);
-async function pick(scope: Element, label: string, value: string): Promise<void> {
-  const select = picker(scope, label);
-  if (!select) throw new Error(`No picker '${label}'`);
-  select.value = value;
-  select.dispatchEvent(new Event('change'));
   await settle();
 }
 function fill(scope: Element, label: string, value: string): void {
@@ -194,9 +189,9 @@ const heading = (content: HTMLElement) => [
   ...texts(detailCard(content).querySelector('.tk-head')?.children ?? []),
   ...texts(detailCard(content).querySelectorAll('.tk-status > .badge:first-child')),
 ];
-/** The rest of the status line: its facts and its subjects (without their ×), without the dots between them. */
+/** The rest of the status line: its facts and its subjects, without the dots between them and without "Change". */
 const statusFacts = (content: HTMLElement) =>
-  [...detailCard(content).querySelectorAll('.tk-status > :not(:first-child):not(.tk-dot):not(select)')].map((part) =>
+  [...detailCard(content).querySelectorAll('.tk-status > :not(:first-child):not(.tk-dot):not(.popover-host)')].map((part) =>
     part.classList.contains('tag') ? (part.firstChild?.textContent ?? '') : text(part),
   );
 const questionRows = (content: HTMLElement) => [...detailCard(content).querySelectorAll<HTMLElement>('ol.tk-questions > li')];
@@ -223,6 +218,62 @@ const actionLines = (content: HTMLElement) => detailCard(content).querySelector(
 const primaries = (content: HTMLElement) =>
   texts([...detailCard(content).querySelectorAll('.btn.primary')].filter((control) => !control.matches('.split-btn > .btn + .btn')));
 const sendPopover = (content: HTMLElement) => detailCard(content).querySelector('.popover[role="dialog"]') as HTMLElement;
+/** The items of the open ticket's "⋯" menu, while it is open: the label, its line under it, and whether it is greyed. */
+const menuItems = (content: HTMLElement) =>
+  [...detailCard(content).querySelectorAll<HTMLButtonElement>('.menu [role="menuitem"]')].map((item) => ({
+    label: text(item.querySelector('strong') ?? item),
+    line: text(item.querySelector('.muted')),
+    disabled: item.disabled,
+    item,
+  }));
+/** Picks one item of the open ticket's "⋯" menu. */
+async function fromMenu(content: HTMLElement, label: string): Promise<void> {
+  await click(detailCard(content), '⋯');
+  const found = menuItems(content).find((entry) => entry.label === label);
+  if (!found) throw new Error(`No '${label}' in the menu`);
+  if (found.disabled) throw new Error(`'${label}' is greyed in the menu`);
+  found.item.click();
+  await settle();
+}
+/** The pop-over "Change" opens beside the subjects. */
+const subjectsPopover = (content: HTMLElement) => detailCard(content).querySelector('.tk-status .popover[role="dialog"]') as HTMLElement;
+/** Each tick of a group of subjects: what it reads and whether it is ticked. */
+const ticksIn = (scope: Element) =>
+  [...scope.querySelectorAll<HTMLInputElement>('.tk-checks input[type="checkbox"]')].map((box) => `${box.checked ? '[x]' : '[ ]'}${text(box.parentElement)}`);
+/** Ticks exactly `values` (subjects, or NO_DOMAIN), one change at a time, as a person clicks them. */
+function tick(scope: Element, values: string[]): void {
+  for (const box of scope.querySelectorAll<HTMLInputElement>('.tk-checks input[type="checkbox"]')) {
+    const wanted = values.includes(box.value);
+    if (box.checked === wanted) continue;
+    box.checked = wanted;
+    box.dispatchEvent(new Event('change'));
+  }
+}
+/** The add or edit form, in place of the ticket card. */
+const theForm = (content: HTMLElement) => content.querySelector('.tk-form')?.closest('.tk-card') as HTMLElement;
+/** The form's field whose label starts with `label`. */
+function formField(content: HTMLElement, label: string): HTMLInputElement | HTMLTextAreaElement {
+  const field = [...theForm(content).querySelectorAll('label.field')].find((candidate) => text(candidate).startsWith(label));
+  const input = field?.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea');
+  if (!input) throw new Error(`No field '${label}' in the form`);
+  return input;
+}
+function type(content: HTMLElement, label: string, value: string): void {
+  formField(content, label).value = value;
+}
+/** Picks what the ticket needs by the title of its choice. */
+function chooseNeed(content: HTMLElement, title: string): void {
+  const choice = [...theForm(content).querySelectorAll('label.choice')].find((candidate) => text(candidate.querySelector('strong')) === title);
+  const input = choice?.querySelector('input');
+  if (!input) throw new Error(`No need '${title}'`);
+  input.checked = true;
+}
+/** "Change", the ticks given, then "Save subjects". */
+async function changeSubjectsTo(content: HTMLElement, values: string[]): Promise<void> {
+  await click(detailCard(content), 'Change');
+  tick(subjectsPopover(content), values);
+  await click(subjectsPopover(content), 'Save subjects');
+}
 /** Each person of the send list: their name and line, whether picked, whether greyed. */
 const choicesOf = (popover: HTMLElement) =>
   [...popover.querySelectorAll('label.choice')].map((choice) => {
@@ -393,14 +444,14 @@ describe('the tickets screen: the own list', () => {
 });
 
 describe('the tickets screen: an unassigned ticket', () => {
-  it('shows "Free", its subjects, Send to someone, Take for later, Answer now, Edit, Merge, Close as out of scope and its open questions', async () => {
+  it('shows "Free", its subjects, the "⋯" menu, Send to someone, Take for later, Answer now and its open questions', async () => {
     const { store, project, content, open } = await app();
     const tickets = await ownList(store, project);
     await open({ project, ticket: String(tickets.mine.id.number) });
 
     expect(heading(content())).toEqual(['Sample ticket 2', 'Free']);
     expect(tagsOf(content())).toEqual(['tag d1:developer']);
-    expect(actionButtons(content())).toEqual(['Edit', 'Merge', 'Close as out of scope', 'Send to someone…', 'Take for later', 'Answer now', '▾']);
+    expect(actionButtons(content())).toEqual(['⋯', 'Send to someone…', 'Take for later', 'Answer now', '▾']);
     expect(text(actionLines(content()))).toBe(
       'Answering takes the ticket for you, so nobody else works on it at the same time. “Take for later” puts it on your list without starting.',
     );
@@ -416,7 +467,7 @@ describe('the tickets screen: an unassigned ticket', () => {
     expect((await store.getTicket(tickets.mine.id)).assignee).toBe('ada-example');
     expect(groups(content())[0]).toBe('With you (2): Sample ticket 1, Sample ticket 2');
     expect(heading(content())[1]).toBe('With you');
-    expect(actionButtons(content())).toEqual(['Edit', 'Merge', 'Close as out of scope', 'Send to someone…', 'Give back', 'Answer now', '▾']);
+    expect(actionButtons(content())).toEqual(['⋯', 'Send to someone…', 'Give back', 'Answer now', '▾']);
     expect(text(actionLines(content()))).toBe('“Give back” makes the ticket free again: anyone can take it.');
 
     await click(detailCard(content()), 'Give back');
@@ -517,7 +568,7 @@ describe('the tickets screen: a write shows at once', () => {
     await click(detailCard(content()), 'Give back');
     expect(heading(content())[1]).toBe('Free');
 
-    await pick(detailCard(content()), 'Add a subject', 'platform');
+    await changeSubjectsTo(content(), ['developer', 'platform']);
     expect(tagsOf(content())).toEqual(['tag d1:developer', 'tag d3:platform']);
     expect(lists.spy).toHaveBeenCalledTimes(3);
 
@@ -567,11 +618,20 @@ describe('the tickets screen: with another member', () => {
 
     expect(heading(content())).toEqual(['Sample ticket 5', 'With ben-example']);
     expect(detailCard(content()).querySelector('.tk-status > .badge')?.getAttribute('title')).toBe('GitHub name ben-example');
-    expect(actionButtons(content())).toEqual(['Give it to someone else…', 'Take it over…']);
+    expect(actionButtons(content())).toEqual(['⋯', 'Give it to someone else…', 'Take it over…']);
     expect(text(actionLines(content()))).toBe(
       'ben-example has this ticket, so it is on nobody else’s list. You can still read it. While nothing is answered, anyone may take it over or give it to someone else.',
     );
     expect(buttonNamed(detailCard(content()), 'Merge')).toBeUndefined();
+    // What cannot be done stays in the "⋯" menu, greyed, with why: once, under the last item it stops.
+    await click(detailCard(content()), '⋯');
+    expect(menuItems(content()).map(({ label, line, disabled }) => [label, line, disabled])).toEqual([
+      ['Edit the ticket…', '', false],
+      ['Change the subjects…', '', false],
+      ['Copy a link for answering on a phone', PHONE_LINK_LINE, false],
+      ['Merge with another ticket…', '', true],
+      ['Leave out of scope…', 'ben-example has this ticket: take it over first to merge it or leave it out.', true],
+    ]);
     // Only the person who has the ticket answers it: the own-time screen refuses anyone else.
     expect(buttonNamed(detailCard(content()), 'Answer now')).toBeUndefined();
     expect(buttonNamed(detailCard(content()), 'Take for later')).toBeUndefined();
@@ -631,67 +691,107 @@ describe('the tickets screen: with another member', () => {
     });
     await open({ project, ticket: String(tickets.held.id.number) });
 
-    expect(actionButtons(content())).toEqual([]);
+    expect(actionButtons(content())).toEqual(['⋯']);
     expect(buttonNamed(detailCard(content()), 'Take it over…')).toBeUndefined();
     expect(buttonNamed(detailCard(content()), 'Give it to someone else…')).toBeUndefined();
     expect(text(detailCard(content()).querySelector('p.reason'))).toBe('It has an answer already, so nobody can take it over or give it to someone else any more.');
+    await click(detailCard(content()), '⋯');
+    expect(menuItems(content()).filter(({ disabled }) => disabled).map(({ label, line }) => [label, line])).toEqual([
+      ['Merge with another ticket…', ''],
+      ['Leave out of scope…', 'ben-example has this ticket and it already has an answer, so it stays as it is.'],
+    ]);
   });
 });
 
 describe('the tickets screen: subjects changed by hand', () => {
-  it('adds a declared subject, removes one with its ×, and "anyone" replaces every subject', async () => {
+  it('shows the subjects read-only with "Change", whose ticks add a subject, take one off, and "Fits nobody" replaces every subject', async () => {
     const { store, project, content, open } = await app();
     const tickets = await ownList(store, project);
     await open({ project, ticket: String(tickets.mine.id.number) });
 
-    expect(texts(picker(detailCard(content()), 'Add a subject')?.options ?? [])).toEqual([
-      'Add a subject…',
-      'product',
-      'platform',
-      'anyone',
+    // Read-only: no × on a subject and no picker beside them, only "Change".
+    expect(detailCard(content()).querySelectorAll('.tk-status .tag button, .tk-status select')).toHaveLength(0);
+    expect(buttonNamed(detailCard(content()), 'Change')?.getAttribute('aria-label')).toBe('Change the subjects of this ticket');
+    await click(detailCard(content()), 'Change');
+    const popover = subjectsPopover(content());
+    expect(text(popover.querySelector('strong'))).toBe('Whose subject is this ticket?');
+    expect(ticksIn(popover)).toEqual([
+      '[x]developer · you',
+      '[ ]product · ben-example, not joined yet',
+      '[ ]platform · ben-example, not joined yet',
+      '[ ]Fits nobody: open to anyone',
     ]);
-    expect(picker(detailCard(content()), 'Add a subject')?.options[3].value).toBe(NO_DOMAIN);
-    await pick(detailCard(content()), 'Add a subject', 'platform');
+    expect([...popover.querySelectorAll<HTMLInputElement>('.tk-checks input')].at(-1)?.value).toBe(NO_DOMAIN);
+    expect(text(popover.querySelector('.hint'))).toBe('With nothing ticked, the ticket is open to anyone. Sorting again keeps what you set here.');
+    tick(popover, ['developer', 'platform']);
+    await click(popover, 'Save subjects');
     expect((await store.getTicket(tickets.mine.id)).domains).toEqual(['developer', 'platform']);
     expect(tagsOf(content())).toEqual(['tag d1:developer', 'tag d3:platform']);
 
-    await click(detailCard(content()), '×');
+    await changeSubjectsTo(content(), ['platform']);
     expect((await store.getTicket(tickets.mine.id)).domains).toEqual(['platform']);
 
-    await pick(detailCard(content()), 'Add a subject', NO_DOMAIN);
+    // Ticking "Fits nobody" clears every subject ticked, and ticking a subject clears "Fits nobody".
+    await click(detailCard(content()), 'Change');
+    tick(subjectsPopover(content()), ['platform', NO_DOMAIN]);
+    expect(ticksIn(subjectsPopover(content())).filter((line) => line.startsWith('[x]'))).toEqual(['[x]Fits nobody: open to anyone']);
+    await click(subjectsPopover(content()), 'Save subjects');
     const ticket = await store.getTicket(tickets.mine.id);
     expect([ticket.domains, ticket.noDomain]).toEqual([[], true]);
     expect(tagsOf(content())).toEqual(['tag none:anyone']);
-    expect(detailCard(content()).querySelector('.tag.none button')?.getAttribute('aria-label')).toBe('Remove anyone');
     // The ticket still fits me, now as open to anyone.
     expect(groups(content())[1]).toBe('Free, fits your subjects (2): Sample ticket 2, Sample ticket 3');
+    await click(detailCard(content()), 'Change');
+    const boxes = [...subjectsPopover(content()).querySelectorAll<HTMLInputElement>('.tk-checks input')];
+    boxes[0].checked = true;
+    boxes[0].dispatchEvent(new Event('change'));
+    expect(boxes.map((box) => box.checked)).toEqual([true, false, false, false]);
   });
 
-  it('records each hand change as one tags-by-hand write; removing the last subject sets "anyone"', async () => {
+  it('records each "Save subjects" as one tags-by-hand write; Cancel writes nothing, and nothing ticked sets "anyone", never "Not sorted yet"', async () => {
     const { store, project, content, open } = await app();
     const tickets = await ownList(store, project);
     const byHand = vi.spyOn(store, 'tagTicketByHand');
     const update = vi.spyOn(store, 'updateTicket');
     await open({ project, ticket: String(tickets.mine.id.number) });
 
-    await pick(detailCard(content()), 'Add a subject', 'platform');
-    await click(detailCard(content()), '×');
+    await changeSubjectsTo(content(), ['developer', 'platform']);
+    await changeSubjectsTo(content(), ['platform']);
     expect(tagsOf(content())).toEqual(['tag d3:platform']);
-    await click(detailCard(content()), '×');
+    await click(detailCard(content()), 'Change');
+    tick(subjectsPopover(content()), ['product']);
+    await click(subjectsPopover(content()), 'Cancel');
+    expect(subjectsPopover(content())).toBeNull();
+    await changeSubjectsTo(content(), []);
     expect(tagsOf(content())).toEqual(['tag none:anyone']);
-    await click(detailCard(content()), '×');
 
     expect(byHand.mock.calls).toEqual([
       [tickets.mine.id, { domains: ['developer', 'platform'], noDomain: false }],
       [tickets.mine.id, { domains: ['platform'], noDomain: false }],
+      // Handing a ticket back to the sorting is no longer offered: nothing ticked opens it to anyone.
       [tickets.mine.id, { domains: [], noDomain: true }],
-      // Removing "no domain" hands the ticket back to the tagging round.
-      [tickets.mine.id, { domains: [], noDomain: false }],
     ]);
     expect(update).not.toHaveBeenCalled();
-    expect(tagsOf(content())).toEqual([]);
-    expect(texts(detailCard(content()).querySelectorAll('.tk-status .badge'))).toContain('Not sorted yet');
-    expect(await store.getTicket(tickets.mine.id)).toMatchObject({ domains: [], noDomain: false });
+    expect(texts(detailCard(content()).querySelectorAll('.tk-status .badge'))).not.toContain('Not sorted yet');
+    expect(await store.getTicket(tickets.mine.id)).toMatchObject({ domains: [], noDomain: true });
+  });
+
+  it('"Change the subjects…" in the "⋯" menu opens the same ticks, and the pop-over stays open with its ticks through a redraw', async () => {
+    const { store, project, content, open } = await app();
+    const tickets = await ownList(store, project);
+    await open({ project, ticket: String(tickets.mine.id.number) });
+
+    await fromMenu(content(), 'Change the subjects…');
+    expect(ticksIn(subjectsPopover(content())).filter((line) => line.startsWith('[x]'))).toEqual(['[x]developer · you']);
+    tick(subjectsPopover(content()), ['product']);
+    // Typing in the search draws the page again.
+    const search = listCard(content()).querySelector('input[type="search"]') as HTMLInputElement;
+    search.value = 'Sample';
+    search.dispatchEvent(new Event('input'));
+    await settle();
+    expect(ticksIn(subjectsPopover(content())).filter((line) => line.startsWith('[x]'))).toEqual(['[x]product · ben-example, not joined yet']);
+    await click(subjectsPopover(content()), 'Save subjects');
+    expect((await store.getTicket(tickets.mine.id)).domains).toEqual(['product']);
   });
 });
 
@@ -791,7 +891,8 @@ describe('the tickets screen: answers from GitHub comments', () => {
       after: 'No discussion recorded.',
     });
     expect(buttonNamed(detailCard(content()), 'Take for later')).toBeUndefined();
-    expect(picker(detailCard(content()), 'Add a subject')).toBeNull();
+    expect(buttonNamed(detailCard(content()), 'Change')).toBeUndefined();
+    expect(buttonNamed(detailCard(content()), '⋯')).toBeUndefined();
     expect(buttonNamed(detailCard(content()), 'Answer now')).toBeUndefined();
     expect(texts(detailCard(content()).querySelectorAll('button')).filter((label) => label === 'Undo')).toHaveLength(2);
   });
@@ -864,18 +965,24 @@ describe('the tickets screen: discussion, edit, merge and close as out of scope'
     expect((questionRows(content())[0].querySelector('.tk-prov') as HTMLElement).closest('details')).toBeNull();
   });
 
-  it('Edit changes the title, kind, question and why it matters', async () => {
+  it('"Edit the ticket…" changes the title, what it needs and why it matters, and keeps its own question', async () => {
     const { store, project, content, open } = await app();
     const ticket = await store.createTicket(project, ticketInput('Sample ticket 1'));
     await open();
 
-    await click(detailCard(content()), 'Edit');
-    fill(theDialog(content()), 'Title', 'Sample ticket 1, renamed');
-    fill(theDialog(content()), 'Kind', 'research');
-    await click(theDialog(content()), 'Save');
+    await fromMenu(content(), 'Edit the ticket…');
+    type(content(), 'What needs deciding?', 'Sample ticket 1, renamed');
+    type(content(), 'Why does it matter?', 'A made-up reason, reworded.');
+    chooseNeed(content(), 'Research');
+    await click(theForm(content()), 'Save changes');
 
     const saved = await store.getTicket(ticket.id);
-    expect([saved.title, saved.kind]).toEqual(['Sample ticket 1, renamed', 'research']);
+    expect([saved.title, saved.kind, saved.whyItMatters, saved.question]).toEqual([
+      'Sample ticket 1, renamed',
+      'research',
+      'A made-up reason, reworded.',
+      'A made-up question for Sample ticket 1?',
+    ]);
     expect(heading(content()).slice(0, 2)).toEqual(['Sample ticket 1, renamed', 'Research']);
   });
 
@@ -885,7 +992,7 @@ describe('the tickets screen: discussion, edit, merge and close as out of scope'
     const two = await store.createTicket(project, ticketInput('Sample ticket 2'));
     await open({ project, ticket: String(one.id.number) });
 
-    await click(detailCard(content()), 'Merge');
+    await fromMenu(content(), 'Merge with another ticket…');
     fill(theDialog(content()), 'Merge into', String(two.id.number));
     await click(theDialog(content()), 'Merge');
 
@@ -905,13 +1012,13 @@ describe('the tickets screen: discussion, edit, merge and close as out of scope'
     const three = await store.createTicket(project, ticketInput('Sample ticket 3'));
     await open({ project, ticket: String(one.id.number) });
 
-    await click(detailCard(content()), 'Merge');
+    await fromMenu(content(), 'Merge with another ticket…');
     fill(theDialog(content()), 'Merge into', String(three.id.number));
     await click(theDialog(content()), 'Merge');
     expect(starts).toEqual([]);
 
     await openTicket(content(), 'Sample ticket 3');
-    await click(detailCard(content()), 'Close as out of scope');
+    await fromMenu(content(), 'Leave out of scope…');
     fill(theDialog(content()), 'Why it is out of scope (optional)', 'a made-up reason');
     await click(theDialog(content()), 'Close as out of scope');
 
@@ -923,6 +1030,211 @@ describe('the tickets screen: discussion, edit, merge and close as out of scope'
   });
 });
 
+describe('the tickets screen: adding and editing a ticket in one plain form', () => {
+  const pageButton = (content: HTMLElement, label: string) => buttonNamed(content.querySelector('.page-title') as HTMLElement, label) as HTMLButtonElement;
+  const formProblemOf = (content: HTMLElement) => text(theForm(content).querySelector('.note.err[role="alert"]'));
+
+  it('"Add ticket" opens the form in place of the ticket card, the list still in view, with the fields of the prototype; Cancel brings the card back', async () => {
+    const { store, project, content, open } = await app();
+    await ownList(store, project);
+    await open();
+
+    expect(pageButton(content(), 'Add ticket').getAttribute('aria-pressed')).toBe('false');
+    pageButton(content(), 'Add ticket').click();
+    await settle();
+
+    expect(pageButton(content(), 'Add ticket').getAttribute('aria-pressed')).toBe('true');
+    expect(groups(content()).length).toBeGreaterThan(0);
+    expect(detailCard(content())).toBe(theForm(content()));
+    expect(texts(theForm(content()).querySelectorAll(':scope > h3, :scope > p'))).toEqual(['New ticket', 'A ticket is one thing that needs deciding, with the questions to ask about it.']);
+    expect(texts(theForm(content()).querySelectorAll('label.field'))).toEqual(['What needs deciding?', 'Why does it matter? (optional)', 'Questions to ask, one on each line']);
+    expect(texts(theForm(content()).querySelectorAll('.tk-form > .hint'))).toEqual(['This is the ticket’s title. Keep it short.', 'At least one question.']);
+    expect(texts(theForm(content()).querySelectorAll('legend'))).toEqual(['What does this ticket need?', 'Whose subject is it? (optional)']);
+    expect(texts(theForm(content()).querySelectorAll('label.choice strong'))).toEqual(['Answers from people', 'Research', 'A prototype', 'A task done']);
+    expect(theForm(content()).querySelector<HTMLInputElement>('label.choice input')?.checked).toBe(true);
+    expect(ticksIn(theForm(content()))).toEqual([
+      '[ ]developer · you',
+      '[ ]product · ben-example, not joined yet',
+      '[ ]platform · ben-example, not joined yet',
+      '[ ]Fits nobody: open to anyone',
+    ]);
+    expect(text(theForm(content()).querySelector('fieldset .hint'))).toBe('Tick nothing and the next sorting decides.');
+    expect(document.activeElement).toBe(formField(content(), 'What needs deciding?'));
+
+    await click(theForm(content()), 'Cancel');
+    expect(theForm(content())).toBeUndefined();
+    expect(heading(content())[0]).toBe('Sample ticket 1');
+  });
+
+  it('cannot add a ticket without a title and at least one question: the form stays open with the reason and what was typed', async () => {
+    const { store, project, content, open } = await app();
+    await store.createTicket(project, ticketInput('Sample ticket 1'));
+    const create = vi.spyOn(store, 'createTicket');
+    await open();
+    await click(content().querySelector('.page-title') as HTMLElement, 'Add ticket');
+
+    type(content(), 'Questions to ask', 'A made-up question?');
+    await click(theForm(content()), 'Add ticket');
+    expect(formProblemOf(content())).toBe('Write what needs deciding: it is the ticket’s title.');
+
+    type(content(), 'What needs deciding?', 'Sample parking');
+    type(content(), 'Questions to ask', ' \n \n');
+    await click(theForm(content()), 'Add ticket');
+    expect(formProblemOf(content())).toBe('Write at least one question to ask, one on each line.');
+    expect(formField(content(), 'What needs deciding?').value).toBe('Sample parking');
+    expect(create).not.toHaveBeenCalled();
+    expect(await store.listTickets(project)).toHaveLength(1);
+  });
+
+  it('adds a ticket with two subjects ticked: it opens beside the list, shows them at once and sets them by hand', async () => {
+    const { store, project, content, open } = await app();
+    await store.createTicket(project, ticketInput('Sample ticket 1'));
+    const byHand = vi.spyOn(store, 'tagTicketByHand');
+    await open();
+    await click(content().querySelector('.page-title') as HTMLElement, 'Add ticket');
+
+    type(content(), 'What needs deciding?', 'Sample parking');
+    type(content(), 'Why does it matter?', 'A made-up reason.');
+    type(content(), 'Questions to ask', 'Do we show sample parking?\n\nWho keeps it up to date?');
+    chooseNeed(content(), 'Research');
+    tick(theForm(content()), ['developer', 'platform']);
+    await click(theForm(content()), 'Add ticket');
+
+    expect(theForm(content())).toBeUndefined();
+    expect(heading(content())).toEqual(['Sample parking', 'Research', 'Free']);
+    expect(tagsOf(content())).toEqual(['tag d1:developer', 'tag d3:platform']);
+    expect(texts(questionRows(content()))).toEqual(['Do we show sample parking?To answer', 'Who keeps it up to date?To answer']);
+    expect(rowOf(content(), 'Sample parking')?.getAttribute('aria-current')).toBe('true');
+    const added = (await store.listTickets(project)).find(({ title }) => title === 'Sample parking') as Ticket;
+    expect(byHand.mock.calls).toEqual([[added.id, { domains: ['developer', 'platform'], noDomain: false }]]);
+    expect([added.question, added.whyItMatters, added.kind]).toEqual(['Sample parking', 'A made-up reason.', 'research']);
+  });
+
+  it('adds a ticket with nothing ticked as "Not sorted yet", with nothing set by hand', async () => {
+    const { store, content, open } = await app();
+    const byHand = vi.spyOn(store, 'tagTicketByHand');
+    await open();
+    await click(content().querySelector('.page-title') as HTMLElement, 'Add ticket');
+
+    type(content(), 'What needs deciding?', 'Sample parking');
+    type(content(), 'Questions to ask', 'Do we show sample parking?');
+    await click(theForm(content()), 'Add ticket');
+
+    expect(heading(content())).toEqual(['Sample parking', 'Free']);
+    expect(texts(detailCard(content()).querySelectorAll('.tk-status .badge'))).toContain('Not sorted yet');
+    expect(byHand).not.toHaveBeenCalled();
+  });
+
+  it('a ticket added whose subjects GitHub refuses stays added once, open beside the list, and says so', async () => {
+    const { store, project, content, open } = await app();
+    vi.spyOn(store, 'tagTicketByHand').mockRejectedValue(new StoreError('backend', 'gh: HTTP 403: Resource not accessible by integration'));
+    await open();
+    await click(content().querySelector('.page-title') as HTMLElement, 'Add ticket');
+
+    type(content(), 'What needs deciding?', 'Sample parking');
+    type(content(), 'Questions to ask', 'Do we show sample parking?');
+    tick(theForm(content()), ['developer']);
+    await click(theForm(content()), 'Add ticket');
+
+    expect(theForm(content())).toBeUndefined();
+    expect(heading(content())[0]).toBe('Sample parking');
+    expect(text(detailCard(content()).querySelector('.note.err'))).toBe('The ticket was added, but its subjects were not set: gh: HTTP 403: Resource not accessible by integration.');
+    expect((await store.listTickets(project)).map(({ title }) => title)).toEqual(['Sample parking']);
+  });
+
+  it('"Edit the ticket…" opens the same form filled in, questions included, and editing the second of three changes only that question under its code', async () => {
+    const { store, project, content, open } = await app();
+    const ticket = await store.createTicket(project, ticketInput('Sample ticket 1', { questions: ['Sample question one?', 'Sample question two?', 'Sample question three?'] }));
+    await store.tagTicketByHand(ticket.id, { domains: ['developer'], noDomain: false });
+    const writes = ['updateTicket', 'updateQuestion', 'addQuestion', 'removeQuestion', 'tagTicketByHand'].map((name) => [name, vi.spyOn(store, name as keyof Store)] as const);
+    await open();
+
+    await fromMenu(content(), 'Edit the ticket…');
+    expect(texts(theForm(content()).querySelectorAll(':scope > h3'))).toEqual(['Edit ticket']);
+    expect(formField(content(), 'What needs deciding?').value).toBe('Sample ticket 1');
+    expect(formField(content(), 'Why does it matter?').value).toBe('Sample section: a made-up reason.');
+    expect(formField(content(), 'Questions to ask').value).toBe('Sample question one?\nSample question two?\nSample question three?');
+    expect(ticksIn(theForm(content()))[0]).toBe('[x]developer · you');
+    expect(text(theForm(content()).querySelector('fieldset .hint'))).toBe('Sorting again keeps what you set here.');
+
+    type(content(), 'Questions to ask', 'Sample question one?\nSample question two, reworded?\nSample question three?');
+    await click(theForm(content()), 'Save changes');
+
+    const n = ticket.id.number;
+    expect(writes.filter(([, spy]) => spy.mock.calls.length > 0).map(([name, spy]) => [name, spy.mock.calls])).toEqual([
+      ['updateQuestion', [[ticket.id, `Q${n}.2`, 'Sample question two, reworded?']]],
+    ]);
+    expect((await store.getTicket(ticket.id)).questions.map(({ code, text: words }) => `${code} ${words}`)).toEqual([
+      `Q${n}.1 Sample question one?`,
+      `Q${n}.2 Sample question two, reworded?`,
+      `Q${n}.3 Sample question three?`,
+    ]);
+    expect(texts(questionRows(content()))[1]).toBe('Sample question two, reworded?To answer');
+  });
+
+  it('an edit changes, adds and removes questions, yet never removes an answered one: it says why and writes nothing', async () => {
+    const { store, project, content, open } = await app();
+    const ticket = await store.createTicket(project, ticketInput('Sample ticket 1', { questions: ['Sample question one?', 'Sample question two?', 'Sample question three?'] }));
+    await store.createAnswer(ticket.id, { question: `Q${ticket.id.number}.1`, text: 'A made-up answer.', sources: [], via: null, fromComment: null });
+    const update = vi.spyOn(store, 'updateTicket');
+    await open();
+
+    await fromMenu(content(), 'Edit the ticket…');
+    type(content(), 'What needs deciding?', 'Sample ticket 1, renamed');
+    type(content(), 'Questions to ask', 'Sample question three?');
+    await click(theForm(content()), 'Save changes');
+    expect(formProblemOf(content())).toBe('“Sample question one?” has an answer, so it cannot be removed. Put its line back, or undo its answer first.');
+    expect(update).not.toHaveBeenCalled();
+    expect((await store.getTicket(ticket.id)).title).toBe('Sample ticket 1');
+
+    type(content(), 'Questions to ask', 'Sample question one?\nSample question three, reworded?\nA new sample question?');
+    await click(theForm(content()), 'Save changes');
+    const n = ticket.id.number;
+    expect(theForm(content())).toBeUndefined();
+    expect(heading(content())[0]).toBe('Sample ticket 1, renamed');
+    expect((await store.getTicket(ticket.id)).questions.map(({ code, text: words }) => `${code} ${words}`)).toEqual([
+      `Q${n}.1 Sample question one?`,
+      `Q${n}.3 Sample question three, reworded?`,
+      `Q${n}.4 A new sample question?`,
+    ]);
+  });
+
+  it('"Copy a link for answering on a phone" copies the address of the ticket’s own page on GitHub, and says so', async () => {
+    const { store, project, content, open } = await app();
+    const ticket = await store.createTicket(project, ticketInput('Sample ticket 1'));
+    const writeText = vi.fn<(copied: string) => Promise<void>>().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    await open();
+
+    await fromMenu(content(), 'Copy a link for answering on a phone');
+
+    const link = `https://github.com/${project}/issues/${ticket.id.number}`;
+    expect(writeText.mock.calls).toEqual([[link]]);
+    expect(texts(detailCard(content()).querySelectorAll('.note.ok[role="status"] p'))).toEqual([
+      'Link copied. Whoever opens it on a phone writes the answer as a comment on GitHub; it then waits on this page to be recorded.',
+      link,
+    ]);
+
+    writeText.mockRejectedValue(new Error('Sample clipboard refusal.'));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await fromMenu(content(), 'Copy a link for answering on a phone');
+    expect(text(detailCard(content()).querySelector('.note.err'))).toBe('Grillo could not copy the link. Try again.');
+  });
+
+  it('greys "Merge with another ticket…" with why when there is no other open ticket', async () => {
+    const { store, project, content, open } = await app();
+    await store.createTicket(project, ticketInput('Sample ticket 1'));
+    await open();
+
+    await click(detailCard(content()), '⋯');
+    expect(menuItems(content()).find(({ label }) => label === 'Merge with another ticket…')).toMatchObject({
+      line: 'There is no other open ticket to merge it into.',
+      disabled: true,
+    });
+    expect(menuItems(content()).find(({ label }) => label === 'Leave out of scope…')?.disabled).toBe(false);
+  });
+});
+
 describe('the tickets screen: launching a research, prototype or task agent (release 3)', () => {
   it('a research ticket nobody holds offers "Start research" as the primary action and "Answer it myself", says what it does, and folds the command away', async () => {
     const { store, project, content, open } = await app();
@@ -930,7 +1242,7 @@ describe('the tickets screen: launching a research, prototype or task agent (rel
     await open();
 
     expect(heading(content())).toEqual(['Sample ticket 1', 'Research', 'Free']);
-    expect(actionButtons(content())).toEqual(['Edit', 'Merge', 'Close as out of scope', 'Send to someone…', 'Answer it myself', 'Start research']);
+    expect(actionButtons(content())).toEqual(['⋯', 'Send to someone…', 'Answer it myself', 'Start research']);
     expect(primaries(content())).toEqual(['Start research']);
     expect(text(actionLines(content()))).toBe(
       '“Start research”: an agent (an AI assistant) looks into this on your laptop and writes down what it finds, with its sources. It uses your Claude subscription and may take a while. You can watch it and step in on its tab.',
@@ -974,7 +1286,7 @@ describe('the tickets screen: launching a research, prototype or task agent (rel
 
     expect(heading(content())).toEqual(['Sample ticket 1', 'Prototype', 'With your agent']);
     expect(buttonNamed(detailCard(content()), 'Start prototype')).toBeUndefined();
-    expect(actionButtons(content())).toEqual(['Edit', 'Merge', 'Close as out of scope', 'Open its tab']);
+    expect(actionButtons(content())).toEqual(['⋯', 'Open its tab']);
     expect(primaries(content())).toEqual(['Open its tab']);
     expect(text(actionLines(content()))).toBe(
       'Your prototype agent has this ticket. It writes its outcome here as answers, each with its source. You can watch it, step in or stop it on its tab.',
@@ -993,14 +1305,14 @@ describe('the tickets screen: launching a research, prototype or task agent (rel
 
     await open({ project, ticket: String(mine.id.number) });
     expect(buttonNamed(detailCard(content()), 'Start task')).toBeUndefined();
-    expect(actionButtons(content())).toEqual(['Edit', 'Merge', 'Close as out of scope', 'Send to someone…', 'Give back', 'Answer now', '▾']);
+    expect(actionButtons(content())).toEqual(['⋯', 'Send to someone…', 'Give back', 'Answer now', '▾']);
 
     expect(heading(content())).toEqual(['Sample ticket 1', 'Task', 'With you']);
 
     await open({ project, ticket: String(theirs.id.number) });
     expect(heading(content())).toEqual(['Sample ticket 2', 'Task', 'With ben-example']);
     expect(buttonNamed(detailCard(content()), 'Start task')).toBeUndefined();
-    expect(actionButtons(content())).toEqual(['Give it to someone else…', 'Take it over…']);
+    expect(actionButtons(content())).toEqual(['⋯', 'Give it to someone else…', 'Take it over…']);
   });
 
   it('a grilling ticket, a closed ticket and an archived project show no start', async () => {
@@ -1033,10 +1345,26 @@ describe('the tickets screen: archived project and what it cannot read', () => {
 
     expect(text(content().querySelector('.note.warn'))).toBe('The repository is archived: everything stays readable and nothing can change.');
     expect(questionRows(content())).toHaveLength(2);
-    for (const label of ['Take for later', 'Send to someone…', 'Undo', 'Pick up GitHub comments', 'Answer now', 'Edit']) {
+    for (const label of ['Take for later', 'Send to someone…', 'Undo', 'Pick up GitHub comments', 'Answer now', '⋯', 'Change']) {
       expect(buttonNamed(content(), label), label).toBeUndefined();
     }
-    expect(picker(detailCard(content()), 'Add a subject')).toBeNull();
+    expect(detailCard(content()).querySelectorAll('.tk-status button, .tk-status select')).toHaveLength(0);
+  });
+
+  it('a closed project cannot open the ticket form: "Add ticket" is greyed and says why', async () => {
+    const { store, project, content, open } = await app();
+    await store.createTicket(project, ticketInput('Sample ticket 1'));
+    await store.archiveProject(project);
+    await open();
+
+    const add = buttonNamed(content().querySelector('.page-title') as HTMLElement, 'Add ticket') as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    const reason = content().querySelector(`#${add.getAttribute('aria-describedby')}`);
+    expect(text(reason)).toBe('Closed project. Reopen it to add a ticket.');
+    add.click();
+    await settle();
+    expect(content().querySelector('.tk-form')).toBeNull();
+    expect(heading(content())[0]).toBe('Sample ticket 1');
   });
 
   it('a ticket whose questions cannot be read shows the reason in its card, and the list and the other tickets still work', async () => {
@@ -1131,7 +1459,7 @@ describe('the tickets screen: one action row per ticket', () => {
     expect(text(refusal)).toBe('Ben Example took this ticket a moment ago, so “Take for later” did not go through. It is with Ben Example now. You can still read it.');
     expect(text(refusal?.querySelector('strong'))).toBe('Ben Example took this ticket a moment ago, so “Take for later” did not go through.');
     expect(heading(content())).toEqual(['Sample ticket 13', 'With Ben Example']);
-    expect(actionButtons(content())).toEqual(['Give it to someone else…', 'Take it over…']);
+    expect(actionButtons(content())).toEqual(['⋯', 'Give it to someone else…', 'Take it over…']);
     // As in the prototype's "just-taken" state, the alert replaces the line under the row, so nothing is said twice.
     expect(detailCard(content()).querySelector(':scope > .actions ~ .hint')).toBeNull();
     expect(text(detailCard(content())).split('You can still read it.')).toHaveLength(2);
@@ -1290,7 +1618,7 @@ describe('the tickets screen: one action row per ticket', () => {
 
     expect(heading(content())).toEqual(['Sample ticket 2', 'With your agent']);
     expect(primaries(content())).toEqual(['Open the interview']);
-    expect(actionButtons(content())).toEqual(['Edit', 'Merge', 'Close as out of scope', 'Open the interview']);
+    expect(actionButtons(content())).toEqual(['⋯', 'Open the interview']);
     const waiting = detailCard(content()).querySelector('.note.warn[role="status"]');
     expect(text(waiting)).toBe('Your interview agent is waiting for you. It is an AI assistant that asks this ticket’s questions one by one.');
     await click(detailCard(content()), 'Open the interview');
@@ -1525,20 +1853,22 @@ describe('tickets data: grouping, tags and what the store answers', () => {
     expect([grouped.mine, grouped.freeFits, grouped.others].map((list) => list.map(({ id }) => id.number))).toEqual([[1], [3], [2]]);
   });
 
+  // The ticks of "Change" and of the form start from the ticket's own (`ticksOf`); `tagsOf` is what saving them sets by hand.
   it.each([
-    ['adds a domain', { domains: ['developer'] }, 'product', { domains: ['developer', 'product'], noDomain: false }],
-    ['adds a domain it has once', { domains: ['developer'] }, 'developer', { domains: ['developer'], noDomain: false }],
-    ['replaces "no domain" with a domain', { noDomain: true }, 'product', { domains: ['product'], noDomain: false }],
-    ['replaces every domain with "no domain"', { domains: ['developer', 'product'] }, NO_DOMAIN, { domains: [], noDomain: true }],
-  ])('withTag %s', (_, ticket, tag, patch) => {
-    expect(withTag({ ...base, ...ticket }, tag)).toEqual(patch);
+    ['adds a subject ticked beside one it has', { domains: ['developer'] }, (ticks: string[]) => [...ticks, 'product'], { domains: ['developer', 'product'], noDomain: false }],
+    ['keeps a subject ticked twice once', { domains: ['developer'] }, (ticks: string[]) => [...ticks, 'developer'], { domains: ['developer'], noDomain: false }],
+    // Ticking a subject unticks "Fits nobody" on screen, so only the subject is left.
+    ['replaces "anyone" with the subject ticked', { noDomain: true }, () => ['product'], { domains: ['product'], noDomain: false }],
+    ['replaces every subject with "anyone" when "Fits nobody" is ticked', { domains: ['developer', 'product'] }, (ticks: string[]) => [...ticks, NO_DOMAIN], { domains: [], noDomain: true }],
+  ])('tagsFromTicks %s', (_, ticket, change, patch) => {
+    expect(tagsFromTicks(change(ticksOf({ ...base, ...ticket })))).toEqual(patch);
   });
 
-  it('withTag refuses an empty domain; withoutTag sets "no domain" when the last domain goes, and untags after it', () => {
-    expect(() => withTag(base, '  ')).toThrow(StoreError);
-    expect(withoutTag({ ...base, domains: ['developer', 'product'] }, 'developer')).toEqual({ domains: ['product'], noDomain: false });
-    expect(withoutTag({ ...base, domains: ['developer'] }, 'developer')).toEqual({ domains: [], noDomain: true });
-    expect(withoutTag({ ...base, noDomain: true }, NO_DOMAIN)).toEqual({ domains: [], noDomain: false });
+  it('tagsFromTicks leaves out an empty subject, keeps the rest when one is unticked, and sets "anyone" for nothing ticked: no tick hands a ticket back to the sorting', () => {
+    expect(tagsFromTicks(['  ', 'product '])).toEqual({ domains: ['product'], noDomain: false });
+    expect(tagsFromTicks(ticksOf({ ...base, domains: ['developer', 'product'] }).filter((tick) => tick !== 'developer'))).toEqual({ domains: ['product'], noDomain: false });
+    expect(tagsFromTicks(ticksOf({ ...base, domains: ['developer'] }).filter((tick) => tick !== 'developer'))).toEqual({ domains: [], noDomain: true });
+    expect(tagsFromTicks(ticksOf({ ...base, noDomain: true }).filter((tick) => tick !== NO_DOMAIN))).toEqual({ domains: [], noDomain: true });
   });
 
   it('answerLine tells an answer whatever fields the store left out or doubled', () => {

@@ -66,6 +66,16 @@
 .tickets-screen .tk-said[open] > summary { margin-bottom: var(--space-2); }
 .tickets-screen .tk-said .transcript { max-height: calc(var(--size-terminal-min) * 1.5); }
 
+/* "Change" beside the subjects: a real button that reads as a link, because it is a small, occasional action. */
+.tickets-screen .tk-change { font: inherit; min-height: var(--size-control-height-s); padding: 0 var(--space-1); border: 0; border-radius: var(--radius-s); background: none; color: var(--color-accent-text); text-decoration: underline; cursor: pointer; }
+.tickets-screen .tk-change:disabled { color: var(--color-text-muted); cursor: not-allowed; }
+
+/* ---------- The add and edit form, and the ticks of whose subject a ticket is ---------- */
+.tickets-screen .tk-form { max-width: var(--size-doc-measure); }
+.tickets-screen .tk-form .field { font-size: var(--font-size-m); color: var(--color-text); }
+.tickets-screen .tk-checks { display: grid; gap: var(--space-1); }
+.tickets-screen .check { display: inline-flex; gap: var(--space-2); align-items: center; min-height: var(--size-control-height-s); }
+
 /* ---------- The action row: its pop-over of people and its menu of ways to answer ---------- */
 .tickets-screen .tk-card .note .actions { justify-content: flex-start; margin-top: var(--space-2); }
 .tickets-screen .tk-pick { display: grid; gap: var(--space-2); max-height: calc(var(--size-textarea-min) * 3); overflow-y: auto; padding: var(--space-0); }
