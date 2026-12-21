@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -109,7 +109,8 @@ describe("an agent's finished file", () => {
       withdrawFinished(project, AGENT);
       expect(existsSync(outsideFile)).toBe(true);
     } finally {
-      rmSync(linkAt(), { recursive: false, force: true });
+      // Not rmSync: some Node 24 versions refuse to remove a folder link with it. No link is there when making it failed.
+      if (existsSync(linkAt())) unlinkSync(linkAt());
       rmSync(outside, { recursive: true, force: true });
     }
   });
