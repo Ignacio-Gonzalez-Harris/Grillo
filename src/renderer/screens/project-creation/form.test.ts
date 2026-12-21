@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ideaReasons,
   inviteProblem,
   matchingRepositories,
   nameProject,
@@ -47,6 +48,13 @@ describe('the new-project form', () => {
   it('suggests a repository name from the project name', () => {
     expect(suggestedRepositoryName('  Sample project 1 ')).toBe('sample-project-1');
     expect(suggestedRepositoryName('Sample: project (2)!')).toBe('sample-project-2');
+  });
+
+  it.each([
+    ['a tab in it, as pasted from a spreadsheet', 'Clinic\tbooking', 'Write the name on one line, without tabs.'],
+    ['101 characters', 'a'.repeat(101), 'Keep the name to 100 characters at most.'],
+  ])('says why a project name cannot have %s', (_case, projectName, reason) => {
+    expect(ideaReasons({ ...newProjectForm(['example-org'], null), projectName }).name).toBe(reason);
   });
 
   it('keeps a folder name typed by hand when the project is renamed, until that folder name is taken', () => {

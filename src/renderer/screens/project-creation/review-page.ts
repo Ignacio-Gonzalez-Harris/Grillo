@@ -31,6 +31,8 @@ function accessAnswer(ctx: WizardContext): Content {
   switch (access.state) {
     case 'known':
       return ACCESS_BADGES[access.permission]();
+    case 'checking':
+      return 'Checking…';
     case 'unknown':
       return 'Not known';
     default:
@@ -78,11 +80,13 @@ function sectionsAnswers(ctx: WizardContext): StepAnswers {
 function peopleAnswers(ctx: WizardContext): StepAnswers {
   const { form, myLogin, drafts } = ctx;
   const allowed = canInvite(form);
+  // While GitHub is asked for the access, nothing is said about what it allows.
+  const asking = form.mode === 'connect' && form.access.state === 'checking';
   const extra: HTMLElement[] = [];
   const login = drafts.invite.trim();
   if (allowed && login !== '') extra.push(note(`You typed ${login} but did not press Invite, so ${login} will not be invited.`, 'warn'));
   // People are listed before the place is chosen, and the chosen one may not let the member invite.
-  if (!allowed && form.invites.length > 0) extra.push(note(`${form.invites.join(', ')} will not be invited: inviting needs admin rights on ${form.connectTo}.`, 'warn'));
+  if (!allowed && !asking && form.invites.length > 0) extra.push(note(`${form.invites.join(', ')} will not be invited: inviting needs admin rights on ${form.connectTo}.`, 'warn'));
   const domain = drafts.domain.trim();
   if (domain !== '') extra.push(note(`You typed ${domain} but did not press Add subject, so it will not be saved.`, 'warn'));
   return {
@@ -90,7 +94,7 @@ function peopleAnswers(ctx: WizardContext): StepAnswers {
       ['You', myLogin ?? 'You'],
       ['Your role', form.role.trim() || 'Not set yet'],
       ['Your subjects', form.domains.join(', ') || 'None yet'],
-      ['Invited', allowed ? form.invites.join(', ') || 'Nobody yet' : 'Nobody: inviting needs admin rights'],
+      ['Invited', allowed ? form.invites.join(', ') || 'Nobody yet' : asking ? 'Checking…' : 'Nobody: inviting needs admin rights'],
     ],
     extra,
   };

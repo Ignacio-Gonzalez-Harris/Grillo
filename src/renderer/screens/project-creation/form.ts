@@ -216,7 +216,8 @@ export type IdeaReasons = Partial<Record<IdeaField, string>>;
 export function ideaReasons(form: ProjectForm): IdeaReasons {
   const reasons: IdeaReasons = {};
   if (form.projectName.trim() === '') reasons.name = 'Give your project a name.';
-  else if (projectNameIn(form.projectName) === null) reasons.name = `Keep the name to ${PROJECT_NAME_MAX_LENGTH} characters at most.`;
+  else if (form.projectName.trim().length > PROJECT_NAME_MAX_LENGTH) reasons.name = `Keep the name to ${PROJECT_NAME_MAX_LENGTH} characters at most.`;
+  else if (projectNameIn(form.projectName) === null) reasons.name = 'Write the name on one line, without tabs.';
   if (form.ideaText.trim() === '' && form.files.length === 0) reasons.idea = 'Describe the idea in a few sentences, or add a file that holds it.';
   return reasons;
 }

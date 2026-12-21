@@ -269,6 +269,8 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     if (disposed) return;
     revealPage();
     void checkName();
+    await askAccess();
+    if (!disposed && kept !== null) revealPage();
   }
 
   function goTo(page: FormPage): void {
@@ -292,6 +294,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
         form = withGitHubAnswers(form, await readGitHub());
       });
       void checkName();
+      await askAccess();
     } else {
       notConnected = reason;
       draw();
@@ -366,7 +369,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   /** The review, unless some page has a problem by now: then that page, saying why. */
   function toReview(): void {
     // A repository typed in full and never checked: the review must still warn when it is public.
-    if (form.mode === 'connect' && form.access.state === 'unchecked') void checkAccess();
+    void askAccess();
     const page = firstBlockedPage(form);
     if (page === null) goTo('review');
     else stopAt(page);
@@ -376,6 +379,15 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   function next(step: FormStep): void {
     const following = STEPS[STEPS.indexOf(step) + 1];
     leave(step, following === 'review' ? toReview : () => goTo(following));
+  }
+
+  /**
+   * Asks for the access to the repository to connect when nothing is known of it, as after GitHub was connected again:
+   * the review must say who can be invited and warn of a public repository. Not while GitHub is not connected.
+   */
+  function askAccess(): Promise<void> {
+    const due = form.mode === 'connect' && form.access.state === 'unchecked' && repositoryToConnect(form.connectTo) !== null;
+    return due && notConnected === null ? checkAccess() : Promise.resolve();
   }
 
   function checkAccess(): Promise<void> {
