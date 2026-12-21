@@ -1,0 +1,56 @@
+{
+  "run_id": "Grillo-20261221-205853-ea0e",
+  "issue": 286,
+  "title": "People: who is in the project, your own role and subjects, inviting later",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 398,
+  "merged_at": "2026-12-21T21:26:19Z",
+  "merge_commit": "df7786eb15eedb9e9bf40e490f649e8d70fc5dda",
+  "seam": "src/renderer/screens/people/",
+  "story": "A project has a People page: who is in it with role, subjects and dates, a form for your own role and subjects, inviting teammates later, and the project's settings to read. The People item shows 'n new' while people joined since the page was last opened.",
+  "checks": [
+    {
+      "key": "people/table",
+      "criterion": "The table lists every member with real name, role, subjects and how they came into the project",
+      "steps": "Open a project with its creator, a joined member and an invited person, then press People in the navigation row",
+      "expected": "The creator reads 'Created it on' and a date, the joined member 'Joined' and a date, the invited person 'Invited, not joined yet'; your own row has 'You'; the heading counts joined and invited"
+    },
+    {
+      "key": "people/edit-me",
+      "criterion": "Saving 'About you' changes your own row and the last membership; Cancel changes nothing",
+      "steps": "Press 'Edit my role and subjects', change both, press Cancel; repeat and press 'Save my role and subjects'; then join another project",
+      "expected": "After Cancel the old values stay; after saving your row shows the new ones, and the welcome page of the other project is filled in with them"
+    },
+    {
+      "key": "people/invite-several",
+      "criterion": "Inviting a new person together with a member invites the new one and reports the member as fine",
+      "steps": "On made-up data only, type a new person's GitHub name, a comma and a member's GitHub name, then press 'Send invitation'",
+      "expected": "A green note says the new person is invited and an email from GitHub is on its way, and that the member is already in this project; the new row reads 'Invited, not joined yet'; nothing says how long an invitation lasts"
+    },
+    {
+      "key": "people/invite-unknown",
+      "criterion": "An unknown name invites nobody and the reason is tied to the field",
+      "steps": "On made-up data only, type a known name, a comma and a name that does not exist, then press 'Send invitation'",
+      "expected": "The reason stands under the field and names the unknown one, nobody is invited, and the typed names stay"
+    },
+    {
+      "key": "people/invite-not-allowed",
+      "criterion": "Someone who may not invite sees the button off with the reason",
+      "steps": "Open People in a connected project where you have write access but are not an admin",
+      "expected": "The field and 'Send invitation' are off, and the reason says only an admin can invite, with names when GitHub gives them"
+    },
+    {
+      "key": "people/pill",
+      "criterion": "Opening the page clears the People pill, and Home no longer counts those members as new",
+      "steps": "Open a project once, let a teammate join from another laptop, open Home, then open People, then go back to Home and press Refresh",
+      "expected": "Home's row shows 'People 1 new'; after opening People the pill is gone and stays gone"
+    },
+    {
+      "key": "people/settings",
+      "criterion": "Project settings say who can see it and where it is kept, with the address only under technical details",
+      "steps": "On People, read 'Project settings', open 'Technical details', then press 'Change the sections…'",
+      "expected": "The GitHub address appears only under 'Technical details', with Copy; 'Change the sections…' opens the PRD sections editor"
+    }
+  ],
+  "no_qa_reason": null
+}

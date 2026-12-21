@@ -1,0 +1,52 @@
+{
+  "run_id": "Grillo-20261221-205853-ea0e",
+  "issue": 286,
+  "title": "People: who is in the project, your own role and subjects, inviting later",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-21T20:58:53Z",
+  "finished_at": "2026-12-21T21:26:26Z",
+  "outcome": "merged",
+  "pr": 398,
+  "summary": "A project has a People page: everyone with role, subjects and dates, your own role and subjects to edit, inviting later, and the project's settings to read; the People item shows how many joined since you last looked.",
+  "agents": [
+    {
+      "name": "dev-286",
+      "model": "opus",
+      "tokens_total": 241807,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-286-r1",
+      "model": "opus",
+      "tokens_total": 240550,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-286-r2",
+      "model": "opus",
+      "tokens_total": 188216,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1107,
+    "review_seconds": 485,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/people/",
+      "what": "For someone already in the GitHub organisation, GitHub may add them to the project at once with no invitation, so 'An email from GitHub is on its way' could be untrue (assumed from how GitHub behaves, not tested).",
+      "why": "The issue requires that sentence.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
