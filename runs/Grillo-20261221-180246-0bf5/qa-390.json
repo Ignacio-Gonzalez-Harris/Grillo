@@ -1,0 +1,32 @@
+{
+  "run_id": "Grillo-20261221-180246-0bf5",
+  "issue": 390,
+  "title": "Uninstalling Grillo on Windows also removes its downloads and caches, and keeps unfinished work",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 391,
+  "merged_at": "2026-12-21T18:20:09Z",
+  "merge_commit": "e6e6cfded6348eef5ccb773313c5a65b67fbb9b9",
+  "seam": "build/",
+  "story": "Uninstalling Grillo on Windows used to leave the speech model, the caches and the downloaded installers behind (about 465 MB). Now it removes them and keeps only the settings file and the copy of a damaged one, because unfinished work is to be saved there. Updating or reinstalling deletes nothing, and project copies are never touched. No screen changed; the run-book has a new Uninstalling section, which also lists the folders to delete by hand on a Mac.",
+  "checks": [
+    {
+      "key": "build/uninstall-keeps-settings",
+      "criterion": "After a real uninstall only the settings files are left in the app data folder, the update folder is gone and the home folder's Grillo folder is the same.",
+      "steps": "Use a test laptop or a test copy under another name, never a PC with a real Grillo in use. Install a version that has this change, open it, finish set-up, close it. Put a made-up file in %APPDATA%\\Grillo\\models and another in %LOCALAPPDATA%\\grillo-updater. Note what is in the home folder's Grillo folder. In Windows Settings, Apps, uninstall Grillo and confirm.",
+      "expected": "One 'Are you sure' question and no error. %APPDATA%\\Grillo holds only settings.json (and settings.json.corrupt if it was there). %LOCALAPPDATA%\\grillo-updater is gone. The home folder's Grillo folder is the same."
+    },
+    {
+      "key": "build/uninstall-no-settings",
+      "criterion": "With no settings file no app data folder is left, and missing folders cause no error.",
+      "steps": "Use a test laptop or a test copy under another name. Install Grillo and close it. Delete settings.json, settings.json.corrupt and the models folder from %APPDATA%\\Grillo, and delete %LOCALAPPDATA%\\grillo-updater. Uninstall Grillo.",
+      "expected": "The uninstall finishes without an error and %APPDATA%\\Grillo no longer exists."
+    },
+    {
+      "key": "build/update-keeps-data",
+      "criterion": "Updating, or installing over an existing version, keeps the speech model, the settings and the update folder.",
+      "steps": "Use a test laptop or a test copy under another name. Install a version that has this change, with a made-up file in %APPDATA%\\Grillo\\models. Update to a newer version from the update card. Close Grillo and run the same installer again by hand.",
+      "expected": "After both, the made-up file, settings.json and %LOCALAPPDATA%\\grillo-updater are still there."
+    }
+  ],
+  "no_qa_reason": null
+}

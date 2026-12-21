@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261221-180246-0bf5",
+  "issue": 390,
+  "title": "Uninstalling Grillo on Windows also removes its downloads and caches, and keeps unfinished work",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-21T18:02:46Z",
+  "finished_at": "2026-12-21T18:20:09Z",
+  "outcome": "merged",
+  "pr": 391,
+  "summary": "The Windows uninstaller now also deletes the speech model, the caches and the downloaded update installers, and keeps the settings file, its damaged copy and the project copies. Updates delete nothing.",
+  "agents": [
+    {
+      "name": "dev-390",
+      "model": "opus",
+      "tokens_total": 165146,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-390-r1",
+      "model": "opus",
+      "tokens_total": 165844,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 711,
+    "review_seconds": 207,
+    "ci_seconds": 131
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}
