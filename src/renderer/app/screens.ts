@@ -46,6 +46,11 @@ export interface ShellContext {
   back?: BackLink;
   /** Opens the Help screen; left out while no such screen exists. Optional as `setHeader` is. */
   openHelp?(): void;
+  /**
+   * Whether a screen is registered under this id: a page leaves out a button to one that does not exist yet, as the
+   * navigation row leaves out its item. Optional as `setHeader` is.
+   */
+  hasScreen?(screenId: string): boolean;
 }
 
 /** A link back to an earlier page: its words, such as "← Map", and what it does. */

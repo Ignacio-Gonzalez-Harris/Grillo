@@ -164,6 +164,7 @@ const allSettled = (extra: Partial<Omit<MapView, 'project'>> & { archived?: bool
 
 describe('the stage of a project', () => {
   const BUILDER = agent('agent-1', agentTitle('grilling', 'Sample project 1'));
+  const BUILDER_OF_THIS = agent('agent-1', agentTitle('grilling', 'sample-project-1'));
   const WRITER = agent('agent-2', PRD_WRITER_TITLE);
 
   it.each<[string, Partial<ProjectFacts>, Stage]>([
@@ -175,6 +176,32 @@ describe('the stage of a project', () => {
       { view: view(), agents: [{ ...BUILDER, folder: OTHER_FOLDER, waiting: true }] },
       'building',
     ],
+    [
+      'building: the agent that builds the tickets still works, with some written',
+      { view: view({ tickets: numbered(1, 4, () => ({ domains: [] })) }), agents: [BUILDER_OF_THIS] },
+      'building',
+    ],
+    [
+      'building, and the agent shows a choice, with some tickets written',
+      { view: view({ tickets: numbered(1, 4, () => ({ domains: [] })) }), agents: [{ ...BUILDER_OF_THIS, waiting: true, state: 'needs-you', asks: 'choice' }] },
+      'building-needs-you',
+    ],
+    [
+      'not sorted yet: the agent that built the tickets has gone quiet',
+      { view: view({ tickets: numbered(1, 4, () => ({ domains: [] })) }), agents: [{ ...BUILDER_OF_THIS, waiting: true, state: 'needs-you', asks: 'text' }] },
+      'not-sorted',
+    ],
+    [
+      'not sorted yet: another interview agent works, and none is named after the project',
+      { view: view({ tickets: numbered(1, 4, () => ({ domains: [] })) }), agents: [agent('agent-4', agentTitle('grilling', 'Sample ticket 1'))] },
+      'not-sorted',
+    ],
+    [
+      'not sorted yet: somebody took a ticket, so the building is over whatever the agent does',
+      { view: view({ tickets: numbered(1, 4, () => ({ domains: [], assignee: 'ben-example' })) }), agents: [BUILDER_OF_THIS] },
+      'not-sorted',
+    ],
+    ['building: an agent that finished without a ticket needs nobody', { view: view(), agents: [{ ...BUILDER, waiting: true, state: 'finished' }] }, 'building'],
     ['not sorted yet: tickets exist and no open one has a subject', { view: view({ tickets: numbered(1, 30, () => ({ domains: [] })) }) }, 'not-sorted'],
     [
       'not sorted yet, while the sorting agent runs',
@@ -195,6 +222,19 @@ describe('the stage of a project', () => {
     ['closed: archived while it was still being built', { view: view({ map: null, archived: true }) }, 'closed'],
   ])('%s', (_case, given, stage) => {
     expect(readingOf(facts(given)).stage).toBe(stage);
+  });
+});
+
+describe('the details of a project', () => {
+  it('names the project, the person, everyone in it and what is still unclear', () => {
+    expect(readingOf(facts({ view: answering() })).details).toEqual({
+      name: 'sample-project-1',
+      member: ME,
+      members: [ME, BEN, CARLA],
+      fog: ['Insurance billing', 'Walk-in patients'],
+      sorted: true,
+    });
+    expect(readingOf(facts({ view: view({ map: null }) })).details).toMatchObject({ fog: [], sorted: false });
   });
 });
 
@@ -303,6 +343,12 @@ describe('what waits for the person', () => {
     expect(reading.waiting).toEqual([{ kind: 'prd-version', version: 2, date: '2026-10-22T09:00:00.000Z' }]);
   });
 
+  it('leaves out an agent that said it is finished', () => {
+    const quiet = agent('agent-4', agentTitle('grilling', 'Sample ticket 1'), { waiting: true, state: 'finished' });
+    const asking = agent('agent-5', agentTitle('grilling', 'Sample ticket 2'), { waiting: true, state: 'needs-you' });
+    expect(readingOf(facts({ view: view({ tickets: [ticket(1, { domains: ['legal'] })] }), agents: [quiet, asking] })).waiting).toEqual([{ kind: 'agent', agent: asking }]);
+  });
+
   it('is empty when nothing waits', () => {
     const tickets = [ticket(1, { assignee: 'ben-example' }), ticket(2, { domains: ['legal'] })];
     expect(readingOf(facts({ view: view({ tickets }) })).waiting).toEqual([]);
@@ -398,6 +444,15 @@ describe('the agents Grillo starts by itself', () => {
     const reading = readingOf(facts({ view: answering(), agents: [named] }));
     expect(reading.agents.building).toBeNull();
     expect(reading.stage).toBe('answering');
+  });
+
+  it('takes a working interview agent as the PRD writer once every ticket is settled and no version is kept', () => {
+    const interview = agent('agent-1', agentTitle('grilling', 'Sample ticket 30'));
+    expect(readingOf(facts({ view: allSettled(), agents: [interview] })).agents.prdWriter).toEqual(interview);
+
+    expect(readingOf(facts({ view: allSettled(), agents: [{ ...interview, waiting: true }] })).agents.prdWriter).toBeNull();
+    expect(readingOf(facts({ view: allSettled(), agents: [interview], versions: [version(1)] })).agents.prdWriter).toBeNull();
+    expect(readingOf(facts({ view: answering(), agents: [interview] })).agents.prdWriter).toBeNull();
   });
 
   it('prefers a writer that works over one that has gone quiet', () => {

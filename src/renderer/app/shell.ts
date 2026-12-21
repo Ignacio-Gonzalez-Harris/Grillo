@@ -175,6 +175,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   const shellContext: ShellContext = {
     grillo,
     navigate: (screenId, params) => navigate(screenId, params),
+    hasScreen: (screenId) => screens.has(screenId),
     agentTabHeader: (agentId) => tabBar.agentTabHeader(agentId),
     onAgentTabs(listener) {
       agentTabListeners.add(listener);
