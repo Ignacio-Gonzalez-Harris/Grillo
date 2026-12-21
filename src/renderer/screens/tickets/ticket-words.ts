@@ -169,6 +169,41 @@ export function noDiscussionWords(line: AnswerLine): string {
   return 'No discussion recorded.';
 }
 
+/**
+ * Who has a ticket another one waits for, as it follows that ticket's title: "with Carla Example for 3 days", "with you
+ * since today", or "with Carla Example" when the day is not known; null while it is free.
+ */
+export function holderWords(ticket: Ticket, facts: Pick<RowFacts, 'member' | 'project'>, now: Date = new Date()): string | null {
+  if (ticket.assignee === null) return null;
+  const held = ticket.claim ? heldFor(ticket.claim, now) : [];
+  return [`with ${who(ticket.assignee, '', facts).text}`, ...held.map(({ text }) => text)].join(' ');
+}
+
+/** How long ago a claim may be for "took this ticket a moment ago". */
+const A_MOMENT_MS = 5 * 60 * 1000;
+
+/** Words for an action that lost the claim race: what happened in bold, then where the ticket is. */
+export interface LostRace {
+  lead: string;
+  rest: string;
+}
+
+/**
+ * Why `action` did not go through, once a fresh read shows somebody else has the ticket: "Ben Example took this ticket a
+ * moment ago" only when GitHub says they took it themself within the last few minutes; null while it is free or mine.
+ */
+export function lostRace(ticket: Ticket, action: string, facts: Pick<RowFacts, 'member' | 'project'>, now: Date = new Date()): LostRace | null {
+  const { assignee, claim } = ticket;
+  if (assignee === null || isMine(ticket, facts.member)) return null;
+  const holder = who(assignee, '', facts).text;
+  const ago = claim ? now.getTime() - Date.parse(claim.since) : Number.NaN;
+  const by = claim?.by ?? null;
+  const tookItJustNow = by !== null && sameLogin(by, assignee) && ago >= 0 && ago <= A_MOMENT_MS;
+  return tookItJustNow
+    ? { lead: `${holder} took this ticket a moment ago, so “${action}” did not go through.`, rest: `It is with ${holder} now. You can still read it.` }
+    : { lead: `This ticket is with ${holder} now, so “${action}” did not go through.`, rest: 'You can still read it.' };
+}
+
 /** "1 ticket waits for this one", "2 tickets wait for this one". */
 export const waitingCount = (count: number): string => (count === 1 ? '1 ticket waits for this one:' : `${count} tickets wait for this one:`);
 

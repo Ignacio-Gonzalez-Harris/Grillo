@@ -577,18 +577,38 @@ your list. With no ticket yet it says the interview agent has not built the map.
   your row says "with you for 2 days". A damaged ticket's row says only "Damaged". The open ticket's row is marked.
 - **Search** looks at the titles and the questions of every ticket, settled ones too, and shows the hits in their
   groups, all unfolded. With no hit it says so and offers **Clear search**; the open ticket stays open either way.
-- **The open ticket** reads like a page. Under the title, one status line: who has it ("Free", "Waiting", "With you"
-  or "With <name>"), how they got it ("taken 2 days ago", "sent by <name> yesterday", "for 3 days · sent by you"; when
+- **The open ticket** reads like a page. Under the title, one status line: who has it ("Free", "Waiting", "With you",
+  "With your agent" or "With <name>"), how they got it ("taken 2 days ago", "sent by <name> yesterday", "for 3 days · sent by you"; when
   GitHub does not say who made the assignment, only how long), how many questions are answered, and its subjects
   ("anyone", or "Not sorted yet"). A closed one says "Settled", "Left out of scope" or "Merged into <title>" with
   the day. Then **Why it matters**, before any button. A left-out ticket says why it was left out, from its line under
-  the map's Out of scope. "Waits for: <title>" and "2 tickets wait for this one: <titles>" name the other tickets;
-  click a title to open that ticket. A ticket with someone else greys out Take and says who has it; you can still
-  read it.
-- **Take** assigns the ticket to you, and **Send** to the member you pick. If someone else took it on another laptop
-  first, the refusal shows and the ticket shows as with them. **Release** (on your own ticket) makes it free again.
-  **Reassign** moves a ticket somebody has to any member until it has an answer.
-- **Take, Release and a subject change show at once:** as soon as GitHub confirms the change, the ticket shows its new
+  the map's Out of scope. "Waits for: <title> (with <name> for 3 days)" and "2 tickets wait for this one: <titles>"
+  name the other tickets; click a title to open that ticket.
+- **One action row per open ticket**, with exactly one main (coloured) button wherever the next step is yours, and a
+  line under it saying what the buttons do. Edit, Merge and Close as out of scope sit at its start.
+  - **A free ticket:** **Send to someone…**, **Take for later** (puts it on your list without starting) and **Answer
+    now**. Answering takes the ticket for you first.
+  - **Your own ticket:** **Send to someone…**, **Give back** (free again, anyone can take it; its answers stay) and
+    **Answer now**.
+  - **Answer now** has an arrow with **Answer in an interview** (an agent asks the questions one by one, in its own
+    tab) and **Answer in a form** (the own-time screen). The way you pick is kept on this laptop (`answerWay` in the
+    settings file), and Answer now repeats it; until you pick one it opens the own-time screen, where you choose.
+  - **A ticket that waits for another one** shows "Waiting on another ticket" beside its title and keeps Answer now
+    and Take for later: "You can answer it now; the answer may need a second look once the other ticket is settled."
+  - **Send to someone…** lists the members by name with their role, subjects and how many open tickets they have,
+    those whose subjects fit the ticket first. Someone invited but not joined yet is greyed, with the reason. Grillo
+    sends them no message: they see the ticket at the top of their list the next time they open Grillo. Sending your
+    own ticket gives it back first, then sends it (so a ticket with an answer can still be sent). Afterwards "Sent to
+    <name>." offers **Undo** (back to free, or back to you) and **Copy a note for <name>**, which only fills your
+    clipboard.
+  - **A ticket with someone else:** **Give it to someone else…** and **Take it over…**, only while nothing on it is
+    answered (otherwise it says why). Taking over asks first and says Grillo does not tell the other person.
+  - **With your agent:** a ticket your own interview agent answers on this laptop offers **Open the interview** (and
+    says when the agent waits for you); a research, prototype or task ticket whose agent runs offers **Open its tab**.
+  - **A refused action** is explained right under the buttons. Losing a race reads "<name> took this ticket a moment
+    ago, so “Take for later” did not go through" (or "This ticket is with <name> now, …" when GitHub does not say they
+    took it just now), and the card already shows who has it. Any other refusal shows GitHub's own words.
+- **Take for later, Give back, Send and a subject change show at once:** as soon as GitHub confirms the change, the ticket shows its new
   state in the list and on its card, and the rest of the list is read again in the background. If that read fails,
   the change stays on screen and the error shows above the list.
 - **Subjects:** remove one with its ×, or add one from "Add a subject…" (the members' declared subjects, and
@@ -610,14 +630,14 @@ your list. With no ticket yet it says the interview agent has not built the map.
 - **Questions that cannot be read** show why in the ticket's card; the list and the other tickets work as usual.
 - **Edit**, **Merge** and **Close as out of scope** work as on the map, on tickets nobody else holds. When a merge or
   close leaves no open ticket and no fog, Grillo starts the PRD writer (`/grillo-prd`) and says so.
-- **Answer now** opens the own-time screen on the ticket; a ticket someone else holds has none, since only they answer it.
 - **Pick up GitHub comments** shows while members' plain comments on open tickets wait to be recorded. It opens a
   grilling agent in its own tab that types `/grillo-answer pickup`; the answers appear when the agent goes quiet.
-- **Launch research agent**, **Launch prototype agent** or **Launch task agent** (release 3) sits first on an open
-  research, prototype or task ticket, with a line saying the command it runs. It opens an agent of that kind in a tab
-  named "<Kind> · <ticket title>" that types `/grillo-research <n>`, `/grillo-prototype <n>` or `/grillo-task <n>`,
-  and shows that tab. A grilling ticket has no launch control. The control is greyed out, saying why, while that
-  ticket's tab still runs or while any member (you included) has the ticket: release it first to launch it.
+- **Start research**, **Start prototype** or **Start task** (release 3) is the main button of a free research,
+  prototype or task ticket, beside **Answer it myself**, with a line saying what the agent does; the command it runs
+  is folded under **Technical details**. It opens an agent of that kind in a tab named "<Kind> · <ticket title>" that
+  types `/grillo-research <n>`, `/grillo-prototype <n>` or `/grillo-task <n>`, and shows that tab. While that tab
+  runs the ticket reads "With your agent" and offers **Open its tab** instead, so it is never started twice. A
+  grilling ticket, or one a member (you included) has, offers no start.
 - **An archived project** stays readable here, with every change control gone.
 
 ## Agents

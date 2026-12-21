@@ -1,14 +1,13 @@
 /**
- * The launch control of ticket management (release 3; prototype `screen-ticket-management`, state `launch`): a
- * research, prototype or task ticket gets "Launch <kind> agent", which opens an agent tab of that kind running the
- * catalogue command `/grillo-<kind> <ticket number>` (resources/skills/README.md, Commands). A grilling ticket, or a
- * kind Grillo does not know, gets no control. A ticket already held by a member (the agent claims it as its runner)
- * or whose agent tab still runs cannot be launched again.
+ * Starting a ticket's agent from ticket management (release 3; prototype `screen-ticket-management`, states `launch` and
+ * `launch-running`): a research, prototype or task ticket gets "Start research" (and so on), which opens an agent tab of
+ * that kind running the catalogue command `/grillo-<kind> <ticket number>` (resources/skills/README.md, Commands). A
+ * grilling ticket, or a kind Grillo does not know, gets no such start. A ticket already held by a member (the agent
+ * claims it as its runner) or whose agent tab still runs cannot be started again.
  */
 import { agentTitle, type AgentId, type AgentInfo, type AgentKind } from '../../../../shared/agents';
 import type { GrilloApi } from '../../../../shared/ipc';
 import type { Member, Ticket } from '../../../../main/store/types';
-import { button } from '../../../theme/components';
 import { el } from '../../map/view';
 import { personWords } from '../person-words';
 import { isMine } from '../tickets-data';
@@ -16,34 +15,37 @@ import { isMine } from '../tickets-data';
 export interface Launch {
   /** The agent kind, the same word as the ticket kind. */
   kind: AgentKind;
-  /** The button's text: "Launch research agent". */
+  /** The button's text: "Start research". */
   label: string;
   /** The kind as the tab names it: "Research". */
   tabKind: string;
   /** What the agent records as the ticket's answer, as the catalogue says it. */
   records: 'finding' | 'outcome';
+  /** What the agent does, after "an agent (an AI assistant)". */
+  does: string;
   /** The first message typed into the agent: `/grillo-research 12`. */
   command(ticket: number): string;
   /** The tab's name: "Research · Sample ticket 12". */
   title(ticketTitle: string): string;
 }
 
-function kindLaunch(kind: 'research' | 'prototype' | 'task', tabKind: string, records: Launch['records']): Launch {
+function kindLaunch(kind: 'research' | 'prototype' | 'task', tabKind: string, records: Launch['records'], does: string): Launch {
   return {
     kind,
-    label: `Launch ${kind} agent`,
+    label: `Start ${kind}`,
     tabKind,
     records,
+    does,
     command: (ticket) => `/grillo-${kind} ${ticket}`,
     title: (ticketTitle) => agentTitle(kind, ticketTitle),
   };
 }
 
-/** The ticket kinds that get a launch control; a Map, so no inherited name (`constructor`) ever matches. */
+/** The ticket kinds that get a start; a Map, so no inherited name (`constructor`) ever matches. */
 const LAUNCHES: ReadonlyMap<string, Launch> = new Map([
-  ['research', kindLaunch('research', 'Research', 'finding')],
-  ['prototype', kindLaunch('prototype', 'Prototype', 'outcome')],
-  ['task', kindLaunch('task', 'Task', 'outcome')],
+  ['research', kindLaunch('research', 'Research', 'finding', 'looks into this on your laptop and writes down what it finds, with its sources')],
+  ['prototype', kindLaunch('prototype', 'Prototype', 'outcome', 'builds a prototype of this on your laptop and writes down the outcome, with its sources')],
+  ['task', kindLaunch('task', 'Task', 'outcome', 'does this task on your laptop and writes down the outcome, with its sources')],
 ]);
 
 /** The launch a ticket kind gets, or null for a grilling ticket and any kind Grillo does not know. */
@@ -56,16 +58,16 @@ const HELD = 'A ticket already held by an agent or a member cannot be launched a
 export type LaunchState =
   | { name: 'none' }
   | { name: 'ready'; launch: Launch }
-  | { name: 'held'; launch: Launch; reason: string };
+  /** `agent` is the ticket's own agent tab when that is what holds it. */
+  | { name: 'held'; launch: Launch; reason: string; agent?: AgentInfo };
 
-/** Whether an open ticket shows a launch control, and whether it may launch now given the running agent tabs; `members` name its holder. */
+/** Whether an open ticket can start its agent now given the running agent tabs; `members` name its holder. */
 export function launchState(ticket: Ticket, member: Member, agents: readonly AgentInfo[], members: readonly Member[]): LaunchState {
   const launch = launchFor(ticket.kind);
   if (launch === null || ticket.state !== 'open') return { name: 'none' };
   const tab = launch.title(ticket.title);
-  if (agents.some((agent) => agent.kind === launch.kind && agent.title === tab)) {
-    return { name: 'held', launch, reason: `Running in the ${tab} tab.` };
-  }
+  const agent = agents.find((candidate) => candidate.kind === launch.kind && candidate.title === tab);
+  if (agent !== undefined) return { name: 'held', launch, reason: `Running in the ${tab} tab.`, agent };
   if (ticket.assignee !== null) {
     const holder = isMine(ticket, member) ? 'you' : personWords(ticket.assignee, members).text;
     return { name: 'held', launch, reason: `With ${holder}. ${HELD}` };
@@ -83,27 +85,23 @@ export function startKindAgent(grillo: GrilloApi, folder: string, ticket: Ticket
   });
 }
 
-export interface LaunchControl {
-  /** The button, first in the ticket's action row; null when the ticket gets no control. */
-  button: HTMLButtonElement | null;
-  /** The line under the action row: what the launch does, or why it cannot launch. */
-  hint: HTMLElement | null;
+/** The line under the action row of a ticket that can start: what starting does, in plain words. */
+export function launchHint(launch: Launch): HTMLElement {
+  return el('p', 'hint', [
+    `“${launch.label}”: an agent (an AI assistant) ${launch.does}. It uses your Claude subscription and may take a while. You can watch it and step in on its tab.`,
+  ]);
 }
 
-/** The launch button and its line for one open ticket. */
-export function launchControl(state: LaunchState, ticket: Ticket, options: { busy: boolean; onLaunch(launch: Launch): void }): LaunchControl {
-  if (state.name === 'none') return { button: null, hint: null };
-  const { launch } = state;
-  if (state.name === 'held') {
-    return { button: button(launch.label, { disabled: true }), hint: el('p', 'reason', [state.reason]) };
-  }
-  const hint = el('p', 'small muted', [
-    `Opens a ${launch.tabKind} tab that runs `,
-    el('code', '', [launch.command(ticket.id.number)]),
-    `. The agent assigns the ticket to itself, works it as wayfinder does and records its ${launch.records} as an answer with its sources.`,
+/** The command, folded under "Technical details". */
+export function launchDetails(launch: Launch, ticket: number): HTMLElement {
+  const command = el('pre', '', [`Opens an agent tab that runs ${launch.command(ticket)} on this ticket. The agent takes the ticket for itself.`]);
+  return el('details', 'tech', [el('summary', '', ['Technical details']), command]);
+}
+
+/** The line under the action row while the ticket's agent runs. */
+export function runningHint(launch: Launch): HTMLElement {
+  const writes = launch.records === 'finding' ? 'what it finds' : 'its outcome';
+  return el('p', 'hint', [
+    `Your ${launch.kind} agent has this ticket. It writes ${writes} here as answers, each with its source. You can watch it, step in or stop it on its tab.`,
   ]);
-  return {
-    button: button(launch.label, { variant: 'primary', disabled: options.busy, onClick: () => options.onLaunch(launch) }),
-    hint,
-  };
 }

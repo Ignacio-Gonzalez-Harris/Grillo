@@ -1,0 +1,1 @@
+The open ticket has one action row with one main button (Answer now, Take for later, Give back, Send to someone, Take it over), so the next step is always plain and a refusal shows right where you pressed.

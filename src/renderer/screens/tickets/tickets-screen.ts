@@ -1,22 +1,25 @@
 /**
- * Ticket-and-question management (PRD sections 4.3 items 2-5, 4.4 items 1 and 5; section 5 screen 4; prototype
+ * Ticket-and-question management (PRD sections 4.3 items 2-6, 4.4 items 1-3 and 5; section 5 screen 4; prototype
  * `screen-ticket-management`): the list of counted groups (ticket-list.ts), then per ticket its questions with their
- * answered state and source, subjects changed by hand, Take, Send, Reassign and Release under the store's claim rule, Edit, Merge, Close as out of scope, Undo on a recorded answer, and Answer now.
+ * answered state and source, subjects changed by hand, one action row (action-row.ts: Answer now, Take for later, Give
+ * back, Send to someone, Take it over, under the store's claim rule), Edit, Merge, Close as out of scope, and Undo on a
+ * recorded answer. A refused action is explained right under the buttons.
  * "Pick up GitHub comments" starts the agent that turns members' GitHub comments into answers. Release 3: a research,
- * prototype or task ticket gets a launch control that opens an agent tab running its catalogue command (`launch/`).
+ * prototype or task ticket can start an agent tab running its catalogue command (`launch/`).
  *
  * A merge or close from here involves no agent, so a `mapDone` result starts the PRD writer (the map-done rule). The
  * screen reads the store afresh whenever an agent goes quiet, since agents answer, tag and close tickets as they work.
  */
 import './tickets.css';
 import type { Store } from '../../../main/store/store';
-import type { Discussion, Member, ProjectId, Ticket, TicketKind } from '../../../main/store/types';
+import type { Discussion, Login, ProjectId, Ticket, TicketKind } from '../../../main/store/types';
 import type { AgentId, AgentInfo } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import { AGENT_SCREEN, noProjectLine } from '../../app/navigation';
 import type { ScreenParams } from '../../app/screens';
 import { asSentence } from '../../../shared/store';
 import { badge, button, dialog, pageTitle } from '../../theme/components';
+import { copyButton } from '../../theme/copy-button';
 import {
   closeAsOutOfScope,
   declaredDomains,
@@ -39,18 +42,21 @@ import {
   type Content,
 } from '../map/view';
 import { OWN_TIME_SCREEN } from '../own-time/agent-panel';
+import { startAnsweringAgent, type OwnTimeAgents } from '../own-time/agents';
 import type { QuestionView } from '../own-time/ticket';
+import { actionRow, createHangingKeeper, rowKind, type RowKind } from './action-row';
 import { startCommentPickup, startPrdWriter } from './agents';
-import { launchControl, launchState, startKindAgent, type Launch } from './launch/launch';
-import { personName, personWords } from './person-words';
-import type { Fact } from './row-words';
+import { keepAnswerWay, readAnswerWay, type AnswerWay } from './answer-way';
+import { startKindAgent, type Launch } from './launch/launch';
+import { personName } from './person-words';
+import { GROUP_HEADINGS, type Fact } from './row-words';
+import { sentNote, type SendCandidate } from './send-to';
 import { createFolding, focusSearch, keepPlace, needBadge, ticketList } from './ticket-list';
 import { firstTicket, groupTickets, isLeftOut, openBlockersOf } from './ticket-groups';
-import { answerFacts, leftOutReason, noDiscussionWords, recordedFact, statusLine, waitingCount, waitingOn } from './ticket-words';
+import { answerFacts, holderWords, leftOutReason, lostRace, noDiscussionWords, recordedFact, statusLine, waitingCount, waitingOn } from './ticket-words';
 import {
   answerLine,
   type AnswerLine,
-  isMine,
   lockedByOther,
   NO_DOMAIN,
   readTicketDetail,
@@ -72,13 +78,45 @@ export interface TicketsDeps {
   grillo: GrilloApi;
   navigate(screenId: string, params?: ScreenParams): void;
   onAgentTabs(listener: (agents: readonly AgentInfo[]) => void): Unsubscribe;
+  /** The interview agents started on this laptop, so a ticket one of them answers reads "With your agent". */
+  answering: OwnTimeAgents;
+}
+
+/** A refused action, shown right under the buttons of the ticket it was on. */
+interface Refusal {
+  ticket: number;
+  message: string;
+  /** The action's name when losing the claim to somebody else is what refused it: "Take for later". */
+  race: string | null;
+  /** Set when the ticket was given back before the step that was refused. */
+  gaveBack: boolean;
+}
+
+/** The ticket just sent, with where it came from, so Undo can put it back. */
+interface Sent {
+  ticket: number;
+  to: SendCandidate;
+  /** Who had it before: null when it was free. */
+  from: Login | null;
+  note: string;
+}
+
+/** How an action reports a refusal. */
+interface ActOptions {
+  /** Shown above the list, not under the buttons: an action of the page, not of the ticket. */
+  page?: boolean;
+  /** The action's name, for the words of a lost claim race. */
+  race?: string;
+  /** Whether the ticket was given back before the step that failed. */
+  gaveBack?: () => boolean;
 }
 
 const NO_PROJECT = noProjectLine('to see its tickets');
 const PURPOSE = 'A ticket is a group of questions on one topic.';
 const NO_TICKETS = 'No tickets yet. They appear here once the interview agent has built the map.';
 const ARCHIVED = 'The repository is archived: everything stays readable and nothing can change.';
-const REASSIGN_HINT = 'Any member can reassign a ticket nobody has answered yet.';
+const ANSWER_ANYWAY = 'You can answer it now; the answer may need a second look once the other ticket is settled.';
+const GIVEN_BACK_FIRST = 'It was given back first, so it is free now.';
 const PICKUP_STARTED = 'The comment pickup runs in its own tab. The answers appear here when it finishes.';
 const MAP_DONE = 'The map is done: no open tickets and no fog.';
 const NO_LEFT_OUT_REASON = 'No reason was given when it was left out.';
@@ -136,15 +174,24 @@ function dot(): HTMLElement {
 
 const withDots = (facts: HTMLElement[]): HTMLElement[] => facts.flatMap((fact, index) => (index === 0 ? [fact] : [dot(), fact]));
 
+/** Whether the store refused because the ticket is somebody else's or already answered, not because it failed. */
+const isConflict = (error: unknown): boolean => (error as { kind?: unknown } | null)?.kind === 'conflict';
+
 export function mountTickets(container: HTMLElement, params: ScreenParams, deps: TicketsDeps): () => void {
-  const { store, grillo, navigate } = deps;
+  const { store, grillo, navigate, answering } = deps;
   const root = el('div', 'tickets-screen');
   container.replaceChildren(root);
 
   let disposed = false;
   let phase: Phase = { name: 'loading' };
   let busy = false;
+  /** A failure of the page (a list read, the comment pickup), shown above the list. */
   let actionError: string | null = null;
+  let refusal: Refusal | null = null;
+  let sent: Sent | null = null;
+  /** The way answered last on this laptop; null until the person picks one. */
+  let answerWay: AnswerWay | null = null;
+  const keeper = createHangingKeeper();
   let search = '';
   const folding = createFolding();
   let selected: number | null = /^[1-9][0-9]*$/.test(params['ticket'] ?? '') ? Number(params['ticket']) : null;
@@ -226,17 +273,25 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     set({ name: 'ready', project, view });
   }
 
-  /** Runs one write; a refusal shows its message and the screen reads the store again, so a lock taken elsewhere shows. */
-  async function act(work: (project: ProjectId) => Promise<void>): Promise<void> {
+  /**
+   * Runs one write; a refusal shows its message under the buttons (above the list for an action of the page) and the
+   * screen reads the store again, so a ticket taken elsewhere already shows who has it.
+   */
+  async function act(work: (project: ProjectId) => Promise<void>, how: ActOptions = {}): Promise<void> {
     if (busy || phase.name !== 'ready') return;
     const { project } = phase;
+    const ticket = selected;
     busy = true;
     actionError = null;
+    refusal = null;
+    sent = null;
     draw();
     try {
       await work(project);
     } catch (error) {
-      actionError = messageOf(error);
+      const message = messageOf(error);
+      if (how.page || ticket === null) actionError = message;
+      else refusal = { ticket, message, race: isConflict(error) ? (how.race ?? null) : null, gaveBack: how.gaveBack?.() ?? false };
       try {
         await reload(project);
       } catch {
@@ -258,18 +313,88 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   }
 
   /**
-   * A write that returns its ticket (Take, Release, a tag change): once it succeeded the ticket shows at once, and the
-   * list is read again in the background, whose failure shows above the list and leaves the shown state in place.
+   * A write that returns its ticket (Take for later, Give back, Send, a tag change): once it succeeded the ticket shows
+   * at once, and the list is read again in the background, whose failure shows above the list and leaves the shown
+   * state in place.
    */
-  async function writeTicket(work: () => Promise<Ticket>): Promise<void> {
+  async function writeTicket(work: () => Promise<Ticket>, how: ActOptions = {}): Promise<void> {
     let shown = false;
     await act(async (project) => {
       const ticket = await work();
       editor = null;
       showTicket(project, ticket);
       shown = true;
-    });
+    }, how);
     if (shown) await refresh();
+  }
+
+  // ---------- The action row's writes ----------
+
+  /** Answers the ticket the way given, and keeps that way on this laptop; no way opens the answering page to choose. */
+  function answer(ticket: Ticket, way: AnswerWay | null): Promise<void> {
+    return act(
+      async (project) => {
+        if (way !== null && way !== answerWay) {
+          await keepAnswerWay(grillo, way);
+          answerWay = way;
+        }
+        if (way === 'interview') await interview(project, ticket);
+        else navigate(OWN_TIME_SCREEN, { project, ticket: String(ticket.id.number) });
+      },
+      { race: 'Answer now' },
+    );
+  }
+
+  /** Answering takes the ticket first, so a lost race shows here; then the interview agent of this ticket opens. */
+  async function interview(project: ProjectId, ticket: Ticket): Promise<void> {
+    if (ticket.assignee === null) {
+      // Taken afresh from the pool: an agent that already finished this ticket no longer counts as answering it.
+      answering.retireFinished(ticket.id);
+      showTicket(project, await store.claimTicket(ticket.id));
+    }
+    const agentId =
+      answering.agentFor(ticket.id, agents.map(({ id }) => id)) ??
+      (await startAnsweringAgent(grillo, answering, await projectFolder(store, project), ticket));
+    if (!disposed) navigate(AGENT_SCREEN, { agentId });
+  }
+
+  /** Sends a free or my own ticket; my own is given back first, since the store moves no ticket that has an answer. */
+  function send(ticket: Ticket, person: SendCandidate, projectName: string): Promise<void> {
+    const from = ticket.assignee;
+    let gaveBack = false;
+    return writeTicket(
+      async () => {
+        if (from !== null) {
+          await store.releaseTicket(ticket.id);
+          gaveBack = true;
+        }
+        const now = await store.sendTicket(ticket.id, person.login);
+        sent = { ticket: ticket.id.number, to: person, from, note: sentNote(ticket.title, projectName) };
+        return now;
+      },
+      { race: `Send to ${person.name}`, gaveBack: () => gaveBack },
+    );
+  }
+
+  /** Gives a ticket somebody else has to another person: it moves only while nothing is answered. */
+  function give(ticket: Ticket, person: SendCandidate, projectName: string): Promise<void> {
+    return writeTicket(async () => {
+      const now = await store.reassignTicket(ticket.id, person.login);
+      sent = { ticket: ticket.id.number, to: person, from: ticket.assignee, note: sentNote(ticket.title, projectName) };
+      return now;
+    });
+  }
+
+  /** Undo after a send puts the ticket back where it was: free, with me, or with whoever had it. */
+  function undoSend({ ticket: number, from }: Sent, me: Login): Promise<void> {
+    if (phase.name !== 'ready') return Promise.resolve();
+    const id = { project: phase.project, number };
+    return writeTicket(async () => {
+      if (from === null) return store.releaseTicket(id);
+      if (!sameLogin(from, me)) return store.reassignTicket(id, from);
+      await store.releaseTicket(id);
+      return store.claimTicket(id);
+    });
   }
 
   /** A merge or close from this screen: the map-done rule's screen path starts the PRD writer. */
@@ -293,6 +418,9 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     detailError = null;
     saidOpen = new Set();
     editor = null;
+    refusal = null;
+    sent = null;
+    keeper.closeAll();
     draw();
     void loadDetail(ticket).then(() => {
       if (!disposed) draw();
@@ -374,9 +502,12 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   }
 
   function pickUpComments(): Promise<void> {
-    return act(async (project) => {
-      pickupAgent = await startCommentPickup(grillo, await projectFolder(store, project));
-    });
+    return act(
+      async (project) => {
+        pickupAgent = await startCommentPickup(grillo, await projectFolder(store, project));
+      },
+      { page: true },
+    );
   }
 
   /** Starts the ticket's research, prototype or task agent and opens its tab. */
@@ -417,9 +548,11 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     return parts;
   }
 
-  /** Prototype `.tk-status`: "With you · taken 2 days ago · 1 of 3 answered · product". */
-  function statusRow(ticket: Ticket, view: TicketsView, declared: string[], canChange: boolean): HTMLElement {
-    const { pill, facts } = statusLine(ticket, view);
+  /** Prototype `.tk-status`: "With you · taken 2 days ago · 1 of 3 answered · product"; "With your agent" while it runs. */
+  function statusRow(ticket: Ticket, view: TicketsView, declared: string[], canChange: boolean, kind: RowKind | null): HTMLElement {
+    const line = statusLine(ticket, view);
+    const { facts } = line;
+    const pill = kind?.name === 'agent' ? { text: 'With your agent', tone: 'info' as const } : line.pill;
     const status = badge(pill.text, pill.tone);
     if (pill.hover !== undefined) status.title = pill.hover;
     const subjects = subjectControls(ticket, declared, canChange);
@@ -450,35 +583,29 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     return link;
   }
 
-  const linkList = (tickets: readonly Ticket[]): Content[] => tickets.flatMap((other, index) => [...(index === 0 ? [] : ['; ']), ticketLink(other)]);
+  /** A blocker's title as a link, then who has it: "Sample ticket 7 (with Carla Example for 3 days)". */
+  function blockerLink(blocker: Ticket, view: TicketsView): Content[] {
+    const holder = holderWords(blocker, view);
+    return holder === null ? [ticketLink(blocker)] : [ticketLink(blocker), ` (${holder})`];
+  }
 
-  /** "Waits for: (title)" and "2 tickets wait for this one: (titles)", each title a link to its ticket. */
+  const linkList = (tickets: readonly Ticket[], link: (other: Ticket) => Content[]): Content[] =>
+    tickets.flatMap((other, index) => [...(index === 0 ? [] : ['; ']), ...link(other)]);
+
+  /**
+   * "Waits for: (title) (with Carla for 3 days). You can answer it now; …" and "2 tickets wait for this one: (titles)",
+   * each title a link to its ticket. Waiting never stops anyone answering (the decision record for the UX redesign).
+   */
   function waitsNote(ticket: Ticket, view: TicketsView): HTMLElement[] {
     const blockers = ticket.state === 'open' ? openBlockersOf(ticket, view.tickets) : [];
     const waiting = waitingOn(ticket, view.tickets);
     const lines: HTMLElement[] = [];
-    if (blockers.length > 0) lines.push(el('p', '', [el('strong', '', ['Waits for:']), ' ', ...linkList(blockers)]));
-    if (waiting.length > 0) lines.push(el('p', '', [el('strong', '', [waitingCount(waiting.length)]), ' ', ...linkList(waiting)]));
+    if (blockers.length > 0) {
+      const anyway = lockedByOther(ticket, view.member) ? [] : [`. ${ANSWER_ANYWAY}`];
+      lines.push(el('p', '', [el('strong', '', ['Waits for:']), ' ', ...linkList(blockers, (blocker) => blockerLink(blocker, view)), ...anyway]));
+    }
+    if (waiting.length > 0) lines.push(el('p', '', [el('strong', '', [waitingCount(waiting.length)]), ' ', ...linkList(waiting, (other) => [ticketLink(other)])]));
     return lines.length === 0 ? [] : [note(lines)];
-  }
-
-  /** A member picker and its button, the button off until a member is picked. */
-  function memberAction(
-    label: string,
-    placeholder: string,
-    members: readonly Member[],
-    { member: me, project: { members: everyone } }: TicketsView,
-    run: (login: string) => Promise<unknown>,
-  ): HTMLElement[] {
-    const options = members.map(({ login }) => {
-      const { text } = personWords(login, everyone);
-      return [login, sameLogin(login, me.login) ? `${text} (you)` : text] as const;
-    });
-    const pick = picker(`${label} to`, placeholder, options);
-    pick.disabled = busy;
-    const go = button(label, { disabled: true, onClick: () => void write(() => run(pick.value)) });
-    pick.addEventListener('change', () => (go.disabled = busy || pick.value === ''));
-    return [pick, go];
   }
 
   function manageActions(ticket: Ticket, view: TicketsView): HTMLElement[] {
@@ -489,54 +616,60 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     ];
   }
 
-  function claimRows(ticket: Ticket, view: TicketsView, answered: boolean): HTMLElement[] {
-    const { member, project } = view;
-    const others = project.members.filter((candidate) => !sameLogin(candidate.login, member.login));
-    const launch = launchControl(launchState(ticket, member, agents, project.members), ticket, { busy, onLaunch: (chosen) => void launchAgent(ticket, chosen) });
-    const first: HTMLElement[] = launch.button ? [launch.button] : [];
-    const hint: HTMLElement[] = launch.hint ? [launch.hint] : [];
-    if (ticket.assignee === null) {
-      const take = button('Take', {
-        variant: launch.button ? undefined : 'primary',
-        disabled: busy,
-        onClick: () => void writeTicket(() => store.claimTicket(ticket.id)),
-      });
-      const send = memberAction('Send', 'Send to…', others, view, (login) => store.sendTicket(ticket.id, login));
-      return [el('div', 'row', [...first, take, ...send, el('span', 'spacer'), ...manageActions(ticket, view)]), ...hint];
-    }
+  /** The person's own interview agent answering this ticket, when one runs on this laptop. */
+  function interviewOf(ticket: Ticket): AgentInfo | undefined {
+    const agentId = answering.agentFor(ticket.id, agents.map(({ id }) => id));
+    return agents.find(({ id }) => id === agentId);
+  }
 
-    const rows: HTMLElement[] = [];
-    if (isMine(ticket, member)) {
-      const release = button('Release', { disabled: busy, onClick: () => void writeTicket(() => store.releaseTicket(ticket.id)) });
-      rows.push(
-        el('div', 'row', [
-          ...first,
-          release,
-          el('span', 'small muted', ['Makes the ticket free again: anyone can take it.']),
-          el('span', 'spacer'),
-          ...manageActions(ticket, view),
-        ]),
-        ...hint,
-      );
-    } else {
-      rows.push(
-        el('div', 'row', [
-          ...first,
-          button('Take', { disabled: true }),
-          el('span', 'reason', ['With ', personName(ticket.assignee, project.members), '. You can still read and discuss it.']),
-        ]),
-        ...hint,
-      );
+  /** The one action row of an open ticket, then the lines under it. */
+  function actionsOf(ticket: Ticket, view: TicketsView, kind: RowKind, answered: boolean): HTMLElement[] {
+    const { project } = view;
+    return actionRow({
+      kind,
+      ticket,
+      facts: view,
+      busy,
+      answered,
+      waiting: openBlockersOf(ticket, view.tickets).length > 0,
+      answerWay,
+      manage: kind.name === 'other' ? [] : manageActions(ticket, view),
+      keeper,
+      onAnswer: (way) => void answer(ticket, way),
+      onTake: () => void writeTicket(() => store.claimTicket(ticket.id), { race: 'Take for later' }),
+      onGiveBack: () => void writeTicket(() => store.releaseTicket(ticket.id)),
+      onStart: (launch) => void launchAgent(ticket, launch),
+      onOpenAgent: ({ id }) => navigate(AGENT_SCREEN, { agentId: id }),
+      onSend: (person) => void send(ticket, person, project.name),
+      onGive: (person) => void give(ticket, person, project.name),
+      onTakeOver: () => void writeTicket(() => store.reassignTicket(ticket.id, view.member.login)),
+    });
+  }
+
+  /** Why the last action on this ticket did not go through, right under the buttons. */
+  function refusalNote(ticket: Ticket, view: TicketsView): HTMLElement[] {
+    if (refusal === null || refusal.ticket !== ticket.id.number) return [];
+    const race = refusal.race === null ? null : lostRace(ticket, refusal.race, view);
+    if (race !== null) {
+      const lost = note([el('p', '', [el('strong', '', [race.lead]), ' ', race.rest])], 'warn');
+      lost.setAttribute('role', 'alert');
+      return [lost];
     }
-    if (answered) {
-      rows.push(el('p', 'small muted', ['It has an answer already, so it can no longer be reassigned.']));
-    } else {
-      const holder = ticket.assignee;
-      const targets = project.members.filter((candidate) => !sameLogin(holder, candidate.login));
-      const reassign = memberAction('Reassign', 'Reassign to…', targets, view, (login) => store.reassignTicket(ticket.id, login));
-      rows.push(el('div', 'row', [...reassign, el('span', 'small muted', [REASSIGN_HINT])]));
-    }
-    return rows;
+    const freed = refusal.gaveBack && ticket.assignee === null;
+    return [note(freed ? `${asSentence(refusal.message)} ${GIVEN_BACK_FIRST}` : refusal.message, 'err')];
+  }
+
+  /** "Sent to Carla Example." with Undo and the note the sender may copy: Grillo sends no message itself. */
+  function sentNoteOf(ticket: Ticket, view: TicketsView): HTMLElement[] {
+    if (sent === null || sent.ticket !== ticket.id.number) return [];
+    const done = sent;
+    const { name } = done.to;
+    const undo = button('Undo', { small: true, disabled: busy, onClick: () => void undoSend(done, view.member.login) });
+    const copy = copyButton(`Copy a note for ${name}`, () => done.note);
+    const words = el('p', '', [el('strong', '', [`Sent to ${name}.`]), ' It is at the top of their list the next time they open Grillo. Grillo sends no message itself.']);
+    const shown = note([words, el('p', 'muted', [`The note reads: “${done.note}”`]), el('div', 'actions', [undo, copy.root])], 'ok');
+    shown.setAttribute('role', 'status');
+    return [shown];
   }
 
   /** The source code of an answer: it opens the Map on that source. */
@@ -642,31 +775,33 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     return el('div', 'tk-questions-head', [el('h4', '', ['Questions']), ...answered]);
   }
 
-  function ticketCard(ticket: Ticket, view: TicketsView, declared: string[], project: ProjectId): HTMLElement {
+  /** "Waiting on another ticket", beside the title of an open ticket that waits for another open one. */
+  function waitingLabel(ticket: Ticket, view: TicketsView): HTMLElement[] {
+    return ticket.state === 'open' && openBlockersOf(ticket, view.tickets).length > 0 ? [badge(GROUP_HEADINGS.waiting)] : [];
+  }
+
+  function ticketCard(ticket: Ticket, view: TicketsView, declared: string[]): HTMLElement {
     if (ticket.damaged !== undefined) return damagedCard(ticket, ticket.damaged);
     const ready = detail !== null && detail.ticket.number === ticket.id.number ? detail : null;
     const questions = ready?.questions ?? null;
     const archived = view.project.archived;
     const open = ticket.state === 'open';
+    const kind = open && !archived ? rowKind(ticket, view.member, agents, interviewOf(ticket)) : null;
+    // Until its answers are read, the ticket's own questions say whether any is answered.
+    const answered = (questions ?? (Array.isArray(ticket.questions) ? ticket.questions : [])).some((question) => question.answered);
     // What the ticket is about comes first: the status line, why it matters and what it waits for, then the buttons.
     const parts: HTMLElement[] = [
-      el('div', 'tk-head', [el('h3', '', [ticket.title]), ...needBadge(ticket)]),
-      statusRow(ticket, view, declared, open && !archived),
+      el('div', 'tk-head', [el('h3', '', [ticket.title]), ...needBadge(ticket), ...waitingLabel(ticket, view)]),
+      statusRow(ticket, view, declared, open && !archived, kind),
       ...whySection(ticket),
       ...leftOutNote(ticket, view),
       ...waitsNote(ticket, view),
     ];
-    if (open && !archived) parts.push(...claimRows(ticket, view, questions?.some((question) => question.answered) ?? false));
+    if (kind !== null) parts.push(...actionsOf(ticket, view, kind, answered));
+    parts.push(...refusalNote(ticket, view), ...sentNoteOf(ticket, view));
     if (editor) {
       editor.controls.forEach((control) => (control.disabled = busy || control.dataset['off'] === 'true'));
       parts.push(editor.el);
-    }
-    if (open && !archived && !lockedByOther(ticket, view.member)) {
-      const answerNow = button('Answer now', {
-        variant: 'primary',
-        onClick: () => navigate(OWN_TIME_SCREEN, { project, ticket: String(ticket.id.number) }),
-      });
-      parts.push(el('div', 'row', [el('span', 'spacer'), answerNow]));
     }
     parts.push(questionsHead(questions));
     if (ready === null) {
@@ -736,7 +871,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     const declared = declaredDomains(view);
     const ticket = currentTicket(view);
     const side: HTMLElement = ticket
-      ? ticketCard(ticket, view, declared, project)
+      ? ticketCard(ticket, view, declared)
       : el('div', 'card', [el('p', 'muted', ['Pick a ticket from the list.'])]);
     parts.push(el('div', 'split', [listColumn(view), side]));
     return parts;
@@ -771,8 +906,8 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   }
 
   let waiting = new Map<AgentId, boolean>();
-  /** The running tabs by kind and name: what decides whether a ticket's agent still runs. */
-  const tabNames = (list: readonly AgentInfo[]): string => list.map((agent) => `${agent.kind}:${agent.title}`).join('\n');
+  /** The running tabs as the card reads them: which ticket's agent still runs, and whether it waits for the person. */
+  const tabNames = (list: readonly AgentInfo[]): string => list.map((agent) => `${agent.id}:${agent.kind}:${agent.title}:${agent.waiting}`).join('\n');
   const stopTabs = deps.onAgentTabs((list) => {
     const now = new Map(list.map((agent) => [agent.id, agent.waiting === true]));
     // An agent that went quiet after working, or that stopped, may have answered, tagged or closed tickets.
@@ -785,9 +920,21 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     else if (tabsChanged) draw();
   });
 
+  // An interview started or finished on this laptop changes which ticket reads "With your agent".
+  const stopAnswering = answering.onChange(() => draw());
+
+  /** The way kept on this laptop. Unreadable, it stays unknown: "Answer now" then opens the answering page to choose. */
+  async function loadAnswerWay(): Promise<void> {
+    try {
+      answerWay = await readAnswerWay(grillo);
+    } catch (error) {
+      console.warn('Grillo could not read the way you answered last.', error);
+    }
+  }
+
   async function load(): Promise<void> {
     try {
-      const project = await projectFrom(store, params);
+      const [project] = await Promise.all([projectFrom(store, params), loadAnswerWay()]);
       if (project === null) set({ name: 'failed', message: NO_PROJECT });
       else await reload(project);
     } catch (error) {
@@ -801,5 +948,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   return () => {
     disposed = true;
     stopTabs();
+    stopAnswering();
+    keeper.closeAll();
   };
 }

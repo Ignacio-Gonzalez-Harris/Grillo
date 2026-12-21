@@ -11,7 +11,7 @@ import { createMemorySettings } from '../../../main/store/memory/settings';
 import type { NewTicket, Store } from '../../../main/store/store';
 import type { Answer, Member, Source, Ticket } from '../../../main/store/types';
 import { createGrilloApi } from '../../../preload/bridge';
-import type { StartAgentRequest } from '../../../shared/agents';
+import { agentTitle, type StartAgentRequest } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
 import { StoreError } from '../../../shared/store';
 import { registerScreens, type ScreenModule, type ScreenParams } from '../../app/screens';
@@ -19,7 +19,7 @@ import { createShell, type Shell } from '../../app/shell';
 import { PICKUP_COMMAND, PICKUP_TITLE, PRD_COMMAND, PRD_WRITER_TITLE } from './agents';
 import * as ticketsScreen from './index';
 import { calendarDate, wordedDate } from '../../project-summary/dates';
-import { BEN, CARLA, ME, sampleView } from './sample-list';
+import { BEN, CARLA, ME, SAMPLE_PROJECT, sampleView } from './sample-list';
 import { groupTickets } from './ticket-groups';
 import { answerLine, NO_DOMAIN, readTicketDetail, readTicketsView, withoutTag, withTag } from './tickets-data';
 
@@ -215,6 +215,31 @@ function answerOf(row: HTMLElement) {
 /** "yesterday (21 Oct 2026)", as the open ticket words a day; the day itself depends on the laptop's time zone. */
 const dayAndDate = (when: string) => `${wordedDate(when)} (${calendarDate(when)})`;
 const theDialog = (content: HTMLElement) => content.querySelector('[role="dialog"]') as HTMLElement;
+/** The open ticket's one action row: its buttons in their order, the split button's arrow included. */
+const actionButtons = (content: HTMLElement) => texts(detailCard(content).querySelector(':scope > .actions')?.querySelectorAll(':scope > button, :scope > .popover-host > button, .split-btn > button') ?? []);
+/** The lines under the action row. */
+const actionLines = (content: HTMLElement) => detailCard(content).querySelector(':scope > .actions ~ p.hint');
+/** The primary controls of the card: a split button counts once. */
+const primaries = (content: HTMLElement) =>
+  texts([...detailCard(content).querySelectorAll('.btn.primary')].filter((control) => !control.matches('.split-btn > .btn + .btn')));
+const sendPopover = (content: HTMLElement) => detailCard(content).querySelector('.popover[role="dialog"]') as HTMLElement;
+/** Each person of the send list: their name and line, whether picked, whether greyed. */
+const choicesOf = (popover: HTMLElement) =>
+  [...popover.querySelectorAll('label.choice')].map((choice) => {
+    const input = choice.querySelector('input') as HTMLInputElement;
+    return { text: text(choice), checked: input.checked, disabled: input.disabled };
+  });
+
+/** These members have joined: the memory store keeps an added member invited, since only their own first save in Grillo joins them. */
+function joins(store: MemoryStore, ...logins: string[]): void {
+  const read = store.getProject.bind(store);
+  vi.spyOn(store, 'getProject').mockImplementation(async (id) => {
+    const project = await read(id);
+    const joined = (member: Member): Member => (logins.includes(member.login) ? { ...member, joinedAt: NOW.toISOString(), status: 'joined' } : member);
+    return { ...project, members: project.members.map(joined) };
+  });
+}
+const benJoins = (store: MemoryStore): void => joins(store, 'ben-example');
 
 /** Lets a running agent print, then go quiet: the tab's waiting dot. */
 async function agentGoesQuiet(pty: FakePty): Promise<void> {
@@ -368,57 +393,90 @@ describe('the tickets screen: the own list', () => {
 });
 
 describe('the tickets screen: an unassigned ticket', () => {
-  it('shows "Free", its subjects, Take, Send, Edit, Merge, Close as out of scope and its open questions', async () => {
+  it('shows "Free", its subjects, Send to someone, Take for later, Answer now, Edit, Merge, Close as out of scope and its open questions', async () => {
     const { store, project, content, open } = await app();
     const tickets = await ownList(store, project);
     await open({ project, ticket: String(tickets.mine.id.number) });
 
     expect(heading(content())).toEqual(['Sample ticket 2', 'Free']);
     expect(tagsOf(content())).toEqual(['tag d1:developer']);
-    for (const label of ['Take', 'Send', 'Edit', 'Merge', 'Close as out of scope', 'Answer now']) {
-      expect(buttonNamed(detailCard(content()), label), label).toBeDefined();
-    }
+    expect(actionButtons(content())).toEqual(['Edit', 'Merge', 'Close as out of scope', 'Send to someone…', 'Take for later', 'Answer now', '▾']);
+    expect(text(actionLines(content()))).toBe(
+      'Answering takes the ticket for you, so nobody else works on it at the same time. “Take for later” puts it on your list without starting.',
+    );
     expect(texts(questionRows(content()))).toEqual(['Sample question 1 of Sample ticket 2.To answer', 'Sample question 2 of Sample ticket 2.To answer']);
   });
 
-  it('Take claims it under my name and moves it to my list; Release makes it free again', async () => {
+  it('Take for later claims it under my name and moves it to my list; Give back makes it free again', async () => {
     const { store, project, content, open } = await app();
     const tickets = await ownList(store, project);
     await open({ project, ticket: String(tickets.mine.id.number) });
 
-    await click(detailCard(content()), 'Take');
+    await click(detailCard(content()), 'Take for later');
     expect((await store.getTicket(tickets.mine.id)).assignee).toBe('ada-example');
     expect(groups(content())[0]).toBe('With you (2): Sample ticket 1, Sample ticket 2');
     expect(heading(content())[1]).toBe('With you');
+    expect(actionButtons(content())).toEqual(['Edit', 'Merge', 'Close as out of scope', 'Send to someone…', 'Give back', 'Answer now', '▾']);
+    expect(text(actionLines(content()))).toBe('“Give back” makes the ticket free again: anyone can take it.');
 
-    await click(detailCard(content()), 'Release');
+    await click(detailCard(content()), 'Give back');
     expect((await store.getTicket(tickets.mine.id)).assignee).toBeNull();
     expect(heading(content())[1]).toBe('Free');
   });
 
-  it('Send stays off until a member is picked, then sends it to that member, who now has it', async () => {
+  it('Send to someone lists the people by name with role, subjects and tickets, those whose subjects fit first, and says Grillo sends no message', async () => {
+    const { store, project, content, open } = await app();
+    const tickets = await ownList(store, project);
+    await store.updateTicket(tickets.mine.id, { domains: ['product'] });
+    benJoins(store);
+    await open({ project, ticket: String(tickets.mine.id.number) });
+
+    await click(detailCard(content()), 'Send to someone…');
+    const popover = sendPopover(content());
+    expect(text(popover.querySelector('strong'))).toBe('Send this ticket to…');
+    expect(texts(popover.querySelectorAll('legend'))).toEqual(['Fits this ticket']);
+    expect(choicesOf(popover)).toEqual([{ text: 'ben-exampleproduct · product, platform · has 1 ticket', checked: true, disabled: false }]);
+    expect(text(popover.querySelector('.hint'))).toBe('Grillo sends no message itself. ben-example sees the ticket at the top of their list the next time they open Grillo.');
+    expect(buttonNamed(popover, 'Send to ben-example')?.classList.contains('primary')).toBe(true);
+
+    await click(popover, 'Send to ben-example');
+    expect((await store.getTicket(tickets.mine.id)).assignee).toBe('ben-example');
+    expect(heading(content())[1]).toBe('With ben-example');
+    const sent = detailCard(content()).querySelector('.note.ok[role="status"]') as HTMLElement;
+    expect(texts(sent.querySelectorAll('p'))).toEqual([
+      'Sent to ben-example. It is at the top of their list the next time they open Grillo. Grillo sends no message itself.',
+      'The note reads: “I sent you ‘Sample ticket 2’ in Grillo, project sample-project-1.”',
+    ]);
+    expect(texts(sent.querySelectorAll('button'))).toEqual(['Undo', 'Copy a note for ben-example']);
+  });
+
+  it('lists a person invited but not joined yet, greyed, with the reason, and sends to nobody until a person is picked', async () => {
     const { store, project, content, open } = await app();
     const tickets = await ownList(store, project);
     await open({ project, ticket: String(tickets.mine.id.number) });
 
-    expect(texts(picker(detailCard(content()), 'Send to')?.options ?? [])).toEqual(['Send to…', 'ben-example']);
-    expect(buttonNamed(detailCard(content()), 'Send')?.disabled).toBe(true);
-    await pick(detailCard(content()), 'Send to', 'ben-example');
-    await click(detailCard(content()), 'Send');
-
-    expect((await store.getTicket(tickets.mine.id)).assignee).toBe('ben-example');
-    expect(heading(content())[1]).toBe('With ben-example');
+    await click(detailCard(content()), 'Send to someone…');
+    const popover = sendPopover(content());
+    expect(texts(popover.querySelectorAll('legend'))).toEqual(['Everyone']);
+    expect(choicesOf(popover)).toEqual([{ text: 'ben-exampleproduct · product, platform', checked: false, disabled: true }]);
+    const reason = popover.querySelector('.reason') as HTMLElement;
+    expect(text(reason)).toBe('ben-example has not joined the project yet.');
+    expect(popover.querySelector('input')?.getAttribute('aria-describedby')).toBe(reason.id);
+    expect(buttonNamed(popover, 'Send')?.disabled).toBe(true);
+    expect((await store.getTicket(tickets.mine.id)).assignee).toBeNull();
   });
 
-  it('a Take that loses the claim to another laptop shows the refusal and the ticket with whoever won', async () => {
+  it('a Take for later that loses the claim to another laptop says so under the buttons, and the card shows whoever won', async () => {
     const { store, project, content, open } = await app();
     const tickets = await ownList(store, project);
     await open({ project, ticket: String(tickets.mine.id.number) });
 
     await store.sendTicket(tickets.mine.id, 'ben-example');
-    await click(detailCard(content()), 'Take');
+    await click(detailCard(content()), 'Take for later');
 
-    expect(text(content().querySelector('.note.err'))).toContain('already taken by ben-example');
+    const refusal = detailCard(content()).querySelector('.actions ~ .note.warn[role="alert"]');
+    expect(text(refusal)).toBe('This ticket is with ben-example now, so “Take for later” did not go through. You can still read it.');
+    expect(content().querySelector('.note.err')).toBeNull();
     expect(heading(content())[1]).toBe('With ben-example');
     expect((await store.getTicket(tickets.mine.id)).assignee).toBe('ben-example');
   });
@@ -452,11 +510,11 @@ describe('the tickets screen: a write shows at once', () => {
     await open({ project, ticket: String(tickets.mine.id.number) });
     const lists = holdLists(store);
 
-    await click(detailCard(content()), 'Take');
+    await click(detailCard(content()), 'Take for later');
     expect(heading(content())[1]).toBe('With you');
     expect(groups(content())[0]).toBe('With you (2): Sample ticket 1, Sample ticket 2');
 
-    await click(detailCard(content()), 'Release');
+    await click(detailCard(content()), 'Give back');
     expect(heading(content())[1]).toBe('Free');
 
     await pick(detailCard(content()), 'Add a subject', 'platform');
@@ -476,7 +534,7 @@ describe('the tickets screen: a write shows at once', () => {
     await open({ project, ticket: String(tickets.mine.id.number) });
     vi.spyOn(store, 'listTickets').mockRejectedValue(new StoreError('backend', 'Sample list failure.'));
 
-    await click(detailCard(content()), 'Take');
+    await click(detailCard(content()), 'Take for later');
 
     expect(heading(content())[1]).toBe('With you');
     expect(groups(content())[0]).toBe('With you (2): Sample ticket 1, Sample ticket 2');
@@ -491,8 +549,8 @@ describe('the tickets screen: a write shows at once', () => {
     const takeRead = new Promise<never>((_resolve, reject) => (failTakeRead = () => reject(new StoreError('backend', 'Sample stale failure.'))));
     vi.spyOn(store, 'listTickets').mockImplementationOnce(() => takeRead);
 
-    await click(detailCard(content()), 'Take');
-    await click(detailCard(content()), 'Release');
+    await click(detailCard(content()), 'Take for later');
+    await click(detailCard(content()), 'Give back');
     failTakeRead();
     await settle();
 
@@ -502,28 +560,66 @@ describe('the tickets screen: a write shows at once', () => {
 });
 
 describe('the tickets screen: with another member', () => {
-  it('greys out Take with who has it, keeps the questions readable, and Reassign moves the unanswered ticket', async () => {
+  it('offers Give it to someone else and Take it over, says who has it, and keeps the questions readable', async () => {
     const { store, project, content, open } = await app();
     const tickets = await ownList(store, project);
     await open({ project, ticket: String(tickets.held.id.number) });
 
     expect(heading(content())).toEqual(['Sample ticket 5', 'With ben-example']);
-    expect(buttonNamed(detailCard(content()), 'Take')?.disabled).toBe(true);
-    expect(text(detailCard(content()).querySelector('.reason'))).toBe('With ben-example. You can still read and discuss it.');
-    expect(detailCard(content()).querySelector('.reason span')?.getAttribute('title')).toBe('GitHub name ben-example');
+    expect(detailCard(content()).querySelector('.tk-status > .badge')?.getAttribute('title')).toBe('GitHub name ben-example');
+    expect(actionButtons(content())).toEqual(['Give it to someone else…', 'Take it over…']);
+    expect(text(actionLines(content()))).toBe(
+      'ben-example has this ticket, so it is on nobody else’s list. You can still read it. While nothing is answered, anyone may take it over or give it to someone else.',
+    );
     expect(buttonNamed(detailCard(content()), 'Merge')).toBeUndefined();
     // Only the person who has the ticket answers it: the own-time screen refuses anyone else.
     expect(buttonNamed(detailCard(content()), 'Answer now')).toBeUndefined();
+    expect(buttonNamed(detailCard(content()), 'Take for later')).toBeUndefined();
     expect(questionRows(content())).toHaveLength(2);
-    expect(texts(picker(detailCard(content()), 'Reassign to')?.options ?? [])).toEqual(['Reassign to…', 'Ada Example (you)']);
+  });
 
-    await pick(detailCard(content()), 'Reassign to', 'ada-example');
-    await click(detailCard(content()), 'Reassign');
+  it('Take it over changes nothing until the box is confirmed, says the other person is not told, then moves the ticket to me', async () => {
+    const { store, project, content, open } = await app();
+    const tickets = await ownList(store, project);
+    const reassign = vi.spyOn(store, 'reassignTicket');
+    await open({ project, ticket: String(tickets.held.id.number) });
+
+    await click(detailCard(content()), 'Take it over…');
+    const box = document.querySelector('.modal[role="dialog"]') as HTMLElement;
+    expect(text(box.querySelector('h3'))).toBe('Take over “Sample ticket 5”?');
+    expect(text(box.querySelector('p'))).toBe(
+      'ben-example will no longer have this ticket: it moves to your list. Grillo does not tell ben-example, so let ben-example know.',
+    );
+    await click(box, 'Leave it with ben-example');
+    expect(document.querySelector('.modal')).toBeNull();
+    expect(reassign).not.toHaveBeenCalled();
+    expect((await store.getTicket(tickets.held.id)).assignee).toBe('ben-example');
+
+    await click(detailCard(content()), 'Take it over…');
+    await click(document.querySelector('.modal') as HTMLElement, 'Take it over');
+    expect(reassign.mock.calls).toEqual([[tickets.held.id, 'ada-example']]);
     expect((await store.getTicket(tickets.held.id)).assignee).toBe('ada-example');
     expect(heading(content())[1]).toBe('With you');
   });
 
-  it('offers no Reassign once the ticket has an answer, and says why', async () => {
+  it('Give it to someone else moves the unanswered ticket to the person picked, never back to who has it', async () => {
+    const { store, project, content, open } = await app();
+    const tickets = await ownList(store, project);
+    await store.addMember(project, { login: 'cleo-example', role: 'legal', domains: ['developer'] });
+    joins(store, 'cleo-example');
+    await open({ project, ticket: String(tickets.held.id.number) });
+
+    await click(detailCard(content()), 'Give it to someone else…');
+    const popover = sendPopover(content());
+    expect(text(popover.querySelector('strong'))).toBe('Give this ticket to…');
+    expect(choicesOf(popover).map(({ text: words }) => words)).toEqual(['cleo-examplelegal · developer · has no tickets']);
+    await click(popover, 'Give it to cleo-example');
+
+    expect((await store.getTicket(tickets.held.id)).assignee).toBe('cleo-example');
+    expect(heading(content())[1]).toBe('With cleo-example');
+  });
+
+  it('offers neither Take it over nor Give it to someone else once the ticket has an answer, and says why', async () => {
     const { store, project, content, open } = await app();
     const tickets = await ownList(store, project);
     await store.createAnswer(tickets.held.id, {
@@ -535,8 +631,10 @@ describe('the tickets screen: with another member', () => {
     });
     await open({ project, ticket: String(tickets.held.id.number) });
 
-    expect(picker(detailCard(content()), 'Reassign to')).toBeNull();
-    expect(text(detailCard(content()))).toContain('It has an answer already, so it can no longer be reassigned.');
+    expect(actionButtons(content())).toEqual([]);
+    expect(buttonNamed(detailCard(content()), 'Take it over…')).toBeUndefined();
+    expect(buttonNamed(detailCard(content()), 'Give it to someone else…')).toBeUndefined();
+    expect(text(detailCard(content()).querySelector('p.reason'))).toBe('It has an answer already, so nobody can take it over or give it to someone else any more.');
   });
 });
 
@@ -692,7 +790,7 @@ describe('the tickets screen: answers from GitHub comments', () => {
       sources: [],
       after: 'No discussion recorded.',
     });
-    expect(buttonNamed(detailCard(content()), 'Take')).toBeUndefined();
+    expect(buttonNamed(detailCard(content()), 'Take for later')).toBeUndefined();
     expect(picker(detailCard(content()), 'Add a subject')).toBeNull();
     expect(buttonNamed(detailCard(content()), 'Answer now')).toBeUndefined();
     expect(texts(detailCard(content()).querySelectorAll('button')).filter((label) => label === 'Undo')).toHaveLength(2);
@@ -761,7 +859,7 @@ describe('the tickets screen: discussion, edit, merge and close as out of scope'
 
     said.open = true;
     said.dispatchEvent(new Event('toggle'));
-    await click(detailCard(content()), 'Take');
+    await click(detailCard(content()), 'Take for later');
     expect((questionRows(content())[1].querySelector('details.tk-said') as HTMLDetailsElement).open).toBe(true);
     expect((questionRows(content())[0].querySelector('.tk-prov') as HTMLElement).closest('details')).toBeNull();
   });
@@ -826,29 +924,36 @@ describe('the tickets screen: discussion, edit, merge and close as out of scope'
 });
 
 describe('the tickets screen: launching a research, prototype or task agent (release 3)', () => {
-  /** The action row under the tags: the buttons in their order. */
-  const actionRow = (content: HTMLElement) => texts(detailCard(content).querySelector(':scope > .row')?.querySelectorAll('button') ?? []);
-  const launchHint = (content: HTMLElement) => text(detailCard(content).querySelector('.row + p.small.muted, .row + p.reason'));
-
-  it('a research ticket nobody holds offers "Launch research agent" first, as the primary action, and says what it runs', async () => {
+  it('a research ticket nobody holds offers "Start research" as the primary action and "Answer it myself", says what it does, and folds the command away', async () => {
     const { store, project, content, open } = await app();
     const ticket = await store.createTicket(project, ticketInput('Sample ticket 1', { kind: 'research' }));
     await open();
 
     expect(heading(content())).toEqual(['Sample ticket 1', 'Research', 'Free']);
-    expect(actionRow(content())).toEqual(['Launch research agent', 'Take', 'Send', 'Edit', 'Merge', 'Close as out of scope']);
-    expect(buttonNamed(detailCard(content()), 'Launch research agent')?.classList.contains('primary')).toBe(true);
-    expect(buttonNamed(detailCard(content()), 'Take')?.classList.contains('primary')).toBe(false);
-    expect(launchHint(content())).toBe(
-      `Opens a Research tab that runs /grillo-research ${ticket.id.number}. The agent assigns the ticket to itself, works it as wayfinder does and records its finding as an answer with its sources.`,
+    expect(actionButtons(content())).toEqual(['Edit', 'Merge', 'Close as out of scope', 'Send to someone…', 'Answer it myself', 'Start research']);
+    expect(primaries(content())).toEqual(['Start research']);
+    expect(text(actionLines(content()))).toBe(
+      '“Start research”: an agent (an AI assistant) looks into this on your laptop and writes down what it finds, with its sources. It uses your Claude subscription and may take a while. You can watch it and step in on its tab.',
     );
-    expect(detailCard(content()).querySelector('code')?.textContent).toBe(`/grillo-research ${ticket.id.number}`);
+    const details = detailCard(content()).querySelector('details.tech') as HTMLDetailsElement;
+    expect([text(details.querySelector('summary')), details.open]).toEqual(['Technical details', false]);
+    expect(text(details.querySelector('pre'))).toBe(`Opens an agent tab that runs /grillo-research ${ticket.id.number} on this ticket. The agent takes the ticket for itself.`);
+  });
+
+  it('"Answer it myself" on a research ticket opens the answering page, as "Answer now" does', async () => {
+    const { store, project, content, open, ownTimeOpens, starts } = await app();
+    const ticket = await store.createTicket(project, ticketInput('Sample ticket 1', { kind: 'task' }));
+    await open();
+
+    await click(detailCard(content()), 'Answer it myself');
+    expect(ownTimeOpens).toEqual([{ project, ticket: String(ticket.id.number) }]);
+    expect(starts).toEqual([]);
   });
 
   it.each([
-    ['research', 'Launch research agent', 'Research'],
-    ['prototype', 'Launch prototype agent', 'Prototype'],
-    ['task', 'Launch task agent', 'Task'],
+    ['research', 'Start research', 'Research'],
+    ['prototype', 'Start prototype', 'Prototype'],
+    ['task', 'Start task', 'Task'],
   ] as const)('launching a %s ticket starts that agent with its catalogue command, in a tab named after the ticket, and opens the tab', async (kind, label, tabWord) => {
     const { store, project, starts, content, open } = await app();
     const ticket = await store.createTicket(project, ticketInput('Sample ticket 1', { kind }));
@@ -860,19 +965,26 @@ describe('the tickets screen: launching a research, prototype or task agent (rel
     expect(text(document.querySelector('.tab.active'))).toContain(`${tabWord} · Sample ticket 1`);
   });
 
-  it('while its tab runs the launch is greyed out and names the tab, so the ticket is never launched twice', async () => {
+  it('while its tab runs the ticket reads "With your agent" and offers only its tab, so it is never started twice', async () => {
     const { store, project, starts, content, open } = await app();
     await store.createTicket(project, ticketInput('Sample ticket 1', { kind: 'prototype' }));
     await open();
-    await click(detailCard(content()), 'Launch prototype agent');
+    await click(detailCard(content()), 'Start prototype');
     await open();
 
-    expect(buttonNamed(detailCard(content()), 'Launch prototype agent')?.disabled).toBe(true);
-    expect(launchHint(content())).toBe('Running in the Prototype · Sample ticket 1 tab.');
+    expect(heading(content())).toEqual(['Sample ticket 1', 'Prototype', 'With your agent']);
+    expect(buttonNamed(detailCard(content()), 'Start prototype')).toBeUndefined();
+    expect(actionButtons(content())).toEqual(['Edit', 'Merge', 'Close as out of scope', 'Open its tab']);
+    expect(primaries(content())).toEqual(['Open its tab']);
+    expect(text(actionLines(content()))).toBe(
+      'Your prototype agent has this ticket. It writes its outcome here as answers, each with its source. You can watch it, step in or stop it on its tab.',
+    );
+    await click(detailCard(content()), 'Open its tab');
+    expect(text(document.querySelector('.tab.active'))).toContain('Prototype · Sample ticket 1');
     expect(starts).toHaveLength(1);
   });
 
-  it('a ticket held by a member, me included, greys out the launch and says who holds it', async () => {
+  it('a research, prototype or task ticket held by a member, me included, offers no start: mine is answered, theirs taken over', async () => {
     const { store, project, content, open } = await app();
     const mine = await store.createTicket(project, ticketInput('Sample ticket 1', { kind: 'task' }));
     const theirs = await store.createTicket(project, ticketInput('Sample ticket 2', { kind: 'task' }));
@@ -880,23 +992,24 @@ describe('the tickets screen: launching a research, prototype or task agent (rel
     await store.sendTicket(theirs.id, 'ben-example');
 
     await open({ project, ticket: String(mine.id.number) });
-    expect(buttonNamed(detailCard(content()), 'Launch task agent')?.disabled).toBe(true);
-    expect(text(detailCard(content()).querySelector('p.reason'))).toBe('With you. A ticket already held by an agent or a member cannot be launched again.');
+    expect(buttonNamed(detailCard(content()), 'Start task')).toBeUndefined();
+    expect(actionButtons(content())).toEqual(['Edit', 'Merge', 'Close as out of scope', 'Send to someone…', 'Give back', 'Answer now', '▾']);
+
+    expect(heading(content())).toEqual(['Sample ticket 1', 'Task', 'With you']);
 
     await open({ project, ticket: String(theirs.id.number) });
-    expect(buttonNamed(detailCard(content()), 'Launch task agent')?.disabled).toBe(true);
-    expect(texts(detailCard(content()).querySelectorAll('p.reason'))).toContain(
-      'With ben-example. A ticket already held by an agent or a member cannot be launched again.',
-    );
+    expect(heading(content())).toEqual(['Sample ticket 2', 'Task', 'With ben-example']);
+    expect(buttonNamed(detailCard(content()), 'Start task')).toBeUndefined();
+    expect(actionButtons(content())).toEqual(['Give it to someone else…', 'Take it over…']);
   });
 
-  it('a grilling ticket, a closed ticket and an archived project show no launch control', async () => {
+  it('a grilling ticket, a closed ticket and an archived project show no start', async () => {
     const { store, project, content, open } = await app();
     const grilling = await store.createTicket(project, ticketInput('Sample ticket 1'));
     const closed = await store.createTicket(project, ticketInput('Sample ticket 2', { kind: 'research' }));
     const research = await store.createTicket(project, ticketInput('Sample ticket 3', { kind: 'research' }));
     await store.closeTicket(closed.id);
-    const launchButtons = () => texts(detailCard(content()).querySelectorAll('button')).filter((label) => label.startsWith('Launch'));
+    const launchButtons = () => texts(detailCard(content()).querySelectorAll('button')).filter((label) => label.startsWith('Start'));
 
     await open({ project, ticket: String(grilling.id.number) });
     expect(launchButtons()).toEqual([]);
@@ -920,7 +1033,7 @@ describe('the tickets screen: archived project and what it cannot read', () => {
 
     expect(text(content().querySelector('.note.warn'))).toBe('The repository is archived: everything stays readable and nothing can change.');
     expect(questionRows(content())).toHaveLength(2);
-    for (const label of ['Take', 'Undo', 'Pick up GitHub comments', 'Answer now', 'Edit']) {
+    for (const label of ['Take for later', 'Send to someone…', 'Undo', 'Pick up GitHub comments', 'Answer now', 'Edit']) {
       expect(buttonNamed(content(), label), label).toBeUndefined();
     }
     expect(picker(detailCard(content()), 'Add a subject')).toBeNull();
@@ -954,19 +1067,218 @@ describe('the tickets screen: archived project and what it cannot read', () => {
   });
 });
 
-describe('the tickets screen: a list built for 80 tickets', () => {
-  /** The app on the project of the prototype's everyday view: Ada has three tickets, Ben and Carla six. */
-  async function sampleApp() {
-    const setup = await app();
-    const sample = sampleView(NOW);
-    vi.spyOn(setup.store, 'getProject').mockResolvedValue(sample.project);
-    vi.spyOn(setup.store, 'currentMember').mockResolvedValue(ME);
-    vi.spyOn(setup.store, 'getMap').mockResolvedValue(sample.map!);
-    vi.spyOn(setup.store, 'listTickets').mockResolvedValue(sample.tickets);
-    vi.useFakeTimers({ toFake: ['Date'], now: NOW });
-    await setup.open();
-    return setup;
+/** The app on the project of the prototype's everyday view: Ada has three tickets, Ben and Carla six. */
+async function sampleApp() {
+  const setup = await app();
+  const sample = sampleView(NOW);
+  vi.spyOn(setup.store, 'getProject').mockResolvedValue(sample.project);
+  vi.spyOn(setup.store, 'currentMember').mockResolvedValue(ME);
+  vi.spyOn(setup.store, 'getMap').mockResolvedValue(sample.map!);
+  vi.spyOn(setup.store, 'listTickets').mockResolvedValue(sample.tickets);
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+  await setup.open();
+  return setup;
+}
+
+describe('the tickets screen: one action row per ticket', () => {
+  /** Picks one of the two ways from the arrow beside "Answer now". */
+  async function chooseWay(content: HTMLElement, label: string): Promise<void> {
+    await click(detailCard(content), '▾');
+    const item = [...detailCard(content).querySelectorAll<HTMLButtonElement>('.menu [role="menuitem"]')].find((choice) => text(choice.querySelector('strong')) === label);
+    if (!item) throw new Error(`No way '${label}' in the menu`);
+    item.click();
+    await settle();
   }
+  const keptWay = (grillo: GrilloApi) => grillo.invoke('settings:get', { key: 'answerWay', defaultValue: null });
+
+  it('shows exactly one primary control on a free, my own, a waiting and a research ticket, and none on a ticket with somebody else', async () => {
+    const { content } = await sampleApp();
+    const primaryOf = async (title: string) => {
+      await openTicket(content(), title);
+      return primaries(content());
+    };
+
+    expect(await primaryOf('Sample ticket 1')).toEqual(['Answer now']);
+    expect(await primaryOf('Sample ticket 13')).toEqual(['Answer now']);
+    expect(await primaryOf('Sample ticket 16')).toEqual(['Answer now']);
+    expect(await primaryOf('Sample ticket 14')).toEqual(['Start research']);
+    expect(await primaryOf('Sample ticket 7')).toEqual([]);
+  });
+
+  it('a ticket that waits for another keeps Answer now and Take for later, and Answer now opens the answering page for it', async () => {
+    const { content, ownTimeOpens } = await sampleApp();
+    await openTicket(content(), 'Sample ticket 16');
+
+    expect(heading(content())).toEqual(['Sample ticket 16', 'Waiting on another ticket', 'Waiting']);
+    expect(buttonNamed(detailCard(content()), 'Answer now')?.disabled).toBe(false);
+    expect(buttonNamed(detailCard(content()), 'Take for later')?.disabled).toBe(false);
+    await click(detailCard(content()), 'Answer now');
+    expect(ownTimeOpens).toEqual([{ project: SAMPLE_PROJECT, ticket: '16' }]);
+  });
+
+  it('losing the race for Take for later says who took it under the buttons, and the card already shows them', async () => {
+    const { store, content } = await sampleApp();
+    await openTicket(content(), 'Sample ticket 13');
+    const taken = sampleView(NOW).tickets.map((ticket) =>
+      ticket.id.number === 13 ? { ...ticket, assignee: BEN.login, claim: { since: NOW.toISOString(), by: BEN.login } } : ticket,
+    );
+    vi.spyOn(store, 'claimTicket').mockRejectedValue(new StoreError('conflict', 'Ticket 13 was taken by ben-example first'));
+    vi.spyOn(store, 'listTickets').mockResolvedValue(taken);
+
+    await click(detailCard(content()), 'Take for later');
+
+    const refusal = detailCard(content()).querySelector(':scope > .actions + .hint + .note.warn[role="alert"]');
+    expect(text(refusal)).toBe('Ben Example took this ticket a moment ago, so “Take for later” did not go through. It is with Ben Example now. You can still read it.');
+    expect(text(refusal?.querySelector('strong'))).toBe('Ben Example took this ticket a moment ago, so “Take for later” did not go through.');
+    expect(heading(content())).toEqual(['Sample ticket 13', 'With Ben Example']);
+    expect(actionButtons(content())).toEqual(['Give it to someone else…', 'Take it over…']);
+  });
+
+  it('a refusal that is no lost race shows GitHub’s own words under the buttons, and never says somebody took the ticket', async () => {
+    const { store, project, content, open } = await app();
+    const tickets = await ownList(store, project);
+    vi.spyOn(store, 'claimTicket').mockRejectedValue(
+      new StoreError('backend', `gh api repos/example-org/sample-project-1/issues/${tickets.mine.id.number}/assignees failed: gh: Must have push access (HTTP 403)`),
+    );
+    await open({ project, ticket: String(tickets.mine.id.number) });
+
+    await click(detailCard(content()), 'Take for later');
+
+    expect(text(detailCard(content()).querySelector(':scope > .actions ~ .note.err'))).toBe(
+      `gh api repos/example-org/sample-project-1/issues/${tickets.mine.id.number}/assignees failed: gh: Must have push access (HTTP 403)`,
+    );
+    expect(text(detailCard(content()))).not.toContain('did not go through');
+    expect(heading(content())[1]).toBe('Free');
+  });
+
+  it('sending my own ticket that already has an answer gives it back, then sends it: it ends with the person chosen', async () => {
+    const { store, project, content, open } = await app();
+    const tickets = await ownList(store, project);
+    await store.createAnswer(tickets.taken.id, { question: `Q${tickets.taken.id.number}.1`, text: 'Typed answer.', sources: [], via: null, fromComment: null });
+    benJoins(store);
+    const release = vi.spyOn(store, 'releaseTicket');
+    const send = vi.spyOn(store, 'sendTicket');
+    await open({ project, ticket: String(tickets.taken.id.number) });
+
+    await click(detailCard(content()), 'Send to someone…');
+    await click(sendPopover(content()), 'Send to ben-example');
+
+    expect(release.mock.calls).toEqual([[tickets.taken.id]]);
+    expect(send.mock.calls).toEqual([[tickets.taken.id, 'ben-example']]);
+    expect(release.mock.invocationCallOrder[0]).toBeLessThan(send.mock.invocationCallOrder[0]);
+    expect((await store.getTicket(tickets.taken.id)).assignee).toBe('ben-example');
+    expect(heading(content())[1]).toBe('With ben-example');
+    expect(text(detailCard(content()).querySelector('.note.ok strong'))).toBe('Sent to ben-example.');
+  });
+
+  it('when a colleague takes my ticket between giving it back and sending it, the row says who has it now', async () => {
+    const { store, project, content, open } = await app();
+    const tickets = await ownList(store, project);
+    benJoins(store);
+    vi.spyOn(store, 'sendTicket').mockImplementation(async (id) => {
+      await store.reassignTicket(id, 'ben-example');
+      throw new StoreError('conflict', `Ticket ${id.number} is already taken by ben-example`);
+    });
+    await open({ project, ticket: String(tickets.taken.id.number) });
+
+    await click(detailCard(content()), 'Send to someone…');
+    await click(sendPopover(content()), 'Send to ben-example');
+
+    expect(text(detailCard(content()).querySelector('.note.warn[role="alert"]'))).toBe(
+      'This ticket is with ben-example now, so “Send to ben-example” did not go through. You can still read it.',
+    );
+    expect(heading(content())[1]).toBe('With ben-example');
+  });
+
+  it('when the send fails after my ticket was given back, it says the ticket is free now', async () => {
+    const { store, project, content, open } = await app();
+    const tickets = await ownList(store, project);
+    benJoins(store);
+    vi.spyOn(store, 'sendTicket').mockRejectedValue(new StoreError('backend', 'gh issue edit failed: HTTP 403: Resource not accessible by integration'));
+    await open({ project, ticket: String(tickets.taken.id.number) });
+
+    await click(detailCard(content()), 'Send to someone…');
+    await click(sendPopover(content()), 'Send to ben-example');
+
+    expect(text(detailCard(content()).querySelector('.note.err'))).toBe(
+      'gh issue edit failed: HTTP 403: Resource not accessible by integration. It was given back first, so it is free now.',
+    );
+    expect(heading(content())[1]).toBe('Free');
+  });
+
+  it.each([
+    ['a free ticket goes back to free', 'mine', null, 'Free'],
+    ['my own ticket comes back to me', 'taken', 'ada-example', 'With you'],
+  ] as const)('Undo after a send puts it back where it was: %s', async (_case, which, holder, pill) => {
+    const { store, project, content, open } = await app();
+    const tickets = await ownList(store, project);
+    benJoins(store);
+    await open({ project, ticket: String(tickets[which].id.number) });
+
+    await click(detailCard(content()), 'Send to someone…');
+    const ben = sendPopover(content()).querySelector<HTMLInputElement>('input[value="ben-example"]') as HTMLInputElement;
+    ben.checked = true;
+    ben.dispatchEvent(new Event('change'));
+    await click(sendPopover(content()), 'Send to ben-example');
+    expect((await store.getTicket(tickets[which].id)).assignee).toBe('ben-example');
+    await click(detailCard(content()).querySelector('.note.ok') as HTMLElement, 'Undo');
+
+    expect((await store.getTicket(tickets[which].id)).assignee).toBe(holder);
+    expect(heading(content())[1]).toBe(pill);
+    expect(detailCard(content()).querySelector('.note.ok')).toBeNull();
+  });
+
+  it('remembers the way answered last on this laptop, and Answer now repeats it: a form, then an interview', async () => {
+    const { store, project, grillo, starts, content, open, ownTimeOpens } = await app();
+    const tickets = await ownList(store, project);
+    await open({ project, ticket: String(tickets.mine.id.number) });
+    expect(await keptWay(grillo)).toBeNull();
+
+    await chooseWay(content(), 'Answer in a form');
+    expect(await keptWay(grillo)).toBe('form');
+    expect(ownTimeOpens).toEqual([{ project, ticket: String(tickets.mine.id.number) }]);
+
+    await open({ project, ticket: String(tickets.mine.id.number) });
+    expect(buttonNamed(detailCard(content()), 'Answer now')?.title).toBe('Answers in a form, the way you used last.');
+    await click(detailCard(content()), 'Answer now');
+    expect(ownTimeOpens).toHaveLength(2);
+
+    await open({ project, ticket: String(tickets.mine.id.number) });
+    await chooseWay(content(), 'Answer in an interview');
+    expect(await keptWay(grillo)).toBe('interview');
+    // Answering takes the ticket first, then the interview agent opens in its tab.
+    expect((await store.getTicket(tickets.mine.id)).assignee).toBe('ada-example');
+    expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: `/grillo-answer ${tickets.mine.id.number}`, title: agentTitle('grilling', 'Sample ticket 2') }]);
+    expect(text(document.querySelector('.tab.active'))).toContain(agentTitle('grilling', 'Sample ticket 2'));
+
+    await open({ project, ticket: String(tickets.anyone.id.number) });
+    expect(buttonNamed(detailCard(content()), 'Answer now')?.title).toBe('Answers in an interview, the way you used last.');
+    await click(detailCard(content()), 'Answer now');
+    expect(starts.map(({ firstMessage }) => firstMessage)).toEqual([`/grillo-answer ${tickets.mine.id.number}`, `/grillo-answer ${tickets.anyone.id.number}`]);
+  });
+
+  it('a ticket my own interview agent answers reads "With your agent", says when it waits for me, and opens the interview', async () => {
+    const { store, project, grillo, ptys, starts, content, open } = await app();
+    const tickets = await ownList(store, project);
+    await grillo.invoke('settings:set', { key: 'answerWay', value: 'interview' });
+    await open({ project, ticket: String(tickets.mine.id.number) });
+    await click(detailCard(content()), 'Answer now');
+    vi.useFakeTimers();
+    await agentGoesQuiet(ptys[0]);
+    await open({ project, ticket: String(tickets.mine.id.number) });
+
+    expect(heading(content())).toEqual(['Sample ticket 2', 'With your agent']);
+    expect(primaries(content())).toEqual(['Open the interview']);
+    expect(actionButtons(content())).toEqual(['Edit', 'Merge', 'Close as out of scope', 'Open the interview']);
+    const waiting = detailCard(content()).querySelector('.note.warn[role="status"]');
+    expect(text(waiting)).toBe('Your interview agent is waiting for you. It is an AI assistant that asks this ticket’s questions one by one.');
+    await click(detailCard(content()), 'Open the interview');
+    expect(text(document.querySelector('.tab.active'))).toContain(agentTitle('grilling', 'Sample ticket 2'));
+    expect(starts).toHaveLength(1);
+  });
+});
+
+describe('the tickets screen: a list built for 80 tickets', () => {
   const facts = (content: HTMLElement, title: string) => texts(rowOf(content, title)?.querySelector('.tk-meta')?.children ?? []);
   const folds = (content: HTMLElement) => groupsOf(content).map((group) => [text(group.querySelector('summary')), group.open]);
   const foldOrUnfold = async (content: HTMLElement, heading: string) => {
@@ -1024,7 +1336,7 @@ describe('the tickets screen: a list built for 80 tickets', () => {
     const card = detailCard(content());
     expect(texts(card.querySelectorAll('.tk-why h4, .tk-why p'))).toEqual(['Why it matters', 'A made-up reason.']);
     const why = card.querySelector('.tk-why') as HTMLElement;
-    const firstActions = card.querySelector(':scope > .row') as HTMLElement;
+    const firstActions = card.querySelector(':scope > .actions') as HTMLElement;
     expect(why.compareDocumentPosition(firstActions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     await openTicket(content(), 'Sample ticket 3');
@@ -1044,8 +1356,8 @@ describe('the tickets screen: a list built for 80 tickets', () => {
     expect(text(waitsNote())).toBe('2 tickets wait for this one: Sample ticket 16; Sample ticket 17');
     await click(waitsNote(), 'Sample ticket 16');
 
-    expect(heading(content())).toEqual(['Sample ticket 16', 'Waiting']);
-    expect(text(waitsNote())).toBe('Waits for: Sample ticket 7');
+    expect(heading(content())).toEqual(['Sample ticket 16', 'Waiting on another ticket', 'Waiting']);
+    expect(text(waitsNote())).toBe('Waits for: Sample ticket 7 (with Carla Example for 3 days). You can answer it now; the answer may need a second look once the other ticket is settled.');
     expect(rowOf(content(), 'Sample ticket 16')?.getAttribute('aria-current')).toBe('true');
     await click(waitsNote(), 'Sample ticket 7');
     expect(heading(content())[0]).toBe('Sample ticket 7');
@@ -1134,17 +1446,17 @@ describe('the tickets screen: a list built for 80 tickets', () => {
     };
 
     lists.mockRejectedValueOnce(new StoreError('forbidden', 'GitHub refused the list.'));
-    await click(detailCard(content()), 'Take');
+    await click(detailCard(content()), 'Take for later');
     expect(text(content().querySelector('.note.err'))).toContain('GitHub refused the list.');
     expect(groups(content())[0]).toBe('With you (2): Sample ticket 1, Sample ticket 13');
     kept();
 
     lists.mockRejectedValueOnce(new StoreError('backend', 'You are signed out of GitHub.'));
-    await click(detailCard(content()), 'Release');
+    await click(detailCard(content()), 'Give back');
     expect(text(content().querySelector('.note.err'))).toContain('You are signed out of GitHub.');
     kept();
 
-    await click(detailCard(content()), 'Take');
+    await click(detailCard(content()), 'Take for later');
     // The questions of these made-up tickets are not in the store, so only that refusal stays; the list's are gone.
     expect(texts(content().querySelectorAll('.note.err'))).toEqual(['No ticket 13 in example-org/sample-project-1']);
     kept();
