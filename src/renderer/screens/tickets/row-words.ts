@@ -63,13 +63,13 @@ const dated = (word: string, moment: IsoDateTime | null | undefined, now: Date):
   text: isRecorded(moment) ? `${word} ${shortDate(moment, now)}` : word,
 });
 
-function progressFact(ticket: Ticket): Fact[] {
+export function progressFact(ticket: Ticket): Fact[] {
   const { answered, total } = progressOf(ticket);
   return total === 0 ? [] : [{ text: `${answered} of ${total} answered` }];
 }
 
 /** How the person came to hold their ticket. When GitHub does not say through whom, neither does Grillo. */
-function claimFact({ claim }: Ticket, { member, project }: RowFacts, now: Date): Fact[] {
+export function claimFact({ claim }: Ticket, { member, project }: RowFacts, now: Date): Fact[] {
   if (!claim || !isRecorded(claim.since)) return [];
   if (claim.by === null) {
     const days = wordedDays(claim.since, now);

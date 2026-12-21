@@ -41,6 +41,31 @@
 /* A dot between two plain facts on the second line ("1 of 3 answered · taken 2 days ago"); pills and tags need none. */
 .tickets-screen .tk-meta > span:not([class]) + span:not([class])::before { content: "\00B7\00A0\00A0"; content: "\00B7\00A0\00A0" / ""; }
 
+/* ---------- The open ticket: status line, why it matters, then the questions with their answers ---------- */
+.tickets-screen .tk-card h3 { margin: 0; }
+.tickets-screen .tk-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.tickets-screen .tk-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin: 0; }
+.tickets-screen .tk-why h4 { margin: 0 0 var(--space-1); }
+.tickets-screen .tk-why p { margin: 0; max-width: var(--size-doc-measure); white-space: pre-line; }
+.tickets-screen .tk-card .note p { margin: 0; }
+.tickets-screen .tk-card .note p + p { margin-top: var(--space-1); }
+/* A ticket's title in "Waits for": a real button that reads as a link, as the prototype's "Change". */
+.tickets-screen .tk-link { font: inherit; padding: 0; border: 0; background: none; color: var(--color-accent-text); text-decoration: underline; cursor: pointer; text-align: left; }
+.tickets-screen .tk-questions-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); margin: var(--space-2) 0 0; }
+.tickets-screen .tk-questions-head h4 { margin: 0; }
+.tickets-screen .tk-questions { margin: 0; padding: 0 0 0 var(--space-5); }
+.tickets-screen .tk-questions > li { padding: var(--space-3) 0; border-bottom: var(--border-width) solid var(--color-divider); }
+.tickets-screen .tk-questions > li:first-child { padding-top: 0; }
+.tickets-screen .tk-questions > li:last-child { border-bottom: 0; padding-bottom: 0; }
+.tickets-screen .tk-q { display: flex; align-items: flex-start; gap: var(--space-3); }
+.tickets-screen .tk-q-text { flex: 1; min-width: 0; margin: 0; font-weight: var(--font-weight-strong); }
+/* The answer is body text: it is the most valuable line on the card. Only "who, how, when, source" is small. */
+.tickets-screen .tk-answer { margin: var(--space-2) 0 var(--space-1); max-width: var(--size-doc-measure); }
+.tickets-screen .tk-prov { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin: 0 0 var(--space-1); font-size: var(--font-size-s); color: var(--color-text-muted); }
+.tickets-screen .tk-said > summary { cursor: pointer; font-weight: var(--font-weight-regular); color: var(--color-accent-text); }
+.tickets-screen .tk-said[open] > summary { margin-bottom: var(--space-2); }
+.tickets-screen .tk-said .transcript { max-height: calc(var(--size-terminal-min) * 1.5); }
+
 /* ---------- Notes ---------- */
 .tickets-screen .note { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-accent-soft); }
 .tickets-screen .note.warn { background: var(--color-warning-soft); }
@@ -58,7 +83,9 @@
 .tickets-screen .tag button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
 .tickets-screen .tag button:disabled { color: var(--color-text-disabled); cursor: not-allowed; }
 .tickets-screen code { font-family: var(--font-family-mono); font-size: var(--font-size-s); background: var(--color-disabled-fill); padding: var(--space-0) var(--space-1); border-radius: var(--radius-s); }
-.tickets-screen .code-chip { font-family: var(--font-family-mono); font-size: var(--font-size-s); color: var(--color-accent); background: var(--color-accent-soft); padding: var(--space-0) var(--space-1); border-radius: var(--radius-s); white-space: nowrap; }
+.tickets-screen .code-chip { font-family: var(--font-family-mono); font-size: var(--font-size-s); color: var(--color-accent-text); background: var(--color-accent-soft); padding: var(--space-0) var(--space-1); border: var(--border-width) solid transparent; border-radius: var(--radius-s); white-space: nowrap; }
+.tickets-screen button.code-chip { cursor: pointer; }
+.tickets-screen button.code-chip:hover { border-color: var(--color-accent); }
 
 /* ---------- Discussion word for word ---------- */
 .tickets-screen .transcript { padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-glass-fill-strong); border: var(--border-width) solid var(--color-divider); font-size: var(--font-size-s); max-height: calc(var(--size-textarea-min) + var(--space-6)); overflow-y: auto; }

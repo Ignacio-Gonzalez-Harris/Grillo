@@ -16,7 +16,6 @@ import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import { AGENT_SCREEN, noProjectLine } from '../../app/navigation';
 import type { ScreenParams } from '../../app/screens';
 import { asSentence } from '../../../shared/store';
-import { NOT_RECORDED, shortDate } from '../../project-summary/dates';
 import { badge, button, dialog, pageTitle } from '../../theme/components';
 import {
   closeAsOutOfScope,
@@ -29,7 +28,6 @@ import {
 } from '../map/map-data';
 import {
   choice,
-  codeChip,
   DAMAGED_TICKET_HINT,
   el,
   kindChoice,
@@ -44,11 +42,14 @@ import { OWN_TIME_SCREEN } from '../own-time/agent-panel';
 import type { QuestionView } from '../own-time/ticket';
 import { startCommentPickup, startPrdWriter } from './agents';
 import { launchControl, launchState, startKindAgent, type Launch } from './launch/launch';
-import { personName, personOr, personWords } from './person-words';
+import { personName, personWords } from './person-words';
+import type { Fact } from './row-words';
 import { createFolding, focusSearch, keepPlace, needBadge, ticketList } from './ticket-list';
-import { firstTicket, groupTickets, isLeftOut, isMerged } from './ticket-groups';
+import { firstTicket, groupTickets, isLeftOut, openBlockersOf } from './ticket-groups';
+import { answerFacts, leftOutReason, noDiscussionWords, recordedFact, statusLine, waitingCount, waitingOn } from './ticket-words';
 import {
   answerLine,
+  type AnswerLine,
   isMine,
   lockedByOther,
   NO_DOMAIN,
@@ -80,6 +81,13 @@ const ARCHIVED = 'The repository is archived: everything stays readable and noth
 const REASSIGN_HINT = 'Any member can reassign a ticket nobody has answered yet.';
 const PICKUP_STARTED = 'The comment pickup runs in its own tab. The answers appear here when it finishes.';
 const MAP_DONE = 'The map is done: no open tickets and no fog.';
+const NO_LEFT_OUT_REASON = 'No reason was given when it was left out.';
+const SAID = 'What was said (word for word)';
+const SAID_ELSEWHERE = 'What was said about questions no longer on this ticket';
+/** Not a question code, so it never shares its open state with a question's "What was said". */
+const ELSEWHERE_KEY = ' elsewhere';
+/** The Map's screen id; the source code of an answer opens it on that source. */
+const MAP_SCREEN = 'map';
 const WRITING_PRD = 'Grillo is writing the PRD now.';
 
 type Phase =
@@ -112,11 +120,21 @@ function picker(label: string, placeholder: string, options: ReadonlyArray<reado
 /** The subject as the page names it: the choice that opens a ticket to everybody reads "anyone". */
 const subjectName = (tag: string): string => (tag === NO_DOMAIN ? 'anyone' : tag);
 
-/** ", 14 Oct"; nothing when the day cannot be read. */
-function onDay(when: string): Content[] {
-  const day = shortDate(when);
-  return day === NOT_RECORDED ? [] : [`, ${day}`];
+/** A small fact, with what hovering over it adds. */
+function factSpan({ text, hover }: Fact): HTMLElement {
+  const fact = el('span', '', [text]);
+  if (hover !== undefined) fact.title = hover;
+  return fact;
 }
+
+/** The dot between two facts of a line, which a screen reader skips. */
+function dot(): HTMLElement {
+  const between = el('span', 'tk-dot', ['·']);
+  between.setAttribute('aria-hidden', 'true');
+  return between;
+}
+
+const withDots = (facts: HTMLElement[]): HTMLElement[] => facts.flatMap((fact, index) => (index === 0 ? [fact] : [dot(), fact]));
 
 export function mountTickets(container: HTMLElement, params: ScreenParams, deps: TicketsDeps): () => void {
   const { store, grillo, navigate } = deps;
@@ -132,7 +150,8 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   let selected: number | null = /^[1-9][0-9]*$/.test(params['ticket'] ?? '') ? Number(params['ticket']) : null;
   let detail: TicketDetail | null = null;
   let detailError: string | null = null;
-  let showDiscussion = false;
+  /** The questions whose "What was said" the person unfolded, so a redraw keeps them open. */
+  let saidOpen = new Set<string>();
   let editor: Editor | null = null;
   let pickupAgent: AgentId | null = null;
   let prdWriter: AgentId | null = null;
@@ -272,7 +291,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     selected = ticket.id.number;
     detail = null;
     detailError = null;
-    showDiscussion = false;
+    saidOpen = new Set();
     editor = null;
     draw();
     void loadDetail(ticket).then(() => {
@@ -370,25 +389,8 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
 
   // ---------- The open ticket ----------
 
-  function statusBadge(ticket: Ticket, view: TicketsView, questions: QuestionView[] | null): HTMLElement {
-    if (isMerged(ticket)) {
-      const into = view.tickets.find(({ id }) => id.number === ticket.duplicateOf);
-      return badge(`Merged into ${into?.title ?? `ticket ${ticket.duplicateOf}`}`);
-    }
-    if (isLeftOut(ticket, view.map)) return badge('Left out of scope');
-    if (ticket.state === 'closed') {
-      const allAnswered = questions !== null && questions.length > 0 && questions.every((question) => question.answered);
-      return badge(allAnswered ? 'Settled · all questions answered' : 'Settled', 'ok');
-    }
-    if (ticket.assignee === null) return badge('Free');
-    if (isMine(ticket, view.member)) return badge('With you', 'info');
-    const holder = personWords(ticket.assignee, view.project.members);
-    const status = badge(`With ${holder.text}`, 'info');
-    status.title = holder.hover;
-    return status;
-  }
-
-  function tagsRow(ticket: Ticket, declared: string[], canChange: boolean): HTMLElement {
+  /** The subjects of the ticket, each with its × and then the subject picker when they can be changed. */
+  function subjectControls(ticket: Ticket, declared: string[], canChange: boolean): HTMLElement[] {
     const tags = subjectTags(ticket, declared);
     if (canChange && (ticket.noDomain || ticket.domains.length > 0)) {
       const names = ticket.noDomain ? [NO_DOMAIN] : ticket.domains;
@@ -401,7 +403,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
         tag.append(remove);
       });
     }
-    const parts: Content[] = [el('span', 'small strong muted', ['Subjects']), ...tags];
+    const parts: HTMLElement[] = [...tags];
     const choices = tagChoices(ticket, declared);
     if (canChange && choices.length > 0) {
       const add = picker('Add a subject', 'Add a subject…', choices.map((domain) => [domain, subjectName(domain)] as const));
@@ -412,7 +414,52 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
       });
       parts.push(add);
     }
-    return el('div', 'row', parts);
+    return parts;
+  }
+
+  /** Prototype `.tk-status`: "With you · taken 2 days ago · 1 of 3 answered · product". */
+  function statusRow(ticket: Ticket, view: TicketsView, declared: string[], canChange: boolean): HTMLElement {
+    const { pill, facts } = statusLine(ticket, view);
+    const status = badge(pill.text, pill.tone);
+    if (pill.hover !== undefined) status.title = pill.hover;
+    const subjects = subjectControls(ticket, declared, canChange);
+    const words = withDots(facts.map(factSpan));
+    const between = words.length > 0 && subjects.length > 0 ? [dot()] : [];
+    return el('div', 'tk-status', [status, ...words, ...between, ...subjects]);
+  }
+
+  /** Prototype `.tk-why`: why the ticket matters, before any button. */
+  function whySection(ticket: Ticket): HTMLElement[] {
+    if (typeof ticket.whyItMatters !== 'string' || ticket.whyItMatters.trim() === '') return [];
+    return [el('div', 'tk-why', [el('h4', '', ['Why it matters']), el('p', '', [ticket.whyItMatters])])];
+  }
+
+  /** A left-out ticket says why, in the words of its line under the map's Out of scope. */
+  function leftOutNote(ticket: Ticket, view: TicketsView): HTMLElement[] {
+    if (!isLeftOut(ticket, view.map)) return [];
+    const reason = leftOutReason(ticket, view.map);
+    const words: Content[] = reason === null ? [NO_LEFT_OUT_REASON] : [el('strong', '', ['Why it was left out:']), ' ', reason];
+    return [note([el('p', '', words)])];
+  }
+
+  /** A title that opens that ticket beside the list. */
+  function ticketLink(other: Ticket): HTMLButtonElement {
+    const link = el('button', 'tk-link', [other.title]);
+    link.type = 'button';
+    link.addEventListener('click', () => select(other));
+    return link;
+  }
+
+  const linkList = (tickets: readonly Ticket[]): Content[] => tickets.flatMap((other, index) => [...(index === 0 ? [] : ['; ']), ticketLink(other)]);
+
+  /** "Waits for: (title)" and "2 tickets wait for this one: (titles)", each title a link to its ticket. */
+  function waitsNote(ticket: Ticket, view: TicketsView): HTMLElement[] {
+    const blockers = ticket.state === 'open' ? openBlockersOf(ticket, view.tickets) : [];
+    const waiting = waitingOn(ticket, view.tickets);
+    const lines: HTMLElement[] = [];
+    if (blockers.length > 0) lines.push(el('p', '', [el('strong', '', ['Waits for:']), ' ', ...linkList(blockers)]));
+    if (waiting.length > 0) lines.push(el('p', '', [el('strong', '', [waitingCount(waiting.length)]), ' ', ...linkList(waiting)]));
+    return lines.length === 0 ? [] : [note(lines)];
   }
 
   /** A member picker and its button, the button off until a member is picked. */
@@ -492,56 +539,75 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     return rows;
   }
 
-  function answerDetails(ticket: Ticket, question: QuestionView, view: TicketsView, canChange: boolean): { info: HTMLElement; undo: HTMLElement | null } {
+  /** The source code of an answer: it opens the Map on that source. */
+  function sourceChip(code: string, project: ProjectId): HTMLButtonElement {
+    const chip = el('button', 'code-chip', [code]);
+    chip.type = 'button';
+    chip.setAttribute('aria-label', `Source ${code}: show where this came from`);
+    chip.addEventListener('click', () => navigate(MAP_SCREEN, { project, source: code }));
+    return chip;
+  }
+
+  /** The answer as body text, then who gave it, how and when, with its source codes; null when it says nothing more. */
+  function answerParts(ticket: Ticket, question: QuestionView, view: TicketsView): { parts: HTMLElement[]; line: AnswerLine | null } {
     const answer = question.answer;
-    if (answer === null) return { info: el('p', 'small muted', ['Answered; the answer could not be read.']), undo: null };
+    if (answer === null) return { parts: [el('p', 'tk-prov', ['Answered; the answer could not be read.'])], line: null };
     const line = answerLine(answer, view.sources);
-    const parts: Content[] = [`Answer: ${line.text} `];
-    if (line.viaGithub) {
-      parts.push('Source: ', el('strong', '', [personOr(line.writtenBy, 'a member', view.project.members), ', via GitHub', ...onDay(line.when)]));
-      parts.push(' · recorded by ', personOr(line.recordedBy, 'an unknown member', view.project.members));
-    } else {
-      parts.push('Recorded by ', personOr(line.recordedBy, 'an unknown member', view.project.members), ...onDay(line.when));
-      if (line.sources.length > 0) parts.push(' · source');
+    const said = withDots(answerFacts(line, view).map(factSpan));
+    const chips = line.sources.map((code) => sourceChip(code, ticket.id.project));
+    return { parts: [el('p', 'tk-answer', [line.text]), el('p', 'tk-prov', [...said, ...chips])], line };
+  }
+
+  /** "What was said (word for word)": the discussions of one question, kept open across redraws. */
+  function saidDetails(key: string, summary: string, discussions: Discussion[], view: TicketsView): HTMLElement {
+    const entries = discussions.map((discussion) => {
+      const transcript = el(
+        'div',
+        'transcript',
+        discussion.transcript.replace(/\r\n?/g, '\n').split('\n').map((line) => el('p', '', [line])),
+      );
+      transcript.tabIndex = 0;
+      transcript.setAttribute('aria-label', 'What was said, word for word');
+      return el('div', 'stack', [el('p', 'tk-prov', [factSpan(recordedFact(discussion.who, discussion.when, view))]), transcript]);
+    });
+    const details = el('details', 'tk-said', [el('summary', '', [summary]), ...entries]);
+    details.open = saidOpen.has(key);
+    details.addEventListener('toggle', () => void (details.open ? saidOpen.add(key) : saidOpen.delete(key)));
+    return details;
+  }
+
+  function questionItem(ticket: Ticket, question: QuestionView, discussions: Discussion[], view: TicketsView, canChange: boolean): HTMLElement {
+    const head = el('div', 'tk-q', [el('p', 'tk-q-text', [question.text]), question.answered ? badge('Answered', 'ok') : badge('To answer')]);
+    const parts: HTMLElement[] = [head];
+    let line: AnswerLine | null = null;
+    if (question.answered) {
+      const answer = answerParts(ticket, question, view);
+      line = answer.line;
+      parts.push(...answer.parts);
+      const answerId = question.answer?.id;
+      if (canChange && answerId !== undefined) {
+        head.append(button('Undo', { small: true, disabled: busy, onClick: () => void write(() => store.deleteAnswer(ticket.id, answerId)) }));
+      }
     }
-    for (const code of line.sources) parts.push(' ', codeChip(code));
-    const undo = canChange
-      ? button('Undo', { small: true, disabled: busy, onClick: () => void write(() => store.deleteAnswer(ticket.id, answer.id)) })
-      : null;
-    return { info: el('p', 'small muted', parts), undo };
+    const own = discussions.filter((discussion) => discussion.question === question.code);
+    if (own.length > 0) parts.push(saidDetails(question.code, SAID, own, view));
+    else if (line !== null) parts.push(el('p', 'tk-prov', [noDiscussionWords(line)]));
+    return el('li', '', parts);
   }
 
-  function questionRows(ticket: Ticket, view: TicketsView, questions: QuestionView[], canChange: boolean): HTMLElement {
-    if (questions.length === 0) return el('p', 'small muted', ['This ticket has no questions.']);
-    return el(
-      'ul',
-      'rows',
-      questions.map((question) => {
-        if (!question.answered) return el('li', '', [el('span', 'grow', [`${question.code}: ${question.text}`]), badge('Open')]);
-        const { info, undo } = answerDetails(ticket, question, view, canChange);
-        const state = el('span', 'row', [badge('Answered', 'ok')]);
-        if (undo) state.append(undo);
-        return el('li', '', [el('div', 'grow', [`${question.code}: ${question.text}`, info]), state]);
-      }),
-    );
-  }
-
-  function discussionPanel(discussions: Discussion[], view: TicketsView): HTMLElement {
-    if (discussions.length === 0) return el('p', 'small muted', ['No discussion recorded for this ticket yet.']);
-    return el(
-      'div',
-      'stack',
-      discussions.map((discussion) =>
-        el('div', 'stack', [
-          el('p', 'small strong m0', [`${discussion.question} · recorded by `, personOr(discussion.who, 'an unknown member', view.project.members), ...onDay(discussion.when)]),
-          el(
-            'div',
-            'transcript',
-            discussion.transcript.replace(/\r\n?/g, '\n').split('\n').map((line) => el('p', '', [line])),
-          ),
-        ]),
-      ),
-    );
+  /** Prototype `.tk-questions`: each question with its answer, and what was said about it under it. */
+  function questionList(ticket: Ticket, view: TicketsView, detailNow: TicketDetail, canChange: boolean): HTMLElement[] {
+    const { questions, discussions } = detailNow;
+    const codes = new Set(questions.map(({ code }) => code));
+    // A question merged away leaves its discussion behind: it stays readable, apart from the questions on the ticket.
+    const elsewhere = discussions.filter((discussion) => !codes.has(discussion.question));
+    const parts: HTMLElement[] = [
+      questions.length === 0
+        ? el('p', 'small muted', ['This ticket has no questions.'])
+        : el('ol', 'tk-questions', questions.map((question) => questionItem(ticket, question, discussions, view, canChange))),
+    ];
+    if (elsewhere.length > 0) parts.push(saidDetails(ELSEWHERE_KEY, SAID_ELSEWHERE, elsewhere, view));
+    return parts;
   }
 
   function githubNote(questions: QuestionView[], view: TicketsView): HTMLElement | null {
@@ -556,10 +622,24 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
 
   /** Prototype state `damaged-ticket`: the ticket the store could not read, with why, and nothing to act on. */
   function damagedCard(ticket: Ticket, damaged: string): HTMLElement {
-    return el('div', 'card stack', [
-      el('div', 'row', [el('h3', 'm0', [ticket.title]), badge('Damaged', 'warn')]),
+    return card(ticket, [
+      el('div', 'tk-head', [el('h3', '', [ticket.title]), badge('Damaged', 'warn')]),
       note(`Grillo cannot read this ticket: ${asSentence(damaged)} ${DAMAGED_TICKET_HINT}`, 'warn'),
     ]);
+  }
+
+  /** Prototype `.tk-card`: a region named by the ticket's title. */
+  function card(ticket: Ticket, parts: HTMLElement[]): HTMLElement {
+    const region = el('div', 'card stack tk-card', parts);
+    region.setAttribute('role', 'region');
+    region.setAttribute('aria-label', ticket.title);
+    return region;
+  }
+
+  /** "Questions" and how many are answered, as the questions read. */
+  function questionsHead(questions: QuestionView[] | null): HTMLElement {
+    const answered = questions === null || questions.length === 0 ? [] : [el('span', 'muted', [`${questions.filter((question) => question.answered).length} of ${questions.length} answered`])];
+    return el('div', 'tk-questions-head', [el('h4', '', ['Questions']), ...answered]);
   }
 
   function ticketCard(ticket: Ticket, view: TicketsView, declared: string[], project: ProjectId): HTMLElement {
@@ -568,41 +648,35 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     const questions = ready?.questions ?? null;
     const archived = view.project.archived;
     const open = ticket.state === 'open';
+    // What the ticket is about comes first: the status line, why it matters and what it waits for, then the buttons.
     const parts: HTMLElement[] = [
-      el('div', 'row', [el('h3', 'm0', [ticket.title]), ...needBadge(ticket), statusBadge(ticket, view, questions)]),
-      tagsRow(ticket, declared, open && !archived),
+      el('div', 'tk-head', [el('h3', '', [ticket.title]), ...needBadge(ticket)]),
+      statusRow(ticket, view, declared, open && !archived),
+      ...whySection(ticket),
+      ...leftOutNote(ticket, view),
+      ...waitsNote(ticket, view),
     ];
     if (open && !archived) parts.push(...claimRows(ticket, view, questions?.some((question) => question.answered) ?? false));
     if (editor) {
       editor.controls.forEach((control) => (control.disabled = busy || control.dataset['off'] === 'true'));
       parts.push(editor.el);
     }
-    parts.push(el('h4', '', ['Questions']));
-    if (questions === null) {
-      parts.push(detailError === null ? el('p', 'small muted', ['Loading the questions…']) : note(detailError, 'err'));
-      return el('div', 'card stack', parts);
-    }
-    parts.push(questionRows(ticket, view, questions, !archived));
-    const fromGithub = githubNote(questions, view);
-    if (fromGithub) parts.push(fromGithub);
-    const toggle = button(showDiscussion ? 'Hide discussion' : 'Show discussion (word for word)', {
-      onClick: () => {
-        showDiscussion = !showDiscussion;
-        draw();
-      },
-    });
-    const footer: Content[] = [toggle, el('span', 'spacer')];
     if (open && !archived && !lockedByOther(ticket, view.member)) {
-      footer.push(
-        button('Answer now', {
-          variant: 'primary',
-          onClick: () => navigate(OWN_TIME_SCREEN, { project, ticket: String(ticket.id.number) }),
-        }),
-      );
+      const answerNow = button('Answer now', {
+        variant: 'primary',
+        onClick: () => navigate(OWN_TIME_SCREEN, { project, ticket: String(ticket.id.number) }),
+      });
+      parts.push(el('div', 'row', [el('span', 'spacer'), answerNow]));
     }
-    parts.push(el('div', 'row', footer));
-    if (showDiscussion && ready) parts.push(discussionPanel(ready.discussions, view));
-    return el('div', 'card stack', parts);
+    parts.push(questionsHead(questions));
+    if (ready === null) {
+      parts.push(detailError === null ? el('p', 'small muted', ['Loading the questions…']) : note(detailError, 'err'));
+      return card(ticket, parts);
+    }
+    parts.push(...questionList(ticket, view, ready, !archived));
+    const fromGithub = githubNote(ready.questions, view);
+    if (fromGithub) parts.push(fromGithub);
+    return card(ticket, parts);
   }
 
   // ---------- Notes above the list ----------

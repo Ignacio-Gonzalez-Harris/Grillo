@@ -9,7 +9,7 @@ import { createFakeIpc } from '../../../main/ipc/fake-ipc';
 import { createMemoryStore, type MemoryStore } from '../../../main/store/memory';
 import { createMemorySettings } from '../../../main/store/memory/settings';
 import type { NewTicket, Store } from '../../../main/store/store';
-import type { Answer, Member, Ticket } from '../../../main/store/types';
+import type { Answer, Member, Source, Ticket } from '../../../main/store/types';
 import { createGrilloApi } from '../../../preload/bridge';
 import type { StartAgentRequest } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
@@ -18,7 +18,7 @@ import { registerScreens, type ScreenModule, type ScreenParams } from '../../app
 import { createShell, type Shell } from '../../app/shell';
 import { PICKUP_COMMAND, PICKUP_TITLE, PRD_COMMAND, PRD_WRITER_TITLE } from './agents';
 import * as ticketsScreen from './index';
-import { shortDate } from '../../project-summary/dates';
+import { calendarDate, wordedDate } from '../../project-summary/dates';
 import { BEN, CARLA, ME, sampleView } from './sample-list';
 import { groupTickets } from './ticket-groups';
 import { answerLine, NO_DOMAIN, readTicketDetail, readTicketsView, withoutTag, withTag } from './tickets-data';
@@ -101,6 +101,16 @@ async function app(setup: Setup = {}) {
     },
   };
 
+  const mapOpens: ScreenParams[] = [];
+  const map: ScreenModule = {
+    id: 'map',
+    title: 'Map',
+    mount: (el, params) => {
+      mapOpens.push(params);
+      el.textContent = 'Map stand-in';
+    },
+  };
+
   const root = document.createElement('div');
   document.body.append(root);
   shell = createShell(root, {
@@ -108,6 +118,7 @@ async function app(setup: Setup = {}) {
     screens: registerScreens({
       '/src/renderer/screens/tickets/index.ts': ticketsScreen as ScreenModule,
       '/src/renderer/screens/own-time/index.ts': ownTime,
+      '/src/renderer/screens/map/index.ts': map,
     }),
   });
 
@@ -119,6 +130,7 @@ async function app(setup: Setup = {}) {
     starts,
     ptys,
     ownTimeOpens,
+    mapOpens,
     content,
     async open(params: Record<string, string> = { project }) {
       shell?.navigate('tickets', params);
@@ -177,10 +189,31 @@ async function openTicket(content: HTMLElement, title: string): Promise<void> {
   row.click();
   await settle();
 }
-const heading = (content: HTMLElement) => texts(detailCard(content).querySelector('.row')?.children ?? []);
-const questionRows = (content: HTMLElement) => [...detailCard(content).querySelectorAll<HTMLElement>('ul.rows > li')];
+/** The open ticket's title and the words beside it, then the status pill that starts its status line. */
+const heading = (content: HTMLElement) => [
+  ...texts(detailCard(content).querySelector('.tk-head')?.children ?? []),
+  ...texts(detailCard(content).querySelectorAll('.tk-status > .badge:first-child')),
+];
+/** The rest of the status line: its facts and its subjects (without their ×), without the dots between them. */
+const statusFacts = (content: HTMLElement) =>
+  [...detailCard(content).querySelectorAll('.tk-status > :not(:first-child):not(.tk-dot):not(select)')].map((part) =>
+    part.classList.contains('tag') ? (part.firstChild?.textContent ?? '') : text(part),
+  );
+const questionRows = (content: HTMLElement) => [...detailCard(content).querySelectorAll<HTMLElement>('ol.tk-questions > li')];
 const tagsOf = (content: HTMLElement) =>
-  [...detailCard(content).querySelectorAll('.row .tag')].map((tag) => `${tag.className}:${tag.firstChild?.textContent ?? ''}`);
+  [...detailCard(content).querySelectorAll('.tk-status .tag')].map((tag) => `${tag.className}:${tag.firstChild?.textContent ?? ''}`);
+/** An answered question as the card tells it: the answer, who gave it how and when, its source codes, then the line after. */
+function answerOf(row: HTMLElement) {
+  const [said, after] = [...row.querySelectorAll(':scope > .tk-prov')];
+  return {
+    answer: text(row.querySelector('.tk-answer')),
+    said: texts(said?.querySelectorAll(':scope > span:not(.tk-dot)') ?? []),
+    sources: texts(said?.querySelectorAll('button.code-chip') ?? []),
+    after: text(after),
+  };
+}
+/** "yesterday (21 Oct 2026)", as the open ticket words a day; the day itself depends on the laptop's time zone. */
+const dayAndDate = (when: string) => `${wordedDate(when)} (${calendarDate(when)})`;
 const theDialog = (content: HTMLElement) => content.querySelector('[role="dialog"]') as HTMLElement;
 
 /** Lets a running agent print, then go quiet: the tab's waiting dot. */
@@ -345,10 +378,7 @@ describe('the tickets screen: an unassigned ticket', () => {
     for (const label of ['Take', 'Send', 'Edit', 'Merge', 'Close as out of scope', 'Answer now']) {
       expect(buttonNamed(detailCard(content()), label), label).toBeDefined();
     }
-    expect(texts(questionRows(content()))).toEqual([
-      `Q${tickets.mine.id.number}.1: Sample question 1 of Sample ticket 2.Open`,
-      `Q${tickets.mine.id.number}.2: Sample question 2 of Sample ticket 2.Open`,
-    ]);
+    expect(texts(questionRows(content()))).toEqual(['Sample question 1 of Sample ticket 2.To answer', 'Sample question 2 of Sample ticket 2.To answer']);
   });
 
   it('Take claims it under my name and moves it to my list; Release makes it free again', async () => {
@@ -562,7 +592,7 @@ describe('the tickets screen: subjects changed by hand', () => {
     ]);
     expect(update).not.toHaveBeenCalled();
     expect(tagsOf(content())).toEqual([]);
-    expect(texts(detailCard(content()).querySelectorAll('.row .badge'))).toContain('Not sorted yet');
+    expect(texts(detailCard(content()).querySelectorAll('.tk-status .badge'))).toContain('Not sorted yet');
     expect(await store.getTicket(tickets.mine.id)).toMatchObject({ domains: [], noDomain: false });
   });
 });
@@ -591,17 +621,21 @@ describe('the tickets screen: answers from GitHub comments', () => {
     return { ...setup, ticket, answer, source };
   }
 
-  it('shows the answer with its source "member, via GitHub, date", who recorded it, the source code and Undo', async () => {
+  it('shows the answer as text, then "member, on GitHub, day · recorded by you today", the source code and Undo', async () => {
     const { project, content, open, ticket, source } = await answeredFromGithub();
     vi.useFakeTimers({ toFake: ['Date'], now: NOW });
     await open({ project, ticket: String(ticket.id.number) });
 
     const [answered, unanswered] = questionRows(content());
-    expect(text(answered.querySelector('p'))).toBe(
-      `Answer: Sample answer text from GitHub. Source: ben-example, via GitHub, ${shortDate('2026-10-21T08:00:00.000Z')} · recorded by Ada Example ${source.code}`,
-    );
-    expect(texts(answered.querySelectorAll('.badge, button'))).toEqual(['Answered', 'Undo']);
-    expect(texts(unanswered.querySelectorAll('.badge'))).toEqual(['Open']);
+    expect(answerOf(answered)).toEqual({
+      answer: 'Sample answer text from GitHub.',
+      said: [`ben-example, on GitHub, ${dayAndDate(source.when)}`, 'recorded by you today'],
+      sources: [source.code],
+      after: 'Written on GitHub, no discussion recorded.',
+    });
+    expect(answered.querySelector('.tk-prov > span')?.getAttribute('title')).toBe('GitHub name ben-example');
+    expect(texts(answered.querySelectorAll('.tk-q .badge, .tk-q button'))).toEqual(['Answered', 'Undo']);
+    expect(texts(unanswered.querySelectorAll('.badge'))).toEqual(['To answer']);
     expect(text(detailCard(content()))).toContain('Recorded from GitHub comments by Ada Example. Any member can undo it.');
   });
 
@@ -612,9 +646,23 @@ describe('the tickets screen: answers from GitHub comments', () => {
     vi.useFakeTimers({ toFake: ['Date'], now: NOW });
     await open({ project, ticket: String(ticket.id.number) });
 
-    expect(text(questionRows(content())[0].querySelector('p'))).toBe(
-      `Answer: Sample answer text from GitHub. Source: a member, via GitHub, ${shortDate(when)} · recorded by an unknown member S99`,
-    );
+    expect(answerOf(questionRows(content())[0])).toEqual({
+      answer: 'Sample answer text from GitHub.',
+      said: [`A member, on GitHub, ${dayAndDate(when)}`, `recorded by an unknown member ${wordedDate(when)}`],
+      sources: ['S99'],
+      after: 'Written on GitHub, no discussion recorded.',
+    });
+  });
+
+  it('the source code of an answer opens the Map with that source', async () => {
+    const { project, content, open, mapOpens, ticket, source } = await answeredFromGithub();
+    await open({ project, ticket: String(ticket.id.number) });
+
+    const chip = questionRows(content())[0].querySelector<HTMLButtonElement>('button.code-chip') as HTMLButtonElement;
+    expect(chip.getAttribute('aria-label')).toBe(`Source ${source.code}: show where this came from`);
+    chip.click();
+    await settle();
+    expect(mapOpens).toEqual([{ project, source: source.code }]);
   });
 
   it('Undo deletes the recorded answer and the question is open again', async () => {
@@ -623,21 +671,27 @@ describe('the tickets screen: answers from GitHub comments', () => {
 
     await click(questionRows(content())[0], 'Undo');
     expect(await store.listAnswers(ticket.id)).toEqual([]);
-    expect(texts(questionRows(content())[0].querySelectorAll('.badge'))).toEqual(['Open']);
+    expect(texts(questionRows(content())[0].querySelectorAll('.badge'))).toEqual(['To answer']);
   });
 
-  it('a closed ticket with every question answered says so, keeps Undo, and offers no claim controls', async () => {
+  it('a settled ticket says so with its day and how far it is answered, keeps Undo, and offers no claim controls', async () => {
     const { store, project, content, open, ticket } = await answeredFromGithub();
     await store.createAnswer(ticket.id, { question: `Q${ticket.id.number}.2`, text: 'Typed answer.', sources: [], via: null, fromComment: null });
     await store.closeTicket(ticket.id);
     vi.useFakeTimers({ toFake: ['Date'], now: NOW });
     await open({ project, ticket: String(ticket.id.number) });
 
-    expect(heading(content())).toEqual(['Sample ticket 1', 'Settled · all questions answered']);
+    expect(heading(content())).toEqual(['Sample ticket 1', 'Settled']);
+    expect(statusFacts(content())).toEqual([dayAndDate(NOW.toISOString()), '2 of 2 answered']);
     // A settled ticket names no holder in the list: it is no longer anyone's to answer.
     expect(groups(content())).toEqual(['Settled (1): Sample ticket 1']);
     expect(text(rowOf(content(), 'Sample ticket 1')?.querySelector('.tk-meta'))).toBe('Settled today');
-    expect(text(questionRows(content())[1].querySelector('p'))).toBe('Answer: Typed answer. Recorded by Ada Example, today');
+    expect(answerOf(questionRows(content())[1])).toEqual({
+      answer: 'Typed answer.',
+      said: [`You, ${dayAndDate(NOW.toISOString())}`],
+      sources: [],
+      after: 'No discussion recorded.',
+    });
     expect(buttonNamed(detailCard(content()), 'Take')).toBeUndefined();
     expect(picker(detailCard(content()), 'Add a subject')).toBeNull();
     expect(buttonNamed(detailCard(content()), 'Answer now')).toBeUndefined();
@@ -678,26 +732,38 @@ describe('the tickets screen: answers from GitHub comments', () => {
 });
 
 describe('the tickets screen: discussion, edit, merge and close as out of scope', () => {
-  it('Show discussion shows each discussion word for word, with who recorded it', async () => {
+  it('shows what was said only under its own question, word for word with who recorded it, open through a redraw', async () => {
     const { store, project, content, open } = await app();
     const ticket = await store.createTicket(project, ticketInput('Sample ticket 1'));
-    await store.createDiscussion(ticket.id, {
-      question: `Q${ticket.id.number}.1`,
-      transcript: 'Sample speaker A: a made-up line.\nSample speaker B: another made-up line.',
-      sessionFile: null,
-      sources: [],
-      via: null,
-    });
+    const meeting = await store.createSource(project, { kind: 'meeting', who: 'Sample host', when: NOW.toISOString(), where: 'Sample meeting 1', text: 'Made-up words.' });
+    const typed = await store.createSource(project, { kind: 'own-time-answer', who: 'Sample host', when: NOW.toISOString(), where: 'Own time', text: 'Made-up words.' });
+    await store.createAnswer(ticket.id, { question: `Q${ticket.id.number}.1`, text: 'Typed answer.', sources: [typed.code], via: null, fromComment: null });
+    await store.createAnswer(ticket.id, { question: `Q${ticket.id.number}.2`, text: 'Said answer.', sources: [meeting.code], via: null, fromComment: null });
+    const discussion = { transcript: 'Sample speaker A: a made-up line.\nSample speaker B: another made-up line.', sessionFile: null, sources: [], via: null };
+    await store.createDiscussion(ticket.id, { ...discussion, question: `Q${ticket.id.number}.2` });
+    // A question merged away leaves its discussion behind.
+    const recorded = await store.listDiscussions(ticket.id);
+    vi.spyOn(store, 'listDiscussions').mockResolvedValue([...recorded, { ...recorded[0], id: 'sample-elsewhere', question: 'Q999.1', transcript: 'Sample speaker C: a made-up line.' }]);
     vi.useFakeTimers({ toFake: ['Date'], now: NOW });
     await open();
 
-    await click(detailCard(content()), 'Show discussion (word for word)');
-    expect(text(detailCard(content()).querySelector('.transcript'))).toBe(
-      'Sample speaker A: a made-up line.Sample speaker B: another made-up line.',
-    );
-    expect(text(detailCard(content()))).toContain(`Q${ticket.id.number}.1 · recorded by Ada Example, today`);
-    await click(detailCard(content()), 'Hide discussion');
-    expect(detailCard(content()).querySelector('.transcript')).toBeNull();
+    const [typedRow, saidRow] = questionRows(content());
+    expect(answerOf(typedRow)).toEqual({ answer: 'Typed answer.', said: [`You, in your own time, ${dayAndDate(NOW.toISOString())}`], sources: [typed.code], after: 'Typed, no discussion recorded.' });
+    expect(typedRow.querySelector('details')).toBeNull();
+    expect(answerOf(saidRow).said).toEqual([`You, in a meeting, ${dayAndDate(NOW.toISOString())}`]);
+    const said = saidRow.querySelector('details.tk-said') as HTMLDetailsElement;
+    expect([text(said.querySelector('summary')), said.open]).toEqual(['What was said (word for word)', false]);
+    expect(text(said.querySelector('.tk-prov'))).toBe(`Recorded by you, ${dayAndDate(NOW.toISOString())}`);
+    expect(text(said.querySelector('.transcript'))).toBe('Sample speaker A: a made-up line.Sample speaker B: another made-up line.');
+    const elsewhere = detailCard(content()).querySelector(':scope > details.tk-said');
+    expect(text(elsewhere?.querySelector('summary'))).toBe('What was said about questions no longer on this ticket');
+    expect(text(elsewhere?.querySelector('.transcript'))).toBe('Sample speaker C: a made-up line.');
+
+    said.open = true;
+    said.dispatchEvent(new Event('toggle'));
+    await click(detailCard(content()), 'Take');
+    expect((questionRows(content())[1].querySelector('details.tk-said') as HTMLDetailsElement).open).toBe(true);
+    expect((questionRows(content())[0].querySelector('.tk-prov') as HTMLElement).closest('details')).toBeNull();
   });
 
   it('Edit changes the title, kind, question and why it matters', async () => {
@@ -761,7 +827,7 @@ describe('the tickets screen: discussion, edit, merge and close as out of scope'
 
 describe('the tickets screen: launching a research, prototype or task agent (release 3)', () => {
   /** The action row under the tags: the buttons in their order. */
-  const actionRow = (content: HTMLElement) => texts(detailCard(content).querySelectorAll('.row')[2]?.querySelectorAll('button') ?? []);
+  const actionRow = (content: HTMLElement) => texts(detailCard(content).querySelector(':scope > .row')?.querySelectorAll('button') ?? []);
   const launchHint = (content: HTMLElement) => text(detailCard(content).querySelector('.row + p.small.muted, .row + p.reason'));
 
   it('a research ticket nobody holds offers "Launch research agent" first, as the primary action, and says what it runs', async () => {
@@ -860,6 +926,25 @@ describe('the tickets screen: archived project and what it cannot read', () => {
     expect(picker(detailCard(content()), 'Add a subject')).toBeNull();
   });
 
+  it('a ticket whose questions cannot be read shows the reason in its card, and the list and the other tickets still work', async () => {
+    const { store, project, content, open } = await app();
+    const tickets = await ownList(store, project);
+    const read = store.listAnswers.bind(store);
+    vi.spyOn(store, 'listAnswers').mockImplementation(async (id) => {
+      if (id.number === tickets.mine.id.number) throw new StoreError('backend', 'Sample answers failure.');
+      return read(id);
+    });
+    await open({ project, ticket: String(tickets.mine.id.number) });
+
+    expect(heading(content())).toEqual(['Sample ticket 2', 'Free']);
+    expect(text(detailCard(content()).querySelector('.note.err'))).toBe('Sample answers failure.');
+    expect(questionRows(content())).toHaveLength(0);
+    await openTicket(content(), 'Sample ticket 3');
+    expect(heading(content())[0]).toBe('Sample ticket 3');
+    expect(questionRows(content())).toHaveLength(2);
+    expect(detailCard(content()).querySelector('.note.err')).toBeNull();
+  });
+
   it('says to open a project when there is none to show', async () => {
     const { content, open } = await app();
     await open({});
@@ -929,6 +1014,57 @@ describe('the tickets screen: a list built for 80 tickets', () => {
     expect(facts(content(), 'Sample ticket 19')).toEqual(['Settled yesterday', 'engineering']);
     expect(facts(content(), 'Sample ticket 31')).toEqual(['Left out yesterday', 'engineering']);
     expect(texts(rowOf(content(), 'Sample ticket 14')?.querySelectorAll('.tk-line .badge') ?? [])).toEqual(['Research']);
+  });
+
+  it('the open ticket starts with its status line and why it matters, before any action button', async () => {
+    const { content } = await sampleApp();
+
+    expect(heading(content())).toEqual(['Sample ticket 1', 'With you']);
+    expect(statusFacts(content())).toEqual(['taken 2 days ago', '1 of 3 answered', 'product']);
+    const card = detailCard(content());
+    expect(texts(card.querySelectorAll('.tk-why h4, .tk-why p'))).toEqual(['Why it matters', 'A made-up reason.']);
+    const why = card.querySelector('.tk-why') as HTMLElement;
+    const firstActions = card.querySelector(':scope > .row') as HTMLElement;
+    expect(why.compareDocumentPosition(firstActions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    await openTicket(content(), 'Sample ticket 3');
+    expect(statusFacts(content())).toEqual(['sent by Carla Example yesterday', '0 of 2 answered', 'product']);
+    await openTicket(content(), 'Sample ticket 7');
+    expect(heading(content())).toEqual(['Sample ticket 7', 'With Carla Example']);
+    expect(statusFacts(content())).toEqual(['for 3 days', '0 of 4 answered', 'legal', 'privacy']);
+    await openTicket(content(), 'Sample ticket 4');
+    expect(statusFacts(content())).toEqual(['0 of 2 answered', 'anyone']);
+  });
+
+  it('says what a ticket waits for and how many wait for it, each title a link that opens that ticket', async () => {
+    const { content } = await sampleApp();
+    await openTicket(content(), 'Sample ticket 7');
+
+    const waitsNote = () => detailCard(content()).querySelector('.note') as HTMLElement;
+    expect(text(waitsNote())).toBe('2 tickets wait for this one: Sample ticket 16; Sample ticket 17');
+    await click(waitsNote(), 'Sample ticket 16');
+
+    expect(heading(content())).toEqual(['Sample ticket 16', 'Waiting']);
+    expect(text(waitsNote())).toBe('Waits for: Sample ticket 7');
+    expect(rowOf(content(), 'Sample ticket 16')?.getAttribute('aria-current')).toBe('true');
+    await click(waitsNote(), 'Sample ticket 7');
+    expect(heading(content())[0]).toBe('Sample ticket 7');
+  });
+
+  it('a settled ticket says Settled with the day, and a left-out one says why it was left out', async () => {
+    const { content } = await sampleApp();
+    const closedAt = sampleView(NOW).tickets.find(({ id }) => id.number === 19)?.closedAt as string;
+    await foldOrUnfold(content(), 'Settled');
+    await foldOrUnfold(content(), 'Left out');
+
+    await openTicket(content(), 'Sample ticket 19');
+    expect(heading(content())).toEqual(['Sample ticket 19', 'Settled']);
+    expect(statusFacts(content())).toEqual([dayAndDate(closedAt), '1 of 1 answered', 'engineering']);
+
+    await openTicket(content(), 'Sample ticket 31');
+    expect(heading(content())).toEqual(['Sample ticket 31', 'Left out of scope']);
+    expect(statusFacts(content())).toEqual([dayAndDate(closedAt), 'engineering']);
+    expect(text(detailCard(content()).querySelector('.note'))).toBe('Why it was left out: a made-up reason');
   });
 
   it('shows none of the old words and no bare login anywhere on the page', async () => {
@@ -1080,8 +1216,14 @@ describe('tickets data: grouping, tags and what the store answers', () => {
       writtenBy: null,
       recordedBy: null,
       when: '2026-10-22T10:00:00.000Z',
+      recordedAt: '2026-10-22T10:00:00.000Z',
+      sourceKind: null,
       sources: ['S1'],
     });
+    // A source of a kind Grillo does not know says nothing about how the answer was given.
+    const odd = { code: 'S1', kind: 'fax', who: '', when: '2026-10-21T10:00:00.000Z', where: '', text: '' } as unknown as Source;
+    expect(answerLine({ ...broken, via: null } as unknown as Answer, [odd]).sourceKind).toBeNull();
+    expect(answerLine({ ...broken, via: null } as unknown as Answer, [{ ...odd, kind: 'meeting' }]).sourceKind).toBe('meeting');
     expect(answerLine({ ...broken, sources: null, via: null } as unknown as Answer, []).sources).toEqual([]);
   });
 

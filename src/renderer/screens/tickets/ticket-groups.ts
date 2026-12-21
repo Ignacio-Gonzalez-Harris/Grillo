@@ -24,10 +24,13 @@ const namesTicket = (line: string, ticket: number): boolean => new RegExp(`(?<![
 
 export const isMerged = (ticket: Ticket): boolean => ticket.state === 'closed' && Number.isInteger(ticket.duplicateOf);
 
-export function isLeftOut(ticket: Ticket, map: ListFacts['map']): boolean {
-  if (ticket.state !== 'closed' || isMerged(ticket)) return false;
-  return (map?.outOfScope ?? []).some((line) => namesTicket(line, ticket.id.number));
+/** The map's out-of-scope line that names this closed ticket; null when it was not left out. */
+export function leftOutLine(ticket: Ticket, map: ListFacts['map']): string | null {
+  if (ticket.state !== 'closed' || isMerged(ticket)) return null;
+  return (map?.outOfScope ?? []).find((line) => namesTicket(line, ticket.id.number)) ?? null;
 }
+
+export const isLeftOut = (ticket: Ticket, map: ListFacts['map']): boolean => leftOutLine(ticket, map) !== null;
 
 /** The open tickets this one waits for. It can be taken and answered all the same. */
 export function openBlockersOf(ticket: Ticket, tickets: readonly Ticket[]): Ticket[] {

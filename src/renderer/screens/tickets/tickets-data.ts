@@ -7,7 +7,7 @@
  * (`backend`), the only error the screen handles; it shows that error's message.
  */
 import type { Store, TicketTags } from '../../../main/store/store';
-import type { Answer, Discussion, Member, Source, Ticket, TicketId } from '../../../main/store/types';
+import type { Answer, Discussion, Member, Source, SourceKind, Ticket, TicketId } from '../../../main/store/types';
 import { StoreError } from '../../../shared/store';
 import { checkedTicket, readMapView, type MapView } from '../map/map-data';
 import { readTicketView, type QuestionView } from '../own-time/ticket';
@@ -96,8 +96,14 @@ export interface AnswerLine {
   recordedBy: string | null;
   /** When it was recorded, or, for a GitHub answer, when its source says the comment was written. */
   when: string;
+  /** When it was recorded. */
+  recordedAt: string;
+  /** The kind of the first of its sources the project knows; null when it knows none of them. */
+  sourceKind: SourceKind | null;
   sources: string[];
 }
+
+const SOURCE_KINDS: ReadonlySet<unknown> = new Set<SourceKind>(['meeting', 'own-time-answer', 'pasted-text', 'document']);
 
 /** Reads what the row shows from an answer and the project's sources, whatever fields the store left out. */
 export function answerLine(answer: Answer, sources: readonly Source[]): AnswerLine {
@@ -111,6 +117,8 @@ export function answerLine(answer: Answer, sources: readonly Source[]): AnswerLi
     writtenBy: (viaGithub && source?.who.trim()) || null,
     recordedBy: isText(answer.who) && answer.who !== '' ? answer.who : null,
     when: viaGithub ? (source?.when ?? when) : when,
+    recordedAt: when,
+    sourceKind: SOURCE_KINDS.has(source?.kind) ? (source as Source).kind : null,
     sources: codes,
   };
 }
