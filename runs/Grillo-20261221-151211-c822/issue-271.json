@@ -1,0 +1,54 @@
+{
+  "run_id": "Grillo-20261221-151211-c822",
+  "issue": 271,
+  "title": "Settings page: this laptop's status, Updates (Off, Auto, Ask), speech-to-text, appearance",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-21T15:12:11Z",
+  "finished_at": "2026-12-21T17:01:45Z",
+  "outcome": "merged",
+  "pr": 384,
+  "summary": "Settings is now a page of its own: this laptop's status, one Updates choice (Off, Auto, Ask) that speech-to-text follows too, solid panels, help and about.",
+  "agents": [
+    {
+      "name": "dev-271",
+      "model": "opus",
+      "tokens_total": 268622,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-271-r1",
+      "model": "opus",
+      "tokens_total": 246580,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-271-r2",
+      "model": "opus",
+      "tokens_total": 283313,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1647,
+    "review_seconds": 1186,
+    "ci_seconds": 3660
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "GitHub had no free Mac machine: the Mac job was cancelled unstarted after 15 minutes, three times, and held the merge for an hour; the owner then parked the Mac check, so stories merge on green Windows alone from 2026-12-21 and nothing Mac is proven on them"
+  ],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/main/features/transcription/",
+      "what": "With Updates on Auto, the check at start downloads a newer speech file while holding the store's one-at-a-time lock, and transcription:ensure-model waits for the same lock (feature.ts:62, model-store.ts:118 and 128): a host who opens a meeting during that download cannot switch Record on until all 148 MB have arrived, although a good file is already on the laptop. Found by reading, not reproduced.",
+      "why": "Using the old file while the new one replaces it needs a decision: on Windows, replacing a file that is being read can fail.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

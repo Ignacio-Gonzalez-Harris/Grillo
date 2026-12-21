@@ -1,0 +1,68 @@
+{
+  "run_id": "Grillo-20261221-151211-c822",
+  "issue": 271,
+  "title": "Settings page: this laptop's status, Updates (Off, Auto, Ask), speech-to-text, appearance",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 384,
+  "merged_at": "2026-12-21T17:01:31Z",
+  "merge_commit": "a24c2cbf994a9516956b50f81a985959540fa519",
+  "seam": "src/renderer/screens/settings/",
+  "story": "Settings in the header now opens a page of its own instead of the setup check. It shows whether this laptop is ready, one Updates choice (Off, Auto or Ask), speech-to-text, solid panels, help and about. The app updates switch and the Automatic, Ask or Never choice for the speech model are gone from the setup check, whose update card now shows only when there is an update. The speech-to-text file follows the Updates choice, and with Auto it also updates at every start.",
+  "checks": [
+    {
+      "key": "settings/laptop-status",
+      "criterion": "The page shows whether this laptop is ready.",
+      "steps": "Start Grillo with set-up finished and press Settings in the header. Press 'Check again'. Open 'Technical details' and press 'Copy'.",
+      "expected": "Claude Code and GitHub read '✓ Connected', Git reads '✓ Installed', and the card reads 'Ready'. The rows read 'Checking…' during the check, then 'Checked just now.' 'Copied.' appears, and the pasted text holds the system, versions and states, with nothing from a project. There is no 'Continue' and no primary button."
+    },
+    {
+      "key": "settings/laptop-needs-you",
+      "criterion": "A row that is not fine gives exactly one help line.",
+      "steps": "On Windows, start Grillo with Git's folder off PATH, and with ProgramFiles and ProgramW6432 set to a folder that does not exist, for that process only. Open Settings.",
+      "expected": "Git reads 'Not installed' with 'Install Git yourself from git-scm.com, then press Check again.', and the card reads 'Needs you'."
+    },
+    {
+      "key": "settings/updates-choice",
+      "criterion": "There is one Updates dropdown with Off, Auto and Ask.",
+      "steps": "Open the dropdown on the Updates card. Choose Off, then Auto, then Ask. Restart Grillo and open Settings.",
+      "expected": "The chosen value is ticked and explained in one line under the dropdown. Off reads 'Updates are off.' and has no 'Check for updates'. updatesChoice in settings.json follows each choice, and the last one survives the restart."
+    },
+    {
+      "key": "settings/check-for-updates",
+      "criterion": "The member can check for updates now.",
+      "steps": "With Ask chosen, press 'Check for updates'.",
+      "expected": "An installed Grillo names the newest version and when it checked, or says 'Update available'. A development run says that only an installed Grillo checks."
+    },
+    {
+      "key": "settings/speech-to-text",
+      "criterion": "The card shows ready, downloading or failed.",
+      "steps": "Start with a fresh app data folder and set-up finished, then open Settings. Repeat with the internet off and no speech file. Go online and press 'Try again'.",
+      "expected": "First 'Getting speech-to-text ready · N of 148 MB', then '✓ Ready'. Offline it reads 'Not ready' with one error card. 'Try again' then downloads the file."
+    },
+    {
+      "key": "settings/solid-panels",
+      "criterion": "Solid panels apply at once and at every start.",
+      "steps": "Turn on 'Solid panels (no see-through effect)'. Restart Grillo.",
+      "expected": "The panels turn solid at once and are still solid after the restart, and settings.json holds \"solidPanels\": true."
+    },
+    {
+      "key": "settings/help-and-about",
+      "criterion": "The Help and About cards work.",
+      "steps": "Press 'Open the help page', 'Copy details for help', 'What is new in this version' and 'Older versions'.",
+      "expected": "The three links open in the system browser and Grillo stays on Settings. The copy button says 'Copied.' There is no 'See how Grillo works' until a Help screen exists, and no 'Released' line."
+    },
+    {
+      "key": "settings/way-back",
+      "criterion": "The back link leads to the page the member came from.",
+      "steps": "Open a project's Tickets page, press Settings, then press the link above the title. Do the same from the project list.",
+      "expected": "The first link names the tickets page and reopens it on the same project. The second reads '← Projects'."
+    },
+    {
+      "key": "setup-check/update-card",
+      "criterion": "The setup check's update card holds only the offer.",
+      "steps": "Remove setupFinished from settings.json and start Grillo with no update on offer.",
+      "expected": "No update card, no app updates switch and no speech model buttons."
+    }
+  ],
+  "no_qa_reason": null
+}
