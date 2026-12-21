@@ -278,7 +278,7 @@ describe('projects: joining', () => {
     expect(text(root.querySelector('h3 .badge.ok'))).toBe('You joined');
     expect(root.querySelector<HTMLInputElement>(WHAT_YOU_DO)?.value).toBe('Sample role A');
     expect(mySubjects(root)).toEqual(['product×']);
-    expect(root.textContent).toContain('Filled in from your last project.');
+    expect(root.textContent).toContain('Filled in from your last project. Change what is different here; you can change it again later on the People page.');
     expect(filled(root)).toEqual([SAVE]);
 
     type(root, NEW_SUBJECT, 'platform');

@@ -417,6 +417,13 @@ describe('the members that are new', () => {
   ])('%s', (_case, membersSeen, fresh) => {
     expect(readingOf(facts({ view: answering(), membersSeen })).newMembers).toEqual(fresh);
   });
+
+  it('nobody who is invited and has not joined yet', () => {
+    const { project, ...rest } = answering();
+    const invited: Member = { ...CARLA, invitedAt: '2026-10-21T09:00:00.000Z', status: 'invited' };
+    const reading = readingOf(facts({ view: { ...rest, project: { ...project, members: [ME, BEN, invited] } }, membersSeen: [] }));
+    expect(reading.newMembers).toEqual(['ben-example']);
+  });
 });
 
 describe('the agents Grillo starts by itself', () => {

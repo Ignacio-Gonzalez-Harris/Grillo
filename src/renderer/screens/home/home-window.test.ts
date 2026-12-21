@@ -3,11 +3,11 @@
 // proved here is that every page shows the numbers of the same project.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryStore } from '../../../main/store/memory';
-import type { NewTicket, Store } from '../../../main/store/store';
+import type { NewTicket } from '../../../main/store/store';
 import { LANDING_SCREEN } from '../../app/navigation';
 import { registerScreens } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
-import { createFakeGrillo } from '../../project-summary/fake-grillo';
+import { grilloOver, type Refusals } from '../../project-summary/fake-grillo';
 import * as ticketsScreen from '../tickets';
 import * as homeScreen from './index';
 
@@ -23,27 +23,6 @@ const ticketInput = (title: string): NewTicket => ({
   blockers: [],
   questions: ['Made-up question 1?'],
 });
-
-/** The store's refusals while GitHub answers only part of the questions, by method, in the words `gh` prints. */
-type Refusals = Map<string, string>;
-
-/** `window.grillo` with the store's own channels answered by the store, as the main process does. */
-function windowOver(store: Store, refusals: Refusals) {
-  const { grillo } = createFakeGrillo();
-  return {
-    ...grillo,
-    async invoke(channel: string, payload: unknown): Promise<unknown> {
-      if (channel === 'session:state') return null;
-      if (channel === 'tools:identity') return { ok: false };
-      if (!channel.startsWith('store:')) return grillo.invoke(channel as 'agents:list', payload as undefined);
-      const method = channel.slice('store:'.length);
-      const refusal = refusals.get(method);
-      if (refusal !== undefined) return { ok: false, error: { kind: 'backend', message: refusal } };
-      const call = (store as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>)[method];
-      return { ok: true, value: await call(...(payload as unknown[])) };
-    },
-  } as typeof grillo;
-}
 
 let shell: Shell | undefined;
 
@@ -64,7 +43,7 @@ async function openWindow() {
   const root = document.createElement('div');
   document.body.append(root);
   shell = createShell(root, {
-    grillo: windowOver(store, refusals),
+    grillo: grilloOver(store, refusals),
     screens: registerScreens({ '/src/renderer/screens/home/index.ts': homeScreen, '/src/renderer/screens/tickets/index.ts': ticketsScreen }),
   });
   return { root, store, refusals, made, shell };

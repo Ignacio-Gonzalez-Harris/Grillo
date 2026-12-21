@@ -81,7 +81,7 @@ export async function readMembersSeen(grillo: GrilloApi, project: ProjectId): Pr
   return (await markerOf(grillo, MEMBERS_SEEN, project))?.logins ?? null;
 }
 
-/** The person has seen these members, the project's members now: each login is kept once. */
+/** The person has seen these members, the ones who have joined the project by now: each login is kept once. */
 export async function markMembersSeen(grillo: GrilloApi, project: ProjectId, logins: readonly Login[]): Promise<void> {
   await moveMarker(grillo, MEMBERS_SEEN, { project, logins: [...new Set(logins)] });
 }

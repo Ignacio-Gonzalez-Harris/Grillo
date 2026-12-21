@@ -19,6 +19,13 @@ const startOfDay = (moment: Date): number => new Date(moment.getFullYear(), mome
 /** Whole calendar days from `when` to `now`; rounding takes the hour a clock change adds or removes. */
 const daysBetween = (when: Date, now: Date): number => Math.round((startOfDay(now) - startOfDay(when)) / DAY_IN_MS);
 
+/** The day itself, whatever today is: "22 Oct 2026". */
+export function calendarDate(when: IsoDateTime | Date): string {
+  const moment = new Date(when);
+  if (Number.isNaN(moment.getTime())) return NOT_RECORDED;
+  return `${moment.getDate()} ${SHORT_MONTHS[moment.getMonth()]} ${moment.getFullYear()}`;
+}
+
 /** The date of `when` as a person reading it at `now` would say it. */
 export function wordedDate(when: IsoDateTime | Date, now: Date = new Date()): string {
   const moment = new Date(when);
@@ -27,5 +34,5 @@ export function wordedDate(when: IsoDateTime | Date, now: Date = new Date()): st
   if (days === 0) return 'today';
   if (days === 1) return 'yesterday';
   if (days > 1 && days <= RELATIVE_DAYS) return `${days} days ago`;
-  return `${moment.getDate()} ${SHORT_MONTHS[moment.getMonth()]} ${moment.getFullYear()}`;
+  return calendarDate(moment);
 }

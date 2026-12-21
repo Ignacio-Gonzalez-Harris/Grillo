@@ -84,7 +84,7 @@ export interface ProjectReading {
   /** The newest PRD version that can be read; null before the first one. */
   prd: LatestPrd | null;
   waiting: WaitingItem[];
-  /** The members who are not in the members marker, the person left out. */
+  /** The members who joined and are not in the members marker, the person left out. */
   newMembers: Login[];
   agents: ProjectAgents;
 }
@@ -213,15 +213,18 @@ function waitingOf(view: MapView, sorted: SortedTickets, inFolder: readonly Agen
   ];
 }
 
+/** Who has joined: an invited person is news to nobody until then. */
+export function joinedLogins(members: readonly Pick<Member, 'login' | 'status'>[]): Login[] {
+  return members.filter(({ status }) => status !== 'invited').map(({ login }) => login);
+}
+
 /**
  * With no marker yet nobody reads as new: the laptop's first look at a project is what later looks are compared
  * with (the loader keeps it).
  */
 function newMembersOf(view: MapView, seen: readonly Login[] | null): Login[] {
   if (seen === null) return [];
-  return view.project.members
-    .map(({ login }) => login)
-    .filter((login) => !sameLogin(login, view.member.login) && !seen.some((known) => sameLogin(known, login)));
+  return joinedLogins(view.project.members).filter((login) => !sameLogin(login, view.member.login) && !seen.some((known) => sameLogin(known, login)));
 }
 
 /** The one reading of the project: its stage, its counts and what waits for the person. */

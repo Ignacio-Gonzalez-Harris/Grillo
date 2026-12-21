@@ -232,14 +232,23 @@ describe('what is new since the person last looked', () => {
     expect((await loader.refresh()).reading.prd).toMatchObject({ number: 2, isNew: true });
   });
 
-  it('takes the members of the first look as seen, and reads a later member as new until the marker moves', async () => {
+  it('takes who has joined at the first look as seen, and reads who joins later as new until the marker moves', async () => {
     const { loader, memory, fake } = await laptop();
+    const joined = new Set(['ada-example', 'ben-example']);
+    const read = memory.getProject;
+    memory.getProject = async (id) => {
+      const project = await read(id);
+      return { ...project, members: project.members.map((member) => (joined.has(member.login) ? { ...member, status: 'joined' } : member)) };
+    };
     await memory.addMember(PROJECT, { login: 'ben-example', role: '', domains: [] });
+    await memory.addMember(PROJECT, { login: 'carla-example', role: '', domains: [] });
 
     expect((await loader.refresh()).reading.newMembers).toEqual([]);
     expect(fake.settings.get(MEMBERS_SEEN_KEY)).toEqual([{ project: PROJECT, logins: ['ada-example', 'ben-example'] }]);
+    // Carla is still only invited.
+    expect((await loader.refresh()).reading.newMembers).toEqual([]);
 
-    await memory.addMember(PROJECT, { login: 'carla-example', role: '', domains: [] });
+    joined.add('carla-example');
     expect((await loader.refresh()).reading.newMembers).toEqual(['carla-example']);
 
     await markMembersSeen(fake.grillo, PROJECT, ['ada-example', 'ben-example', 'carla-example']);
