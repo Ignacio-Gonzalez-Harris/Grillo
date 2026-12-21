@@ -1199,6 +1199,30 @@ describe('the tickets screen: adding and editing a ticket in one plain form', ()
     ]);
   });
 
+  it('an edit GitHub refuses part-way keeps the form open with what was typed and GitHub’s words; saving again writes only what is left', async () => {
+    const { store, project, content, open } = await app();
+    const ticket = await store.createTicket(project, ticketInput('Sample ticket 1', { questions: ['Sample question one?', 'Sample question two?'] }));
+    const reword = vi.spyOn(store, 'updateQuestion').mockRejectedValueOnce(new StoreError('backend', 'gh: HTTP 403: Resource not accessible by integration'));
+    const update = vi.spyOn(store, 'updateTicket');
+    await open();
+
+    await fromMenu(content(), 'Edit the ticket…');
+    type(content(), 'What needs deciding?', 'Sample ticket 1, renamed');
+    type(content(), 'Questions to ask', 'Sample question one?\nSample question two, reworded?');
+    await click(theForm(content()), 'Save changes');
+
+    expect(formProblemOf(content())).toBe('gh: HTTP 403: Resource not accessible by integration');
+    expect(formField(content(), 'What needs deciding?').value).toBe('Sample ticket 1, renamed');
+    expect(formField(content(), 'Questions to ask').value).toBe('Sample question one?\nSample question two, reworded?');
+    expect((await store.getTicket(ticket.id)).title).toBe('Sample ticket 1, renamed');
+
+    await click(theForm(content()), 'Save changes');
+    expect(theForm(content())).toBeUndefined();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(reword).toHaveBeenCalledTimes(2);
+    expect((await store.getTicket(ticket.id)).questions.map(({ text: words }) => words)).toEqual(['Sample question one?', 'Sample question two, reworded?']);
+  });
+
   it('"Copy a link for answering on a phone" copies the address of the ticket’s own page on GitHub, and says so', async () => {
     const { store, project, content, open } = await app();
     const ticket = await store.createTicket(project, ticketInput('Sample ticket 1'));
