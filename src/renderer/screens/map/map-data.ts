@@ -58,7 +58,7 @@ export async function projectFrom(store: Store, params: Readonly<Record<string, 
   return last?.project ?? null;
 }
 
-function checkedProject(value: unknown, id: ProjectId): Project {
+export function checkedProject(value: unknown, id: ProjectId): Project {
   const project = value as Partial<Record<keyof Project, unknown>> | null;
   if (
     typeof project !== 'object' ||
@@ -76,12 +76,12 @@ function checkedProject(value: unknown, id: ProjectId): Project {
   return { ...(value as Project), id };
 }
 
-function checkedPermission(value: unknown, id: ProjectId): Permission {
+export function checkedPermission(value: unknown, id: ProjectId): Permission {
   if (value !== 'admin' && value !== 'write' && value !== 'read') unreadable(`your permission on ${id}`);
   return value;
 }
 
-function checkedMember(value: unknown): Member {
+export function checkedMember(value: unknown): Member {
   const member = value as Partial<Record<keyof Member, unknown>> | null;
   if (typeof member !== 'object' || member === null || !isText(member.login) || member.login === '' || !isTextList(member.domains)) {
     unreadable('who you are');

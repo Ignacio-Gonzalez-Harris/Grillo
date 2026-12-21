@@ -89,7 +89,7 @@ export function aboutYou(last: LastMembership | null): AboutYou {
   subjectsField.setAttribute('aria-labelledby', SUBJECTS_LABEL_ID);
   subjectsField.setAttribute('aria-describedby', SUBJECTS_HINT_ID);
 
-  const filledIn = prefilledFrom(last) === null ? [] : [element('p', ['muted'], ['Filled in from your last project. Change what is different here.'])];
+  const filledIn = prefilledFrom(last) === null ? [] : [element('p', ['muted'], ['Filled in from your last project. Change what is different here; you can change it again later on the People page.'])];
   const card = element('div', ['card', 'stack'], [
     element('div', [], [element('h3', [], ['About you']), ...filledIn]),
     element('div', ['grid-2'], [

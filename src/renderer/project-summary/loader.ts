@@ -17,7 +17,7 @@ import { readVersions } from '../screens/prd/data';
 import { NO_PROJECT_AGENTS } from './agents';
 import { keepReading, readKeptReading } from './last-reading';
 import { markMembersSeen, readMembersSeen, readPrdVersionOpened } from './markers';
-import { readingOf, type ProjectReading } from './reading';
+import { joinedLogins, readingOf, type ProjectReading } from './reading';
 
 /** The project that is open, and the way to its folder on this laptop: its agents were started there. */
 export interface OpenProject {
@@ -108,7 +108,7 @@ export function createSummaryLoader(deps: SummaryLoaderDeps, open: OpenProject):
     const at = now().toISOString();
     // Keeping the first look and the last reading never fails a reading that was read.
     if (membersSeen === null) {
-      await markMembersSeen(grillo, project, view.project.members.map(({ login }) => login)).catch(() => undefined);
+      await markMembersSeen(grillo, project, joinedLogins(view.project.members)).catch(() => undefined);
     }
     await keepReading(grillo, { project, at, stage: reading.stage, counts: reading.counts, prd: reading.prd }).catch(() => undefined);
     return { reading, at, old: false, problem: null };

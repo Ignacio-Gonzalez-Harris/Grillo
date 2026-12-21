@@ -26,7 +26,7 @@ and the screen below it.
     everything.
 - **The navigation row** shows only inside an open project, on every one of its screens (Settings, Help and an agent's
   page included). It leads to the project's pages, always in the order Home, Tickets, Map, Meeting, PRD, People; a page
-  shows once it is built, so today the row reads Home, Tickets, Map, PRD. The open page is marked, and answering a ticket
+  shows once it is built, so today the row reads Home, Tickets, Map, PRD, People. The open page is marked, and answering a ticket
   marks Tickets. There is no row on a first run, on the Projects page, in the New project steps, or on any screen while
   no project is open.
   - **Tickets** carries the number of open tickets that are with you (taken by you or sent to you), and nothing at zero
@@ -34,6 +34,8 @@ and the screen below it.
     Home shows the same number: both come from one reading of the project.
   - **Meeting**, once its page exists, says "Live" with a red dot while this project's meeting is recorded, and a grey
     "Open" while the meeting is open and nothing is recorded.
+  - **People** says "2 new" while people joined since you last opened that page on this laptop. Someone who is only
+    invited does not count until they join, and there is no pill when GitHub cannot be read.
   - **Refresh**, on the right, loads the open page again as it was first opened and reads the pills again. Text you
     typed on the page and did not save is gone, as when you leave the page. **Updated … ago** beside it says how long
     ago the page was loaded; a window narrower than 760 pixels leaves it out.
@@ -424,6 +426,8 @@ Review. The PRD tab opens this screen too, to edit the sections of a project.
   section removed since is dropped. They live on this laptop only. Once a writer has started with them they
   are forgotten, so if that writer stops before it finishes, the rename is not sent again by any later regenerate.
 - **Your last role and subjects** are kept in the app data folder's `settings.json` under `lastMembership`.
+  Joining or creating a project and "Save my role and subjects" on the People page all write them; the next project
+  you join or create starts from them.
 
 ## Home
 
@@ -457,12 +461,35 @@ the project stands. It reads GitHub when it opens, on **Refresh**, and when an a
   all the same. Under it stand the unclear topics, the sources and the PRD. Every number opens its page: tickets open
   Tickets, topics and sources open the Map.
 - **People** lists everyone with their subjects. Someone who has not joined reads "Invited, not joined yet".
+  **Invite or change people** opens the People page.
 - **When the project cannot be read**, Home shows one card with the reason under Technical details and **Try again**,
   and no numbers, because they could be wrong by now.
 - **When the sorting cannot start**, for example because Claude Code is missing, a card says so and offers **Try again**.
 - **Developers.** Home and the Tickets pill share one reading per project and window, `summaryLoaderFor` in
   `src/renderer/project-summary/shared.ts`. The page a project lands on is `LANDING_SCREEN` in
   `src/renderer/app/navigation.ts`.
+
+## People
+
+The last page of a project's navigation row: who is in the project, your own role and subjects, inviting someone later,
+and the project's settings to read. Nobody can be removed here, and nothing says how long an invitation lasts.
+
+- **People in this project** lists everyone with their real name (point at it for the GitHub name), what they do and
+  their subjects. The last column says "Created it on 20 Oct 2026", "Joined 21 Oct 2026" or "Invited 3 days ago". A
+  project from before Grillo kept these dates says only "Joined" or "Invited, not joined yet".
+- **About you → Edit my role and subjects** changes your own row. It offers the subjects this project uses already and a
+  few common ones; a subject you typed but did not add is saved too. **Cancel** changes nothing. When GitHub refuses the
+  save, what you typed stays, with **Try again**. After new subjects, sort the tickets again from the Map.
+- **Invite a teammate** takes GitHub names, with commas between several. The names are checked first: when one belongs to
+  nobody, nobody is invited and the reason stands beside the field. Someone who is in the project already is only
+  reported. When GitHub stops halfway, those who were invited stay invited and the others stay in the field.
+- **Who can invite:** an admin of the repository on GitHub. For anyone else the button is off, with the admins' names
+  when GitHub gives them. When GitHub cannot say, the button is off until **Check again** works.
+- **Project settings** says who can see the project and where it is kept. The address on GitHub, with **Copy**, is under
+  Technical details. **Change the sections…** opens the PRD sections editor.
+- **A closed project** can be read; editing, inviting and the sections are off, each with its reason.
+- **Opening the page counts as seeing who joined:** the pill of the People item clears, and Home's reading no longer
+  counts them as new. This is kept per laptop, in `settings.json` under `membersSeen`.
 
 ## Map and tickets
 
