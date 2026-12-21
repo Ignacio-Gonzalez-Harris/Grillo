@@ -69,8 +69,7 @@ and the screen below it.
   ring inside its edge while it has keyboard focus, so the focus is visible on the fill. The words in a coloured
   status pill (green, amber or red; no pill is blue) and every link use a darker tone of that colour, readable on
   the pill's soft fill. These values come from the redesigned UX prototype (December 2026). The screens keep their
-  earlier layout until each one's redesign story lands, so until then the app does not look like the prototype, and
-  a long ticket title in the Tickets list takes one line more.
+  earlier layout until each one's redesign story lands, so until then the app does not look like the prototype.
 - **On a Mac, opened from the Dock or Finder.** Grillo finds Claude Code, `gh`, `git` and `node` exactly as your
   Terminal does, wherever they came from (the Claude Code installer's `~/.local/bin`, Homebrew, nvm, volta or fnm).
   At start-up it asks your login shell (the one in `SHELL`, or `/bin/zsh` when that is unset) for its PATH once, and
@@ -558,29 +557,42 @@ its map."
 
 ### The tickets screen
 
-The Tickets tab is where you work through tickets one by one. It opens the same project the Map tab would, and the
-ticket it was opened for, or else the first ticket of your list. With no ticket yet it says the grilling agent has not
-built the map.
+The Tickets tab is where you work through tickets one by one. Its title says "A ticket is a group of questions on one
+topic." It opens the same project the Map tab would, and the ticket it was opened for, or else the first ticket of
+your list. With no ticket yet it says the interview agent has not built the map.
 
-- **Your list** comes in groups: taken by you or sent to you, then your domains (tickets nobody holds in one of your
-  domains, or tagged "no domain"), then everything else (held by someone else, shown with their login, in other
-  domains, or not tagged yet), then the closed ones. Every row shows its kind badge (grilling, research, prototype or
-  task) beside the title; a damaged ticket's row says only "Damaged". Nothing is hidden. **Search** keeps the tickets whose title or
-  questions contain what you type.
-- **The open ticket** shows its kind and who holds it: "Not assigned", "Assigned to you", or "Locked · assigned to
-  <login>". A locked ticket greys out Take and says who holds it; you can still read it.
+- **The summary line** above the list says "3 with you · 3 you could take · 12 of 30 settled". The total leaves out
+  tickets left out of scope and merged ones; these numbers are the same as on Home and on the Tickets pill.
+- **Your list** comes in counted groups, in this order: **With you**, **Free, fits your subjects** (nobody has it, and
+  it carries one of your subjects or is open to anyone; a line under the heading names your subjects), **With other
+  people**, **Free, other subjects** (an open ticket not sorted yet sits here, marked "Not sorted yet"), **Waiting on
+  another ticket** (free tickets with a blocker still open), **Settled** and **Left out of scope** (closed as out of
+  scope). A merged ticket is in no group. Click a group's heading to fold or unfold it; **Settled** and **Left out of
+  scope** start folded, and a group stays as you left it while you work on the page.
+- **Each row** has two lines: the title (cut with "…" when long, with Research, Prototype or Task beside it when the
+  ticket needs more than people's answers), then the facts: how many questions are answered, "taken 2 days ago" or
+  "sent by <name> yesterday" on yours, "<name> · 3 days" on someone else's, "Waits for: <title>" while a blocker is
+  open (also on a ticket somebody has), "Settled 14 Oct" or "Left out 14 Oct", and its subjects. People are named by
+  the name they gave, with their GitHub name when you point at it. When GitHub does not say who made the assignment,
+  your row says "with you for 2 days". A damaged ticket's row says only "Damaged". The open ticket's row is marked.
+- **Search** looks at the titles and the questions of every ticket, settled ones too, and shows the hits in their
+  groups, all unfolded. With no hit it says so and offers **Clear search**; the open ticket stays open either way.
+- **The open ticket** says who has it: "Free", "With you", or "With <name>". A ticket with someone else greys out Take
+  and says who has it; you can still read it. A closed one says "Settled", "Left out of scope" or "Merged into
+  <title>".
 - **Take** assigns the ticket to you, and **Send** to the member you pick. If someone else took it on another laptop
-  first, the refusal shows and the ticket shows as locked to them. **Release** (on your own ticket) puts it back in
-  the pool, unlocked. **Reassign** moves a held ticket to any member until it has an answer.
-- **Take, Release and a domain change show at once:** as soon as GitHub confirms the change, the ticket shows its new
+  first, the refusal shows and the ticket shows as with them. **Release** (on your own ticket) makes it free again.
+  **Reassign** moves a ticket somebody has to any member until it has an answer.
+- **Take, Release and a subject change show at once:** as soon as GitHub confirms the change, the ticket shows its new
   state in the list and on its card, and the rest of the list is read again in the background. If that read fails,
   the change stays on screen and the error shows above the list.
-- **Domains:** remove a tag with its ×, or add one from "Add a domain…" (the members' declared domains, and "no
-  domain", which replaces every other tag). Every change here is a change by hand: it also writes the tags-by-hand
-  comment, so no later tagging round changes those tags. Removing the last domain leaves "no domain"; removing "no
-  domain" leaves the ticket untagged, deletes its tags-by-hand comments and hands it back to the next tagging round.
+- **Subjects:** remove one with its ×, or add one from "Add a subject…" (the members' declared subjects, and
+  "anyone", which replaces every other subject). Every change here is a change by hand: it also writes the
+  tags-by-hand comment, so no later tagging round changes those subjects. Removing the last subject leaves "anyone";
+  removing "anyone" leaves the ticket not sorted yet, deletes its tags-by-hand comments and hands it back to the next
+  tagging round.
 - **Questions** show Open or Answered. An answer shows its text, who recorded it and when, and its source codes; an
-  answer made from a GitHub comment shows "Source: <who>, via GitHub, <date> · recorded by <login>". **Undo** deletes
+  answer made from a GitHub comment shows "Source: <name>, via GitHub, <date> · recorded by <name>". **Undo** deletes
   a recorded answer, so the question is open again (and a GitHub comment waits to be picked up again).
 - **Show discussion (word for word)** shows each recorded discussion of the ticket in full.
 - **Edit**, **Merge** and **Close as out of scope** work as on the map, on tickets nobody else holds. When a merge or
@@ -592,7 +604,7 @@ built the map.
   research, prototype or task ticket, with a line saying the command it runs. It opens an agent of that kind in a tab
   named "<Kind> · <ticket title>" that types `/grillo-research <n>`, `/grillo-prototype <n>` or `/grillo-task <n>`,
   and shows that tab. A grilling ticket has no launch control. The control is greyed out, saying why, while that
-  ticket's tab still runs or while any member (you included) holds the ticket: release it first to launch it.
+  ticket's tab still runs or while any member (you included) has the ticket: release it first to launch it.
 - **An archived project** stays readable here, with every change control gone.
 
 ## Agents

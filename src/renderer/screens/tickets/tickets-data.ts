@@ -1,7 +1,7 @@
 /**
  * What the tickets screen reads and writes through the store (PRD sections 4.3 items 2-5, 4.4 items 1 and 5; screen 4):
- * the member's own list in its three groups, the open ticket's questions with their answers and discussions, the
- * GitHub comments waiting to be picked up, and the hand-changed domain tags.
+ * the list's reading, the open ticket's questions with their answers and discussions, the GitHub comments waiting to be
+ * picked up, and the hand-changed domain tags.
  *
  * Store results are checked before they are drawn. Anything Grillo cannot read is refused with one `StoreError`
  * (`backend`), the only error the screen handles; it shows that error's message.
@@ -24,18 +24,7 @@ export interface TicketDetail {
   discussions: Discussion[];
 }
 
-/** The member's own list (PRD section 4.4 item 1): their tickets first, then their domains, then everything else. */
-export interface TicketGroups {
-  /** Taken by or sent to the member. */
-  mine: Ticket[];
-  /** In the pool, in one of the member's domains or tagged "no domain". */
-  domains: Ticket[];
-  /** Held by someone else, or in other domains, or not tagged yet. */
-  others: Ticket[];
-  closed: Ticket[];
-}
-
-/** The "no domain" choice of the tag picker, beside the declared domains. */
+/** The "no domain" choice of the tag picker, beside the declared domains; the page shows it as "anyone". */
 export const NO_DOMAIN = 'no domain';
 
 const isText = (value: unknown): value is string => typeof value === 'string';
@@ -49,37 +38,8 @@ export const sameLogin = (a: string | null, b: string): boolean => a !== null &&
 
 export const isMine = (ticket: Ticket, member: Member): boolean => sameLogin(ticket.assignee, member.login);
 
-/** Locked: taken by or sent to another member. Nobody else can take it; everyone can still read and discuss it. */
+/** With somebody else: taken by or sent to another member. Nobody else can take it; everyone can still read and discuss it. */
 export const lockedByOther = (ticket: Ticket, member: Member): boolean => ticket.assignee !== null && !isMine(ticket, member);
-
-function inMyDomains(ticket: Ticket, member: Member): boolean {
-  const mine = new Set(member.domains.map((domain) => domain.trim()));
-  return ticket.noDomain || ticket.domains.some((domain) => mine.has(domain.trim()));
-}
-
-function matches(ticket: Ticket, search: string): boolean {
-  const words = search.trim().toLowerCase();
-  if (words === '') return true;
-  const questions = Array.isArray(ticket.questions) ? ticket.questions.map((question) => question?.text) : [];
-  return [ticket.title, ticket.question, ...questions].some((text) => isText(text) && text.toLowerCase().includes(words));
-}
-
-/** The tickets matching the search, in the list's groups, each in issue order. */
-export function groupTickets(tickets: readonly Ticket[], member: Member, search = ''): TicketGroups {
-  const groups: TicketGroups = { mine: [], domains: [], others: [], closed: [] };
-  for (const ticket of tickets.filter((candidate) => matches(candidate, search))) {
-    if (ticket.state === 'closed') groups.closed.push(ticket);
-    else if (isMine(ticket, member)) groups.mine.push(ticket);
-    else if (ticket.assignee === null && inMyDomains(ticket, member)) groups.domains.push(ticket);
-    else groups.others.push(ticket);
-  }
-  return groups;
-}
-
-/** The ticket the list opens first: the first of the member's own, then their domains, then the rest. */
-export function firstTicket(groups: TicketGroups): Ticket | undefined {
-  return [...groups.mine, ...groups.domains, ...groups.others, ...groups.closed][0];
-}
 
 /** How many plain member comments on open tickets wait to be turned into answers: one store call for the project. */
 async function pickupCount(store: Store, project: string): Promise<number> {
@@ -130,14 +90,14 @@ export interface AnswerLine {
   text: string;
   /** Turned from a member's comment in GitHub's own app. */
   viaGithub: boolean;
-  /** For a GitHub answer: who wrote the comment and the day, as its source records them. */
-  origin: string | null;
-  recordedBy: string;
-  day: string;
+  /** Who wrote the GitHub comment, as the answer's source records it; null for any other answer, or when not known. */
+  writtenBy: string | null;
+  /** The login; null when the store does not say. */
+  recordedBy: string | null;
+  /** When it was recorded, or, for a GitHub answer, when its source says the comment was written. */
+  when: string;
   sources: string[];
 }
-
-const dayOf = (when: string): string => when.slice(0, 10);
 
 /** Reads what the row shows from an answer and the project's sources, whatever fields the store left out. */
 export function answerLine(answer: Answer, sources: readonly Source[]): AnswerLine {
@@ -148,9 +108,9 @@ export function answerLine(answer: Answer, sources: readonly Source[]): AnswerLi
   return {
     text: isText(answer.text) ? answer.text : '',
     viaGithub,
-    origin: viaGithub ? `${source?.who.trim() || 'a member'}, via GitHub, ${dayOf(source?.when ?? when)}` : null,
-    recordedBy: isText(answer.who) && answer.who !== '' ? answer.who : 'an unknown member',
-    day: dayOf(when),
+    writtenBy: (viaGithub && source?.who.trim()) || null,
+    recordedBy: isText(answer.who) && answer.who !== '' ? answer.who : null,
+    when: viaGithub ? (source?.when ?? when) : when,
     sources: codes,
   };
 }
@@ -165,7 +125,7 @@ export function tagChoices(ticket: Ticket, declared: readonly string[]): string[
 export function withTag(ticket: Ticket, tag: string): TicketTags {
   if (tag === NO_DOMAIN) return { domains: [], noDomain: true };
   const domain = tag.trim();
-  if (domain === '') throw new StoreError('invalid', 'Pick a domain to add.');
+  if (domain === '') throw new StoreError('invalid', 'Pick a subject to add.');
   return { domains: ticket.domains.includes(domain) ? [...ticket.domains] : [...ticket.domains, domain], noDomain: false };
 }
 

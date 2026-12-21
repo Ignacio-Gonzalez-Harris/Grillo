@@ -401,7 +401,7 @@ section 10, New stored facts).
 | Field of the ticket | Where it comes from |
 |---|---|
 | `claim.since` | `created_at` of the holder's `assigned` event in the issue's timeline, when it is the newest of the holder's `assigned` and `unassigned` events |
-| `claim.by` | `actor.login` of that same event: the holder when they took the ticket, another member when it was sent to them |
+| `claim.by` | `actor.login` of that same event: the account that made the assignment. It is the holder when they took the ticket themself, and the sender when another member sent it to them |
 | `closedAt` | `closed_at` of the issue |
 | `closedBy` | `closed_by.login` of the issue, which a list answer carries on every row too |
 
@@ -410,8 +410,17 @@ section 10, New stored facts).
   closed one have `claim: null` and cost no call. The ticket a change hands back (`claimTicket`, `updateTicket` and the like) leaves
   `claim` out: read the ticket again for it.
 - **Times** are passed on exactly as GitHub wrote them (ISO 8601, UTC), never converted.
-- **What GitHub does not say stays null.** An event with no actor (an account that no longer exists) or with an actor
-  whose name is no GitHub name (an app) gives `by: null`; a closed issue that names no closer gives `closedBy: null`.
+- **Which record, and why it matters.** The store reads the issue's timeline (`GET /repos/{owner}/{repo}/issues/{n}/timeline`).
+  There, the `actor` of an `assigned` event is the account that made the assignment and `assignee` the one who got
+  the ticket: the two differ when somebody else sent it, and are the same for a self-assignment. GraphQL's
+  `AssignedEvent` says the same. The issue's events list (`GET /repos/{owner}/{repo}/issues/{n}/events`) is
+  different: there `actor` is always the assignee and the sender is in `assigner`. The store does not read that list;
+  code that ever does must take the sender from `assigner`, never from `actor`, or every sent ticket reads as taken.
+  This was checked by reading GitHub's answers on 2026-12-21; nothing was assigned for the check.
+- **What GitHub does not say stays null.** An event with no actor or with an actor whose name is no GitHub name (an
+  app) gives `by: null`, which means "not known", never "took it themself": the page then says how long the ticket has
+  been with its holder, not how it got there. What GitHub gives as actor once that account no longer exists was not
+  tried; GitHub's documentation alone says it may be missing or a placeholder account; a closed issue that names no closer gives `closedBy: null`.
   An `assigned` or `unassigned` event of the holder with no time GitHub wrote as a moment in UTC gives `claim: null`,
   even when an older assignment has one: it could be the newest. No time and no name is ever made up.
 - **A hold the record does not show.** When the newest event of the holder is an `unassigned` one, the timeline does

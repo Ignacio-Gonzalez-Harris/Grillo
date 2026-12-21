@@ -77,8 +77,9 @@ describe('Home in the window', () => {
     expect(pill(root)).toBe('3');
 
     press(root, '3 with someone (3 with you)');
-    const mine = () => [...root.querySelectorAll('.tickets-screen .list-head')].find((head) => head.textContent?.startsWith('Taken by you'));
-    await vi.waitFor(() => expect(mine()?.nextElementSibling?.querySelectorAll('button.pick')).toHaveLength(3));
+    const mine = () => [...root.querySelectorAll('.tickets-screen details.tk-group')].find((group) => group.querySelector('summary')?.textContent?.startsWith('With you'));
+    await vi.waitFor(() => expect(mine()?.querySelectorAll('button.tk-row')).toHaveLength(3));
+    expect(root.querySelector('.tickets-screen .tk-summary')?.textContent).toMatch(/^3 with you · /);
   });
 
   it('shows no number while GitHub refuses one list or the sign-in is gone, and all of them once it answers again', async () => {
