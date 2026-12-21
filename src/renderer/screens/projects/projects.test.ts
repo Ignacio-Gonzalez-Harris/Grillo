@@ -572,6 +572,16 @@ describe('projects: declining an invitation', () => {
     expect(document.activeElement).toBe(buttonNamed(context.root, 'Decline'));
   });
 
+  it('closes the box when the page is left, so the next page can be used', async () => {
+    const context = app();
+    await askedToDecline(context);
+
+    context.navigate('project-creation');
+
+    expect(box()).toBeNull();
+    expect(context.root.closest('[inert]')).toBeNull();
+  });
+
   it('says so in the row when GitHub does not answer, and Try again declines without asking twice', async () => {
     const context = app();
     const { store, root } = context;
