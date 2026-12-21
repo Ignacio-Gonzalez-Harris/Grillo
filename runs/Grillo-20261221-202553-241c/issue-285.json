@@ -1,0 +1,59 @@
+{
+  "run_id": "Grillo-20261221-202553-241c",
+  "issue": 285,
+  "title": "Home: one next step, what waits for you, and where the project stands",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-21T20:25:53Z",
+  "finished_at": "2026-12-21T20:58:35Z",
+  "outcome": "merged",
+  "pr": 397,
+  "summary": "A project now opens on Home: one next step, what waits for you, where the project stands and who is in it. The Tickets pill and Home share one reading.",
+  "agents": [
+    {
+      "name": "dev-285",
+      "model": "opus",
+      "tokens_total": 273247,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-285-r1",
+      "model": "opus",
+      "tokens_total": 294353,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-285-r2",
+      "model": "opus",
+      "tokens_total": 153530,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1340,
+    "review_seconds": 556,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/main/store/github/repo/",
+      "what": "Every opened page of a project makes the Tickets pill read the whole project (nav-pills.ts:77), in the same one-at-a-time git queue as the page's own reads: opening the Map queues 7 git fetches where it queued 3, and three quick page changes queue 12 for the pill alone, so every page opens noticeably later on a real connection.",
+      "why": "The issue asks for the shared reading; the cure (reads that queue together share one pull) is a change in folder.ts, outside this story.",
+      "owner": "unowned — next harvest"
+    },
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/map/",
+      "what": "'Clear up the fog' on Home opens the Map, which has no control to clear fog yet.",
+      "why": "That control is another story's work.",
+      "owner": "issue #316 (act on fog and left-out items from the Map)"
+    }
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "run_id": "Grillo-20261221-202553-241c",
+  "issue": 285,
+  "title": "Home: one next step, what waits for you, and where the project stands",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 397,
+  "merged_at": "2026-12-21T20:58:28Z",
+  "merge_commit": "b851ff7713fdc1f4f3a0e1e87d9e78522012b6c9",
+  "seam": "src/renderer/screens/home/",
+  "story": "A project now opens on Home, which shows one next step, what waits for you, where the project stands and who is in it. The Tickets pill and Home share one reading.",
+  "checks": [
+    {
+      "key": "home-landing",
+      "criterion": "Open, Join and Create land on Home",
+      "steps": "Open a project from Projects. Join an invited project and save your role and subjects. Create a project and press Open the project.",
+      "expected": "Each time the Home page opens and Home is marked in the navigation row."
+    },
+    {
+      "key": "home-building",
+      "criterion": "Building has no filled button and is not amber",
+      "steps": "Open Home while the agent that builds the tickets is at work on this laptop.",
+      "expected": "A grey Next step card with a spinner and only a plain Watch the agent button."
+    },
+    {
+      "key": "home-sort",
+      "criterion": "Not sorted offers one button that starts the sorting",
+      "steps": "On a project whose tickets have no subject, press Sort tickets by subject on Home.",
+      "expected": "One sorting agent starts. Home then shows Sorting with a spinner and no filled button."
+    },
+    {
+      "key": "home-answering",
+      "criterion": "The next ticket opens from Home",
+      "steps": "With a ticket taken by you, open Home and press Answer the next ticket.",
+      "expected": "The page for answering that ticket opens, or its interview agent when one already runs."
+    },
+    {
+      "key": "home-counts",
+      "criterion": "Counts equal the Tickets page and the pill",
+      "steps": "Compare the with-you number on Home with the Tickets pill and the Tickets page. Take one more ticket and press Refresh on Home.",
+      "expected": "All three show the same number before and after."
+    },
+    {
+      "key": "home-numbers",
+      "criterion": "Each number opens its page",
+      "steps": "Press each part of the bar's legend, then the unclear topics, the sources and the PRD.",
+      "expected": "The legend parts open Tickets, topics and sources open the Map, and the PRD opens PRD."
+    },
+    {
+      "key": "home-fog",
+      "criterion": "Fog left is said in words with a button to the Map",
+      "steps": "Open Home on a project with every ticket settled and at least one fog line.",
+      "expected": "The card names the unclear topics and Clear up the fog opens the Map."
+    },
+    {
+      "key": "home-prd",
+      "criterion": "Opening the PRD from Home marks the version as seen",
+      "steps": "With a new PRD version, press Open the PRD on Home, then go back to Home.",
+      "expected": "The PRD opens, and the version is no longer listed as new under Waiting for you."
+    },
+    {
+      "key": "home-invited",
+      "criterion": "An invited member is shown as not joined",
+      "steps": "Open Home on a project with someone invited who has not joined.",
+      "expected": "Their row in People reads Invited, not joined yet."
+    },
+    {
+      "key": "home-closed",
+      "criterion": "A closed project asks for nothing",
+      "steps": "Open Home on a closed project.",
+      "expected": "It reads Nothing: this project is closed, and nothing is waiting for you."
+    },
+    {
+      "key": "home-offline",
+      "criterion": "A project that cannot be read shows one problem card",
+      "steps": "Disconnect the laptop from the internet, press Refresh on Home, reconnect and press Try again.",
+      "expected": "One problem card with Try again and no numbers, then the project as before."
+    }
+  ],
+  "no_qa_reason": null
+}
