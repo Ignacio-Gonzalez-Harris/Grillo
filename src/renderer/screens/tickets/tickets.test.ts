@@ -1127,11 +1127,14 @@ describe('the tickets screen: one action row per ticket', () => {
 
     await click(detailCard(content()), 'Take for later');
 
-    const refusal = detailCard(content()).querySelector(':scope > .actions + .hint + .note.warn[role="alert"]');
+    const refusal = detailCard(content()).querySelector(':scope > .actions + .note.warn[role="alert"]');
     expect(text(refusal)).toBe('Ben Example took this ticket a moment ago, so “Take for later” did not go through. It is with Ben Example now. You can still read it.');
     expect(text(refusal?.querySelector('strong'))).toBe('Ben Example took this ticket a moment ago, so “Take for later” did not go through.');
     expect(heading(content())).toEqual(['Sample ticket 13', 'With Ben Example']);
     expect(actionButtons(content())).toEqual(['Give it to someone else…', 'Take it over…']);
+    // As in the prototype's "just-taken" state, the alert replaces the line under the row, so nothing is said twice.
+    expect(detailCard(content()).querySelector(':scope > .actions ~ .hint')).toBeNull();
+    expect(text(detailCard(content())).split('You can still read it.')).toHaveLength(2);
   });
 
   it('a refusal that is no lost race shows GitHub’s own words under the buttons, and never says somebody took the ticket', async () => {
@@ -1144,7 +1147,7 @@ describe('the tickets screen: one action row per ticket', () => {
 
     await click(detailCard(content()), 'Take for later');
 
-    expect(text(detailCard(content()).querySelector(':scope > .actions ~ .note.err'))).toBe(
+    expect(text(detailCard(content()).querySelector(':scope > .actions + .note.err'))).toBe(
       `gh api repos/example-org/sample-project-1/issues/${tickets.mine.id.number}/assignees failed: gh: Must have push access (HTTP 403)`,
     );
     expect(text(detailCard(content()))).not.toContain('did not go through');

@@ -53,7 +53,7 @@ import { GROUP_HEADINGS, type Fact } from './row-words';
 import { sentNote, type SendCandidate } from './send-to';
 import { createFolding, focusSearch, keepPlace, needBadge, ticketList } from './ticket-list';
 import { firstTicket, groupTickets, isLeftOut, openBlockersOf } from './ticket-groups';
-import { answerFacts, holderWords, leftOutReason, lostRace, noDiscussionWords, recordedFact, statusLine, waitingCount, waitingOn } from './ticket-words';
+import { answerFacts, holderWords, leftOutReason, lostRace, noDiscussionWords, recordedFact, statusLine, waitingCount, waitingOn, type LostRace } from './ticket-words';
 import {
   answerLine,
   type AnswerLine,
@@ -647,10 +647,27 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     });
   }
 
-  /** Why the last action on this ticket did not go through, right under the buttons. */
+  /**
+   * The action row, why its last action did not go through right under its buttons, then the lines saying what the
+   * buttons do. A lost race replaces those lines, as in the prototype's "just-taken" state: it already says who has it.
+   */
+  function actionsWithRefusal(ticket: Ticket, view: TicketsView, kind: RowKind, answered: boolean): HTMLElement[] {
+    const actions = actionsOf(ticket, view, kind, answered);
+    const underRow = actions.findIndex((part) => part.classList.contains('actions')) + 1;
+    const lines = lostRaceOf(ticket, view) === null ? actions.slice(underRow) : [];
+    return [...actions.slice(0, underRow), ...refusalNote(ticket, view), ...lines];
+  }
+
+  /** The words of the last refusal on this ticket when it lost a race, or null. */
+  function lostRaceOf(ticket: Ticket, view: TicketsView): LostRace | null {
+    if (refusal === null || refusal.ticket !== ticket.id.number || refusal.race === null) return null;
+    return lostRace(ticket, refusal.race, view);
+  }
+
+  /** Why the last action on this ticket did not go through. */
   function refusalNote(ticket: Ticket, view: TicketsView): HTMLElement[] {
     if (refusal === null || refusal.ticket !== ticket.id.number) return [];
-    const race = refusal.race === null ? null : lostRace(ticket, refusal.race, view);
+    const race = lostRaceOf(ticket, view);
     if (race !== null) {
       const lost = note([el('p', '', [el('strong', '', [race.lead]), ' ', race.rest])], 'warn');
       lost.setAttribute('role', 'alert');
@@ -798,8 +815,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
       ...leftOutNote(ticket, view),
       ...waitsNote(ticket, view),
     ];
-    if (kind !== null) parts.push(...actionsOf(ticket, view, kind, answered));
-    parts.push(...refusalNote(ticket, view), ...sentNoteOf(ticket, view));
+    parts.push(...(kind === null ? refusalNote(ticket, view) : actionsWithRefusal(ticket, view, kind, answered)), ...sentNoteOf(ticket, view));
     if (editor) {
       editor.controls.forEach((control) => (control.disabled = busy || control.dataset['off'] === 'true'));
       parts.push(editor.el);
