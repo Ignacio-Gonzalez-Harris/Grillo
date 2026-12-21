@@ -98,7 +98,7 @@ function choiceIn(value: unknown): UpdatesChoice | null {
  * The stored Updates choice. While the settings file holds none, the old on/off switch is read instead: on is Auto,
  * anything else (off, nothing, an unknown value) is Ask, which is also where a new laptop starts.
  */
-function storedChoice(settings: Settings): UpdatesChoice {
+export function readUpdatesChoice(settings: Settings): UpdatesChoice {
   const choice = choiceIn(settings.get<unknown>(UPDATES_CHOICE_SETTING, null));
   if (choice) {
     return choice;
@@ -117,6 +117,8 @@ export function createUpdatesFeature(options: UpdatesFeatureOptions): UpdatesFea
   const { ipc, settings, currentVersion, isPackaged, platform, macBuildSigned, log = console } = options;
   const manualInstall = platform === 'darwin' && !(isPackaged && macBuildSigned);
   const dismissed = new Set<string>();
+  /** The version "Later" hid last, so a screen never calls the running version the newest one. */
+  let putOff: string | null = null;
   let updater: Updater | null = null;
   let timer: ReturnType<typeof setInterval> | null = null;
   /** True once `start()` ran in a packaged app: only then may checks run. */
@@ -131,7 +133,7 @@ export function createUpdatesFeature(options: UpdatesFeatureOptions): UpdatesFea
   let lastCheckedAt: string | null = null;
   let lastCheckFailed = false;
 
-  const choice = (): UpdatesChoice => storedChoice(settings);
+  const choice = (): UpdatesChoice => readUpdatesChoice(settings);
   const installsByItself = (): boolean => choice() === 'auto' && !manualInstall;
   /** While the choice is Off nothing is offered, not even an update that is already downloaded. */
   const status = (): UpdatesStatus => {
@@ -144,6 +146,7 @@ export function createUpdatesFeature(options: UpdatesFeatureOptions): UpdatesFea
       choice: current,
       lastCheckedAt,
       lastCheckFailed,
+      ...(putOff !== null && current !== 'off' && offer.phase === 'none' ? { putOffVersion: putOff } : {}),
     };
   };
   /** The updater, when Grillo may download and install with it: never on a by-hand Mac, never while Off. */
@@ -429,6 +432,7 @@ export function createUpdatesFeature(options: UpdatesFeatureOptions): UpdatesFea
     installWhenReady = false;
     if (offer.phase === 'available' && offer.version) {
       dismissed.add(offer.version);
+      putOff = offer.version;
       offer = NO_OFFER;
     }
   });

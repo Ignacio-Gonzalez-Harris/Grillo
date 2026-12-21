@@ -91,7 +91,9 @@ const pill = (root: HTMLElement, label: string) => {
 const updated = (root: HTMLElement) => row(root).querySelector('.nav-updated')?.textContent;
 const refresh = (root: HTMLElement) =>
   [...row(root).querySelectorAll('button')].find((button) => button.textContent === 'Refresh') as HTMLButtonElement;
-const lastParams = (page: FakeScreen) => page.mount.mock.calls.at(-1)?.[1];
+const header = (root: HTMLElement, label: string) =>
+  [...root.querySelectorAll<HTMLButtonElement>('header button')].find((each) => each.textContent === label) as HTMLButtonElement;
+const lastParams =(page: FakeScreen) => page.mount.mock.calls.at(-1)?.[1];
 const back = (root: HTMLElement) => root.querySelector<HTMLButtonElement>('.page-head .back');
 
 describe('the navigation row: its items', () => {
@@ -451,6 +453,25 @@ describe('the navigation row: Refresh and Updated', () => {
     expect(fake.calls('store:listTickets')).toHaveLength(2);
     expect(fake.calls('session:state')).toHaveLength(2);
     expect(document.activeElement).toBe(refresh(root));
+  });
+
+  it.each([
+    ['a project page', 'tickets', { project: PROJECT_A, view: 'sample' }, '← Sample tickets'],
+    ['the project list', 'project-creation', {}, '← Projects'],
+  ])('gives a page that draws its own title the way back to %s, even when it is opened twice', (_case, from, params, label) => {
+    const page = screen(from);
+    const settings = screen('settings', { ownPageTitle: true });
+    const root = start(registry(page, settings), fakeGrillo().grillo);
+    shell?.navigate(from, params);
+    header(root, 'Settings').click();
+    header(root, 'Settings').click();
+
+    const link = settings.mount.mock.calls.at(-1)?.[2].back;
+    expect(link?.label).toBe(label);
+    link?.onClick();
+
+    expect(page.mount).toHaveBeenCalledTimes(2);
+    expect(lastParams(page)).toEqual(params);
   });
 
   it('counts the time up while the page stays open, and starts again on Refresh and on another page', () => {

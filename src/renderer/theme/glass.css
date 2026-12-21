@@ -298,6 +298,7 @@ details.tech pre { font-family: var(--font-family-mono); font-size: var(--font-s
 .menu button:hover { background: var(--color-accent-soft); }
 .menu button:disabled { color: var(--color-text-muted); cursor: not-allowed; background: none; }
 .menu .danger { color: var(--color-danger-text); }
+.menu .two-line { display: grid; gap: 0; white-space: normal; }
 /* The confirm box: .modal-host covers the window, its .scrim dims the page and holds the .modal near the top, so it is in view on a long page. */
 .modal-host { position: fixed; inset: 0; z-index: 10; }
 .scrim { position: absolute; inset: 0; display: grid; justify-items: center; align-items: start; padding: var(--space-7) var(--space-5) var(--space-5); background: var(--color-scrim); overflow: auto; }
@@ -338,6 +339,8 @@ body.no-glass :is(.popover, .menu, .modal, .side-panel) { border-color: var(--co
 
 /* ---------- More contrast asked for: the see-through blocks turn solid, and edges and quiet text darken ---------- */
 @media (prefers-contrast: more) {
+  .glass { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--color-glass-fill-fallback); border-color: var(--color-glass-border-fallback); }
+  .glass-strong, .card { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--color-glass-fill-strong-fallback); border-color: var(--color-glass-border-fallback); }
   .question-card, .choice { background-color: var(--color-glass-fill-strong-fallback); }
   .question-card { border: calc(var(--border-width) * 2) solid var(--color-glass-border-fallback); }
   .popover, .menu, .modal, .side-panel, .undo-strip { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--color-glass-fill-strong-fallback); }

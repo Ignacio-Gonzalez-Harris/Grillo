@@ -23,6 +23,7 @@ import {
 import {
   headerOf,
   navItemOf,
+  type BackLink,
   type HeaderRequest,
   type HeaderVariant,
   type ScreenModule,
@@ -99,6 +100,8 @@ function emptyState(title: string): HTMLElement {
 export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions): Shell {
   let agents: readonly AgentInfo[] = [];
   let current: { screenId: string; params: ScreenParams } = { screenId: NO_SCREEN, params: {} };
+  /** The screen open before the current one; null before a second screen opens. */
+  let cameFrom: typeof current | null = null;
   /** True until a screen has opened (or the shell closed): only then may the start-up decision still open one. */
   let awaitingFirstScreen = true;
   let closeScreen: (() => void) | undefined;
@@ -199,11 +202,24 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     };
   }
 
+  /** The way back to the page open before this one, as it was opened; to the project list when there was none. */
+  function backLink(): BackLink {
+    if (cameFrom === null || cameFrom.screenId === PROJECT_SCREEN) return toProjectList();
+    const { screenId, params } = cameFrom;
+    return { label: `← ${limitText(titleFor(screenId, params))}`, onClick: () => navigate(screenId, params) };
+  }
+
+  function toProjectList(): BackLink {
+    return { label: '← Projects', onClick: () => navigate(PROJECT_SCREEN) };
+  }
+
   /** The context a mounted screen gets: its own, plus a header call that works only while that screen is open. */
   function contextForMounted(screen: ScreenModule): ShellContext {
     const opened = openedScreens;
     return {
       ...contextOf(screen),
+      back: backLink(),
+      ...(screens.has(HELP_SCREEN) ? { openHelp: () => navigate(HELP_SCREEN) } : {}),
       setHeader(request) {
         if (opened !== openedScreens || disposed) return;
         headerRequest = request;
@@ -321,13 +337,15 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     const wanted = JSON.stringify([title, toProjects]);
     if (wanted === titleShown) return;
     titleShown = wanted;
-    const back = toProjects ? { label: '← Projects', onClick: () => navigate(PROJECT_SCREEN) } : undefined;
+    const back = toProjects ? toProjectList() : undefined;
     pageHead.replaceChildren(...(drawsOwn ? [] : [pageTitle({ title, back })]));
   }
 
   function navigate(screenId: string, params: ScreenParams = {}): void {
     closeScreen?.();
     closeScreen = undefined;
+    // The same screen opened again, as Refresh does, keeps its way back.
+    if (screenId !== current.screenId) cameFrom = current.screenId === NO_SCREEN ? null : current;
     current = { screenId, params };
     openedScreens += 1;
     headerRequest = null;

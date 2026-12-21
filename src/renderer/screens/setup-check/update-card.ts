@@ -1,27 +1,20 @@
 /**
- * The update card of the setup check (prototype `screen-setup-check`, state "All green, with update offer"): the offer
- * of a newer Grillo with "Download and install" and "Later", and the two update settings, app updates and speech
- * model updates. The updates and transcription features own the logic and save the settings; this card only asks.
+ * The update offer (prototype `screen-setup-check`, state "All green, with update offer"): a newer Grillo with
+ * "Download and install" and "Later". It shows on the setup check and in the update pop-up, and is out of sight while
+ * nothing is offered; the Updates choice itself lives on the Settings page. The updates feature owns the logic.
  */
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
-import type { SpeechModelUpdates } from '../../../shared/transcription';
 import { createUpdatesClient, type UpdatePhase, type UpdateState } from '../../../shared/updates';
-import { badge, button, toggle } from '../../theme/components';
+import { badge, button } from '../../theme/components';
 import './update-card.css';
-import { readEventVersion, readPercent, readSpeechModelUpdates, readUpdateState } from './answers';
+import { readEventVersion, readPercent, readUpdateState } from './answers';
 import { el, type Content } from './dom';
 
-/**
- * Where a member installs an update by hand (an unsigned Mac build cannot install one itself): the latest release of
- * the repository electron-builder.yml publishes to.
- */
-export const RELEASE_PAGE_URL = 'https://github.com/Ignacio-Gonzalez-Harris/Grillo/releases/latest';
+/** Where every published version of Grillo is: the repository electron-builder.yml publishes to. */
+export const RELEASES_URL = 'https://github.com/Ignacio-Gonzalez-Harris/Grillo/releases';
 
-const SPEECH_MODE_LABELS: ReadonlyArray<[SpeechModelUpdates, string]> = [
-  ['automatic', 'Automatic'],
-  ['ask', 'Ask'],
-  ['never', 'Never'],
-];
+/** Where a member installs an update by hand (an unsigned Mac build cannot install one itself): the latest release. */
+export const RELEASE_PAGE_URL = `${RELEASES_URL}/latest`;
 
 interface Offer {
   phase: UpdatePhase;
@@ -49,10 +42,11 @@ export interface UpdateCardOptions {
 export function createUpdateCard(grillo: GrilloApi, { popup = false, onLater }: UpdateCardOptions = {}): UpdateCard {
   const updatesClient = createUpdatesClient(grillo);
   const root = el('div', 'card glass-strong stack update-card');
+  root.setAttribute('role', 'dialog');
+  root.setAttribute('aria-label', 'Update offer');
   let disposed = false;
-  /** Null until read, and when the answer could not be used: the setting is then shown locked. */
+  /** Null until read, and when the answer could not be used. */
   let updates: UpdateState | null = null;
-  let speech: SpeechModelUpdates | null = null;
   let offer: Offer = NO_OFFER;
 
   const warn = (what: string) => (error: unknown) => console.warn(`Grillo could not ${what}.`, error);
@@ -79,26 +73,6 @@ export function createUpdateCard(grillo: GrilloApi, { popup = false, onLater }: 
     setOffer(NO_OFFER);
     updatesClient.later().catch(warn('put the update off'));
     onLater?.();
-  }
-
-  async function setAutoUpdate(enabled: boolean): Promise<void> {
-    try {
-      // Only the switch is read from this answer: the offer follows the update events.
-      updates = readUpdateState(await updatesClient.setAutoUpdate(enabled));
-    } catch (error) {
-      warn('save the app updates setting')(error);
-    }
-    if (!disposed) render();
-  }
-
-  async function setSpeechMode(mode: SpeechModelUpdates): Promise<void> {
-    try {
-      await grillo.invoke('transcription:set-model-updates', mode);
-      speech = mode;
-    } catch (error) {
-      warn('save the speech model updates setting')(error);
-    }
-    if (!disposed) render();
   }
 
   function offerHeadline(version: string): Content[] {
@@ -128,39 +102,6 @@ export function createUpdateCard(grillo: GrilloApi, { popup = false, onLater }: 
     return el('div', 'row', actions);
   }
 
-  function appUpdatesSetting(): HTMLElement {
-    const autoUpdate = toggle('Install automatically on the next restart', {
-      checked: updates?.autoUpdate ?? false,
-      disabled: updates === null,
-      onChange: (checked) => void setAutoUpdate(checked),
-    });
-    autoUpdate.root.classList.add('small');
-    return el('div', 'stack', [
-      el('span', 'small strong muted', ['App updates']),
-      autoUpdate.root,
-      el('p', 'small muted', ['On Mac, automatic install works only once Grillo is signed.']),
-    ]);
-  }
-
-  function speechModelSetting(): HTMLElement {
-    const modes = SPEECH_MODE_LABELS.map(([mode, label]) => {
-      const choice = el('button', '', [label]);
-      choice.type = 'button';
-      choice.disabled = speech === null;
-      choice.setAttribute('aria-pressed', String(mode === speech));
-      choice.addEventListener('click', () => void setSpeechMode(mode));
-      return choice;
-    });
-    const group = el('div', 'seg', modes);
-    group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', 'Speech model updates');
-    return el('div', 'stack', [
-      el('span', 'small strong muted', ['Speech model updates']),
-      group,
-      el('p', 'small muted', ['The local speech model that transcribes meetings on this laptop.']),
-    ]);
-  }
-
   function render(): void {
     const { version } = offer;
     const offered = offer.phase !== 'none' && version !== null;
@@ -175,11 +116,9 @@ export function createUpdateCard(grillo: GrilloApi, { popup = false, onLater }: 
           ]),
         );
       }
+      parts.push(offerActions());
     }
-    parts.push(el('div', 'grid-2', [appUpdatesSetting(), speechModelSetting()]));
-    if (offered) parts.push(offerActions());
-    root.setAttribute('role', offered ? 'dialog' : 'group');
-    root.setAttribute('aria-label', offered ? 'Update offer' : 'Update settings');
+    root.hidden = !offered;
     if (popup) root.setAttribute('aria-modal', String(offered));
     root.replaceChildren(...parts);
   }
@@ -201,20 +140,14 @@ export function createUpdateCard(grillo: GrilloApi, { popup = false, onLater }: 
   ];
 
   render();
-  void Promise.allSettled([
-    updatesClient.getUpdateState().then((answer) => {
+  updatesClient
+    .getUpdateState()
+    .then((answer) => {
       updates = readUpdateState(answer);
       offer = { phase: updates.phase, version: updates.version, percent: updates.percent };
-    }),
-    grillo.invoke('transcription:get-model-updates', undefined).then((answer) => {
-      speech = readSpeechModelUpdates(answer);
-    }),
-  ]).then((results) => {
-    results.forEach((result) => {
-      if (result.status === 'rejected') warn('read the update settings')(result.reason);
-    });
-    if (!disposed) render();
-  });
+      if (!disposed) render();
+    })
+    .catch(warn('read the update offer'));
 
   return {
     root,
@@ -224,4 +157,3 @@ export function createUpdateCard(grillo: GrilloApi, { popup = false, onLater }: 
     },
   };
 }
-

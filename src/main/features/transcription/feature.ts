@@ -1,14 +1,23 @@
-import { isSpeechModelUpdates, SPEECH_MODEL_UPDATES_SETTING } from '../../../shared/transcription';
+import { existsSync } from 'node:fs';
 import type { Settings } from '../../app/settings';
 import type { MainIpc } from '../../ipc/bridge';
+import { readUpdatesChoice } from '../updates/updates';
 import type { ModelDescriptor } from './model';
 import type { ModelCatalog } from './model-catalog';
 import { createModelStore, type ModelDownloader } from './model-store';
-import { createModelUpdater, readUpdateMode } from './model-updates';
+import { createModelUpdater } from './model-updates';
+
+export interface TranscriptionFeature {
+  /**
+   * With the Updates choice Auto, brings a speech model already on this laptop up to date by itself. The first
+   * download is not its work, and with Ask the Settings page asks. Never fails: a refusal is only logged.
+   */
+  start(): Promise<void>;
+}
 
 /**
- * Builds the speech-model store and updater and puts them on the IPC bridge: the renderer prepares the model,
- * reads and changes the update setting, and answers the update question; progress and the question are events.
+ * Builds the speech-model store and updater and puts them on the IPC bridge: the renderer prepares the model, checks
+ * for an update and answers the update question; progress and the question are events.
  */
 export function createTranscriptionFeature({
   ipc,
@@ -17,6 +26,7 @@ export function createTranscriptionFeature({
   downloader,
   catalog,
   initialModel,
+  warn = console.warn,
 }: {
   ipc: MainIpc;
   settings: Settings;
@@ -24,7 +34,8 @@ export function createTranscriptionFeature({
   downloader: ModelDownloader;
   catalog: ModelCatalog;
   initialModel?: ModelDescriptor;
-}): void {
+  warn?: (message: string, error: unknown) => void;
+}): TranscriptionFeature {
   const store = createModelStore({
     folder: modelFolder,
     downloader,
@@ -39,13 +50,19 @@ export function createTranscriptionFeature({
   });
 
   ipc.handle('transcription:ensure-model', () => store.ensureModel());
-  ipc.handle('transcription:get-model-updates', () => readUpdateMode(settings));
-  ipc.handle('transcription:set-model-updates', (mode) => {
-    if (!isSpeechModelUpdates(mode)) {
-      throw new Error(`'${String(mode)}' is not a speech-model update mode`);
-    }
-    settings.set(SPEECH_MODEL_UPDATES_SETTING, mode);
-  });
   ipc.handle('transcription:check-model-update', () => updater.checkModelUpdate());
   ipc.handle('transcription:install-model-update', () => updater.installModelUpdate());
+
+  return {
+    async start() {
+      if (readUpdatesChoice(settings) !== 'auto' || !existsSync(store.modelPath)) {
+        return;
+      }
+      try {
+        await updater.checkModelUpdate();
+      } catch (error) {
+        warn('Grillo could not update the speech model; it keeps the file it has.', error);
+      }
+    },
+  };
 }

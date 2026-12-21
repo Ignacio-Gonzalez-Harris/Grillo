@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { EventChannel, EventPayload, GrilloApi } from '../../../shared/ipc';
 import type { IdentityResult, ToolStatus, ToolsReport } from '../../../shared/tools';
-import type { UpdateState } from '../../../shared/updates';
+import type { UpdatesStatus } from '../../../shared/updates';
 import { START_SCREEN } from '../../app/navigation';
 import { registerScreens, type ShellContext } from '../../app/screens';
 import * as setupCheck from './index';
@@ -34,15 +34,18 @@ const MEMBER: IdentityResult = {
   identity: { login: 'member-a', name: 'Ana Example', email: 'member-a@example.com' },
 };
 
-const NO_UPDATE: UpdateState = {
+const NO_UPDATE: UpdatesStatus = {
   currentVersion: '1.0.0',
   phase: 'none',
   version: null,
   percent: null,
   autoUpdate: false,
+  choice: 'ask',
   manualInstall: false,
+  lastCheckedAt: null,
+  lastCheckFailed: false,
 };
-const OFFER: UpdateState = { ...NO_UPDATE, phase: 'available', version: '1.1.0' };
+const OFFER: UpdatesStatus = { ...NO_UPDATE, phase: 'available', version: '1.1.0' };
 
 type Handler = (payload: unknown) => unknown;
 
@@ -52,11 +55,8 @@ function fakeGrillo(overrides: Record<string, Handler> = {}) {
     'tools:check': () => ALL_GREEN,
     'tools:identity': () => MEMBER,
     'updates:get-state': () => NO_UPDATE,
-    'updates:set-auto-update': (enabled) => ({ ...NO_UPDATE, autoUpdate: enabled }),
     'updates:install': () => undefined,
     'updates:later': () => undefined,
-    'transcription:get-model-updates': () => 'ask',
-    'transcription:set-model-updates': () => undefined,
     'settings:set': () => undefined,
     ...overrides,
   };
@@ -120,8 +120,6 @@ const buttonNamed = (el: Element, label: string) =>
   [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === label);
 const continueButton = (el: HTMLElement) => buttonNamed(el, 'Continue');
 const card = (el: HTMLElement) => el.querySelector<HTMLElement>('.update-card');
-const pressedModes = (el: HTMLElement) =>
-  [...(card(el)?.querySelectorAll('.seg button[aria-pressed="true"]') ?? [])].map((b) => b.textContent);
 
 const CLAUDE = 'Claude Code';
 const GH = 'GitHub command-line tool (gh)';
@@ -405,64 +403,31 @@ describe('setup check screen: the update card', () => {
     expect(fake.calls('updates:install')).toEqual([]);
   });
 
-  it('shows the app updates switch as saved and saves a change through the updates feature', async () => {
+  it('is out of sight while nothing is offered, and holds no setting when it offers', async () => {
     const fake = fakeGrillo();
     const el = await open(fake.grillo);
-    const autoUpdate = card(el)?.querySelector<HTMLInputElement>('.switch input');
+    expect(card(el)?.hidden).toBe(true);
 
-    expect(autoUpdate?.checked).toBe(false);
-    autoUpdate?.click();
-    await flush();
+    fake.emit('updates:update-available', { version: '1.2.0' });
 
-    expect(fake.calls('updates:set-auto-update')).toEqual([true]);
-    expect(card(el)?.querySelector<HTMLInputElement>('.switch input')?.checked).toBe(true);
+    expect(card(el)?.hidden).toBe(false);
+    expect([...card(el)!.querySelectorAll('button')].map((each) => each.textContent)).toEqual(['Download and install', 'Later']);
+    expect(card(el)?.querySelector('input')).toBeNull();
   });
 
-  it('puts the app updates switch back when saving it fails', async () => {
-    const fake = fakeGrillo({ 'updates:set-auto-update': () => Promise.reject(new Error('disk full')) });
-    const el = await open(fake.grillo);
+  it.each<[string, Handler]>([
+    ['a refused read', () => Promise.reject(new Error('x'))],
+    ['no answer', () => null],
+    ['a switch that is not a boolean', () => ({ ...OFFER, autoUpdate: 'on' })],
+    ['an offer with no version', () => ({ ...OFFER, version: null })],
+    ['no Updates choice', () => ({ ...OFFER, choice: undefined })],
+    ['an unknown Updates choice', () => ({ ...OFFER, choice: 'sometimes' })],
+    ['a check time that is no time', () => ({ ...OFFER, lastCheckedAt: 'yesterday' })],
+    ['a check result that is not a boolean', () => ({ ...OFFER, lastCheckFailed: null })],
+  ])('offers nothing for %s', async (_case, updates) => {
+    const el = await open(fakeGrillo({ 'updates:get-state': updates }).grillo);
 
-    card(el)?.querySelector<HTMLInputElement>('.switch input')?.click();
-    await flush();
-
-    expect(card(el)?.querySelector<HTMLInputElement>('.switch input')?.checked).toBe(false);
-  });
-
-  it('shows the saved speech model mode and saves a new one through the transcription feature', async () => {
-    const fake = fakeGrillo();
-    const el = await open(fake.grillo);
-
-    expect(pressedModes(el)).toEqual(['Ask']);
-    buttonNamed(card(el)!, 'Automatic')?.click();
-    await flush();
-
-    expect(fake.calls('transcription:set-model-updates')).toEqual(['automatic']);
-    expect(pressedModes(el)).toEqual(['Automatic']);
-  });
-
-  it('keeps the old speech model mode when saving the new one fails', async () => {
-    const fake = fakeGrillo({ 'transcription:set-model-updates': () => Promise.reject(new Error('disk full')) });
-    const el = await open(fake.grillo);
-
-    buttonNamed(card(el)!, 'Never')?.click();
-    await flush();
-
-    expect(pressedModes(el)).toEqual(['Ask']);
-  });
-
-  it.each<[string, Handler, Handler]>([
-    ['refused reads', () => Promise.reject(new Error('x')), () => Promise.reject(new Error('x'))],
-    ['null answers', () => null, () => null],
-    ['answers of the wrong shape', () => ({ ...NO_UPDATE, autoUpdate: 'on' }), () => 'sometimes'],
-    ['an offer with no version', () => ({ ...OFFER, version: null }), () => 42],
-  ])('locks the settings it could not read and offers nothing for %s', async (_case, updates, speech) => {
-    const el = await open(
-      fakeGrillo({ 'updates:get-state': updates, 'transcription:get-model-updates': speech }).grillo,
-    );
-
-    expect(card(el)?.querySelector<HTMLInputElement>('.switch input')?.disabled).toBe(true);
-    expect(buttonNamed(card(el)!, 'Download and install')).toBeUndefined();
-    expect([...card(el)!.querySelectorAll<HTMLButtonElement>('.seg button')].every((b) => b.disabled)).toBe(true);
+    expect(card(el)?.hidden).toBe(true);
   });
 });
 

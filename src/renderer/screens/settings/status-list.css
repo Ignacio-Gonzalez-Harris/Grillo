@@ -1,0 +1,12 @@
+/*
+ * The status list, ported from the UX prototype's screen-setup-check (docs/ux/prototypes/grillo/index.html): the name,
+ * one line under it, and the status word on the right. Kept under .status-list, so it looks the same on every page.
+ * Every colour, spacing, radius and size comes from theme/tokens.css.
+ */
+.status-list .rows > li { align-items: center; }
+.status-list .rows > li:first-child { padding-top: 0; }
+.status-list .rows > li:last-child { padding-bottom: 0; }
+.status-list .rows .grow { flex: 1; min-width: 0; display: grid; gap: var(--space-1); justify-items: start; }
+.status-list code { font-family: var(--font-family-mono); font-size: var(--font-size-s); background: var(--color-disabled-fill); padding: var(--space-0) var(--space-1); border-radius: var(--radius-s); }
+.status-list .fill { flex: 1; min-width: 0; }
+.status-list [hidden] { display: none; }

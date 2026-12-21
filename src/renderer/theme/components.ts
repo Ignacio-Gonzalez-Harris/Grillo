@@ -19,7 +19,7 @@ export function contentOf(line: Line): Content {
   return typeof line === 'string' ? [line] : line;
 }
 
-const TICK = '✓';
+export const TICK = '✓';
 const CARET = '▾';
 export const CROSS = '×';
 
@@ -140,6 +140,13 @@ export function list(items: Content): HTMLUListElement {
 export function badge(text: string, tone?: BadgeTone): HTMLSpanElement {
   if (text.trim() === '') throw new Error('A status pill needs its words: status is never colour alone.');
   return element('span', ['badge', tone], tone === 'busy' ? [spinner(), text] : [text]);
+}
+
+/** A status pill for something that is fine, with a tick in front of its words. */
+export function tickBadge(text: string): HTMLSpanElement {
+  const pill = badge(text, 'ok');
+  pill.prepend(decorative(element('span', [], [TICK])));
+  return pill;
 }
 
 export interface DialogOptions {

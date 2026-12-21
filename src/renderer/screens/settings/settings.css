@@ -1,0 +1,27 @@
+/*
+ * The Settings page, ported from the UX prototype's screen-setup-check (docs/ux/prototypes/grillo/index.html), with
+ * the prototype's helper classes this page needs, kept under .settings-page so no other screen is touched.
+ * Every colour, spacing, radius and size comes from theme/tokens.css.
+ */
+.settings-page { display: grid; gap: var(--space-5); align-content: start; }
+/* Two columns of cards; each card keeps its own height. */
+.settings-page .settings-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); align-items: start; }
+.settings-page .settings-cols > .stack { gap: var(--space-4); align-content: start; }
+.settings-page .card h3, .settings-page .card p { margin: 0; }
+.settings-page .card > .row > .fill { flex: 1; min-width: 0; }
+/* A card's own display would win over the attribute otherwise. */
+.settings-page [hidden], .settings-page .field-error:empty { display: none; }
+
+.settings-page .rows .grow { flex: 1; min-width: 0; }
+.settings-page .rows > li:first-child { padding-top: 0; }
+.settings-page .rows > li:last-child { padding-bottom: 0; }
+.settings-page .progress-line { display: grid; gap: var(--space-1); font-weight: var(--font-weight-strong); }
+.settings-page .answers { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-3); margin: 0; }
+.settings-page .answers dt { color: var(--color-text-muted); }
+.settings-page .answers dd { margin: 0; overflow-wrap: anywhere; }
+
+/* ---------- Phone width (breakpoint-narrow in tokens.css) ---------- */
+@media (max-width: 760px) {
+  .settings-page .settings-cols { grid-template-columns: minmax(0, 1fr); }
+  .settings-page .rows .grow { flex-basis: 100%; }
+}
