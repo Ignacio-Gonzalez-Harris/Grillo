@@ -348,6 +348,81 @@ describe('Settings page: Updates', () => {
     expect(buttonNamed(card(el, 'Updates'), 'Check for updates')).toBeUndefined();
   });
 
+  describe('when the choice leaves Off', () => {
+    const NEVER_CHECKED: UpdatesStatus = { ...NEWEST, lastCheckedAt: null };
+    /** Grillo started with Off, so it never checked; the check that leaving Off starts ends when the test says so. */
+    const startedOff = () => {
+      const running = deferred<unknown>();
+      const fake = fakeGrillo({
+        'updates:get-state': () => ({ ...NEVER_CHECKED, choice: 'off' }),
+        'updates:set-choice': (choice) => ({ ...NEVER_CHECKED, choice }),
+        'updates:check-now': () => running.promise,
+      });
+      return { fake, running };
+    };
+
+    it.each<[string, Partial<UpdatesStatus>, string]>([
+      ['nothing newer', {}, 'Grillo 1.0.0 is the newest version.'],
+      ['an update', { phase: 'available', version: '1.1.0' }, 'Grillo 1.1.0 is ready to download.'],
+      ['that it failed', { lastCheckFailed: true }, 'Grillo could not check for a newer version. Last tried'],
+    ])('says that Grillo checks, then shows an answer of %s', async (_case, found, words) => {
+      const { fake, running } = startedOff();
+      const el = await open(fake.grillo);
+
+      await choose(el, 'Ask');
+      expect(updatesText(el)).toContain('Checking for updates…');
+      running.resolve({ refused: null, status: { ...NEWEST, ...found } });
+      await flush();
+
+      expect(updatesText(el)).toContain(words);
+      expect(updatesText(el)).not.toContain('Not checked for a newer version yet.');
+    });
+
+    it.each<[string, (running: ReturnType<typeof deferred<unknown>>) => void]>([
+      ['ends', (running) => running.resolve({ refused: null, status: { ...NEWEST, choice: 'off' } })],
+      ['is refused', (running) => running.reject(new Error('boom'))],
+    ])('reads off at once when it goes back to Off, and still does when the check %s', async (_case, end) => {
+      const { fake, running } = startedOff();
+      const el = await open(fake.grillo);
+      await choose(el, 'Ask');
+
+      await choose(el, 'Off');
+      const off = updatesText(el);
+      expect(off).toContain('Updates are off.');
+      expect(off).not.toContain('Checking for updates…');
+      end(running);
+      await flush();
+
+      expect(updatesText(el)).toBe(off);
+    });
+
+    it('shows the answer of the running check when it goes to Off and back while that check runs', async () => {
+      const { fake, running } = startedOff();
+      const el = await open(fake.grillo);
+      await choose(el, 'Ask');
+      await choose(el, 'Off');
+
+      await choose(el, 'Ask');
+      expect(updatesText(el)).toContain('Checking for updates…');
+      running.resolve({ refused: null, status: NEWEST });
+      await flush();
+
+      expect(fake.calls('updates:check-now')).toHaveLength(1);
+      expect(updatesText(el)).toContain('Grillo 1.0.0 is the newest version.');
+    });
+
+    it('asks for no check when a kept download is ready again', async () => {
+      const { fake } = startedOff();
+      fake.answer('updates:set-choice', (choice) => ({ ...NEVER_CHECKED, choice, phase: 'ready', version: '1.1.0' }));
+      const el = await open(fake.grillo);
+
+      await choose(el, 'Ask');
+
+      expect(fake.calls('updates:check-now')).toEqual([]);
+      expect(updatesText(el)).toContain('Grillo 1.1.0 is downloaded.');
+    });
+  });
+
   it('keeps the old choice and says so when the new one cannot be saved', async () => {
     const el = await open(fakeGrillo({ 'updates:set-choice': refused('disk full') }).grillo);
 

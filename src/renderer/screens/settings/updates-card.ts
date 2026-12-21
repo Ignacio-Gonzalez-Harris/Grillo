@@ -76,8 +76,6 @@ export function createUpdatesCard(grillo: GrilloApi, { onChosen, onVersion }: Up
   /** Null until read, and while no answer could be used: the choice is then locked. */
   let status: UpdatesStatus | null = null;
   let checking = false;
-  /** Counts the answers asked for, so an answer overtaken by a later one is dropped. */
-  let asked = 0;
 
   const line = element('p', []);
   line.setAttribute('role', 'status');
@@ -86,16 +84,20 @@ export function createUpdatesCard(grillo: GrilloApi, { onChosen, onVersion }: Up
   meaning.id = `${root.getAttribute('aria-labelledby')}-hint`;
   chosen.setAttribute('aria-describedby', meaning.id);
   const macLine = element('p', ['hint'], ['On a Mac, Auto also asks, and you install the update by hand.']);
-  const checkNow = button('Check for updates', { small: true, onClick: () => void check() });
+  const checkNow = button('Check for updates', { small: true, onClick: () => void check({ pressed: true }) });
   const checkRow = element('div', ['row'], [checkNow]);
   const problem = element('p', ['field-error']);
   problem.setAttribute('role', 'alert');
   root.append(line, element('div', ['row'], [popoverHost(chosen, 'menu')]), meaning, macLine, checkRow, problem);
 
+  const isOff = (): boolean => status?.choice === 'off';
+
   function render(): void {
-    if (checking) line.replaceChildren(...loadingLine('Checking for updates…').childNodes);
+    // Off is in force at once, also while a check that was already running ends.
+    const showsCheck = checking && !isOff();
+    if (showsCheck) line.replaceChildren(...loadingLine('Checking for updates…').childNodes);
     else line.replaceChildren(...(status === null ? [problem.textContent === '' ? 'Reading the update settings…' : ''] : standing(status)));
-    line.classList.toggle('loading-line', checking);
+    line.classList.toggle('loading-line', showsCheck);
     const choice = status === null ? null : CHOICES[status.choice];
     const caret = element('span', [], [CARET]);
     caret.setAttribute('aria-hidden', 'true');
@@ -104,50 +106,56 @@ export function createUpdatesCard(grillo: GrilloApi, { onChosen, onVersion }: Up
     chosen.disabled = status === null;
     meaning.textContent = choice?.meaning ?? '';
     macLine.hidden = status?.manualInstall !== true;
-    checkRow.hidden = status === null || status.choice === 'off';
+    checkRow.hidden = status === null || isOff();
   }
 
-  /** Asks for the state through `call` and shows it. True when it was read; a refusal shows `refusal` and keeps the last state. */
-  async function ask(call: () => Promise<unknown>, refusal: string): Promise<boolean> {
-    asked += 1;
-    const mine = asked;
+  /**
+   * Asks for the state through `call` and shows it. Every answer is the state at the moment it was given, so the last
+   * one to arrive is the newest, also when it is that of a slow check. True when it was read; a refusal shows what
+   * `refusal` says by then and keeps the last state.
+   */
+  async function ask(call: () => Promise<unknown>, refusal: () => string): Promise<boolean> {
     problem.textContent = '';
     try {
       const answer = readUpdateState(await call());
       if (disposed) return false;
-      if (mine === asked) status = answer;
+      status = answer;
       onVersion(answer.currentVersion);
       return true;
     } catch (error) {
-      console.warn(refusal, error);
-      problem.textContent = refusal;
+      console.warn('Grillo got no usable answer about its updates.', error);
+      problem.textContent = refusal();
       return false;
     } finally {
       render();
     }
   }
 
-  const read = () => ask(() => updates.getUpdateState(), 'Grillo could not read the update settings. Open Settings again.');
+  const read = () => ask(() => updates.getUpdateState(), () => 'Grillo could not read the update settings. Open Settings again.');
 
   async function choose(choice: UpdatesChoice): Promise<void> {
     if (choice === status?.choice) return;
-    if (await ask(() => updates.setChoice(choice), 'Grillo could not save this choice. Try again.')) onChosen();
+    const wasOff = isOff();
+    if (!(await ask(() => updates.setChoice(choice), () => 'Grillo could not save this choice. Try again.'))) return;
+    onChosen();
+    // Leaving Off starts a check that sends no event when it finds nothing newer: joining it brings its answer.
+    if (wasOff && status?.phase === 'none') void check({ pressed: false });
   }
 
-  /** "Check for updates": one check at a time, so a press while one runs is that same check. */
-  async function check(): Promise<void> {
+  /** One check at a time: a check asked for while one runs is that same check. `pressed`: the member asked for it. */
+  async function check({ pressed }: { pressed: boolean }): Promise<void> {
     if (checking) return;
     checking = true;
     render();
     await ask(async () => {
       try {
         const { refused, status: answer } = await updates.checkNow();
-        if (refused === 'dev-run') problem.textContent = 'This is a development run: only an installed Grillo checks for updates.';
+        if (pressed && refused === 'dev-run') problem.textContent = 'This is a development run: only an installed Grillo checks for updates.';
         return answer;
       } finally {
         checking = false;
       }
-    }, 'Grillo could not check for updates. Try again.');
+    }, () => (isOff() ? '' : 'Grillo could not check for updates. Try again.'));
   }
 
   function openChoices(): void {
