@@ -1,0 +1,62 @@
+{
+  "run_id": "Grillo-20261221-220726-7956",
+  "issue": 290,
+  "title": "The open ticket reads like a page: status line, why it matters, answers with their source",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 400,
+  "merged_at": "2026-12-21T22:36:27Z",
+  "merge_commit": "041464352cd224a50c2edb9b76740a6c11765eef",
+  "seam": "src/renderer/screens/tickets/",
+  "story": "Opening a ticket on the Tickets page now shows a page instead of a list of controls. Under the title is one status line: who has it, how they got it, how many questions are answered, and its subjects. 'Why it matters' comes before any button. A left-out ticket says why it was left out. 'Waits for' and 'N tickets wait for this one' name the other tickets as links. Each answer is shown as plain text with a small line saying who recorded it, how, when, and its source code; clicking the code opens the Map. 'What was said (word for word)' now opens under its own question and replaces the old 'Show discussion (word for word)' button. Questions read 'To answer' or 'Answered' instead of 'Open', no longer show their Q-codes, and 'Answer now' sits above the questions.",
+  "checks": [
+    {
+      "key": "tickets/open-ticket-status-line",
+      "criterion": "The open ticket shows a status line, then why it matters, before any button; 'anyone' and 'Not sorted yet' show as tags.",
+      "steps": "Start Grillo on a project with made-up tickets. Take a free ticket that has the subject 'developer'. Open Tickets and click that ticket in the 'With you' group. Then open a free ticket that has no subject yet.",
+      "expected": "Under the title: 'With you', 'taken today', 'N of M answered', then the 'developer' tag. 'Why it matters' and its text come before the Release button. The ticket with no subject shows 'Free', its answered count and 'Not sorted yet'."
+    },
+    {
+      "key": "tickets/open-ticket-answer-line",
+      "criterion": "Each answer line names who answered, how and when, taken from the answer and its source.",
+      "steps": "On a ticket you hold, record one answer in a meeting and one in your own time. Open the ticket on the Tickets page.",
+      "expected": "Each answer is normal-size text. Under it, one small line reads 'You, in a meeting, today (<day>)' or 'You, in your own time, today (<day>)', followed by a source code chip such as S1. The own-time answer also says 'Typed, no discussion recorded.'"
+    },
+    {
+      "key": "tickets/open-ticket-github-answer",
+      "criterion": "An answer turned from a GitHub comment says 'on GitHub' and who recorded it.",
+      "steps": "Have a made-up member comment on a ticket in GitHub, run 'Pick up GitHub comments', then open that ticket.",
+      "expected": "The answer line reads '<member>, on GitHub, <day> · recorded by you <day>', then the source chip, then 'Written on GitHub, no discussion recorded.'"
+    },
+    {
+      "key": "tickets/open-ticket-what-was-said",
+      "criterion": "A discussion is shown only under its own question.",
+      "steps": "Answer a ticket's first question in a meeting so its discussion is recorded. Open the ticket and click 'What was said (word for word)' under question 1.",
+      "expected": "The words appear under question 1 only, with 'Recorded by you, <day>'. They stay open while you stay on the ticket. No other question shows them."
+    },
+    {
+      "key": "tickets/open-ticket-waits-for",
+      "criterion": "A ticket that waits shows 'Waits for' with the other ticket's title as a link; a ticket others wait for says how many.",
+      "steps": "Make ticket B blocked by ticket A. Open A, then click B's title in its note.",
+      "expected": "A says '1 ticket waits for this one: <B title>'. Clicking the title opens B, whose status pill reads 'Waiting' and whose note reads 'Waits for: <A title>'."
+    },
+    {
+      "key": "tickets/open-ticket-settled-left-out",
+      "criterion": "A settled ticket says 'Settled' with the day; a left-out one says why it was left out.",
+      "steps": "Settle a ticket. Close another one as out of scope with the reason 'not needed for the first release'. Unfold Settled and Left out of scope, then open each ticket.",
+      "expected": "The first shows 'Settled', '<day> (<date>)' and 'N of N answered'. The second shows 'Left out of scope', '<day> (<date>)' and 'Why it was left out: not needed for the first release'."
+    },
+    {
+      "key": "tickets/open-ticket-source-chip",
+      "criterion": "The source code of an answer opens the Map with that source's code.",
+      "steps": "Open a ticket that has an answered question and click the source chip (for example S1) on the answer line.",
+      "expected": "The Map page opens and the navigation row marks Map. The Map does not open the source itself yet; a later story does that."
+    },
+    {
+      "key": "tickets/open-ticket-unreadable-questions",
+      "criterion": "A ticket whose questions cannot be read shows the reason in the card, and the list stays usable.",
+      "steps": "Make one ticket's answers unreadable, for example by editing an answer comment's hidden header by hand on a test repository. Open that ticket, then open another one.",
+      "expected": "The first ticket's card shows the reason in a red note where the questions would be. The list still works, and the second ticket shows its questions."
+    }
+  ],
+  "no_qa_reason": null
+}

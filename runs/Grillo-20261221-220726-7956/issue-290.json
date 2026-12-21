@@ -1,0 +1,46 @@
+{
+  "run_id": "Grillo-20261221-220726-7956",
+  "issue": 290,
+  "title": "The open ticket reads like a page: status line, why it matters, answers with their source",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-21T22:07:26Z",
+  "finished_at": "2026-12-21T22:36:34Z",
+  "outcome": "merged",
+  "pr": 400,
+  "summary": "An opened ticket reads like a page: a status line, why it matters before any button, what it waits for as links, and each answer with who recorded it, how, when and its source.",
+  "agents": [
+    {
+      "name": "dev-290",
+      "model": "opus",
+      "tokens_total": 307320,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-290-r1",
+      "model": "opus",
+      "tokens_total": 173794,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-290-r2",
+      "model": "opus",
+      "tokens_total": 113700,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1140,
+    "review_seconds": 545,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "the clean-code rule (no dead code) and the rule never to delete a test clash: personOr (src/renderer/screens/tickets/person-words.ts) has no caller left but its own test, so it stays; a harvest should settle whether a test of removed code may go with it"
+  ],
+  "lessons_learned": [],
+  "deferred": []
+}
