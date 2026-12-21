@@ -5,7 +5,7 @@
  */
 import type { Permission } from '../../../main/store/types';
 import { asSentence } from '../../../shared/store';
-import { badge, banner, button } from '../../theme/components';
+import { badge, banner, button, radioCards, type RadioChoice } from '../../theme/components';
 import {
   accessIn,
   connectsPublicRepository,
@@ -26,7 +26,7 @@ import {
 import { placeIdOf } from './name-check';
 import { CHANGE_PLACE, NAME_CONTROL, NAME_STATUS_ID, nameStatus } from './name-status';
 import type { WizardContext } from './wizard';
-import { answerList, el, field, note, radioCards, reasonNote, segmented, textInput, type Content, type PageWords, type RadioCard } from './view';
+import { answerList, el, field, note, reasonNote, segmented, textInput, type PageWords } from './view';
 
 const FOLDER_NAME = 'Folder name on GitHub';
 const SEARCH_LABEL = 'Search repositories';
@@ -213,24 +213,28 @@ function usualPlace(ctx: WizardContext): HTMLElement[] {
 
 function ownerChoices(ctx: WizardContext): HTMLElement {
   const { form, organisations, busy } = ctx;
-  const card = (login: string, kind: string, means: string): RadioCard<string> => ({
+  const choice = (login: string, titleNote: string, text: string): RadioChoice => ({
     value: login,
-    title: [el('strong', '', [login]), ` (${kind})`],
-    means,
+    title: login,
+    titleNote,
+    text,
+    checked: login === form.organisation,
+    disabled: busy,
   });
-  const cards = [
-    ...organisations.map(({ login }) => card(login, 'organisation', `${ORGANISATION_MEANS} Always private.`)),
-    ...(form.ownAccount === null ? [] : [card(form.ownAccount, 'your own account', `${OWN_ACCOUNT_MEANS} Private or public, as you choose.`)]),
+  const choices = [
+    ...organisations.map(({ login }) => choice(login, '(organisation)', `${ORGANISATION_MEANS} Always private.`)),
+    ...(form.ownAccount === null ? [] : [choice(form.ownAccount, '(your own account)', `${OWN_ACCOUNT_MEANS} Private or public, as you choose.`)]),
   ];
-  if (cards.length === 0) {
+  if (choices.length === 0) {
     return note('GitHub offers Grillo no place for a new project: no organisation, and not your own account. Use a project that already exists on GitHub instead.', 'warn');
   }
-  return radioCards({ legend: 'Keep it under', name: OWNER_GROUP, cards, current: form.organisation, disabled: busy }, (owner) => {
+  const pick = (owner: string): void => {
     pickOwner(form, owner);
     ctx.clearReason();
     redrawAt(ctx, pickedIn(OWNER_GROUP));
     ctx.nameLeft();
-  });
+  };
+  return radioCards({ legend: 'Keep it under', name: OWNER_GROUP, choices, onChange: pick }).root;
 }
 
 function folderHint(form: ProjectForm): string {
@@ -288,29 +292,27 @@ function visibilityChoices(ctx: WizardContext): HTMLElement[] {
   const { form, busy } = ctx;
   const own = ownedByMember(form);
   const open = own && form.visibility === 'public';
-  const strong = (title: string): Content[] => [el('strong', '', [title])];
-  const group = radioCards(
-    {
-      legend: 'Who can see it',
-      name: VISIBILITY_GROUP,
-      cards: [
-        { value: 'private', title: strong('Private'), means: PRIVATE_MEANS },
-        {
-          value: 'public',
-          title: strong('Public'),
-          means: 'Anyone on the internet can read every meeting transcript, every answer and the PRD.',
-          disabled: !own,
-          describedBy: own ? (open ? PUBLIC_BANNER_ID : undefined) : ALWAYS_PRIVATE_ID,
-        },
-      ],
-      current: open ? 'public' : 'private',
-      disabled: busy,
-    },
-    (visibility) => {
-      pickVisibility(form, visibility);
+  const { root: group, inputs } = radioCards({
+    legend: 'Who can see it',
+    name: VISIBILITY_GROUP,
+    choices: [
+      { value: 'private', title: 'Private', text: PRIVATE_MEANS, checked: !open, disabled: busy },
+      {
+        value: 'public',
+        title: 'Public',
+        text: 'Anyone on the internet can read every meeting transcript, every answer and the PRD.',
+        checked: open,
+        disabled: busy || !own,
+      },
+    ],
+    onChange: (visibility) => {
+      pickVisibility(form, visibility === 'public' ? 'public' : 'private');
       redrawAt(ctx, pickedIn(VISIBILITY_GROUP));
     },
-  );
+  });
+  const [, publicChoice] = inputs;
+  if (open) publicChoice.setAttribute('aria-describedby', PUBLIC_BANNER_ID);
+  if (!own) publicChoice.setAttribute('aria-describedby', ALWAYS_PRIVATE_ID);
   if (open) return [group, publicBanner()];
   if (own) return [group];
   const why = el('p', 'reason', ['A project kept under an organisation is always private. Keep it under your own account first to make it public.']);

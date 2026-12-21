@@ -199,12 +199,11 @@ export function pickVisibility(form: ProjectForm, visibility: RepositoryVisibili
   form.lostOwner = null;
 }
 
-/** Back to the usual owner, Private, and a folder name made from the project name: a typed one would stay on unseen. */
+/** Back to the usual owner, Private, and a folder name made from the project name: another one would stay on unseen. */
 export function useUsualPlace(form: ProjectForm, usual: Login): void {
   pickOwner(form, usual);
   form.placeSettled = false;
   form.placeOpen = false;
-  if (!form.repositoryNameTyped) return;
   form.repositoryNameTyped = false;
   form.repositoryName = suggestedRepositoryName(form.projectName);
 }

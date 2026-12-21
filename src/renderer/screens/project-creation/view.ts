@@ -158,34 +158,6 @@ export function segmented<T extends string>(
   return group;
 }
 
-/** One of the choices of a radio group: its title, and what picking it means. */
-export interface RadioCard<T extends string> {
-  value: T;
-  title: Content[];
-  means: string;
-  disabled?: boolean;
-  /** The element that says more about this choice, or why it cannot be picked. */
-  describedBy?: string;
-}
-
-/** A radio group with a card for each choice, as the prototype's `.choices`; `name` is the group's own on the page. */
-export function radioCards<T extends string>(
-  { legend, name, cards, current, disabled }: { legend: string; name: string; cards: ReadonlyArray<RadioCard<T>>; current: T; disabled: boolean },
-  onPick: (value: T) => void,
-): HTMLFieldSetElement {
-  const choices = cards.map((card) => {
-    const radio = el('input', '');
-    radio.type = 'radio';
-    radio.name = name;
-    radio.checked = card.value === current;
-    radio.disabled = disabled || card.disabled === true;
-    if (card.describedBy !== undefined) radio.setAttribute('aria-describedby', card.describedBy);
-    radio.addEventListener('change', () => onPick(card.value));
-    return el('label', 'choice', [radio, el('span', '', [...card.title, el('br', ''), el('span', 'muted', [card.means])])]);
-  });
-  return el('fieldset', '', [el('legend', '', [legend]), el('div', 'choices', choices)]);
-}
-
 export type Answer = [question: string, answer: Content];
 
 /** Answers with what each of them is about, as the prototype's `.answers`. */

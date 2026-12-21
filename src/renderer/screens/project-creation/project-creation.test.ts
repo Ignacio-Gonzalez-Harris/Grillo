@@ -816,6 +816,20 @@ describe('project creation: where a new project is kept', () => {
     expect(value(root, FOLDER_NAME)).toBe('sample-project-1');
   });
 
+  it('names the folder after the project again on "Use the usual choice again" when it had taken a suggestion under another owner', async () => {
+    const seed = { ...TWO_ORGANISATIONS, repositories: [{ repository: { owner: 'example-org', name: 'sample-project-1' }, permission: 'read' as const, issuesEnabled: true }] };
+    const { root, keepUnder } = await formOf({ seed }, lastProjectIn('example-org-2/waiting-room'));
+    changePlace(root);
+    keepUnder('example-org');
+    await until(() => buttonNamed(root, 'Use sample-project-1-2') !== undefined, 'the suggestion');
+    click(root, 'Use sample-project-1-2');
+
+    click(root, 'Use the usual choice again');
+
+    await walkTo(root, 'Review');
+    expect(text(answersOf(root, WHERE))).toContain('Repositoryexample-org-2/sample-project-1Visibility');
+  });
+
   it('says how the folder is named and where, and the folder follows the project name until it is typed by hand', async () => {
     const { root } = await formOf();
     const hint = () => text(root.querySelector(FOLDER_NAME)?.closest('.card')?.querySelector('.hint'));
