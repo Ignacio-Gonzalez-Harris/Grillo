@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { inviteProblem, matchingRepositories, repositoryToConnect, suggestedRepositoryName } from './form';
+import {
+  inviteProblem,
+  matchingRepositories,
+  nameProject,
+  newProjectForm,
+  repositoryToConnect,
+  suggestedRepositoryName,
+  withGitHubAnswers,
+} from './form';
 
 describe('the new-project form', () => {
   it.each([
@@ -39,6 +47,28 @@ describe('the new-project form', () => {
   it('suggests a repository name from the project name', () => {
     expect(suggestedRepositoryName('  Sample project 1 ')).toBe('sample-project-1');
     expect(suggestedRepositoryName('Sample: project (2)!')).toBe('sample-project-2');
+  });
+
+  it('keeps a folder name typed by hand when the project is renamed, until that folder name is taken', () => {
+    const form = { ...newProjectForm(['example-org'], null), repositoryName: 'my-own-name', repositoryNameTyped: true };
+
+    nameProject(form, 'Sample project 1');
+    expect(form.repositoryName).toBe('my-own-name');
+
+    form.nameCheck = { place: 'example-org/my-own-name', state: 'taken', suggestion: null };
+    nameProject(form, 'Sample project 2');
+    expect(form.repositoryName).toBe('sample-project-2');
+  });
+
+  it.each([
+    ['still on offer', ['other-org', 'example-org'], 'example-org', 'public'],
+    ['gone after signing in as somebody else', ['other-org'], 'other-org', 'private'],
+  ])('when GitHub is connected again, an owner %s', (_case, organisations, organisation, visibility) => {
+    const form = { ...newProjectForm(['example-org'], null), visibility: 'public' as const, projectName: 'Sample project 1' };
+
+    const again = withGitHubAnswers(form, { organisations, ownAccount: null, repositories: [] });
+
+    expect(again).toMatchObject({ organisation, visibility, projectName: 'Sample project 1' });
   });
 
   it.each([

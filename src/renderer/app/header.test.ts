@@ -383,6 +383,15 @@ describe('the header: the page title row', () => {
     shell?.navigate('sample-own');
     expect(root.querySelector('.page-head')?.children).toHaveLength(0);
   });
+
+  it('draws none under the slim header, which names the page already', () => {
+    const steps = screen('sample-steps', { mount: vi.fn((_el, _params, context: ShellContext) => context.setHeader?.({ variant: 'wizard', title: 'New project' })) });
+    const root = start(registry(steps), fakeGrillo().grillo);
+
+    shell?.navigate('sample-steps');
+
+    expect(root.querySelector('.page-head')?.children).toHaveLength(0);
+  });
 });
 
 /** The stylesheets the header runs under in the app: the tokens, the glass components and the shell's own. */

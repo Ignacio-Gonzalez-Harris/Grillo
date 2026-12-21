@@ -11,7 +11,7 @@ import { createMemorySettings } from '../../../main/store/memory/settings';
 import { createGrilloApi } from '../../../preload/bridge';
 import type { StartAgentRequest } from '../../../shared/agents';
 import type { IdentityResult } from '../../../shared/tools';
-import type { ScreenParams, ShellContext } from '../../app/screens';
+import type { HeaderRequest, ScreenParams, ShellContext } from '../../app/screens';
 import * as projects from '../projects/index';
 import * as newProject from './index';
 
@@ -72,10 +72,12 @@ export function app(options: AppOptions = {}) {
   const root = document.createElement('div');
   document.body.append(root);
   let close: (() => void) | undefined;
+  let header: HeaderRequest | null = null;
   /** Leaves the open screen, as the shell does, and opens the next when it is one of these two. */
   function show(screenId: string, params: ScreenParams = {}): void {
     close?.();
     close = undefined;
+    header = null;
     const next = [projects, newProject].find(({ id }) => id === screenId);
     if (next) close = next.mount(root, params, shell);
   }
@@ -86,6 +88,9 @@ export function app(options: AppOptions = {}) {
     agentTabHeader: () => undefined,
     onAgentTabs: () => () => undefined,
     showProject: () => undefined,
+    setHeader: (request) => {
+      header = request;
+    },
   };
   return {
     store,
@@ -94,6 +99,8 @@ export function app(options: AppOptions = {}) {
     asked,
     navigate,
     root,
+    /** The slim header the open screen asked for: its title, where the member is, and its Close; null when it asked for none. */
+    wizardHeader: () => (header?.variant === 'wizard' ? header : null),
     /** Opens the New project screen: on its first step, or on the project its params name. */
     async open(params: ScreenParams = {}) {
       show(newProject.id, params);
@@ -123,30 +130,40 @@ export function type(scope: ParentNode, selector: string, value: string): void {
   field.dispatchEvent(new Event('input'));
 }
 
-export type Page = 'Where' | 'Structure' | 'People' | 'Idea' | 'Review';
-const PAGES: readonly Page[] = ['Where', 'Structure', 'People', 'Idea', 'Review'];
-/** The page of the guided steps on screen: the step the stepper marks, or the review page, or null off the steps. */
-export const pageNow = (root: HTMLElement): Page | null => {
-  if (root.querySelector('.review') !== null) return 'Review';
-  return (text(root.querySelector('.stepper [aria-current="step"]')) as Page) || null;
-};
-export const onWhere = (root: HTMLElement) => pageNow(root) === 'Where';
-/** Presses Next until the page shows; a Next that stays put is a failure of the test that asked for this walk. */
-export function walkTo(root: HTMLElement, page: Page): void {
+export type Page = 'Idea' | 'People' | 'Where it is kept' | 'Review';
+export const PAGES: readonly Page[] = ['Idea', 'People', 'Where it is kept', 'Review'];
+/** The step on screen, as the strip of steps marks it; null off the steps, the PRD sections included. */
+export const pageNow = (root: HTMLElement): Page | null =>
+  (text(root.querySelector('.stepper [aria-current="step"]')).replace(/^\d+ /, '') as Page) || null;
+export const onFirstStep = (root: HTMLElement) => pageNow(root) === 'Idea';
+/**
+ * Presses Next until the page shows. Next may wait for GitHub to say whether the name is free; one that stays put is a
+ * failure of the test that asked for this walk.
+ */
+export async function walkTo(root: HTMLElement, page: Page): Promise<void> {
   while (pageNow(root) !== page) {
     const before = pageNow(root);
     if (before === null || PAGES.indexOf(before) > PAGES.indexOf(page)) throw new Error(`Cannot walk from ${before} to ${page}`);
     click(root, 'Next');
-    if (pageNow(root) === before) throw new Error(`Next stayed on ${before}: ${text(root.querySelector('.note.err'))}`);
+    await until(() => pageNow(root) !== before, `Next to leave ${before}`);
   }
+}
+/** Opens a finished step from the strip. */
+export function openStep(root: HTMLElement, page: Page): void {
+  const link = [...root.querySelectorAll<HTMLButtonElement>('.stepper button')].find((step) => text(step).includes(page));
+  if (!link) throw new Error(`${page} is not a link in: ${text(root.querySelector('.stepper'))}`);
+  link.click();
 }
 export const PROJECT_NAME = 'input[aria-label="Project name"]';
 export const REPOSITORY_NAME = 'input[aria-label="Repository name"]';
-export const THE_IDEA = 'textarea[aria-label="The idea"]';
-/** From Where on a new repository: names it, gives the idea and stops on the review page. */
-export function fillNewProject(root: HTMLElement, name = 'sample-project-1'): void {
-  type(root, REPOSITORY_NAME, name);
-  walkTo(root, 'Idea');
+export const THE_IDEA = 'textarea[aria-label="Describe the idea"]';
+/** Fills in step 1: the project's name and the idea. */
+export function describeProject(root: HTMLElement, name = 'Sample project 1'): void {
+  type(root, PROJECT_NAME, name);
   type(root, THE_IDEA, IDEA);
-  walkTo(root, 'Review');
+}
+/** From step 1: fills it in and goes on to the review page, with a new repository. */
+export async function fillNewProject(root: HTMLElement, name?: string): Promise<void> {
+  describeProject(root, name);
+  await walkTo(root, 'Review');
 }

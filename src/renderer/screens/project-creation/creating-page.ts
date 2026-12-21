@@ -10,7 +10,7 @@ import { el, note, pageActions, pageHead, plainReason } from './view';
 
 export interface CreatingActions {
   busy: boolean;
-  /** Back to the Where step; offered only while nothing has been created, so the answers can still change. */
+  /** Back to the step Where it is kept; offered only while nothing has been created, so the answers can still change. */
   backToWhere(): void;
   openMap(project: ProjectId): void;
   openAgent(agentId: AgentId): void;
@@ -55,7 +55,7 @@ export function creatingPage(creation: Creation, actions: CreatingActions): HTML
     parts.push(
       pageActions([
         created === null
-          ? button('Back to Where', { disabled: busy, onClick: actions.backToWhere })
+          ? button('Back to Where it is kept', { disabled: busy, onClick: actions.backToWhere })
           : button('Open the map', { disabled: busy, onClick: () => actions.openMap(created) }),
         button('Try again', { variant: 'primary', disabled: busy, onClick: actions.tryAgain }),
       ]),

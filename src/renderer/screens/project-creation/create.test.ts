@@ -3,7 +3,7 @@ import { createMemoryStore } from '../../../main/store/memory';
 import { DEFAULT_PRD_STRUCTURE } from '../../../main/store/defaults';
 import type { Store } from '../../../main/store/store';
 import type { GrilloApi } from '../../../shared/ipc';
-import { REGENERATE_COMMAND, regenerateMessage, startCreation, type ProjectDraft } from './create';
+import { IDEA_WHERE, REGENERATE_COMMAND, regenerateMessage, startCreation, type ProjectDraft } from './create';
 import { LAST_MEMBERSHIP_KEY, prefilledFrom, readLastMembership } from './membership';
 
 // Made-up organisations, people and documents only.
@@ -30,18 +30,23 @@ const draft = (overrides: Partial<ProjectDraft> = {}): ProjectDraft => ({
   structure: DEFAULT_PRD_STRUCTURE,
   invites: [],
   membership: { role: 'Sample role A', domains: ['product'] },
-  idea: { kind: 'pasted-text', text: 'Sample idea.' },
-  attachments: [],
+  idea: { kind: 'pasted-text', where: IDEA_WHERE, text: 'Sample idea.' },
+  files: [],
   ...overrides,
 });
 
 describe('creating a project', () => {
-  it('saves each attached document as a further source after the idea, and still points the agent at S1', async () => {
+  it('saves each added file as a further source after the idea, as the kind it is marked, and still points the agent at S1', async () => {
     const store = createMemoryStore({ now: () => NOW });
     const { grillo, starts } = fakeGrillo();
     const creation = startCreation(
       { store, grillo, now: () => NOW },
-      draft({ attachments: [{ name: 'sample-notes-1.txt', text: 'Sample notes 1.' }, { name: 'sample-notes-2.md', text: 'Sample notes 2.' }] }),
+      draft({
+        files: [
+          { kind: 'document', where: 'sample-notes-1.txt', text: 'Sample notes 1.' },
+          { kind: 'meeting', where: 'sample-call-2.vtt', text: 'Sample call 2.' },
+        ],
+      }),
     );
 
     await creation.run(() => undefined);
@@ -49,9 +54,9 @@ describe('creating a project', () => {
     expect((await store.listSources(PROJECT)).map(({ code, kind, where, text }) => ({ code, kind, where, text }))).toEqual([
       { code: 'S1', kind: 'pasted-text', where: 'the idea, given when the project was created', text: 'Sample idea.' },
       { code: 'S2', kind: 'document', where: 'sample-notes-1.txt', text: 'Sample notes 1.' },
-      { code: 'S3', kind: 'document', where: 'sample-notes-2.md', text: 'Sample notes 2.' },
+      { code: 'S3', kind: 'meeting', where: 'sample-call-2.vtt', text: 'Sample call 2.' },
     ]);
-    expect(creation.steps.map((step) => step.label)).toContain('The attached documents saved as sources S2 and S3');
+    expect(creation.steps.map((step) => step.label)).toContain('The added files saved as sources S2 and S3');
     expect(starts).toEqual([expect.objectContaining({ firstMessage: '/grillo-wayfinder .grillo/sources/S1.md' })]);
   });
 

@@ -14,5 +14,6 @@ export function mount(el: HTMLElement, params: ScreenParams, shell: ShellContext
     store: createStoreClient(shell.grillo),
     grillo: shell.grillo,
     navigate: shell.navigate,
+    setHeader: shell.setHeader,
   });
 }

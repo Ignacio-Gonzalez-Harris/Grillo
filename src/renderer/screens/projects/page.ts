@@ -75,7 +75,8 @@ const HOW_GRILLO_WORKS = ['Describe your idea', 'Answer questions with your team
 const NOT_CONNECTED_REASON_ID = 'projects-not-connected';
 const INVITATIONS_TITLE_ID = 'projects-invitations';
 
-const NOT_CONNECTED_DETAILS: Record<IdentityFailure, string> = {
+/** What Grillo saw, for Technical details, while GitHub is not connected. */
+export const NOT_CONNECTED_DETAILS: Record<IdentityFailure, string> = {
   'not-installed': 'GitHub’s command-line tool (gh) was not found on this laptop.',
   'signed-out': 'GitHub’s command-line tool (gh) is not signed in to GitHub.',
   failed: 'GitHub’s command-line tool (gh) did not say who is signed in to GitHub.',

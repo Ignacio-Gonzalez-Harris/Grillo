@@ -1,8 +1,8 @@
 /**
  * Small DOM parts of the New project screen, with the prototype's class names (styled by project-creation.css).
  */
-import { button } from '../../theme/components';
-import { FORM_STEPS, STEP_NAMES, type FormStep } from './form';
+import { button, pageTitle, TICK } from '../../theme/components';
+import { STEP_NAMES, STEPS, type FormStep, type Step } from './form';
 
 export type Content = Node | string;
 
@@ -43,21 +43,50 @@ export function pageHead(title: string, lead: string, badge?: HTMLElement): HTML
   return el('div', 'page-head', [badge ? el('div', 'row', [heading, badge]) : heading, el('p', '', [lead])]);
 }
 
-/** Which step of four this is, or the review page once all four are done. */
-export function stepProgress(current: FormStep | 'review'): HTMLDivElement {
-  const at = current === 'review' ? FORM_STEPS.length : FORM_STEPS.indexOf(current);
-  const steps = el(
-    'ol',
-    'stepper',
-    FORM_STEPS.map((step, index) => {
-      const item = el('li', index < at ? 'done' : '', [STEP_NAMES[step]]);
-      if (index === at) item.setAttribute('aria-current', 'step');
-      return item;
-    }),
-  );
-  steps.setAttribute('aria-label', 'Steps');
-  const line = current === 'review' ? 'Last check before Grillo starts' : `Step ${at + 1} of ${FORM_STEPS.length}`;
-  return el('div', 'step-progress', [el('p', 'small muted m0', [line]), steps]);
+/** A page's title and the line under it. */
+export interface PageWords {
+  title: string;
+  lead: string;
+}
+
+export interface StepStrip {
+  current: Step;
+  /** True once every step has been filled in: each of them is a link then, not only the ones before this one. */
+  allFinished: boolean;
+  disabled: boolean;
+  open(step: FormStep): void;
+}
+
+function finishedStep(step: FormStep, { disabled, open }: StepStrip): HTMLLIElement {
+  const tick = el('span', '', [TICK]);
+  tick.setAttribute('aria-hidden', 'true');
+  const link = el('button', 'step-link', [tick, STEP_NAMES[step], el('span', 'visually-hidden', [' (done; open this step)'])]);
+  link.type = 'button';
+  link.disabled = disabled;
+  link.addEventListener('click', () => open(step));
+  return el('li', 'done', [link]);
+}
+
+/** The strip of steps: a finished one is a link back to it, the others are numbered words. */
+function stepper(strip: StepStrip): HTMLOListElement {
+  const at = STEPS.indexOf(strip.current);
+  const steps = STEPS.map((step, index) => {
+    const finished = index < at || (strip.allFinished && index !== at);
+    if (finished && step !== 'review') return finishedStep(step, strip);
+    const item = el('li', '', [`${index + 1} ${STEP_NAMES[step]}`]);
+    if (index === at) item.setAttribute('aria-current', 'step');
+    return item;
+  });
+  const list = el('ol', 'stepper', steps);
+  list.setAttribute('aria-label', 'Steps of New project');
+  return list;
+}
+
+/** The top of a step's page: the strip of steps, the title and what the step is for. */
+export function stepTitle(strip: StepStrip, { title, lead }: PageWords): HTMLDivElement {
+  const row = pageTitle({ title, sub: lead });
+  row.prepend(stepper(strip));
+  return row;
 }
 
 /** The buttons under a page, pushed to the right; `leading` ones stay at the left. */
@@ -138,9 +167,9 @@ function tagColour(domain: string): string {
   return `d${hash + 1}`;
 }
 
-/** A domain or file tag; with `onRemove` it carries a "×" that removes it. */
-export function tag(text: string, onRemove?: () => void, tone?: 'none'): HTMLSpanElement {
-  const element = el('span', `tag ${tone ?? tagColour(text)}`, [text]);
+/** A domain tag; with `onRemove` it carries a "×" that removes it. */
+export function tag(text: string, onRemove?: () => void): HTMLSpanElement {
+  const element = el('span', `tag ${tagColour(text)}`, [text]);
   if (onRemove) {
     const remove = el('button', 'tag-remove', ['×']);
     remove.type = 'button';
@@ -151,21 +180,20 @@ export function tag(text: string, onRemove?: () => void, tone?: 'none'): HTMLSpa
   return element;
 }
 
-/** A hidden file picker opened by a visible button; `onFiles` gets the picked files. */
+/** A hidden picker of any number of files, and the visible button that opens it; `onFiles` gets the picked files. */
 export function filePicker(
   label: string,
-  options: { accept: string; multiple: boolean; disabled: boolean; onFiles: (files: File[]) => void },
-): HTMLElement[] {
+  options: { accept: string; disabled: boolean; onFiles: (files: File[]) => void },
+): { open: HTMLButtonElement; input: HTMLInputElement } {
   const input = document.createElement('input');
   input.type = 'file';
   input.className = 'file-input';
   input.accept = options.accept;
-  input.multiple = options.multiple;
+  input.multiple = true;
   input.setAttribute('aria-label', label);
   input.addEventListener('change', () => {
     options.onFiles([...(input.files ?? [])]);
     input.value = '';
   });
-  const open = button(label, { small: true, disabled: options.disabled, onClick: () => input.click() });
-  return [open, input];
+  return { open: button(label, { disabled: options.disabled, onClick: () => input.click() }), input };
 }

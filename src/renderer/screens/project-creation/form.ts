@@ -1,20 +1,29 @@
 /**
- * The new-project form behind the guided steps (prototype `screen-project-creation`, Where to Idea): what the member
- * has filled in, what each step still needs, and the draft the creation steps run from.
+ * The new-project form behind the guided steps (prototype `screen-project-creation`, Idea to Where it is kept): what
+ * the member has filled in, what each step still needs, and the draft the creation steps run from.
  */
 import { DEFAULT_PRD_STRUCTURE } from '../../../main/store/defaults';
+import { PROJECT_NAME_MAX_LENGTH, projectNameIn } from '../../../main/store/project-name';
 import type { Login, Permission, PrdStructure, ProjectId, RepositoryAccess, RepositoryRef, RepositoryVisibility } from '../../../main/store/types';
-import type { Attachment, ProjectDraft, RepositoryChoice } from './create';
+import type { AddedFile } from './added-files';
+import { IDEA_WHERE, type IdeaPart, type ProjectDraft, type RepositoryChoice } from './create';
 import { cleanDomains, prefilledFrom, type LastMembership } from './membership';
+import { placeIdOf, type NameCheck } from './name-check';
 import { structureProblem } from './structure';
 
 export type RepositoryMode = 'new' | 'connect';
-export type IdeaFormat = 'text' | 'transcript';
 
-/** The four guided steps, the same for both ways in; only Where differs. */
-export type FormStep = 'where' | 'structure' | 'people' | 'idea';
-export const FORM_STEPS: readonly FormStep[] = ['where', 'structure', 'people', 'idea'];
-export const STEP_NAMES: Record<FormStep, string> = { where: 'Where', structure: 'Structure', people: 'People', idea: 'Idea' };
+/** The steps that ask something, in order; the review comes after them. */
+export type FormStep = 'idea' | 'people' | 'where';
+export const FORM_STEPS: readonly FormStep[] = ['idea', 'people', 'where'];
+
+export type Step = FormStep | 'review';
+export const STEPS: readonly Step[] = [...FORM_STEPS, 'review'];
+export const STEP_NAMES: Record<Step, string> = { idea: 'Idea', people: 'People', where: 'Where it is kept', review: 'Review' };
+
+/** The pages whose answers go into the project: the steps, and the PRD sections, which the review opens. */
+export type AnswerPage = FormStep | 'sections';
+const ANSWER_PAGES: readonly AnswerPage[] = [...FORM_STEPS, 'sections'];
 
 /** What Grillo knows of the member's access to the repository to connect. */
 export type Access =
@@ -35,9 +44,12 @@ export interface ProjectForm {
   ownAccount: Login | null;
   /** Chosen for the own account only; an organisation's repository is always private. */
   visibility: RepositoryVisibility;
+  /** The project's folder name on GitHub. */
   repositoryName: string;
   /** True once the member typed a repository name: the project name stops suggesting one. */
   repositoryNameTyped: boolean;
+  /** The last answer about a place on GitHub; read it with `nameCheckOf`, which knows whether it is still about this one. */
+  nameCheck: NameCheck | null;
   /** What the member typed in the repository search. */
   connectSearch: string;
   /** `<owner>/<repo>` to connect: picked from the list, or typed in full in the search. */
@@ -46,17 +58,13 @@ export interface ProjectForm {
   /** `default`, or the id of the earlier project whose structure the member started from. */
   structureFrom: string;
   structure: PrdStructure;
-  /** The connect state shows the structure folded until the member presses Edit. */
-  structureOpen: boolean;
   invites: Login[];
   role: string;
   domains: string[];
   /** The project the role and domains were pre-filled from; null when nothing was pre-filled. */
   prefilledFrom: ProjectId | null;
-  ideaFormat: IdeaFormat;
   ideaText: string;
-  transcript: string;
-  attachments: Attachment[];
+  files: AddedFile[];
 }
 
 export function newProjectForm(organisations: readonly Login[], last: LastMembership | null, ownAccount: Login | null = null): ProjectForm {
@@ -68,20 +76,41 @@ export function newProjectForm(organisations: readonly Login[], last: LastMember
     visibility: 'private',
     repositoryName: '',
     repositoryNameTyped: false,
+    nameCheck: null,
     connectSearch: '',
     connectTo: '',
     access: { state: 'unchecked' },
     structureFrom: DEFAULT_STRUCTURE_CHOICE,
     structure: structuredClone(DEFAULT_PRD_STRUCTURE),
-    structureOpen: true,
     invites: [],
     role: last?.role ?? '',
     domains: [...(last?.domains ?? [])],
     prefilledFrom: prefilledFrom(last),
-    ideaFormat: 'text',
     ideaText: '',
-    transcript: '',
-    attachments: [],
+    files: [],
+  };
+}
+
+/** What GitHub says about the member, as the form needs it. */
+export interface GitHubAnswers {
+  organisations: readonly Login[];
+  ownAccount: Login | null;
+  repositories: readonly RepositoryAccess[];
+}
+
+/**
+ * The same answers after GitHub was asked again, which may be under another account by now: an owner no longer on offer
+ * gives way to the usual one, and what was known of a place or of an access is asked afresh.
+ */
+export function withGitHubAnswers(form: ProjectForm, { organisations, ownAccount, repositories }: GitHubAnswers): ProjectForm {
+  const offered = [...organisations, ...(ownAccount === null ? [] : [ownAccount])];
+  const kept = form.organisation !== '' && offered.includes(form.organisation);
+  return {
+    ...form,
+    ownAccount,
+    nameCheck: null,
+    access: form.connectTo === '' ? form.access : accessIn(repositories, form.connectTo),
+    ...(kept ? {} : { organisation: offered[0] ?? '', visibility: 'private' }),
   };
 }
 
@@ -100,16 +129,59 @@ export function suggestedRepositoryName(projectName: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
+/**
+ * Takes the project name as it is typed. The folder name follows it until the member typed one of their own; when
+ * that one is taken it follows again, since another project name is one of the two ways out.
+ */
+export function nameProject(form: ProjectForm, projectName: string): void {
+  if (placeTaken(form)) form.repositoryNameTyped = false;
+  form.projectName = projectName;
+  if (!form.repositoryNameTyped) form.repositoryName = suggestedRepositoryName(projectName);
+}
+
+/** The place the new project would get on GitHub; null while the answers name none, or name an existing one. */
+export function placeOf(form: ProjectForm): RepositoryRef | null {
+  const name = form.repositoryName.trim();
+  return form.mode === 'new' && form.organisation !== '' && REPOSITORY_NAME.test(name) ? { owner: form.organisation, name } : null;
+}
+
+/** What is known of the place the answers name now; null when nobody asked about it. */
+export function nameCheckOf(form: ProjectForm): NameCheck | null {
+  const place = placeOf(form);
+  return place !== null && form.nameCheck?.place === placeIdOf(place) ? form.nameCheck : null;
+}
+
+export function placeTaken(form: ProjectForm): boolean {
+  return nameCheckOf(form)?.state === 'taken';
+}
+
+/** True while the place the answers name has had no answer yet. */
+export function nameCheckDue(form: ProjectForm): boolean {
+  const check = nameCheckOf(form);
+  return placeOf(form) !== null && (check === null || check.state === 'checking');
+}
+
 /** The repository to connect, from what the member typed (`owner/repo`, spaces around it ignored); null if malformed. */
 export function repositoryToConnect(typed: string): RepositoryRef | null {
   const match = REPOSITORY_ID.exec(typed.trim());
   return match ? { owner: match[1], name: match[2] } : null;
 }
 
+/** The entry of the member's list for this `<owner>/<repo>`, whatever the case it is written in. */
+export function listedRepository(repositories: readonly RepositoryAccess[], id: ProjectId): RepositoryAccess | undefined {
+  return repositories.find(({ repository }) => placeIdOf(repository).toLowerCase() === id.toLowerCase());
+}
+
+/** The access the member's list gives to a repository; unchecked for one it does not hold. */
+export function accessIn(repositories: readonly RepositoryAccess[], id: ProjectId): Access {
+  const listed = listedRepository(repositories, id);
+  return listed ? { state: 'known', permission: listed.permission, isPublic: listed.isPublic !== false } : { state: 'unchecked' };
+}
+
 /** The repositories whose `owner/name` holds what was searched, whatever the case; all of them for an empty search. */
 export function matchingRepositories(repositories: readonly RepositoryAccess[], search: string): RepositoryAccess[] {
   const wanted = search.trim().toLowerCase();
-  return repositories.filter(({ repository }) => `${repository.owner}/${repository.name}`.toLowerCase().includes(wanted));
+  return repositories.filter(({ repository }) => placeIdOf(repository).toLowerCase().includes(wanted));
 }
 
 /** Why this login cannot go on the invite list, or null when it can. */
@@ -136,11 +208,20 @@ export function canInvite(form: ProjectForm): boolean {
   return form.mode === 'new' || (form.access.state === 'known' && form.access.permission === 'admin');
 }
 
-export function ideaOf(form: ProjectForm): string {
-  return form.ideaFormat === 'text' ? form.ideaText : form.transcript;
+/** The two things step 1 asks for. */
+export type IdeaField = 'name' | 'idea';
+export type IdeaReasons = Partial<Record<IdeaField, string>>;
+
+/** Why step 1 cannot be left, for each of its fields. */
+export function ideaReasons(form: ProjectForm): IdeaReasons {
+  const reasons: IdeaReasons = {};
+  if (form.projectName.trim() === '') reasons.name = 'Give your project a name.';
+  else if (projectNameIn(form.projectName) === null) reasons.name = `Keep the name to ${PROJECT_NAME_MAX_LENGTH} characters at most.`;
+  if (form.ideaText.trim() === '' && form.files.length === 0) reasons.idea = 'Describe the idea in a few sentences, or add a file that holds it.';
+  return reasons;
 }
 
-function whereProblem(form: ProjectForm): string | null {
+function whereReason(form: ProjectForm): string | null {
   if (form.mode === 'connect') return repositoryToConnect(form.connectTo) === null ? NO_REPOSITORY_PICKED : null;
   if (form.organisation === '') return 'Pick the owner of the new repository.';
   if (!REPOSITORY_NAME.test(form.repositoryName.trim())) {
@@ -149,26 +230,25 @@ function whereProblem(form: ProjectForm): string | null {
   return null;
 }
 
-/** What stops the member from leaving this step with Next, said for the member; null when nothing does. */
-export function stepProblem(form: ProjectForm, step: FormStep): string | null {
-  switch (step) {
-    case 'where':
-      return whereProblem(form);
-    case 'structure':
-      return structureProblem(form.structure);
-    case 'people':
-      return null;
-    case 'idea':
-      return ideaOf(form).trim() === '' ? 'Give the idea: write it, or paste or upload a transcript.' : null;
-  }
+/** The one reason a page other than the first shows beside the control that caused it; null when it has none. */
+export function pageReason(form: ProjectForm, page: AnswerPage): string | null {
+  if (page === 'where') return whereReason(form);
+  if (page === 'sections') return structureProblem(form.structure);
+  return null;
 }
 
-/** The earliest step that still has a problem; null when the project can be created. */
-export function firstStepWithProblem(form: ProjectForm): FormStep | null {
-  return FORM_STEPS.find((step) => stepProblem(form, step) !== null) ?? null;
+/** True when the member cannot go on from this page as it is. */
+export function isBlocked(form: ProjectForm, page: AnswerPage): boolean {
+  if (page === 'idea') return Object.keys(ideaReasons(form)).length > 0 || placeTaken(form);
+  return pageReason(form, page) !== null || (page === 'where' && placeTaken(form));
 }
 
-/** What the creation steps run from; call only once `firstStepWithProblem` is null. */
+/** The earliest page the member cannot go on from; null when the project can be created. */
+export function firstBlockedPage(form: ProjectForm): AnswerPage | null {
+  return ANSWER_PAGES.find((page) => isBlocked(form, page)) ?? null;
+}
+
+/** What the creation steps run from; call only once `firstBlockedPage` is null. */
 export function draftOf(form: ProjectForm): ProjectDraft {
   const repository: RepositoryChoice =
     form.mode === 'new'
@@ -180,19 +260,16 @@ export function draftOf(form: ProjectForm): ProjectDraft {
           },
         }
       : { connectRepository: repositoryToConnect(form.connectTo) as RepositoryRef };
-  const text = form.ideaFormat === 'text';
+  const files = form.files.map(({ name, text, kind }): IdeaPart => ({ kind, where: name, text }));
+  const parts: IdeaPart[] = form.ideaText.trim() === '' ? files : [{ kind: 'pasted-text', where: IDEA_WHERE, text: form.ideaText }, ...files];
+  const [idea, ...others] = parts;
   return {
     repository,
-    projectName: form.mode === 'new' ? form.projectName.trim() : '',
+    projectName: form.projectName.trim(),
     structure: { sections: form.structure.sections.map(({ name, note }) => ({ name: name.trim(), note: note.trim() })) },
     invites: canInvite(form) ? [...form.invites] : [],
     membership: { role: form.role.trim(), domains: cleanDomains(form.domains) },
-    idea: { kind: text ? 'pasted-text' : 'meeting', text: ideaOf(form) },
-    attachments: text ? [...form.attachments] : [],
+    idea,
+    files: others,
   };
-}
-
-/** Each picked file as text, with its name. */
-export async function attachmentsFrom(files: readonly File[]): Promise<Attachment[]> {
-  return Promise.all(files.map(async (file) => ({ name: file.name, text: await file.text() })));
 }
