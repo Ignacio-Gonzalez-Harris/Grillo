@@ -10,7 +10,7 @@ and the screen below it.
 - **The header**, left to right: the Grillo logo and "Grillo"; in a project, a button with the project's name and
   one pill, "Private", "Public · anyone can read it" or "Closed · read-only" (a closed project reads closed whatever
   its visibility); then, on the right, your name (hover over it for your GitHub name), Help and Settings.
-  - **The project button** opens the project list (where you open, create or join a project). It shows the name the
+  - **The project button** opens Projects (where you open, create or join a project). It shows the name the
     store gives the project; until the store answers, or when it cannot, it shows `<owner>/<repo>` and no pill, so a
     pill is only ever one the store confirmed. A very long name is cut short with "…". In a narrow window the
     header wraps onto more lines rather than letting anything overlap; the pill always keeps its words. The window
@@ -19,14 +19,14 @@ and the screen below it.
   - **Settings** opens the Settings page (see The Settings page, below) and **Help** opens the support agent
     (until the Help panel is built). Each is marked as the current page while its screen is open.
   - **Four headers.** On the very first start, until set-up is finished: the logo and "Grillo" only, and no agent tabs.
-    With no project open, in the project list, and on an agent's page that names no project: your name,
+    With no project open, on the Projects page, and on an agent's page that names no project: your name,
     Help and Settings, but no project button. In the New project steps, once that screen uses it: a slim header
     with the title, "Step n of 4" and Close, and no agent tabs (a screen that asks for it without its own words shows
-    its title, and Close opens the project list). In a project: everything.
+    its title, and Close opens Projects). In a project: everything.
 - **The navigation row** shows only inside an open project, on every one of its screens (Settings, Help and an agent's
   page included). It leads to the project's pages, always in the order Home, Tickets, Map, Meeting, PRD, People; a page
   shows once it is built, so today the row reads Tickets, Map, PRD. The open page is marked, and answering a ticket
-  marks Tickets. There is no row on a first run, in the project list, in the New project steps, or on any screen while
+  marks Tickets. There is no row on a first run, on the Projects page, in the New project steps, or on any screen while
   no project is open.
   - **Tickets** carries the number of open tickets that are with you (taken by you or sent to you), and nothing at zero
     or when GitHub cannot be read. It is read when a project opens, when you open a page of the row, and on Refresh.
@@ -35,19 +35,18 @@ and the screen below it.
   - **Refresh**, on the right, loads the open page again as it was first opened and reads the pills again. Text you
     typed on the page and did not save is gone, as when you leave the page. **Updated … ago** beside it says how long
     ago the page was loaded; a window narrower than 760 pixels leaves it out.
-- **With no project open**, "← Projects" above the screen's title opens the project list; a screen that needs a project
+- **With no project open**, "← Projects" above the screen's title opens Projects; a screen that needs a project
   says "No project is open. Choose one under Projects …". In a project, press the project button in the header.
-  Where this run-book says "the Project tab" it means the project list, and "the Map tab", "the Tickets tab" and "the
-  PRD tab" are the items of the navigation row.
+  Where this run-book says "the Map tab", "the Tickets tab" and "the PRD tab" it means the items of the navigation row.
 - **The agent tabs** sit in their own row under the navigation: one tab per running agent, then "+". With many agents
   the tabs scroll sideways. A screen whose own story has not landed yet says "<name> is not built yet."
 - **The screen's title** sits in a row above the screen, no longer in the header.
 - **Which screen Grillo opens on** is explained under Setup, Where Grillo opens, below.
-- **The current project** is the one you opened last in this window: opening a project (from the project list, a
+- **The current project** is the one you opened last in this window: opening a project (from Projects, a
   link such as Open the map, or a meeting agent's tab) makes it current. The header's project button names it,
   and the navigation row and "+" open on it, so with two projects open you never see one project's map, tickets or
-  PRD while working in the other. Settings opened from a project stays in it. The project list stands outside any
-  project. An agent's page names no project in the header, unless it says which one it works for (a meeting agent's
+  PRD while working in the other. Settings opened from a project stays in it. Projects and the New project steps stand
+  outside any project. An agent's page names no project in the header, unless it says which one it works for (a meeting agent's
   page does); its navigation row leads to the current project. Before you have opened a project, "+" and Support work
   in the project opened last on this laptop.
 - **Agent tabs** are named "kind · ticket": "Interview · Sample ticket 1" for an interview (grilling) agent, "Research · Sample ticket 5" and the like for the other kinds, and only the name you typed for a generic agent ("Sample customer email"). They follow the agent when it
@@ -83,7 +82,7 @@ and the screen below it.
   starts (for work that outlives the screen; it may return a cleanup function), and `shell.onAgentTabs(listener)`
   tells it the agent tabs now and after every change, once each tab's header slot (`shell.agentTabHeader(id)`)
   exists. A screen may also export `header` (`first-run`, `app`, `wizard` or `project`; default `app` for the
-  project list, `project` for the rest), `navItem` (the item of the navigation row it belongs to, or `settings` or
+  Projects page and the New project steps, `project` for the rest), `navItem` (the item of the navigation row it belongs to, or `settings` or
   `help` for those header buttons, marked while it is open; a screen registered as `home`, `tickets`, `map`,
   `meeting`, `prd` or `people` is that item's own page, and its item appears with it) and `ownPageTitle: true` once
   it draws its own page title row (until then the shell draws one). While open, `shell.setHeader?.(...)` changes its header, such as
@@ -120,8 +119,8 @@ is on GitHub. It holds no credentials: it only asks each tool about its own sign
   folder's `settings.json`. A setting that cannot be read, or holds anything but `true`, counts as a first launch, and
   so does the first start of a member who used Grillo before this setting existed.
 - **Every later start** runs the same checks while the screen says "Checking your setup…". Everything passing opens
-  Project. Anything failing opens the setup check, which shows what is wrong; that includes a check that itself fails.
-  The setting stays stored, so the next passing start opens Project again.
+  Projects. Anything failing opens the setup check, which shows what is wrong; that includes a check that itself fails.
+  The setting stays stored, so the next passing start opens Projects again.
 - **A tab you press while the check runs** stays open: the check's answer does not move you.
 - **To see the setup check again**, start over as a first launch; what it checks is also on the Settings page.
 - **To start over as a first launch**, close Grillo and delete `setupFinished` from `settings.json`.
@@ -139,7 +138,7 @@ is on GitHub. It holds no credentials: it only asks each tool about its own sign
 - **Your GitHub account** shows your login, name and email once gh is signed in. No email means gh may not read it
   yet: the row shows `gh auth refresh -h github.com -s user:email`; run it once in a terminal, approve it in your
   browser, then press "Check again" and Grillo reads your email again. Sign-in itself stays `gh auth login --web`.
-- **Continue** opens the Project screen and remembers that setup is finished (see Where Grillo opens). It unlocks when
+- **Continue** opens Projects and remembers that setup is finished (see Where Grillo opens). It unlocks when
   every row is green; a missing email does not lock it.
 - **The update card** shows below the rows only while a newer Grillo is offered. It holds no setting: the Updates
   choice is on the Settings page.
@@ -266,9 +265,9 @@ The project screens arrive with their own stories. What already works underneath
   refused with the reason: GitHub keeps those for repository admins.
 - **Invitations** are GitHub repository invitations: an admin in a repository Grillo created in an organisation,
   write access in a connected one. A repository under a personal account has only its owner and collaborators, so
-  only the owner can invite, close and reopen; a collaborator sees those greyed out with the reason. Pending
-  invitations to you are listed and accepted inside Grillo. Accepting one that no longer works says so and tells you
-  to ask the person who invited you to invite you again.
+  only the owner can invite, close and reopen; a collaborator sees those greyed out with the reason. Invitations
+  to you are listed first on the Projects page and accepted there with "Join project". Joining with one that no longer
+  works says so and tells you to ask the person who invited you to invite you again.
 - **A public project exposes its data:** anyone can read its transcripts, answers and PRD. Anyone can also comment on
   it, so Grillo counts only comments from the repository's owner, a collaborator, or an organisation member listed in
   `.grillo/members.json`. Others, an organisation member with no place in the project included, are never answers,
@@ -283,49 +282,73 @@ The project screens arrive with their own stories. What already works underneath
   pushes a `grillo/save-<time>` branch and opens a pull request instead; main changes once someone merges it.
 - **Closing a project** archives its repository (admins only): everything stays readable and every change is
   refused until someone reopens it.
-- **The project list** is the recent projects on this laptop (opened before), minus any whose repository is gone.
+- **The projects listed** are the recent projects on this laptop (opened before), minus any whose repository is gone.
 
-### The project screen
+### The Projects page
 
-The Project tab. It opens on **Your projects** (the projects opened on this laptop, last opened first, each with
-Open), the two ways in, **New project** and **Connect existing**, and **Pending invitations** (each with Accept).
+The first page once set-up is done, and the one shown whenever no project is open. It has one green button at a time:
+**New project**, unless something needs you first (**Join project**, **Finish set-up**, or the fix of an error).
 
-- **Accept** takes the GitHub repository invite in one click, then asks for your role (free text) and domains,
-  pre-filled from the last project you joined; "Pre-filled from the last project you joined" shows only when that
-  project left a role or domains to fill in. "Save and open the project" saves them and opens the map.
-- **New project** and **Connect existing** walk the same four steps, one topic per page, each saying which step of
-  four it is. Back keeps everything typed, and Cancel goes back to Your projects. Next is stopped only by that step's
+- **Your invitations come first**, in a card of their own: the project's name, who invited you and when ("2 days ago",
+  or "22 Oct 2026" once it is over a week old). **Join project** shows "Joining…" while Grillo accepts the invitation
+  and brings the project onto this laptop. Then Grillo asks for your role (free text) and subjects (what you know
+  about), pre-filled from the last project you joined; "Pre-filled from the last project you joined" shows only when
+  that project left a role or subjects to fill in. "Save and open the project" saves them and opens the map. If you
+  leave before saving, the project is still in your list.
+- **An invitation that no longer works** shows one card saying whom to ask for a new one, with **Copy my GitHub name**.
+  When joining failed for another reason, such as no internet, the card offers **Try again** instead.
+- **Your projects** are the ones opened on this laptop, last opened first. A row shows the project's name, one of
+  Private, Public or "Closed · read-only", and **Open**, which opens the map. The pill comes a moment after the list,
+  because GitHub is asked once per project; no pill means GitHub did not say. Closed projects are folded under "Closed
+  projects (n)". Drawing the list reads no tickets, PRD versions or summaries, and looks for no other projects.
+- **"Needs repair"** means Grillo cannot read the project (see Damaged records). Open is off, and **Copy details for a
+  helper** copies the project's GitHub address and the reason, to send to whoever can repair it.
+- **"Set-up not finished"** means the grilling agent of a new project was refused, for example because Claude Code was
+  missing. **Finish set-up** shows the failed step with its reason, "Try again" and "Open the map", also after
+  closing Grillo and even if the project's folder never opened. Once the agent has started, or the project has a map,
+  the row is an ordinary one. The refusals are kept in the app data folder's `settings.json` under
+  `unstartedGrillingAgents`.
+- **Nothing yet:** the page explains Grillo in three steps and shows your GitHub name with **Copy**, for the person who
+  will invite you. **Check again** looks for an invitation.
+- **GitHub not connected:** one panel takes the place of the page, and its only button is **Open Settings**. Grillo
+  never signs in for you.
+- **A list that cannot be read** shows a card with the reason under Technical details and **Try again**.
+
+### The New project steps
+
+**New project** on the Projects page opens the first of four steps, one topic per page. On the first one, "Connect an
+existing one" uses a repository you already have. The PRD tab opens this screen too, to edit the sections of a project.
+
+- **Both ways** walk the same four steps, each saying which step of four it is. Back keeps everything typed, and Cancel
+  goes back to Projects. Next is stopped only by that step's
   own problem, with the reason beside the control that caused it; the reason goes as soon as the control changes.
-  1. **Where.** New project: a project name (it suggests the repository name), the owner (the GitHub organisations
+  1. **Where.** A new repository: a project name (it suggests the repository name), the owner (the GitHub organisations
      your sign-in belongs to and your own account; an organisation first, your own account when you have none) and
      the repository name. For your own account, Private (the default) or Public; choosing Public warns that
-     transcripts, answers and the PRD are visible to anyone. Connect existing: your repositories are listed with your
+     transcripts, answers and the PRD are visible to anyone. An existing one: your repositories are listed with your
      access to each. Search narrows the list; pick one. Read access only says it cannot be connected. Picking a public
      repository shows the same warning; it can still be connected. "Check access"
      asks GitHub again, and also checks a repository typed in full as `owner/repository` that the list does not hold.
-     The switch at the top changes between the two ways in and keeps what was typed for each.
+     The switch at the top changes between the two and keeps what was typed for each.
   2. **Structure.** "Start from" Grillo's default of 13 sections or an earlier project's structure, then move
      sections up or down, rename them, change their notes, remove them or add new ones. When connecting, it is
      folded until you press Edit, and it opens by itself if a section needs fixing.
   3. **People.** Type a GitHub login and press Invite; invites are sent when the project is created. Set your own
-     role and domains (pre-filled from the last project you joined, with a line saying so only when that project left
-     a role or domains). When connecting with write access only, inviting
+     role and subjects (pre-filled from the last project you joined, with a line saying so only when that project left
+     a role or subjects). When connecting with write access only, inviting
      is greyed out with the reason; admin access allows it.
   4. **Idea.** Write or paste text, with documents attached (text files), or paste or upload a transcript.
 - **The review page** lists each step's answers, with Change going back to that step and "Back to review" returning.
-  It repeats the Public warning, for a new repository or a connected one, says when your access is read only, and says when a login or a domain was typed but
+  It repeats the Public warning, for a new repository or a connected one, says when your access is read only, and says when a login or a subject was typed but
   never added, because neither stops the project and neither is kept. Nothing is created until you press the button
   at the bottom.
 - **Create project** (or "Connect and start") lists each step as it runs: the repository with Grillo's labels and
-  folder, your role and domains, the invites, the idea saved as source S1 (attached documents as S2, S3, …), then a
+  folder, your role and subjects, the invites, the idea saved as source S1 (attached documents as S2, S3, …), then a
   grilling agent started in the project folder with `/grillo-wayfinder .grillo/sources/S1.md`. A failed step shows
   its reason; "Try again" carries on from that step. If GitHub refuses the new repository, "Back to Where" changes
   the answers that caused it, with the others kept. Then open the map or the grilling agent.
-- **A grilling agent that was refused** can be started again later, also after leaving this screen or closing Grillo:
-  press Open on the project under Your projects (it is listed even if its folder never opened, as "created <date>").
-  It shows the failed start with its reason, "Try again" and "Open the map"; once the agent has started, or the
-  project has a map, Open goes to the map as usual. The refusals are kept in the app data folder's `settings.json`
-  under `unstartedGrillingAgents`.
+- **A grilling agent that was refused** can be started again later: press **Finish set-up** on the project's row on the
+  Projects page.
 - **A repository that already holds a Grillo project** is not connected twice: "Open it" opens that project. One
   that cannot be connected (issues turned off, read access only) says why, with "Check again". Both offer "Pick
   another repository", which goes back to Where with every answer kept.
@@ -344,7 +367,7 @@ Open), the two ways in, **New project** and **Connect existing**, and **Pending 
   section is joined into one pair (`A` to `B`, then `B` to `C`, is sent as `A` to `C`), a name changed back or a
   section removed since is dropped. They live on this laptop only. Once a writer has started with them they
   are forgotten, so if that writer stops before it finishes, the rename is not sent again by any later regenerate.
-- **Your last role and domains** are kept in the app data folder's `settings.json` under `lastMembership`.
+- **Your last role and subjects** are kept in the app data folder's `settings.json` under `lastMembership`.
 
 ## Map and tickets
 
@@ -1105,7 +1128,7 @@ by hand.
   "Open agent" stays locked.
 - **The agent did not start** (for example Claude Code is not installed): the dialog says why in red, keeps the
   name, and "Open agent" can be pressed again.
-- **Cancel** goes back to the project's map, or to the Project screen when no project is open. Nothing is started.
+- **Cancel** goes back to the project's map, or to Projects when no project is open. Nothing is started.
 - **Developers:** the screen is `src/renderer/screens/generic-agent/`, registered as `generic-agent`;
   `npx vitest run src/renderer/screens/generic-agent` checks it.
 
@@ -1270,7 +1293,7 @@ this laptop). A screen may open it on another project.
 - **Regenerate** starts `/grillo-prd regenerate` (the plain command: a member asked for the version) in a new
   "Interview · PRD" tab and shows Writing; it is greyed while
   a writer is working. Section renames kept after a refused writer start are sent with it, once (see the structure
-  editor under The project screen). **Edit structure and regenerate** opens the structure editor on the Project tab.
+  editor under The New project steps). **Edit structure and regenerate** opens the structure editor.
   **Talk to an agent about this PRD** starts `/grillo-prd feedback` in a "Interview · PRD feedback" tab and opens it.
 - **A closed (archived) project:** Talk to an agent, Edit structure and regenerate, Regenerate and the score's
   **Rerun** are greyed out, with "Archived: reopen the project to change anything." under the heading. Reading,
@@ -1397,8 +1420,9 @@ request (`docs/store-layout.md`, "Saves to a protected main"):
 A file in the Grillo folder or a ticket issue edited by hand so that Grillo cannot read it no longer hides the
 whole list it belongs to:
 
-- **Project list:** the project shows **Damaged** with the reason (also when its project folder cannot be
-  brought up to date with GitHub). Fix the file on GitHub, or the folder, then open the project again.
+- **Projects page:** the project shows **Needs repair**, with the reason under Technical details (also when its project
+  folder cannot be brought up to date with GitHub), and cannot be opened. Fix the file on GitHub, or the folder, then
+  open the Projects page again: Open works once Grillo can read the project.
 - **Map and tickets screens:** the ticket shows **Damaged** with the reason, and offers no action. Fix the issue
   on GitHub (one kind label, the sections as Grillo writes them, the comment header). Closing or merging another
   ticket still reports success.

@@ -1,0 +1,1 @@
+Projects is now a page of its own and the first one after set-up: your invitation comes first with Join project, then each project in one plain row, and an invitation, a project or a GitHub connection that does not work says what to do next.
