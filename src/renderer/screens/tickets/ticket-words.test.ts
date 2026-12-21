@@ -32,6 +32,8 @@ describe('the status line of the open ticket', () => {
     ['free', {}, ['Free', '1 of 3 answered']],
     ['mine, taken by myself', { assignee: ME.login, claim: { since: ago(2), by: ME.login } }, ['With you', 'taken 2 days ago', '1 of 3 answered']],
     ['mine, sent by a member', { assignee: ME.login, claim: { since: ago(1), by: CARLA.login } }, ['With you', 'sent by Carla Example yesterday', '1 of 3 answered']],
+    ['mine, GitHub names nobody', { assignee: ME.login, claim: { since: ago(3), by: null } }, ['With you', 'for 3 days', '1 of 3 answered']],
+    ['mine since today, GitHub names nobody', { assignee: ME.login, claim: { since: ago(0), by: null } }, ['With you', 'since today', '1 of 3 answered']],
     ['with someone who took it', { assignee: CARLA.login, claim: { since: ago(3), by: CARLA.login } }, ['With Carla Example', 'for 3 days', '1 of 3 answered']],
     ['with someone I sent it to', { assignee: CARLA.login, claim: { since: ago(1), by: 'ADA-example' } }, ['With Carla Example', 'for 1 day', 'sent by you', '1 of 3 answered']],
     ['with someone since today, GitHub names nobody', { assignee: CARLA.login, claim: { since: ago(0), by: null } }, ['With Carla Example', 'since today', '1 of 3 answered']],

@@ -6,7 +6,7 @@
  * Only stored facts are worded (the decision record for the UX redesign, section 10): an answer names the member who
  * recorded it, never who was in the room, and a fact GitHub does not give is left out, never guessed.
  */
-import type { IsoDateTime, Login, SourceKind, Ticket } from '../../../main/store/types';
+import type { IsoDateTime, Login, SourceKind, Ticket, TicketClaim } from '../../../main/store/types';
 import { calendarDate, NOT_RECORDED, wordedDate, wordedDays } from '../../project-summary/dates';
 import type { BadgeTone } from '../../theme/components';
 import { personWords } from './person-words';
@@ -63,13 +63,24 @@ function who(login: Login | null, nobody: string, { member, project }: Pick<RowF
   return personWords(login, project.members);
 }
 
+/** How long the holder has had the ticket: "for 3 days" or "since today"; nothing when the day cannot be read. */
+function heldFor(claim: TicketClaim, now: Date): Fact[] {
+  const days = wordedDays(claim.since, now);
+  if (days === NOT_RECORDED) return [];
+  return [{ text: days === 'today' ? 'since today' : `for ${days}` }];
+}
+
+/** How my own ticket came to me; when GitHub names nobody, only how long, since "With you" already says whose it is. */
+function myHoldingFacts(ticket: Ticket, facts: StatusFacts, now: Date): Fact[] {
+  return ticket.claim && ticket.claim.by === null ? heldFor(ticket.claim, now) : claimFact(ticket, facts, now);
+}
+
 /** How somebody else's ticket came to them: "for 3 days · sent by you". */
 function otherHolderFacts(ticket: Ticket, facts: StatusFacts, now: Date): Fact[] {
   const { assignee, claim } = ticket;
   if (assignee === null || !claim) return [];
-  const days = wordedDays(claim.since, now);
-  if (days === NOT_RECORDED) return [];
-  const held: Fact[] = [{ text: days === 'today' ? 'since today' : `for ${days}` }];
+  const held = heldFor(claim, now);
+  if (held.length === 0) return [];
   // Taken by the holder themself, or by an account GitHub does not name: nothing more is known.
   if (claim.by === null || sameLogin(claim.by, assignee)) return held;
   const sender = who(claim.by, '', facts);
@@ -93,7 +104,7 @@ export function statusLine(ticket: Ticket, facts: StatusFacts, now: Date = new D
   if (ticket.state === 'closed') return { pill: { text: 'Settled', tone: 'ok' }, facts: [...dayFact(ticket.closedAt, now), ...progressFact(ticket)] };
   const pill = openPill(ticket, facts);
   if (ticket.assignee === null) return { pill, facts: progressFact(ticket) };
-  const holding = isMine(ticket, facts.member) ? claimFact(ticket, facts, now) : otherHolderFacts(ticket, facts, now);
+  const holding = isMine(ticket, facts.member) ? myHoldingFacts(ticket, facts, now) : otherHolderFacts(ticket, facts, now);
   return { pill, facts: [...holding, ...progressFact(ticket)] };
 }
 
