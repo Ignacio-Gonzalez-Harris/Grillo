@@ -43,9 +43,9 @@ function agent(extra: Partial<AgentInfo> = {}): AgentInfo {
 
 describe('launchFor: which ticket kinds get a launch control', () => {
   it.each([
-    ['research', 'Launch research agent', '/grillo-research 12', 'Research · Sample ticket 12', 'finding'],
-    ['prototype', 'Launch prototype agent', '/grillo-prototype 12', 'Prototype · Sample ticket 12', 'outcome'],
-    ['task', 'Launch task agent', '/grillo-task 12', 'Task · Sample ticket 12', 'outcome'],
+    ['research', 'Start research', '/grillo-research 12', 'Research · Sample ticket 12', 'finding'],
+    ['prototype', 'Start prototype', '/grillo-prototype 12', 'Prototype · Sample ticket 12', 'outcome'],
+    ['task', 'Start task', '/grillo-task 12', 'Task · Sample ticket 12', 'outcome'],
   ])('a %s ticket gets "%s", which types %s into a tab named %s', (kind, label, command, title, records) => {
     const launch = launchFor(kind);
     expect(launch).not.toBeNull();
@@ -94,7 +94,8 @@ describe('launchState: whether the control may launch now', () => {
   });
 
   it('a ticket whose agent tab still runs cannot be launched again, and names the tab', () => {
-    expect(launchState(ticket(), ME, [agent()], MEMBERS)).toMatchObject({ name: 'held', reason: 'Running in the Research · Sample ticket 5 tab.' });
+    expect(launchState(ticket(), ME, [agent()], MEMBERS)).toMatchObject({ name: 'held', reason: 'Running in the Research · Sample ticket 5 tab.', agent: { id: 'agent-1' } });
+    expect(launchState(ticket({ assignee: 'ada-example' }), ME, [], MEMBERS)).not.toHaveProperty('agent');
   });
 
   it('a tab of another kind or for another ticket does not hold it', () => {

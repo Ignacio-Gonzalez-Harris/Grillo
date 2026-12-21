@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SourceKind, Ticket } from '../../../main/store/types';
 import { CARLA, daysBefore, ME, sampleTicket, sampleView } from './sample-list';
-import { answerFacts, dayWords, leftOutReason, noDiscussionWords, statusLine, waitingCount, waitingOn } from './ticket-words';
+import { answerFacts, dayWords, holderWords, leftOutReason, lostRace, noDiscussionWords, statusLine, waitingCount, waitingOn } from './ticket-words';
 import type { AnswerLine } from './tickets-data';
 
 // Made-up people, tickets and answers only.
@@ -133,5 +133,44 @@ describe('what waits for an open ticket', () => {
     expect(waitingOn(tickets[0], tickets).map(({ id }) => id.number)).toEqual([2, 4]);
     expect(waitingOn({ ...tickets[0], state: 'closed' }, tickets)).toEqual([]);
     expect([waitingCount(1), waitingCount(2)]).toEqual(['1 ticket waits for this one:', '2 tickets wait for this one:']);
+  });
+});
+
+describe('who has a ticket another one waits for', () => {
+  it.each<[string, Partial<Ticket>, string | null]>([
+    ['free', {}, null],
+    ['with someone for days', { assignee: CARLA.login, claim: { since: ago(3), by: CARLA.login } }, 'with Carla Example for 3 days'],
+    ['with me since today', { assignee: 'ADA-example', claim: { since: ago(0), by: null } }, 'with you since today'],
+    ['with someone, day not known', { assignee: CARLA.login, claim: null }, 'with Carla Example'],
+  ])('%s', (_case, extra, words) => {
+    expect(holderWords(sampleTicket(7, extra), sample, NOW)).toBe(words);
+  });
+});
+
+describe('the words of a lost race for a ticket', () => {
+  const MINUTE_MS = 60 * 1000;
+  const minutesAgo = (minutes: number) => new Date(NOW.getTime() - minutes * MINUTE_MS).toISOString();
+  const race = (extra: Partial<Ticket>) => lostRace(sampleTicket(13, extra), 'Take for later', sample, NOW);
+
+  it('says somebody took it a moment ago only when GitHub says they took it themself within the last few minutes', () => {
+    expect(race({ assignee: CARLA.login, claim: { since: minutesAgo(1), by: 'Carla-Example' } })).toEqual({
+      lead: 'Carla Example took this ticket a moment ago, so “Take for later” did not go through.',
+      rest: 'It is with Carla Example now. You can still read it.',
+    });
+  });
+
+  it.each<[string, Partial<Ticket>]>([
+    ['taken long ago', { assignee: CARLA.login, claim: { since: minutesAgo(60), by: CARLA.login } }],
+    ['sent by someone else', { assignee: CARLA.login, claim: { since: minutesAgo(1), by: ME.login } }],
+    ['GitHub names nobody', { assignee: CARLA.login, claim: { since: minutesAgo(1), by: null } }],
+    ['no record of the claim', { assignee: CARLA.login, claim: null }],
+    ['a day nobody can read', { assignee: CARLA.login, claim: { since: 'soon', by: CARLA.login } }],
+  ])('only says who has it now when %s', (_case, extra) => {
+    expect(race(extra)).toEqual({ lead: 'This ticket is with Carla Example now, so “Take for later” did not go through.', rest: 'You can still read it.' });
+  });
+
+  it('says nothing of a race while the ticket is free or mine', () => {
+    expect(race({})).toBeNull();
+    expect(race({ assignee: 'ADA-EXAMPLE', claim: { since: minutesAgo(1), by: ME.login } })).toBeNull();
   });
 });
