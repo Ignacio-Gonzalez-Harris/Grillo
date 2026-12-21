@@ -1,0 +1,50 @@
+{
+  "run_id": "Grillo-20261221-175146-1b93",
+  "issue": 278,
+  "title": "New project starts with the idea: Idea, People, Where it is kept, Review",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 392,
+  "merged_at": "2026-12-21T18:57:29Z",
+  "merge_commit": "8430a4ae87134c992447b6da187975d9030859cf",
+  "seam": "project-creation",
+  "story": "New project now opens on your idea: you name the project, describe it in your own words, and add notes or transcripts beside the text. When you leave the name, Grillo tells you whether it is free on GitHub, and offers a free folder name when it is taken. People, Where it is kept and Review follow, under a slim header with the project's name, the step and Close. If GitHub is not connected, one card sends you to Settings, and you come back to the same step with every answer kept.",
+  "checks": [
+    {
+      "key": "project-creation/steps and answers kept",
+      "criterion": "The steps are Idea, People, Where it is kept, Review; Back, Next and the strip keep every answer; the header shows the typed name and Step n of 4, with no navigation row.",
+      "steps": "Press New project. Type a name and an idea, press Next to People, type a role, press Next to Where it is kept. Click Idea in the strip, then walk forward again to Review.",
+      "expected": "The header shows the name as soon as it is typed and the right step number on every page, no navigation row shows, finished steps are links with a tick, and every answer is still there."
+    },
+    {
+      "key": "project-creation/next with nothing typed",
+      "criterion": "Next with an empty name and idea shows two reasons, each under its field, with the cursor in the first; a reason goes when its field changes.",
+      "steps": "Press New project, then Next with nothing typed. Type one letter in the name, then one in the idea.",
+      "expected": "'Give your project a name.' and 'Describe the idea in a few sentences, or add a file that holds it.' show under their fields and the cursor is in Project name. Each reason goes when its own field changes."
+    },
+    {
+      "key": "project-creation/taken name",
+      "criterion": "A name already taken under the filled-in owner shows the taken message with a free folder name; pressing it keeps the visible name.",
+      "steps": "On the in-memory store, type a project name that exists under example-org (for example 'Team code') and leave the field. Press 'Use team-code-2'.",
+      "expected": "A card says example-org already has a project with this name, and Next is disabled with a reason. After the button, the name field still says 'Team code', the line says the name is free and kept as team-code-2, and Next works."
+    },
+    {
+      "key": "project-creation/files as sources",
+      "criterion": "Text plus two files gives three sources with kinds by their marks; with no typed text the first file is the idea; the typed name reads back.",
+      "steps": "On the in-memory store, type a name and an idea, add a .txt file and a .vtt file, leave them marked Notes and A transcript, and create the project. Repeat with files only.",
+      "expected": "S1 is the typed text, S2 a document, S3 a meeting, and the project carries the typed name. With files only, S1 is the first file. A .docx file is refused with a sentence."
+    },
+    {
+      "key": "project-creation/github not connected",
+      "criterion": "When GitHub is not connected, a step that needs it shows one card whose only button is Open Settings. Coming back opens the same step with every answer, including the picked owner and Public.",
+      "steps": "Fill in Idea and People. On 'Where it is kept' pick your own account and Public. Simulate a signed-out answer with the lists refused (never sign gh out) and press Next. Press Open Settings and come back still signed out. Press Open Settings again, simulate signed in, and come back.",
+      "expected": "One card with only Open Settings, and Back below it. After the last return the Review shows your own account as owner, Public, and every other answer unchanged."
+    },
+    {
+      "key": "project-creation/sections from review",
+      "criterion": "The PRD sections can be changed from the review's row.",
+      "steps": "On Review press Change on the PRD sections row, rename the first section, press Back to review.",
+      "expected": "The editor opens with the header saying PRD sections, and the row on the review lists the new section name."
+    }
+  ],
+  "no_qa_reason": null
+}

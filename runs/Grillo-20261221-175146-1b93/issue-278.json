@@ -1,0 +1,54 @@
+{
+  "run_id": "Grillo-20261221-175146-1b93",
+  "issue": 278,
+  "title": "New project starts with the idea: Idea, People, Where it is kept, Review",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-21T17:51:46Z",
+  "finished_at": "2026-12-21T18:57:36Z",
+  "outcome": "merged",
+  "pr": 392,
+  "summary": "New project now opens on the idea (name, own words, files), then People, Where it is kept and Review, under a slim header; a taken name offers a free one, and a lost GitHub connection keeps every answer.",
+  "agents": [
+    {
+      "name": "dev-278",
+      "model": "opus",
+      "tokens_total": 185082,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-278-r1",
+      "model": "opus",
+      "tokens_total": 298093,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-278-r2",
+      "model": "opus",
+      "tokens_total": 276907,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-278-r3",
+      "model": "opus",
+      "tokens_total": 275847,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 2220,
+    "review_seconds": 1654,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 3,
+    "ci": 1
+  },
+  "friction": [
+    "three review rounds (about 45 minutes): the rewritten New project test file had dropped assertions of the old one, and each fresh reviewer found further ones"
+  ],
+  "lessons_learned": [
+    "A story that rewrites a test file compares old and new assertion by assertion before the pull request opens, and tests every partly failed GitHub answer: a member's choice is never replaced silently."
+  ],
+  "deferred": []
+}
