@@ -3,9 +3,11 @@ import { join } from 'node:path';
 import { minimatch } from 'minimatch';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
+import { SETTINGS_FILE_NAME } from '../src/main/app/settings';
 
-// electron-builder only runs when a version is published, so these tests check what electron-builder.yml tells it to
-// do: which files the installers leave out, that nothing is compiled from source, and which Macs the Mac build runs on.
+// electron-builder only runs when a version is published, so these tests check what electron-builder.yml and
+// build/installer.nsh tell it to do: which files the installers leave out, that nothing is compiled from source, what
+// a Windows uninstall deletes and keeps, and which Macs the Mac build runs on.
 
 interface Target {
   target: string;
@@ -16,6 +18,7 @@ interface BuilderConfig {
   files: string[];
   npmRebuild?: boolean;
   mac: { target: Target[]; x64ArchFiles?: string };
+  nsis?: { deleteAppDataOnUninstall?: boolean };
 }
 
 const ROOT = join(__dirname, '..');
@@ -32,6 +35,20 @@ function shipped(file: string): boolean {
     if (minimatch(file, excluded ? rule.slice(1) : rule, { dot: true })) kept = !excluded;
   }
   return kept;
+}
+
+/**
+ * The lines of the uninstall step, without comments. electron-builder runs the `customUnInstall` macro of
+ * build/installer.nsh, a file it includes by its name alone, before it deletes the installed files.
+ */
+function uninstallStep(): string[] {
+  const script = readFileSync(join(ROOT, 'build', 'installer.nsh'), 'utf8');
+  const macro = /^!macro customUnInstall$([\s\S]*?)^!macroend$/m.exec(script.replaceAll('\r\n', '\n'));
+  if (!macro) throw new Error('build/installer.nsh has no customUnInstall macro');
+  return macro[1]
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '' && !/^[#;]/.test(line));
 }
 
 describe('installer contents', () => {
@@ -61,6 +78,59 @@ describe('installer contents', () => {
 
   it('never compiles native modules from source while packaging: their prebuilt binaries load in Electron', () => {
     expect(builder.npmRebuild).toBe(false);
+  });
+});
+
+describe('Windows uninstall', () => {
+  const APP_DATA = '$APPDATA\\${PRODUCT_FILENAME}';
+  const UPDATE_FOLDER = '$LOCALAPPDATA\\${UPDATE_FOLDER_NAME}';
+  const step = uninstallStep();
+  const deletions = step.filter((line) => /^(Delete|RMDir|Rename)\b/i.test(line));
+
+  it('deletes what is inside the app data folder, then that folder if it is empty, then the update folder', () => {
+    expect(deletions).toEqual([
+      `RMDir /r "${APP_DATA}\\$R1"`,
+      `Delete "${APP_DATA}\\$R1"`,
+      `RMDir "${APP_DATA}"`,
+      `RMDir /r "${UPDATE_FOLDER}"`,
+    ]);
+    expect(step).toContain(`FindFirst $R0 $R1 "${APP_DATA}\\*.*"`);
+    // electron-builder's own name for the update folder, so a build under another name only reaches its own.
+    expect(step).toContain('!searchparse "${APP_INSTALLER_STORE_FILE}" "" UPDATE_FOLDER_NAME "\\"');
+  });
+
+  it('does nothing during an update: the whole step sits inside one "not an update" condition', () => {
+    expect(step[0]).toBe('${ifNot} ${isUpdated}');
+    let depth = 0;
+    const closedAt = step.findIndex((line) => {
+      if (/^\$\{(if|ifNot|unless)\}/i.test(line)) depth += 1;
+      if (/^\$\{(endIf|endUnless)\}/i.test(line)) depth -= 1;
+      return depth === 0 || /^\$\{(else|elseIf|elseIfNot)\}/i.test(line);
+    });
+    expect(closedAt).toBe(step.length - 1);
+  });
+
+  it('keeps the settings file and the copy of a damaged one, by the names the app gives them', () => {
+    const firstDeletion = step.indexOf(deletions[0]);
+    const conditions = step.slice(step.lastIndexOf('${if} $R1 != "."', firstDeletion), firstDeletion);
+    expect(conditions).toEqual([
+      '${if} $R1 != "."',
+      '${andIf} $R1 != ".."',
+      `\${andIf} $R1 != "${SETTINGS_FILE_NAME}"`,
+      `\${andIf} $R1 != "${SETTINGS_FILE_NAME}.corrupt"`,
+    ]);
+  });
+
+  it('names no folder but the app data and update folders, so the project copies are never reached', () => {
+    const folders = step.join('\n').match(/\$[a-z][a-z_]{2,}[^"\s]*/gi) ?? [];
+    expect(folders.length).toBeGreaterThan(0);
+    for (const folder of folders) {
+      expect(folder.startsWith(APP_DATA) || folder === UPDATE_FOLDER, folder).toBe(true);
+    }
+  });
+
+  it("leaves electron-builder's own app data deletion off: it would take the settings file too", () => {
+    expect(builder.nsis?.deleteAppDataOnUninstall ?? false).toBe(false);
   });
 });
 

@@ -1414,6 +1414,38 @@ Grillo.
 - Developers: `npm run dev` never checks for updates, not even on request; the log says "Update check skipped: this
   is a development run".
 
+## Uninstalling
+
+**On Windows**, uninstall Grillo from Settings, Apps. It asks one question ("Are you sure?") and nothing about files.
+
+- **Removed:**
+  - the app itself and its shortcuts;
+  - in the app data folder, `%APPDATA%\Grillo`: the speech model (`models`) and every cache and other file there,
+    except the two named below;
+  - the update folder, `%LOCALAPPDATA%\grillo-updater`, with the installers Grillo downloaded.
+- **Kept:**
+  - `settings.json` in the app data folder, and `settings.json.corrupt` when there is one (the copy Grillo makes of a
+    damaged settings file): this is the one place on the laptop meant to hold unfinished work, such as drafts and
+    answers not sent yet. Installing Grillo again picks the settings up. With neither file there, the whole app data
+    folder goes;
+  - the project copies in the `Grillo` folder of your home folder: they are your work;
+  - Claude Code, Git and the GitHub command-line tool: Grillo did not install them.
+- **To remove the rest too**, delete `%APPDATA%\Grillo` by hand, and the home folder's `Grillo` folder once
+  everything in it is sent to GitHub.
+- **Updating Grillo, or installing a version over another, removes none of this.** The speech model is not downloaded
+  again.
+- **A version from before this clean-up existed** (0.1.5, for example) removes only the app and its shortcuts. Update
+  Grillo first, or delete `%LOCALAPPDATA%\grillo-updater` and the `models` folder in `%APPDATA%\Grillo` by hand.
+
+**On a Mac** there is no uninstaller. Quit Grillo, move it from Applications to the Bin, then delete these by hand (in
+Finder: Go, Go to Folder), where they exist:
+
+1. `~/Library/Application Support/Grillo`: the speech model, the caches and the settings. Keep `settings.json` (and
+   `settings.json.corrupt`) if you may come back to unfinished work.
+2. `~/Library/Caches/grillo-updater`: downloaded updates.
+
+Leave the `Grillo` folder in your home folder: it holds your project copies.
+
 ## Store
 
 Grillo reads and writes its data through one store. Which one is picked when the app starts:
