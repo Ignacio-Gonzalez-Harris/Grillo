@@ -605,6 +605,18 @@ describe('the tickets screen: answers from GitHub comments', () => {
     expect(text(detailCard(content()))).toContain('Recorded from GitHub comments by Ada Example. Any member can undo it.');
   });
 
+  it('says "a member" and "an unknown member" when GitHub names neither who wrote the answer nor who recorded it', async () => {
+    const { store, project, content, open, ticket, answer } = await answeredFromGithub();
+    const when = '2026-10-21T08:00:00.000Z';
+    vi.spyOn(store, 'listAnswers').mockResolvedValue([{ ...answer, who: null, when, sources: ['S99'] } as unknown as Answer]);
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+    await open({ project, ticket: String(ticket.id.number) });
+
+    expect(text(questionRows(content())[0].querySelector('p'))).toBe(
+      `Answer: Sample answer text from GitHub. Source: a member, via GitHub, ${shortDate(when)} · recorded by an unknown member S99`,
+    );
+  });
+
   it('Undo deletes the recorded answer and the question is open again', async () => {
     const { store, project, content, open, ticket } = await answeredFromGithub();
     await open({ project, ticket: String(ticket.id.number) });
