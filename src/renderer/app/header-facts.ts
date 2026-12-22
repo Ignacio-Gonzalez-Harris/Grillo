@@ -86,6 +86,25 @@ export function createProjectFactsReader(grillo: GrilloApi, onChange: (project: 
   };
 }
 
+/** The store calls that close or reopen a project: after each, whatever said the project was open or closed reads it again. */
+const CLOSING_CALLS: ReadonlySet<string> = new Set(['store:archiveProject', 'store:unarchiveProject']);
+
+/**
+ * `grillo` as the screens and the banners reach main through it: once a call that closes or reopens a project has
+ * answered, refused or not, `readAgain` gets that project, so the header's pill never says "Private" for a closed one.
+ */
+export function readAgainAfterClosing(grillo: GrilloApi, readAgain: (project: string) => void): GrilloApi {
+  const invoke = async (channel: string, payload: unknown): Promise<unknown> => {
+    try {
+      return await (grillo.invoke as (channel: string, payload: unknown) => Promise<unknown>)(channel, payload);
+    } finally {
+      const project: unknown = Array.isArray(payload) ? payload[0] : undefined;
+      if (CLOSING_CALLS.has(channel) && typeof project === 'string') readAgain(project);
+    }
+  };
+  return { ...grillo, invoke: invoke as GrilloApi['invoke'] };
+}
+
 /** The signed-in member from `tools:identity`, or null when it cannot be read. Never fails. */
 export async function readMember(grillo: GrilloApi): Promise<MemberFacts | null> {
   try {

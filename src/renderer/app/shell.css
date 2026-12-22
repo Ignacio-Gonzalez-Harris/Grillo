@@ -67,13 +67,21 @@
 .window-body { flex: 1; min-height: 0; overflow: auto; padding: var(--space-5); display: grid; gap: var(--space-5); align-content: start; }
 .empty-screen { padding: var(--space-5); }
 
-/* ---------- Save notice (prototype screen-project-creation, state save-notice): above any screen ---------- */
-.save-notices { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-5) 0; }
-.save-notices:empty { display: none; }
-.save-notices .note { padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-accent-soft); }
-/* The live session's failures outside any call, such as a ticket it could not release. */
-.save-notices .note.err { background: var(--color-danger-soft); }
-.save-notices .grow { flex: 1; min-width: 0; }
+/* ---------- The live session's failures outside any call, such as a ticket it could not release: above any screen ---------- */
+.session-notices { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-5) 0; }
+.session-notices:empty { display: none; }
+.session-notices .note { padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-danger-soft); }
+.session-notices .grow { flex: 1; min-width: 0; }
+
+/* ---------- Shell banners (prototype screen-shell-kit, state shell-variants) ---------- */
+/* The recording band above the header, the closed-project and approval banners under it: full width and square. */
+.recording-band, .shell-banners, .closed-banner, .approval-banners { flex: none; display: flex; flex-direction: column; }
+.recording-band .banner, .shell-banners .banner { border-radius: 0; border-top: 0; border-right: 0; border-bottom: var(--border-width) solid var(--color-divider); }
+.shell-banners .banner .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.closed-banner .reason:empty { display: none; }
+@media (prefers-contrast: more) {
+  .recording-band .banner, .shell-banners .banner { border-bottom: calc(var(--border-width) * 2) solid var(--color-glass-border-fallback); }
+}
 .empty-screen p { margin: 0; }
 
 /* ---------- Agents row (prototype screen-shell-kit, state shell-project; screen-generic-agent-tab) ---------- */

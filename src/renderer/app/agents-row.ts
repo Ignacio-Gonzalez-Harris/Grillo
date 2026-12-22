@@ -11,21 +11,26 @@
  * that mount a control in it.
  */
 import type { AgentId, AgentInfo, AgentKind } from '../../shared/agents';
+import type { RecordingState } from '../../shared/session';
 import { badge, button, element, plainButton, TICK, CROSS } from '../theme/components';
 import { openConfirmBox, openMenu, popoverHost, type MenuItem } from '../theme/overlays';
 import { limitText } from './header';
+import { readMeeting } from './meeting-state';
 import { GENERIC_AGENT_SCREEN } from './navigation';
 
 /** What the member has open: an agent's page, or a screen ("+ Add material" or none in this row). */
 export type ActiveTab = { screenId: string } | { agentId: AgentId };
 
-/** The words a chip shows: exactly one of these. */
-export type ChipState = 'working' | 'needs-you' | 'finished' | 'hears';
+/**
+ * The words a chip shows: exactly one of these. The agent that hears the meeting says what the recording does, as the
+ * Meeting pill and the recording band do: it hears it, the recording is paused, or nothing is recorded.
+ */
+export type ChipState = 'working' | 'needs-you' | 'finished' | 'hears' | 'paused' | 'stopped';
 
 /** The running meeting, as the row needs it: who hears it, and whether it is recorded now. */
 export interface MeetingView {
   channels: readonly AgentId[];
-  recording: boolean;
+  recording: RecordingState;
 }
 
 export interface AgentsRowHandlers {
@@ -59,12 +64,8 @@ export interface AgentsRow {
  * only text names an agent, and only a clear yes says it is recorded.
  */
 export function meetingView(state: unknown): MeetingView | null {
-  if (typeof state !== 'object' || state === null || Array.isArray(state)) return null;
-  const { channels, recording } = state as Partial<Record<'channels' | 'recording', unknown>>;
-  return {
-    channels: Array.isArray(channels) ? channels.filter((id): id is AgentId => typeof id === 'string') : [],
-    recording: recording === true,
-  };
+  const meeting = readMeeting(state);
+  return meeting === null ? null : { channels: meeting.channels, recording: meeting.recording };
 }
 
 /** How many chips show before the rest go behind "+N more": two lines of chips in a window of everyday width. */
@@ -80,7 +81,12 @@ const STATE_WORDS: Record<ChipState, string> = {
   'needs-you': 'Needs you',
   finished: 'Finished',
   hears: 'Hears the meeting',
+  paused: 'Recording paused',
+  stopped: 'Not recording',
 };
+
+/** The chip of the agent that hears the meeting, by what the recording does; a meeting not started yet changes nothing. */
+const MEETING_CHIP: Partial<Record<RecordingState, ChipState>> = { recording: 'hears', paused: 'paused', stopped: 'stopped' };
 /** The ear, drawn as text rather than as a picture, so it takes the text colour. */
 const EAR = '\u{1F442}\u{FE0E}';
 
@@ -138,6 +144,8 @@ function markActive(chip: Chip, active: boolean): void {
 
 function stateParts(state: ChipState): HTMLElement {
   if (state === 'needs-you') return badge(STATE_WORDS[state], 'warn');
+  // Nothing is heard while the recording is off: the words alone, with no ear.
+  if (state === 'paused' || state === 'stopped') return element('span', ['agent-state'], [STATE_WORDS[state]]);
   const mark = element('span', [state === 'working' && 'spinner'], state === 'working' ? [] : [state === 'finished' ? TICK : EAR]);
   mark.setAttribute('aria-hidden', 'true');
   return element('span', ['agent-state'], [mark, STATE_WORDS[state]]);
@@ -191,7 +199,8 @@ export function createAgentsRow(handlers: AgentsRowHandlers): AgentsRow {
 
   function stateOf(agent: AgentInfo): ChipState {
     if (ended.has(agent.id)) return 'finished';
-    if (inMeeting(agent.id) && meeting?.recording === true) return 'hears';
+    const meetingChip = inMeeting(agent.id) && meeting !== null ? MEETING_CHIP[meeting.recording] : undefined;
+    if (meetingChip !== undefined) return meetingChip;
     return agent.state ?? (agent.waiting ? 'needs-you' : 'working');
   }
 

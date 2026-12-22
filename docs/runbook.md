@@ -33,8 +33,9 @@ and the screen below it.
   - **Tickets** carries the number of open tickets that are with you (taken by you or sent to you), and nothing at zero
     or when GitHub cannot be read. It is read when a project opens, when you open a page of the row, and on Refresh.
     Home shows the same number: both come from one reading of the project.
-  - **Meeting** says "Live" with a red dot while this project's meeting is recorded, and a grey
-    "Open" while the meeting is open and nothing is recorded.
+  - **Meeting** says "Live" with a red dot while this project's meeting is recorded, a grey "Paused" once a person
+    paused it, a grey "Not recording" once it stopped by itself, and a grey "Open" while the meeting is open and
+    recording has not started yet. The recording band and the chip of the agent that hears the meeting say the same.
   - **People** says "2 new" while people joined since you last opened that page on this laptop. Someone who is only
     invited does not count until they join, and there is no pill when GitHub cannot be read.
   - **Refresh**, on the right, loads the open page again as it was first opened and reads the pills again. Text you
@@ -49,6 +50,20 @@ and the screen below it.
   which lists them with their state and opens the one you pick, and turns amber ("+2 more · 1 needs you") when a
   hidden agent needs you. The chip of the agent whose page is open always shows. A screen whose own story has not
   landed yet says "<name> is not built yet."
+- **The recording band** runs above the header on every page but the meeting's own (the Meeting page, and the page
+  of the agent that hears the meeting) while a meeting is recorded: red, "Recording 12:40 · the sound is not kept",
+  with a running clock of the time recorded. Once a person paused it the band turns dark: "Not recording · paused at
+  10:15 · nothing is recorded until someone resumes"; once it stopped by itself: "Not recording · the recording
+  stopped at 10:15 · go back to the meeting to start it again". **Back to the meeting** opens the Meeting page of the
+  meeting's project. No band shows while no meeting runs or before recording first starts. A page opened before any
+  project learns of a running meeting at its next change, or once a project opens.
+- **A closed project** shows one banner under the header on every page: "This project is closed. Everyone in it can
+  still read everything. Nothing can be changed until it is reopened." A member with admin rights gets **Reopen
+  project**, which reopens it at once; everyone else reads "Only an admin of <project> can reopen it." A refused
+  reopen says why in the banner. After a project is closed or reopened (here or on the Map), the header's pill reads
+  it again, so it never says "Private" for a closed project.
+- **A change waiting for approval** shows an amber banner under the header (see Saves to a protected main, below).
+  Each banner is read out once by a screen reader; the recording band's clock is never read out.
 - **The screen's title** sits in a row above the screen, no longer in the header.
 - **Which screen Grillo opens on** is explained under Setup, Where Grillo opens, below.
 - **The current project** is the one you opened last in this window: opening a project (from Projects, a
@@ -67,7 +82,7 @@ and the screen below it.
   change state; when the chip you are on goes, the chip beside it takes the focus.
 - **Each chip says in words what its agent does**, exactly one of: a spinner and "Working"; an amber "Needs you"; a
   tick and "Finished"; or, for the agent that hears a meeting while it is recorded, an ear, "Hears the meeting" and a
-  red dot. An agent that ended by itself (its Claude Code exited cleanly) keeps its chip reading "Finished", in this
+  red dot ("Recording paused" or "Not recording", with no dot, while the recording is paused or stopped). An agent that ended by itself (its Claude Code exited cleanly) keeps its chip reading "Finished", in this
   window only, until you press its "×"; one that failed to start, or was stopped, goes.
 - **"×" closes an agent**, exactly as stopping it did before. A finished agent closes at once. A working or waiting
   agent asks first in a confirm box ("Close “…”?", Keep it open / Close agent) and stops only on Close agent. The
@@ -1907,12 +1922,15 @@ values. How the data lives in GitHub is pinned in `docs/store-layout.md`.
 When a project's repository protects its `main` branch, a save cannot go straight in, so it becomes a pull
 request (`docs/store-layout.md`, "Saves to a protected main"):
 
-- A note appears above whatever screen is open: "Saved as pull request #<n>, "<title>"…", with **Open on
-  GitHub** and **Dismiss**. Someone with the right to merge merges it on GitHub; until then only this app shows
-  the change.
+- An amber banner appears under the header, whatever page is open: "Not final yet: this change waits for approval
+  on GitHub.", a sentence saying the project's GitHub settings ask someone to approve each change, and folded
+  **Technical details** (the pull request's number, title and project). **Copy a message to ask for approval** puts a
+  ready sentence with the pull request's link on the clipboard; **Open on GitHub** opens the pull request; **Hide**
+  takes the banner away for good in this window. Someone with the right to merge merges it on GitHub; until then
+  only this app shows the change.
 - While it waits, the app reads it as saved: the next source or PRD version takes the next number, and a
   session or a version saved a moment ago can be updated or scored again. A change to the same record joins the
-  same pull request, so the note does not appear twice.
+  same pull request, so the banner does not appear twice.
 - After a restart the app no longer knows about pull requests it opened before; merge them before saving more.
 
 ### Damaged records

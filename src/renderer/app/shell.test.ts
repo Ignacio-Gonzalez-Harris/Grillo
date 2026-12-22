@@ -445,41 +445,72 @@ describe('app shell', () => {
 
 describe('app shell: a save that became a pull request', () => {
   const NOTICE = { project: 'example-org/sample-project-1', url: 'https://github.com/example-org/sample-project-1/pull/3', title: 'grillo: add member member-b' };
-  const notes = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.save-notices .note')];
+  const banners = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.approval-banners .banner')];
+  const words = (banner: HTMLElement) => [...banner.querySelectorAll('.fill > p')].map((line) => line.textContent);
+  const press = (banner: HTMLElement, label: string) =>
+    ([...banner.querySelectorAll<HTMLButtonElement>('button')].find((candidate) => candidate.textContent === label) as HTMLButtonElement).click();
 
-  it('names the pull request above the open screen, links to it, and Dismiss takes the note away', () => {
+  it('says the change waits for approval, under the header, links to the pull request, and Hide takes the banner away', () => {
     const fake = fakeGrillo();
     const root = start(registry(screen('setup-check', 'Setup')), fake.grillo);
 
     fake.emit('store:pull-request', NOTICE);
     fake.emit('store:pull-request', NOTICE);
 
-    expect(notes(root).map((note) => note.querySelector('.grow')?.textContent)).toEqual([
-      'Saved as pull request #3, "grillo: add member member-b". The main branch of example-org/sample-project-1 is protected, so the change reaches the project once someone merges that pull request.',
+    expect(banners(root).map(words)).toEqual([
+      [
+        'Not final yet: this change waits for approval on GitHub.',
+        'The GitHub settings of example-org/sample-project-1 ask someone to approve each change, so this change reaches the project once someone approves and merges it there.',
+      ],
     ]);
-    expect(notes(root)[0].getAttribute('role')).toBe('status');
-    // Right above the open screen: only its page title row sits between them.
-    const pageHead = root.querySelector('.save-notices')?.nextElementSibling;
-    expect(pageHead?.className).toBe('page-head');
-    expect(pageHead?.nextElementSibling).toBe(content(root));
-    const link = notes(root)[0].querySelector('a') as HTMLAnchorElement;
+    expect(banners(root)[0].className).toBe('banner warn');
+    expect(banners(root)[0].getAttribute('role')).toBe('status');
+    // Folded: the pull request's number, title and project are technical details.
+    const details = banners(root)[0].querySelector('details.tech') as HTMLDetailsElement;
+    expect([details.open, details.querySelector('summary')?.textContent, details.querySelector('pre')?.textContent]).toEqual([
+      false,
+      'Technical details',
+      'Pull request #3 "grillo: add member member-b" on example-org/sample-project-1. The main branch is protected.',
+    ]);
+    // Right under the header, above the navigation row, on any page.
+    const header = root.querySelector('header.app-header') as HTMLElement;
+    expect(header.nextElementSibling?.className).toBe('shell-banners');
+    expect(header.nextElementSibling?.contains(banners(root)[0])).toBe(true);
+    expect(header.nextElementSibling?.nextElementSibling).toBe(root.querySelector('nav.app-nav'));
+    const link = banners(root)[0].querySelector('a') as HTMLAnchorElement;
     expect([link.textContent, link.getAttribute('href'), link.target]).toEqual(['Open on GitHub', NOTICE.url, '_blank']);
 
-    (notes(root)[0].querySelector('button') as HTMLButtonElement).click();
+    press(banners(root)[0], 'Hide');
 
-    expect(notes(root)).toEqual([]);
+    expect(banners(root)).toEqual([]);
   });
 
-  it('keeps a dismissed note away when later saves join the same pull request, and still tells a new one', () => {
+  it('copies a ready sentence with the link to ask for approval', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue({ writeText } as unknown as Clipboard);
     const fake = fakeGrillo();
     const root = start(registry(), fake.grillo);
     fake.emit('store:pull-request', NOTICE);
-    (notes(root)[0].querySelector('button') as HTMLButtonElement).click();
+
+    press(banners(root)[0], 'Copy a message to ask for approval');
+    await flush();
+
+    expect(writeText).toHaveBeenCalledWith(
+      'Could you approve my change "grillo: add member member-b" in example-org/sample-project-1 on GitHub? It waits as pull request #3: https://github.com/example-org/sample-project-1/pull/3',
+    );
+    expect(banners(root)[0].querySelector('.copy-button [role="status"]')?.textContent).toBe('Copied.');
+  });
+
+  it('keeps a hidden banner away when later saves join the same pull request, and still tells a new one', () => {
+    const fake = fakeGrillo();
+    const root = start(registry(), fake.grillo);
+    fake.emit('store:pull-request', NOTICE);
+    press(banners(root)[0], 'Hide');
 
     fake.emit('store:pull-request', NOTICE);
     fake.emit('store:pull-request', { ...NOTICE, url: 'https://github.com/example-org/sample-project-1/pull/4', title: 'grillo: add source S2' });
 
-    expect(notes(root).map((note) => note.querySelector('a')?.getAttribute('href'))).toEqual(['https://github.com/example-org/sample-project-1/pull/4']);
+    expect(banners(root).map((banner) => banner.querySelector('a')?.getAttribute('href'))).toEqual(['https://github.com/example-org/sample-project-1/pull/4']);
   });
 
   it('ignores a notice that is not one, or whose address is not a web address', () => {
@@ -490,7 +521,7 @@ describe('app shell: a save that became a pull request', () => {
       fake.emit('store:pull-request', payload as never);
     }
 
-    expect(notes(root)).toEqual([]);
+    expect(banners(root)).toEqual([]);
   });
 
   it('stops listening for saves when disposed', () => {
@@ -506,7 +537,7 @@ describe('app shell: a save that became a pull request', () => {
 });
 
 describe('app shell: a live session failure outside any call', () => {
-  const notes = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.save-notices .note')];
+  const notes = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.session-notices .note')];
   const FAILED = 'Grillo could not release ticket 4 of example-org/sample-project-1, which a meeting agent held when it stopped: GitHub is down. Release it on the Tickets screen.';
 
   it('shows it above the open screen in red, read out at once, until Dismiss; anything but text is ignored', () => {
@@ -519,11 +550,15 @@ describe('app shell: a live session failure outside any call', () => {
     expect(notes(root).map((note) => [note.querySelector('.grow')?.textContent, note.className, note.getAttribute('role')])).toEqual([
       [FAILED, 'note err row', 'alert'],
     ]);
+    // Right above the open screen: only its page title row sits between them.
+    const pageHead = root.querySelector('.session-notices')?.nextElementSibling;
+    expect(pageHead?.className).toBe('page-head');
+    expect(pageHead?.nextElementSibling).toBe(content(root));
     (notes(root)[0].querySelector('button') as HTMLButtonElement).click();
     expect(notes(root)).toEqual([]);
   });
 
-  it('paints it in the danger colour, not the colour of a pull-request note', () => {
+  it('paints it in the danger colour, not the colour of the approval banner', () => {
     useRealStylesheets();
     const fake = fakeGrillo();
     const root = start(registry(), fake.grillo);
@@ -531,9 +566,10 @@ describe('app shell: a live session failure outside any call', () => {
 
     fake.emit('store:pull-request', { project: 'example-org/sample-project-1', url: 'https://github.com/example-org/sample-project-1/pull/3', title: 'grillo: add source S2' });
     fake.emit('session:notice', FAILED);
-    const [saved, failed] = notes(root).map((note) => getComputedStyle(note).backgroundColor);
+    const failed = getComputedStyle(notes(root)[0]).backgroundColor;
+    const saved = getComputedStyle(root.querySelector('.approval-banners .banner') as HTMLElement).backgroundColor;
 
     expect(failed).toBe(tokens.getPropertyValue('--color-danger-soft').trim());
-    expect(saved).toBe(tokens.getPropertyValue('--color-accent-soft').trim());
+    expect(saved).toBe(tokens.getPropertyValue('--color-warning-soft').trim());
   });
 });
