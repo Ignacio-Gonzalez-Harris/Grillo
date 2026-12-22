@@ -504,14 +504,27 @@ the project stands. It reads GitHub when it opens, on **Refresh**, and when an a
   agent that waits for your reply, the free tickets on your subjects or open to anyone, and what the stage itself needs
   (tickets to sort, topics to clear up). When there is nothing it says "Nothing is waiting for you". A PRD version stops
   counting as new once you open it from Home.
+- **A change that waits for approval** (a project whose GitHub settings ask someone to approve each change) is listed
+  under Waiting for you with its title and **Copy a message to ask for approval**. It leaves at the next reading after
+  someone merges it on GitHub.
+- **Who joined since you last looked**: "Ben Okafor and Carla Lindqvist joined the project · 2 new", with who is still
+  only invited and **See people**. It stays until you open the People page.
+- **Right after Create project**, a green line says the project is created and who is invited. On an invited person's
+  **first visit**, it welcomes them with their subjects and **Change my subjects**, and a **New here?** card opens Help on
+  the words Grillo uses or on how Grillo works. Each line shows once: **×** hides it, and Refresh, the way back and the
+  next visit open Home without it. Nothing about it is stored.
+- **While a meeting of this project runs on this laptop** (recording, paused or stopped), the next step is **Back to the
+  meeting**, with who is in it.
 - **Where the project stands** shows the tickets as one bar with its legend in words: settled, with someone, free, and
   waiting on another ticket. These add up to every ticket in scope, and a ticket that waits on another can be answered
   all the same. Under it stand the unclear topics, the sources and the PRD. Every number opens its page: tickets open
   Tickets, topics and sources open the Map.
 - **People** lists everyone with their subjects. Someone who has not joined reads "Invited, not joined yet".
   **Invite or change people** opens the People page.
-- **When the project cannot be read**, Home shows one card with the reason under Technical details and **Try again**,
-  and no numbers, because they could be wrong by now.
+- **When GitHub cannot be read** (offline, signed out, or one list refused), Home shows one card with the reason under
+  Technical details and **Try again**, then only what this laptop saw last, dated: "Where the project stood yesterday at
+  16:40". Next step, Waiting for you and People are left out, because they could be wrong by now. When the laptop has
+  kept nothing of this project yet, the card stands alone.
 - **When the sorting cannot start**, for example because Claude Code is missing, a card says so and offers **Try again**.
 - **Developers.** Home and the Tickets pill share one reading per project and window, `summaryLoaderFor` in
   `src/renderer/project-summary/shared.ts`. The page a project lands on is `LANDING_SCREEN` in

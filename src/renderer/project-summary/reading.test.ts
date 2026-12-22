@@ -10,6 +10,7 @@ import { readingOf, type ProjectFacts, type Stage } from './reading';
 const PROJECT = 'example-org/sample-project-1';
 const FOLDER = '/made-up/Grillo/example-org/sample-project-1';
 const OTHER_FOLDER = '/made-up/Grillo/example-org/sample-project-2';
+const SAVE = { project: PROJECT, url: 'https://github.com/example-org/sample-project-1/pull/3', title: 'Add a made-up member' };
 
 const member = (login: string, domains: string[]): Member => ({
   login,
@@ -111,7 +112,7 @@ const agent = (id: string, title: string, extra: Partial<AgentInfo> = {}): Agent
 });
 
 function facts(extra: Partial<ProjectFacts> = {}): ProjectFacts {
-  return { view: view(), versions: [], agents: [], folder: FOLDER, prdVersionOpened: null, membersSeen: null, ...extra };
+  return { view: view(), versions: [], agents: [], folder: FOLDER, prdVersionOpened: null, membersSeen: null, waitingSaves: [], ...extra };
 }
 
 /**
@@ -306,11 +307,12 @@ describe('the counts of a project', () => {
 });
 
 describe('what waits for the person', () => {
-  it('lists the tickets with the person, the agents that wait, and the free tickets on their subjects', () => {
+  it('lists the tickets with the person, the agents that wait, the saves that wait for approval and the free tickets on their subjects', () => {
     const interview = agent('agent-4', agentTitle('grilling', 'Sample ticket 13'), { waiting: true });
     const agents = [interview, agent('agent-5', agentTitle('grilling', 'Sample ticket 14')), agent('agent-6', 'Generic · Sample note', { kind: 'generic', folder: OTHER_FOLDER, waiting: true })];
+    const waitingSaves = [SAVE, { ...SAVE, project: 'example-org/sample-project-2', url: 'https://github.com/example-org/sample-project-2/pull/1' }];
 
-    expect(readingOf(facts({ view: answering(), agents })).waiting).toEqual([
+    expect(readingOf(facts({ view: answering(), agents, waitingSaves })).waiting).toEqual([
       {
         kind: 'your-tickets',
         tickets: [
@@ -320,6 +322,7 @@ describe('what waits for the person', () => {
         ],
       },
       { kind: 'agent', agent: interview },
+      { kind: 'approval', save: SAVE },
       {
         kind: 'free-tickets',
         tickets: [
@@ -356,7 +359,7 @@ describe('what waits for the person', () => {
 
   it('asks nothing of anyone in a closed project', () => {
     const agents = [agent('agent-4', agentTitle('grilling', 'Sample ticket 13'), { waiting: true })];
-    expect(readingOf(facts({ view: answering({ archived: true }), versions: [version(1)], agents })).waiting).toEqual([]);
+    expect(readingOf(facts({ view: answering({ archived: true }), versions: [version(1)], agents, waitingSaves: [SAVE] })).waiting).toEqual([]);
   });
 
   it('counts the answered questions whatever the store left out of a ticket', () => {

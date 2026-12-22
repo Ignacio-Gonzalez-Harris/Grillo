@@ -57,6 +57,7 @@ function fakeGrillo(overrides: Record<string, Handler> = {}) {
     'store:listPrdVersions': () => stored([]),
     'store:openProjectFolder': (payload) => stored(`/made-up/Grillo/${idOf(payload)}`),
     'store:listTickets': () => stored([]),
+    'store:listWaitingSaves': () => stored([]),
     'session:state': () => stored(null),
     ...overrides,
   };

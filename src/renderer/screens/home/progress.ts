@@ -114,7 +114,7 @@ export function standingOf(reading: ProjectReading): Standing {
 // ---------- The five steps ----------
 
 /** How many of the five steps are done. A closed project can have stopped at any of them. */
-function stepsDone({ stage, counts, prd }: ProjectReading, { sorted }: ProjectDetails): number {
+function stepsDone({ stage, counts, prd }: ProjectReading, { sorted }: Pick<ProjectDetails, 'sorted'>): number {
   switch (stage) {
     case 'building':
     case 'building-needs-you':
@@ -154,7 +154,7 @@ function stepTexts(reading: ProjectReading): Array<Record<JourneyStep['state'], 
   ];
 }
 
-export function stepsOf(reading: ProjectReading, details: ProjectDetails): StepWords[] {
+export function stepsOf(reading: ProjectReading, details: Pick<ProjectDetails, 'sorted'>): StepWords[] {
   const done = stepsDone(reading, details);
   return stepTexts(reading).map(({ to, ...words }, index) => {
     if (index < done) return { label: words.done, state: 'done', to };

@@ -5,6 +5,9 @@ import { DEFAULT_HEADERS, DEFAULT_NAV_ITEMS } from './navigation';
 /** What a screen is opened with, such as `{ agentId: 'a1' }` for an agent's tab. */
 export type ScreenParams = Readonly<Record<string, string>>;
 
+/** The pages of Help a screen can open it on. */
+export type HelpTopic = 'how-it-works' | 'words';
+
 /** What the shell hands every screen when it mounts it. */
 export interface ShellContext {
   /** The renderer's only way to reach the main process (`window.grillo`). */
@@ -56,8 +59,11 @@ export interface ShellContext {
    * `setHeader` is.
    */
   continueStart?(): void;
-  /** Opens Help on "How Grillo works", beside the page. Optional as `setHeader` is. */
-  openHelp?(): void;
+  /**
+   * Opens Help beside the page, on "How Grillo works", or on "What the words mean" when asked for `words`; anything
+   * else it is given (a click event) opens "How Grillo works". Optional as `setHeader` is.
+   */
+  openHelp?(topic?: HelpTopic): void;
   /**
    * Whether a screen is registered under this id: a page leaves out a button to one that does not exist yet, as the
    * navigation row leaves out its item. Optional as `setHeader` is.

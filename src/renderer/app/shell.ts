@@ -283,7 +283,8 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     return {
       ...contextOf(screen),
       back: backLink(),
-      openHelp: () => help.open('how-it-works'),
+      // Settings hands this to a button as it stands, so a click event may arrive here: only `words` opens another page.
+      openHelp: (topic) => help.open(topic === 'words' ? 'words' : 'how-it-works'),
       showTicket(ticket) {
         if (opened !== openedScreens || disposed) return;
         if (ticket === ticketShown || !(ticket === null || (Number.isInteger(ticket) && ticket > 0))) return;

@@ -5,6 +5,7 @@ import { agentTitle, type AgentInfo } from '../../../shared/agents';
 import { StoreError } from '../../../shared/store';
 import { createFakeGrillo } from '../../project-summary/fake-grillo';
 import { AGENT_SCREEN } from '../../app/navigation';
+import type { HelpTopic } from '../../app/screens';
 import type { LoadedReading, SummaryLoader } from '../../project-summary/loader';
 import { PRD_VERSION_OPENED_KEY } from '../../project-summary/markers';
 import { readingOf, type ProjectFacts } from '../../project-summary/reading';
@@ -12,6 +13,7 @@ import { TAGGING_COMMAND, TAGGING_TITLE } from '../map/agents';
 import type { MapView } from '../map/map-data';
 import { createOwnTimeAgents, PRD_WRITER_TITLE } from '../own-time/agents';
 import { mountHome } from './home';
+import type { LandingNote } from './words';
 
 // Made-up projects, members, tickets and PRD versions only.
 const PROJECT = 'example-org/sample-project-1';
@@ -63,7 +65,7 @@ const SCORED = version(2, { overall: 7.8, criteria: [], sections: [] } as unknow
 
 type Facts = Partial<Omit<MapView, 'project' | 'map'>> & { fog?: string[]; archived?: boolean; members?: Member[] } & Partial<Omit<ProjectFacts, 'view'>>;
 
-function loaded({ fog = [], archived = false, members = [ADA, BEN, CARLA], versions = [], agents = [], ...view }: Facts = {}): LoadedReading {
+function loaded({ fog = [], archived = false, members = [ADA, BEN, CARLA], versions = [], agents = [], membersSeen = null, waitingSaves = [], ...view }: Facts = {}): LoadedReading {
   const reading = readingOf({
     view: {
       project: { id: PROJECT, name: 'Sample project', repository: { owner: 'example-org', name: 'sample-project-1' }, structure: { sections: [] }, members, archived },
@@ -78,7 +80,8 @@ function loaded({ fog = [], archived = false, members = [ADA, BEN, CARLA], versi
     agents,
     folder: FOLDER,
     prdVersionOpened: null,
-    membersSeen: [],
+    membersSeen,
+    waitingSaves,
   });
   return { reading, at: '2026-10-22T10:00:00.000Z', old: false, problem: null };
 }
@@ -100,16 +103,32 @@ const NOT_SORTED: Facts = { tickets: tickets(1, 30, { domains: [] }) };
 const SETTLED = tickets(1, 5, { state: 'closed' });
 
 /** Home over a loader the test speaks for: `tell` and `refuse` are what a read ended with. */
-function home(first: LoadedReading | null, options: { screens?: string[]; folder?: () => Promise<string> } = {}) {
+interface HomeOptions {
+  screens?: string[];
+  folder?: () => Promise<string>;
+  note?: LandingNote;
+  /** Left out: Home is in a window without Help. */
+  openHelp?: (topic: HelpTopic) => void;
+  /** What the session on this laptop answers when asked; no answer at all when left out. */
+  session?: unknown;
+}
+
+function home(first: LoadedReading | null, options: HomeOptions = {}) {
   const container = document.createElement('div');
   document.body.append(container);
   const fake = createFakeGrillo();
   const started: unknown[] = [];
   const invoke = vi.fn(async (channel: string, payload: unknown) => {
+    if (channel === 'session:state' && 'session' in options) return { ok: true, value: options.session };
     if (channel !== 'agents:start') return fake.grillo.invoke(channel as 'agents:list', payload as undefined);
     started.push(payload);
     return 'sorter';
   });
+  let sessionChanged: (state: unknown) => void = () => undefined;
+  const on = ((channel: string, listener: (state: unknown) => void) => {
+    if (channel === 'session:changed') sessionChanged = listener;
+    return () => undefined;
+  }) as typeof fake.grillo.on;
   const navigate = vi.fn();
   const answering = createOwnTimeAgents();
   const listeners = new Set<{ onReading(one: LoadedReading): void; onRefusal?(error: unknown): void }>();
@@ -127,7 +146,7 @@ function home(first: LoadedReading | null, options: { screens?: string[]; folder
   const dispose = mountHome(container, {
     project: PROJECT,
     loader,
-    grillo: { ...fake.grillo, invoke } as typeof fake.grillo,
+    grillo: { ...fake.grillo, invoke, on } as typeof fake.grillo,
     folder: options.folder ?? (async () => FOLDER),
     answering,
     navigate,
@@ -136,6 +155,8 @@ function home(first: LoadedReading | null, options: { screens?: string[]; folder
       agentsChanged = listener;
       return () => undefined;
     },
+    note: options.note ?? null,
+    ...(options.openHelp ? { openHelp: options.openHelp } : {}),
   });
   const tell = (one: LoadedReading) => [...listeners].forEach(({ onReading }) => onReading(one));
   if (first) tell(first);
@@ -151,6 +172,7 @@ function home(first: LoadedReading | null, options: { screens?: string[]; folder
     tell,
     refuse: (error: unknown) => [...listeners].forEach(({ onRefusal }) => onRefusal?.(error)),
     runningAgents: (list: AgentInfo[]) => agentsChanged(list),
+    sessionChanged: (state: unknown) => sessionChanged(state),
   };
 }
 
@@ -444,10 +466,12 @@ describe('Home: reading the project', () => {
       expect(container.querySelectorAll('[role="region"]')).toHaveLength(0);
     };
 
-    // One list refused while an earlier reading is kept, then signed out.
+    // One list refused while an earlier reading is kept: the old numbers, dated, under one problem.
     tell({ ...old, reading: { ...old.reading, details: null, waiting: [] }, old: true, problem: 'error connecting to api.github.com' });
-    unreadable();
-    expect(container.textContent).toContain('error connecting to api.github.com');
+    expect(container.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('error connecting to api.github.com');
+    expect(primaries(container)).toEqual(['Try again']);
+    // Then signed out, with nothing to show.
     refuse(new StoreError('backend', 'To get started with GitHub CLI, please run:  gh auth login'));
     unreadable();
     expect(container.textContent).toContain('gh auth login');
@@ -489,5 +513,152 @@ describe('Home: reading the project', () => {
     await settle();
     expect(headline(container)).toBe('Version 2 of the PRD is ready. Read it.');
     expect(navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('Home: the line a project lands with', () => {
+  const line = (root: HTMLElement) => root.querySelector('.banner.ok')?.textContent;
+  const hide = (root: HTMLElement) => root.querySelector<HTMLButtonElement>('.banner.ok button[aria-label="Hide this message"]')?.click();
+  const regionNames = (root: HTMLElement) => [...root.querySelectorAll('[role="region"] h3')].map(({ textContent }) => textContent);
+
+  it('says the project is created and who is invited, until the line is hidden', () => {
+    const { container, tell } = home(loaded(ANSWERING), { note: { kind: 'created', invited: ['carla-example', 'ben-example', 'dan-example'] } });
+    expect(line(container)).toBe(
+      'Sample project is created. Carla Example, ben-example and dan-example are invited: each gets an email from GitHub and sees the invitation when they open Grillo.×',
+    );
+
+    hide(container);
+    expect(line(container)).toBeUndefined();
+    tell(loaded(ANSWERING));
+    expect(line(container)).toBeUndefined();
+  });
+
+  it.each<[string, LandingNote | undefined, string | undefined]>([
+    ['nobody was invited', { kind: 'created', invited: [] }, 'Sample project is created.×'],
+    ['it was opened with no note', undefined, undefined],
+  ])('says only what it knows when %s', (_case, note, expected) => {
+    const { container } = home(loaded(ANSWERING), note ? { note } : {});
+    expect(line(container)).toBe(expected);
+    expect(regionNames(container)).not.toContain('New here?');
+  });
+
+  it('welcomes an invited person on their first visit with their subjects, and shows where to learn the words', () => {
+    const openHelp = vi.fn();
+    const { container, navigate } = home(loaded(ANSWERING), { note: { kind: 'first-visit', invitedBy: 'Ben Example' }, screens: ['people'], openHelp });
+    expect(line(container)).toBe(
+      'Welcome to Sample project. Ben Example invited you. Your subjects here are product and pricing, so questions on those come to you first.Change my subjects×',
+    );
+    const newHere = card(container, 'New here?');
+    expect([...newHere.querySelectorAll('ol.steps li')]).toHaveLength(3);
+
+    press(newHere, 'What the words mean');
+    press(newHere, 'How Grillo works');
+    expect(openHelp.mock.calls).toEqual([['words'], ['how-it-works']]);
+    press(container.querySelector('.banner.ok') as HTMLElement, 'Change my subjects');
+    expect(navigate).toHaveBeenCalledWith('people', { project: PROJECT });
+
+    // The welcome line can be hidden; the card stays for the visit.
+    hide(container);
+    expect(line(container)).toBeUndefined();
+    expect(regionNames(container)).toContain('New here?');
+  });
+
+  it('leaves out the buttons whose page or panel does not exist yet', () => {
+    const ben = { ...ADA, domains: [] };
+    const { container } = home(loaded({ ...ANSWERING, member: ben, members: [ben, BEN] }), { note: { kind: 'first-visit', invitedBy: '' } });
+    expect(line(container)).toBe('Welcome to Sample project. You have no subjects here yet, so no questions come to you first.×');
+    expect(buttonsIn(card(container, 'New here?'))).toEqual([]);
+  });
+});
+
+describe('Home: a meeting on this laptop', () => {
+  const session = (extra: Record<string, unknown> = {}) => ({ project: PROJECT, recordingState: 'recording', recording: true, present: ['ada-example', 'ben-example', 'carla-example'], ...extra });
+
+  it('makes going back to the meeting the one next step, with who is in it, while it runs', async () => {
+    const { container, navigate, sessionChanged } = home(loaded(ANSWERING), { session: session() });
+    await vi.waitFor(() => expect(headline(container)).toBe('A meeting is running. Go back to it.'));
+    expect(next(container).textContent).toContain('You are the host: it runs on this laptop. ben-example and Carla Example are in the meeting.');
+    expect(primaries(container)).toEqual(['Back to the meeting']);
+    press(next(container), 'Back to the meeting');
+    expect(navigate).toHaveBeenCalledWith('meeting', { project: PROJECT });
+
+    sessionChanged(session({ recordingState: 'paused', recording: false, present: ['ada-example'] }));
+    expect(next(container).textContent).toContain('You are the host: it runs on this laptop.Back to the meeting');
+    sessionChanged(null);
+    expect(headline(container)).toBe('Answer your next ticket: “Who can cancel a booking?”');
+  });
+
+  it.each<[string, unknown]>([
+    ['of another project', session({ project: 'example-org/sample-project-2' })],
+    ['not begun yet', session({ recordingState: 'not-started', recording: false })],
+    ['unreadable', 'a made-up answer'],
+  ])('leaves the next step as it is for a meeting %s', async (_case, state) => {
+    const { container, invoke } = home(loaded(ANSWERING), { session: state });
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('session:state', []));
+    await settle();
+    expect(headline(container)).toBe('Answer your next ticket: “Who can cancel a booking?”');
+  });
+});
+
+describe('Home: waiting for approval, and who joined', () => {
+  const SAVE = { project: PROJECT, url: 'https://github.com/example-org/sample-project-1/pull/3', title: 'Add a made-up member' };
+
+  it('lists a change that waits for approval, with a message to copy, until it is merged', async () => {
+    const writeText = vi.fn(async () => undefined);
+    vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue({ writeText } as unknown as Clipboard);
+    const { container, tell } = home(loaded({ ...ANSWERING, waitingSaves: [SAVE] }));
+    const waiting = card(container, 'Waiting for you');
+    expect(rows(container)).toContain('A change waits for approval on GitHub');
+    expect(waiting.textContent).toContain('“Add a made-up member”. It reaches the project once someone approves it on GitHub.');
+
+    press(waiting, 'Copy a message to ask for approval');
+    await vi.waitFor(() => expect(waiting.textContent).toContain('Copied.'));
+    expect(writeText).toHaveBeenCalledWith(
+      'Could you approve my change "Add a made-up member" in example-org/sample-project-1 on GitHub? It waits as pull request #3: https://github.com/example-org/sample-project-1/pull/3',
+    );
+
+    tell(loaded(ANSWERING));
+    expect(rows(container)).not.toContain('A change waits for approval on GitHub');
+  });
+
+  it('counts who joined since the People page was last opened as new, and names who has not joined yet', () => {
+    const dan = member('dan-example', [], { name: 'Dan Example' });
+    const facts: Facts = { ...NOT_SORTED, members: [ADA, BEN, dan, CARLA], membersSeen: ['ada-example'] };
+    const { container, navigate, tell } = home(loaded(facts), { screens: ['people'] });
+    const waiting = card(container, 'Waiting for you');
+    expect(rows(container)).toEqual(['30 tickets are not sorted yet', 'ben-example and Dan Example joined the project']);
+    expect(waiting.textContent).toContain('2 new');
+    expect(waiting.textContent).toContain('Since you last looked. Carla Example has not joined yet.');
+    press(waiting, 'See people');
+    expect(navigate).toHaveBeenCalledWith('people', { project: PROJECT });
+
+    // The People page moved the marker.
+    tell(loaded({ ...facts, membersSeen: ['ada-example', 'ben-example', 'dan-example'] }));
+    expect(rows(container)).toEqual(['30 tickets are not sorted yet']);
+  });
+});
+
+describe('Home: when GitHub cannot be read', () => {
+  it('shows one problem with one button, then only the old numbers with their time', () => {
+    const at = new Date();
+    at.setDate(at.getDate() - 1);
+    at.setHours(16, 40, 0, 0);
+    const kept = loaded(ANSWERING);
+    const { container, tell } = home(null, { note: { kind: 'created', invited: ['ben-example'] }, session: null });
+    tell({ ...kept, reading: { ...kept.reading, details: null, waiting: [] }, at: at.toISOString(), old: true, problem: 'error connecting to api.github.com' });
+
+    const problem = container.querySelector('[role="alert"]') as HTMLElement;
+    expect(container.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    expect(problem.textContent).toContain('Grillo could not read this project from GitHub, so Home could not be updated.');
+    expect(problem.textContent).toContain('Below is what this laptop saw last, yesterday at 16:40; it may have changed since.');
+    expect(buttonsIn(problem)).toEqual(['Try again']);
+    expect(primaries(container)).toEqual(['Try again']);
+
+    expect([...container.querySelectorAll('[role="region"] h3')].map(({ textContent }) => textContent)).toEqual(['Where the project stood yesterday at 16:40']);
+    const stood = card(container, 'Where the project stood yesterday at 16:40');
+    expect(stood.textContent).toContain('3 of 12 tickets are settled');
+    expect(stood.textContent).toContain('These numbers are from yesterday at 16:40.');
+    expect(container.querySelector('.journey')).not.toBeNull();
+    expect(container.querySelector('.banner')).toBeNull();
   });
 });
