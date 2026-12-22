@@ -1,0 +1,48 @@
+{
+  "run_id": "Grillo-20261222-173618-9649",
+  "issue": 302,
+  "title": "Home for special moments: just created, first visit, a meeting, an approval, GitHub away",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T17:36:18Z",
+  "finished_at": "2026-12-22T18:03:07Z",
+  "outcome": "merged",
+  "pr": 425,
+  "summary": "Home speaks to special moments: a line after creating a project naming who is invited, a welcome line and a 'New here?' card on an invitee's first visit (both shown once, never stored), 'Back to the meeting' while a meeting runs, waiting changes and new members under Waiting for you, and one error card with the old numbers when GitHub cannot be read.",
+  "agents": [
+    {
+      "name": "dev-302",
+      "model": "opus",
+      "tokens_total": 318998,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-302-r1",
+      "model": "opus",
+      "tokens_total": 212846,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1076,
+    "review_seconds": 473,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [
+    "The dev agent skipped the gate run before changing anything that its brief asks for; the final gate was green, so nothing was inherited."
+  ],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/app/nav-row.ts",
+      "what": "The navigation row says 'Updated just now' while Home shows only what the laptop saw last because GitHub refused the read.",
+      "why": "The member is told the page is fresh when it is old.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

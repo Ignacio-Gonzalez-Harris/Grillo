@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261222-173618-9649",
+  "issue": 302,
+  "title": "Home for special moments: just created, first visit, a meeting, an approval, GitHub away",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 425,
+  "merged_at": "2026-12-22T18:02:59Z",
+  "merge_commit": "e167bd491cb71f820123bc0841be555d157e4c6e",
+  "seam": "src/renderer/screens/home/",
+  "story": "Home now speaks to special moments. Right after creating a project a green line says it is created and who is invited; an invited person's first visit shows a welcome line with their subjects, 'Change my subjects' and a 'New here?' card that opens Help. Both lines show once and never come back on Refresh, the way back or a later start. While a meeting of the project runs on this laptop the one filled button is 'Back to the meeting'; a change waiting for approval and people who joined since you last looked are listed under 'Waiting for you'. When GitHub cannot be read, Home no longer shows only an error: it shows one error card plus the old numbers with their time, and leaves out Next step, Waiting for you and People.",
+  "checks": [
+    {
+      "key": "home/first-visit-welcome",
+      "criterion": "Home opened with the 'first visit' note shows the welcome line with the person's subjects and the 'New here?' card.",
+      "steps": "Start Grillo with GRILLO_STORE=memory and an empty user-data folder. Pass set-up with 'Open Grillo'. On Projects press 'Join project' on the made-up invitation 'Kick-off notes' from Ben Example. On the welcome page press 'Save and see my questions'.",
+      "expected": "Home shows a green line 'Welcome to kickoff-notes. Ben Example invited you.' followed by a sentence about your subjects, a 'Change my subjects' button and a × button. On the right a 'New here?' card lists three steps and has 'What the words mean' and 'How Grillo works'; each opens the Help panel on that page."
+    },
+    {
+      "key": "home/landing-line-once",
+      "criterion": "A landing line shows once; after closing it, or at a second visit, it is gone.",
+      "steps": "Do the first-visit steps above. Press Refresh in the navigation row. Then open People and press Home in the navigation row.",
+      "expected": "After Refresh and after coming back, Home shows no welcome line and no 'New here?' card."
+    },
+    {
+      "key": "home/meeting-back",
+      "criterion": "With a meeting recording in this project on this laptop, the one primary button is 'Back to the meeting'.",
+      "steps": "Open a made-up project, open the Meeting page, start a meeting and start recording, then open Home from the navigation row.",
+      "expected": "Next step reads 'A meeting is running. Go back to it.' with who is in the meeting; the only filled button is 'Back to the meeting', which opens the Meeting page."
+    },
+    {
+      "key": "home/github-away",
+      "criterion": "When the store refuses as unreachable, the page shows one error card with one button and the old numbers with their time, and neither 'Next step' nor 'Waiting for you'.",
+      "steps": "Open a made-up project's Home once while online so a reading is kept. Take the laptop offline (or sign gh out), then press Refresh.",
+      "expected": "One error card 'Grillo could not read this project from GitHub, so Home could not be updated.' with one 'Try again' button and the reason under Technical details; below it the five steps and 'Where the project stood today at HH:MM' with the old numbers; no Next step, Waiting for you or People. Back online, Try again shows the full Home."
+    }
+  ],
+  "no_qa_reason": null
+}
