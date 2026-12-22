@@ -24,13 +24,38 @@ export interface QuestionChanges {
 
 const wordsOf = (text: string): Set<string> => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
 
-/** How far apart two texts are: 0 for the same words, 1 for none in common. */
+/** Shorter words than this never count as a typo of each other: "is" and "it" are different words. */
+const TYPO_MIN_LENGTH = 4;
+
+/**
+ * Whether one word is a typo of the other: one letter added, dropped or replaced, or two letters next to each other
+ * swapped ("decieds" for "decides").
+ */
+function isTypoOf(a: string, b: string): boolean {
+  if (a.length < TYPO_MIN_LENGTH || b.length < TYPO_MIN_LENGTH || Math.abs(a.length - b.length) > 1) return false;
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start += 1;
+  let endA = a.length;
+  let endB = b.length;
+  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
+    endA -= 1;
+    endB -= 1;
+  }
+  const differentA = a.slice(start, endA);
+  const differentB = b.slice(start, endB);
+  if (differentA.length <= 1 && differentB.length <= 1) return true;
+  return differentA.length === 2 && differentB.length === 2 && differentA[0] === differentB[1] && differentA[1] === differentB[0];
+}
+
+/** How far apart two texts are: 0 for the same words (a typo counts as the same word), 1 for none in common. */
 function distance(a: string, b: string): number {
   if (a === b) return 0;
   const left = wordsOf(a);
   const right = wordsOf(b);
-  const shared = [...left].filter((word) => right.has(word)).length;
-  const all = new Set([...left, ...right]).size;
+  const alike = [...left].filter((word) => right.has(word) || [...right].some((other) => !left.has(other) && isTypoOf(word, other))).length;
+  // Two words that are both a typo of one other word still share only one.
+  const shared = Math.min(alike, right.size);
+  const all = left.size + right.size - shared;
   return all === 0 ? 1 : 1 - shared / all;
 }
 

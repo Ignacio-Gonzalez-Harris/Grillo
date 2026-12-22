@@ -630,8 +630,11 @@ your list. With no ticket yet it says the interview agent has not built the map.
   merging when no other ticket is open, and merging or leaving out a ticket somebody else has.
   - **Edit the ticket…** opens the same form, filled in, questions included. Saving changes only what changed: a line
     you reword changes that question under the same code, a new line adds a question, a line you delete removes its
-    question. A question with an answer is never removed: the form says why and nothing is saved. An edit keeps the
-    ticket's own stored question.
+    question. A question with an answer is never removed: the form says "“<question>” has an answer, so it cannot be
+    removed. Put its line back, or undo its answer first." and nothing is saved. Rewording an answered question by
+    half its words or more counts as removing it and adding a new question, so it is refused the same way; a small
+    rewording, a typo fix included, still changes it under the same code. An edit keeps the ticket's own stored
+    question.
   - **Copy a link for answering on a phone** copies the address of the ticket's page on GitHub
     (`https://github.com/<owner>/<repo>/issues/<number>`) and says so on the card. Whoever opens it writes the answer
     as a GitHub comment; it then waits here, under **Pick up GitHub comments**, to be recorded.

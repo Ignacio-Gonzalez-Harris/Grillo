@@ -76,6 +76,12 @@ describe('the questions of the ticket form', () => {
     });
   });
 
+  it('a typo fixed in a short answered question still changes it: a word one letter or two swapped letters away counts as the same word', () => {
+    const short: Question[] = [{ code: 'Q9.1', text: 'Who decieds?', answered: true }];
+    expect(questionChanges(short, ['Who decides?'])).toEqual({ changed: [{ code: 'Q9.1', text: 'Who decides?' }], removed: [], added: [] });
+    expect(questionChanges(short, ['Which colour is the sign?'])).toEqual({ changed: [], removed: [short[0]], added: ['Which colour is the sign?'] });
+  });
+
   it('adds every line of a ticket that has no question yet', () => {
     expect(questionChanges([], ['Sample one?', 'Sample two?'])).toEqual({ changed: [], removed: [], added: ['Sample one?', 'Sample two?'] });
   });
