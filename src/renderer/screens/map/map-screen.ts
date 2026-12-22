@@ -308,7 +308,7 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
       },
       onSave: () => void saveMaking(),
     });
-    making = { pending: newFogTicket(project, topic, view.tickets), form };
+    making = { pending: newFogTicket(project, topic), form };
     failed = null;
     draw();
     form.el.querySelector('input')?.focus();
@@ -342,6 +342,7 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
     current.form.showProblem(problem);
     if (problem !== null) return;
     busy = true;
+    failed = null;
     draw();
     try {
       await finishMaking({ pending: current.pending, values });
@@ -354,7 +355,8 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
       } else if (ticket === null) {
         current.form.showProblem(messageOf(error));
       } else {
-        current.form.showProblem(`The ticket was added, but “${topic}” is still under Fog: ${asSentence(messageOf(error))} Press “Add ticket” again to take it off Fog.`);
+        const message = `The ticket was added, but “${topic}” is still under Fog: ${asSentence(messageOf(error))} Press “Add ticket” again to take it off Fog.`;
+        failed = { message, retry: null, ticket: ticket.number };
       }
     }
     busy = false;
@@ -396,9 +398,11 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
     return [host];
   }
 
-  function makingParts(current: NonNullable<typeof making>): HTMLElement[] {
+  /** The form in place of the Overview; above it, once its ticket is made, why the topic is still under Fog. */
+  function makingParts(project: ProjectId, current: NonNullable<typeof making>): HTMLElement[] {
     for (const control of current.form.controls) control.disabled = busy;
-    return [note([el('strong', '', [`Make “${current.pending.topic}” a ticket.`]), MAKE_TICKET_TEXT]), current.form.el];
+    const intro = note([el('strong', '', [`Make “${current.pending.topic}” a ticket.`]), MAKE_TICKET_TEXT]);
+    return failed === null ? [intro, current.form.el] : [intro, failedNote(project, failed), current.form.el];
   }
 
   function drawReady(project: ProjectId, view: MapView): HTMLElement[] {
@@ -415,7 +419,7 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
     const parts: HTMLElement[] = [titleRow(project, view)];
     if (refreshError !== null) parts.push(note(refreshError, 'err'));
     if (segment === 'sources') return [...parts, sourcesCard(view)];
-    if (making !== null) return [...parts, ...makingParts(making)];
+    if (making !== null) return [...parts, ...makingParts(project, making)];
     if (failed !== null) parts.push(failedNote(project, failed));
     parts.push(...leftOutStrip(view));
     if (engineBuilding(view)) parts.push(note(BUILDING));

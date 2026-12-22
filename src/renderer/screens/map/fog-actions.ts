@@ -27,9 +27,15 @@ export interface FogOutcome {
   mapDone: boolean;
 }
 
+/**
+ * A hash right before a number, as in `#2`: the way a line names a ticket. A reason a member types gets a space after
+ * that hash (`# 2`), still readable, so the line never names a ticket and Bring back never reopens one.
+ */
+const NAMES_A_TICKET = /#(?=\d)/g;
+
 /** The Out of scope line of a fog topic left out: the topic, then ` (left out: <reason>)` when a reason was given. */
 export function leftOutFogLine(topic: string, why: string): string {
-  const reason = why.trim();
+  const reason = why.trim().replace(NAMES_A_TICKET, '# ');
   return reason === '' ? topic : `${topic}${LEFT_OUT_START}${reason})`;
 }
 
@@ -91,32 +97,24 @@ export interface FogTicket {
   project: ProjectId;
   /** The fog line, as the map holds it. */
   topic: string;
-  /**
-   * Every ticket number the page knew when the form opened. A ticket with the form's title that is not among them was
-   * made since, by this action before its answer was lost or on another laptop: it is used, never made a second time.
-   */
-  before: ReadonlySet<number>;
   /** The ticket made from the topic; null until one is known. */
   ticket: TicketId | null;
   /** Why the ticket's subjects could not be set, when the store refused them after adding it. */
   subjectsRefused: string | null;
 }
 
-export const newFogTicket = (project: ProjectId, topic: string, tickets: readonly Ticket[]): FogTicket => ({
-  project,
-  topic,
-  before: new Set(tickets.map(({ id }) => id.number)),
-  ticket: null,
-  subjectsRefused: null,
-});
+export const newFogTicket = (project: ProjectId, topic: string): FogTicket => ({ project, topic, ticket: null, subjectsRefused: null });
 
-/** A ticket with the form's title made since the form opened, or null. */
-async function madeSince(store: Store, pending: FogTicket, title: string): Promise<Ticket | null> {
-  const tickets: unknown = await store.listTickets(pending.project);
-  if (!Array.isArray(tickets)) throw new StoreError('backend', `Grillo could not read the tickets of ${pending.project} from the store.`);
+/**
+ * An open ticket with the form's title, or null. While the topic is still under Fog, such a ticket was made from it:
+ * by an earlier press whose map write failed, on this page or before it was left, or on another laptop. It is used and
+ * never made a second time; nothing the page remembers is needed for that.
+ */
+async function openWithTitle(store: Store, project: ProjectId, title: string): Promise<Ticket | null> {
+  const tickets: unknown = await store.listTickets(project);
+  if (!Array.isArray(tickets)) throw new StoreError('backend', `Grillo could not read the tickets of ${project} from the store.`);
   const wanted = title.trim();
-  const made = tickets.map((entry) => checkedTicket(entry, pending.project)).filter(({ id }) => !pending.before.has(id.number));
-  return made.find((ticket) => ticket.title.trim() === wanted) ?? null;
+  return tickets.map((entry) => checkedTicket(entry, project)).find((ticket) => ticket.state === 'open' && ticket.title.trim() === wanted) ?? null;
 }
 
 /**
@@ -128,7 +126,7 @@ export async function makeTicketFromFog(store: Store, pending: FogTicket, values
   if (ticket === null) {
     const map = await readMap(store, pending.project);
     if (!map.fog.includes(pending.topic)) throw new MapChanged(goneFromFog(pending.topic, 'No ticket was added.'));
-    const made = await madeSince(store, pending, values.title);
+    const made = await openWithTitle(store, pending.project, values.title);
     if (made !== null) {
       ticket = made.id;
     } else {

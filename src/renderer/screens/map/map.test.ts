@@ -535,7 +535,7 @@ describe('the Map: acting on fog and left-out items', () => {
     expect(await store.getMap(project)).toMatchObject({ fog: [], outOfScope: ['Sample out-of-scope item 1'] });
   });
 
-  it('refused after the ticket was made, the form says so, and "Add ticket" again makes no second ticket', async () => {
+  it('refused after the ticket was made, the page says so above the form, and "Add ticket" again makes no second ticket', async () => {
     const { store, project, page, ticketsOpens, open } = await app();
     await settledOne(store, project);
     await open();
@@ -544,13 +544,36 @@ describe('the Map: acting on fog and left-out items', () => {
     await click(rowOfLine(page(), 'Fog', FOG), 'Make it a ticket');
     await click(page().querySelector('.tk-form') as HTMLElement, 'Add ticket');
 
-    expect(text(page().querySelector('.tk-form .note.err'))).toBe(
-      `The ticket was added, but “${FOG}” is still under Fog: gh issue edit failed: HTTP 403: Resource not accessible by integration. Press “Add ticket” again to take it off Fog.`,
+    expect(text(failedNote(page()))).toBe(
+      `The ticket was added, but “${FOG}” is still under Fog: gh issue edit failed: HTTP 403: Resource not accessible by integration. Press “Add ticket” again to take it off Fog. Open the ticket`,
     );
+    expect(page().querySelector('.tk-form .note.err')).toBeNull();
     expect(ticketsOpens).toEqual([]);
     await click(page().querySelector('.tk-form') as HTMLElement, 'Add ticket');
 
     await vi.waitFor(() => expect(ticketsOpens).toHaveLength(1));
+    expect((await store.listTickets(project)).map(({ title }) => title)).toEqual(['Sample ticket 1', FOG]);
+    expect((await store.getMap(project)).fog).toEqual([]);
+  });
+
+  it('refused after the ticket was made, the note opens that ticket, and after coming back to the Map "Add ticket" makes no second one', async () => {
+    const { store, project, page, ticketsOpens, open } = await app();
+    await settledOne(store, project);
+    await open();
+    vi.spyOn(store, 'updateMap').mockRejectedValueOnce(refused());
+    await click(rowOfLine(page(), 'Fog', FOG), 'Make it a ticket');
+    await click(page().querySelector('.tk-form') as HTMLElement, 'Add ticket');
+    const made = (await store.listTickets(project)).find(({ title }) => title === FOG) as Ticket;
+
+    await click(failedNote(page()) as HTMLElement, 'Open the ticket');
+    expect(ticketsOpens).toEqual([{ project, ticket: String(made.id.number) }]);
+    await open();
+    expect(lines(page(), 'Fog')).toEqual([FOG]);
+    await click(rowOfLine(page(), 'Fog', FOG), 'Make it a ticket');
+    await click(page().querySelector('.tk-form') as HTMLElement, 'Add ticket');
+
+    await vi.waitFor(() => expect(ticketsOpens).toHaveLength(2));
+    expect(ticketsOpens[1]).toEqual({ project, ticket: String(made.id.number) });
     expect((await store.listTickets(project)).map(({ title }) => title)).toEqual(['Sample ticket 1', FOG]);
     expect((await store.getMap(project)).fog).toEqual([]);
   });

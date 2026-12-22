@@ -300,7 +300,8 @@ before, or takes the line off). Settled lines are kept in ticket order, whatever
 written out of order is put in order by its next settled line. Fog and out of scope hold one `- ` line per item. A line under Out of scope that
 names a ticket as `#<number>` means that ticket was closed as out of scope: it has no line under Settled, even if
 it carried a decision, until it is reopened. A fog line left out from the Map moves under Out of scope as it was
-written, followed by ` (left out: <reason>)` when a reason was given; bringing it back takes that ending off and puts
+written, followed by ` (left out: <reason>)` when a reason was given, with a space put after any `#` right before a
+number in the reason (`# 2`) so the line never names a ticket; bringing it back takes that ending off and puts
 the line back under Fog.
 
 **Two laptops writing at once.** GitHub has no conditional write for an issue body, so every change of the body is

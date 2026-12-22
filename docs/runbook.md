@@ -630,13 +630,15 @@ Its title row reads "Map" with two segments,
 - **Fog topics: Make it a ticket, or Leave out of scope.** Each fog topic has both buttons.
   - **Make it a ticket** shows the add-ticket form of Tickets in place of the Overview, with the topic as the title and
     as the one question; change either. **Add ticket** makes the ticket first, then takes the topic off Fog, and opens
-    the new ticket on Tickets, Free. If the second step fails, the form says the ticket was added and **Add ticket**
-    again only finishes it; after **Cancel**, the topic's **Make it a ticket** finishes it with no form. A ticket with
-    the same title made since the form opened (on another laptop, or by a press whose answer was lost) is used, never
-    made twice. A topic another laptop already took off Fog is refused, and no ticket is made.
+    the new ticket on Tickets, Free. If the second step fails, a note above the form says the ticket was added, with
+    **Open the ticket**, and **Add ticket** again only finishes it; after **Cancel**, the topic's **Make it a ticket**
+    finishes it with no form. An open ticket with the form's title, while the topic is still under Fog, is used and
+    never made twice: one made by a press that failed halfway (even before the Map was left or Grillo restarted), or
+    on another laptop. A topic another laptop already took off Fog is refused, and no ticket is made.
   - **Leave out of scope** asks first ("Leave "…" out of scope?"), with an optional reason. **Cancel** changes
     nothing. Confirmed, the topic moves under Out of scope as it was written, followed by " (left out: <reason>)" when
-    a reason was given. A strip "“…” is left out of scope." offers **Bring back**, which undoes it, and leaves by
+    a reason was given; a `#` right before a number in the reason gets a space after it (`# 2`), so the line never
+    names a ticket. A strip "“…” is left out of scope." offers **Bring back**, which undoes it, and leaves by
     itself after ten seconds.
   - **The last fog topic** left out with every ticket settled gets the map done: the page starts the PRD writer, once,
     and the done banner adds "Grillo is writing the PRD now." with **Open the PRD writer**.

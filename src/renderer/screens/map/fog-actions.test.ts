@@ -67,10 +67,15 @@ describe('the Out of scope line of a fog topic', () => {
     ['a reason of spaces only', '   ', TOPIC],
     ['a reason with spaces around it', '  The clinic handles it.  ', `${TOPIC} (left out: The clinic handles it.)`],
     ['a reason with brackets', 'not now (later)', `${TOPIC} (left out: not now (later))`],
-    ['a reason with a colon, a hash and an equals sign', 'see #2: a=b', `${TOPIC} (left out: see #2: a=b)`],
+    ['a reason with a colon, a hash and an equals sign', 'see #2: a=b', `${TOPIC} (left out: see # 2: a=b)`],
     ['a reason that repeats the ending', 'x (left out: y)', `${TOPIC} (left out: x (left out: y))`],
-  ])('with %s, and Bring back gives the topic its first words again', (_case, why, line) => {
+    ['a reason naming a ticket', 'same as #2', `${TOPIC} (left out: same as # 2)`],
+    ['a reason naming a ticket in brackets', 'see (#2)', `${TOPIC} (left out: see (# 2))`],
+    ['a reason shaped like a left-out ticket line', 'Sample ticket 2: a made-up reason (#2)', `${TOPIC} (left out: Sample ticket 2: a made-up reason (# 2))`],
+  ])('with %s, names no ticket, and Bring back gives the topic its first words again', (_case, why, line) => {
+    const ticketTwo = { id: { project: 'example-org/sample-project-1', number: 2 }, state: 'closed' } as Ticket;
     expect(leftOutFogLine(TOPIC, why)).toBe(line);
+    expect(ticketNamedBy(line, [ticketTwo])).toBeNull();
     expect(fogTopicOf(line)).toBe(TOPIC);
   });
 
@@ -93,7 +98,7 @@ describe('the Out of scope line of a fog topic', () => {
 describe('making a fog topic a ticket', () => {
   it('makes one ticket from the form, then takes only that line off Fog, keeping a line another laptop added meanwhile', async () => {
     const { store, project } = await setup();
-    const pending = newFogTicket(project, TOPIC, await store.listTickets(project));
+    const pending = newFogTicket(project, TOPIC);
     await store.updateMap(project, { fog: [TOPIC, OTHER_TOPIC, 'Data: sample fog item 3.'] });
 
     const done = await makeTicketFromFog(store, pending, formOf(TOPIC));
@@ -111,7 +116,7 @@ describe('making a fog topic a ticket', () => {
 
   it('takes off one copy when the same topic stands twice under Fog', async () => {
     const { store, project } = await setup({ fog: [TOPIC, OTHER_TOPIC, TOPIC] });
-    await makeTicketFromFog(store, newFogTicket(project, TOPIC, []), formOf(TOPIC));
+    await makeTicketFromFog(store, newFogTicket(project, TOPIC), formOf(TOPIC));
     expect((await store.getMap(project)).fog).toEqual([OTHER_TOPIC, TOPIC]);
   });
 
@@ -122,7 +127,7 @@ describe('making a fog topic a ticket', () => {
     ['the line taken off on GitHub, its answer lost', 'updateMap', true],
   ] as const)('%s, the same press again ends with one ticket and the line off Fog', async (_case, method, lost) => {
     const { store, project } = await setup();
-    const pending = newFogTicket(project, TOPIC, await store.listTickets(project));
+    const pending = newFogTicket(project, TOPIC);
     if (lost) answerLost(store, method);
     else vi.spyOn(store, method).mockRejectedValueOnce(REFUSED());
 
@@ -135,7 +140,7 @@ describe('making a fog topic a ticket', () => {
 
   it('uses a ticket with the same title made on another laptop since the form opened, and makes none', async () => {
     const { store, project } = await setup();
-    const pending = newFogTicket(project, TOPIC, await store.listTickets(project));
+    const pending = newFogTicket(project, TOPIC);
     const other = await store.createTicket(project, ticketInput(TOPIC));
     const create = vi.spyOn(store, 'createTicket');
 
@@ -146,20 +151,34 @@ describe('making a fog topic a ticket', () => {
     expect((await store.getMap(project)).fog).toEqual([OTHER_TOPIC]);
   });
 
-  it('makes a new ticket when the one with the same title was there before the form opened', async () => {
+  it('refused at taking the line off Fog, a press from a page opened afresh makes no second ticket', async () => {
     const { store, project } = await setup();
-    const before = await store.createTicket(project, ticketInput(TOPIC));
-    const pending = newFogTicket(project, TOPIC, await store.listTickets(project));
+    vi.spyOn(store, 'updateMap').mockRejectedValueOnce(REFUSED());
+    await expect(makeTicketFromFog(store, newFogTicket(project, TOPIC), formOf(TOPIC))).rejects.toThrow('HTTP 403');
+
+    // The Map left and opened again: nothing of the first press is remembered.
+    const done = await makeTicketFromFog(store, newFogTicket(project, TOPIC), formOf(TOPIC));
+
+    expect(await titles(store, project)).toEqual(['Sample ticket 1', TOPIC].sort());
+    expect((await store.getTicket(done.ticket)).title).toBe(TOPIC);
+    expect((await store.getMap(project)).fog).toEqual([OTHER_TOPIC]);
+  });
+
+  it('makes a new ticket when the one with the same title is settled', async () => {
+    const { store, project } = await setup();
+    const settled = await store.createTicket(project, ticketInput(TOPIC));
+    await store.closeTicket(settled.id);
+    const pending = newFogTicket(project, TOPIC);
 
     const done = await makeTicketFromFog(store, pending, formOf(TOPIC));
 
-    expect(done.ticket.number).not.toBe(before.id.number);
+    expect(done.ticket.number).not.toBe(settled.id.number);
     expect(await titles(store, project)).toEqual(['Sample ticket 1', TOPIC, TOPIC].sort());
   });
 
   it('refuses a topic another laptop took off Fog before the press, and makes no ticket', async () => {
     const { store, project } = await setup();
-    const pending = newFogTicket(project, TOPIC, await store.listTickets(project));
+    const pending = newFogTicket(project, TOPIC);
     await store.updateMap(project, { fog: [OTHER_TOPIC] });
     const create = vi.spyOn(store, 'createTicket');
 
@@ -173,7 +192,7 @@ describe('making a fog topic a ticket', () => {
 
   it('finishes without writing the map when another laptop took the line off after the ticket was made', async () => {
     const { store, project } = await setup();
-    const pending = newFogTicket(project, TOPIC, await store.listTickets(project));
+    const pending = newFogTicket(project, TOPIC);
     vi.spyOn(store, 'updateMap').mockRejectedValueOnce(REFUSED());
     await expect(makeTicketFromFog(store, pending, formOf(TOPIC))).rejects.toThrow('HTTP 403');
     await store.updateMap(project, { fog: [OTHER_TOPIC], outOfScope: ['Sample out-of-scope item 1', TOPIC] });
@@ -209,6 +228,23 @@ describe('leaving a fog topic out of scope', () => {
     const { store, project } = await setup({ fog: [TOPIC] });
     expect(await leaveFogOut(store, newFogLeftOut(project, TOPIC, ''))).toEqual({ mapDone: true });
     expect(await store.getMap(project)).toMatchObject({ fog: [], outOfScope: ['Sample out-of-scope item 1', TOPIC] });
+  });
+
+  it('with a reason naming a settled ticket, leaves that ticket settled, and Bring back returns the topic to Fog', async () => {
+    const { store, project } = await setup({ fog: [TOPIC] });
+    const settled = (await store.listTickets(project)).find(({ title }) => title === 'Sample ticket 1') as Ticket;
+    await leaveFogOut(store, newFogLeftOut(project, TOPIC, `same as #${settled.id.number}`));
+    const line = (await store.getMap(project)).outOfScope.at(-1) as string;
+
+    await bringBack(store, newBroughtBack(project, line, await store.listTickets(project)));
+
+    const now = await store.getTicket(settled.id);
+    expect({ state: now.state, assignee: now.assignee }).toEqual({ state: 'closed', assignee: null });
+    expect(await store.getMap(project)).toMatchObject({
+      settled: [{ ticket: settled.id.number, gist: 'sample gist.' }],
+      fog: [TOPIC],
+      outOfScope: ['Sample out-of-scope item 1'],
+    });
   });
 
   it.each([
