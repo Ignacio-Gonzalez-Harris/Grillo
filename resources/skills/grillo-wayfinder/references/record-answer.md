@@ -124,7 +124,7 @@ text.
 
 | First line | Record | Header lines, in order | Text |
 |---|---|---|---|
-| `<!-- grillo:answer -->` | An answer to one question | `who:`, `when:`, `sources:`, `via:`, `question:`, `from:` | The answer |
+| `<!-- grillo:answer -->` | An answer to one question | `who:`, `when:`, `sources:`, `via:`, `question:`, `from:` | The `answer-from` line when said, then the answer |
 | `<!-- grillo:discussion -->` | The talk around an answer | `who:`, `when:`, `sources:`, `via:`, `question:`, `session:` | The transcript segment, word for word |
 | `<!-- grillo:decision -->` | The ticket's final answer | `who:`, `when:`, `sources:`, `via:`, `gist:` | The decision |
 
@@ -136,6 +136,13 @@ text.
 - `question:` the code of the question it belongs to, `Q<ticket issue number>.<k>`.
 - `from:` on an answer turned from a member's GitHub comment, that comment's numeric id; empty otherwise. Only such an
   answer carries `via: github`.
+- `answer-from` on an answer, only when you were told whose answer it is: it is **not a header line**. It comes after
+  `from:` and the empty line that ends the header lines, as the first line of the text, then one more empty line, then
+  the answer: `[//]: # (grillo:answer-from: ben-example, cy-example)`, the logins of the members whose answer it is,
+  separated by `, `, each once, or `[//]: # (grillo:answer-from:)` for the whole room or not said. It says whose
+  answer it is apart from `who:`, the member who recorded it, and never names a comment: that is `from:`. Leave the
+  line out when nobody said whose answer it is. Written as a header line, it would make Grillo refuse the answer; no
+  other line of the answer may start with `[//]: # (grillo:`.
 - `session:` the session file the segment was cut from; empty when the discussion was typed.
 - `gist:` the one line the map's Settled list shows for this ticket.
 

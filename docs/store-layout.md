@@ -65,6 +65,24 @@ apart from long text:
 - The **first empty line** ends the header block. Everything after it, to the end of the file or comment,
   is the long text, kept exactly as written (it may hold empty lines of its own).
 
+### Lines after the header
+
+A Grillo reads exactly the header lines it knows and refuses a file or comment with any other, so a fact added later
+can never be one more header line: every member on an older Grillo would see the record as damaged. A later fact is
+a **line after the header** instead: the first lines of the long text, each a Markdown comment (a link definition
+nothing links to), `[//]: # (grillo:<name>: <value>)`, or `[//]: # (grillo:<name>:)` for an empty value, in the order
+this document gives, followed by one empty line. An older Grillo reads them as part of the long text and opens the
+project as before; GitHub and every Markdown viewer show nothing of them. Three records carry them: a PRD version
+(why it was written and who asked), an answer (whose answer it is) and a session (how its meeting ended).
+
+The same rules hold for each:
+
+- They are read only as the exact block: every line of it, in order, each a value Grillo writes (no `(` or `)`, no
+  space at either end), then the empty line and at least one line after it, and no other line anywhere in the long
+  text that starts like one (`[//]: # (grillo:`, also in from the margin). Anything else stays long text, every byte
+  kept, and the facts read as **not recorded**, as they do on every record written before them.
+- A record is never rewritten to add them, and a long text Grillo writes may not hold a line that starts like one.
+
 ## The Grillo folder
 
 Everything long lives as files in `.grillo/` on `main` of the project repository:
@@ -131,7 +149,8 @@ The text of the source, word for word.
 
 **`sessions/<date>-<time>.md`**: `<date>-<time>` is the moment the session started, in UTC, as
 `YYYY-MM-DD-HHMMSS` (`2026-10-24-091500`). Header lines `date:`, `present:` (logins), `consent-by:` and
-`consent-at:` (both empty until the host ticks consent), then the full transcript.
+`consent-at:` (both empty until the host ticks consent), then, once the meeting has ended, six lines after the header
+saying how it ended (see [Lines after the header](#lines-after-the-header)), then the full transcript.
 
 ```
 date: 2026-10-24T09:15:00.000Z
@@ -139,8 +158,28 @@ present: ada-example, ben-example
 consent-by: ada-example
 consent-at: 2026-10-24T09:16:00.000Z
 
+[//]: # (grillo:ended-at: 2026-10-24T10:02:00.000Z)
+[//]: # (grillo:recorded-seconds: 2760)
+[//]: # (grillo:answered: Q2.1, Q2.2)
+[//]: # (grillo:skipped: Q3.1)
+[//]: # (grillo:finished: 2)
+[//]: # (grillo:left-open: 3, 4)
+
 The transcript, as spoken.
 ```
+
+- `ended-at`: the moment the meeting ended.
+- `recorded-seconds`: the whole seconds recording was on (`0` or more).
+- `answered` and `skipped`: the codes of the questions answered and skipped in the meeting (`Q2.1, Q2.2`), each once;
+  empty when none.
+- `finished` and `left-open`: the issue numbers of the tickets finished in the meeting and left open at its end
+  (`3, 4`), each once; empty when none.
+
+The six lines are written together, all at once, when the meeting ends, and are absent until then: a session file of a
+meeting still running is byte for byte what Grillo wrote before these lines. A new end replaces the six lines; the
+transcript may still change after them. Consent stays the two header lines `consent-by:` and `consent-at:`, exactly
+as before; nothing else about consent is stored. A session file without the six lines reads with how its meeting
+ended **not recorded**. The format is final.
 
 **`prd/v<n>.md`**: header lines `version:` and `date:`, then two lines saying who asked for the version and why
 it was written, an empty line, then the Markdown body with its `[S<n>, Q<n>.<k>]` codes. The audit appendix starts
@@ -285,7 +324,7 @@ header lines (see [Header lines](#header-lines)), then the text:
 
 | First line | Record | Header lines, in order | Text |
 |---|---|---|---|
-| `<!-- grillo:answer -->` | An answer to one question | `who:`, `when:`, `sources:`, `via:`, `question:`, `from:` | The answer |
+| `<!-- grillo:answer -->` | An answer to one question | `who:`, `when:`, `sources:`, `via:`, `question:`, `from:` | The `answer-from` line when recorded, then the answer |
 | `<!-- grillo:discussion -->` | The talk around an answer | `who:`, `when:`, `sources:`, `via:`, `question:`, `session:` | The transcript segment, word for word |
 | `<!-- grillo:decision -->` | The ticket's final answer | `who:`, `when:`, `sources:`, `via:`, `gist:` | The decision |
 
@@ -296,6 +335,11 @@ header lines (see [Header lines](#header-lines)), then the text:
   app, `generic-agent` when recorded by a generic agent.
 - `question:` the code of the question it belongs to (`Q12.1`).
 - `from:` on an answer turned from a plain member comment, that comment's id; empty otherwise.
+- `answer-from` (a line after the header, see [Lines after the header](#lines-after-the-header)): whose answer it
+  is, apart from `who:`, who recorded it. The logins of the members whose answer it is, separated by `, `, each once
+  (`[//]: # (grillo:answer-from: ben-example, cy-example)`); empty for the whole room or not said
+  (`[//]: # (grillo:answer-from:)`). The line is left out when whose answer it is was not recorded, as on every answer
+  written before it, and it never names the plain comment: that stays `from:`. The format is final.
 - `session:` the session file the segment was cut from (`.grillo/sessions/2026-10-24-091500.md`); empty when
   the discussion was typed.
 - `gist:` the one line the map's settled list shows for this ticket.
@@ -310,6 +354,22 @@ question: Q12.1
 from: 2412345678
 
 Sign in with GitHub only.
+```
+
+An answer recorded in a meeting by the host, whose answer is Ben's:
+
+```
+<!-- grillo:answer -->
+who: ada-example
+when: 2026-10-24T09:20:00.000Z
+sources: S5
+via:
+question: Q12.2
+from:
+
+[//]: # (grillo:answer-from: ben-example)
+
+Only members with a key card.
 ```
 
 A comment with no marker is a plain member comment: one written in GitHub's web or phone app. It waits to be
