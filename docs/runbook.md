@@ -688,7 +688,7 @@ says the interview agent has not built the map.
   control that would change a ticket keeps its place, greyed, with the one reason "Closed project. Reopen it to make
   changes.", which a screen reader reads with it: **Add ticket**, **Sort tickets by subject**, and every button of an
   open ticket (⋯, Send, Take, Give back, Answer now, Change, the ⋯ of an answer, Reopen ticket, Bring back, the
-  research or prototype start) and **Bring back** in the strip above the list. Reading, searching and filtering still
+  research or prototype start) and **Bring back** or **Undo the merge** in the strip above the list. Reading, searching and filtering still
   work.
 
 - **The summary line** above the list says "3 with you · 3 you could take · 12 of 30 settled". The total leaves out
@@ -772,7 +772,8 @@ says the interview agent has not built the map.
   tickets."
 - **The ⋯ menu** holds **Edit the ticket…**, **Change the subjects…**, **Copy a link for answering on a phone**,
   **Merge with another ticket…** and **Leave out of scope…**. What cannot be done stays in the menu, greyed, with why:
-  merging when no other ticket is open, and merging or leaving out a ticket somebody else has.
+  merging when no other ticket is open, merging while this ticket's last merge did not finish ("The last merge did not
+  finish. Press “Merge the tickets” below to finish it first."), and merging or leaving out a ticket somebody else has.
   - **Edit the ticket…** opens the same form, filled in, questions included. Saving changes only what changed: a line
     you reword changes that question under the same code, a new line adds a question, a line you delete removes its
     question. A question with an answer is never removed: the form says "“<question>” has an answer, so it cannot be
@@ -783,7 +784,32 @@ says the interview agent has not built the map.
   - **Copy a link for answering on a phone** copies the address of the ticket's page on GitHub
     (`https://github.com/<owner>/<repo>/issues/<number>`) and says so on the card. Whoever opens it writes the answer
     as a GitHub comment; it then waits here, in the banner with **Record them**, to be recorded.
-  - **Merge with another ticket…** opens the same box as before.
+  - **Merge with another ticket…** asks first: "Merge “<title>” into another ticket", with **Which ticket does it
+    belong to?**, a search over the open tickets by title and question words (never the ticket itself, a settled,
+    left-out or merged one, nor one Grillo cannot read). Each ticket offered shows who has it, its subjects and how far
+    it is answered ("Free · product · 0 of 3 answered"); the first one found is picked. Under the list: "Its 2
+    questions move to “<picked>”. “<title>” is then removed from the list as a duplicate. You can undo the merge
+    afterwards." (once some are answered: "Its 2 open questions move …; its 1 answered question stays readable on
+    it."). A search that finds nothing says so and greys **Merge the tickets**. **Cancel** changes nothing.
+    **Merge the tickets** adds each question still to answer to the picked ticket as a new question with a new code
+    (one the picked ticket already has open in the same words is not added again), then closes the ticket as a
+    duplicate with the decision "Merged into #<number>". The merged ticket keeps its own questions and answers, so
+    its answered questions stay readable on it; it is in no group of the list. Right after, a strip above the list
+    says "Merged into “<picked>”." with **Undo the merge** and × to hide it, for the rest of your visit to the page;
+    nothing about it is stored, and it is gone when you open Tickets again (the merged ticket offers no undo of its
+    own). **Undo the merge** removes the copied questions still to answer from the picked ticket, reopens the merged
+    ticket (with whoever had it) and deletes its "Merged into" decision. A copied question answered meanwhile stays
+    on the picked ticket, and the strip then says "The merge is undone. “<question>” was answered meanwhile, so it
+    stays on “<picked>”." A merge refused halfway says "“Merge the tickets” did not finish. Press it again to finish
+    it." under the ticket's buttons; an undo refused halfway keeps the strip, with GitHub's words above the list.
+    Pressing either again finishes it, without copying a question twice or writing a second close or decision; the
+    unfinished merge stays, with its note and the greyed menu item, even when another way back (such as
+    **Remove answer**) runs on the ticket in between. A merge one of whose two tickets was closed on another laptop
+    meanwhile is refused under the ticket's buttons before anything is written ("“<picked>” is no longer open, so
+    “<title>” was not merged into it." or "“<title>” was closed meanwhile, so it was not merged."); a retry after a
+    halfway failure first takes back the questions it had copied, and adds "The question it had already copied there
+    was taken back." The other laptop's close is kept, and the menu item is offered again. In a closed project, or
+    while the list cannot be read from GitHub, **Undo the merge** is greyed with the reason.
   - **Leave out of scope…** asks first: "Leave “<title>” out of this PRD?", "Its 2 questions will not be asked, and the
     PRD lists it under “Out of scope”. You can bring it back at any time." (only the open questions are counted once
     some are answered), with **Why? (optional)**. **Cancel** changes nothing. **Leave out of scope** writes the line

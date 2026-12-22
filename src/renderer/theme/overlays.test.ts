@@ -124,6 +124,16 @@ describe('the confirm box', () => {
     expect(box.isOpen()).toBe(false);
   });
 
+  it('puts a field of choices before the words that say what picking does, in the wider box', () => {
+    const { opener } = page();
+    const choices = document.createElement('fieldset');
+    const box = confirmFrom(opener, { field: choices, fieldFirst: true, wide: true });
+    const modal = box.root.querySelector('.modal') as HTMLElement;
+
+    expect([...modal.children].map((part) => part.tagName)).toEqual(['H3', 'FIELDSET', 'P', 'DIV']);
+    expect(modal.className).toBe('modal wide card');
+  });
+
   it('moves focus into the box, onto Cancel, and Tab and Shift+Tab never leave it', () => {
     const { opener } = page();
     const box = confirmFrom(opener);
@@ -647,6 +657,14 @@ describe('the undo strip', () => {
     expect(later.isOpen()).toBe(false);
     expect(onUndo).not.toHaveBeenCalled();
     expect(onHide).toHaveBeenCalledOnce();
+  });
+
+  it('with nothing left to take back, only says what happened and can be hidden', () => {
+    const list = document.createElement('div');
+    document.body.append(list);
+    const strip = openUndoStrip({ within: list, message: 'The merge is undone.' });
+
+    expect([...strip.root.querySelectorAll('button')].map((control) => control.getAttribute('aria-label') ?? control.textContent)).toEqual(['Hide this message']);
   });
 });
 

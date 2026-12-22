@@ -191,6 +191,10 @@ export interface ConfirmBoxOptions {
   danger?: boolean;
   /** A field the box asks for under its words, such as an optional reason; `onConfirm` reads it before the box goes. */
   field?: HTMLElement;
+  /** The field comes before the words, which then say what picking in it does. */
+  fieldFirst?: boolean;
+  /** The wider box, for a list of choices of two lines. */
+  wide?: boolean;
   onConfirm: () => void;
   /** Cancel or Escape. */
   onCancel?: () => void;
@@ -223,7 +227,8 @@ export function openConfirmBox(options: ConfirmBoxOptions): OverlayHandle<HTMLDi
     },
   });
   const field = options.field === undefined ? [] : [options.field];
-  const box = element('div', ['modal', 'card'], [title, text, ...field, element('div', ['actions'], [cancel, verb])]);
+  const middle = options.fieldFirst ? [...field, text] : [text, ...field];
+  const box = element('div', ['modal', options.wide && 'wide', 'card'], [title, ...middle, element('div', ['actions'], [cancel, verb])]);
   box.setAttribute('role', 'dialog');
   box.setAttribute('aria-modal', 'true');
   box.setAttribute('aria-labelledby', titleId);
@@ -481,7 +486,8 @@ export interface UndoStripOptions {
   within: HTMLElement;
   /** What just happened: "“Design system” is removed." */
   message: string;
-  onUndo: () => void;
+  /** Left out for a strip that only says what happened, with nothing left to take back: it has no Undo. */
+  onUndo?: () => void;
   /** The person hid the strip: the change stays, and Undo is not offered any more. */
   onHide?: () => void;
   /** The word on the button; "Undo" when left out. */
@@ -498,20 +504,26 @@ const stripIn = new WeakMap<HTMLElement, OverlayHandle>();
 export function openUndoStrip(options: UndoStripOptions): OverlayHandle<HTMLDivElement> {
   const { within } = options;
   stripIn.get(within)?.close();
-  const undo = button(options.undoLabel ?? 'Undo', {
-    small: true,
-    onClick: () => {
-      if (!handle.isOpen()) return;
-      handle.close();
-      options.onUndo();
-    },
-  });
+  const { onUndo } = options;
+  const undo =
+    onUndo === undefined
+      ? []
+      : [
+          button(options.undoLabel ?? 'Undo', {
+            small: true,
+            onClick: () => {
+              if (!handle.isOpen()) return;
+              handle.close();
+              onUndo();
+            },
+          }),
+        ];
   const hide = plainButton(['chip-x'], [CROSS], () => {
     handle.close();
     options.onHide?.();
   });
   hide.setAttribute('aria-label', 'Hide this message');
-  const root = element('div', ['undo-strip'], [element('span', ['fill'], [options.message]), undo, hide]);
+  const root = element('div', ['undo-strip'], [element('span', ['fill'], [options.message]), ...undo, hide]);
   root.setAttribute('role', 'status');
   const handle = handleFor(root, { trail: () => [...nearestControl(root), ...trailFrom(within)], afterRemove: () => stripIn.delete(within), onlyFromInside: true });
   within.append(root);

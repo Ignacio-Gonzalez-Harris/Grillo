@@ -46,7 +46,8 @@ function groupOf(ticket: Ticket, { tickets, member, map }: ListFacts): GroupId |
   return inMyDomains(ticket, member) ? 'freeFits' : 'freeOther';
 }
 
-function matches(ticket: Ticket, search: string): boolean {
+/** Whether the ticket's title, its own question or one of its questions holds the words searched for. */
+export function matchesSearch(ticket: Ticket, search: string): boolean {
   const words = search.trim().toLowerCase();
   if (words === '') return true;
   const questions = Array.isArray(ticket.questions) ? ticket.questions.map((question) => question?.text) : [];
@@ -58,7 +59,7 @@ export function groupTickets(facts: ListFacts, search = ''): TicketGroups {
   const groups: Record<GroupId, Ticket[]> = { mine: [], freeFits: [], others: [], freeOther: [], waiting: [], settled: [], leftOut: [] };
   for (const ticket of facts.tickets) {
     const group = groupOf(ticket, facts);
-    if (group !== null && matches(ticket, search)) groups[group].push(ticket);
+    if (group !== null && matchesSearch(ticket, search)) groups[group].push(ticket);
   }
   return groups;
 }
@@ -74,7 +75,7 @@ export function inScopeCount(groups: TicketGroups): number {
 }
 
 /** How far the ticket's questions are answered. */
-export function progressOf(ticket: Ticket): { answered: number; total: number } {
+export function progressOf(ticket: Pick<Ticket, 'questions'>): { answered: number; total: number } {
   const questions = (Array.isArray(ticket.questions) ? ticket.questions : []).filter((question) => typeof question === 'object' && question !== null);
   return { answered: questions.filter((question) => question.answered === true).length, total: questions.length };
 }
