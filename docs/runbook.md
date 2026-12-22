@@ -612,8 +612,9 @@ The Map tab shows where the project stands. It opens the current project (see Ap
 project you opened last on this laptop; with neither it says "No project is open. Choose one under Projects to see
 its map."
 
-The Map changes nothing: tickets are added, sorted, edited, merged and left out on **Tickets**, a meeting starts on
-**Meeting**, and the project is closed and reopened on **People**. Its title row reads "Map" with two segments,
+Tickets are added, sorted, edited, merged and left out on **Tickets**, a meeting starts on **Meeting**, and the
+project is closed and reopened on **People**. The one work done on the Map is on fog and on left-out items (below).
+Its title row reads "Map" with two segments,
 **Overview** and **Sources (n)**, and one goal line taken from the map ("Goal: A PRD for …").
 
 - **Progress to the PRD:** "12 of 30 tickets settled", a bar in four parts (settled, with someone, free, waiting on
@@ -626,21 +627,41 @@ The Map changes nothing: tickets are added, sorted, edited, merged and left out 
   empty. Settled shows the five newest lines, each with the day it was settled ("today", "3 days ago", the day itself
   after a week); a ticket's title opens it on Tickets, and **Show all** opens Tickets with Settled unfolded. A merge's
   line ("Merged into #…") is no decision and is not shown.
+- **Fog topics: Make it a ticket, or Leave out of scope.** Each fog topic has both buttons.
+  - **Make it a ticket** shows the add-ticket form of Tickets in place of the Overview, with the topic as the title and
+    as the one question; change either. **Add ticket** makes the ticket first, then takes the topic off Fog, and opens
+    the new ticket on Tickets, Free. If the second step fails, the form says the ticket was added and **Add ticket**
+    again only finishes it; after **Cancel**, the topic's **Make it a ticket** finishes it with no form. A ticket with
+    the same title made since the form opened (on another laptop, or by a press whose answer was lost) is used, never
+    made twice. A topic another laptop already took off Fog is refused, and no ticket is made.
+  - **Leave out of scope** asks first ("Leave "…" out of scope?"), with an optional reason. **Cancel** changes
+    nothing. Confirmed, the topic moves under Out of scope as it was written, followed by " (left out: <reason>)" when
+    a reason was given. A strip "“…” is left out of scope." offers **Bring back**, which undoes it, and leaves by
+    itself after ten seconds.
+  - **The last fog topic** left out with every ticket settled gets the map done: the page starts the PRD writer, once,
+    and the done banner adds "Grillo is writing the PRD now." with **Open the PRD writer**.
+- **Out of scope: Bring back.** A line that names a ticket as `#<number>` reopens that ticket, Free. Any other line
+  goes back to Fog with its first words (the " (left out: …)" ending taken off). A line another laptop already took
+  off is refused, so a ticket somebody else brought back and took is never given back from here.
+- **An action that failed** says why above the Overview with **Try again**, which finishes it without writing
+  anything twice (and starts the PRD writer only if it has not started). One refused because the map changed since
+  the page read it has nothing to try again.
 - **Who has what:** one row per member (you marked "You", someone invited and not joined yet marked so) with their
   subjects, how many open tickets they have and how long the oldest has been with them ("· sent by you" when somebody
   else gave it to them), then "Nobody yet" with the free tickets and those waiting on another. Every count opens
   Tickets filtered on that person, on Nobody, or on Nobody and waiting. An agent works under its owner's name, so it has no row.
   With nothing open the card says "Nobody has a ticket right now: all 30 are settled."
 - **A banner only when the whole project needs saying:** every ticket settled with fog left ("… so the PRD is not
-  written yet", and Fog is marked "Holds up the PRD"), or the map done, whose banner has **Open the PRD** as the one
+  written yet. For each topic under Fog, choose: make it a ticket so that someone can answer it, or leave it out of
+  scope.", and Fog is marked "Holds up the PRD"), or the map done, whose banner has **Open the PRD** as the one
   primary button. On a usual day there is no banner.
 - **While the first tickets are written** (no map yet, or no ticket yet) a note says an agent is writing them; the
   numbers fill in as it goes. The page reads GitHub again whenever an agent goes quiet (its tab's dot) or stops.
 - **Sources** lists every source with its code, kind, who, the day and where; **Open** shows its full text. A source
   code pressed on Tickets opens the Map on Sources with that source open.
 - **A closed project:** the banner under the header is the only place that says so. The Map shows how the project
-  stood when it was closed, with days as dates, and an **Open the PRD** button in the title row; it has nothing that
-  would change anything.
+  stood when it was closed, with days as dates, and an **Open the PRD** button in the title row. The fog and Out of
+  scope buttons keep their place, greyed, with one reason line: "Closed project. Reopen it to make changes."
 
 ### The tickets screen
 

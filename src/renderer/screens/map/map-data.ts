@@ -94,7 +94,7 @@ function checkedSettled(value: unknown): value is SettledLine {
   return isIssueNumber(line?.ticket) && isText(line.gist);
 }
 
-function checkedMap(value: unknown, id: ProjectId): ProjectMap {
+export function checkedMap(value: unknown, id: ProjectId): ProjectMap {
   const map = value as Partial<Record<keyof ProjectMap, unknown>> | null;
   if (
     typeof map !== 'object' ||

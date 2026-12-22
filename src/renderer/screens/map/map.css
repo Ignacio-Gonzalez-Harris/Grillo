@@ -18,6 +18,17 @@
 .map-screen .map-cards { align-items: start; }
 .map-screen .map-side { display: grid; gap: var(--space-4); align-content: start; }
 
+/* ---------- "Make it a ticket": the add-ticket form of Tickets, in place of the Overview (as tickets.css styles it) ---------- */
+.map-screen .tk-form { max-width: var(--size-doc-measure); }
+.map-screen .tk-form .field { display: grid; gap: var(--space-1); font-size: var(--font-size-m); font-weight: var(--font-weight-strong); color: var(--color-text); }
+.map-screen .tk-checks { display: grid; gap: var(--space-1); }
+.map-screen .check { display: inline-flex; gap: var(--space-2); align-items: center; min-height: var(--size-control-height-s); }
+.map-screen .tk-card h3 { margin: 0; }
+.map-screen textarea { resize: vertical; }
+
+/* The reason asked for when a fog topic is left out, in the confirm box over the page. */
+.map-field { display: grid; gap: var(--space-1); font-weight: var(--font-weight-strong); color: var(--color-text); }
+
 /* ---------- Notes ---------- */
 .map-screen .note { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-accent-soft); }
 .map-screen .note.err { background: var(--color-danger-soft); }
