@@ -17,7 +17,8 @@ import { withoutHiddenLines } from '../render';
 import { nameOf } from '../words';
 
 const SOURCE_CODE = /^S[1-9]\d*$/;
-const QUESTION_CODE = /^Q([1-9]\d*)\.([1-9]\d*)$/;
+/** A question code, `Q<ticket>.<question>`, with both numbers caught. */
+export const QUESTION_CODE = /^Q([1-9]\d*)\.([1-9]\d*)$/;
 /** What a "no source" code is called on its button. */
 export const NO_SOURCE = 'no source';
 
@@ -52,7 +53,7 @@ const isText = (value: unknown): value is string => typeof value === 'string';
 const span = (className: string, children: Content): HTMLSpanElement => element('span', [className], children);
 
 /** Words quoted from the store, as a reader sees them: trimmed, without the lines Grillo hides. */
-const quoted = (text: string): string => `“${withoutHiddenLines(text).trim()}”`;
+export const quoted = (text: string): string => `“${withoutHiddenLines(text).trim()}”`;
 
 function actions(buttons: HTMLElement[]): HTMLSpanElement {
   return element('span', ['actions'], buttons);
@@ -74,18 +75,18 @@ async function sourceWords(code: string, deps: CodeCardDeps): Promise<CardWords>
   };
 }
 
-function isQuestion(value: unknown): value is Question {
+export function isQuestion(value: unknown): value is Question {
   const question = value as Partial<Record<keyof Question, unknown>> | null;
   return isText(question?.code) && isText(question.text);
 }
 
-function isAnswer(value: unknown): value is Answer {
+export function isAnswer(value: unknown): value is Answer {
   const answer = value as Partial<Record<keyof Answer, unknown>> | null;
   return isText(answer?.question) && isText(answer.who) && isText(answer.when) && isText(answer.text);
 }
 
 /** Whose answer it is: the members it names, else the person who recorded it. */
-function answeredBy(answer: Answer, members: readonly Member[]): string {
+export function answeredBy(answer: Answer, members: readonly Member[]): string {
   const from = Array.isArray(answer.answerFrom) ? answer.answerFrom.filter(isText) : [];
   const logins = from.length > 0 ? from : [answer.who];
   return logins.map((login) => nameOf(login, members)).join(' and ');
@@ -125,9 +126,12 @@ function wordsOf(code: string, deps: CodeCardDeps): Promise<CardWords> {
   return Promise.reject(new Error(`${code} is not a code Grillo knows.`));
 }
 
+/** The blocks a code can end: a statement of the text, which its card hangs under. */
+export const STATEMENT = 'p, li, td, th, h1, h2, h3, h4, h5, h6';
+
 /** The block a card hangs under: the sentence the code ends. */
 function sentenceOf(code: HTMLElement): HTMLElement | null {
-  return code.closest<HTMLElement>('p, li, td, th, h1, h2, h3, h4, h5, h6');
+  return code.closest<HTMLElement>(STATEMENT);
 }
 
 /** Opens the card under the code's sentence; a second press of the code closes it. */
@@ -178,7 +182,7 @@ function noSourceButton(): HTMLSpanElement {
 }
 
 /** The codes of one chip as the text shows them: `[S4, Q1.2]`. */
-function codesOf(chip: Element): string[] {
+export function codesOf(chip: Element): string[] {
   return (chip.textContent ?? '')
     .replace(/^\s*\[|\]\s*$/g, '')
     .split(/,\s*/)

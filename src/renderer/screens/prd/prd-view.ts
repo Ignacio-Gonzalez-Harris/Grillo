@@ -35,6 +35,7 @@ import { noVersionPart } from './no-version';
 import { earlierScore, workOnWords, type ScorePoint } from './score/points';
 import { checkedScore, isWeakMark, markTone, readScoreOf, startScore, workingScorers } from './score/score';
 import { scoreView } from './score/score-view';
+import { showFirstStatementCiting } from './sources/citations';
 import { sourceCount, sourcesView, type SourcesView } from './sources/sources';
 import { overallOf, versionChoice, versionOnShow } from './words';
 
@@ -139,8 +140,8 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
   let stopCounts: Unsubscribe | null = null;
   /** The Document view on show, kept while nothing it shows changes, so an open card survives a redraw. */
   let shownDocument: { key: string; part: DocumentView } | null = null;
-  /** The Sources view drawn last, so a card's "See all sources" can move to its entry. */
-  let sources: SourcesView | null = null;
+  /** The Sources view on show, kept while the version stays, so its filter and the questions read survive a redraw. */
+  let shownSources: { key: string; part: SourcesView } | null = null;
 
   function set(next: Phase): void {
     if (disposed) return;
@@ -474,7 +475,7 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
       openTicket: (number) => navigate(TICKETS_SCREEN, { project: project.id, ticket: String(number) }),
       showSources: (code) => {
         showView('sources');
-        sources?.showEntry(code);
+        shownSources?.part.showEntry(code);
       },
     });
     shownDocument = { key, part };
@@ -504,13 +505,31 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
     });
   }
 
+  function sourcesPart(project: Project, version: PrdVersion): SourcesView {
+    const key = JSON.stringify([project.id, version.number, project.members.map(({ login, name }) => [login, name])]);
+    if (shownSources?.key === key) return shownSources.part;
+    const part = sourcesView({
+      store,
+      project: project.id,
+      members: project.members,
+      version,
+      openTicket: (number) => navigate(TICKETS_SCREEN, { project: project.id, ticket: String(number) }),
+      showUse: (code) => {
+        showView('document');
+        // The part the redraw just put on the page: this view may outlive the version facts it was built with.
+        if (shownDocument !== null) showFirstStatementCiting(shownDocument.part.root, code);
+      },
+    });
+    shownSources = { key, part };
+    return part;
+  }
+
   function viewPart(project: Project, version: PrdVersion, isLatest: boolean): HTMLElement {
     switch (view) {
       case 'score':
         return scorePart(project, version, isLatest);
       case 'sources':
-        sources = sourcesView(version);
-        return sources.root;
+        return sourcesPart(project, version).root;
       default:
         return documentPart(project, version, isLatest).root;
     }

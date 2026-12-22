@@ -1,0 +1,24 @@
+/*
+ * The Sources view of the PRD page, ported from the UX prototype's screen-prd-view, state sources
+ * (docs/ux/prototypes/grillo/index.html): the filters, then the source cards and the cited questions two in a row.
+ * The prototype's helper classes it needs are kept under .prd-sources so no other screen is touched. Every colour,
+ * spacing, radius and size comes from theme/tokens.css.
+ */
+.prd-sources { align-content: start; }
+.prd-sources .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.prd-sources .spacer { flex: 1; }
+.prd-sources .fill { flex: 1; min-width: 0; }
+.prd-sources .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+/* Source cards sit two in a row; a short card keeps its lines together at the top. */
+.prd-sources .grid-2 > article.card { align-content: start; }
+.prd-sources article.card:focus-visible { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: var(--space-0); }
+.prd-sources .actions.start { justify-content: flex-start; }
+.prd-sources .code-chip { font-family: var(--font-family-mono); font-size: var(--font-size-s); color: var(--color-accent-text); background: var(--color-accent-soft); padding: var(--space-0) var(--space-1); border-radius: var(--radius-s); white-space: nowrap; }
+/* Exact words of a person: the lines of a meeting stay apart. */
+.prd-sources .prd-quote { margin: 0; padding: var(--space-1) 0 var(--space-1) var(--space-3); border-left: var(--focus-ring-width) solid var(--color-input-border); white-space: pre-line; overflow-wrap: anywhere; }
+.prd-sources .prd-passage { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-2); align-items: start; }
+
+/* ---------- Phone width (breakpoint-narrow in tokens.css) ---------- */
+@media (max-width: 760px) {
+  .prd-sources .grid-2 { grid-template-columns: minmax(0, 1fr); }
+}

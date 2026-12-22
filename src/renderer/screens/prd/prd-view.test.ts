@@ -175,6 +175,8 @@ async function exportAs(content: HTMLElement, format: string): Promise<void> {
 }
 const openVersion = (content: HTMLElement, number: number, latest = false) => choose(content, versionButton(content), `Version ${number}${latest ? ' · latest' : ''}`);
 const doc = (content: HTMLElement) => content.querySelector('article.prd-doc') as HTMLElement;
+const sourcesOf = (content: HTMLElement) => content.querySelector('[role="region"][aria-label^="Sources of version"]') as HTMLElement;
+const cardLabels = (scope: Element) => [...scope.querySelectorAll('article[aria-label]')].map((card) => card.getAttribute('aria-label'));
 const views = (content: HTMLElement) => content.querySelector('[aria-label="Views of the PRD"]') as HTMLElement;
 const panel = (content: HTMLElement) => content.querySelector('.prd-view > [role="region"]') as HTMLElement;
 const describedBy = (control: Element) => text(document.getElementById(control.getAttribute('aria-describedby') ?? ''));
@@ -352,10 +354,49 @@ describe('PRD page: the document and the version menu', () => {
     expect(text(doc(content()))).not.toContain('Audit appendix');
 
     await click(views(content()), 'Sources (1)');
-    const sources = doc(content());
+    const sources = sourcesOf(content());
     expect(sources.getAttribute('aria-label')).toBe('Sources of version 2');
-    expect(texts(sources.querySelectorAll('[id]'))).toEqual(['S1', 'Q2.1']);
-    expect(text(sources)).toContain('Unsourced');
+    // One card per code the version cites; S1 is not in this made-up store, so its card says so instead of an error page.
+    await vi.waitFor(() => expect(text(sources)).toContain('The PRD cites S1, but Grillo cannot find this source in the project.'));
+    expect(cardLabels(sources)).toEqual(['Source S1', 'Question Q2.1']);
+    // The statements without a source are listed in the Document view's Contents, no longer at the end of the sources.
+    expect(text(sources)).not.toContain('Unsourced');
+  });
+
+  it('shows the sources of the version on show: an older version its own', async () => {
+    const { store, content } = await app();
+    await store.createPrdVersion(PROJECT, V1);
+    await store.createPrdVersion(PROJECT, { body: '# Sample PRD\n\n## Sample section 1\n\n- One. [S1, Q2.1]\n- Two. [S2, S3]\n', appendix: '' });
+    shell?.navigate('prd');
+    await flush();
+
+    expect(texts(views(content()).querySelectorAll('button'))).toEqual(['Document', 'Score', 'Sources (3)']);
+    await openVersion(content(), 1);
+    expect(texts(views(content()).querySelectorAll('button'))).toEqual(['Document', 'Score', 'Sources (1)']);
+    await click(views(content()), 'Sources (1)');
+
+    expect(sourcesOf(content()).getAttribute('aria-label')).toBe('Sources of version 1');
+    await vi.waitFor(() => expect(cardLabels(sourcesOf(content()))).toEqual(['Source S1', 'Question Q2.1']));
+  });
+
+  it('“Show where it is used” moves to the Document view at the first statement that cites the code', async () => {
+    const { store, content } = await app();
+    const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => undefined);
+    await store.createPrdVersion(PROJECT, { body: '# Sample PRD\n\n## One\n\n- First. [S2]\n\n## Two\n\n- Second. [S1, Q2.1]\n- Third. [S1]\n', appendix: '' });
+    shell?.navigate('prd');
+    await flush();
+    await click(views(content()), 'Sources (2)');
+    const s1 = () => sourcesOf(content()).querySelector('article[aria-label="Source S1"]') as HTMLElement | null;
+    await vi.waitFor(() => expect(s1()).not.toBeNull());
+
+    await click(s1() as HTMLElement, 'Show where it is used');
+
+    expect(views(content()).querySelector('[aria-pressed="true"]')?.textContent).toBe('Document');
+    const focused = document.activeElement as HTMLElement;
+    expect(focused.matches('button.code-chip')).toBe(true);
+    expect(text(focused)).toBe('S1');
+    expect(text(focused.closest('li'))).toContain('Second.');
+    expect(scrolled.mock.contexts.at(-1)).toBe(focused);
   });
 
   it('lists every kept version in the menu with when it was written, why and by whom, and the date alone when the version does not say', async () => {
@@ -429,20 +470,19 @@ describe('PRD page: the document and the version menu', () => {
     expect(openMenu(content())?.getAttribute('aria-label')).toBe('Versions of the PRD');
   });
 
-  it('moves from a code in the Sources view to its entry', async () => {
-    const { content } = await withTwoVersions();
+  it('keeps the Sources view as it was when the page is drawn again: its filter, and the tickets already read', async () => {
+    const context = await app();
+    const reads = vi.spyOn(context.store, 'getTicket');
+    const { content } = await withTwoVersions(context);
     await click(views(content()), 'Sources (1)');
-    const sources = doc(content());
-    const scrolled = vi.fn();
-    const entry = [...sources.querySelectorAll('[id]')].find(({ id }) => id === 'code-S1') as HTMLElement;
-    entry.scrollIntoView = scrolled;
+    await vi.waitFor(() => expect(text(sourcesOf(content()))).not.toContain('Reading'));
+    await click(sourcesOf(content()), 'Questions (1)');
 
-    const link = [...sources.querySelectorAll('.code-chip a')].find((each) => text(each) === 'S1') as HTMLAnchorElement;
-    const event = new MouseEvent('click', { bubbles: true, cancelable: true });
-    link.dispatchEvent(event);
+    await click(views(content()), 'Document');
+    await click(views(content()), 'Sources (1)');
 
-    expect(scrolled).toHaveBeenCalledOnce();
-    expect(event.defaultPrevented).toBe(true);
+    expect(text(sourcesOf(content()).querySelector('[aria-pressed="true"]'))).toBe('Questions (1)');
+    expect(reads).toHaveBeenCalledOnce();
   });
 
   it('Write a new version… starts the PRD writer with /grillo-prd regenerate and shows Writing above the kept versions', async () => {
@@ -721,13 +761,16 @@ describe('PRD page: code cards', () => {
     ]);
   });
 
-  it('moves to the source in the Sources view from its card', async () => {
+  it('moves to the source in the Sources view from its card, once the sources are read', async () => {
     const { content, code, card, source } = await withCodes();
+    const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => undefined);
     await press(code(source));
 
     await click(card() as HTMLElement, 'See all sources');
 
-    expect(views(content()).querySelector('[aria-pressed="true"]')?.textContent).toBe('Sources (0)');
+    expect(views(content()).querySelector('[aria-pressed="true"]')?.textContent).toBe('Sources (1)');
+    await vi.waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe(`Source ${source}`));
+    expect(scrolled.mock.contexts.at(-1)).toBe(document.activeElement);
   });
 
   it("says why a card cannot be read, and reads it again on the next press", async () => {
@@ -872,7 +915,7 @@ describe('PRD page: Closed project', () => {
 
     await openVersion(content(), 1);
     await click(views(content()), 'Sources (1)');
-    expect(doc(content()).getAttribute('aria-label')).toBe('Sources of version 1');
+    expect(sourcesOf(content()).getAttribute('aria-label')).toBe('Sources of version 1');
     await exportAs(content(), 'Text for developers and other tools (Markdown)');
 
     expect(await readdir(downloads)).toEqual(['sample-project-1-prd-v1.md']);
@@ -1105,6 +1148,27 @@ describe('PRD page: Score', () => {
     expect(text(panel(content()))).toContain('Sample comment after the rerun.');
     expect(panel(content()).querySelector('.prd-stale, [role="status"]')).toBeNull();
     expect(buttonNamed(panel(content()), 'Score again')?.disabled).toBe(false);
+  });
+
+  it('“Show where it is used” still moves to the statement on the page after a new score arrived under a kept Sources view', async () => {
+    const { content, store, setAgents } = await scored();
+    vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => undefined);
+    await click(views(content()), 'Sources (1)');
+    const s1 = () => sourcesOf(content()).querySelector('article[aria-label="Source S1"]') as HTMLElement | null;
+    await vi.waitFor(() => expect(s1()).not.toBeNull());
+    await click(views(content()), 'Score 6.3');
+    await click(panel(content()), 'Score again');
+    await store.setScore(PROJECT, 2, score(7.4, 'Sample comment after the rerun.'));
+    setAgents([]);
+    await vi.waitFor(() => expect(texts(views(content()).querySelectorAll('button'))).toContain('Score 7.4'));
+
+    await click(views(content()), 'Sources (1)');
+    await click(s1() as HTMLElement, 'Show where it is used');
+
+    const focused = document.activeElement as HTMLElement;
+    expect(focused.matches('button.code-chip')).toBe(true);
+    expect(text(focused)).toBe('S1');
+    expect(doc(content()).contains(focused)).toBe(true);
   });
 
   it('See the agent at work opens the tab of the scorer at work', async () => {
