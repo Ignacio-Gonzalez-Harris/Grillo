@@ -323,8 +323,8 @@ const answerBanners = (content: HTMLElement) => banners(content).filter((words) 
 const bannerNamed = (content: HTMLElement, words: string) => bannersOf(content).find((band) => text(band).includes(words));
 
 /** Lets a running agent print, then go quiet: the tab's waiting dot. */
-async function agentGoesQuiet(pty: FakePty): Promise<void> {
-  pty.print('Sample agent output.\r\n');
+async function agentGoesQuiet(pty: FakePty, output = 'Sample agent output.\r\n'): Promise<void> {
+  pty.print(output);
   await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS);
   await vi.advanceTimersByTimeAsync(0);
   vi.useRealTimers();
@@ -1522,6 +1522,45 @@ describe('the tickets screen: sorting the tickets by subject', () => {
     expect(heading(content())[0]).toBe('Sample ticket 1');
     expect(tagsOf(content()).map((tag) => tag.split(':')[1])).toEqual(['product']);
 
+    await click(content(), 'Watch it work');
+    expect(text(document.querySelector('.tab.active'))).toContain('Sorting tickets by subject');
+  });
+
+  it('keeps the ticket form, what was typed and the focused field with its caret while the list is read again during a sorting', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { store, project, content, open } = await app();
+    const [product] = await threeUnsorted(store, project);
+    await open();
+    await click(content(), 'Sort tickets by subject');
+    await click(content().querySelector('.page-title') as HTMLElement, 'Add ticket');
+    const field = formField(content(), 'What needs deciding?') as HTMLInputElement;
+    field.focus();
+    field.value = 'Sample parking for patients';
+    field.setSelectionRange(7, 7);
+
+    await store.updateTicket(product.id, { domains: ['product'] });
+    await vi.advanceTimersByTimeAsync(SORTING_READ_EVERY_MS);
+    await settle();
+
+    expect(banners(content())).toEqual(['Sorting the tickets by subject… 1 of 3 done. You can keep working; the list fills in as it goes.']);
+    expect(formField(content(), 'What needs deciding?')).toBe(field);
+    expect(field.value).toBe('Sample parking for patients');
+    expect(document.activeElement).toBe(field);
+    expect([field.selectionStart, field.selectionEnd]).toEqual([7, 7]);
+  });
+
+  it('a sorting agent that stops at a choice, such as a permission question, still counts as sorting: no result and no second sorting', async () => {
+    const { store, project, starts, ptys, content, open } = await app();
+    await threeUnsorted(store, project);
+    await open();
+    await click(content(), 'Sort tickets by subject');
+
+    vi.useFakeTimers();
+    await agentGoesQuiet(ptys[0], ' Bash command\r\n   gh label list\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. No, and tell Claude what to do differently (esc)\r\n');
+
+    expect(banners(content())).toEqual(['Sorting the tickets by subject… 0 of 3 done. You can keep working; the list fills in as it goes.']);
+    expect(sortButtons(content())).toEqual([]);
+    expect(starts).toHaveLength(1);
     await click(content(), 'Watch it work');
     expect(text(document.querySelector('.tab.active'))).toContain('Sorting tickets by subject');
   });

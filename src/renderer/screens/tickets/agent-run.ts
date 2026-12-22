@@ -1,7 +1,7 @@
 /**
  * One agent run a page watches from the list of running agent tabs: the sorting agent, or the agent that records the
- * answers written on GitHub. It works while one of its agents works; it has ended once that agent goes quiet or its
- * tab closes. An agent this page started counts as working until the tab list first shows it, so a run never looks
+ * answers written on GitHub. It works while one of its agents works or shows a choice; it has ended once that agent
+ * goes quiet otherwise, or its tab closes. An agent this page started counts as working until the tab list first shows it, so a run never looks
  * ended in the moment between its start and the next tab list.
  */
 import type { AgentId, AgentInfo } from '../../../shared/agents';
@@ -17,6 +17,12 @@ export interface AgentRun {
   update(tabs: readonly AgentInfo[]): boolean;
 }
 
+/**
+ * Still at its run: it works, or it shows a choice (a permission question, say) and goes on once the person answers,
+ * as Home tells an agent still building the tickets. One that waits for text, or has finished, may well be done.
+ */
+const stillAtIt = (agent: AgentInfo): boolean => !agent.waiting || (agent.state === 'needs-you' && agent.asks === 'choice');
+
 /** `belongs` names the agents of the run this page did not start itself, such as one started from Home. */
 export function agentRun(belongs: (agent: AgentInfo) => boolean = () => false): AgentRun {
   const started = new Set<AgentId>();
@@ -28,7 +34,7 @@ export function agentRun(belongs: (agent: AgentInfo) => boolean = () => false): 
   function read(): void {
     const ours = tabs.filter((tab) => started.has(tab.id) || belongs(tab));
     if (pending !== null && ours.some(({ id }) => id === pending)) pending = null;
-    const busy = ours.find((tab) => !tab.waiting);
+    const busy = ours.find(stillAtIt);
     working = busy !== undefined || pending !== null;
     agent = busy?.id ?? pending ?? ours.at(-1)?.id ?? null;
   }

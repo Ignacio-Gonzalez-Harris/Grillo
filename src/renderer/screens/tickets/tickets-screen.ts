@@ -1133,7 +1133,24 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   function draw(): void {
     if (disposed) return;
     changeOpener = null;
+    const refocus = keepFocusOnKeptField();
     keepPlace(root, () => root.replaceChildren(...titleRow(), ...drawPhase(phase)));
+    refocus();
+  }
+
+  /**
+   * A field that outlives a redraw (the ticket form's, a dialog's) loses the focus when it is moved; this puts the focus
+   * and the caret back, so typing goes on while the list is read again, as it is every few seconds during a sorting.
+   */
+  function keepFocusOnKeptField(): () => void {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) || !root.contains(active)) return () => undefined;
+    const caret = [active.selectionStart, active.selectionEnd] as const;
+    return () => {
+      if (!root.contains(active) || document.activeElement === active) return;
+      active.focus({ preventScroll: true });
+      if (caret[0] !== null && caret[1] !== null) active.setSelectionRange(caret[0], caret[1]);
+    };
   }
 
   function drawPhase(now: Phase): HTMLElement[] {

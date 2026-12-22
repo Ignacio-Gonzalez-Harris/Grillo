@@ -24,6 +24,17 @@ describe('an agent run a page follows', () => {
     expect([run.working, run.agent]).toEqual([false, null]);
   });
 
+  it('still works while its agent shows a choice, such as a permission question, and ends when it waits for text or has finished', () => {
+    const run = agentRun();
+    run.start('a1');
+    const asking = (state: AgentInfo['state'], asks?: AgentInfo['asks']): AgentInfo => ({ ...tab('a1', true), state, ...(asks ? { asks } : {}) });
+    expect(run.update([asking('needs-you', 'choice')])).toBe(false);
+    expect([run.working, run.agent]).toEqual([true, 'a1']);
+    expect(run.update([asking('needs-you', 'text')])).toBe(true);
+    run.start('a2');
+    expect(run.update([{ ...tab('a2', true), state: 'finished' }])).toBe(true);
+  });
+
   it('follows the agents it was told belong to it, the working one first', () => {
     const run = agentRun((agent) => agent.title === 'Sample sorting');
     expect(run.update([tab('s1', true, 'Sample sorting'), tab('s2', false, 'Sample sorting')])).toBe(false);
