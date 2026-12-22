@@ -364,7 +364,10 @@ describe('the agents row', () => {
       manyAgents.slice(0, MAX_SHOWN_CHIPS).map(({ title }) => title.replace('Grilling', 'Interview')),
     );
     expect(nav.querySelector('.agent-more')?.textContent).toBe(`+${manyAgents.length - MAX_SHOWN_CHIPS} more`);
-    expect(nav.lastElementChild?.previousElementSibling?.textContent).toBe('+ Add material');
+    // "+ Add material" comes after "+N more": the last place in the row, its closed-project reason under it.
+    const moreHost = nav.querySelector('.agent-more')?.parentElement as HTMLElement;
+    expect(moreHost.nextElementSibling?.querySelector('.add-material')?.textContent).toBe('+ Add material');
+    expect(nav.lastElementChild?.firstElementChild?.textContent).toBe('+ Add material');
 
     expect(getComputedStyle(nav).flexWrap).toBe('wrap');
     expect(getComputedStyle(nav).overflowX).not.toBe('auto');

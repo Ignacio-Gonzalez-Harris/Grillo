@@ -157,7 +157,9 @@ export function createAgentsRow(handlers: AgentsRowHandlers): AgentsRow {
   const reason = element('span', ['reason'], [CLOSED_PROJECT_REASON]);
   reason.id = 'agents-row-closed-reason';
 
-  const el = element('nav', ['agents-row'], [label, none, chips, moreHost, add, reason]);
+  // The button and, in a closed project, its reason right under it: one place at the right of the row.
+  const addPlace = element('span', ['add-material-place'], [add, reason]);
+  const el = element('nav', ['agents-row'], [label, none, chips, moreHost, addPlace]);
   el.setAttribute('aria-label', 'Agents (AI assistants)');
 
   const shown = new Map<AgentId, Chip>();
@@ -321,6 +323,7 @@ export function createAgentsRow(handlers: AgentsRowHandlers): AgentsRow {
   function setClosed(closed: boolean): void {
     add.disabled = closed;
     reason.hidden = !closed;
+    el.classList.toggle('closed-project', closed);
     if (closed) add.setAttribute('aria-describedby', reason.id);
     else add.removeAttribute('aria-describedby');
   }

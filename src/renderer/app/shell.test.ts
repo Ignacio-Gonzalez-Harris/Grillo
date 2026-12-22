@@ -49,8 +49,8 @@ function start(screens: ScreenRegistry, grillo: GrilloApi): HTMLElement {
 
 /** The agents row as the member reads it: "Agents:", each shown chip's name and state, then "+ Add material". */
 const tabLabels = (root: HTMLElement) =>
-  [...root.querySelectorAll<HTMLElement>('nav.agents-row > :not([hidden]), nav.agents-row .agent-chip:not([hidden])')]
-    .filter((part) => !part.classList.contains('agent-chips'))
+  [...root.querySelectorAll<HTMLElement>('nav.agents-row > :not([hidden]), nav.agents-row .agent-chip:not([hidden]), nav.agents-row .add-material-place > :not([hidden])')]
+    .filter((part) => !part.classList.contains('agent-chips') && !part.classList.contains('add-material-place'))
     .map((part) =>
       part.classList.contains('agent-chip')
         ? `${part.querySelector('.agent-name')?.textContent} [${part.querySelector('.agent-chip-state')?.textContent}]`

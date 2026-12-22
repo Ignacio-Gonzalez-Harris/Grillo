@@ -94,7 +94,9 @@
 .agent-state { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--font-size-s); color: var(--color-text-muted); white-space: nowrap; }
 .agent-chip .tab-header:empty { display: none; }
 .agent-chip .switch { font-size: var(--font-size-s); font-weight: var(--font-weight-regular); color: var(--color-text-muted); }
-.agents-row .add-material { position: absolute; top: var(--space-2); right: var(--space-4); }
+.agents-row .add-material-place { position: absolute; top: var(--space-2); right: var(--space-4); display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-1); }
+/* Room under the button for its reason, also when the chips take one line only. */
+.agents-row.closed-project { min-height: calc(var(--size-control-height-s) * 2 + var(--space-1) + var(--space-4) + var(--border-width)); }
 .agents-row .add-material[aria-pressed="true"] { background: var(--color-accent-soft); border-color: var(--color-accent); }
 .btn.agent-more.warn, .btn.needs-you { background: var(--color-warning-soft); border-color: var(--color-warning); color: var(--color-warning-text); font-weight: var(--font-weight-strong); }
 /* Last, so a part of the row that is not shown stays hidden whatever its own display. */
@@ -131,5 +133,5 @@ body.no-glass :is(.app-header, .app-nav) { background-color: var(--color-glass-f
   .overlay { padding: var(--space-4); }
   .app-header .person, .app-nav .nav-updated { display: none; }
   .agents-row { padding-right: var(--space-4); }
-  .agents-row .add-material { position: static; }
+  .agents-row .add-material-place { position: static; }
 }
