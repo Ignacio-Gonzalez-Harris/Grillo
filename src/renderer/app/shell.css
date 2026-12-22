@@ -32,6 +32,8 @@
 .app-header .app-name { font-weight: var(--font-weight-strong); flex: none; }
 .app-header .person { color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .app-header .btn { flex: none; }
+/* Help is marked as the place the member is while its panel is open, as a page's own button is. */
+.app-header .btn.quiet[aria-expanded="true"] { background: var(--color-accent-soft); color: var(--color-accent-text); font-weight: var(--font-weight-strong); border-color: var(--color-accent); }
 /*
  * The project button keeps its default minimum, so it wraps to its own line rather than shrinking beside other parts;
  * it never runs wider than that line, so a long name gives way inside it.
@@ -60,6 +62,8 @@
 .page-head { padding: var(--space-5) var(--space-5) 0; }
 .page-head:empty { display: none; }
 
+/* The page title row and the page; Help's side panel opens over them on the right, below the header and the rows. */
+.page-area { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .window-body { flex: 1; min-height: 0; overflow: auto; padding: var(--space-5); display: grid; gap: var(--space-5); align-content: start; }
 .empty-screen { padding: var(--space-5); }
 

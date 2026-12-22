@@ -44,7 +44,7 @@ export interface ShellContext {
    * none. Optional as `setHeader` is.
    */
   back?: BackLink;
-  /** Opens the Help screen; left out while no such screen exists. Optional as `setHeader` is. */
+  /** Opens Help on "How Grillo works", beside the page. Optional as `setHeader` is. */
   openHelp?(): void;
   /**
    * Whether a screen is registered under this id: a page leaves out a button to one that does not exist yet, as the

@@ -349,8 +349,6 @@ describe('the header: Help and Settings', () => {
   it.each<[string, string[], string]>([
     ['Settings', ['settings', 'setup-check'], 'settings'],
     ['Settings', ['setup-check'], 'setup-check'],
-    ['Help', ['help', 'support-agent'], 'help'],
-    ['Help', ['support-agent'], 'support-agent'],
   ])('%s opens the first of %j that is registered, and is marked current while it is open', (label, registered, opened) => {
     const screens = registered.map((id) => screen(id));
     const root = start(registry(...screens, screen('projects')), fakeGrillo().grillo);
@@ -362,6 +360,31 @@ describe('the header: Help and Settings', () => {
     expect(screens.find(({ id }) => id === opened)?.mount).toHaveBeenCalledTimes(1);
     expect(headerButton(root, label).getAttribute('aria-current')).toBe('page');
     expect(header(root).querySelectorAll('[aria-current]')).toHaveLength(1);
+  });
+
+  it('Help opens the Help panel over the open screen, whichever screens are registered, and is marked open while it shows', () => {
+    const screens = ['help', 'support-agent', 'projects'].map((id) => screen(id));
+    const root = start(registry(...screens), fakeGrillo().grillo);
+    shell?.navigate('projects');
+    expect(headerButton(root, 'Help').getAttribute('aria-expanded')).toBe('false');
+
+    headerButton(root, 'Help').click();
+
+    expect(root.querySelector('.side-panel h3')?.textContent).toBe('Help');
+    expect(screens.map(({ mount }) => mount.mock.calls.length)).toEqual([0, 0, 1]);
+    expect(headerButton(root, 'Help').getAttribute('aria-expanded')).toBe('true');
+    expect(header(root).querySelectorAll('[aria-current]')).toHaveLength(0);
+
+    headerButton(root, 'Help').click();
+    expect(root.querySelector('.side-panel')).toBeNull();
+    expect(headerButton(root, 'Help').getAttribute('aria-expanded')).toBe('false');
+
+    // The support agent's screen and a screen registered as Help belong to Help.
+    for (const id of ['support-agent', 'help']) {
+      shell?.navigate(id);
+      expect(headerButton(root, 'Help').getAttribute('aria-current')).toBe('page');
+      expect(header(root).querySelectorAll('[aria-current]')).toHaveLength(1);
+    }
   });
 
   it('marks Settings current on a screen that says it belongs to Settings', () => {

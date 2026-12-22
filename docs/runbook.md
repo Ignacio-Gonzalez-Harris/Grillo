@@ -16,8 +16,9 @@ and the screen below it.
     header wraps onto more lines rather than letting anything overlap; the pill always keeps its words. The window
     cannot be made narrower than 480 pixels. Each project's answers are kept for that project: switching project never shows the
     previous project's pill.
-  - **Settings** opens the Settings page (see The Settings page, below) and **Help** opens the support agent
-    (until the Help panel is built). Each is marked as the current page while its screen is open.
+  - **Settings** opens the Settings page (see The Settings page, below) and is marked as the current page while it is
+    open. **Help** opens the Help panel over the page you are on (see Help, below) and is marked while the panel shows;
+    it is also marked on the support agent's page.
   - **Four headers.** On the very first start, until set-up is finished: the logo and "Grillo" only, and no agent tabs.
     With no project open, on the Projects page, and on an agent's page that names no project: your name,
     Help and Settings, but no project button. In the New project steps: a slim header with the
@@ -172,7 +173,8 @@ project. The link above the title leads back to the page you came from.
 - **Appearance:** "Solid panels (no see-through effect)" takes effect at once and at every later start. It is stored
   as `solidPanels` (`true` or `false`) in the app data folder's `settings.json`.
 - **Help** opens the help page of the download site in your browser and copies the details for a colleague who helps
-  you: the text of Technical details, nothing from a project. "See how Grillo works" joins them once that screen exists.
+  you: the text of Technical details, nothing from a project. **See how Grillo works** opens the Help panel on "How
+  Grillo works", beside the page.
 - **About** shows the version and this laptop's system, with links to what is new in this version and to the older
   versions.
 - **Developers:** `createStatusList` in `src/renderer/screens/settings/status-list.ts` is the three rows with their help
@@ -1422,6 +1424,30 @@ by hand.
 - **Cancel** goes back to the project's map, or to Projects when no project is open. Nothing is started.
 - **Developers:** the screen is `src/renderer/screens/generic-agent/`, registered as `generic-agent`;
   `npx vitest run src/renderer/screens/generic-agent` checks it.
+
+## Help
+
+**Help** in the header opens a panel on the right, over whatever page is open. The page under it stays exactly as it
+was: it is not drawn again and keeps its scroll place. Focus moves into the panel; "×", Escape or Help again close it,
+and focus goes back to Help. Opening another page closes it.
+
+- **Ask the support agent**, with the panel's one highlighted button **Ask a question**. It says which page the agent
+  will know you are on, and the ticket when the page was opened on one ("looking at “Who may cancel a booking?”", or
+  "looking at ticket 7" while the title cannot be read). Ask a question closes Help and opens Support the way the
+  Support tab does, handing over the project, the page and the ticket (`{ project, page, ticket }`). On a closed project
+  it says the project is closed and Support can still answer, because it only reads.
+- **How Grillo works**: the five steps from an idea to the PRD, in plain text, then one line on where the project
+  stands ("Sample project: 12 of its 30 tickets are settled.", counting only tickets in scope), with **Open Home**
+  when a Home page exists.
+- **Words Grillo uses**: thirteen words, one sentence each: Ticket, Subject, Map, Settled, Fog, Out of scope, Source,
+  PRD, Agent, Interview, Meeting, Hears the meeting, Clash.
+- **Something is broken** opens what the header's Settings button opens.
+- **No agent, sign-in or connection needed** for the two text pages: they are kept inside the app. When the store
+  cannot be reached, or answers something unusable, the line about the project is left out and the ticket is named by
+  its number.
+- **Developers:** `src/renderer/screens/help/` (not a screen: the shell opens it with the theme's side panel);
+  `npx vitest run src/renderer/screens/help` checks focus, the page under it, the unreachable store, the thirteen
+  words and the hand-over to Support.
 
 ## Support agent
 

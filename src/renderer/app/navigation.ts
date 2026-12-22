@@ -17,10 +17,10 @@ export const NEW_PROJECT_SCREEN = 'project-creation';
 /** The Settings page (PRD section 5; the UX redesign decision record, section 2). */
 export const SETTINGS_SCREEN = 'settings';
 
-/** The screen Help opens once its story registers it; until then Help opens the support agent's screen. */
+/** Help is a side panel (src/renderer/screens/help/), not a screen; a screen registered under this id belongs to Help. */
 export const HELP_SCREEN = 'help';
 
-/** The support agent's screen, which Help opens until the Help screen exists. */
+/** The support agent's screen, which "Ask a question" in Help opens. */
 export const SUPPORT_SCREEN = 'support-agent';
 
 /**

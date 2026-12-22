@@ -6,11 +6,12 @@ import { createHeader, limitText } from './header';
 import { createProjectFactsReader, readMember, type MemberFacts } from './header-facts';
 import { createNavPills } from './nav-pills';
 import { createNavRow } from './nav-row';
+import { createHelp, type HelpPlace } from '../screens/help/help-panel';
 import {
   AGENT_SCREEN,
   GENERIC_AGENT_SCREEN,
-  HELP_SCREEN,
   isProjectPage,
+  LANDING_SCREEN,
   PROJECT_ID,
   PROJECT_PAGES,
   PROJECT_SCREEN,
@@ -57,6 +58,9 @@ const NO_SCREEN = '';
 
 /** The headers under which the agent tabs stay out of sight: the first run and the New project steps. */
 const WITHOUT_TAB_BAR: ReadonlySet<HeaderVariant> = new Set(['first-run', 'wizard']);
+
+/** A ticket a page is opened with: `{ ticket: '<issue number>' }`. */
+const TICKET_NUMBER = /^[1-9]\d*$/;
 
 /** The headers that show the member's name, Help and Settings. */
 const WITH_MEMBER: ReadonlySet<HeaderVariant> = new Set(['app', 'project']);
@@ -124,10 +128,11 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   let titleShown = '';
   let disposed = false;
 
+  const openSettings = (): void => navigate(screens.has(SETTINGS_SCREEN) ? SETTINGS_SCREEN : SETUP_CHECK_SCREEN);
   const header = createHeader({
     openProjects: () => navigate(PROJECT_SCREEN),
-    openHelp: () => navigate(screens.has(HELP_SCREEN) ? HELP_SCREEN : SUPPORT_SCREEN),
-    openSettings: () => navigate(screens.has(SETTINGS_SCREEN) ? SETTINGS_SCREEN : SETUP_CHECK_SCREEN),
+    openHelp: () => help.toggle(),
+    openSettings,
   });
   const projectFacts = createProjectFactsReader(grillo, (answered) => {
     if (!disposed && answered === project) drawHeader();
@@ -148,15 +153,28 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   pageHead.className = 'page-head';
   const content = document.createElement('main');
   content.className = 'window-body';
-
+  // The save notices, the page title row and the page, with Help open over them on the right: the page under it is never redrawn.
   const saveNotice = createSaveNotice(grillo);
+  const pageArea = document.createElement('div');
+  pageArea.className = 'page-area';
+  pageArea.append(saveNotice.root, pageHead, content);
+  const help = createHelp({
+    grillo,
+    within: pageArea,
+    place: () => helpPlace(),
+    openSupport: (handOver) => navigate(SUPPORT_SCREEN, handOver),
+    openSettings,
+    ...(screens.has(LANDING_SCREEN) ? { openHome: (shown: string) => navigate(LANDING_SCREEN, { project: shown }) } : {}),
+    onOpenChange: (open) => header.setHelpOpen(open),
+  });
+
   const updatePopup = createUpdatePopup({
     grillo,
     screenShowsOffer: () => current.screenId === SETUP_CHECK_SCREEN,
-    behind: [header.el, navRow.el, tabBar.el, saveNotice.root, pageHead, content],
+    behind: [header.el, navRow.el, tabBar.el, saveNotice.root, pageHead, content, pageArea],
   });
 
-  const appWindow = glassPanel([header.el, navRow.el, tabBar.el, saveNotice.root, pageHead, content, updatePopup.root]);
+  const appWindow = glassPanel([header.el, navRow.el, tabBar.el, pageArea, updatePopup.root]);
   appWindow.classList.add('window', 'overlay-host');
   const frame = document.createElement('div');
   frame.className = 'shell';
@@ -220,7 +238,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     return {
       ...contextOf(screen),
       back: backLink(),
-      ...(screens.has(HELP_SCREEN) ? { openHelp: () => navigate(HELP_SCREEN) } : {}),
+      openHelp: () => help.open('how-it-works'),
       setHeader(request) {
         if (opened !== openedScreens || disposed) return;
         headerRequest = request;
@@ -343,7 +361,20 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     pageHead.replaceChildren(...(drawsOwn ? [] : [pageTitle({ title, back })]));
   }
 
+  /** Where the member is, as Help tells the support agent: the open page, the project the header names and the open ticket. */
+  function helpPlace(): HelpPlace {
+    const { screenId, params } = current;
+    const ticket = params['ticket'] ?? '';
+    return {
+      page: titleFor(screenId, params),
+      project: headerVariant() === 'project' ? project : null,
+      ticket: TICKET_NUMBER.test(ticket) ? Number(ticket) : null,
+    };
+  }
+
   function navigate(screenId: string, params: ScreenParams = {}): void {
+    // Help speaks of the page it opened over: a new page closes it.
+    help.close();
     closeScreen?.();
     closeScreen = undefined;
     // The same screen opened again, as Refresh does, keeps its way back.
@@ -416,6 +447,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
       navPills.dispose();
       updatePopup.dispose();
       saveNotice.dispose();
+      help.close();
       closeScreen?.();
       closeScreen = undefined;
       stopScreens.forEach((stop) => stop());
