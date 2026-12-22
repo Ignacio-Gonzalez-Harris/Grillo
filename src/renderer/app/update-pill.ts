@@ -7,8 +7,9 @@
  *
  * The pill shows only while the Updates choice asks: never with Off, never with Auto on a laptop that installs by
  * itself, and never while a meeting is being recorded. "Later" hides it until Grillo starts again. It follows the
- * update events, and reads the whole update state at the start and whenever the offer changes, so a choice changed on
- * the Settings page is followed too. The updates feature owns the update itself.
+ * update events, reads the whole update state at the start, and reads the Updates choice again whenever the offer
+ * changes and on every page opened, so a choice changed on the Settings page is followed too. The updates feature owns
+ * the update itself.
  */
 import type { AgentInfo } from '../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../shared/ipc';
@@ -61,6 +62,8 @@ export interface UpdatePillOptions {
 export interface UpdatePill extends HeaderPart {
   /** The session as it was read or announced, unchecked: the pill hides while its meeting is being recorded. */
   setMeeting(state: unknown): void;
+  /** A new page opened: the Updates choice is read again, since a choice changed on the Settings page sends no event. */
+  pageOpened(): void;
   dispose(): void;
 }
 
@@ -351,6 +354,9 @@ export function createUpdatePill({ grillo, openAgents }: UpdatePillOptions): Upd
       if (disposed) return;
       recording = readMeeting(state)?.recording === 'recording';
       draw();
+    },
+    pageOpened() {
+      if (!disposed) readState(false);
     },
     dispose() {
       disposed = true;

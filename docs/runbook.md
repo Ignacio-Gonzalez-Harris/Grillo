@@ -1857,8 +1857,8 @@ the update pill in the header and the small card under it.
   - Ready: **Restart to install**. With agents open, a confirm box first names each agent the restart closes (one
     still working says so), with **Not yet** and **Restart now**; with none open Grillo restarts at once.
 - **Found before the window was ready.** Grillo may find a version before its window is listening. So the window also
-  asks for the current state when it starts, and takes the Updates choice again whenever the offer changes, so a choice
-  changed on the Settings page is followed.
+  asks for the current state when it starts, and takes the Updates choice again whenever the offer changes and on
+  every page opened, so a choice changed on the Settings page is followed from the next page on.
 - **Later** hides that version until Grillo starts again; a newer version is still offered.
 - **On a Mac, Grillo installs updates itself only once the app is signed.** Until then the update state carries
   `manualInstall: true`, so the card lists the four steps to install by hand and **Get the update** opens the latest

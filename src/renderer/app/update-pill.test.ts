@@ -389,6 +389,25 @@ describe('the update pill in the header', () => {
     expect(pillShown(root)).toBeUndefined();
   });
 
+  it('follows a choice changed on the Settings page with no change of offer, at the next page opened, both ways', async () => {
+    let state: UpdatesStatus = { ...OFFER, phase: 'ready' };
+    const fake = fakeGrillo({ 'updates:get-state': () => state });
+    const root = await startOnMap(fake.grillo);
+    const shell = shells.at(-1)!;
+    expect(pillShown(root)).toBe('Restart to update');
+
+    // Auto on a laptop that installs by itself: the downloaded version installs at the next quit, so nothing asks.
+    state = { ...state, choice: 'auto', autoUpdate: true };
+    shell.navigate('projects');
+    await flush();
+    expect(pillShown(root)).toBeUndefined();
+
+    state = { ...state, choice: 'ask', autoUpdate: false };
+    shell.navigate('map');
+    await flush();
+    expect(pillShown(root)).toBe('Restart to update');
+  });
+
   it('is hidden while a meeting is being recorded, with its card closed, and comes back when the recording ends', async () => {
     const fake = fakeGrillo({ 'updates:get-state': () => OFFER });
     const root = await startOnMap(fake.grillo);

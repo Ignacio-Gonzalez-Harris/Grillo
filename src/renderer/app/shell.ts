@@ -452,6 +452,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     agentsRow.setActive(activeTabFor(screenId, params));
     navRow.pageOpened();
     recordingBand.pageOpened();
+    updatePill.pageOpened();
     if (isProjectPage(navItemOf(screenId, screens.get(screenId)))) pillsRead = null;
     drawHeader();
     readMemberOnce();
