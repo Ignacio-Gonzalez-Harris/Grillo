@@ -1,20 +1,22 @@
 /**
- * The live grilling session on the host's laptop (PRD section 4.5 items 1-5, section 7 recording consent): who is
- * present, the consent tick, a recording that starts, pauses and resumes and turns audio slices into the session
- * transcript file (it knows whether it records, is paused by a person or stopped by itself, and since when), and a
- * per-agent channel that writes the live transcript into an agent's input box and types the protocol messages of
- * `resources/skills/README.md`. A chat agent has no input box: its transcript is held here and goes out with the
- * next protocol message, as one chat message.
+ * The live grilling session on the host's laptop (PRD section 4.5 items 1-5, section 7 recording consent; decision
+ * record for the UX redesign, section 6): who is present, the consent tick, a recording that starts, pauses and resumes
+ * and turns audio slices into the session transcript file (it knows whether it records, is paused by a person or
+ * stopped by itself, and since when), and a per-agent channel. What an agent hears is held here, never typed into its
+ * input box while people talk, and goes to it as one message with the protocol line of `resources/skills/README.md`
+ * when the answer is recorded; a typed answer is a message of its own. The session tells each meeting agent itself
+ * whether the room talks (listen, while it records) or types (otherwise).
  */
 import type { AgentId } from '../../../shared/agents';
 import { type AudioSlice, type CaptureSource, isCaptureSource, SLICE_SECONDS } from '../../../shared/audio';
 import type { Unsubscribe } from '../../../shared/ipc';
 import {
   type AgentMode,
-  isAgentMode,
+  type HeardLine,
   jumpLine,
   modeLine,
   presentLine,
+  recordLine,
   type SeenOutcome,
   sessionLine,
   SessionError,
@@ -23,11 +25,12 @@ import {
   type SliceCounts,
   type StopReason,
   type TranscriptEntry,
-  USE_IT,
+  typedAnswerLine,
   type QuestionAtHand,
 } from '../../../shared/session';
 import { StoreError } from '../../../shared/store';
 import { GRILLO_FILES, isLogin, isSessionId, sameLogin } from '../../store/github/repo/names';
+import { GRILLO_LINE_START, holdsGrilloLine } from '../../store/github/repo/records';
 import type { Store } from '../../store/store';
 import type { Consent, GrillingSession } from '../../store/types';
 import { type AgentRuntime, ENTER_AFTER_QUIET_MS } from '../agents/runtime';
@@ -44,10 +47,12 @@ import type { ReleaseTickets } from './ticket-release';
  * holds up the slices behind it. Three slices' worth: a 5-second slice normally takes about a second.
  */
 export const OUTLIER_AFTER_MS = 15_000;
-/** Ctrl+J: Claude Code puts a new line in its input box without sending the message. */
+/** Ctrl+J: Claude Code puts a new line in its input box without sending the message; it also ends each line of a message. */
 export const LINE_BREAK = '\n';
 const ENTER = '\r';
 const TRANSCRIPT_LINE_SEPARATOR = '\n';
+/** Every way a typed text may end a line. */
+const ANY_LINE_BREAK = /\r\n|\r|\n/;
 /** The sound source of a meeting until the host picks another: the room microphone. */
 const DEFAULT_SOURCE: CaptureSource = 'microphone';
 /** Everything a terminal reads as a key press or an escape code rather than text, line breaks included. */
@@ -67,12 +72,13 @@ export interface SessionHostDeps {
   transcriber: Transcriber;
   /**
    * Nothing is typed or sent to an agent before its `ready` resolves, and nothing is typed into a choice menu on its
-   * screen: a control line dismisses the menu first, and transcript lines wait until it has gone.
+   * screen: every message dismisses the menu first. A message with lines above its control line is sent, so Enter
+   * waits for its echo however long it is; a control line alone is typed, then Enter after a quiet moment.
    */
-  agents: Pick<AgentRuntime, 'choice' | 'write' | 'send' | 'list' | 'ready' | 'showsMenu' | 'dismissMenu' | 'menuClosed'>;
+  agents: Pick<AgentRuntime, 'choice' | 'write' | 'send' | 'list' | 'ready' | 'dismissMenu'>;
   /**
    * Told the words a chat agent's channel holds each time they change, for its chat view's box: `''` once none are
-   * held, with `sent` true when a protocol message took the whole box (the view then empties it).
+   * held, with `sent` true when a protocol message took the whole box or dropped it (the view then empties it).
    */
   held?(agentId: AgentId, text: string, sent: boolean): void;
   /** Told each time a slice arrives, so the screens can show slices waiting to be transcribed. */
@@ -107,19 +113,20 @@ export interface SessionHost {
   /** Kept for existing callers: on starts the recording (only after consent) or resumes it, off pauses it. */
   setRecording(on: boolean): Promise<void>;
   /**
-   * A person pauses the recording; resolves once the file holds every slice heard. Each agent keeps its answer mode
-   * and the words held for it. Changes nothing unless the meeting records.
+   * A person pauses the recording; resolves once the file holds every slice heard. Each agent keeps the words held
+   * for it, and each meeting agent is then told `mode: type`. Changes nothing unless the meeting records.
    */
   pause(): Promise<void>;
   /**
    * Recording goes on after a pause or a stop by itself (or starts, only after consent): slices are transcribed into
-   * the file again, and the stretch not recorded becomes a marker in the line list. Answers at once, even while
-   * slices heard before the halt still wait for the speech model.
+   * the file again, the stretch not recorded becomes a marker in the line list, and each meeting agent is told
+   * `mode: listen`. Answers at once, even while slices heard before the halt still wait for the speech model.
    */
   resume(): Promise<void>;
   /**
    * The window reports that its capture ended by itself, and which sound stopped arriving. Resolves once the file
-   * holds every slice heard. Changes nothing unless the meeting records.
+   * holds every slice heard; only then, the words of the last slices held, is each meeting agent told `mode: type`.
+   * Changes nothing unless the meeting records.
    */
   captureStopped(reason: StopReason): Promise<void>;
   /** Picks the sound source the meeting records next; refused while it records. */
@@ -127,14 +134,18 @@ export interface SessionHost {
   /** Stops the recording, closes every channel, says so at once (`changed`), then releases tickets and forgets the session. */
   endSession(): Promise<void>;
   /**
-   * Open: each transcribed slice is written into the agent's input box, without Enter. Opening is refused
-   * (`not-recording`) unless the meeting records and is not ending; closing works at any time. A channel opened
-   * stays open over a pause of the same meeting, and every channel closes when a meeting ends or starts.
+   * Open: the agent hears the meeting, so each transcribed line is held for it until its answer is recorded. Nothing
+   * is typed into its input box meanwhile. Opening is refused (`not-recording`) unless the meeting records and is not
+   * ending; closing works at any time and keeps what is held. A channel opened stays open over a pause of the same
+   * meeting, and every channel closes when a meeting ends or starts. Ending a meeting drops every word still held.
    */
   setChannel(agentId: AgentId, open: boolean): Promise<void>;
   /** The agents whose channel is open, in opening order. */
   channels(): AgentId[];
-  /** Types `session: <file>` into a meeting agent, channel open or not; once per agent and session. */
+  /**
+   * Types `session: <file>` into a meeting agent, channel open or not, once per agent and session; then, as to every
+   * meeting agent from now on, the mode: `mode: listen` while the meeting records, `mode: type` otherwise.
+   */
   tellSession(agentId: AgentId): Promise<void>;
   /**
    * Sends what a chat agent's message box holds as one chat message (the member pressed Send). The held words the
@@ -145,16 +156,38 @@ export interface SessionHost {
   releaseHeld(agentId: AgentId, shownHeld: string): Promise<void>;
   /**
    * The member edited a chat agent's message box (grilling agents): it now shows `text`, which stands for the first
-   * held words, those in `shownHeld`. The next protocol message (Use it, skip, …) sends `text` and the words held
-   * since, instead of the held words.
+   * held words, those in `shownHeld`. The next recorded answer sends `text` and the words held since, instead of the
+   * held words.
    */
   editBox(agentId: AgentId, text: string, shownHeld: string): Promise<void>;
-  /** Sends the agent's input box with `use it` as its last line. The ones below type their protocol message. */
-  useIt(agentId: AgentId): Promise<void>;
-  typeMode(agentId: AgentId, mode: AgentMode): Promise<void>;
-  /** Types the presence message (`present: <logins>`) into a meeting agent, after any transcript in its box. */
+  /**
+   * Records the answer from what was said: every line held for the agent, then `record: <logins>`, as one message.
+   * `answerFrom` is whose answer it is, GitHub logins; none is the whole room. The lines are no longer held, and are
+   * kept for `retryRecord` until the agent says the question is over.
+   */
+  recordAnswer(agentId: AgentId, answerFrom: string[]): Promise<void>;
+  /**
+   * A typed answer or a pressed option: `text`, then `typed answer: <logins>`, as one message. The held lines of the
+   * question at hand are dropped (they stay in the transcript): a typed answer never takes them as the answer.
+   */
+  saveTypedAnswer(agentId: AgentId, text: string, answerFrom: string[]): Promise<void>;
+  /**
+   * "Try again with the same words" after an answer was not recorded: the lines of the last recorded answer again, as
+   * they read now (corrected, if they were), with the same `record:` line. Refused (`invalid`) when there is none.
+   */
+  retryRecord(agentId: AgentId): Promise<void>;
+  /**
+   * Replaces a wrongly heard line, number `line` of the line list, with `text`: in what will be sent to every agent
+   * that holds it, in the transcript and, at the save this starts, in the session file.
+   */
+  correctLine(line: number, text: string): Promise<void>;
+  /** What was heard for the agent's question at hand: the lines of its last recorded answer, then the lines held since. */
+  heardForQuestion(agentId: AgentId): Promise<HeardLine[]>;
+  /** Types the presence message (`present: <logins>`) into a meeting agent; held lines stay held. */
   typePresent(agentId: AgentId, logins: string[]): Promise<void>;
+  /** Skips the question at hand; its held lines are dropped (they stay in the transcript). */
   skip(agentId: AgentId): Promise<void>;
+  /** Switches to another ticket; the held lines of the question at hand are dropped (they stay in the transcript). */
   jump(agentId: AgentId, ticket: number): Promise<void>;
   /** The running session, or null when there is none. */
   state(): SessionState | null;
@@ -198,20 +231,30 @@ interface RunningSession {
   handOvers: HandOvers;
 }
 
+/** A spoken line of the line list. Held lines are these very entries, so a correction reaches every agent holding one. */
+type SpokenLine = Extract<TranscriptEntry, { kind: 'line' }>;
+/** A line of a recorded answer: a spoken line, or a chat agent's message box as the member edited it. */
+type AnswerLine = SpokenLine | { kind: 'edit'; text: string };
+
 interface AgentBox {
   id: AgentId;
   open: boolean;
+  /** True once the host told it the session as a meeting agent: the session then tells it the mode itself. */
+  meeting: boolean;
+  /** The mode it was last told. */
   mode: AgentMode | undefined;
-  /** True once the session wrote transcript into the box and has not sent it since. */
-  holdsText: boolean;
-  /** A chat agent's transcript lines not sent yet; they go out with its next protocol message. */
-  draft: string[];
-  /** A chat agent's message box as the member last edited it, standing for the first `covers` lines of `draft`. */
+  /** The lines heard while it hears the meeting that were not recorded or dropped yet, in the order heard. */
+  held: SpokenLine[];
+  /** A chat agent's message box as the member last edited it, standing for the first `covers` lines of `held`. */
   edited: { text: string; covers: number } | undefined;
+  /**
+   * The last answer recorded from what was said, for "try again with the same words", until its question is over;
+   * `notRecorded` once the agent said it could not record it, so the question is still at hand and the next record
+   * sends these lines again before the ones heard since.
+   */
+  lastRecord: { lines: AnswerLine[]; from: string[]; notRecorded: boolean } | undefined;
   /** The session file this agent has been told about. */
   toldSession: string | undefined;
-  /** Transcript lines heard while a choice menu showed on a terminal agent's screen, typed in order once it has gone. */
-  heldLines: string[];
   /** Writes to this agent, one after another, so a control line is never overtaken by a slice. */
   queue: Promise<void>;
 }
@@ -224,11 +267,60 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Text as one line, every control character and run of white space one space; it may come straight from a person or the speech engine. */
+function oneLine(text: string): string {
+  return text.replace(CONTROL_CHARACTERS, ' ').replace(WHITESPACE, ' ').trim();
+}
+
 /** A slice's text as one clean transcript line; untrusted, since it comes straight from the speech engine. */
 function outcomeOf(text: unknown): SliceOutcome {
   if (typeof text !== 'string') return DROPPED;
-  const line = text.replace(NON_SPEECH_MARKER, ' ').replace(CONTROL_CHARACTERS, ' ').replace(WHITESPACE, ' ').trim();
+  const line = oneLine(text.replace(NON_SPEECH_MARKER, ' '));
   return line === '' || isSilenceFiller(line) ? { kind: 'silent' } : { kind: 'text', line };
+}
+
+function textsOf(lines: readonly { text: string }[]): string[] {
+  return lines.map(({ text }) => text);
+}
+
+/** One message: its lines, then the control line on a line of its own. */
+function messageWith(lines: readonly string[], controlLine: string): string {
+  return [...lines, controlLine].join(TRANSCRIPT_LINE_SEPARATOR);
+}
+
+/** Whose answer it is: GitHub logins, each once whatever its capitals; none is the whole room. */
+function checkedAnswerFrom(value: unknown): string[] {
+  if (!Array.isArray(value) || !value.every(isLogin)) {
+    throw new SessionError('invalid', 'Whose answer it is is a list of GitHub logins');
+  }
+  return value.filter((login, at) => value.findIndex((other) => sameLogin(other, login)) === at);
+}
+
+function refuseGrilloLine(text: string, what: string): void {
+  if (holdsGrilloLine(text)) throw new SessionError('invalid', `${what} cannot hold a line starting with '${GRILLO_LINE_START}'`);
+}
+
+/**
+ * A typed answer as the lines of a message: no character that a terminal reads as a key press, line breaks kept as
+ * lines, no empty line at the start or the end. Refused when nothing is left.
+ */
+function typedAnswerLines(text: unknown): string[] {
+  if (typeof text !== 'string') throw new SessionError('invalid', 'A typed answer is text');
+  const lines = text.split(ANY_LINE_BREAK).map((line) => line.replace(CONTROL_CHARACTERS, ' ').trimEnd());
+  while (lines.length > 0 && lines[0].trim() === '') lines.shift();
+  while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop();
+  if (lines.length === 0) throw new SessionError('invalid', 'A typed answer cannot be empty');
+  refuseGrilloLine(lines.join(TRANSCRIPT_LINE_SEPARATOR), 'A typed answer');
+  return lines;
+}
+
+/** A corrected heard line: one clean line, refused when empty. */
+function correctedLine(text: unknown): string {
+  if (typeof text !== 'string') throw new SessionError('invalid', 'A corrected line is text');
+  const line = oneLine(text);
+  if (line === '') throw new SessionError('invalid', 'A corrected line cannot be empty');
+  refuseGrilloLine(line, 'A corrected line');
+  return line;
 }
 
 function isConsent(value: unknown): value is Consent {
@@ -375,8 +467,35 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     ]);
     if (session !== current) return undefined;
     const handOver = current.handOvers.read(agentId, held.filter((hold) => hold.agentId === agentId), written, now());
-    for (const outcome of handOver.newOutcomes) deps.outcomeSeen?.(agentId, outcome);
+    for (const outcome of handOver.newOutcomes) {
+      // The question is over: there is no answer left to try again.
+      if (outcome.kind === 'recorded' || outcome.kind === 'skipped') forgetLastRecord(agentId);
+      if (outcome.kind === 'not-recorded') markNotRecorded(agentId);
+      deps.outcomeSeen?.(agentId, outcome);
+    }
     return handOver;
+  }
+
+  function forgetLastRecord(agentId: AgentId): void {
+    const box = boxes.get(agentId);
+    if (box) box.lastRecord = undefined;
+  }
+
+  function markNotRecorded(agentId: AgentId): void {
+    const last = boxes.get(agentId)?.lastRecord;
+    if (last) last.notRecorded = true;
+  }
+
+  /**
+   * Reads what the agent said happened to its last answer, so a record knows whether that question is still at hand.
+   * A file that cannot be read says nothing new: the record goes on with what is known.
+   */
+  async function catchUpOnOutcomes(agentId: AgentId): Promise<void> {
+    try {
+      await handOverOf(agentId);
+    } catch {
+      // Nothing new is known; the record still goes.
+    }
   }
 
   function knownBox(agentId: AgentId): AgentBox {
@@ -388,12 +507,12 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
       box = {
         id: agentId,
         open: false,
+        meeting: false,
         mode: undefined,
-        holdsText: false,
-        draft: [],
+        held: [],
         edited: undefined,
+        lastRecord: undefined,
         toldSession: undefined,
-        heldLines: [],
         // Every write waits behind the agent's readiness, so nothing lands in a start-up question.
         queue: deps.agents.ready(agentId).catch(() => undefined),
       };
@@ -437,70 +556,103 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     }
   }
 
-  /** Keeps a chat agent's held words and tells its chat view, so the message box shows them as they are spoken. */
-  function setDraft(box: AgentBox, draft: string[]): void {
-    const changed = draft.length > 0 || box.draft.length > 0;
-    box.draft = draft;
-    if (changed) deps.held?.(box.id, draft.join(TRANSCRIPT_LINE_SEPARATOR), false);
+  function isChat(): boolean {
+    return deps.agents.choice === 'chat';
+  }
+
+  /** Keeps the lines held for the agent; a chat agent's view is told, so its message box shows them as they are spoken. */
+  function setHeld(box: AgentBox, held: SpokenLine[]): void {
+    const changed = held.length > 0 || box.held.length > 0;
+    box.held = held;
+    if (changed && isChat()) deps.held?.(box.id, textsOf(held).join(TRANSCRIPT_LINE_SEPARATOR), false);
   }
 
   /** A chat agent's box, for the calls its message box makes with the held words it showed. */
   function chatBox(agentId: AgentId, shownHeld: unknown): AgentBox {
     const box = knownBox(agentId);
     if (typeof shownHeld !== 'string') throw new SessionError('invalid', 'The held words shown are text');
-    if (deps.agents.choice !== 'chat') throw new SessionError('invalid', 'Only a chat agent has a message box');
+    if (!isChat()) throw new SessionError('invalid', 'Only a chat agent has a message box');
     return box;
   }
 
   /** How many of the first held lines the box showed, or undefined when they are no longer the first ones held. */
   function shownLines(box: AgentBox, shownHeld: string): number | undefined {
     const shown = shownHeld === '' ? [] : shownHeld.split(TRANSCRIPT_LINE_SEPARATOR);
-    return shown.every((line, at) => box.draft[at] === line) ? shown.length : undefined;
+    return shown.every((line, at) => box.held[at]?.text === line) ? shown.length : undefined;
   }
 
   /** The box left the chat view another way (Send, an answer): the words it showed and the member's edit go with it. */
   function dropShown(box: AgentBox, shownHeld: string): void {
     box.edited = undefined;
     const shown = shownLines(box, shownHeld);
-    if (shown !== undefined && shown > 0) setDraft(box, box.draft.slice(shown));
+    if (shown !== undefined && shown > 0) setHeld(box, box.held.slice(shown));
+  }
+
+  /** Nothing is held for the agent any more; a chat agent's view empties its message box. */
+  function emptyBox(box: AgentBox): void {
+    const hadWords = box.edited !== undefined || box.held.length > 0;
+    box.edited = undefined;
+    box.held = [];
+    if (hadWords && isChat()) deps.held?.(box.id, '', true);
   }
 
   /**
-   * A chat agent's protocol message: what its message box shows (the member's edit, if any, then the words held
-   * since), then the control line on a line of its own. The box is empty afterwards.
+   * Takes the answer's lines from what was said: what a chat agent's message box shows (the member's edit, if any,
+   * then the lines held since), or else every held line. Nothing is held afterwards.
    */
-  async function sendChatMessage(box: AgentBox, controlLine: string): Promise<void> {
-    const { edited, draft } = box;
-    const boxLines = edited ? [edited.text, ...draft.slice(edited.covers)].filter((line) => line !== '') : draft;
-    const message = [...boxLines, controlLine].join(TRANSCRIPT_LINE_SEPARATOR);
-    box.edited = undefined;
-    box.draft = [];
-    if (edited !== undefined || draft.length > 0) deps.held?.(box.id, '', true);
+  function takeHeld(box: AgentBox): AnswerLine[] {
+    const { edited, held } = box;
+    const lines: AnswerLine[] = edited ? [{ kind: 'edit', text: edited.text }, ...held.slice(edited.covers)] : held;
+    emptyBox(box);
+    return lines.filter(({ text }) => text !== '');
+  }
+
+  /** The question at hand is over with no answer taken from what was said: its held lines and its last record go. */
+  function dropQuestion(box: AgentBox): void {
+    emptyBox(box);
+    box.lastRecord = undefined;
+  }
+
+  /**
+   * One message with lines above its control line, sent whole: a choice menu on a terminal agent's screen is dismissed
+   * first, and Enter waits for the echo of the whole piece, however long, so it is never swallowed.
+   */
+  async function sendMessage(box: AgentBox, text: string): Promise<void> {
     try {
-      await deps.agents.send(box.id, message);
+      if (!isChat()) await deps.agents.dismissMenu(box.id);
+      await deps.agents.send(box.id, text);
     } catch (error) {
       throw agentGone(box, error);
     }
   }
 
-  /** One protocol message: the control line on a line of its own below any transcript, then Enter. */
+  /** A control line alone: a chat message, or typed into a terminal agent once a choice menu is dismissed, then Enter. */
+  async function typeControlLine(box: AgentBox, controlLine: string): Promise<void> {
+    if (isChat()) {
+      await sendMessage(box, controlLine);
+      return;
+    }
+    try {
+      await deps.agents.dismissMenu(box.id);
+    } catch (error) {
+      throw agentGone(box, error);
+    }
+    typeOrRefuse(box, controlLine);
+    // Claude Code swallows an Enter that arrives before it has echoed the text typed just before it.
+    await delay(ENTER_AFTER_QUIET_MS);
+    typeOrRefuse(box, ENTER);
+  }
+
+  /** One protocol message that is its control line alone; whatever is held for the agent stays held. */
   function sendControlLine(box: AgentBox, controlLine: string): Promise<void> {
-    return inBox(box, async () => {
-      if (deps.agents.choice === 'chat') {
-        await sendChatMessage(box, controlLine);
-        return;
-      }
-      try {
-        await deps.agents.dismissMenu(box.id);
-      } catch (error) {
-        throw agentGone(box, error);
-      }
-      typeHeldLines(box);
-      typeOrRefuse(box, box.holdsText ? LINE_BREAK + controlLine : controlLine);
-      // Claude Code swallows an Enter that arrives before it has echoed the text typed just before it.
-      await delay(ENTER_AFTER_QUIET_MS);
-      typeOrRefuse(box, ENTER);
-      box.holdsText = false;
+    return inBox(box, () => typeControlLine(box, controlLine));
+  }
+
+  /** Skip and jump: the question at hand is over, its held lines dropped, then the control line. */
+  function leaveQuestion(box: AgentBox, controlLine: string): Promise<void> {
+    return inBox(box, () => {
+      dropQuestion(box);
+      return typeControlLine(box, controlLine);
     });
   }
 
@@ -515,79 +667,40 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     sendSessionLine(box, current).catch(() => undefined);
   }
 
-  /** Types a transcript line into a terminal agent's input box, below the lines already there; false once it has gone. */
-  function typeLine(box: AgentBox, line: string): boolean {
-    try {
-      deps.agents.write(box.id, box.holdsText ? LINE_BREAK + line : line);
-      box.holdsText = true;
-      return true;
-    } catch {
-      closeChannel(box);
-      return false;
+  /** Listen while the meeting records, type otherwise. */
+  function modeNow(): AgentMode {
+    return stopListening ? 'listen' : 'type';
+  }
+
+  /** Tells a meeting agent the mode, unless it was told that one last (an agent not told yet types); settles once it is typed. */
+  function tellMode(box: AgentBox, mode: AgentMode): Promise<void> {
+    if ((box.mode ?? 'type') === mode) return Promise.resolve();
+    box.mode = mode;
+    return sendControlLine(box, modeLine(mode));
+  }
+
+  /** Tells every meeting agent the mode; one that has gone is no longer a meeting agent. */
+  function tellMeetingAgents(mode: AgentMode): void {
+    for (const box of boxes.values()) {
+      if (!box.meeting) continue;
+      tellMode(box, mode).catch(() => {
+        box.meeting = false;
+      });
     }
   }
 
   /**
-   * Types the lines held while a menu showed, in order. They were heard while the channel was open, so they go even if
-   * it has closed since: without the menu they would already be in the input box.
+   * Each line heard is held for every agent that hears the meeting, in line with the messages sent to it; an agent
+   * that has gone no longer hears it.
    */
-  function typeHeldLines(box: AgentBox): void {
-    const held = box.heldLines;
-    box.heldLines = [];
-    for (const line of held) {
-      if (!typeLine(box, line)) return;
-    }
-  }
-
-  /** Once the menu has gone, the held lines are typed, in line with the box's other writes; a new menu holds them again. */
-  function typeHeldLinesOnceMenuCloses(box: AgentBox): void {
-    deps.agents.menuClosed(box.id).then(
-      () =>
-        inBox(box, () => {
-          if (box.heldLines.length === 0) return;
-          if (menuShows(box)) typeHeldLinesOnceMenuCloses(box);
-          else typeHeldLines(box);
-        }),
-      () => undefined,
-    );
-  }
-
-  function menuShows(box: AgentBox): boolean {
-    try {
-      return deps.agents.showsMenu(box.id);
-    } catch {
-      return false;
-    }
-  }
-
-  /**
-   * A transcript line for a terminal agent: typed into its input box, or, while a choice menu shows (or lines held for
-   * one still wait), held so it never lands in the menu as an answer.
-   */
-  function deliverLine(box: AgentBox, line: string): void {
-    if (box.heldLines.length > 0) {
-      box.heldLines.push(line);
-      return;
-    }
-    if (menuShows(box)) {
-      box.heldLines.push(line);
-      typeHeldLinesOnceMenuCloses(box);
-      return;
-    }
-    typeLine(box, line);
-  }
-
-  function writeSliceToChannels(line: string): void {
+  function holdForListeners(line: SpokenLine): void {
     for (const id of [...channels]) {
       const box = boxes.get(id);
-      if (!box || box.mode === 'type') continue;
+      if (!box) continue;
       void inBox(box, () => {
         if (!box.open) return;
-        if (deps.agents.choice === 'chat') {
-          setDraft(box, [...box.draft, line]);
-          return;
-        }
-        deliverLine(box, line);
+        if (deps.agents.list().some((agent) => agent.id === box.id)) setHeld(box, [...box.held, line]);
+        else closeChannel(box);
       });
     }
   }
@@ -604,10 +717,11 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
       return;
     }
     current.slices.transcribed += 1;
-    current.entries.push({ kind: 'line', text: outcome.line, at: heardAt });
+    const line: SpokenLine = { kind: 'line', text: outcome.line, at: heardAt };
+    current.entries.push(line);
     current.lastSpeechAt = heardAt;
     void writeTranscript(current);
-    writeSliceToChannels(outcome.line);
+    holdForListeners(line);
   }
 
   function hear(current: RunningSession, slice: AudioSlice): void {
@@ -638,6 +752,7 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     heardThisRecording = new Set();
     stopListening = deps.slices.subscribe((slice) => hear(current, slice));
     if (marker !== undefined) stream = stream.then(() => void current.entries.push(marker));
+    tellMeetingAgents('listen');
   }
 
   /** Recording halts, by a person or by itself; resolves once the file holds every slice heard. */
@@ -648,6 +763,28 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
       current.recording = halted(current.recording, now().getTime(), as);
     }
     await saveTranscript(current);
+  }
+
+  /**
+   * A halt during the meeting: once the file holds every slice heard, so each agent already holds the words of the
+   * last slices, each meeting agent is told to type, unless recording went on meanwhile.
+   */
+  async function haltToType(current: RunningSession, as: Halt): Promise<void> {
+    const wasRecording = stopListening !== undefined;
+    try {
+      await halt(current, as);
+    } finally {
+      if (wasRecording && !stopListening && session === current) tellMeetingAgents('type');
+    }
+  }
+
+  /** The meeting is over: every word not recorded as an answer is dropped (it stays in the transcript). */
+  function forgetEveryAgent(): void {
+    for (const box of boxes.values()) {
+      dropQuestion(box);
+      box.meeting = false;
+      box.mode = undefined;
+    }
   }
 
   /**
@@ -757,11 +894,11 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
       const current = running();
       if (typeof on !== 'boolean') throw new SessionError('invalid', 'The recording switch is on or off');
       if (on) record(current);
-      else await halt(current, PAUSED);
+      else await haltToType(current, PAUSED);
     },
 
     async pause() {
-      await halt(running(), PAUSED);
+      await haltToType(running(), PAUSED);
     },
 
     async resume() {
@@ -773,7 +910,7 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
       if (!isCaptureSource(reason)) {
         throw new SessionError('invalid', `'${String(reason)}' is not a stop reason: microphone or call`);
       }
-      await halt(current, { state: 'stopped', reason });
+      await haltToType(current, { state: 'stopped', reason });
     },
 
     async setSource(source) {
@@ -791,6 +928,7 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
       try {
         await halt(current, PAUSED);
         closeEveryChannel();
+        forgetEveryAgent();
         deps.changed?.();
         await releaseLeftTickets(current);
         await storeQueue;
@@ -826,9 +964,11 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     },
 
     tellSession(agentId) {
-      return Promise.resolve().then(() => {
+      return Promise.resolve().then(async () => {
         const current = running();
-        return sendSessionLine(knownBox(agentId), current);
+        const box = knownBox(agentId);
+        box.meeting = true;
+        await Promise.all([sendSessionLine(box, current), tellMode(box, modeNow())]);
       });
     },
 
@@ -858,7 +998,7 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
       return Promise.resolve().then(() => {
         const box = chatBox(agentId, shownHeld);
         if (typeof text !== 'string') throw new SessionError('invalid', 'The message box holds text');
-        // In line with the box's messages, so an edit made after a Send or Use it never comes before it.
+        // In line with the box's messages, so an edit made after a Send or a recorded answer never comes before it.
         return inBox(box, () => {
           const covers = shownLines(box, shownHeld);
           // An edit of words already sent arrives late: the box it describes has gone, so it is dropped.
@@ -867,17 +1007,69 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
       });
     },
 
-    useIt(agentId) {
-      return Promise.resolve().then(() => sendControlLine(knownBox(agentId), USE_IT));
-    },
-
-    typeMode(agentId, mode) {
+    recordAnswer(agentId, answerFrom) {
       return Promise.resolve().then(() => {
         const box = knownBox(agentId);
-        if (!isAgentMode(mode)) throw new SessionError('invalid', `'${String(mode)}' is not a mode: listen or type`);
-        box.mode = mode;
-        return sendControlLine(box, modeLine(mode));
+        const from = checkedAnswerFrom(answerFrom);
+        return inBox(box, async () => {
+          // Read first, so the lines of an answer already recorded never go with the next question.
+          await catchUpOnOutcomes(agentId);
+          const last = box.lastRecord;
+          // Not recorded: the question is still at hand, and the record carries everything said about it.
+          const lines = [...(last?.notRecorded ? last.lines : []), ...takeHeld(box)];
+          box.lastRecord = { lines, from, notRecorded: false };
+          await sendMessage(box, messageWith(textsOf(lines), recordLine(from)));
+        });
       });
+    },
+
+    saveTypedAnswer(agentId, text, answerFrom) {
+      return Promise.resolve().then(() => {
+        const box = knownBox(agentId);
+        const answer = typedAnswerLines(text);
+        const from = checkedAnswerFrom(answerFrom);
+        return inBox(box, async () => {
+          dropQuestion(box);
+          await sendMessage(box, messageWith(answer, typedAnswerLine(from)));
+        });
+      });
+    },
+
+    retryRecord(agentId) {
+      return Promise.resolve().then(() => {
+        const box = knownBox(agentId);
+        // In line with the box's messages, so it finds the answer a record pressed just before it sent.
+        return inBox(box, async () => {
+          const last = box.lastRecord;
+          if (last === undefined) {
+            throw new SessionError('invalid', 'No answer was recorded from what was said for this question: record it first');
+          }
+          // The agent records these lines again; only a new "not recorded" sends them with the next record.
+          last.notRecorded = false;
+          await sendMessage(box, messageWith(textsOf(last.lines), recordLine(last.from)));
+        });
+      });
+    },
+
+    async correctLine(line, text) {
+      const current = running();
+      const entry = Number.isInteger(line) ? current.entries[line] : undefined;
+      if (entry?.kind !== 'line') throw new SessionError('invalid', `'${String(line)}' is not a heard line of this meeting`);
+      entry.text = correctedLine(text);
+      // A chat agent's view shows the held lines as they now read, unless the member edited its box.
+      for (const box of boxes.values()) {
+        if (isChat() && box.edited === undefined && box.held.includes(entry)) {
+          deps.held?.(box.id, textsOf(box.held).join(TRANSCRIPT_LINE_SEPARATOR), false);
+        }
+      }
+      void writeTranscript(current);
+    },
+
+    async heardForQuestion(agentId) {
+      const box = knownBox(agentId);
+      const spoken = [...(box.lastRecord?.lines ?? []), ...box.held].filter((line): line is SpokenLine => line.kind === 'line');
+      const lines = session?.entries ?? [];
+      return spoken.map((entry) => ({ line: lines.indexOf(entry), text: entry.text, at: entry.at })).filter(({ line }) => line >= 0);
     },
 
     typePresent(agentId, logins) {
@@ -891,7 +1083,7 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     },
 
     skip(agentId) {
-      return Promise.resolve().then(() => sendControlLine(knownBox(agentId), SKIP));
+      return Promise.resolve().then(() => leaveQuestion(knownBox(agentId), SKIP));
     },
 
     jump(agentId, ticket) {
@@ -900,7 +1092,7 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
         if (!Number.isInteger(ticket) || ticket < 1) {
           throw new SessionError('invalid', `'${String(ticket)}' is not a ticket number`);
         }
-        return sendControlLine(box, jumpLine(ticket));
+        return leaveQuestion(box, jumpLine(ticket));
       });
     },
 

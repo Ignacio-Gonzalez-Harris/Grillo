@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import { PRD_WRITING_FILE, readPrdWriting } from '../../../src/main/features/prd-writing/progress';
+import { parseComment } from '../../../src/main/store/github/issues/bodies';
 import { formatPrdVersion, parsePrdVersion } from '../../../src/main/store/github/repo/records';
 import { PRD_COMMAND } from '../../../src/renderer/screens/own-time/agents';
 import { FEEDBACK_COMMAND } from '../../../src/renderer/screens/prd/agents';
@@ -149,6 +150,29 @@ describe('the grillo-prd skill', () => {
     expect(written.sections.map((section) => section.name)).toEqual(['Flows']);
     expect(written.sections[0].statements.map((statement) => statement.codes)).toEqual([['S2', 'Q2.1'], null]);
     expect(written.unsourced).toHaveLength(1);
+  });
+});
+
+describe("an answer's words in the audit appendix", () => {
+  it("tell the writer to leave out a meeting answer's answer-from line, as the store reads the words the checker compares", async () => {
+    const format = (await read('references/prd-format.md')).replace(/\s+/g, ' ');
+    const raw = [
+      '<!-- grillo:answer -->',
+      'who: ada-example',
+      'when: 2026-10-26T14:12:00.000Z',
+      'sources: S6',
+      'via:',
+      'question: Q3.2',
+      'from:',
+      '',
+      '[//]: # (grillo:answer-from: ben-example)',
+      '',
+      'The member who lent it, after telling the shed keeper.',
+    ].join('\n');
+    const answer = parseComment({ id: '2', author: 'ada-example', createdAt: '2026-10-26T14:12:00.000Z', body: raw });
+
+    expect(format).toContain("An answer's words leave out its `answer-from` line (`[//]: # (grillo:answer-from: …)`) and the empty line after it");
+    expect(answer.kind === 'answer' && answer.text.trim()).toBe('The member who lent it, after telling the shed keeper.');
   });
 });
 

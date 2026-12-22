@@ -146,6 +146,7 @@ A screen may type a protocol message whose last line is one of these control lin
 | `present: <logins>` | Sent to a meeting agent only, never to a support agent: say in one line that it is for the meeting agent, and change nothing. |
 | `session: <path to session file>` | A live session is running. Keep the path and say so in one line. Nothing you say is recorded, so the session changes nothing else here. |
 | `mode: listen` or `mode: type` | Sent to a meeting agent only, never to a support agent: say so in one line and change nothing. |
+| `record: <logins>` or `typed answer: <logins>` | Sent to a meeting agent only, never to a support agent: say in one line that it is for the meeting agent, and change nothing. |
 | `use it` | The lines above it are transcript. Take from it what fits your work: a question to answer, or a message the member wants relayed, which still waits for their Send. You record nothing. An empty chunk: say nothing was heard. |
 | `skip` | Sent to a meeting agent only, never to a support agent: say so in one line and change nothing. |
 | `jump <ticket number>` | Sent to a meeting agent only, never to a support agent: say so in one line and change nothing. |

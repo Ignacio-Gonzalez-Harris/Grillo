@@ -93,18 +93,18 @@ beforeEach(() => vi.useRealTimers());
 afterEach(() => vi.useRealTimers());
 
 describe('grilling session over chat agents', () => {
-  it('keeps the live transcript while the channel is open and sends it with "use it" as one chat message', async () => {
+  it('keeps the live transcript while the channel is open and sends it with the recorded answer as one chat message', async () => {
     const { host, id, sent, hear } = await rig();
 
     await done(host.setChannel(id, true));
     await hear(0, 1);
     expect(sent()).toEqual([`session: ${SESSION_FILE}`]);
 
-    await done(host.useIt(id));
+    await done(host.recordAnswer(id, []));
     await hear(2);
-    await done(host.useIt(id));
+    await done(host.recordAnswer(id, ['ben-example']));
 
-    expect(sent()).toEqual([`session: ${SESSION_FILE}`, 'Words 0.\nWords 1.\nuse it', 'Words 2.\nuse it']);
+    expect(sent()).toEqual([`session: ${SESSION_FILE}`, 'Words 0.\nWords 1.\nrecord:', 'Words 2.\nrecord: ben-example']);
   });
 
   it('tells the chat view the words it holds for the agent as they are spoken, and that none are left once sent', async () => {
@@ -112,7 +112,7 @@ describe('grilling session over chat agents', () => {
     await done(host.setChannel(id, true));
 
     await hear(0, 1);
-    await done(host.useIt(id));
+    await done(host.recordAnswer(id, []));
 
     expect(held).toEqual([
       { agentId: id, text: 'Words 0.' },
@@ -121,7 +121,7 @@ describe('grilling session over chat agents', () => {
     ]);
   });
 
-  it('keeps the words held for the agent over a pause and a resume, and sends them with the next "use it"', async () => {
+  it('keeps the words held for the agent over a pause and a resume, and sends them with the next recorded answer', async () => {
     const { host, id, sent, hear, held } = await rig();
     await done(host.setChannel(id, true));
     await hear(0);
@@ -130,22 +130,22 @@ describe('grilling session over chat agents', () => {
     await done(host.resume());
     await hear(0);
     expect(held.at(-1)).toEqual({ agentId: id, text: 'Words 0.\nWords 0.' });
-    await done(host.useIt(id));
+    await done(host.recordAnswer(id, []));
 
-    expect(sent()).toEqual([`session: ${SESSION_FILE}`, 'Words 0.\nWords 0.\nuse it']);
+    expect(sent()).toEqual([`session: ${SESSION_FILE}`, 'Words 0.\nWords 0.\nrecord:']);
   });
 
-  it("sends the chat view's box with a control line once the member edited it, with the words spoken since", async () => {
+  it("sends the chat view's box with the recorded answer once the member edited it, with the words spoken since", async () => {
     const { host, id, sent, hear, held } = await rig();
     await done(host.setChannel(id, true));
     await hear(0, 1);
 
     await done(host.editBox(id, 'Words 0, corrected.', 'Words 0.\nWords 1.'));
     await hear(2);
-    await done(host.useIt(id));
+    await done(host.recordAnswer(id, []));
     await done(host.skip(id));
 
-    expect(sent().slice(-2)).toEqual(['Words 0, corrected.\nWords 2.\nuse it', 'skip']);
+    expect(sent().slice(-2)).toEqual(['Words 0, corrected.\nWords 2.\nrecord:', 'skip']);
     expect(held.at(-1)).toEqual({ agentId: id, text: '' });
   });
 
@@ -155,10 +155,10 @@ describe('grilling session over chat agents', () => {
     await hear(0, 1);
 
     await done(host.sendBox(id, 'Words 0, as the member edited them.', 'Words 0.'));
-    await done(host.useIt(id));
+    await done(host.recordAnswer(id, []));
     const refused = await done(host.sendBox(id, '  ', '').catch((thrown: unknown) => thrown));
 
-    expect(sent()).toEqual([`session: ${SESSION_FILE}`, 'Words 0, as the member edited them.', 'Words 1.\nuse it']);
+    expect(sent()).toEqual([`session: ${SESSION_FILE}`, 'Words 0, as the member edited them.', 'Words 1.\nrecord:']);
     expect(held.slice(-2)).toEqual([
       { agentId: id, text: 'Words 1.' },
       { agentId: id, text: '' },
@@ -166,26 +166,47 @@ describe('grilling session over chat agents', () => {
     expect((refused as SessionError).kind).toBe('invalid');
   });
 
-  it('sends each screen control line as one chat message, below any transcript it carries', async () => {
-    const { host, id, sent, hear } = await rig();
+  it('sends each screen control line alone as one chat message; skip, jump and a typed answer drop the held words', async () => {
+    const { host, id, sent, hear, held } = await rig();
     await done(host.setChannel(id, true));
+    await done(host.tellSession(id));
     await hear(0);
 
     await done(host.typePresent(id, [HOST]));
-    await done(host.typeMode(id, 'type'));
+    await done(host.pause());
     await hear(1);
-    await done(host.typeMode(id, 'listen'));
+    await done(host.resume());
     await done(host.skip(id));
+    await hear(2);
     await done(host.jump(id, 12));
+    await hear(3);
+    await done(host.saveTypedAnswer(id, 'Sample typed answer.', [HOST]));
+    await done(host.recordAnswer(id, []));
 
     expect(sent()).toEqual([
       `session: ${SESSION_FILE}`,
-      `Words 0.\npresent: ${HOST}`,
+      'mode: listen',
+      `present: ${HOST}`,
       'mode: type',
       'mode: listen',
       'skip',
       'jump 12',
+      `Sample typed answer.\ntyped answer: ${HOST}`,
+      'record:',
     ]);
+    expect(held.filter(({ text }) => text === '')).toHaveLength(3);
+  });
+
+  it('sends a corrected line in place of the heard one, and shows it in the chat view at once', async () => {
+    const { host, id, sent, hear, held } = await rig();
+    await done(host.setChannel(id, true));
+    await hear(0, 1);
+
+    await done(host.correctLine(0, 'Words zero, as corrected.'));
+    expect(held.at(-1)).toEqual({ agentId: id, text: 'Words zero, as corrected.\nWords 1.' });
+    await done(host.recordAnswer(id, []));
+
+    expect(sent().at(-1)).toBe('Words zero, as corrected.\nWords 1.\nrecord:');
   });
 
   it('refuses with the unknown-agent error, and closes the channel, when the chat agent can no longer take messages', async () => {
@@ -193,7 +214,7 @@ describe('grilling session over chat agents', () => {
     await done(host.setChannel(id, true));
     driver.stop(id);
 
-    const error = await done(host.useIt(id).catch((thrown: unknown) => thrown));
+    const error = await done(host.recordAnswer(id, []).catch((thrown: unknown) => thrown));
 
     expect(error).toBeInstanceOf(SessionError);
     expect((error as SessionError).kind).toBe('unknown-agent');
@@ -208,7 +229,7 @@ describe('grilling session over chat agents', () => {
 
     await done(host.setChannel(id, true));
     await done(host.tellSession(id));
-    await done(host.useIt(id));
+    await done(host.recordAnswer(id, []));
     processes[0].emit(
       recorded.result('Sample'),
       recorded.result('Sample'),
@@ -222,6 +243,6 @@ describe('grilling session over chat agents', () => {
     expect(new Set(writes).size).toBe(writes.length);
     expect(writes).toEqual(writesBefore);
     expect(writes.filter((write) => write.startsWith('create'))).toHaveLength(1);
-    expect(sent()).toEqual([`session: ${SESSION_FILE}`, 'Words 0.\nWords 1.\nuse it']);
+    expect(sent()).toEqual([`session: ${SESSION_FILE}`, 'mode: listen', 'Words 0.\nWords 1.\nrecord:']);
   });
 });

@@ -716,8 +716,8 @@ Each agent shows in its own tab: click the agent's name in the row of agent tabs
   Code process per tab, whose id is the tab's id, shown in the **chat view** (see below).
   (`GRILLO_AGENT_RUNTIME=terminal`, or leaving it unset, gives the terminal.) Any other value keeps the terminal and
   logs a warning naming the variable. The choice applies to every agent tab until Grillo restarts.
-- **Messages from the screens are one chat message each.** The meeting's "use it", own-time's "use it" and Done,
-  and the meeting's control lines (`session:`, `mode:`, `present:`, `skip`, `jump`) each reach a chat agent as one
+- **Messages from the screens are one chat message each.** The meeting's `record:` and `typed answer:`, own-time's
+  "use it" and Done, and the meeting's control lines (`session:`, `mode:`, `present:`, `skip`, `jump`) each reach a chat agent as one
   message. While the agent hears the meeting, the live transcript goes into the chat view's message box; how Use it
   and the other control lines send that box is under Chat view, Hears the meeting, below.
 - **Claude Code must be installed and on PATH.** Each agent is your own `claude`, started in the project folder
@@ -834,14 +834,13 @@ label is in English.
   while the agent hears the meeting. On a grilling agent the line "Use it sends what the message box shows, your edits included,
   as one message…" shows under the box; other agents have no Use it, so they show no such line. The box stays yours
   on every agent tab: edit it and press **Send** to send all of it as one message, and the words it showed are no
-  longer held (words spoken since stay held for the next message). On the meeting's grilling agent, **Use it** (or
-  any other meeting control: skip, jump, Listen or Type, presence) sends exactly what the box shows, your edits
-  included, with the control line on its own last line, as one chat message; then the box is empty and none of
-  those words are held any more. Words spoken after your last edit are added to the box and go with it. Line breaks
-  between transcript slices show as spaces in the one-line box and are sent as line breaks. On other agents, which
-  have no Use it, a meeting message (the session line) takes only the held words, and they leave the box; what you
-  typed yourself stays. Turning "Hears the meeting" off or ending the session keeps any held words in the box, ready
-  to send or delete.
+  longer held (words spoken since stay held for the next message). On the meeting's grilling agent, **Use it**
+  sends exactly what the box shows, your edits included, with `record:` on its own last line, as one chat message;
+  then the box is empty and none of those words are held any more. Skip, jump and a typed answer empty the box and
+  send their own line alone; presence, session and mode lines go alone and leave the box as it is. Words spoken
+  after your last edit are added to the box and go with it. Line breaks between transcript slices show as spaces in
+  the one-line box and are sent as line breaks. Turning "Hears the meeting" off keeps any held words in the box,
+  ready to send or delete; ending the session drops them (they stay in the transcript).
 
 ### Agent chat protocol (release 2)
 
@@ -970,19 +969,26 @@ The meeting panel's controls arrive with their own story; the session logic unde
 - **Recording, paused or stopped by itself:** the session holds one state for the meeting, which every screen reads:
   not started, recording, paused by a person, or stopped by itself (the microphone or the call sound stopped
   arriving), with the moment that state began, when the meeting started, and the total time recorded with paused and
-  stopped stretches left out. A pause keeps each agent's Listen or Type and the words already in its box; resuming
-  carries on in the same file. Every transcript line keeps the time its slice arrived, and the session also knows when
+  stopped stretches left out. A pause keeps the words held for each agent; resuming carries on in the same file. Every transcript line keeps the time its slice arrived, and the session also knows when
   speech was last heard and how many seconds of sound still wait for the speech model. Kept in memory only, never in
   the session file: a marker for each pause, for each stretch not recorded after a stop by itself, and for each slice
   that could not be transcribed. The sound source (room microphone or call audio) changes only while not recording.
   The screens that show these facts (the meeting bar, the recording banner on other pages) come with their own stories.
-- **Hears the meeting** on an agent (the switch on its page, or the meeting's Listen) writes each new line into
-  that agent's input box without sending it. "Use it", Listen / Type, skip and jump each send one message: the
-  protocol line on a line of its own under the transcript (`resources/skills/README.md`). While an agent is in Type
-  mode no transcript goes into its box. An agent that starts hearing during a session is first told the session
-  file. Several agents can hear at once; an agent that has stopped simply hears no more. Lines reach an agent only
-  while the meeting records: a pause or a stop by itself ends that at once and keeps who was turned on for when
-  recording goes on; ending the session turns every agent off.
+- **Hears the meeting** on an agent (the switch on its page) holds each new line for that agent, in memory; nothing
+  is typed into its input box while people talk. **Recording the answer** ("Use it") sends every held line and the
+  line `record: <logins>` (or `record:` for the whole room) as one message, and Enter is pressed only once all of it
+  shows in the box. A typed answer goes as its own lines and `typed answer: <logins>`, and drops the held lines for
+  that question; so do skip and jump. Presence, session and mode lines go alone (`resources/skills/README.md`).
+  "Try again with the same words" sends the last recorded lines again, as corrected since. Correcting a heard line
+  changes what the agent gets and, at the next save, the session file. Ending the meeting or quitting drops what was
+  not yet recorded; every line stays in the transcript. An agent that starts hearing during a session is first told
+  the session file. Several agents can hear at once, each sending the same lines at its own record; an agent that has
+  stopped simply hears no more. Lines are held for an agent only while the meeting records: a pause or a stop by
+  itself ends that at once and keeps who was turned on for when recording goes on; ending the session turns every
+  agent off.
+- **Listen or Type is the session's to say:** every meeting agent is told `mode: listen` when the recording starts
+  or resumes and `mode: type` when it pauses or stops; after a stop by itself, only once the words still with the
+  speech model are in. With nothing recorded yet, no mode line goes out: the agent starts in Type.
 
 ### Meeting grilling skill
 
@@ -994,8 +1000,10 @@ drive it by typing the protocol messages (`resources/skills/README.md`).
   match someone ticked present. "No domain", and a ticket not tagged yet, count as everyone's. Tickets of absent
   domains stay on the map. A presence change applies from the next ticket; with nobody present the agent waits.
 - **Questions one at a time.** **Type:** the next message a member types is the answer, with no discussion.
-  **Listen:** the room talks; at "Use it" the agent writes the answer from the transcript and keeps the whole talk,
-  word for word, as the question's discussion, which names the session file.
+  **Listen:** the room talks; at "Use it" (`record:`) the agent writes the answer from everything said about the
+  question, sent in one piece, and keeps that talk, word for word, as the question's discussion, which names the
+  session file. A `typed answer:` is recorded as it is in either mode. The logins on either line go into the answer's
+  `answer-from` line, empty for the whole room.
 - **Every answer's source** is a meeting source: the session file, the moment of "Use it" or of typing, and the
   members present. Before the session is started, a "Use it" chunk is recorded as pasted text instead.
 - **Skip** leaves the question open and asks the next; after the last one the ticket is left as Done leaves it.
@@ -1076,8 +1084,9 @@ The meeting screen sits on a meeting agent's own tab (a grilling agent started w
 separate session screen. **Start meeting** on the Map tab starts one (see Starting a meeting, above).
 
 - **Opening the tab** starts the live session for the project if none is running, ticks the host present, and once
-  the agent has gone quiet after starting types `session: <session file>`, `present: <host>` and `mode: type` into
-  it, so every answer it records cites the session, whether it hears the meeting or not.
+  the agent has gone quiet after starting types `session: <session file>` and `present: <host>` into it (and
+  `mode: listen` if the meeting already records), so every answer it records cites the session, whether it hears
+  the meeting or not.
 - **Present:** one tick per member, with their domains and a Host badge on the member signed in. Each tick is
   written to the session file and typed into the agent as a new `present:` message.
 - **Preparing speech model:** before the first recording on a laptop the speech model downloads, with its progress.
@@ -1086,26 +1095,28 @@ separate session screen. **Start meeting** on the Map tab starts one (see Starti
   here agreed". Record stays disabled until the host ticks it;
   the card then says who ticked and when.
 - **Record** captures the source chosen above it (see Recording source, below) and shows the red Recording banner with the
-  time since Record went on. Switching it off pauses the recording: the transcript file is saved, Listen or Type
-  stays as it was, and the words already in the agent's box stay there, unsent. Switching it on again resumes in the
-  same file, and Listen goes on adding to the box. If the microphone
+  time since Record went on, and tells every meeting agent `mode: listen`. Switching it off pauses the recording: the
+  transcript file is saved, the agents are told `mode: type`, and the words held for each agent stay held, unsent.
+  Switching it on again resumes in the same file, and the next words join the held ones. If the microphone
   cannot be opened, the recording turns back off and the reason shows. The session has one microphone: every
   grilling agent's tab shows the same Record switch, and turning it off in any tab stops the capture, even one
   started in a tab whose agent has since stopped.
 - **The question card**, above the terminal, names the ticket the agent holds, its domain tags and "Question 2 of 3",
   once the agent has gone quiet after asking. With no ticket held the row stays away; an agent that has not said which
   question it asks shows the ticket and tags with no count. The question's own words stay in the terminal or chat.
-- **Listen / Type** per question; Listen needs the recording on and makes this agent hear the meeting. **Use it** (Listen
-  only) sends the transcript in the agent's box with `use it`. **Skip question** and **Jump to ticket** type `skip` and
-  `jump <number>`. **Import a transcript** pastes or uploads a text file and sends it with `use it`.
+- **Use it** records the answer: it sends everything said about the question since it was asked (held while this
+  agent hears the meeting) with `record:`, the whole room's answer, as one message; there is no Listen / Type
+  choice any more. **Skip question** and **Jump to ticket** type `skip` and `jump <number>` and drop what was held
+  for the question. **Import a transcript** pastes or uploads a text file and sends it with `use it`.
 - **The transcript strip** under the terminal shows each transcribed line with the time it appeared.
 - **Hears the meeting**, the switch on every agent's page while the meeting records (see The agent tab, above),
-  turns on or off whether that agent gets the live transcript in its type box. It is no longer inside the agent's
+  turns on or off whether what is said is held for that agent until Use it. It is no longer inside the agent's
   tab, and it cannot be turned on while nothing records.
 - **Grilling agents** (shown once consent is ticked) lists the session's grilling agents by tab name, this tab's agent
   highlighted, each with "Hears the meeting" or "Does not hear the meeting"; one opened from here carries a New badge
   until it hears the meeting. **Open another grilling agent** starts one more grilling agent with `/grillo-meeting` in
-  the same session and opens its tab: it is told the same session file, who is present and `mode: type`, and starts
+  the same session and opens its tab: it is told the same session file, who is present and, while recording,
+  `mode: listen`, and starts
   not hearing the meeting. Each agent gets what is said only while "Hears the meeting" is on, on its own page, and each takes a
   different ticket (see Meeting grilling skill, above). If the agent cannot start, the reason shows and you stay on
   this tab.
@@ -1138,7 +1149,8 @@ separate session screen. **Start meeting** on the Map tab starts one (see Starti
   icon asks for attention once: on Windows the taskbar icon flashes and stays lit until you click back into Grillo,
   on a Mac the dock icon bounces one time. (A Mac does not bounce the icon while Grillo is the app in front; a muted
   computer plays no sound.) Everything heard before that is kept in the transcript; nothing said after it is
-  recorded. Listen falls back to Type. Plug the microphone back in (or pick the other source), then turn Record on
+  recorded. Once the last words still with the speech model are in, the agents are told `mode: type`, and those
+  words go with the next Use it. Plug the microphone back in (or pick the other source), then turn Record on
   again; the session goes on in the same file.
 - **Transcription behind:** when more than two slices wait for the speech model (a busy laptop can take longer than
   a slice lasts), a yellow line above the transcript strip says how many and about how many seconds of talk. Their
@@ -1156,10 +1168,10 @@ separate session screen. **Start meeting** on the Map tab starts one (see Starti
   pressing Enter, so a long message is never left unsent in the input box. If the message never shows, Enter is
   pressed anyway after 10 seconds.
 - **A choice menu on the agent's screen** (a question with numbered options the agent asks, a permission prompt):
-  nothing is typed into it. A control (Use it, Skip, Jump, Listen / Type, a presence change, Done, an imported
-  transcript) presses Esc first, which closes the menu without picking an option, waits until the screen is quiet,
-  then types its line as a new message: the control wins over the menu. Live transcript lines heard while the menu
-  shows are held and typed in order once it has gone, none lost, even if "Hears the meeting" was turned off meanwhile. With no menu showing, no Esc is sent, so a running
+  nothing is typed into it. A control (Use it, a typed answer, Skip, Jump, a mode change, a presence change, Done,
+  an imported transcript) presses Esc first, which closes the menu without picking an option, waits until the screen
+  is quiet, then types its message: the control wins over the menu. Lines heard meanwhile are held with the others
+  and go, in order, with the next Use it, none lost, even if "Hears the meeting" was turned off meanwhile. With no menu showing, no Esc is sent, so a running
   turn is never interrupted. Grillo takes the screen for a menu when the prompt glyph stands beside a number and a full
   stop ("1. Yes"), not right after the input box's rule. The one exception is text Grillo itself typed (a control, a
   transcript line, a message: "2. ...", "1.2.3 ..."), unsent or just sent, with no next numbered option after it: a

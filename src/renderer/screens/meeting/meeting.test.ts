@@ -36,7 +36,6 @@ import {
   meetingPanels,
   NOT_RECORDING,
   REASON_CONSENT,
-  REASON_LISTEN,
   REASON_MODEL,
   SOURCE_HINT,
   SOURCE_LOCKED,
@@ -326,7 +325,9 @@ describe('meeting screen: its states', () => {
       { label: 'Room microphone', pressed: true, disabled: false },
       { label: 'Call audio', pressed: false, disabled: false },
     ]);
-    expect(buttonNamed(panel(), 'Type').getAttribute('aria-pressed')).toBe('true');
+    // The session says listen or type itself: the screen has no such choice.
+    expect(panel().querySelector('[aria-label="Answer mode"]')).toBeNull();
+    expect([buttonNamed(panel(), 'Listen'), buttonNamed(panel(), 'Type')]).toEqual([undefined, undefined]);
 
     await modelReady();
 
@@ -382,11 +383,12 @@ describe('meeting screen: its states', () => {
     expect(visible(cardNamed(panel(), 'Recording').querySelector('.reason'))).toBe(false);
   });
 
-  it('Recording, Listen: Record captures the microphone, shows the red banner, and the strip shows each transcribed slice', async () => {
+  it('Recording: Record captures the microphone, shows the red banner, the strip shows each slice, and Use it sends the talk in one piece', async () => {
     const { host, bus, capture, panel, modelReady, startMeeting } = await app();
     const { id, pty } = await startMeeting();
     await modelReady();
     await flip(checkNamed(cardNamed(panel(), 'Consent'), 'Everyone here agreed'), true);
+    pty.written.length = 0;
 
     await flip(recordSwitch(panel()), true);
     expect(capture.calls).toEqual(['start microphone']);
@@ -395,11 +397,11 @@ describe('meeting screen: its states', () => {
     expect(visible(banner)).toBe(true);
     expect(text(banner)).toMatch(/^Recording· audio and transcription stay on this laptop00:00:0\d$/);
     expect(text(panel().querySelector('.transcript'))).toBe(LISTENING);
+    // The session tells the meeting agent itself that the room talks now.
+    expect(pty.written).toEqual(['mode: listen', ENTER]);
 
-    await click(buttonNamed(panel(), 'Listen'));
-    expect(buttonNamed(panel(), 'Listen').getAttribute('aria-pressed')).toBe('true');
+    await flip(hearsSwitch(panel()) as HTMLInputElement, true);
     expect(host.state()?.channels).toEqual([id]);
-    expect(hearsSwitch(panel())?.checked).toBe(true);
     expect(text(panel().querySelector('.meeting-head .card:not([role]) p'))).toBe(USE_IT_HINT);
     pty.written.length = 0;
 
@@ -410,33 +412,37 @@ describe('meeting screen: its states', () => {
       expect.stringMatching(/^\d\d:\d\d:\d\d Sample words 1\.$/),
       expect.stringMatching(/^\d\d:\d\d:\d\d Sample words 2\.$/),
     ]);
+    // Nothing reaches the agent's input box while people talk.
+    expect(pty.written).toEqual([]);
+    // Claude Code echoes what is typed; Enter waits for that echo.
+    pty.echoTyping = true;
     await click(buttonNamed(questionControls(panel()), 'Use it'));
 
-    expect(pty.written).toEqual(['Sample words 1.', `${LINE_BREAK}Sample words 2.`, `${LINE_BREAK}use it`, ENTER]);
+    expect(pty.written).toEqual([`Sample words 1.${LINE_BREAK}Sample words 2.${LINE_BREAK}record:`, ENTER]);
   });
 
-  it('Recording, Type: types the mode, and Record off stops the capture, saves the transcript and goes back to Type', async () => {
+  it('Recording off: Record off stops the capture, saves the transcript, the session tells the agent to type, and Use it still records', async () => {
     const { host, store, bus, capture, panel, modelReady, startMeeting } = await app();
     const { pty } = await startMeeting();
     await modelReady();
     await flip(checkNamed(cardNamed(panel(), 'Consent'), 'Everyone here agreed'), true);
     await flip(recordSwitch(panel()), true);
-    await click(buttonNamed(panel(), 'Listen'));
+    await flip(hearsSwitch(panel()) as HTMLInputElement, true);
     bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(3) });
     await settle();
     pty.written.length = 0;
 
-    await click(buttonNamed(panel(), 'Type'));
-    expect(buttonNamed(questionControls(panel()), 'Use it').disabled).toBe(true);
     await flip(recordSwitch(panel()), false);
 
-    expect(pty.written).toEqual([`${LINE_BREAK}mode: type`, ENTER]);
+    expect(pty.written).toEqual(['mode: type', ENTER]);
     expect(capture.calls).toEqual(['start microphone', 'stop']);
     const { id: sessionId } = host.state()!;
     expect((await store.getSession(PROJECT, sessionId)).transcript).toBe('Sample words 3.');
     expect(visible(panel().querySelector('.rec-banner'))).toBe(false);
-    expect(buttonNamed(panel(), 'Listen').disabled).toBe(true);
-    expect(text(panel().querySelector('.meeting-head .reason'))).toBe(REASON_LISTEN);
+    expect(buttonNamed(questionControls(panel()), 'Use it').disabled).toBe(false);
+    pty.echoTyping = true;
+    await click(buttonNamed(questionControls(panel()), 'Use it'));
+    expect(pty.written.slice(2)).toEqual([`Sample words 3.${LINE_BREAK}record:`, ENTER]);
   });
 
   it('Record with "call audio" chosen starts the call-audio capture, not the microphone', async () => {
@@ -458,21 +464,20 @@ describe('meeting screen: its states', () => {
     ]);
   });
 
-  it("Paused, Listen: Record off pauses without leaving Listen or sending the agent's box, and Record on again resumes", async () => {
+  it('Paused: Record off pauses without sending the words held for the agent, Record on again resumes, and Use it sends what was said on both sides', async () => {
     const { host, bus, capture, panel, modelReady, startMeeting } = await app();
     const { pty } = await startMeeting();
     await modelReady();
     await flip(checkNamed(cardNamed(panel(), 'Consent'), 'Everyone here agreed'), true);
     await flip(recordSwitch(panel()), true);
-    await click(buttonNamed(panel(), 'Listen'));
+    await flip(hearsSwitch(panel()) as HTMLInputElement, true);
     bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(6) });
     await settle();
     pty.written.length = 0;
 
     await flip(recordSwitch(panel()), false);
     expect(host.state()).toMatchObject({ recording: false, recordingState: 'paused' });
-    expect(pty.written).toEqual([]);
-    expect(buttonNamed(panel(), 'Listen').getAttribute('aria-pressed')).toBe('true');
+    expect(pty.written).toEqual(['mode: type', ENTER]);
     await flip(recordSwitch(panel()), true);
     bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(7) });
     await settle();
@@ -480,9 +485,10 @@ describe('meeting screen: its states', () => {
     expect(capture.calls).toEqual(['start microphone', 'stop', 'start microphone']);
     expect(host.state()?.recordingState).toBe('recording');
     expect(host.state()?.lines.map(({ kind }) => kind)).toEqual(['line', 'paused', 'line']);
-    expect(buttonNamed(panel(), 'Listen').getAttribute('aria-pressed')).toBe('true');
+    expect(host.state()?.channels).toHaveLength(1);
+    pty.echoTyping = true;
     await click(buttonNamed(questionControls(panel()), 'Use it'));
-    expect(pty.written).toEqual([`${LINE_BREAK}Sample words 7.`, `${LINE_BREAK}use it`, ENTER]);
+    expect(pty.written).toEqual(['mode: type', ENTER, 'mode: listen', ENTER, `Sample words 6.${LINE_BREAK}Sample words 7.${LINE_BREAK}record:`, ENTER]);
   });
 
   it('switching the source while recording is refused: the choice is locked, with the hint to turn Record off', async () => {
@@ -508,26 +514,33 @@ describe('meeting screen: its states', () => {
     expect(sources(panel()).map(({ disabled }) => disabled)).toEqual([false, false]);
   });
 
-  it('Recording stopped by itself: an unplugged microphone turns Record off, the panel says why, and Listen falls back to Type', async () => {
-    const { host, store, bus, capture, panel, modelReady, startMeeting } = await app();
+  it('Recording stopped by itself: an unplugged microphone turns Record off, the panel says why, and the agent is told to type once the last words are in', async () => {
+    const { host, store, bus, capture, transcription, panel, modelReady, startMeeting } = await app();
     const { pty } = await startMeeting();
     await modelReady();
     await flip(checkNamed(cardNamed(panel(), 'Consent'), 'Everyone here agreed'), true);
     await flip(recordSwitch(panel()), true);
-    await click(buttonNamed(panel(), 'Listen'));
+    await flip(hearsSwitch(panel()) as HTMLInputElement, true);
+    pty.written.length = 0;
+    // The last slice is still with the speech model when the microphone goes.
+    transcription.slow = true;
     bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(4) });
     await settle();
-    pty.written.length = 0;
 
     capture.end(MICROPHONE_ENDED);
+    await settle();
+    expect(pty.written).toEqual([]);
+    for (const release of transcription.waiting.splice(0)) release();
     await settle();
 
     expect(host.state()).toMatchObject({ recording: false, recordingState: 'stopped', stopReason: 'microphone' });
     expect(recordSwitch(panel()).checked).toBe(false);
     expect(visible(panel().querySelector('.rec-banner'))).toBe(false);
     expect(text(panel().querySelector('.note.err'))).toBe(MICROPHONE_ENDED);
-    expect(buttonNamed(panel(), 'Type').getAttribute('aria-pressed')).toBe('true');
-    expect(pty.written).toEqual([`${LINE_BREAK}mode: type`, ENTER]);
+    expect(pty.written).toEqual(['mode: type', ENTER]);
+    pty.echoTyping = true;
+    await click(buttonNamed(questionControls(panel()), 'Use it'));
+    expect(pty.written.slice(2)).toEqual([`Sample words 4.${LINE_BREAK}record:`, ENTER]);
     expect((await store.getSession(PROJECT, host.state()!.id)).transcript).toBe('Sample words 4.');
 
     await flip(recordSwitch(panel()), true);
@@ -649,9 +662,9 @@ describe('meeting screen: another grilling agent', () => {
     // The new agent does not hear the meeting, and nothing records, so its page has no switch to say otherwise.
     expect(host.channels()).toEqual([]);
     expect(hearsSwitch(panel())).toBeNull();
-    // One session for both: the new agent hears the same session file and who is present, in Type until it listens.
+    // One session for both: the new agent hears the same session file and who is present; nothing records, so no mode.
     expect(host.state()?.id).toBe(sessionBefore?.id);
-    expect(typedAfterCommand(second)).toEqual([`session: ${sessionBefore!.file}`, ENTER, `present: ${HOST}`, ENTER, 'mode: type', ENTER]);
+    expect(typedAfterCommand(second)).toEqual([`session: ${sessionBefore!.file}`, ENTER, `present: ${HOST}`, ENTER]);
     expect(agentRows(panel()).map(text)).toEqual([
       'Interview · Live sessionDoes not hear the meeting',
       'Interview · Live session NewDoes not hear the meeting',
@@ -660,13 +673,13 @@ describe('meeting screen: another grilling agent', () => {
     expect(text(cardNamed(panel(), 'Grilling agents').querySelector('p'))).toBe(HINT_CHANNELS);
   });
 
-  it('gives each grilling agent the transcript only while its own channel is open', async () => {
+  it('gives each grilling agent the transcript heard only while its own channel is open, at its own Use it', async () => {
     const { bus, ptys, panel, modelReady, startMeeting } = await app();
     const first = await startMeeting();
     await modelReady();
     await tickConsent(panel());
     await flip(recordSwitch(panel()), true);
-    await click(buttonNamed(panel(), 'Listen'));
+    await flip(hearsSwitch(panel()) as HTMLInputElement, true);
     await click(buttonNamed(cardNamed(panel(), 'Grilling agents'), OPEN_ANOTHER));
     const second = ptys.at(-1) as FakePty;
     showPromptAndTakeCommand(second);
@@ -677,27 +690,29 @@ describe('meeting screen: another grilling agent', () => {
 
     bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(1) });
     await settle();
-    expect(first.pty.written).toEqual(['Sample words 1.']);
-    expect(second.written).toEqual([]);
     expect(agentRows(panel()).map(text)).toEqual([
       'Interview · Live sessionHears the meeting',
       'Interview · Live session NewDoes not hear the meeting',
     ]);
 
-    // The second agent's page is on show: Listen there turns its own switch on.
-    await click(buttonNamed(panel(), 'Listen'));
-    expect(hearsSwitch(panel())?.checked).toBe(true);
+    // The second agent's page is on show: its own switch lets it hear the meeting.
+    await flip(hearsSwitch(panel()) as HTMLInputElement, true);
     // The first agent's switch is on its own page.
     shell?.navigate('agent-tab', { agentId: first.id });
     await settle();
     await flip(hearsSwitch(panel()) as HTMLInputElement, false);
-    first.pty.written.length = 0;
-    second.written.length = 0;
     bus.publish({ source: 'microphone', index: 1, pcm: Int16Array.of(2) });
     await settle();
+    expect([first.pty.written, second.written]).toEqual([[], []]);
+    first.pty.echoTyping = true;
+    second.echoTyping = true;
+    await click(buttonNamed(questionControls(panel()), 'Use it'));
+    shell?.navigate('agent-tab', { agentId: [...document.querySelectorAll<HTMLElement>('nav .tab[data-agent-id]')][1].dataset['agentId'] ?? '' });
+    await settle();
+    await click(buttonNamed(questionControls(panel()), 'Use it'));
 
-    expect(first.pty.written).toEqual([]);
-    expect(second.written).toEqual(['Sample words 2.']);
+    expect(first.pty.written).toEqual([`Sample words 1.${LINE_BREAK}record:`, ENTER]);
+    expect(second.written).toEqual([`Sample words 2.${LINE_BREAK}record:`, ENTER]);
     expect(agentRows(panel()).map(text)).toEqual([
       'Interview · Live sessionDoes not hear the meeting',
       'Interview · Live sessionHears the meeting',
@@ -865,8 +880,8 @@ describe("meeting screen: each meeting agent's tab names its ticket", () => {
     expect([...heading().querySelectorAll('.tag')].map(text)).toEqual(['developer', 'product']);
     expect(heading().querySelector('.tag')?.className).toBe('tag d2');
     expect(text(heading().querySelector('.question-count'))).toBe('Question 2 of 3');
-    // The heading comes first on the card, above the Listen or Type controls.
-    expect(heading().nextElementSibling?.querySelector('[aria-label="Answer mode"]')).not.toBeNull();
+    // The heading comes first on the card, above its buttons.
+    expect(buttonNamed(heading().nextElementSibling as HTMLElement, 'Use it')).toBeDefined();
 
     // The agent moves on and has not said which question yet: the card names the ticket and no count.
     held.splice(0, 1, { ticket: five.id.number, agentId: id, heldAt: 2 });
@@ -958,7 +973,7 @@ describe('meeting agents: the list the panels share', () => {
 });
 
 describe('meeting screen: the controls call the session', () => {
-  it('starts the session with the host present, then types the session file, present and mode once the agent is ready', async () => {
+  it('starts the session with the host present, then types the session file and present once the agent is ready, and no mode while nothing records', async () => {
     const { host, store, panel, startMeeting } = await app();
 
     const { pty } = await startMeeting();
@@ -967,7 +982,7 @@ describe('meeting screen: the controls call the session', () => {
     expect(state).toMatchObject({ project: PROJECT, present: [HOST] });
     expect((await store.getSession(PROJECT, state!.id)).present).toEqual([HOST]);
     // resources/skills/README.md, Session row: every meeting agent is told the session file, channel open or not.
-    expect(typedAfterCommand(pty)).toEqual([`session: ${state!.file}`, ENTER, `present: ${HOST}`, ENTER, 'mode: type', ENTER]);
+    expect(typedAfterCommand(pty)).toEqual([`session: ${state!.file}`, ENTER, `present: ${HOST}`, ENTER]);
     const present = cardNamed(panel(), 'Present');
     expect([...present.querySelectorAll('label')].map(text)).toEqual([
       `${HOST} · Ada Example productHost`,
