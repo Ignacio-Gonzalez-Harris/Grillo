@@ -69,6 +69,8 @@ function showStatement({ block }: UnsourcedStatement): void {
 }
 
 export interface ImproveOptions extends SettleOpeners {
+  /** Whether the strip above the text is shown: on the latest version only, as "Suggest a change" and "Finish up". */
+  withStrip: boolean;
   /** How many weak areas the version's score has. */
   weak: number;
   onWeak(): void;
@@ -82,7 +84,9 @@ export interface ImproveOptions extends SettleOpeners {
  */
 export function improveDocument(article: HTMLElement, options: ImproveOptions): number {
   const statements = unsourcedStatements(article);
-  const strip = improveStrip({ unsourced: statements.length, weak: options.weak, onUnsourced: () => showUnsourcedList(article), onWeak: options.onWeak });
+  const strip = options.withStrip
+    ? improveStrip({ unsourced: statements.length, weak: options.weak, onUnsourced: () => showUnsourcedList(article), onWeak: options.onWeak })
+    : null;
   if (strip !== null) article.before(strip);
   const list = unsourcedList(statements, options, showStatement);
   if (list !== null) article.append(list);

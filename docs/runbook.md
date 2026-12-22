@@ -1633,11 +1633,11 @@ this laptop). A screen may open it on another project. The document comes first;
   that agent as its own page does (the terminal, or the chat view when it was chosen at start-up), with **Open full
   size** for its page; a later quote or wish goes to it as one message. Closing the panel leaves the agent running;
   once it stops, the panel offers the box again. Every opener works on the latest version of an open project only.
-- **Statements without a source:** above the text, "To improve this PRD: 2 statements have no source · 3 weak
+- **Statements without a source:** above the text of the latest version, "To improve this PRD: 2 statements have no source · 3 weak
   areas" (each a link: to the list, to the Score view); at the end of the text, "Statements without a source (2)",
   each with its section, **Remove it…** and **Confirm it…**. Both count the version's `[no source]` marks and are gone
   when there is none (the strip stays only while the score has weak areas).
-- **Finish up** (Document view): "0 of 4 done" — **I have read it**, settle the statements without a source
+- **Finish up** (Document view of the latest version): "0 of 4 done" — **I have read it**, settle the statements without a source
   (**Review it** jumps to the list), **Export** (ticked after an export of this version) and close the project
   (**Go to project settings** opens People, where Close project lives). Read and exported are kept on this laptop per
   project and version (`settings.json`, `prdFinishUp`). It is a personal list, never an approval step: no control on

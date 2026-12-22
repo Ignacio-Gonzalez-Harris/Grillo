@@ -403,12 +403,34 @@ describe('PRD page: Finish up', () => {
       { done: true, text: 'Done: Export it, to send or to keep | Saved to Downloads' },
       { done: false, text: 'Close the project when you are done | Go to project settings' },
     ]);
-    await openVersion(content(), 1);
-    expect(steps(content()).map(({ done }) => done)).toEqual([false, true, false, false]);
-
     shellNavigateAgain();
     await vi.waitFor(() => expect(readBox(content()).checked).toBe(true));
     expect(text(finish(content()).querySelector('summary'))).toBe('Finish up 2 of 4 done');
+
+    // A new version arrives: its own list starts empty, and version 2's ticks stay kept.
+    await context.store.createPrdVersion(PROJECT, V2);
+    shellNavigateAgain();
+    await vi.waitFor(() => expect(text(titleRow(content()))).toContain('Version 3'));
+    expect([text(finish(content()).querySelector('summary')), readBox(content()).checked]).toEqual(['Finish up 0 of 4 done', false]);
+    readBox(content()).click();
+    await vi.waitFor(() =>
+      expect(settings.get(FINISH_UP_KEY, [])).toEqual([
+        { project: PROJECT, version: 3, read: true, exported: false },
+        { project: PROJECT, version: 2, read: true, exported: true },
+      ]),
+    );
+    expect(steps(content()).map(({ done }) => done)).toEqual([true, false, false, false]);
+  });
+
+  it('belongs to the latest version only: an older version shows neither Finish up nor the strip, but keeps the list', async () => {
+    const { content } = await app({ versions: [V2, V2] });
+    // Both versions hold statements without a source: on the latest both parts show, on the older one neither does.
+    expect([finish(content()) !== null, strip(content()) !== null]).toEqual([true, true]);
+
+    await openVersion(content(), 1);
+
+    expect([finish(content()), strip(content())]).toEqual([null, null]);
+    expect(text(list(content())?.querySelector('h4'))).toBe('Statements without a source (2)');
   });
 
   it('never holds a control for a tick: every control works the same with nothing ticked and with every tick', async () => {

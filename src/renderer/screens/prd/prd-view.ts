@@ -591,6 +591,7 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
     });
     const unsourced = improveDocument(part.article, {
       ...openers,
+      withStrip: isLatest,
       weak: weakAreaCount(version),
       onWeak: () => showView('score'),
       onQuote: (quote) => openSuggest(project, { quote }),
@@ -705,7 +706,9 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
     parts.push(viewsRow(version));
     if (view === 'document') {
       const shownPart = documentPart(project, version, isLatest);
-      parts.push(finishCard(project, version, shownDocument?.unsourced ?? 0), shownPart.root);
+      // Finish up belongs to the latest version only, as "Suggest a change" (prototype, older-version state).
+      if (isLatest) parts.push(finishCard(project, version, shownDocument?.unsourced ?? 0));
+      parts.push(shownPart.root);
     } else parts.push(viewPart(project, version, isLatest));
     return parts;
   }
