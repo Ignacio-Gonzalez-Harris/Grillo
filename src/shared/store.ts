@@ -71,6 +71,7 @@ export const STORE_METHODS = [
   'closeTicket',
   'mergeTicket',
   'reopenTicket',
+  'repairTicketKind',
   'claimTicket',
   'sendTicket',
   'reassignTicket',

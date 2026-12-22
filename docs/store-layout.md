@@ -243,6 +243,12 @@ version's body and appendix may not hold a line that starts like one of the two.
 
 Grillo sees only issues carrying these labels; any other issue in a connected repository is ignored.
 
+A ticket issue that carries more than one kind label, because someone changed it outside Grillo, cannot be read: a
+list shows it flagged as damaged, and every other call on it is refused. When that is all that is wrong with it (with
+one of its kind labels it reads), the list says so with `repair: 'kind'`, and `repairTicketKind` repairs it: it reads
+the issue again, refuses one that no longer carries more than one kind label, and writes the labels once, with only the
+kind chosen and every other label as it was. Any other damage is put right by a person on GitHub.
+
 ## The map issue
 
 One issue labelled `wayfinder:map`, titled `Map`. Its body holds these sections, in this order, each a

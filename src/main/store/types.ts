@@ -1,7 +1,8 @@
 /**
  * Grillo's records (PRD section 6.1), as every screen and backend sees them. Where each one lives in
  * GitHub is pinned in docs/store-layout.md. A field that may have no value is typed `| null`; nothing is
- * optional by omission, except `damaged`, which only a list item that could not be read carries, a PRD version's
+ * optional by omission, except `damaged`, which only a list item that could not be read carries (a ticket among them
+ * also its `repair`, when one fits), a PRD version's
  * `why`, an answer's `answerFrom` and a session's `end`, each left out when its file or comment does not say, and a
  * ticket's history (`claim`, `closedAt`, `closedBy`), which only a
  * ticket that was read carries. Every record survives a structured clone, so it crosses IPC unchanged.
@@ -120,6 +121,12 @@ export type TicketKind = 'grilling' | 'research' | 'prototype' | 'task';
 
 export type TicketState = 'open' | 'closed';
 
+/**
+ * The one repair Grillo can make to a ticket it cannot read: `kind`, when the ticket carries more than one kind label
+ * and nothing else is wrong with it (`repairTicketKind`). Any other damage is put right by a person on GitHub.
+ */
+export type TicketRepair = 'kind';
+
 /** A ticket is named by its project and its issue number. */
 export interface TicketId {
   project: ProjectId;
@@ -143,6 +150,8 @@ export interface TicketClaim {
 }
 
 export interface Ticket extends Damage {
+  /** Only on a damaged ticket of a list, and only when that repair fits; left out otherwise. */
+  repair?: TicketRepair;
   id: TicketId;
   title: string;
   /** The ticket's own question, as wayfinder writes it. */
