@@ -1,0 +1,62 @@
+{
+  "run_id": "Grillo-20261221-232357-ca08",
+  "issue": 292,
+  "title": "Add and edit a ticket in one plain form, change its subjects, copy a link for a phone",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 402,
+  "merged_at": "2026-12-22T00:11:09Z",
+  "merge_commit": "21e89a53081686f4f5b9095b92592ca694187362",
+  "seam": "src/renderer/screens/tickets/",
+  "story": "On the Tickets page a ticket is now added and edited in one plain form that replaces the ticket card, so the list stays in view. Subjects show read-only in the status line, with a Change pop-over of ticks that sets them by hand, so the next sorting keeps them. A '⋯' menu at the start of the action row holds Edit the ticket…, Change the subjects…, Copy a link for answering on a phone, Merge with another ticket… and Leave out of scope…. It replaces the Edit, Merge and Close as out of scope buttons, the 'Add a subject…' picker and the × on each subject. Removing 'anyone' no longer hands a ticket back to the sorting.",
+  "checks": [
+    {
+      "key": "src/renderer/screens/tickets/add-ticket-refused",
+      "criterion": "A ticket cannot be added without a title and at least one question; the form stays open with the reason",
+      "steps": "Open a made-up project's Tickets page, press Add ticket in the title row, press Add ticket in the form with every field empty, then type the title 'Sample parking' and press Add ticket again",
+      "expected": "First 'Write what needs deciding: it is the ticket’s title.', then 'Write at least one question to ask, one on each line.'; the form stays open with 'Sample parking' still typed, and no ticket is added"
+    },
+    {
+      "key": "src/renderer/screens/tickets/add-ticket-subjects",
+      "criterion": "A ticket added with two subjects ticked shows them at once and carries the 'subjects set by hand' mark",
+      "steps": "Press Add ticket, type the title 'Sample parking' and two questions on two lines, choose Research, tick two subjects, press Add ticket, then open the ticket on GitHub",
+      "expected": "The new ticket opens beside the list with both subjects and two 'To answer' questions; on GitHub it carries both domain labels and a tags-by-hand comment"
+    },
+    {
+      "key": "src/renderer/screens/tickets/add-ticket-unsorted",
+      "criterion": "Adding a ticket with nothing ticked leaves it 'Not sorted yet'",
+      "steps": "Press Add ticket, type a title and one question, tick nothing, press Add ticket",
+      "expected": "The ticket opens with 'Not sorted yet' in its status line and sits under Free, other subjects"
+    },
+    {
+      "key": "src/renderer/screens/tickets/change-subjects",
+      "criterion": "Saving subjects in 'Change' writes the mark; nothing ticked sets 'anyone'; the next sorting keeps them",
+      "steps": "Open a free ticket, press Change beside its subjects, tick one more subject, press Save subjects; press Change again, untick everything, press Save subjects; then run the sorting from the Map",
+      "expected": "The status line shows both subjects, then 'anyone'; each save adds a tags-by-hand comment on GitHub; after the sorting the ticket still reads 'anyone'"
+    },
+    {
+      "key": "src/renderer/screens/tickets/edit-ticket-questions",
+      "criterion": "Editing the second of three questions changes only that question, and its code stays the same; an answered question cannot be removed",
+      "steps": "Open a ticket with three questions, the first answered, choose ⋯ → Edit the ticket…, delete the first line and press Save changes; put it back, reword the second line, press Save changes",
+      "expected": "First the form says the first question has an answer so it cannot be removed, and nothing changes; then only the second question shows the new words, under the same Q<n>.2 code"
+    },
+    {
+      "key": "src/renderer/screens/tickets/phone-link",
+      "criterion": "The link copied for a phone is the address of the ticket's own page on GitHub",
+      "steps": "Open a ticket, choose ⋯ → Copy a link for answering on a phone, paste the clipboard into a text editor",
+      "expected": "The card says 'Link copied…' with the link; the pasted text is https://github.com/<owner>/<repo>/issues/<ticket number>"
+    },
+    {
+      "key": "src/renderer/screens/tickets/more-menu-held",
+      "criterion": "What cannot be done stays visible in the ⋯ menu with its reason",
+      "steps": "Send a ticket to another member, then open it and press ⋯",
+      "expected": "Edit the ticket…, Change the subjects… and Copy a link are available; Merge with another ticket… and Leave out of scope… are greyed with '<name> has this ticket: take it over first to merge it or leave it out.'"
+    },
+    {
+      "key": "src/renderer/screens/tickets/closed-project-form",
+      "criterion": "In a closed project the form cannot be opened and the reason is shown",
+      "steps": "Close the made-up project from the Map, then open its Tickets page",
+      "expected": "Add ticket is greyed with 'Closed project. Reopen it to add a ticket.'; there is no ⋯ and no Change on the ticket"
+    }
+  ],
+  "no_qa_reason": null
+}

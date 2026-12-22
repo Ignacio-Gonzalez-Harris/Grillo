@@ -1,0 +1,54 @@
+{
+  "run_id": "Grillo-20261221-232357-ca08",
+  "issue": 292,
+  "title": "Add and edit a ticket in one plain form, change its subjects, copy a link for a phone",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-21T23:23:57Z",
+  "finished_at": "2026-12-22T00:11:17Z",
+  "outcome": "merged",
+  "pr": 402,
+  "summary": "A ticket is added and edited in one plain form beside the list; subjects change by ticks and are kept by the next sorting; a '⋯' menu holds edit, subjects, a link for a phone, merge and leave out of scope.",
+  "agents": [
+    {
+      "name": "dev-292",
+      "model": "opus",
+      "tokens_total": 209455,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-292-r1",
+      "model": "opus",
+      "tokens_total": 170295,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-292-r2",
+      "model": "opus",
+      "tokens_total": 130214,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 2161,
+    "review_seconds": 483,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [
+    "When a fix tightens a rule (an answered question may not be replaced), test the shortest legitimate input too: the round-1 fix refused a one-word typo fix in a three-word question, found only by the confirming review."
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/tickets/",
+      "what": "The form has no separate Question field (per the issue's Decisions): a ticket whose stored question differs from its title keeps that question, but nobody can change it from the screen any more.",
+      "why": "The issue's binding decision; the PRD's Ticket record still names a Question field.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
