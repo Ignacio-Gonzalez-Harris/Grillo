@@ -14,11 +14,12 @@
 import { agentTitle, type AgentId, type AgentInfo } from '../../../shared/agents';
 import type { ProjectId } from '../../../main/store/types';
 import type { GrilloApi } from '../../../shared/ipc';
-import { PRD_COMMAND, PRD_WRITER_TITLE } from '../own-time/agents';
+import { PRD_COMMAND, PRD_WRITER_TITLE, startPrdWriter } from '../own-time/agents';
 import { readKeptRenames, startWriterWithRenames } from '../project-creation/renames';
 
 export const FEEDBACK_COMMAND = `${PRD_COMMAND} feedback`;
-export { PRD_WRITER_TITLE };
+/** "Write the PRD now" starts the first version's writer as the map-done rule does, with the plain command. */
+export { PRD_WRITER_TITLE, startPrdWriter };
 /** The feedback agent's tab name. */
 export const PRD_FEEDBACK_TITLE = agentTitle('grilling', 'PRD feedback');
 

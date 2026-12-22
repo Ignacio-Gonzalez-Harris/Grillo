@@ -1579,11 +1579,25 @@ this laptop). A screen may open it on another project. The document comes first;
   settled" with the bar Home uses, and what is still to do (open tickets, fog points, how many are with you).
   **See what is left** opens the map; **Answer my tickets (3)** opens the tickets that are with you, and is the main
   button while there are any. The counts come from the same ticket list as Home.
-- **Writing:** the page shows "Writing version <n>" with **Open the writer** while a "Interview · PRD" tab of this
-  project is still working (no waiting dot), and also when the map is done, no version is kept yet and any agent of
-  this project runs: the agent that closed the last ticket writes the PRD in its own tab. When an agent of the
-  project goes quiet or stops, the page reads the versions again and shows the new one. With the map done, no
-  version and no agent running, it shows "No PRD yet" with nothing left.
+- **Writing:** while a "Interview · PRD" tab of this project is still working (no waiting dot), and also when the map
+  is done, no version is kept yet and any agent of this project runs (the agent that closed the last ticket writes the
+  PRD in its own tab), the page says Grillo is writing. For a later version it is a bar above the version on show,
+  which stays open and exportable: "Grillo is writing version 3. Step 2 of 4: reading the discussions and
+  transcripts." For the first version it is a card, "Grillo is writing version 1", with the four steps (reading the
+  answers, reading the discussions and transcripts, writing the sections, adding the sources), each Done, Working… or
+  Waiting. The step is only ever the one the writer reports in its progress file (`.git/prd-writing`, read by the
+  main process); before it reports one, no step is named. **See the agent at work** opens the writer's tab. When an
+  agent of the project goes quiet or stops, or the progress file goes, the page reads the versions again; the bar
+  goes as soon as the version it was for is listed. With the map done, no version and no agent running, it shows "No
+  PRD yet" with nothing left.
+- **The writing stopped:** a progress file left behind while its tab no longer runs shows an error card. Before the
+  first version: "The PRD was not written. … Nothing is lost: every answer is still there." with **Write the PRD
+  now**, which reads the versions, the map and the agents again at the press and starts `/grillo-prd` in a new
+  "Interview · PRD" tab only when every question is answered, no version exists and no writer runs; otherwise it says
+  why and starts nothing. For a later version: "Version 3 was not written. … Version 2 is still the latest and
+  nothing is lost." above the version on show, with **Try again** (`/grillo-prd regenerate`). Either starts one
+  writer however often it is pressed. The step it stopped at is under **Technical details**. A closed project shows
+  no such card.
 - **Three views:** **Document**, **Score 6.3** and **Sources (7)**. Document is the PRD itself at reading width with
   a **Contents** column that stays in view: each section with its mark in words ("8 of 10, Strong", Strong from 8,
   Needs work at 5 or below, Fair between), the section being read marked, a press jumps to it; under it the count of
@@ -1619,8 +1633,13 @@ this laptop). A screen may open it on another project. The document comes first;
   It saves the version on show straight into the Downloads folder, through the main process, as
   `<repo>-prd-v<n>.md` or `.html`; a name already there gets a number added (`… (1).html`), nothing is written over.
   "Saved <name> to Downloads." then offers **Show in folder**, which opens only a file Grillo saved itself.
-- **More:** **Write a new version…** starts `/grillo-prd regenerate` (a member asked for the version) in a new
-  "Interview · PRD" tab and shows Writing; it is greyed while a writer is working. Section renames kept after a
+- **More:** **Write a new version…** first asks "Write version 3?": Grillo reads every answer, discussion and
+  transcript again, it uses your own Claude subscription, and version 2 is kept. Once counted, a last line says what
+  is new: "Since version 2: 1 answer changed, 1 source added." (the answers and sources dated after version 2), or
+  "Nothing has changed since version 2, so version 3 will say the same in other words."; the box opens at once and
+  leaves that line out when the count cannot be read. **Cancel** changes nothing. **Write version 3** starts
+  `/grillo-prd regenerate` (a member asked for the version) in a new "Interview · PRD" tab and shows the bar, unless
+  a writer started meanwhile, which it says. The choice is greyed while a writer is working. Section renames kept after a
   refused writer start are sent with it, once (see the structure editor under The New project steps). **Change the
   sections…** opens the structure editor.
 - **Suggest a change** opens a panel beside the document, which stays readable (Contents moves above the text to make

@@ -1,0 +1,7 @@
+/*
+ * The PRD page while a version is written, ported from the UX prototype's screen-prd-view, states writing and
+ * writing-new (docs/ux/prototypes/grillo/index.html). The bar, the step list and the error card are the kit's own
+ * (theme/glass.css); only the first version's card heading needs the room beside its badge. Every value comes from
+ * theme/tokens.css.
+ */
+.prd-view .card.prd-writing > .row > .fill { flex: 1; min-width: 0; }
