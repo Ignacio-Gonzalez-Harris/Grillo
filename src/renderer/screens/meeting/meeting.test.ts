@@ -1211,26 +1211,34 @@ describe('the Meeting page', () => {
   });
 
   it('with every ticket sorted it starts at once; it opens the running meeting agent instead of a second, and starts a new one once that stopped', async () => {
-    const { store, grillo } = await app();
+    const { store, grillo, folder } = await app();
     await tagEveryTicket(store);
+    // Another agent of the project runs (a sorting round): only a meeting agent counts as the running meeting.
+    await grillo.invoke('agents:start', { kind: 'grilling', folder, firstMessage: TAGGING_COMMAND, title: TAGGING_TITLE });
+    await settle();
     await openMeeting();
 
     await click(startButton());
-    expect(await agentTitles(grillo)).toEqual([MEETING_AGENT_TITLE]);
-    const [meeting] = await grillo.invoke('agents:list', undefined);
-
-    await openMeeting();
-    await click(startButton());
-    expect(await agentTitles(grillo)).toEqual([MEETING_AGENT_TITLE]);
+    expect(await agentTitles(grillo)).toEqual([TAGGING_TITLE, MEETING_AGENT_TITLE]);
     expect(activeTab()).toContain(MEETING_AGENT_TITLE);
+    const [, meeting] = await grillo.invoke('agents:list', undefined);
+
+    await openMeeting();
+    await click(startButton());
+    expect(await agentTitles(grillo)).toEqual([TAGGING_TITLE, MEETING_AGENT_TITLE]);
+    expect(activeTab()).toContain(MEETING_AGENT_TITLE);
+    expect(activeTab()).not.toContain(TAGGING_TITLE);
+    expect(meetingPanelOf(document.querySelector('.agent-tab') as HTMLElement).hidden).toBe(false);
 
     await grillo.invoke('agents:stop', { id: meeting.id });
     await settle();
     await openMeeting();
     await click(startButton());
 
-    expect(await agentTitles(grillo)).toEqual([MEETING_AGENT_TITLE]);
-    expect((await grillo.invoke('agents:list', undefined))[0].id).not.toBe(meeting.id);
+    expect(await agentTitles(grillo)).toEqual([TAGGING_TITLE, MEETING_AGENT_TITLE]);
+    expect((await grillo.invoke('agents:list', undefined))[1].id).not.toBe(meeting.id);
+    expect(activeTab()).toContain(MEETING_AGENT_TITLE);
+    expect(meetingPanelOf(document.querySelector('.agent-tab') as HTMLElement).hidden).toBe(false);
   });
 
   it('while the tickets are still being built, the button keeps its place, blocked with its reason, and "Watch it work" opens the building agent', async () => {
@@ -1261,9 +1269,14 @@ describe('the Meeting page', () => {
     expect(text(reason())).toBe(otherMeetingReason(name));
     expect(startButton().getAttribute('aria-describedby')).toBe(reason()?.id);
     expect([...pageCard('Answer together').querySelectorAll('.actions button')].map(text)).toEqual([END_THAT, GO_TO_THAT, START_LABEL]);
+    // A press opens nothing and starts nothing: answers never land on the wrong project.
+    await click(startButton());
+    expect(await agentTitles(grillo)).toEqual([MEETING_AGENT_TITLE]);
+    expect(currentPage()).toBe('Meeting');
 
     await click(buttonNamed(pageCard('Answer together'), GO_TO_THAT));
     expect(activeTab()).toContain(MEETING_AGENT_TITLE);
+    expect(meetingPanelOf(document.querySelector('.agent-tab') as HTMLElement).hidden).toBe(false);
     expect(text(document.querySelector('.app-header .project-name'))).toBe(name);
 
     await openMeeting(other);
