@@ -1269,8 +1269,9 @@ Grillo cannot check, a warning says to write as if anyone could.
   question, Hand back does nothing and the footer offers Finish ticket instead.
 - **Plain states:** "Loading the questions of this ticket…"; no ticket chosen ("No ticket is open here", with **Go
   to my tickets**); a ticket with someone else ("… is answering this ticket now", its answers, **Read the ticket**,
-  **Back to my tickets**); a closed ticket ("This ticket is settled", its answers, **See the decision on the map**).
-  None of them has a box to type in, and none changes the ticket.
+  **Back to my tickets**); a settled ticket, closed with every question answered ("This ticket is settled", its
+  answers, **Back to my tickets**, **See the decision on the map**); a ticket closed with questions still open or as a
+  duplicate ("This ticket is closed", its answers, **Back to my tickets** only). None of them has a box to type in, and none changes the ticket.
 - **Interview** starts `/grillo-answer <ticket>` in the project folder and opens its tab: the ticket's heading above
   the terminal, the questions with their answered state in the column on its right. They refresh when the agent goes
   quiet and when you come back to the tab. Pressing it again opens the agent already answering that ticket.
