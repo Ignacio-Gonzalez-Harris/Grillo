@@ -55,7 +55,7 @@ afterEach(() => {
 
 /**
  * The agent runtime as it runs, in process, with Claude Code played by fake terminals. `log` lists every agent
- * stopped, in order; `refuseList` makes the list of running agents fail.
+ * stopped, in order; `refuseList` makes the list of running agents fail, and `refuseStop` names an agent that will not stop.
  */
 function agentRuntime() {
   const fake = createFakeIpc();
@@ -70,8 +70,10 @@ function agentRuntime() {
   const runtime = {
     log: [] as string[],
     refuseList: false,
+    refuseStop: null as string | null,
     async invoke(channel: string, payload: unknown): Promise<unknown> {
       if (channel === 'agents:list' && runtime.refuseList) throw new Error('The agent runtime did not answer.');
+      if (channel === 'agents:stop' && (payload as { id: string }).id === runtime.refuseStop) throw new Error('The agent did not stop.');
       if (channel === 'agents:stop') runtime.log.push(`stop ${(payload as { id: string }).id}`);
       return (bridge.invoke as (c: string, p: unknown) => Promise<unknown>)(channel, payload);
     },
@@ -667,6 +669,39 @@ describe('closing and reopening the project', () => {
     press(failure, 'Try again');
     await vi.waitFor(() => expect(theBox()).not.toBeNull());
     expect(points()[2]).toBe('No agent is running.');
+  });
+
+  it.each([
+    [
+      'one of its agents will not stop',
+      'Grillo could not stop every agent running in this project, so it did not close it. The project is still open; 1 of its 2 agents was stopped.',
+      ['Task · Sample ticket 2'],
+    ],
+    [
+      'the running agents cannot be read',
+      'Grillo could not read which agents are running in this project, so it did not close it. The project is still open, and no agent was stopped.',
+      ['Task · Sample ticket 1', 'Task · Sample ticket 2'],
+    ],
+  ])('does not close the project when %s, and one error card says so', async (what, words, stillRunning) => {
+    const { id, root, store, grillo, agents, open } = await openWindow();
+    const folder = await store.openProjectFolder(id);
+    await startAgent(grillo, folder, 'Task · Sample ticket 1');
+    const stubborn = await startAgent(grillo, folder, 'Task · Sample ticket 2');
+    const archive = vi.spyOn(store, 'archiveProject');
+    await open();
+
+    await askToClose(root);
+    if (what.startsWith('one')) agents.refuseStop = stubborn;
+    else agents.refuseList = true;
+    press(theBox() as HTMLElement, 'Close project');
+
+    await vi.waitFor(() => expect(root.querySelectorAll('.people-page .error-card')).toHaveLength(1));
+    expect(textOf(closeRow(root).querySelector('.error-card .error-title'))).toContain(words);
+    expect(archive).not.toHaveBeenCalled();
+    expect((await store.getProject(id)).archived).toBe(false);
+    agents.refuseList = false;
+    expect(await runningTitles(grillo)).toEqual(stillRunning);
+    expect(textOf(closeRow(root).querySelector('strong'))).toBe('Close the project');
   });
 
   it('in a personal-account project, a member who is not the owner sees Close project… off with who can, and copies a message for them', async () => {
