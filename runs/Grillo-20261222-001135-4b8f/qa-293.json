@@ -1,0 +1,50 @@
+{
+  "run_id": "Grillo-20261222-001135-4b8f",
+  "issue": 293,
+  "title": "Sort tickets by subject from Tickets, and record answers written on GitHub from one banner",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 403,
+  "merged_at": "2026-12-22T01:08:24Z",
+  "merge_commit": "cac29d6ef4590fb63cdea990437507582d52221a",
+  "seam": "src/renderer/screens/tickets/",
+  "story": "The Tickets page now has a 'Sort tickets by subject' button in its title row. While some open tickets have no subject, a banner shows the count and offers the button; if nobody has named a subject yet, it offers 'Set my subjects' instead, which opens People. While sorting runs, the banner shows 'N of M done' and 'Watch it work'. When it ends, a result banner gives the counts and offers 'See the ones that fit me'. Answers that colleagues wrote on GitHub now wait in a banner that names each author once with their count, with 'Record them'; it replaces the old 'Pick up GitHub comments' note, and after the agent finishes a result banner names the tickets it recorded answers on. The sorting agent's name on screen is now 'Sorting tickets by subject' instead of 'Interview · Tagging round', and the People page's sorting link now opens Tickets instead of the Map.",
+  "checks": [
+    {
+      "key": "tickets/not-sorted-banner",
+      "criterion": "With open tickets that have no subject, the banner and its button show; with every open ticket sorted, the banner is gone.",
+      "steps": "Open a made-up project whose 3 open tickets have no subject and whose members named subjects (for example developer, product). Go to Tickets. Then give every open ticket a subject and open Tickets again.",
+      "expected": "First a banner reads '3 tickets are not sorted by subject yet. Sorting reads each ticket and marks whose subject it is (developer, product), …', with 'Sort tickets by subject' inside the banner and only 'Add ticket' in the title row. Afterwards there is no banner, and 'Sort tickets by subject' is in the title row."
+    },
+    {
+      "key": "tickets/sorting-running",
+      "criterion": "While the sorting agent runs, nothing can start a second one, and the count rises as tickets get their subject.",
+      "steps": "On the made-up project above, press 'Sort tickets by subject' in the banner. Wait about 10 seconds while the agent works.",
+      "expected": "A banner with a spinner reads 'Sorting the tickets by subject… X of 3 done.' with 'Watch it work', and X rises. No 'Sort tickets by subject' button is visible anywhere. 'Watch it work' opens the tab named 'Sorting tickets by subject'. The list stays clickable."
+    },
+    {
+      "key": "tickets/sorted-result",
+      "criterion": "After the sorting agent goes quiet, the result banner gives the counts read from the store.",
+      "steps": "Let the sorting agent from the step above finish (its tab shows Finished or Needs you). Look at Tickets.",
+      "expected": "A green banner reads 'N tickets are sorted by subject. A fit your subjects (…) or are open to anyone. B belong to other people’s subjects.' with 'See the ones that fit me' and ×. 'See the ones that fit me' opens the first ticket under 'Free, fits your subjects'; × hides the banner."
+    },
+    {
+      "key": "tickets/no-subjects-named",
+      "criterion": "When nobody has named a subject, the banner offers 'Set my subjects', which opens People.",
+      "steps": "Open a made-up project where no member has named a subject and some open tickets have no subject. Go to Tickets and press 'Set my subjects'.",
+      "expected": "The banner reads '… Nobody has said what their subjects are yet, so every ticket would be open to anyone.' The title row still offers 'Sort tickets by subject'. Pressing 'Set my subjects' opens People."
+    },
+    {
+      "key": "tickets/github-answers-waiting",
+      "criterion": "The GitHub banner shows only while comments wait, and names each author once with their count.",
+      "steps": "On a made-up project, write 2 plain comments on open tickets from one member's GitHub account and 1 from another's. Open Tickets. Then press 'Record them' and wait for the agent to finish.",
+      "expected": "Before: '3 answers were written on GitHub and are not recorded yet (2 by <name>, 1 by <name>). Recording them takes about a minute.' with 'Record them'. While the agent works: 'Recording the 3 answers… they appear here when it is done.' After: '3 answers written on GitHub are now recorded, on N tickets.' with each ticket named as settled or 'has X of Y answered', and the waiting banner is gone."
+    },
+    {
+      "key": "tickets/closed-project-sorting",
+      "criterion": "A closed project shows neither banner, and the sort button is greyed with the reason.",
+      "steps": "Close (archive) a made-up project that has unsorted tickets and waiting GitHub comments, then open Tickets.",
+      "expected": "No sorting banner and no GitHub banner. 'Add ticket' and 'Sort tickets by subject' are greyed, with 'Closed project. Reopen it to add or sort tickets.' under the title."
+    }
+  ],
+  "no_qa_reason": null
+}

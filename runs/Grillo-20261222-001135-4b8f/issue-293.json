@@ -1,0 +1,75 @@
+{
+  "run_id": "Grillo-20261222-001135-4b8f",
+  "issue": 293,
+  "title": "Sort tickets by subject from Tickets, and record answers written on GitHub from one banner",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T00:11:35Z",
+  "finished_at": "2026-12-22T01:08:31Z",
+  "outcome": "merged",
+  "pr": 403,
+  "summary": "Tickets offers 'Sort tickets by subject' with a banner that counts the unsorted tickets, follows the sorting agent ('N of M done') and gives the result; answers written on GitHub wait in one banner naming each author, with 'Record them'.",
+  "agents": [
+    {
+      "name": "dev-293",
+      "model": "opus",
+      "tokens_total": 352908,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-293-r1",
+      "model": "opus",
+      "tokens_total": 217646,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-293-r2",
+      "model": "opus",
+      "tokens_total": 200854,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-293-r3",
+      "model": "opus",
+      "tokens_total": 178193,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-293-r4",
+      "model": "opus",
+      "tokens_total": 132313,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1906,
+    "review_seconds": 1837,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 4,
+    "ci": 1
+  },
+  "friction": [
+    "four review rounds (about 60 minutes) each found one more fault in the five-second re-read during a sorting (focus lost in a form, a permission prompt counted as finished, slow reads thrown away, focus lost in a menu): a page that redraws on a timer needs its focus, overlap and agent-state rules settled before it is built"
+  ],
+  "lessons_learned": [
+    "A page that re-reads on a timer must never start a read while the last one runs, must keep focus and typed text across the redraw, and must treat an agent showing a choice as still working, as Home's stillBuilds does."
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/tickets/",
+      "what": "While sorting runs, the Tickets page reads the whole page every 5 s: on an 80-ticket project with answers that is about 100 GitHub REST calls a read, over 1,000 a minute, above GitHub's secondary limit and through the 5,000-an-hour quota within minutes, after which the sorting agent's own gh calls on the same account are refused too.",
+      "why": "A lighter read for the count is a design change outside this story.",
+      "owner": "unowned — next harvest"
+    },
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/tickets/",
+      "what": "While sorting runs, a focused button the redraw builds anew (Answer now, Take for later, Send to someone…, Watch it work, Add ticket) loses the focus every 5 s, so a keyboard or screen-reader user is thrown back to the start of the page for the minutes the sorting takes.",
+      "why": "Finding the same button again after a redraw, or skipping a redraw that changes nothing, is a design choice.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
