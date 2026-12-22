@@ -4,11 +4,11 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createMemorySettings } from '../memory/settings';
 import { createIssuesStore } from './issues';
-import { parseComment } from './issues/bodies';
+import { formatComment, parseComment } from './issues/bodies';
 import { createFakeIssues } from './issues/fake-issues';
 import { createRepoStore } from './repo';
 import { createFakeGithub } from './repo/fake-github';
-import { parseSession } from './repo/records';
+import { formatSession, parseSession } from './repo/records';
 
 // Whose answer it is (`answer-from`) and how a meeting ended (the six end facts) are kept where a Grillo older than
 // them reads past them (docs/store-layout.md, "Lines after the header"). This file was first run against the store
@@ -120,5 +120,34 @@ describe('a Grillo older than the answer-from line and the end facts', () => {
     expect(read).toMatchObject({ id: SESSION_ID, present: ['ada-example', 'ben-example'], consent: { by: 'ada-example' } });
     expect(read.transcript.endsWith(SPOKEN)).toBe(true);
     await expect(store.listSessions(PROJECT)).resolves.toEqual([read]);
+  });
+});
+
+describe('the samples the older Grillo read', () => {
+  it('are exactly what this Grillo writes, and read back as whose answer it is and how the meeting ended', () => {
+    const answer = {
+      kind: 'answer',
+      who: 'ada-example',
+      when: '2026-10-24T09:20:00.000Z',
+      sources: ['S1'],
+      via: null,
+      question: 'Q2.1',
+      from: null,
+      answerFrom: ['ben-example', 'cy-example'],
+      text: ANSWER_TEXT,
+    } as const;
+    const session = {
+      id: SESSION_ID,
+      date: '2026-10-24T09:15:00.000Z',
+      present: ['ada-example', 'ben-example'],
+      consent: { by: 'ada-example', at: '2026-10-24T09:16:00.000Z' },
+      transcript: SPOKEN,
+      end: { endedAt: '2026-10-24T10:02:00.000Z', recordedSeconds: 2760, answered: ['Q2.1', 'Q2.2'], skipped: ['Q3.1'], finished: [2], leftOpen: [3, 4] },
+    };
+
+    expect(formatComment({ ...answer, sources: [...answer.sources], answerFrom: [...answer.answerFrom] })).toBe(ANSWER_WITH_ANSWER_FROM);
+    expect(formatSession(session)).toBe(SESSION_WITH_END);
+    expect(parseComment({ id: '2412345700', body: ANSWER_WITH_ANSWER_FROM, author: 'ada-example', createdAt: answer.when })).toEqual({ id: '2412345700', ...answer });
+    expect(parseSession(SESSION_WITH_END, SESSION_ID, SESSION_PATH)).toEqual(session);
   });
 });

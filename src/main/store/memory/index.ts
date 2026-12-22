@@ -5,6 +5,9 @@ import { withClosedTicket, withLatestGist, withReopenedTicket, withSettledLine }
 import { joinedAtAfterSave, memberOf, NO_MEMBER_DATES, type MemberDates } from '../member-dates';
 import { accountNameIn, matchesPerson, searchResult, searchTextOf, typedAccountNames } from '../people';
 import { checkPrdVersionWhy } from '../prd-version-why';
+import { checkSessionEnd } from '../session-end';
+import { checkAnswerFrom } from '../answer-from';
+import { GRILLO_LINE_START, holdsGrilloLine } from '../github/repo/records';
 import { checkProjectName } from '../project-name';
 import { readRecentProjects, recordRecentProject } from '../recent-projects';
 import { StoreError, type CloseResult, type CommentInput, type PullRequestNotice, type Store, type TicketPatch, type TicketTags } from '../store';
@@ -321,6 +324,13 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
   function checkQuestion(entry: TicketRecord, code: string): void {
     if (!entry.questions.some((question) => question.code === code)) {
       refuse('invalid', `Ticket ${entry.ticket.id.number} has no question ${code}`);
+    }
+  }
+
+  /** Refuses what the GitHub backend refuses: a line that starts like a line after the header would not read back. */
+  function checkLongText(text: string, what: string): void {
+    if (holdsGrilloLine(text)) {
+      refuse('invalid', `${what} cannot hold a line starting with '${GRILLO_LINE_START}'`);
     }
   }
 
@@ -773,7 +783,9 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       return toTicket(entry);
     },
 
-    async createAnswer(id, { question, text, fromComment, ...input }) {
+    async createAnswer(id, { question, text, fromComment, answerFrom: answerFromGiven, ...input }) {
+      checkLongText(text, 'An answer');
+      const answerFrom = checkAnswerFrom(answerFromGiven);
       const entry = ticket(id);
       checkQuestion(entry, question);
       if (fromComment !== null) {
@@ -782,7 +794,7 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
           refuse('invalid', `Comment ${fromComment} is not waiting to be turned into an answer`);
         }
       }
-      const answer: Answer = { ...header(id, input), question, text };
+      const answer: Answer = { ...header(id, input), question, text, ...(answerFrom === undefined ? {} : { answerFrom }) };
       entry.answers.push(answer);
       if (fromComment !== null) {
         entry.answerSources.set(answer.id, fromComment);
@@ -797,6 +809,7 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       return clone(tickets.flatMap((entry) => entry.answers));
     },
     async updateAnswer(id, answerId, text) {
+      checkLongText(text, 'An answer');
       const answer = comment(ticket(id).answers, answerId);
       answer.text = text;
       return clone(answer);
@@ -893,7 +906,11 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
     async listSessions(id) {
       return clone(project(id).sessions);
     },
-    async updateSession(id, sessionId, { consent, present, transcript }) {
+    async updateSession(id, sessionId, { consent, present, transcript, end: endGiven }) {
+      if (transcript !== undefined) {
+        checkLongText(transcript, 'A transcript');
+      }
+      const end = checkSessionEnd(endGiven);
       const record = writable(id);
       const current = session(record, sessionId);
       if (present !== undefined) {
@@ -905,6 +922,9 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       }
       if (consent) {
         current.consent = { by: me(), at: timestamp() };
+      }
+      if (end !== undefined) {
+        current.end = end;
       }
       return clone(current);
     },

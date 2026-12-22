@@ -5,6 +5,8 @@ import { damageOf } from '../damage';
 import { createGithubApi } from '../repo/github-api';
 import { isLogin, projectIdOf, repositoryOf, sameLogin, sourceNumberOf } from '../repo/names';
 import { withClosedTicket, withLatestGist, withReopenedTicket, withSettledLine } from '../../map-lines';
+import { checkAnswerFrom } from '../../answer-from';
+import { GRILLO_LINE_START, holdsGrilloLine } from '../repo/records';
 import {
   domainLabel,
   domainOf,
@@ -127,6 +129,12 @@ function checkSectionText(value: unknown, field: string): string {
 
 function checkText(value: unknown, field: string): string {
   return typeof value === 'string' ? value : refuse('invalid', `'${field}' must be text`);
+}
+
+/** An answer's text: a line in it that starts like a line after the header would be read as whose answer it is. */
+function checkAnswerText(value: unknown): string {
+  const text = checkText(value, 'text');
+  return holdsGrilloLine(text) ? refuse('invalid', `An answer cannot hold a line starting with '${GRILLO_LINE_START}'`) : text;
 }
 
 /** One line of a list section; it cannot be empty, since an empty item would not read back. */
@@ -290,7 +298,12 @@ function damagedTicket(ref: RepositoryRef, issue: IssueData, damaged: string): T
 
 const headerOf = (ticket: TicketId, { id, who, when, sources, via }: MarkedComment) => ({ id, ticket, who, when, sources, via });
 
-const toAnswer = (ticket: TicketId, comment: AnswerComment): Answer => ({ ...headerOf(ticket, comment), question: comment.question, text: comment.text });
+const toAnswer = (ticket: TicketId, { answerFrom, ...comment }: AnswerComment): Answer => ({
+  ...headerOf(ticket, comment),
+  question: comment.question,
+  text: comment.text,
+  ...(answerFrom === undefined ? {} : { answerFrom }),
+});
 /** The answers among a ticket's comments: the one reading behind a ticket's answers and a whole project's. */
 const answersOn = (ticket: TicketId, comments: IssueComment[]): Answer[] => answersIn(comments).map((comment) => toAnswer(ticket, comment));
 const toDiscussion = (ticket: TicketId, comment: DiscussionComment): Discussion => ({
@@ -902,7 +915,8 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
     async createAnswer(id, input) {
       const fields = fieldsOf(input, 'a new answer');
       const header = checkComment(input);
-      const text = checkText(fields.text, 'text');
+      const text = checkAnswerText(fields.text);
+      const answerFrom = checkAnswerFrom(fields.answerFrom);
       const fromComment = fields.fromComment ?? null;
       const { ref, number, comments, ticket } = await readTicket(id, true);
       const question = checkQuestion(ticket, fields.question);
@@ -912,7 +926,7 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
           refuse('invalid', `Comment ${String(fromComment)} is not waiting to be turned into an answer`);
         }
       }
-      const created = await addComment(ref, number, { kind: 'answer', ...header, question, from: fromComment, text });
+      const created = await addComment(ref, number, { kind: 'answer', ...header, question, from: fromComment, ...(answerFrom === undefined ? {} : { answerFrom }), text });
       return toAnswer(ticket.id, created as AnswerComment);
     },
     async listAnswers(id) {
@@ -925,7 +939,7 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
       return comments.flatMap(({ issue, entry }) => answersOn({ project: projectIdOf(ref), number: issue }, [entry]));
     },
     async updateAnswer(id, answerId, text) {
-      const content = checkText(text, 'text');
+      const content = checkAnswerText(text);
       const { ref, comments, ticket } = await readTicket(id, true);
       return toAnswer(ticket.id, await rewrite(ref, find<AnswerComment>(comments, 'answer', answerId), { text: content }));
     },

@@ -380,3 +380,85 @@ describe('Grillo folder records', () => {
     expect(refusal(read).kind).toBe('backend');
   });
 });
+
+describe('Grillo folder records: how a meeting ended', () => {
+  const ID = '2026-10-24-091500';
+  const HEADER = 'date: 2026-10-24T09:15:00.000Z\npresent: ada-example\nconsent-by: ada-example\nconsent-at: 2026-10-24T09:16:00.000Z\n\n';
+  const LINES = [
+    '[//]: # (grillo:ended-at: 2026-10-24T10:02:00.000Z)',
+    '[//]: # (grillo:recorded-seconds: 2760)',
+    '[//]: # (grillo:answered: Q2.1, Q12.3)',
+    '[//]: # (grillo:skipped: Q3.1)',
+    '[//]: # (grillo:finished: 2)',
+    '[//]: # (grillo:left-open: 3, 14)',
+  ];
+  const END = { endedAt: '2026-10-24T10:02:00.000Z', recordedSeconds: 2760, answered: ['Q2.1', 'Q12.3'], skipped: ['Q3.1'], finished: [2], leftOpen: [3, 14] };
+  /** The six lines with line `index` replaced. */
+  const replacingLine = (index: number, line: string): string[] => LINES.map((entry, at) => (at === index ? line : entry));
+  const longText = (lines: string[], after = '\n\nAda: hello.'): string => `${lines.join('\n')}${after}`;
+
+  it('reads the six lines after the header, in order, and the transcript after their empty line', () => {
+    const session = parseSession(`${HEADER}${longText(LINES)}`, ID, FILE);
+
+    expect(session).toMatchObject({ consent: { by: 'ada-example' }, transcript: 'Ada: hello.', end: END });
+    expect(formatSession(session)).toBe(`${HEADER}${longText(LINES)}`);
+  });
+
+  it('writes and reads empty lists, no seconds and an empty transcript', () => {
+    const session: GrillingSession = {
+      id: ID,
+      date: '2026-10-24T09:15:00.000Z',
+      present: [],
+      consent: null,
+      transcript: '',
+      end: { endedAt: '2026-10-24T09:15:30.000Z', recordedSeconds: 0, answered: [], skipped: [], finished: [], leftOpen: [] },
+    };
+
+    const file = formatSession(session);
+
+    expect(file).toContain('\nconsent-at:\n\n[//]: # (grillo:ended-at: 2026-10-24T09:15:30.000Z)\n[//]: # (grillo:recorded-seconds: 0)\n[//]: # (grillo:answered:)\n');
+    expect(parseSession(file, ID, FILE)).toEqual(session);
+  });
+
+  it('reads Windows line endings as the same session', () => {
+    expect(parseSession(`${HEADER}${longText(LINES)}`.replace(/\n/g, '\r\n'), ID, FILE)).toMatchObject({ transcript: 'Ada: hello.', end: END });
+  });
+
+  it.each([
+    ['the lines in another order', longText([LINES[1], LINES[0], ...LINES.slice(2)])],
+    ['a line missing', longText(LINES.slice(0, 5))],
+    ['a line twice', longText([LINES[0], ...LINES])],
+    ['no empty line after them', longText(LINES, '\nAda: hello.')],
+    ['nothing after their empty line', longText(LINES, '\n')],
+    ['the six lines again below the transcript', `${longText(LINES)}\n${LINES.join('\n')}`],
+    ['a line in from the margin below the transcript', `${longText(LINES)}\n   [//]: # (grillo:note)`],
+    ['an end time that is no moment', longText(replacingLine(0, '[//]: # (grillo:ended-at: soon)'))],
+    ['an end time not in UTC', longText(replacingLine(0, '[//]: # (grillo:ended-at: 2026-10-24T10:02:00.000+01:00)'))],
+    ['no end time', longText(replacingLine(0, '[//]: # (grillo:ended-at:)'))],
+    ['negative seconds', longText(replacingLine(1, '[//]: # (grillo:recorded-seconds: -1)'))],
+    ['seconds with a fraction', longText(replacingLine(1, '[//]: # (grillo:recorded-seconds: 1.5)'))],
+    ['seconds with a leading zero', longText(replacingLine(1, '[//]: # (grillo:recorded-seconds: 01)'))],
+    ['no seconds', longText(replacingLine(1, '[//]: # (grillo:recorded-seconds:)'))],
+    ['codes split by a semicolon', longText(replacingLine(2, '[//]: # (grillo:answered: Q2.1; Q12.3)'))],
+    ['a code in brackets', longText(replacingLine(2, '[//]: # (grillo:answered: [Q2.1])'))],
+    ['a code with a colon', longText(replacingLine(2, '[//]: # (grillo:answered: Q2:1)'))],
+    ['a code with a hash', longText(replacingLine(3, '[//]: # (grillo:skipped: #Q3.1)'))],
+    ['a code with an equals sign', longText(replacingLine(3, '[//]: # (grillo:skipped: Q3=1)'))],
+    ['a code with a bracket inside', longText(replacingLine(3, '[//]: # (grillo:skipped: Q3.1))'))],
+    ['a code in small letters', longText(replacingLine(3, '[//]: # (grillo:skipped: q3.1)'))],
+    ['a code named twice', longText(replacingLine(2, '[//]: # (grillo:answered: Q2.1, Q2.1)'))],
+    ['a ticket with a hash', longText(replacingLine(4, '[//]: # (grillo:finished: #2)'))],
+    ['ticket zero', longText(replacingLine(4, '[//]: # (grillo:finished: 0)'))],
+    ['a ticket with a leading zero', longText(replacingLine(5, '[//]: # (grillo:left-open: 3, 014)'))],
+    ['a ticket named twice', longText(replacingLine(5, '[//]: # (grillo:left-open: 3, 3)'))],
+    ['an empty item', longText(replacingLine(5, '[//]: # (grillo:left-open: 3,, 14)'))],
+    ['a name in other capitals', longText(replacingLine(4, '[//]: # (grillo:Finished: 2)'))],
+    ['HTML comments', longText(LINES.map((line) => line.replace('[//]: # (', '<!-- ').replace(/\)$/, ' -->')))],
+  ])('reads a session whose lines have %s as "not recorded", every byte kept in the transcript', (_case, text) => {
+    const session = parseSession(`${HEADER}${text}`, ID, FILE);
+
+    expect(session).not.toHaveProperty('end');
+    expect(session.transcript).toBe(text);
+    expect(formatSession(session)).toBe(`${HEADER}${text}`);
+  });
+});

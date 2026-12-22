@@ -104,6 +104,8 @@ export interface NewAnswer extends CommentInput {
   text: string;
   /** The plain member comment this answer was turned from (PRD section 4.4 item 5); null when typed. */
   fromComment: string | null;
+  /** Whose answer it is: the members named, or empty for the whole room or not said. Left out, it is not recorded. */
+  answerFrom?: Login[];
 }
 
 export interface NewDiscussion extends CommentInput {
@@ -121,7 +123,8 @@ export interface NewSession {
   present: Login[];
 }
 
-export type SessionPatch = Partial<Pick<GrillingSession, 'present' | 'transcript'>> & {
+/** `end` records how the meeting ended, all six facts at once; a new `end` replaces the one recorded before. */
+export type SessionPatch = Partial<Pick<GrillingSession, 'present' | 'transcript' | 'end'>> & {
   /** True records the signed-in member as the host who ticked consent, now. */
   consent?: true;
 };

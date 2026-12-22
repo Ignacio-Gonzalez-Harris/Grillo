@@ -15,6 +15,7 @@ const LISTED_LOGIN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$/;
 /** GitHub repository names: letters, digits, '.', '-' and '_'. */
 const REPOSITORY_NAME = /^[A-Za-z0-9._-]+$/;
 const SOURCE_CODE = /^S([1-9]\d*)$/;
+const QUESTION_CODE = /^Q([1-9]\d*)\.([1-9]\d*)$/;
 const SESSION_ID = /^\d{4}-\d{2}-\d{2}-\d{6}$/;
 
 /** Zero-width characters (U+200B to U+200D, U+2060, U+FEFF): invisible on screen, yet they make two names differ. */
@@ -82,6 +83,12 @@ export function repositoryOf(project: unknown): RepositoryRef {
 export function sourceNumberOf(code: unknown): number | null {
   const match = typeof code === 'string' ? SOURCE_CODE.exec(code) : null;
   return match ? Number(match[1]) : null;
+}
+
+/** The ticket number and question number of a `Q<n>.<k>` code; null for anything else. */
+export function parseQuestionCode(code: unknown): { ticket: number; k: number } | null {
+  const match = typeof code === 'string' ? QUESTION_CODE.exec(code) : null;
+  return match ? { ticket: Number(match[1]), k: Number(match[2]) } : null;
 }
 
 export function isSessionId(value: unknown): value is string {
