@@ -1,0 +1,52 @@
+{
+  "run_id": "Grillo-20261222-013805-e5eb",
+  "issue": 295,
+  "title": "Answer in a form that saves by itself, then Finish ticket, Continue later or Hand back",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T01:38:06Z",
+  "finished_at": "2026-12-22T02:24:46Z",
+  "outcome": "merged",
+  "pr": 405,
+  "summary": "The own-time form saves each answer by itself when its box is left, keeps unsaved words on the laptop, blocks Finish and Hand back while a save failed, and offers Continue later, Hand back and Finish ticket; tickets with someone else, closed or settled show a plain state with a way on.",
+  "agents": [
+    {
+      "name": "dev-295",
+      "model": "opus",
+      "tokens_total": 143460,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-295-r1",
+      "model": "opus",
+      "tokens_total": 180072,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-295-r2",
+      "model": "opus",
+      "tokens_total": 166195,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-295-r3",
+      "model": "opus",
+      "tokens_total": 122633,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 2063,
+    "review_seconds": 859,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 3,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [
+    "Every save that writes two records (a source, then an answer) needs a test for each point it can stop at, and a retry that reuses what the first try already wrote: sources are never deleted."
+  ],
+  "deferred": []
+}

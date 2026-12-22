@@ -1,0 +1,56 @@
+{
+  "run_id": "Grillo-20261222-013805-e5eb",
+  "issue": 295,
+  "title": "Answer in a form that saves by itself, then Finish ticket, Continue later or Hand back",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 405,
+  "merged_at": "2026-12-22T02:24:39Z",
+  "merge_commit": "02d3bdff42393e9236501a6413d3a736a5dfe817",
+  "seam": "src/renderer/screens/own-time/",
+  "story": "The own-time form now saves each answer by itself when its box is left, keeps unsaved words on the laptop, blocks Finish and Hand back while a save failed, and offers Continue later, Hand back and Finish ticket; tickets with someone else, closed or settled show a plain state with a way on.",
+  "checks": [
+    {
+      "key": "own-time/auto-save",
+      "criterion": "Typing an answer and leaving the box records it without a button; the question turns Answered and focus moves to the next open one",
+      "steps": "Open a ticket with you via Tickets > Answer now (form). Type in question 1 and click elsewhere; type in question 2 and press Ctrl+Enter.",
+      "expected": "Each shows Saving… then Saved HH:MM, badge Answered, box folds; the cursor lands in the next question still to answer."
+    },
+    {
+      "key": "own-time/keep-unsaved",
+      "criterion": "Leaving the page with unsaved text and coming back shows the text again",
+      "steps": "Type words in an open question without leaving the box, go to Home, then Tickets > the same ticket > Answer now.",
+      "expected": "The words are back in the box with 'Not saved yet · kept on this laptop. It saves when you leave the box.'"
+    },
+    {
+      "key": "own-time/failed-save",
+      "criterion": "While a save failed, Finish ticket and Hand back are disabled with 'Save question N first'; Continue later works",
+      "steps": "Make a save fail (e.g. go offline or archive the project), type in a question and leave the box; then restore and press Try again.",
+      "expected": "Error card with the reason and Try again, footer says 'Save question N first: press “Try again” beside it.', Hand back/Finish disabled, Continue later enabled; Try again saves once and lifts the block."
+    },
+    {
+      "key": "own-time/leave-ticket",
+      "criterion": "Continue later writes nothing; Hand back makes the ticket Free with answers kept; Finish ticket closes with the decision",
+      "steps": "On one ticket press Continue later; on another answer one question and press Hand back with N open questions; on a third answer all and press Finish ticket.",
+      "expected": "Continue later returns to my tickets with the ticket still mine; Hand back leaves it Free with the answer kept; Finish closes it and the decision appears on the map."
+    },
+    {
+      "key": "own-time/no-write-unchanged",
+      "criterion": "Leaving a box without changing the text writes nothing",
+      "steps": "On an answered question press Change this answer, then leave the box without typing; also click into an empty box and leave it.",
+      "expected": "No new answer or source appears (Sources list on the Map unchanged)."
+    },
+    {
+      "key": "own-time/plain-states",
+      "criterion": "A ticket with someone else or settled shows a plain state with a way on and no box; a ticket waiting for another can be answered",
+      "steps": "Open a ticket another member holds, a settled ticket, and a ticket blocked by an open one.",
+      "expected": "'<name> is answering this ticket now' with Read the ticket / Back to my tickets; 'This ticket is settled' with See the decision on the map; the blocked one shows the form and About says what it waits for."
+    },
+    {
+      "key": "own-time/public-warning",
+      "criterion": "The public project warning is visible in every state",
+      "steps": "In a public project open a ticket in the form, fail a save, open one held by someone else and a settled one.",
+      "expected": "The 'Public · Anyone on the internet can read your answers…' note is shown on every one of those pages."
+    }
+  ],
+  "no_qa_reason": null
+}
