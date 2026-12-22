@@ -11,15 +11,18 @@ import { createMemorySettings } from '../../../main/store/memory/settings';
 import type { NewTicket, Store } from '../../../main/store/store';
 import type { Ticket } from '../../../main/store/types';
 import { createGrilloApi } from '../../../preload/bridge';
-import type { StartAgentRequest } from '../../../shared/agents';
+import { agentTitle, type AgentId, type StartAgentRequest } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
 import { StoreError } from '../../../shared/store';
 import { registerScreens, type ScreenModule, type ScreenParams } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
+import { summaryLoaderFor } from '../../project-summary/shared';
+import { IDEA_WHERE } from '../project-creation/create';
+import { UNSTARTED_AGENTS_KEY } from '../project-creation/unstarted';
 import { PRD_COMMAND, PRD_WRITER_TITLE } from './agents';
 import * as mapScreen from './index';
 import { closeAsOutOfScope, readMapView } from './map-data';
-import { LEFT_OUT_STRIP_MS } from './map-screen';
+import { BUILDING_READ_EVERY_MS, LEFT_OUT_STRIP_MS } from './map-screen';
 
 // Made-up projects, members, tickets and sources only.
 const NOW = new Date('2026-10-22T10:00:00.000Z');
@@ -46,6 +49,11 @@ function ticketInput(title: string, extra: Partial<NewTicket> = {}): NewTicket {
     questions: ['Sample question: a made-up question.'],
     ...extra,
   };
+}
+
+/** One free ticket: the first tickets exist and no agent writes more, so the Map shows the Overview. */
+async function oneFree(store: Store, project: string): Promise<Ticket> {
+  return store.createTicket(project, ticketInput('Sample free ticket'));
 }
 
 interface Setup {
@@ -371,6 +379,7 @@ describe('the Map: where the project stands', () => {
 
   it('Fog and Out of scope each have a count, a line that says what they hold, and a text when they are empty', async () => {
     const full = await app();
+    await oneFree(full.store, full.project);
     await full.open();
     expect(text(card(full.page(), 'Fog')?.querySelector('h3'))).toBe('Fog (1)');
     expect(text(card(full.page(), 'Fog')?.querySelector('p.muted'))).toBe('Topics too unclear to ask about yet. The PRD waits until none are left.');
@@ -383,6 +392,7 @@ describe('the Map: where the project stands', () => {
     shell?.dispose();
 
     const empty = await app({ noFog: true, noOutOfScope: true });
+    await oneFree(empty.store, empty.project);
     await empty.open();
     expect(texts(empty.page().querySelectorAll('.map-cards h3'))).toEqual(['Settled (0)', 'Fog (0)', 'Out of scope (0)']);
     expect(texts(empty.page().querySelectorAll('.map-cards .card > p:not(.muted)'))).toEqual([
@@ -391,7 +401,16 @@ describe('the Map: where the project stands', () => {
       'Nothing is left out of scope.',
     ]);
     expect(text(card(empty.page(), 'Progress to the PRD')?.querySelector('.fog-line'))).toBe('Fog: none left. Everything can be asked.');
-    expect(text(card(empty.page(), 'Who has what')?.querySelector('p'))).toBe('Nobody has a ticket yet.');
+  });
+
+  it('a project closed before its first ticket shows the Overview, which says no ticket exists', async () => {
+    const { store, project, page, open } = await app({ noFog: true, noOutOfScope: true });
+    await store.archiveProject(project);
+    await open();
+
+    expect(page().querySelector('.error-card')).toBeNull();
+    expect(text(card(page(), 'Progress to the PRD')?.querySelector('p'))).toBe('No tickets yet.');
+    expect(text(card(page(), 'Who has what')?.querySelector('p'))).toBe('Nobody has a ticket yet.');
   });
 });
 
@@ -610,6 +629,7 @@ describe('the Map: acting on fog and left-out items', () => {
 
   it('"Leave out of scope" asks first, naming the topic, and Cancel changes nothing', async () => {
     const { store, project, page, open } = await app();
+    await oneFree(store, project);
     await open();
     const before = await store.getMap(project);
 
@@ -630,6 +650,7 @@ describe('the Map: acting on fog and left-out items', () => {
     ['without one', '   ', FOG],
   ])('left out %s, the topic moves under Out of scope, and the strip’s "Bring back" returns it to Fog', async (_case, why, line) => {
     const { store, project, page, open } = await app();
+    await oneFree(store, project);
     await open();
     const before = await store.getMap(project);
 
@@ -648,6 +669,7 @@ describe('the Map: acting on fog and left-out items', () => {
 
   it('the strip leaves by itself after ten seconds; the topic stays left out', async () => {
     const { store, project, page, open } = await app();
+    await oneFree(store, project);
     await open();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     buttonNamed(rowOfLine(page(), 'Fog', FOG), 'Leave out of scope')?.click();
@@ -747,6 +769,7 @@ describe('the Map: acting on fog and left-out items', () => {
 
   it('a topic another laptop took off since the page read it is refused in words, with nothing to try again', async () => {
     const { store, project, page, open } = await app();
+    await oneFree(store, project);
     await open();
     await store.updateMap(project, { fog: [], outOfScope: ['Sample out-of-scope item 1', `${FOG} (left out: another reason)`] });
     const before = await store.getMap(project);
@@ -798,39 +821,302 @@ describe('the Map: words', () => {
 });
 
 describe('the Map: while the first tickets are written', () => {
-  it('says an agent is writing the first tickets while there is no map yet', async () => {
-    const { page, open } = await app({ noMap: true });
-    await open();
+  /** The first message creating a project sends, built from the idea saved as source S1 (create.ts, wayfinderMessage). */
+  const FIRST_MESSAGE = '/grillo-wayfinder .grillo/sources/S1.md';
 
-    expect(text(page().querySelector('.note'))).toBe(
-      'An agent (an AI assistant) is writing the first tickets from your idea. The numbers here fill in as it writes them.',
-    );
-    expect(text(page().querySelector('.page-title .sub strong'))).toBe('Goal: not written yet');
-    expect(text(card(page(), 'Progress to the PRD')?.querySelector('p'))).toBe('No tickets yet.');
-  });
+  /** A project just created: no map and no ticket yet, the idea saved as source S1, as creating the project leaves it. */
+  async function justCreated() {
+    const setup = await app({ noMap: true });
+    await setup.store.createSource(setup.project, { kind: 'pasted-text', who: 'Ada Example', when: NOW.toISOString(), where: IDEA_WHERE, text: 'A made-up idea for a sample app.' });
+    const { name } = await setup.store.getProject(setup.project);
+    const builderTitle = agentTitle('grilling', name);
+    return {
+      ...setup,
+      builderTitle,
+      /** The agent that builds the tickets, started as creating the project starts it. */
+      startBuilder: () => setup.grillo.invoke('agents:start', { kind: 'grilling', folder: FOLDER, firstMessage: FIRST_MESSAGE, title: builderTitle }),
+      /** The stage the shared project summary names now, the one Home and the navigation row show. */
+      summaryStage: () => summaryLoaderFor(setup.grillo, setup.project).current()?.reading.stage,
+    };
+  }
 
-  it('reads the store again when an agent goes quiet, so the numbers follow the tickets as they are written', async () => {
-    const { store, project, grillo, ptys, page, open } = await app();
-    await grillo.invoke('agents:start', { kind: 'grilling', folder: FOLDER, firstMessage: '', title: 'Interview · Map' });
-    await open();
-    expect(text(page().querySelector('.note'))).toContain('writing the first tickets');
+  /** The map and a first ticket with two questions, as the agent writes them. */
+  async function firstTicket(store: MemoryStore, project: string): Promise<void> {
+    await store.createMap(project, { destination: 'A PRD for Sample project 1.', notes: '', fog: [], outOfScope: [] });
+    await store.createTicket(project, ticketInput('Sample ticket 1', { questions: ['Sample question 1?', 'Sample question 2?'] }));
+  }
 
+  const buildingCardOf = (page: HTMLElement) => page.querySelector<HTMLElement>('.card.building');
+  const errorCardOf = (page: HTMLElement) => page.querySelector<HTMLElement>('.error-card');
+  const writtenRows = (page: HTMLElement) => texts(buildingCardOf(page)?.querySelectorAll('ul.rows > li') ?? []);
+
+  /** With the page's read timer faked: lets it tick until the page shows what `check` wants. */
+  async function untilShown(check: () => void): Promise<void> {
+    for (let tick = 0; tick < 10; tick += 1) {
+      try {
+        check();
+        return;
+      } catch {
+        await vi.advanceTimersByTimeAsync(BUILDING_READ_EVERY_MS);
+        await settle();
+      }
+    }
+    check();
+  }
+
+  /** The agent prints and then stays quiet, as one that waits for the person does. */
+  async function goesQuiet(pty: FakePty, output: string): Promise<void> {
     vi.useFakeTimers();
-    await store.createTicket(project, ticketInput('Sample ticket 1'));
-    ptys[0].print('Sample agent output.\r\n');
+    pty.print(`${output}\r\n`);
     await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS);
     await vi.advanceTimersByTimeAsync(0);
     vi.useRealTimers();
     await settle();
+  }
 
+  // The timers go back before the next test: the spies first, then the fake clock under them.
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('with no ticket and the agent at work, one card says Grillo is writing the first tickets and lists them as they appear', async () => {
+    const { store, project, page, open, startBuilder, builderTitle, summaryStage } = await justCreated();
+    await startBuilder();
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    await open();
+
+    const building = buildingCardOf(page()) as HTMLElement;
+    expect(text(building.querySelector('h3'))).toBe('Reading your idea and writing the first tickets');
+    expect(text(building.querySelector('.loading-line'))).toBe('No ticket yet. An agent (an AI assistant) is working through your idea.');
+    expect(texts(building.querySelectorAll(':scope > p.muted'))).toEqual([
+      'Usually takes about 5 minutes. You can leave this page; Home will tell you when the tickets are ready. Nothing is needed from you.',
+      'A ticket is a group of questions on one topic. When Grillo is finished, this page shows what is settled, what is still unclear and who has what.',
+    ]);
+    expect(writtenRows(page())).toEqual([]);
+    // One card in place of the Overview's empty ones.
+    expect(page().querySelector('.map-cards')).toBeNull();
+    expect(card(page(), 'Progress to the PRD')).toBeUndefined();
+    expect(text(page().querySelector('.page-title .sub strong'))).toBe('Goal: not written yet');
+    expect(summaryStage()).toBe('building');
+
+    await firstTicket(store, project);
+    await untilShown(() => expect(writtenRows(page())).toEqual(['Sample ticket 1 2 questions']));
+    expect(text(buildingCardOf(page())?.querySelector('.list-head'))).toBe('Tickets written so far');
+    expect(text(buildingCardOf(page())?.querySelector('.loading-line'))).toBe('1 ticket so far. An agent (an AI assistant) is working through your idea.');
+
+    await click(buildingCardOf(page()) as HTMLElement, 'Watch the agent work');
+    expect(text(document.querySelector('.agent-chip.active'))).toContain(builderTitle);
+  });
+
+  it('with the agent waiting, the banner says it has a question, and "Answer it" opens that agent', async () => {
+    const { page, ptys, open, startBuilder, builderTitle, summaryStage } = await justCreated();
+    await startBuilder();
+    await open();
+    expect(buildingCardOf(page())).not.toBeNull();
+
+    await goesQuiet(ptys[0], 'Sample question from the agent: who uses the app?');
+
+    expect(summaryStage()).toBe('building-needs-you');
+    const banner = page().querySelector<HTMLElement>('.banner.warn') as HTMLElement;
+    expect(text(banner)).toBe('The agent has a question for you before it can go on. It is writing the first tickets from your idea and waits until you answer. Answer it');
+    expect(buttonNamed(banner, 'Answer it')?.classList.contains('primary')).toBe(true);
+    expect(texts(page().querySelectorAll('.card.building > :not(ul)'))).toEqual([
+      'Writing the first tickets Needs you',
+      'Paused before its first ticket. The agent (an AI assistant) goes on by itself as soon as you have answered.',
+    ]);
+    expect(page().querySelector('.map-cards')).toBeNull();
+
+    await click(banner, 'Answer it');
+    expect(text(document.querySelector('.agent-chip.active'))).toContain(builderTitle);
+  });
+
+  it('with no ticket and no agent writing them, the error card shows, and "Try again" starts exactly one agent with the first message of creation', async () => {
+    const { project, page, starts, open, builderTitle, summaryStage } = await justCreated();
+    await open();
+
+    expect(summaryStage()).toBe('building');
+    const failed = errorCardOf(page()) as HTMLElement;
+    expect(text(failed.querySelector('.error-title'))).toBe('Problem Grillo could not finish the first tickets.');
+    expect(text(failed.querySelector(':scope > p:not(.error-title)'))).toBe(
+      'No agent (an AI assistant) is writing them on this laptop, and no ticket is written yet. Your idea is saved as source S1, so nothing is lost. Try again: Grillo starts from your idea once more.',
+    );
+    expect(failed.querySelector('details.tech')?.hasAttribute('open')).toBe(false);
+    expect(failed.querySelector('details.tech pre')?.textContent).toBe(
+      `No agent that builds the tickets runs on this laptop, and the project has no ticket yet.\nProject: ${project} · the idea is source S1`,
+    );
+    expect(buttonNamed(failed, 'Copy')).toBeDefined();
+    expect(text(page().querySelector('.page-title .sub strong'))).toBe('Goal: not written yet');
+    expect(page().querySelector('.map-cards')).toBeNull();
+
+    // A double press starts one agent.
+    const tryAgain = buttonNamed(failed, 'Try again') as HTMLButtonElement;
+    expect(tryAgain.classList.contains('primary')).toBe(true);
+    tryAgain.click();
+    tryAgain.click();
+    await vi.waitFor(() => expect(buildingCardOf(page())).not.toBeNull());
+    await settle();
+
+    expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: FIRST_MESSAGE, title: builderTitle }]);
+    expect(errorCardOf(page())).toBeNull();
+    expect(summaryStage()).toBe('building');
+  });
+
+  it('a start whose answer was lost counts as started: the agent shows at work, the refusal is not kept, and nothing starts again', async () => {
+    const { grillo, page, starts, open, summaryStage } = await justCreated();
+    const answering = grillo.invoke.bind(grillo);
+    vi.spyOn(grillo, 'invoke').mockImplementation((async (channel: string, payload: unknown) => {
+      const answer = await (answering as (c: string, p: unknown) => Promise<unknown>)(channel, payload);
+      if (channel === 'agents:start') throw new Error('The answer from the agent runtime was lost.');
+      return answer;
+    }) as GrilloApi['invoke']);
+    await open();
+
+    await click(errorCardOf(page()) as HTMLElement, 'Try again');
+    await vi.waitFor(() => expect(buildingCardOf(page())).not.toBeNull());
+
+    expect(starts).toHaveLength(1);
+    expect(summaryStage()).toBe('building');
+    expect(await answering('settings:get', { key: UNSTARTED_AGENTS_KEY, defaultValue: [] })).toEqual([]);
+    await open();
+    expect(buildingCardOf(page())).not.toBeNull();
+    expect(starts).toHaveLength(1);
+  });
+
+  it('a start that was refused says why, keeps the reason in the technical details, and "Try again" then starts exactly one agent', async () => {
+    const { store, page, starts, open } = await justCreated();
+    await open();
+    vi.spyOn(store, 'openProjectFolder').mockRejectedValueOnce(new StoreError('backend', 'git pull failed: could not read from the remote'));
+
+    await click(errorCardOf(page()) as HTMLElement, 'Try again');
+
+    const failed = errorCardOf(page()) as HTMLElement;
+    expect(text(failed.querySelector(':scope > p:not(.error-title)'))).toMatch(/ Trying again did not work: git pull failed: could not read from the remote\.$/);
+    expect(failed.querySelector('details.tech pre')?.textContent).toContain('The last start was refused: git pull failed: could not read from the remote');
+    expect(starts).toEqual([]);
+
+    await click(errorCardOf(page()) as HTMLElement, 'Try again');
+    await vi.waitFor(() => expect(buildingCardOf(page())).not.toBeNull());
+    expect(starts).toHaveLength(1);
+  });
+
+  it('a start still under way when the Map is opened again is not started twice: the second visit waits for it', async () => {
+    const { store, project, page, starts, open } = await justCreated();
+    await open();
+    let release: () => void = () => undefined;
+    const folderOpened = new Promise<void>((resolve) => (release = resolve));
+    const real = store.openProjectFolder.bind(store);
+    const opening = vi.spyOn(store, 'openProjectFolder').mockImplementationOnce(async (id) => {
+      await folderOpened;
+      return real(id);
+    });
+
+    await click(errorCardOf(page()) as HTMLElement, 'Try again');
+    await vi.waitFor(() => expect(opening).toHaveBeenCalled());
+    shell?.navigate('tickets', { project });
+    await open();
+    await click(errorCardOf(page()) as HTMLElement, 'Try again');
+
+    expect(text(errorCardOf(page())?.querySelector(':scope > p:not(.error-title)'))).toMatch(
+      / Grillo is already starting the agent again; this page shows it as soon as it runs\.$/,
+    );
+    expect(starts).toEqual([]);
+    release();
+    await vi.waitFor(() => expect(buildingCardOf(page())).not.toBeNull());
+    await settle();
+    expect(starts).toHaveLength(1);
+  });
+
+  it('once the first tickets exist and the agent is quiet, the Overview shows', async () => {
+    const { store, project, page, ptys, open, startBuilder, summaryStage } = await justCreated();
+    await startBuilder();
+    await open();
+    expect(buildingCardOf(page())).not.toBeNull();
+
+    await firstTicket(store, project);
+    await goesQuiet(ptys[0], 'Sample agent output: the first tickets are written.');
+
+    expect(summaryStage()).toBe('not-sorted');
+    expect(buildingCardOf(page())).toBeNull();
+    expect(errorCardOf(page())).toBeNull();
+    expect(page().querySelector('.banner')).toBeNull();
     expect(legend(page())).toEqual(['1 free']);
-    expect(page().querySelector('.note')).toBeNull();
+  });
+
+  it('the Map and the shared project summary name the same stage for the same project, moment after moment', async () => {
+    const { store, project, page, ptys, open, summaryStage } = await justCreated();
+    const shown = (): string => {
+      if (page().querySelector('.banner.warn') !== null && buildingCardOf(page()) !== null) return 'building-needs-you';
+      if (buildingCardOf(page()) !== null || errorCardOf(page()) !== null) return 'building';
+      return card(page(), 'Progress to the PRD') === undefined ? 'nothing' : 'overview';
+    };
+    await open();
+    expect([summaryStage(), shown(), errorCardOf(page()) !== null]).toEqual(['building', 'building', true]);
+
+    await click(errorCardOf(page()) as HTMLElement, 'Try again');
+    await vi.waitFor(() => expect(buildingCardOf(page())).not.toBeNull());
+    expect([summaryStage(), shown()]).toEqual(['building', 'building']);
+
+    await goesQuiet(ptys[0], 'Sample question from the agent: who uses the app?');
+    expect([summaryStage(), shown()]).toEqual(['building-needs-you', 'building-needs-you']);
+
+    await firstTicket(store, project);
+    await goesQuiet(ptys[0], 'Sample agent output: the first tickets are written.');
+    await open();
+    expect([summaryStage(), shown()]).toEqual(['not-sorted', 'overview']);
+  });
+
+  it('reads again only while the agent works, with one timer, and stops when the agent stops, the page is left or the project closes', async () => {
+    const { store, project, grillo, page, open, startBuilder } = await justCreated();
+    const builder = (await startBuilder()) as AgentId;
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    // Every read timer of this page that is running now.
+    const running = new Set<unknown>();
+    const startTimer = globalThis.setInterval;
+    const stopTimer = globalThis.clearInterval;
+    vi.spyOn(globalThis, 'setInterval').mockImplementation(((handler: () => void, ms?: number) => {
+      const timer = startTimer(handler, ms);
+      if (ms === BUILDING_READ_EVERY_MS) running.add(timer);
+      return timer;
+    }) as typeof setInterval);
+    vi.spyOn(globalThis, 'clearInterval').mockImplementation(((timer: ReturnType<typeof setInterval>) => {
+      running.delete(timer);
+      stopTimer(timer);
+    }) as typeof clearInterval);
+
+    // At work: one timer, even after another agent started and the page read again.
+    await open();
+    expect(running.size).toBe(1);
+    await grillo.invoke('agents:start', { kind: 'generic', folder: FOLDER, firstMessage: '', title: 'Sample other agent' });
+    await settle();
+    expect(running.size).toBe(1);
+
+    // The page is left.
+    shell?.navigate('tickets', { project });
+    await settle();
+    expect(running.size).toBe(0);
+
+    // The project is closed while the page is open.
+    await open();
+    expect(running.size).toBe(1);
+    await store.archiveProject(project);
+    await untilShown(() => expect(buildingCardOf(page())).toBeNull());
+    expect(running.size).toBe(0);
+
+    // The agent stops.
+    await store.unarchiveProject(project);
+    await open();
+    expect(running.size).toBe(1);
+    await grillo.invoke('agents:stop', { id: builder });
+    await vi.waitFor(() => expect(errorCardOf(page())).not.toBeNull());
+    expect(running.size).toBe(0);
   });
 });
 
 describe('the Map: Sources', () => {
   async function withSources() {
     const setup = await app();
+    await oneFree(setup.store, setup.project);
     await setup.store.createSource(setup.project, {
       kind: 'document',
       who: 'Ada Example, developer',
