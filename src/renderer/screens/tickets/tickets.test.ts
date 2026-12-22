@@ -16,7 +16,9 @@ import type { GrilloApi } from '../../../shared/ipc';
 import { StoreError } from '../../../shared/store';
 import { registerScreens, type ScreenModule, type ScreenParams } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
+import { TAGGING_COMMAND, TAGGING_TITLE } from '../map/agents';
 import { PICKUP_COMMAND, PICKUP_TITLE, PRD_COMMAND, PRD_WRITER_TITLE } from './agents';
+import { SORTING_READ_EVERY_MS } from './tickets-screen';
 import * as ticketsScreen from './index';
 import { calendarDate, wordedDate } from '../../project-summary/dates';
 import { BEN, CARLA, ME, SAMPLE_PROJECT, sampleView } from './sample-list';
@@ -113,6 +115,16 @@ async function app(setup: Setup = {}) {
     },
   };
 
+  const peopleOpens: ScreenParams[] = [];
+  const people: ScreenModule = {
+    id: 'people',
+    title: 'People',
+    mount: (el, params) => {
+      peopleOpens.push(params);
+      el.textContent = 'People stand-in';
+    },
+  };
+
   const root = document.createElement('div');
   document.body.append(root);
   shell = createShell(root, {
@@ -121,6 +133,7 @@ async function app(setup: Setup = {}) {
       '/src/renderer/screens/tickets/index.ts': ticketsScreen as ScreenModule,
       '/src/renderer/screens/own-time/index.ts': ownTime,
       '/src/renderer/screens/map/index.ts': map,
+      '/src/renderer/screens/people/index.ts': people,
     }),
   });
 
@@ -133,6 +146,7 @@ async function app(setup: Setup = {}) {
     ptys,
     ownTimeOpens,
     mapOpens,
+    peopleOpens,
     content,
     async open(params: Record<string, string> = { project }) {
       shell?.navigate('tickets', params);
@@ -292,9 +306,25 @@ function joins(store: MemoryStore, ...logins: string[]): void {
 }
 const benJoins = (store: MemoryStore): void => joins(store, 'ben-example');
 
+/** These members gave a name: the memory store names only the person signed in. */
+function names(store: MemoryStore, given: Record<string, string>): void {
+  const read = store.getProject.bind(store);
+  vi.spyOn(store, 'getProject').mockImplementation(async (id) => {
+    const project = await read(id);
+    return { ...project, members: project.members.map((member) => ({ ...member, name: given[member.login] ?? member.name })) };
+  });
+}
+
+/** The banners above the list, each as its words read (the buttons' words included). */
+const bannersOf = (content: HTMLElement) => [...content.querySelectorAll<HTMLElement>('.tickets-screen > .banner')];
+const banners = (content: HTMLElement) => bannersOf(content).map((band) => text(band.querySelector('.fill')) + texts(band.querySelectorAll('.chip-x')).join(''));
+/** The banners about answers written on GitHub, without the one about sorting. */
+const answerBanners = (content: HTMLElement) => banners(content).filter((words) => !words.includes('by subject'));
+const bannerNamed = (content: HTMLElement, words: string) => bannersOf(content).find((band) => text(band).includes(words));
+
 /** Lets a running agent print, then go quiet: the tab's waiting dot. */
-async function agentGoesQuiet(pty: FakePty): Promise<void> {
-  pty.print('Sample agent output.\r\n');
+async function agentGoesQuiet(pty: FakePty, output = 'Sample agent output.\r\n'): Promise<void> {
+  pty.print(output);
   await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS);
   await vi.advanceTimersByTimeAsync(0);
   vi.useRealTimers();
@@ -897,36 +927,105 @@ describe('the tickets screen: answers from GitHub comments', () => {
     expect(texts(detailCard(content()).querySelectorAll('button')).filter((label) => label === 'Undo')).toHaveLength(2);
   });
 
-  it('"Pick up GitHub comments" shows only while comments wait, starts /grillo-answer pickup, then offers its tab', async () => {
+  it('the GitHub banner shows only while comments wait, names each author once with their count, and "Record them" starts /grillo-answer pickup', async () => {
     const { store, project, starts, content, open } = await app();
+    names(store, { 'ben-example': 'Ben Example' });
     const ticket = await store.createTicket(project, ticketInput('Sample ticket 1'));
+    const other = await store.createTicket(project, ticketInput('Sample ticket 2'));
     await open();
-    expect(buttonNamed(content(), 'Pick up GitHub comments')).toBeUndefined();
+    expect(buttonNamed(content(), 'Record them')).toBeUndefined();
+    expect(answerBanners(content())).toEqual([]);
 
     store.addMemberComment(ticket.id, 'ben-example', 'Sample answer one.');
-    store.addMemberComment(ticket.id, 'ben-example', 'Sample answer two.');
+    store.addMemberComment(other.id, 'ada-example', 'Sample answer two.');
+    store.addMemberComment(other.id, 'ben-example', 'Sample answer three.');
     await open();
-    expect(text(content().querySelector('.note'))).toContain('2 comments written in GitHub wait to be recorded as answers.');
-    await click(content(), 'Pick up GitHub comments');
+    expect(answerBanners(content())).toContain(
+      '3 answers were written on GitHub and are not recorded yet (2 by Ben Example, 1 by Ada Example). Recording them takes about a minute.',
+    );
+    await click(content(), 'Record them');
 
     expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: PICKUP_COMMAND, title: PICKUP_TITLE }]);
     expect(PICKUP_COMMAND).toBe('/grillo-answer pickup');
-    expect(text(content().querySelector('.note'))).toContain('The comment pickup runs in its own tab.');
-    expect(buttonNamed(content(), 'Open the comment pickup')).toBeDefined();
+    // While they are recorded the banner says so, with a spinner, and nothing can start a second recording.
+    expect(answerBanners(content())).toContain('Recording the 3 answers… they appear here when it is done.');
+    expect(bannerNamed(content(), 'Recording')?.querySelector('.spinner')).not.toBeNull();
+    expect(buttonNamed(content(), 'Record them')).toBeUndefined();
+    await click(content(), 'Watch it work');
+    expect(text(document.querySelector('.tab.active'))).toContain(PICKUP_TITLE);
   });
 
-  it('reads the store again when the pickup agent goes quiet, so the answers it recorded appear', async () => {
+  it('when the recording agent goes quiet, the store is read again and a result banner names the tickets; the GitHub banner is gone', async () => {
+    const { store, project, ptys, content, open } = await app();
+    const ticket = await store.createTicket(project, ticketInput('Sample ticket 1'));
+    const second = await store.createTicket(project, ticketInput('Sample ticket 2', { questions: ['Sample question 2.1.'] }));
+    const comment = store.addMemberComment(ticket.id, 'ben-example', 'Sample answer one.');
+    const last = store.addMemberComment(second.id, 'ben-example', 'Sample answer two.');
+    await open();
+    await click(content(), 'Record them');
+
+    vi.useFakeTimers();
+    await store.createAnswer(ticket.id, { question: `Q${ticket.id.number}.1`, text: 'Sample answer one.', sources: [], via: 'github', fromComment: comment.id });
+    await store.createAnswer(second.id, { question: `Q${second.id.number}.1`, text: 'Sample answer two.', sources: [], via: 'github', fromComment: last.id });
+    await store.closeTicket(second.id);
+    await agentGoesQuiet(ptys[0]);
+
+    expect(texts(questionRows(content())[0].querySelectorAll('.badge'))).toEqual(['Answered']);
+    expect(answerBanners(content())).toEqual([
+      '2 answers written on GitHub are now recorded, on 2 tickets. “Sample ticket 1” has 1 of 2 answered; “Sample ticket 2” is settled.×',
+    ]);
+    await click(bannerNamed(content(), 'now recorded') as HTMLElement, '“Sample ticket 2”');
+    expect(heading(content())[0]).toBe('Sample ticket 2');
+    await click(content(), '×');
+    expect(answerBanners(content())).toEqual([]);
+  });
+
+  it('a recording agent that stops with every comment still waiting says so, and the comments wait to be recorded again', async () => {
+    const { store, project, ptys, content, open } = await app();
+    const ticket = await store.createTicket(project, ticketInput('Sample ticket 1'));
+    store.addMemberComment(ticket.id, 'ben-example', 'Sample answer one.');
+    await open();
+    await click(content(), 'Record them');
+
+    vi.useFakeTimers();
+    await agentGoesQuiet(ptys[0]);
+
+    expect(answerBanners(content())).toEqual([
+      'The agent has stopped, and the answer written on GitHub is not recorded yet.×',
+      '1 answer was written on GitHub and is not recorded yet (1 by ben-example). Recording it takes about a minute.',
+    ]);
+    await click(bannerNamed(content(), 'has stopped') as HTMLElement, 'Open the agent');
+    expect(text(document.querySelector('.tab.active'))).toContain(PICKUP_TITLE);
+  });
+
+  it('keeps the recording result through a refused list read, and still shows it once GitHub answers again', async () => {
     const { store, project, ptys, content, open } = await app();
     const ticket = await store.createTicket(project, ticketInput('Sample ticket 1'));
     const comment = store.addMemberComment(ticket.id, 'ben-example', 'Sample answer one.');
     await open();
-    await click(content(), 'Pick up GitHub comments');
-
+    await click(content(), 'Record them');
     vi.useFakeTimers();
     await store.createAnswer(ticket.id, { question: `Q${ticket.id.number}.1`, text: 'Sample answer one.', sources: [], via: 'github', fromComment: comment.id });
     await agentGoesQuiet(ptys[0]);
+    const recorded = '1 answer written on GitHub is now recorded, on 1 ticket. “Sample ticket 1” has 1 of 2 answered.×';
+    expect(answerBanners(content())).toEqual([recorded]);
 
-    expect(texts(questionRows(content())[0].querySelectorAll('.badge'))).toEqual(['Answered']);
+    // One list refused: the waiting comments cannot be read, so the result stays as it was, with the refusal above it.
+    vi.spyOn(store, 'listProjectPickupComments').mockRejectedValueOnce(new StoreError('forbidden', 'GitHub refused the comments.'));
+    await click(detailCard(content()), 'Take for later');
+    expect(text(content().querySelector('.note.err'))).toContain('GitHub refused the comments.');
+    expect(answerBanners(content())).toEqual([recorded]);
+
+    // Signed out: the same.
+    vi.spyOn(store, 'listTickets').mockRejectedValueOnce(new StoreError('backend', 'You are signed out of GitHub.'));
+    await click(detailCard(content()), 'Give back');
+    expect(text(content().querySelector('.note.err'))).toContain('You are signed out of GitHub.');
+    expect(answerBanners(content())).toEqual([recorded]);
+
+    // Connected again: the next read keeps the result, still worded from the store, and no comment waits.
+    await click(detailCard(content()), 'Take for later');
+    expect(content().querySelector('.note.err')).toBeNull();
+    expect(answerBanners(content())).toEqual([recorded]);
   });
 });
 
@@ -1358,8 +1457,274 @@ describe('the tickets screen: launching a research, prototype or task agent (rel
   });
 });
 
+describe('the tickets screen: sorting the tickets by subject', () => {
+  const titleButtons = (content: HTMLElement) => texts(content.querySelectorAll('.page-title button'));
+  const sub = (content: HTMLElement) => text(content.querySelector('.page-title .sub'));
+  const sortButtons = (content: HTMLElement) => [...content.querySelectorAll('button')].filter((one) => text(one) === 'Sort tickets by subject');
+  const NOT_SORTED =
+    '3 tickets are not sorted by subject yet. Sorting reads each ticket and marks whose subject it is (developer, product, platform), so it lands on the right person’s list. It takes a few minutes.';
+
+  /** Three open tickets nobody sorted, and one settled. Ada's own subject is developer; Ben's are product and platform. */
+  async function threeUnsorted(store: Store, project: string): Promise<Ticket[]> {
+    const tickets = [
+      await store.createTicket(project, ticketInput('Sample ticket 1')),
+      await store.createTicket(project, ticketInput('Sample ticket 2')),
+      await store.createTicket(project, ticketInput('Sample ticket 3')),
+    ];
+    await store.closeTicket((await store.createTicket(project, ticketInput('Sample ticket 4'))).id);
+    return tickets;
+  }
+
+  /** What the sorting agent does: one ticket for Ben's product, one open to anyone, one for Ada's developer. */
+  async function sortEach(store: Store, [product, anyone, developer]: Ticket[]): Promise<void> {
+    await store.updateTicket(product.id, { domains: ['product'] });
+    await store.updateTicket(anyone.id, { noDomain: true });
+    await store.updateTicket(developer.id, { domains: ['developer'] });
+  }
+
+  it('with no open ticket sorted the banner and its button show; with every open ticket sorted the banner is gone and the title row offers sorting again', async () => {
+    const { store, project, content, open } = await app();
+    const tickets = await threeUnsorted(store, project);
+    await open();
+
+    expect(banners(content())).toEqual([NOT_SORTED]);
+    expect(buttonNamed(bannerNamed(content(), 'not sorted') as HTMLElement, 'Sort tickets by subject')?.disabled).toBe(false);
+    expect(titleButtons(content())).toEqual(['Add ticket']);
+    expect(sub(content())).toBe('A ticket is a group of questions on one topic. They are not sorted by subject yet.');
+
+    await sortEach(store, tickets);
+    await open();
+    expect(banners(content())).toEqual([]);
+    expect(titleButtons(content())).toEqual(['Add ticket', 'Sort tickets by subject']);
+    expect(sub(content())).toBe('A ticket is a group of questions on one topic.');
+  });
+
+  it('starts the sorting agent in the project folder; while it runs nothing starts a second one, the list stays usable and the count rises as tickets get their subject', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { store, project, starts, content, open } = await app();
+    const [product, anyone] = await threeUnsorted(store, project);
+    await open();
+    await click(bannerNamed(content(), 'not sorted') as HTMLElement, 'Sort tickets by subject');
+
+    expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: TAGGING_COMMAND, title: TAGGING_TITLE }]);
+    expect(banners(content())).toEqual(['Sorting the tickets by subject… 0 of 3 done. You can keep working; the list fills in as it goes.']);
+    expect(bannerNamed(content(), 'Sorting the tickets')?.querySelector('.spinner')).not.toBeNull();
+    expect(sub(content())).toBe('A ticket is a group of questions on one topic. Sorting by subject is running.');
+    expect(sortButtons(content())).toEqual([]);
+
+    await store.updateTicket(product.id, { domains: ['product'] });
+    await store.updateTicket(anyone.id, { noDomain: true });
+    await vi.advanceTimersByTimeAsync(SORTING_READ_EVERY_MS);
+    await settle();
+    expect(banners(content())).toEqual(['Sorting the tickets by subject… 2 of 3 done. You can keep working; the list fills in as it goes.']);
+    expect(sortButtons(content())).toEqual([]);
+    await openTicket(content(), 'Sample ticket 1');
+    expect(heading(content())[0]).toBe('Sample ticket 1');
+    expect(tagsOf(content()).map((tag) => tag.split(':')[1])).toEqual(['product']);
+
+    await click(content(), 'Watch it work');
+    expect(text(document.querySelector('.tab.active'))).toContain('Sorting tickets by subject');
+  });
+
+  it('a list read slower than the five-second rhythm still lands: the count rises, and the result shows once the agent ends', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { store, project, ptys, content, open } = await app();
+    const [product, anyone, developer] = await threeUnsorted(store, project);
+    await open();
+    await click(content(), 'Sort tickets by subject');
+    // From now on every list read waits until the test lets it land, as a slow GitHub would.
+    const waiting: Array<() => void> = [];
+    const read = store.listTickets.bind(store);
+    vi.spyOn(store, 'listTickets').mockImplementation(async (id) => {
+      await new Promise<void>((land) => waiting.push(land));
+      return read(id);
+    });
+    const landAll = async () => {
+      while (waiting.length > 0) {
+        waiting.shift()?.();
+        await settle();
+      }
+    };
+
+    await store.updateTicket(product.id, { domains: ['product'] });
+    await vi.advanceTimersByTimeAsync(SORTING_READ_EVERY_MS);
+    await settle();
+    // The next tick comes while that read still runs; the read lands a second later.
+    await vi.advanceTimersByTimeAsync(SORTING_READ_EVERY_MS);
+    await settle();
+    waiting.shift()?.();
+    await settle();
+    expect(banners(content())).toEqual(['Sorting the tickets by subject… 1 of 3 done. You can keep working; the list fills in as it goes.']);
+
+    await store.updateTicket(anyone.id, { noDomain: true });
+    await store.updateTicket(developer.id, { domains: ['developer'] });
+    vi.useFakeTimers();
+    await agentGoesQuiet(ptys[0]);
+    await landAll();
+    expect(banners(content())).toEqual([
+      '3 tickets are sorted by subject. 2 fit your subjects (developer) or are open to anyone. 1 belongs to other people’s subjects.×',
+    ]);
+    expect(sortButtons(content())).toHaveLength(1);
+  });
+
+  it('keeps the focus on an item of the open "⋯" menu while the list is read again during a sorting', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { store, project, content, open } = await app();
+    await threeUnsorted(store, project);
+    await open();
+    await click(content(), 'Sort tickets by subject');
+    await click(detailCard(content()), '⋯');
+    const item = document.activeElement;
+    expect(item?.getAttribute('role')).toBe('menuitem');
+
+    await vi.advanceTimersByTimeAsync(SORTING_READ_EVERY_MS);
+    await settle();
+
+    expect(menuItems(content()).length).toBeGreaterThan(0);
+    expect(document.activeElement).toBe(item);
+  });
+
+  it('keeps the ticket form, what was typed and the focused field with its caret while the list is read again during a sorting', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { store, project, content, open } = await app();
+    const [product] = await threeUnsorted(store, project);
+    await open();
+    await click(content(), 'Sort tickets by subject');
+    await click(content().querySelector('.page-title') as HTMLElement, 'Add ticket');
+    const field = formField(content(), 'What needs deciding?') as HTMLInputElement;
+    field.focus();
+    field.value = 'Sample parking for patients';
+    field.setSelectionRange(7, 7);
+
+    await store.updateTicket(product.id, { domains: ['product'] });
+    await vi.advanceTimersByTimeAsync(SORTING_READ_EVERY_MS);
+    await settle();
+
+    expect(banners(content())).toEqual(['Sorting the tickets by subject… 1 of 3 done. You can keep working; the list fills in as it goes.']);
+    expect(formField(content(), 'What needs deciding?')).toBe(field);
+    expect(field.value).toBe('Sample parking for patients');
+    expect(document.activeElement).toBe(field);
+    expect([field.selectionStart, field.selectionEnd]).toEqual([7, 7]);
+  });
+
+  it('a sorting agent that stops at a choice, such as a permission question, still counts as sorting: no result and no second sorting', async () => {
+    const { store, project, starts, ptys, content, open } = await app();
+    await threeUnsorted(store, project);
+    await open();
+    await click(content(), 'Sort tickets by subject');
+
+    vi.useFakeTimers();
+    await agentGoesQuiet(ptys[0], ' Bash command\r\n   gh label list\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. No, and tell Claude what to do differently (esc)\r\n');
+
+    expect(banners(content())).toEqual(['Sorting the tickets by subject… 0 of 3 done. You can keep working; the list fills in as it goes.']);
+    expect(sortButtons(content())).toEqual([]);
+    expect(starts).toHaveLength(1);
+    await click(content(), 'Watch it work');
+    expect(text(document.querySelector('.tab.active'))).toContain('Sorting tickets by subject');
+  });
+
+  it('keeps the sorting banner through a refused list read and a signed-out read, and counts again once connected', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { store, project, content, open } = await app();
+    const [product] = await threeUnsorted(store, project);
+    await open();
+    await click(content(), 'Sort tickets by subject');
+    const sorting = (done: number) => `Sorting the tickets by subject… ${done} of 3 done. You can keep working; the list fills in as it goes.`;
+
+    vi.spyOn(store, 'listProjectPickupComments').mockRejectedValueOnce(new StoreError('forbidden', 'GitHub refused the comments.'));
+    await store.updateTicket(product.id, { domains: ['product'] });
+    await vi.advanceTimersByTimeAsync(SORTING_READ_EVERY_MS);
+    await settle();
+    expect(text(content().querySelector('.note.err'))).toContain('GitHub refused the comments.');
+    expect(banners(content())).toEqual([sorting(0)]);
+
+    vi.spyOn(store, 'listTickets').mockRejectedValueOnce(new StoreError('backend', 'You are signed out of GitHub.'));
+    await vi.advanceTimersByTimeAsync(SORTING_READ_EVERY_MS);
+    await settle();
+    expect(text(content().querySelector('.note.err'))).toContain('You are signed out of GitHub.');
+    expect(banners(content())).toEqual([sorting(0)]);
+    expect(sortButtons(content())).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(SORTING_READ_EVERY_MS);
+    await settle();
+    expect(banners(content())).toEqual([sorting(1)]);
+  });
+
+  it('after the sorting agent goes quiet the result banner states the counts read from the store, and "See the ones that fit me" opens the first of them', async () => {
+    const { store, project, ptys, content, open } = await app();
+    const tickets = await threeUnsorted(store, project);
+    await open();
+    await click(content(), 'Sort tickets by subject');
+    await openTicket(content(), 'Sample ticket 1');
+
+    vi.useFakeTimers();
+    await sortEach(store, tickets);
+    await agentGoesQuiet(ptys[0]);
+
+    expect(banners(content())).toEqual([
+      '3 tickets are sorted by subject. 2 fit your subjects (developer) or are open to anyone. 1 belongs to other people’s subjects.×',
+    ]);
+    expect(titleButtons(content())).toEqual(['Add ticket', 'Sort tickets by subject']);
+    await click(content(), 'See the ones that fit me');
+    expect(heading(content())[0]).toBe('Sample ticket 2');
+    expect(groups(content())[0]).toBe('Free, fits your subjects (2): Sample ticket 2, Sample ticket 3');
+    await click(content(), '×');
+    expect(banners(content())).toEqual([]);
+  });
+
+  it('with no subject named by anyone the banner says every ticket would be open to anyone and offers "Set my subjects", which opens People', async () => {
+    const { store, project, peopleOpens, content, open } = await app();
+    const read = store.getProject.bind(store);
+    vi.spyOn(store, 'getProject').mockImplementation(async (id) => {
+      const shown = await read(id);
+      return { ...shown, members: shown.members.map((member) => ({ ...member, domains: [] })) };
+    });
+    await threeUnsorted(store, project);
+    await open();
+
+    expect(banners(content())).toEqual([
+      '3 tickets are not sorted by subject yet. Nobody has said what their subjects are yet, so every ticket would be open to anyone.',
+    ]);
+    expect(titleButtons(content())).toEqual(['Add ticket', 'Sort tickets by subject']);
+    await click(content(), 'Set my subjects');
+    expect(peopleOpens).toEqual([{ project }]);
+  });
+
+  it('shows a sorting agent started on Home or the Map as running, but not one of another project’s folder', async () => {
+    const { store, project, grillo, content, open } = await app();
+    await threeUnsorted(store, project);
+    await grillo.invoke('agents:start', { kind: 'grilling', folder: '/memory/Grillo/example-org/other-project', firstMessage: TAGGING_COMMAND, title: TAGGING_TITLE });
+    await open();
+    expect(banners(content())).toEqual([NOT_SORTED]);
+
+    await grillo.invoke('agents:start', { kind: 'grilling', folder: FOLDER, firstMessage: TAGGING_COMMAND, title: TAGGING_TITLE });
+    await settle();
+    expect(banners(content())).toEqual(['Sorting the tickets by subject… 0 of 3 done. You can keep working; the list fills in as it goes.']);
+    expect(sortButtons(content())).toEqual([]);
+  });
+
+  it('uses neither "tagging round" nor "domain" on the page or in the agent’s name, before, during and after sorting', async () => {
+    const { store, project, ptys, content, open } = await app();
+    const tickets = await threeUnsorted(store, project);
+    const page = () => text(content().querySelector('.tickets-screen'));
+    const oldWords = /tagging|domain/i;
+    await open();
+    expect(page()).not.toMatch(oldWords);
+    await click(content(), 'Sort tickets by subject');
+    expect(page()).not.toMatch(oldWords);
+    expect(TAGGING_TITLE).toBe('Sorting tickets by subject');
+    expect(texts(document.querySelectorAll('nav .tab[data-agent-id]')).join(' ')).not.toMatch(oldWords);
+
+    vi.useFakeTimers();
+    await sortEach(store, tickets);
+    await agentGoesQuiet(ptys[0]);
+    expect(page()).toContain('3 tickets are sorted by subject.');
+    expect(page()).not.toMatch(oldWords);
+  });
+});
+
 describe('the tickets screen: archived project and what it cannot read', () => {
-  it('an archived project stays readable and offers no change: no claim, tags, Undo or pickup', async () => {
+  it('an archived project stays readable and offers no change: no claim, tags, Undo, recording or sorting banner', async () => {
     const { store, project, content, open } = await app();
     const ticket = await store.createTicket(project, ticketInput('Sample ticket 1'));
     store.addMemberComment(ticket.id, 'ben-example', 'Sample comment.');
@@ -1369,26 +1734,36 @@ describe('the tickets screen: archived project and what it cannot read', () => {
 
     expect(text(content().querySelector('.note.warn'))).toBe('The repository is archived: everything stays readable and nothing can change.');
     expect(questionRows(content())).toHaveLength(2);
-    for (const label of ['Take for later', 'Send to someone…', 'Undo', 'Pick up GitHub comments', 'Answer now', '⋯', 'Change']) {
+    for (const label of ['Take for later', 'Send to someone…', 'Undo', 'Record them', 'Watch it work', 'Set my subjects', 'Answer now', '⋯', 'Change']) {
       expect(buttonNamed(content(), label), label).toBeUndefined();
     }
     expect(detailCard(content()).querySelectorAll('.tk-status button, .tk-status select')).toHaveLength(0);
+    // A comment waits and the ticket is not sorted, yet a closed project shows neither banner.
+    expect(banners(content())).toEqual([]);
   });
 
-  it('a closed project cannot open the ticket form: "Add ticket" is greyed and says why', async () => {
-    const { store, project, content, open } = await app();
+  it('a closed project cannot open the ticket form or sort: "Add ticket" and "Sort tickets by subject" are greyed and say why', async () => {
+    const { store, project, starts, content, open } = await app();
     await store.createTicket(project, ticketInput('Sample ticket 1'));
     await store.archiveProject(project);
     await open();
 
-    const add = buttonNamed(content().querySelector('.page-title') as HTMLElement, 'Add ticket') as HTMLButtonElement;
+    const title = content().querySelector('.page-title') as HTMLElement;
+    const add = buttonNamed(title, 'Add ticket') as HTMLButtonElement;
     expect(add.disabled).toBe(true);
     const reason = content().querySelector(`#${add.getAttribute('aria-describedby')}`);
-    expect(text(reason)).toBe('Closed project. Reopen it to add a ticket.');
+    expect(text(reason)).toBe('Closed project. Reopen it to add or sort tickets.');
     add.click();
     await settle();
     expect(content().querySelector('.tk-form')).toBeNull();
     expect(heading(content())[0]).toBe('Sample ticket 1');
+
+    const sort = buttonNamed(title, 'Sort tickets by subject') as HTMLButtonElement;
+    expect(sort.disabled).toBe(true);
+    expect(text(content().querySelector(`#${sort.getAttribute('aria-describedby')}`))).toBe('Closed project. Reopen it to add or sort tickets.');
+    sort.click();
+    await settle();
+    expect(starts).toEqual([]);
   });
 
   it('a ticket whose questions cannot be read shows the reason in its card, and the list and the other tickets still work', async () => {
@@ -1937,10 +2312,25 @@ describe('tickets data: grouping, tags and what the store answers', () => {
     } as unknown as Store;
   }
 
-  it('counts each waiting comment once with one store call for the whole project, and refuses a comment list that is no list', async () => {
+  it('keeps each waiting comment once with who wrote it and on which ticket, with one store call for the whole project, and refuses a comment list that is no list', async () => {
     const calls: string[] = [];
-    const view = await readTicketsView(storeAnswering({ comments: [{ id: 'c1' }, { id: 'c1' }, null, { id: 'c2' }] }, calls), base.id.project);
-    expect(view.pickupComments).toBe(2);
+    const comments = [
+      { id: 'c1', ticket: { number: 4 }, author: 'ben-example' },
+      { id: 'c1', ticket: { number: 5 }, author: 'carla-example' },
+      null,
+      { id: 'c2' },
+      { id: 'c3', ticket: null, author: '  ' },
+      { id: 'c4', ticket: { number: '4' }, author: 7 },
+      { id: 7 },
+      { id: '' },
+    ];
+    const view = await readTicketsView(storeAnswering({ comments }, calls), base.id.project);
+    expect(view.waiting).toEqual([
+      { id: 'c1', ticket: 4, author: 'ben-example' },
+      { id: 'c2', ticket: null, author: null },
+      { id: 'c3', ticket: null, author: null },
+      { id: 'c4', ticket: null, author: null },
+    ]);
     expect(calls).toEqual(['listProjectPickupComments']);
     const refusal = readTicketsView(storeAnswering({ comments: null }), base.id.project);
     await expect(refusal).rejects.toMatchObject({ kind: 'backend' });

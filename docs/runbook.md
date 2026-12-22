@@ -442,7 +442,7 @@ the project stands. It reads GitHub when it opens, on **Refresh**, and when an a
   |---|---|
   | An agent builds the tickets | Nothing to do; "Watch the agent" |
   | That agent waits for you | "Answer the agent" |
-  | The tickets have no subject yet | "Sort tickets by subject", which starts the same agent as the Map's button |
+  | The tickets have no subject yet | "Sort tickets by subject", which starts the same agent as the Tickets page's button |
   | People answer, and a ticket is with you | "Answer the next ticket" |
   | People answer, and nothing is with you | "See the free tickets" |
   | Every ticket is settled, but topics are still unclear (fog) | "Clear up the fog", which opens the Map |
@@ -561,6 +561,32 @@ The Tickets tab is where you work through tickets one by one. Its title says "A 
 topic." It opens the same project the Map tab would, and the ticket it was opened for, or else the first ticket of
 your list. With no ticket yet it says the interview agent has not built the map.
 
+- **Sort tickets by subject** sits in the title row beside **Add ticket**. While an open ticket has no subject yet, a
+  banner says so instead: "30 tickets are not sorted by subject yet. Sorting reads each ticket and marks whose subject
+  it is (product, pricing, …), so it lands on the right person’s list. It takes a few minutes.", with the button in
+  the banner. When nobody has named a subject yet, the banner says "Nobody has said what their subjects are yet, so
+  every ticket would be open to anyone." and offers **Set my subjects**, which opens People.
+  - Pressing it starts the sorting agent (`/grillo-tagging`) in the project folder, in a tab named "Sorting tickets by
+    subject" (the same agent Home's button and the Map's button start). While it works the banner reads "Sorting the
+    tickets by subject… 12 of 30 done." with **Watch it work**, which opens its tab. The count is the open tickets that
+    have a subject or are open to anyone, read again every five seconds; it is an estimate, not a figure the agent
+    reports. The list fills in and stays usable, and no button can start a second sorting. A sorting started on Home
+    or the Map shows here the same way.
+  - When the agent goes quiet the list is read again and the banner says what came of it: "30 tickets are sorted by
+    subject. 15 fit your subjects (product, pricing) or are open to anyone. 15 belong to other people’s subjects.",
+    with **See the ones that fit me** (unfolds **Free, fits your subjects** and opens its first ticket) and × to hide
+    it. Sorting again keeps subjects a member set by hand.
+- **Answers written on GitHub** (a colleague away from their laptop answers as a GitHub comment) wait in a banner:
+  "3 answers were written on GitHub and are not recorded yet (2 by Carla Example, 1 by Ben Example). Recording them
+  takes about a minute." with **Record them**. It shows only while such comments wait. **Record them** starts an
+  interview agent that types `/grillo-answer pickup`; the banner then reads "Recording the 3 answers… they appear
+  here when it is done." with **Watch it work**. When the agent goes quiet the list is read again and the banner says
+  "3 answers written on GitHub are now recorded, on 2 tickets." and names each ticket ("“…” is settled", or "“…” has 2
+  of 3 answered"); click a title to open that ticket, × to hide the message. If the agent stopped and none was
+  recorded, it says so and offers **Open the agent**; the comments still wait under **Record them**.
+- **A closed project** shows neither banner; **Add ticket** and **Sort tickets by subject** are greyed with "Closed
+  project. Reopen it to add or sort tickets."
+
 - **The summary line** above the list says "3 with you · 3 you could take · 12 of 30 settled". The total leaves out
   tickets left out of scope and merged ones; these numbers are the same as on Home and on the Tickets pill.
 - **Your list** comes in counted groups, in this order: **With you**, **Free, fits your subjects** (nobody has it, and
@@ -623,8 +649,8 @@ your list. With no ticket yet it says the interview agent has not built the map.
   subject is it?** (optional ticks). Without a title or a question the form stays open and says why. With subjects
   ticked they are set by hand right after the ticket is added (if GitHub refuses that, the ticket stays added and its
   card says so); with nothing ticked it reads "Not sorted yet" and the next sorting decides. The ticket's own stored
-  question is its title. In a closed project **Add ticket** is greyed, with "Closed project. Reopen it to add a
-  ticket."
+  question is its title. In a closed project **Add ticket** is greyed, with "Closed project. Reopen it to add or sort
+  tickets."
 - **The ⋯ menu** holds **Edit the ticket…**, **Change the subjects…**, **Copy a link for answering on a phone**,
   **Merge with another ticket…** and **Leave out of scope…**. What cannot be done stays in the menu, greyed, with why:
   merging when no other ticket is open, and merging or leaving out a ticket somebody else has.
@@ -637,7 +663,7 @@ your list. With no ticket yet it says the interview agent has not built the map.
     question.
   - **Copy a link for answering on a phone** copies the address of the ticket's page on GitHub
     (`https://github.com/<owner>/<repo>/issues/<number>`) and says so on the card. Whoever opens it writes the answer
-    as a GitHub comment; it then waits here, under **Pick up GitHub comments**, to be recorded.
+    as a GitHub comment; it then waits here, in the banner with **Record them**, to be recorded.
   - **Merge with another ticket…** and **Leave out of scope…** open the same boxes as before (Merge, and Close as out of
     scope).
 - **Questions** show "To answer" or "Answered", with how many are answered beside the heading. An answer is shown as
@@ -646,7 +672,7 @@ your list. With no ticket yet it says the interview agent has not built the map.
   a GitHub comment says "<name>, on GitHub, yesterday (21 Oct 2026) · recorded by you today"; when GitHub names
   neither, "A member" and "an unknown member". The line names who recorded the answer, never who was in the room.
   **Click a source code** to open the Map on that source. **Undo** deletes a recorded answer, so the question is open
-  again (and a GitHub comment waits to be picked up again).
+  again (and a GitHub comment waits to be recorded again).
 - **What was said (word for word)** opens under the question it belongs to, with who recorded it and when; it stays
   open while you work on the ticket. An answer with none says "Typed, no discussion recorded." or "Written on GitHub,
   no discussion recorded." A discussion of a question merged away shows at the end, under "What was said about
@@ -654,8 +680,6 @@ your list. With no ticket yet it says the interview agent has not built the map.
 - **Questions that cannot be read** show why in the ticket's card; the list and the other tickets work as usual.
 - **Merge** and **Close as out of scope** (from the ⋯ menu) work as on the map, on tickets nobody else holds. When a
   merge or close leaves no open ticket and no fog, Grillo starts the PRD writer (`/grillo-prd`) and says so.
-- **Pick up GitHub comments** shows while members' plain comments on open tickets wait to be recorded. It opens a
-  grilling agent in its own tab that types `/grillo-answer pickup`; the answers appear when the agent goes quiet.
 - **Start research**, **Start prototype** or **Start task** (release 3) is the main button of a free research,
   prototype or task ticket, beside **Answer it myself**, with a line saying what the agent does; the command it runs
   is folded under **Technical details**. It opens an agent of that kind in a tab named "<Kind> · <ticket title>" that
@@ -1236,7 +1260,7 @@ check, then the source file pushed to `main`, then the answer comment.
 - **Done** (the screen types `done`, or you say it): every question answered posts the decision, closes the ticket,
   adds its line under Settled on the map, and starts `/grillo-prd` when no open ticket and no fog are left. Questions
   still open release the ticket back to the pool, unlocked, with the open ones named. The agent then stops.
-- **`/grillo-answer pickup`** (typed by "Pick up GitHub comments" on ticket management, when that control lands):
+- **`/grillo-answer pickup`** (typed by "Record them" on the Tickets page):
   every plain comment members wrote on an open ticket in GitHub's web or phone app becomes the answer to the question
   it answers. The source is the comment word for word, with its author and date ("GitHub comment <id> on ticket
   #<n>"); the answer is marked `via: github`, names the comment in `from:`, and names you as the one who recorded it.

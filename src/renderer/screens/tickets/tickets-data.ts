@@ -7,14 +7,23 @@
  * (`backend`), the only error the screen handles; it shows that error's message.
  */
 import type { Store } from '../../../main/store/store';
-import type { Answer, Discussion, Member, Source, SourceKind, Ticket, TicketId } from '../../../main/store/types';
+import type { Answer, Discussion, Login, Member, Source, SourceKind, Ticket, TicketId } from '../../../main/store/types';
 import { StoreError } from '../../../shared/store';
 import { checkedTicket, readMapView, type MapView } from '../map/map-data';
 import { readTicketView, type QuestionView } from '../own-time/ticket';
 
-/** Everything the list shows: the map screen's reading, plus how many GitHub comments wait to be picked up. */
+/** A member's comment on GitHub that waits to be recorded as an answer, as far as the store tells it. */
+export interface WaitingComment {
+  id: string;
+  /** The number of the ticket it was written on; null when the store does not say. */
+  ticket: number | null;
+  /** Who wrote it; null when the store does not say. */
+  author: Login | null;
+}
+
+/** Everything the list shows: the map screen's reading, plus the GitHub comments waiting to be recorded, each once. */
 export interface TicketsView extends MapView {
-  pickupComments: number;
+  waiting: WaitingComment[];
 }
 
 /** The open ticket's questions with their latest answers, and its discussions word for word. */
@@ -41,17 +50,32 @@ export const isMine = (ticket: Ticket, member: Member): boolean => sameLogin(tic
 /** With somebody else: taken by or sent to another member. Nobody else can take it; everyone can still read and discuss it. */
 export const lockedByOther = (ticket: Ticket, member: Member): boolean => ticket.assignee !== null && !isMine(ticket, member);
 
-/** How many plain member comments on open tickets wait to be turned into answers: one store call for the project. */
-async function pickupCount(store: Store, project: string): Promise<number> {
+/** One waiting comment as far as it can be read; null without an id, which is what tells comments apart. */
+function waitingComment(value: unknown): WaitingComment | null {
+  const comment = value as { id?: unknown; ticket?: { number?: unknown } | null; author?: unknown } | null;
+  if (typeof comment !== 'object' || comment === null || !isText(comment.id) || comment.id === '') return null;
+  const number = typeof comment.ticket === 'object' && comment.ticket !== null ? comment.ticket.number : undefined;
+  return {
+    id: comment.id,
+    ticket: Number.isInteger(number) && (number as number) > 0 ? (number as number) : null,
+    author: isText(comment.author) && comment.author.trim() !== '' ? comment.author : null,
+  };
+}
+
+/** The plain member comments on open tickets that wait to be turned into answers, each once: one store call for the project. */
+async function waitingComments(store: Store, project: string): Promise<WaitingComment[]> {
   const comments: unknown = await store.listProjectPickupComments(project);
   if (!Array.isArray(comments)) unreadable(`the GitHub comments on the tickets of ${project}`);
-  return new Set(comments.map((comment) => (comment as { id?: unknown } | null)?.id).filter(isText)).size;
+  const seen = new Set<string>();
+  return comments
+    .map(waitingComment)
+    .filter((comment): comment is WaitingComment => comment !== null && !seen.has(comment.id) && Boolean(seen.add(comment.id)));
 }
 
 /** Reads the project, every ticket and source, and the waiting GitHub comments, fresh from the store. */
 export async function readTicketsView(store: Store, project: string): Promise<TicketsView> {
-  const [view, pickupComments] = await Promise.all([readMapView(store, project), pickupCount(store, project)]);
-  return { ...view, pickupComments };
+  const [view, waiting] = await Promise.all([readMapView(store, project), waitingComments(store, project)]);
+  return { ...view, waiting };
 }
 
 /** The view with one ticket as a write returned it, checked as a list read checks its tickets. */

@@ -258,7 +258,7 @@ describe('the map screen: tickets untagged', () => {
     await click(content(), 'Run tagging round');
 
     expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: TAGGING_COMMAND, title: TAGGING_TITLE }]);
-    expect(TAGGING_TITLE).toBe('Interview · Tagging round');
+    expect(TAGGING_TITLE).toBe('Sorting tickets by subject');
     expect(text(card(content(), 'Tickets')?.querySelector('.note'))).toContain('The tagging round runs in its own tab.');
     await click(content(), 'Open the tagging round');
     expect(document.querySelector('.tab.active')?.textContent).toContain(TAGGING_TITLE);
