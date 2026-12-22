@@ -1526,6 +1526,47 @@ describe('the tickets screen: sorting the tickets by subject', () => {
     expect(text(document.querySelector('.tab.active'))).toContain('Sorting tickets by subject');
   });
 
+  it('a list read slower than the five-second rhythm still lands: the count rises, and the result shows once the agent ends', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { store, project, ptys, content, open } = await app();
+    const [product, anyone, developer] = await threeUnsorted(store, project);
+    await open();
+    await click(content(), 'Sort tickets by subject');
+    // From now on every list read waits until the test lets it land, as a slow GitHub would.
+    const waiting: Array<() => void> = [];
+    const read = store.listTickets.bind(store);
+    vi.spyOn(store, 'listTickets').mockImplementation(async (id) => {
+      await new Promise<void>((land) => waiting.push(land));
+      return read(id);
+    });
+    const landAll = async () => {
+      while (waiting.length > 0) {
+        waiting.shift()?.();
+        await settle();
+      }
+    };
+
+    await store.updateTicket(product.id, { domains: ['product'] });
+    await vi.advanceTimersByTimeAsync(SORTING_READ_EVERY_MS);
+    await settle();
+    // The next tick comes while that read still runs; the read lands a second later.
+    await vi.advanceTimersByTimeAsync(SORTING_READ_EVERY_MS);
+    await settle();
+    waiting.shift()?.();
+    await settle();
+    expect(banners(content())).toEqual(['Sorting the tickets by subject… 1 of 3 done. You can keep working; the list fills in as it goes.']);
+
+    await store.updateTicket(anyone.id, { noDomain: true });
+    await store.updateTicket(developer.id, { domains: ['developer'] });
+    vi.useFakeTimers();
+    await agentGoesQuiet(ptys[0]);
+    await landAll();
+    expect(banners(content())).toEqual([
+      '3 tickets are sorted by subject. 2 fit your subjects (developer) or are open to anyone. 1 belongs to other people’s subjects.×',
+    ]);
+    expect(sortButtons(content())).toHaveLength(1);
+  });
+
   it('keeps the ticket form, what was typed and the focused field with its caret while the list is read again during a sorting', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const { store, project, content, open } = await app();

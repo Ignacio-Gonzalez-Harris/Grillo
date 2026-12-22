@@ -228,6 +228,8 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   let pickup: Pickup | null = null;
   /** The timer that reads the list again while the sorting agent works. */
   let poll: ReturnType<typeof setInterval> | null = null;
+  /** Whether the read the timer began last is still running. */
+  let tickReading = false;
   let prdWriter: AgentId | null = null;
   let prdError: string | null = null;
   /** The running agent tabs, so a ticket whose agent still runs is not launched twice. */
@@ -300,10 +302,22 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     keepReading();
   }
 
+  /**
+   * One tick of the timer: a new read only once the one the timer began last has landed. A newer read replaces an
+   * older one, so a read slower than the timer would otherwise never land.
+   */
+  function readOnTick(): void {
+    if (tickReading) return;
+    tickReading = true;
+    void refresh().finally(() => {
+      tickReading = false;
+    });
+  }
+
   /** Reads the list every few seconds while the sorting agent works, or while a run's end waits for its read. */
   function keepReading(): void {
     const wanted = sorting.working || awaitsRead(sortEnd) || (pickup !== null && awaitsRead(pickup.end));
-    if (wanted && poll === null && !disposed) poll = setInterval(() => void refresh(), SORTING_READ_EVERY_MS);
+    if (wanted && poll === null && !disposed) poll = setInterval(readOnTick, SORTING_READ_EVERY_MS);
     if (!wanted && poll !== null) {
       clearInterval(poll);
       poll = null;
