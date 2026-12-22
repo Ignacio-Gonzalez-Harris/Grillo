@@ -1,0 +1,70 @@
+{
+  "run_id": "Grillo-20261222-225145-5a89",
+  "issue": 316,
+  "title": "Act on fog and left-out items from the Map: make a ticket, leave out, bring back",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T22:51:46Z",
+  "finished_at": "2026-12-22T23:39:04Z",
+  "outcome": "merged",
+  "pr": 433,
+  "summary": "Each fog topic on the Map has 'Make it a ticket' (the Tickets add form, filled in from the topic) and 'Leave out of scope' (asks first, optional reason, a Bring back strip); each Out of scope line has 'Bring back' (reopens a left-out ticket as Free, or puts the line back under Fog); leaving the last fog topic out with every ticket settled starts the PRD writer once; a retry never makes a second ticket, even across visits, and a typed reason can never make a line name a ticket.",
+  "agents": [
+    {
+      "name": "dev-316",
+      "model": "opus",
+      "tokens_total": 179063,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-316-r1",
+      "model": "opus",
+      "tokens_total": 153820,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-316-r2",
+      "model": "opus",
+      "tokens_total": 163975,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 2091,
+    "review_seconds": 668,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "The PRD writer start could not be tried in the app: the in-memory store's project folder is not a git folder; only tests cover a real start."
+  ],
+  "lessons_learned": [
+    "A retry guard kept in page memory does not survive leaving the page; for actions that write to GitHub, detect what is already done from the stored state."
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/map/fog-actions.ts",
+      "what": "A fog topic whose words name a ticket as '#<n>' becomes an Out of scope line the store reads as that ticket left out, so Bring back reopens that ticket.",
+      "why": "An agent-written topic can reopen an unrelated settled ticket; fixing it changes the store's line format.",
+      "owner": "unowned — next harvest"
+    },
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/map/ (updateMap)",
+      "what": "Another laptop's Map change landing between this page's fresh read and the store's own read is overwritten, because updateMap takes whole lists.",
+      "why": "A teammate's fog or out-of-scope change can be lost; closing it needs a new store call the issue ruled out.",
+      "owner": "unowned — next harvest"
+    },
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/map/fog-actions.ts (openWithTitle)",
+      "what": "Make it a ticket treats any open ticket with the same title as already made from the topic: if the member retitles the form to match an unrelated open ticket, no ticket is made, the topic leaves Fog and Out of scope, and the typed question and why-it-matters are stored nowhere.",
+      "why": "Lost typed work and a lost fog topic on a deliberate but plausible path; telling a retry from a name clash needs a design choice.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

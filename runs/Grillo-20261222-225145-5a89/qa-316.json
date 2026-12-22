@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261222-225145-5a89",
+  "issue": 316,
+  "title": "Act on fog and left-out items from the Map: make a ticket, leave out, bring back",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 433,
+  "merged_at": "2026-12-22T23:38:57Z",
+  "merge_commit": "a1a9186051662f461021ff36c4f37f3e94a96201",
+  "seam": "src/renderer/screens/map/",
+  "story": "Each fog topic on the Map now has 'Make it a ticket' and 'Leave out of scope' buttons, and each Out of scope line has 'Bring back'. Making a ticket opens the Tickets add form in place of the Overview, filled in from the topic; Add ticket makes one Free ticket, takes the line off Fog and opens Tickets. Leaving out asks first, takes an optional reason (stored as ' (left out: <reason>)') and shows a 10-second strip with Bring back. Leaving the last fog topic out when every ticket is settled starts the PRD writer once. Bring back reopens a left-out ticket as Free, or puts any other line back under Fog. A failed action shows its words and Try again, which never makes a second ticket or a second map write. In a closed project every button is greyed and one line says why.",
+  "checks": [
+    {
+      "key": "make-ticket",
+      "criterion": "Make it a ticket turns a fog topic into one Free ticket and takes it off Fog",
+      "steps": "Open a project whose map has fog. On the Map, press 'Make it a ticket' beside a fog topic, check the form, then press 'Add ticket'.",
+      "expected": "The form's title and first question are the topic. After Add ticket, Tickets opens on one new Free ticket with that title, and the topic is gone from Fog on the Map."
+    },
+    {
+      "key": "leave-out-reason",
+      "criterion": "Leave out of scope moves a topic, with its reason, to Out of scope",
+      "steps": "On the Map, press 'Leave out of scope' beside a fog topic. Press Cancel once, then do it again, type a reason and confirm.",
+      "expected": "Cancel changes nothing. After confirming, the topic leaves Fog and Out of scope shows '<topic> (left out: <reason>)'. A strip '“<topic>” is left out of scope.' with Bring back appears and goes after about 10 seconds."
+    },
+    {
+      "key": "bring-back",
+      "criterion": "Bring back returns an item to Fog, or reopens a left-out ticket as Free",
+      "steps": "Press 'Bring back' on a plain Out of scope line, then on a line ending '(#<n>)' that names a left-out ticket.",
+      "expected": "The plain line goes back under Fog without its '(left out: …)' ending. The ticket line leaves Out of scope, and that ticket shows on Tickets as open and Free."
+    },
+    {
+      "key": "last-fog-prd",
+      "criterion": "Leaving the last fog topic out with every ticket settled starts the PRD writer once",
+      "steps": "In a project with every ticket settled and one fog topic, leave that topic out of scope.",
+      "expected": "The Map says the map is done and Grillo is writing the PRD, with 'Open the PRD writer'. Exactly one PRD writer agent appears in the agents bar."
+    },
+    {
+      "key": "closed-locked",
+      "criterion": "In a closed project the fog and Out of scope buttons are greyed with one reason",
+      "steps": "Close a project that still has fog and Out of scope lines, then open its Map.",
+      "expected": "Every Make it a ticket, Leave out of scope and Bring back button is greyed. One line under Out of scope reads 'Closed project. Reopen it to make changes.'"
+    }
+  ],
+  "no_qa_reason": null
+}
