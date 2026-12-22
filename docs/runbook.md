@@ -1103,7 +1103,8 @@ meeting button any more). With no meeting running in the project the page is the
 "Get ready for the meeting" replaces the start page after **Start a meeting**: four numbered steps, one open at a
 time, each opening only once the one before is done. Nothing is recorded before step 4. A done step shows what was
 chosen and **Change**, which reopens it and keeps the others; **Back** opens the step before. **Not now** (step 1)
-and **← Meeting** end the meeting and its agent and go back to the start page. Leaving for another page keeps the
+and **← Meeting** end the meeting and its agent, even one still being set up: the page says "Ending the meeting" until
+that is done, with no way to start again meanwhile, then shows the start page. Leaving for another page keeps the
 steps where they were.
 
 1. **Who is here:** one tick per member, the host already ticked with a Host badge; the name shows, the GitHub name
