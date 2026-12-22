@@ -228,7 +228,7 @@ function answerOf(row: HTMLElement) {
   const [said, after] = [...row.querySelectorAll(':scope > .tk-prov')];
   return {
     answer: text(row.querySelector('.tk-answer')),
-    said: texts(said?.querySelectorAll(':scope > span:not(.tk-dot)') ?? []),
+    said: texts(said?.querySelectorAll(':scope > span:not(.tk-dot):not(.popover-host)') ?? []),
     sources: texts(said?.querySelectorAll('button.code-chip') ?? []),
     after: text(after),
   };
@@ -343,6 +343,18 @@ function greyedWithReason(scope: Element, label: string): string {
   if (!control.disabled) return '';
   const reason = control.ownerDocument.getElementById(control.getAttribute('aria-describedby') ?? '');
   return text(reason);
+}
+/** The "⋯" on the line of the first question's answer, by the name a screen reader reads. */
+const ANSWER_MENU_1 = 'More actions for the answer to question 1';
+/** The confirm box open over the window, or null. */
+const confirmBox = () => document.querySelector<HTMLElement>('.modal[role="dialog"]');
+/** The "⋯" of an answered question, then "Remove answer…" in its menu: the box that asks first opens. */
+async function askToRemoveAnswer(row: HTMLElement): Promise<void> {
+  await click(row, '⋯');
+  const item = [...row.querySelectorAll<HTMLButtonElement>('.menu [role="menuitem"]')].find((candidate) => text(candidate) === 'Remove answer…');
+  if (!item) throw new Error(`No 'Remove answer…' in: ${row.textContent}`);
+  item.click();
+  await settle();
 }
 /** "Try again" on that card: it reads the list afresh. */
 async function tryAgain(content: HTMLElement): Promise<void> {
@@ -944,7 +956,7 @@ describe('the tickets screen: answers from GitHub comments', () => {
     return { ...setup, ticket, answer, source };
   }
 
-  it('shows the answer as text, then "member, on GitHub, day · recorded by you today", the source code and Undo', async () => {
+  it('shows the answer as text, then "member, on GitHub, day · recorded by you today", the source code and the "⋯" that holds Remove answer', async () => {
     const { project, content, open, ticket, source } = await answeredFromGithub();
     vi.useFakeTimers({ toFake: ['Date'], now: NOW });
     await open({ project, ticket: String(ticket.id.number) });
@@ -957,8 +969,11 @@ describe('the tickets screen: answers from GitHub comments', () => {
       after: 'Written on GitHub, no discussion recorded.',
     });
     expect(answered.querySelector('.tk-prov > span')?.getAttribute('title')).toBe('GitHub name ben-example');
-    expect(texts(answered.querySelectorAll('.tk-q .badge, .tk-q button'))).toEqual(['Answered', 'Undo']);
+    expect(texts(answered.querySelectorAll('.tk-q .badge, .tk-q button'))).toEqual(['Answered']);
+    const more = answered.querySelector<HTMLButtonElement>(`.tk-prov button[aria-label="${ANSWER_MENU_1}"]`);
+    expect([text(more), more?.title, more?.getAttribute('aria-haspopup'), more?.className]).toEqual(['⋯', 'Remove answer…', 'menu', 'btn sm quiet icon']);
     expect(texts(unanswered.querySelectorAll('.badge'))).toEqual(['To answer']);
+    expect(unanswered.querySelector('button')).toBeNull();
     expect(text(detailCard(content()))).toContain('Recorded from GitHub comments by Ada Example. Any member can undo it.');
   });
 
@@ -988,16 +1003,30 @@ describe('the tickets screen: answers from GitHub comments', () => {
     expect(mapOpens).toEqual([{ project, source: source.code }]);
   });
 
-  it('Undo deletes the recorded answer and the question is open again', async () => {
-    const { store, project, content, open, ticket } = await answeredFromGithub();
+  it('"Remove answer…" asks first; "Keep the answer" changes nothing; "Remove answer" deletes it, the question is open again and the source stays', async () => {
+    const { store, project, content, open, ticket, source } = await answeredFromGithub();
     await open({ project, ticket: String(ticket.id.number) });
 
-    await click(questionRows(content())[0], 'Undo');
+    await askToRemoveAnswer(questionRows(content())[0]);
+    const box = confirmBox() as HTMLElement;
+    expect(text(box.querySelector('h3'))).toBe('Remove the answer to “Sample question 1.1.”?');
+    expect(text(box.querySelector('p'))).toBe(`The question goes back to “To answer”. What was written on GitHub stays in the sources as ${source.code}.`);
+    expect(texts(box.querySelectorAll('button'))).toEqual(['Keep the answer', 'Remove answer']);
+    await click(box, 'Keep the answer');
+    expect(confirmBox()).toBeNull();
+    expect(await store.listAnswers(ticket.id)).toHaveLength(1);
+    expect(texts(questionRows(content())[0].querySelectorAll('.badge'))).toEqual(['Answered']);
+
+    await askToRemoveAnswer(questionRows(content())[0]);
+    await click(confirmBox() as HTMLElement, 'Remove answer');
     expect(await store.listAnswers(ticket.id)).toEqual([]);
     expect(texts(questionRows(content())[0].querySelectorAll('.badge'))).toEqual(['To answer']);
+    expect((await store.listSources(project)).map(({ code }) => code)).toContain(source.code);
+    // An open ticket stays with whoever has it.
+    expect((await store.getTicket(ticket.id)).assignee).toBe('ben-example');
   });
 
-  it('a settled ticket says so with its day and how far it is answered, keeps Undo, and offers no claim controls', async () => {
+  it('a settled ticket says so with its day and how far it is answered, keeps Remove answer, and offers only "Reopen ticket"', async () => {
     const { store, project, content, open, ticket } = await answeredFromGithub();
     await store.createAnswer(ticket.id, { question: `Q${ticket.id.number}.2`, text: 'Typed answer.', sources: [], via: null, fromComment: null });
     await store.closeTicket(ticket.id);
@@ -1017,9 +1046,16 @@ describe('the tickets screen: answers from GitHub comments', () => {
     });
     expect(buttonNamed(detailCard(content()), 'Take for later')).toBeUndefined();
     expect(buttonNamed(detailCard(content()), 'Change')).toBeUndefined();
-    expect(buttonNamed(detailCard(content()), '⋯')).toBeUndefined();
+    expect(detailCard(content()).querySelector('button[aria-label="More actions for Sample ticket 1"]')).toBeNull();
     expect(buttonNamed(detailCard(content()), 'Answer now')).toBeUndefined();
-    expect(texts(detailCard(content()).querySelectorAll('button')).filter((label) => label === 'Undo')).toHaveLength(2);
+    expect(actionButtons(content())).toEqual(['Reopen ticket']);
+    expect(text(actionLines(content()))).toBe(
+      'Settled means every question is answered, so its decisions go into the PRD. Reopening puts the ticket back in the list as Free; its answers stay.',
+    );
+    expect(questionRows(content()).map((row) => row.querySelector('.tk-prov .popover-host > button')?.getAttribute('aria-label'))).toEqual([
+      ANSWER_MENU_1,
+      'More actions for the answer to question 2',
+    ]);
   });
 
   it('the GitHub banner shows only while comments wait, names each author once with their count, and "Record them" starts /grillo-answer pickup', async () => {
@@ -1213,14 +1249,307 @@ describe('the tickets screen: discussion, edit, merge and close as out of scope'
 
     await openTicket(content(), 'Sample ticket 3');
     await fromMenu(content(), 'Leave out of scope…');
-    fill(theDialog(content()), 'Why it is out of scope (optional)', 'a made-up reason');
-    await click(theDialog(content()), 'Close as out of scope');
+    (confirmBox()?.querySelector('textarea') as HTMLTextAreaElement).value = 'a made-up reason';
+    await click(confirmBox() as HTMLElement, 'Leave out of scope');
 
     expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: PRD_COMMAND, title: PRD_WRITER_TITLE }]);
     expect((await store.getMap(project)).outOfScope).toEqual([`Sample ticket 3: a made-up reason (#${three.id.number})`]);
     expect(text(content().querySelector('.note.ok'))).toContain('The map is done: no open tickets and no fog. Grillo is writing the PRD now.');
     expect(buttonNamed(content(), 'Open the PRD writer')).toBeDefined();
     expect(buttonNamed(content(), 'Open the PRD')).toBeDefined();
+  });
+});
+
+describe('the tickets screen: a way back for every ticket action', () => {
+  /** The words GitHub's own tool prints when it refuses a write. */
+  const refused = () => new StoreError('backend', 'gh issue edit failed: HTTP 403: Resource not accessible by integration');
+  const TICKET = 'Sample ticket 1';
+
+  /** A ticket taken by me, each question answered from one typed source, its decision written, then closed: settled. */
+  async function settledTicket(store: MemoryStore, project: string, questions = ['Sample question 1.', 'Sample question 2.']) {
+    const ticket = await store.createTicket(project, ticketInput(TICKET, { questions }));
+    await store.claimTicket(ticket.id);
+    const source = await store.createSource(project, { kind: 'own-time-answer', who: 'Ada Example, developer', when: NOW.toISOString(), where: 'Sample place', text: 'Sample typed words.' });
+    for (const at of questions.keys()) {
+      await store.createAnswer(ticket.id, { question: `Q${ticket.id.number}.${at + 1}`, text: `Sample answer ${at + 1}.`, sources: [source.code], via: null, fromComment: null });
+    }
+    await store.createDecision(ticket.id, { text: 'Sample decision.', gist: 'Sample gist.', sources: [source.code], via: null });
+    await store.closeTicket(ticket.id);
+    return { ticket, source };
+  }
+
+  /** The map's Settled list (ticket numbers) and its Out of scope lines. */
+  async function mapLines(store: Store, project: string) {
+    const map = await store.getMap(project);
+    return { settled: map.settled.map(({ ticket }) => ticket), outOfScope: map.outOfScope };
+  }
+  /** The heading of the group the ticket is listed under. */
+  const groupOfTicket = (content: HTMLElement, title: string) =>
+    groupsOf(content)
+      .filter((group) => texts(group.querySelectorAll('.tk-title')).includes(title))
+      .map((group) => text(group.querySelector('summary')).replace(/ \(\d+\)$/, ''));
+  const stripOf = (content: HTMLElement) => content.querySelector<HTMLElement>('.tickets-screen > div > .undo-strip');
+  /** The note of a way back that did not finish, with its button. */
+  const unfinishedOf = (content: HTMLElement) => detailCard(content).querySelector<HTMLElement>(':scope > .note.warn');
+  const refusalOf = (content: HTMLElement) => text(detailCard(content).querySelector(':scope > .note.err'));
+  /** The ticket is Free again, with nobody holding it; its card says so. */
+  async function isFreeAgain(store: Store, content: () => HTMLElement, id: Ticket['id']): Promise<void> {
+    await vi.waitFor(() => expect(heading(content())).toEqual([TICKET, 'Free']));
+    expect(await store.getTicket(id)).toMatchObject({ state: 'open', assignee: null });
+    expect(groupOfTicket(content(), TICKET)).toEqual(['Free, other subjects']);
+  }
+
+  it('"Reopen ticket" puts a settled ticket under a Free group and takes its line off the Map\'s Settled list; its answers stay', async () => {
+    const { store, project, content, open } = await app();
+    const { ticket } = await settledTicket(store, project);
+    await open({ project, ticket: String(ticket.id.number) });
+    expect(await mapLines(store, project)).toEqual({ settled: [ticket.id.number], outOfScope: [] });
+    expect(groupOfTicket(content(), TICKET)).toEqual(['Settled']);
+
+    await click(detailCard(content()), 'Reopen ticket');
+
+    await isFreeAgain(store, content, ticket.id);
+    expect(await mapLines(store, project)).toEqual({ settled: [], outOfScope: [] });
+    expect(texts(detailCard(content()).querySelectorAll('.tk-q .badge'))).toEqual(['Answered', 'Answered']);
+    expect(await store.listAnswers(ticket.id)).toHaveLength(2);
+    expect(await store.listDecisions(ticket.id)).toHaveLength(1);
+  });
+
+  it('"Leave out of scope…" asks first, naming the ticket; Cancel changes nothing; the strip then offers "Bring back", which makes it Free with its questions and takes its line off Out of scope', async () => {
+    const { store, project, content, open } = await app();
+    const ticket = await store.createTicket(project, ticketInput(TICKET));
+    await store.claimTicket(ticket.id);
+    await open({ project, ticket: String(ticket.id.number) });
+
+    await fromMenu(content(), 'Leave out of scope…');
+    const box = confirmBox() as HTMLElement;
+    expect(text(box.querySelector('h3'))).toBe(`Leave “${TICKET}” out of this PRD?`);
+    expect(text(box.querySelector('h3 + p'))).toBe('Its 2 questions will not be asked, and the PRD lists it under “Out of scope”. You can bring it back at any time.');
+    expect(text(box.querySelector('label.field > span'))).toBe('Why? (optional)');
+    expect(texts(box.querySelectorAll('button'))).toEqual(['Cancel', 'Leave out of scope']);
+    (box.querySelector('textarea') as HTMLTextAreaElement).value = 'A made-up reason typed, then cancelled.';
+    await click(box, 'Cancel');
+    expect(confirmBox()).toBeNull();
+    expect(await mapLines(store, project)).toEqual({ settled: [], outOfScope: [] });
+    expect(await store.getTicket(ticket.id)).toMatchObject({ state: 'open', assignee: 'ada-example' });
+    expect(stripOf(content())).toBeNull();
+
+    // The reason is optional: left empty, the line names the ticket alone.
+    await fromMenu(content(), 'Leave out of scope…');
+    await click(confirmBox() as HTMLElement, 'Leave out of scope');
+    await vi.waitFor(() => expect(heading(content())).toEqual([TICKET, 'Left out of scope']));
+    expect(await mapLines(store, project)).toEqual({ settled: [], outOfScope: [`${TICKET} (#${ticket.id.number})`] });
+    const strip = stripOf(content()) as HTMLElement;
+    expect([strip.getAttribute('role'), text(strip.querySelector('.fill'))]).toEqual(['status', `“${TICKET}” is left out of scope.`]);
+    expect([...strip.querySelectorAll('button')].map((control) => control.getAttribute('aria-label') ?? text(control))).toEqual(['Bring back', 'Hide this message']);
+    expect(actionButtons(content())).toEqual(['Bring back']);
+    expect(text(actionLines(content()))).toBe('“Bring back” puts the ticket in the list as Free again, with its questions.');
+
+    await click(strip, 'Bring back');
+
+    await isFreeAgain(store, content, ticket.id);
+    expect(await mapLines(store, project)).toEqual({ settled: [], outOfScope: [] });
+    expect(texts(detailCard(content()).querySelectorAll('.tk-q .badge'))).toEqual(['To answer', 'To answer']);
+    expect(stripOf(content())).toBeNull();
+  });
+
+  it('the strip lives for the visit only and can be hidden; the left-out ticket keeps "Bring back" for good', async () => {
+    const { store, project, content, open } = await app();
+    const ticket = await store.createTicket(project, ticketInput(TICKET));
+    await open({ project, ticket: String(ticket.id.number) });
+    await fromMenu(content(), 'Leave out of scope…');
+    (confirmBox()?.querySelector('textarea') as HTMLTextAreaElement).value = 'a made-up reason';
+    await click(confirmBox() as HTMLElement, 'Leave out of scope');
+    await vi.waitFor(() => expect(stripOf(content())).not.toBeNull());
+    expect((await mapLines(store, project)).outOfScope).toEqual([`${TICKET}: a made-up reason (#${ticket.id.number})`]);
+
+    (stripOf(content())?.querySelector('button[aria-label="Hide this message"]') as HTMLButtonElement).click();
+    await settle();
+    expect(stripOf(content())).toBeNull();
+    expect(actionButtons(content())).toEqual(['Bring back']);
+
+    await open({ project, ticket: String(ticket.id.number) });
+    expect(stripOf(content())).toBeNull();
+    expect(heading(content())).toEqual([TICKET, 'Left out of scope']);
+    await click(detailCard(content()), 'Bring back');
+
+    await isFreeAgain(store, content, ticket.id);
+    expect(await mapLines(store, project)).toEqual({ settled: [], outOfScope: [] });
+  });
+
+  it('removing the only answer of a settled ticket asks first; kept, nothing changes; removed, it is open, Free, with that question to answer, and the source stays', async () => {
+    const { store, project, content, open } = await app();
+    const { ticket, source } = await settledTicket(store, project, ['Sample only question.']);
+    await open({ project, ticket: String(ticket.id.number) });
+
+    await askToRemoveAnswer(questionRows(content())[0]);
+    expect(text(confirmBox()?.querySelector('p'))).toBe(
+      `The question goes back to “To answer”, and “${TICKET}” is no longer settled: it returns to the list as Free. What was typed stays in the sources as ${source.code}.`,
+    );
+    await click(confirmBox() as HTMLElement, 'Keep the answer');
+    expect(await store.getTicket(ticket.id)).toMatchObject({ state: 'closed', assignee: 'ada-example' });
+    expect(await store.listAnswers(ticket.id)).toHaveLength(1);
+    expect(await mapLines(store, project)).toEqual({ settled: [ticket.id.number], outOfScope: [] });
+
+    await askToRemoveAnswer(questionRows(content())[0]);
+    await click(confirmBox() as HTMLElement, 'Remove answer');
+
+    await isFreeAgain(store, content, ticket.id);
+    expect(texts(detailCard(content()).querySelectorAll('.tk-q .badge'))).toEqual(['To answer']);
+    expect(await store.listAnswers(ticket.id)).toEqual([]);
+    expect((await store.listSources(project)).map(({ code }) => code)).toEqual([source.code]);
+    expect(await mapLines(store, project)).toEqual({ settled: [], outOfScope: [] });
+  });
+
+  it.each([
+    ['reopening', 'reopenTicket'],
+    ['giving it back', 'releaseTicket'],
+  ] as const)('"Reopen ticket" refused at %s says so, and the same button finishes it with no second decision', async (_step, step) => {
+    const { store, project, content, open } = await app();
+    const { ticket } = await settledTicket(store, project);
+    vi.spyOn(store, step).mockRejectedValueOnce(refused());
+    await open({ project, ticket: String(ticket.id.number) });
+
+    await click(detailCard(content()), 'Reopen ticket');
+    await vi.waitFor(() => expect(refusalOf(content())).toBe('gh issue edit failed: HTTP 403: Resource not accessible by integration'));
+    // Refused at the first write the card still offers its own button; past it, the note offers the same one.
+    const again = step === 'reopenTicket' ? detailCard(content()) : (unfinishedOf(content()) as HTMLElement);
+    if (step === 'releaseTicket') expect(text(again.querySelector('p'))).toBe('“Reopen ticket” did not finish. Press it again to finish it.');
+    else expect(unfinishedOf(content())).toBeNull();
+    await click(again, 'Reopen ticket');
+
+    await isFreeAgain(store, content, ticket.id);
+    expect(unfinishedOf(content())).toBeNull();
+    expect(await store.listDecisions(ticket.id)).toHaveLength(1);
+    expect(await mapLines(store, project)).toEqual({ settled: [], outOfScope: [] });
+  });
+
+  it('"Bring back" in the strip refused at giving it back leaves the strip, and pressing it again finishes it with no Out of scope line left', async () => {
+    const { store, project, content, open } = await app();
+    const ticket = await store.createTicket(project, ticketInput(TICKET));
+    await store.claimTicket(ticket.id);
+    await open({ project, ticket: String(ticket.id.number) });
+    await fromMenu(content(), 'Leave out of scope…');
+    await click(confirmBox() as HTMLElement, 'Leave out of scope');
+    await vi.waitFor(() => expect(stripOf(content())).not.toBeNull());
+    vi.spyOn(store, 'releaseTicket').mockRejectedValueOnce(refused());
+
+    await click(stripOf(content()) as HTMLElement, 'Bring back');
+    await vi.waitFor(() => expect(refusalOf(content())).toContain('HTTP 403'));
+    expect(await store.getTicket(ticket.id)).toMatchObject({ state: 'open', assignee: 'ada-example' });
+    expect(text(unfinishedOf(content())?.querySelector('p'))).toBe('“Bring back” did not finish. Press it again to finish it.');
+    await click(stripOf(content()) as HTMLElement, 'Bring back');
+
+    await isFreeAgain(store, content, ticket.id);
+    expect(await mapLines(store, project)).toEqual({ settled: [], outOfScope: [] });
+    expect([stripOf(content()), unfinishedOf(content())]).toEqual([null, null]);
+  });
+
+  it.each([
+    ['deleting the answer', 'deleteAnswer'],
+    ['reopening', 'reopenTicket'],
+    ['giving it back', 'releaseTicket'],
+  ] as const)('removing an answer of a settled ticket refused at %s is finished by "Remove answer" again, with no second decision', async (_step, step) => {
+    const { store, project, content, open } = await app();
+    const { ticket } = await settledTicket(store, project);
+    vi.spyOn(store, step).mockRejectedValueOnce(refused());
+    await open({ project, ticket: String(ticket.id.number) });
+
+    await askToRemoveAnswer(questionRows(content())[0]);
+    await click(confirmBox() as HTMLElement, 'Remove answer');
+    await vi.waitFor(() => expect(refusalOf(content())).toContain('HTTP 403'));
+    expect(text(unfinishedOf(content())?.querySelector('p'))).toBe('“Remove answer” did not finish. Press it again to finish it.');
+    await click(unfinishedOf(content()) as HTMLElement, 'Remove answer');
+
+    await isFreeAgain(store, content, ticket.id);
+    expect((await store.listAnswers(ticket.id)).map(({ text: words }) => words)).toEqual(['Sample answer 2.']);
+    expect(await store.listDecisions(ticket.id)).toHaveLength(1);
+    expect(await mapLines(store, project)).toEqual({ settled: [], outOfScope: [] });
+  });
+
+  it('leaving out refused at the close keeps the ticket open; leaving it out again writes no second Out of scope line', async () => {
+    const { store, project, content, open } = await app();
+    const ticket = await store.createTicket(project, ticketInput(TICKET));
+    vi.spyOn(store, 'closeTicket').mockRejectedValueOnce(refused());
+    await open({ project, ticket: String(ticket.id.number) });
+
+    await fromMenu(content(), 'Leave out of scope…');
+    await click(confirmBox() as HTMLElement, 'Leave out of scope');
+    await vi.waitFor(() => expect(refusalOf(content())).toContain('HTTP 403'));
+    expect((await store.getTicket(ticket.id)).state).toBe('open');
+    expect(stripOf(content())).toBeNull();
+    await fromMenu(content(), 'Leave out of scope…');
+    await click(confirmBox() as HTMLElement, 'Leave out of scope');
+
+    await vi.waitFor(() => expect(heading(content())).toEqual([TICKET, 'Left out of scope']));
+    expect(await mapLines(store, project)).toEqual({ settled: [], outOfScope: [`${TICKET} (#${ticket.id.number})`] });
+    expect(stripOf(content())).not.toBeNull();
+  });
+
+  it('a ticket left out while the list cannot be read again keeps its strip, greyed until GitHub answers, then "Bring back" works', async () => {
+    const { store, project, content, open } = await app();
+    const ticket = await store.createTicket(project, ticketInput(TICKET));
+    await open({ project, ticket: String(ticket.id.number) });
+    await fromMenu(content(), 'Leave out of scope…');
+    const lists = vi.spyOn(store, 'listTickets').mockRejectedValue(new StoreError('backend', 'gh: error connecting to api.github.com'));
+
+    await click(confirmBox() as HTMLElement, 'Leave out of scope');
+    await vi.waitFor(() => expect(readError(content())).not.toBeNull());
+    expect((await mapLines(store, project)).outOfScope).toEqual([`${TICKET} (#${ticket.id.number})`]);
+    expect(greyedWithReason(stripOf(content()) as HTMLElement, 'Bring back')).toBe(NEEDS_CONNECTION);
+
+    lists.mockRestore();
+    await tryAgain(content());
+    await vi.waitFor(() => expect(readError(content())).toBeNull());
+    expect(heading(content())).toEqual([TICKET, 'Left out of scope']);
+    expect(greyedWithReason(stripOf(content()) as HTMLElement, 'Bring back')).toBe('');
+    await click(stripOf(content()) as HTMLElement, 'Bring back');
+
+    await isFreeAgain(store, content, ticket.id);
+    expect(await mapLines(store, project)).toEqual({ settled: [], outOfScope: [] });
+  });
+
+  it('a project closed during the visit greys "Bring back" in the strip and on the card, and "Reopen ticket", each with the reason', async () => {
+    const { store, project, grillo, ptys, content, open } = await app();
+    const { ticket: settled } = await settledTicket(store, project);
+    const ticket = await store.createTicket(project, ticketInput('Sample ticket 2'));
+    await open({ project, ticket: String(ticket.id.number) });
+    await fromMenu(content(), 'Leave out of scope…');
+    await click(confirmBox() as HTMLElement, 'Leave out of scope');
+    await vi.waitFor(() => expect(stripOf(content())).not.toBeNull());
+
+    await store.archiveProject(project);
+    // Any agent that goes quiet has the page read the list again.
+    await grillo.invoke('agents:start', { kind: 'grilling', folder: FOLDER, firstMessage: 'Sample message.', title: 'Sample tab' });
+    vi.useFakeTimers();
+    await agentGoesQuiet(ptys[0]);
+
+    await vi.waitFor(() => expect(greyedWithReason(stripOf(content()) as HTMLElement, 'Bring back')).toBe(CLOSED_REASON));
+    expect(greyedWithReason(detailCard(content()), 'Bring back')).toBe(CLOSED_REASON);
+    expect(greyedWithReason(stripOf(content()) as HTMLElement, 'Hide this message')).toBe('');
+    await openTicket(content(), TICKET);
+    expect(greyedWithReason(detailCard(content()), 'Reopen ticket')).toBe(CLOSED_REASON);
+    expect((await store.getTicket(settled.id)).state).toBe('closed');
+  });
+
+  it('a ticket somebody else brought back and took during the visit loses the strip, so nobody can take it from them', async () => {
+    const { store, project, grillo, ptys, content, open } = await app();
+    const ticket = await store.createTicket(project, ticketInput(TICKET));
+    await open({ project, ticket: String(ticket.id.number) });
+    await fromMenu(content(), 'Leave out of scope…');
+    await click(confirmBox() as HTMLElement, 'Leave out of scope');
+    await vi.waitFor(() => expect(stripOf(content())).not.toBeNull());
+
+    await store.reopenTicket(ticket.id);
+    await store.sendTicket(ticket.id, 'ben-example');
+    // Any agent that goes quiet has the page read the list again.
+    await grillo.invoke('agents:start', { kind: 'grilling', folder: FOLDER, firstMessage: 'Sample message.', title: 'Sample tab' });
+    vi.useFakeTimers();
+    await agentGoesQuiet(ptys[0]);
+
+    await vi.waitFor(() => expect(heading(content())).toEqual([TICKET, 'With ben-example']));
+    expect(stripOf(content())).toBeNull();
+    expect((await store.getTicket(ticket.id)).assignee).toBe('ben-example');
   });
 });
 
@@ -1865,7 +2194,7 @@ describe('the tickets screen: archived project and what it cannot read', () => {
     expect(content().querySelector('.tickets-screen > .note')).toBeNull();
     expect(questionRows(content())).toHaveLength(2);
     const card = detailCard(content());
-    for (const label of ['⋯', 'Send to someone…', 'Take for later', 'Answer now', 'Other ways to answer', 'Change', 'Undo']) {
+    for (const label of ['⋯', 'Send to someone…', 'Take for later', 'Answer now', 'Other ways to answer', 'Change', ANSWER_MENU_1]) {
       expect(greyedWithReason(card, label), label).toBe(CLOSED_REASON);
     }
     expect(texts(card.querySelectorAll('button:not(:disabled)'))).toEqual([]);
@@ -1880,6 +2209,8 @@ describe('the tickets screen: archived project and what it cannot read', () => {
     const { store, project, content, open } = await app();
     const tickets = await ownList(store, project);
     await store.createAnswer(tickets.closed.id, { question: `Q${tickets.closed.id.number}.1`, text: 'Typed answer.', sources: [], via: null, fromComment: null });
+    await store.createAnswer(tickets.untagged.id, { question: `Q${tickets.untagged.id.number}.1`, text: 'Typed answer.', sources: [], via: null, fromComment: null });
+    await store.mergeTicket(tickets.untagged.id, tickets.anyone.id);
     await store.archiveProject(project);
 
     await open({ project, ticket: String(tickets.held.id.number) });
@@ -1887,8 +2218,12 @@ describe('the tickets screen: archived project and what it cannot read', () => {
     await openTicket(content(), 'Sample ticket 1');
     for (const label of ['⋯', 'Send to someone…', 'Give back', 'Answer now', 'Other ways to answer', 'Change']) expect(greyedWithReason(detailCard(content()), label), label).toBe(CLOSED_REASON);
     await openTicket(content(), 'Sample ticket 7');
-    expect(greyedWithReason(detailCard(content()), 'Undo')).toBe(CLOSED_REASON);
-    // With no action row the reason sits under the status line.
+    for (const label of ['Reopen ticket', ANSWER_MENU_1]) expect(greyedWithReason(detailCard(content()), label), label).toBe(CLOSED_REASON);
+    expect(text(detailCard(content()).querySelector(':scope > .actions + p.reason'))).toBe(CLOSED_REASON);
+    expect(actionLines(content())).toBeNull();
+    // A merged ticket has no action row: the reason sits under the status line.
+    await open({ project, ticket: String(tickets.untagged.id.number) });
+    expect(greyedWithReason(detailCard(content()), ANSWER_MENU_1)).toBe(CLOSED_REASON);
     expect(text(detailCard(content()).querySelector(':scope > .tk-status + p.reason'))).toBe(CLOSED_REASON);
   });
 
@@ -2700,7 +3035,7 @@ describe('the tickets screen: never a blank or dead page', () => {
     expect(greyedWithReason(title, 'Add ticket')).toBe(NEEDS_CONNECTION);
     expect(greyedWithReason(bannerNamed(content(), 'not recorded yet') as HTMLElement, 'Record them')).toBe(NEEDS_CONNECTION);
     const card = detailCard(content());
-    for (const label of ['⋯', 'Send to someone…', 'Take for later', 'Answer now', 'Other ways to answer', 'Change', 'Undo']) {
+    for (const label of ['⋯', 'Send to someone…', 'Take for later', 'Answer now', 'Other ways to answer', 'Change', ANSWER_MENU_1]) {
       expect(greyedWithReason(card, label), label).toBe(NEEDS_CONNECTION);
     }
     await openTicket(content(), 'Sample ticket 5');

@@ -4,7 +4,10 @@
  * be opened already filtered, ticket-filters.ts), then per ticket its questions with their
  * answered state and source, its subjects with "Change" (subjects.ts), one action row (action-row.ts: Answer now, Take
  * for later, Give back, Send to someone, Take it over, under the store's claim rule) that starts with the "⋯" menu of
- * the rare actions (more-menu.ts), and Undo on a recorded answer. A refused action is explained right under the buttons.
+ * the rare actions (more-menu.ts), and "Remove answer…" in the "⋯" of a recorded answer. A settled ticket offers
+ * "Reopen ticket" and a left-out one "Bring back"; leaving a ticket out asks first and leaves a strip above the list that
+ * offers "Bring back" for the rest of the visit (way-back.ts, way-back-words.ts). A way back that fails halfway keeps its
+ * button, which finishes it. A refused action is explained right under the buttons.
  * "Add ticket" and "Edit the ticket…" open one plain form in place of the ticket card (ticket-form.ts).
  * Two banners above the list (banners.ts): "Sort tickets by subject" starts the sorting agent and follows it to its
  * result, and "Record them" starts the agent that turns members' GitHub comments into answers and says what came of it.
@@ -28,9 +31,9 @@ import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import { AGENT_SCREEN, noProjectLine } from '../../app/navigation';
 import type { ScreenParams } from '../../app/screens';
 import { asSentence } from '../../../shared/store';
-import { badge, button, dialog, pageTitle } from '../../theme/components';
+import { badge, button, dialog, iconButton, pageTitle } from '../../theme/components';
 import { copyButton } from '../../theme/copy-button';
-import { openPopover } from '../../theme/overlays';
+import { openConfirmBox, openMenu, openPopover, openUndoStrip, popoverHost } from '../../theme/overlays';
 import {
   closeAsOutOfScope,
   declaredDomains,
@@ -46,7 +49,6 @@ import {
   messageOf,
   note,
   subjectTags,
-  textField,
   type Content,
 } from '../map/view';
 import { OWN_TIME_SCREEN } from '../own-time/agent-panel';
@@ -73,7 +75,21 @@ import { changesNothing, CLOSED_PROJECT, lockAll, lockControl, NEEDS_CONNECTION,
 import { buildingCard, firstReadFailed, laterReadFailed, loadingFrame, nothingMineCard } from './page-states';
 import { filtersFrom, isFiltered, NO_FILTERS, opensSettled } from './ticket-filters';
 import { createFolding, focusPlace, focusSearch, keepPlace, needBadge, shownGroups, ticketList } from './ticket-list';
-import { firstTicket, groupTickets, isLeftOut, openBlockersOf, type GroupId } from './ticket-groups';
+import { firstTicket, groupTickets, isLeftOut, isMerged, openBlockersOf, type GroupId } from './ticket-groups';
+import { reopenAsFree, removeAnswer } from './way-back';
+import {
+  BRING_BACK_HINT,
+  BRING_BACK_LABEL,
+  KEEP_ANSWER_LABEL,
+  LEAVE_OUT_LABEL,
+  leaveOutWords,
+  leftOutStrip,
+  REMOVE_ANSWER_LABEL,
+  removeAnswerWords,
+  REOPEN_HINT,
+  REOPEN_LABEL,
+  unfinishedWords,
+} from './way-back-words';
 import { agentsIn, projectAgents } from '../../project-summary/agents';
 import { ticketsBuilt } from '../../project-summary/reading';
 import { answerFacts, holderWords, leftOutReason, lostRace, noDiscussionWords, recordedFact, statusLine, waitingCount, waitingOn, type LostRace } from './ticket-words';
@@ -121,6 +137,20 @@ interface Sent {
   /** Who had it before: null when it was free. */
   from: Login | null;
   note: string;
+}
+
+/** A way back that failed halfway: the button it was, and its writes, which finish it when run again. */
+interface Unfinished {
+  label: string;
+  run: () => Promise<void>;
+}
+
+/** The ticket left out last on this visit, which the strip above the list offers to bring back. */
+interface LeftOut {
+  ticket: number;
+  title: string;
+  /** The list on show when it was left out: until a later read replaces it, the list cannot know it is left out. */
+  readBefore: TicketsView | null;
 }
 
 /** How an action reports a refusal. */
@@ -226,6 +256,10 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   let actionError: string | null = null;
   let refusal: Refusal | null = null;
   let sent: Sent | null = null;
+  /** Shown above the list from leaving a ticket out until it is hidden or used; kept for this visit only. */
+  let leftOut: LeftOut | null = null;
+  /** The ways back that failed halfway on this visit, by ticket number: the same button finishes each. */
+  const unfinished = new Map<number, Unfinished>();
   /** The way answered last on this laptop; null until the person picks one. */
   let answerWay: AnswerWay | null = null;
   const keeper = createHangingKeeper();
@@ -432,15 +466,6 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     }
   }
 
-  /** A write on one ticket, then a fresh read. */
-  function write(work: () => Promise<unknown>): Promise<void> {
-    return act(async (project) => {
-      await work();
-      editor = null;
-      await reload(project);
-    });
-  }
-
   /**
    * A write that returns its ticket (Take for later, Give back, Send, a tag change): once it succeeded the ticket shows
    * at once, and the list is read again in the background, whose failure shows above the list and leaves the shown
@@ -539,6 +564,66 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
       }
     }
     await reload(project);
+  }
+
+  // ---------- The ways back ----------
+
+  /**
+   * A way back (Reopen ticket, Bring back, Remove answer): its writes, then a fresh read. Until every write went through
+   * the ticket keeps it as unfinished, so pressing the same button again finishes it; a ticket brought back takes the
+   * strip that offered it away.
+   */
+  function wayBack(ticket: Ticket, label: string, run: () => Promise<void>): Promise<void> {
+    const { number } = ticket.id;
+    return act(async (project) => {
+      unfinished.set(number, { label, run });
+      await run();
+      unfinished.delete(number);
+      if (label === BRING_BACK_LABEL && leftOut?.ticket === number) leftOut = null;
+      await reload(project);
+    });
+  }
+
+  /** "Reopen ticket" on a settled ticket, "Bring back" on a left-out one: reopened, then given back, so it is Free. */
+  function reopen(ticket: Ticket, label: string): Promise<void> {
+    return wayBack(ticket, label, () => reopenAsFree(store, ticket.id));
+  }
+
+  /** "Bring back" in the strip: the ticket opens beside the list, so a refusal shows on its own card. */
+  function bringBackFromStrip(number: number): void {
+    const ticket = phase.name === 'ready' ? phase.view.tickets.find(({ id }) => id.number === number) : undefined;
+    if (ticket === undefined) return;
+    if (selected !== number || form !== null) select(ticket);
+    void reopen(ticket, BRING_BACK_LABEL);
+  }
+
+  /** "Leave out of scope…" asks first, naming the ticket; the reason is optional and shows under the map's Out of scope. */
+  function confirmLeaveOut(ticket: Ticket): void {
+    const why = el('textarea', '');
+    const field = el('label', 'field', [el('span', '', ['Why? ', el('span', 'muted', ['(optional)'])]), why]);
+    openConfirmBox({ ...leaveOutWords(ticket), field, confirmLabel: LEAVE_OUT_LABEL, onConfirm: () => void leaveOut(ticket, why.value) });
+  }
+
+  /** The line under Out of scope, then the close; the strip then offers "Bring back" for the rest of the visit. */
+  function leaveOut(ticket: Ticket, why: string): Promise<void> {
+    return act(async (project) => {
+      const outcome = await closeAsOutOfScope(store, ticket, why);
+      leftOut = { ticket: ticket.id.number, title: ticket.title, readBefore: phase.name === 'ready' ? phase.view : null };
+      await afterClose(project, outcome);
+    });
+  }
+
+  /** "Remove answer…" asks first: what goes back to "To answer", whether the ticket stops being settled, what source stays. */
+  function confirmRemoveAnswer(ticket: Ticket, question: QuestionView, answerId: string, line: AnswerLine | null): void {
+    const map = phase.name === 'ready' ? phase.view.map : null;
+    const settled = ticket.state === 'closed' && !isMerged(ticket) && !isLeftOut(ticket, map);
+    openConfirmBox({
+      ...removeAnswerWords({ ticket: ticket.title, question: question.text, settled, line }),
+      cancelLabel: KEEP_ANSWER_LABEL,
+      confirmLabel: REMOVE_ANSWER_LABEL,
+      danger: true,
+      onConfirm: () => void wayBack(ticket, REMOVE_ANSWER_LABEL, () => removeAnswer(store, ticket.id, answerId, { settled })),
+    });
   }
 
   function select(ticket: Ticket): void {
@@ -688,20 +773,6 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     return {
       el: dialog({ title: `Merge ${ticket.title}`, body, actions }),
       controls: [into.input, ...actions],
-    };
-  }
-
-  function outOfScopeEditor(ticket: Ticket): Editor {
-    const why = textField('Why it is out of scope (optional)');
-    const actions = editorActions(
-      'Close as out of scope',
-      () => void act(async (project) => afterClose(project, await closeAsOutOfScope(store, ticket, why.input.value))),
-      true,
-    );
-    const hint = el('p', 'small muted', [`${ticket.title} closes with no decision and a line under Out of scope.`]);
-    return {
-      el: dialog({ title: `Close ${ticket.title} as out of scope`, body: [hint, why.root], actions }),
-      controls: [why.input, ...actions],
     };
   }
 
@@ -874,7 +945,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
       onChangeSubjects: () => changeOpener?.click(),
       onCopyLink: () => copyPhoneLink(ticket),
       onMerge: () => openEditor(() => mergeEditor(latest(ticket), phase.name === 'ready' ? phase.view : view)),
-      onLeaveOut: () => openEditor(() => outOfScopeEditor(latest(ticket))),
+      onLeaveOut: () => confirmLeaveOut(latest(ticket)),
     });
   }
 
@@ -917,7 +988,31 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     const actions = actionsOf(ticket, view, kind, answered);
     const underRow = actions.findIndex((part) => part.classList.contains('actions')) + 1;
     const lines = lostRaceOf(ticket, view) === null && lockOf(view) === null ? actions.slice(underRow) : [];
-    return [...actions.slice(0, underRow), ...refusalNote(ticket, view), ...lines];
+    return [...actions.slice(0, underRow), ...refusalNote(ticket, view), ...unfinishedNote(ticket, null), ...lines];
+  }
+
+  /**
+   * A settled ticket's "Reopen ticket" or a left-out one's "Bring back", why its last press did not go through, then the
+   * line saying what it does; a merged ticket has no row (undoing a merge is not offered here).
+   */
+  function closedActions(ticket: Ticket, view: TicketsView): HTMLElement[] {
+    if (isMerged(ticket)) return [...refusalNote(ticket, view), ...unfinishedNote(ticket, null)];
+    const leftOutNow = isLeftOut(ticket, view.map);
+    const label = leftOutNow ? BRING_BACK_LABEL : REOPEN_LABEL;
+    const press = button(label, { disabled: busy, onClick: () => void reopen(ticket, label) });
+    const lines = lockOf(view) === null ? [el('p', 'hint', [leftOutNow ? BRING_BACK_HINT : REOPEN_HINT])] : [];
+    return [el('div', 'actions', [press]), ...refusalNote(ticket, view), ...unfinishedNote(ticket, label), ...lines];
+  }
+
+  /**
+   * A way back on this ticket that failed halfway: it says so, with the same button to finish it, unless the card already
+   * offers that button (`own`).
+   */
+  function unfinishedNote(ticket: Ticket, own: string | null): HTMLElement[] {
+    const left = unfinished.get(ticket.id.number);
+    if (left === undefined || left.label === own) return [];
+    const again = button(left.label, { small: true, disabled: busy, onClick: () => void wayBack(ticket, left.label, left.run) });
+    return [note([el('p', '', [unfinishedWords(left.label)]), el('div', 'actions', [again])], 'warn')];
   }
 
   /** The words of the last refusal on this ticket when it lost a race, or null. */
@@ -962,14 +1057,37 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     return chip;
   }
 
-  /** The answer as body text, then who gave it, how and when, with its source codes; null when it says nothing more. */
-  function answerParts(ticket: Ticket, question: QuestionView, view: TicketsView): { parts: HTMLElement[]; line: AnswerLine | null } {
+  /**
+   * The answer as body text, then who gave it, how and when, with its source codes and the "⋯" holding "Remove answer…";
+   * null when it says nothing more.
+   */
+  function answerParts(ticket: Ticket, question: QuestionView, number: number, view: TicketsView): { parts: HTMLElement[]; line: AnswerLine | null } {
     const answer = question.answer;
     if (answer === null) return { parts: [el('p', 'tk-prov', ['Answered; the answer could not be read.'])], line: null };
     const line = answerLine(answer, view.sources);
     const said = withDots(answerFacts(line, view).map(factSpan));
     const chips = line.sources.map((code) => sourceChip(code, ticket.id.project));
-    return { parts: [el('p', 'tk-answer', [line.text]), el('p', 'tk-prov', [...said, ...chips])], line };
+    const more = typeof answer.id === 'string' ? [answerMenu(ticket, question, answer.id, number, line)] : [];
+    return { parts: [el('p', 'tk-answer', [line.text]), el('p', 'tk-prov', [...said, ...chips, ...more])], line };
+  }
+
+  /** The "⋯" on an answer line (prototype states settled and remove-answer), kept open across redraws by the keeper. */
+  function answerMenu(ticket: Ticket, question: QuestionView, answerId: string, number: number, line: AnswerLine): HTMLElement {
+    const name = `More actions for the answer to question ${number}`;
+    const opener = iconButton('⋯', { name, small: true, quiet: true, disabled: busy });
+    opener.title = `${REMOVE_ANSWER_LABEL}…`;
+    return keeper.host(
+      `${ticket.id.number}:answer:${question.code}`,
+      opener,
+      (from, onClose) =>
+        openMenu(from, {
+          name,
+          align: 'right',
+          onClose,
+          items: [{ label: `${REMOVE_ANSWER_LABEL}…`, danger: true, onSelect: () => confirmRemoveAnswer(latest(ticket), question, answerId, line) }],
+        }),
+      () => popoverHost(opener, 'menu'),
+    );
   }
 
   /** "What was said (word for word)": the discussions of one question, kept open across redraws. */
@@ -990,18 +1108,15 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     return details;
   }
 
-  function questionItem(ticket: Ticket, question: QuestionView, discussions: Discussion[], view: TicketsView): HTMLElement {
+  /** One question, `number` counted from 1 in the card's order. */
+  function questionItem(ticket: Ticket, question: QuestionView, number: number, discussions: Discussion[], view: TicketsView): HTMLElement {
     const head = el('div', 'tk-q', [el('p', 'tk-q-text', [question.text]), question.answered ? badge('Answered', 'ok') : badge('To answer')]);
     const parts: HTMLElement[] = [head];
     let line: AnswerLine | null = null;
     if (question.answered) {
-      const answer = answerParts(ticket, question, view);
+      const answer = answerParts(ticket, question, number, view);
       line = answer.line;
       parts.push(...answer.parts);
-      const answerId = question.answer?.id;
-      if (answerId !== undefined) {
-        head.append(button('Undo', { small: true, disabled: busy, onClick: () => void write(() => store.deleteAnswer(ticket.id, answerId)) }));
-      }
     }
     const own = discussions.filter((discussion) => discussion.question === question.code);
     if (own.length > 0) parts.push(saidDetails(question.code, SAID, own, view));
@@ -1018,7 +1133,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     const parts: HTMLElement[] = [
       questions.length === 0
         ? el('p', 'small muted', ['This ticket has no questions.'])
-        : el('ol', 'tk-questions', questions.map((question) => questionItem(ticket, question, discussions, view))),
+        : el('ol', 'tk-questions', questions.map((question, index) => questionItem(ticket, question, index + 1, discussions, view))),
     ];
     if (elsewhere.length > 0) parts.push(saidDetails(ELSEWHERE_KEY, SAID_ELSEWHERE, elsewhere, view));
     return parts;
@@ -1077,7 +1192,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
       ...leftOutNote(ticket, view),
       ...waitsNote(ticket, view),
     ];
-    parts.push(...(kind === null ? refusalNote(ticket, view) : actionsWithRefusal(ticket, view, kind, answered)), ...sentNoteOf(ticket, view), ...copiedNote(ticket));
+    parts.push(...(kind === null ? closedActions(ticket, view) : actionsWithRefusal(ticket, view, kind, answered)), ...sentNoteOf(ticket, view), ...copiedNote(ticket));
     if (editor) {
       editor.controls.forEach((control) => (control.disabled = busy || control.dataset['off'] === 'true'));
       parts.push(editor.el);
@@ -1157,6 +1272,37 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     });
   }
 
+  /**
+   * Prototype state `undo-strip`: right after a ticket was left out, "“…” is left out of scope." with "Bring back" and ×
+   * to hide it, above the list for the rest of the visit. A press that failed leaves it, so it can be pressed again.
+   * It shows only while the ticket is still left out (or no list was read since), or its own "Bring back" did not
+   * finish: a ticket somebody else brought back (and maybe took) never offers it, which would give their ticket back.
+   */
+  function leftOutStripOf(view: TicketsView): HTMLElement | null {
+    if (leftOut === null) return null;
+    const { ticket, title, readBefore } = leftOut;
+    const now = view.tickets.find(({ id }) => id.number === ticket);
+    const stillLeftOut = view === readBefore || (now !== undefined && isLeftOut(now, view.map));
+    if (!stillLeftOut && unfinished.get(ticket)?.label !== BRING_BACK_LABEL) return null;
+    const host = el('div', '');
+    const strip = openUndoStrip({
+      within: host,
+      message: leftOutStrip(title),
+      undoLabel: BRING_BACK_LABEL,
+      onUndo: () => bringBackFromStrip(ticket),
+      onHide: () => {
+        leftOut = null;
+        draw();
+      },
+    });
+    const bringBack = strip.root.querySelector<HTMLButtonElement>('button.btn');
+    if (bringBack !== null) {
+      bringBack.disabled = busy;
+      if (lockOf(view) !== null) lockControl(bringBack, ADD_REASON_ID);
+    }
+    return host;
+  }
+
   function doneNote(project: ProjectId): HTMLElement {
     const parts: Content[] = [el('span', 'fill', [prdWriter === null ? MAP_DONE : `${MAP_DONE} ${WRITING_PRD}`])];
     if (prdWriter !== null) {
@@ -1224,6 +1370,8 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     parts.push(...answersBanners(view));
     const sortNote = sortingBanner(project, view);
     if (sortNote) parts.push(sortNote);
+    const strip = leftOutStripOf(view);
+    if (strip) parts.push(strip);
     // A project closed meanwhile takes no new ticket and no edit.
     if (view.project.archived) form = null;
     if (form !== null) {
