@@ -5,10 +5,13 @@ import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { AgentInfo } from '../../shared/agents';
 import type { GrilloApi } from '../../shared/ipc';
 import type { GitStatus, IdentityResult, LaptopDetails, LaptopReport, ToolStatus } from '../../shared/tools';
+import * as settingsScreen from '../screens/settings/index';
 import * as setupCheck from '../screens/setup-check/index';
 import { MAX_SHOWN_CHIPS } from './agents-row';
-import { registerScreens, type ScreenModule, type ScreenRegistry } from './screens';
+import { FAILED_START_NOTE } from './navigation';
+import { registerScreens, type ScreenModule, type ScreenRegistry, type ShellContext } from './screens';
 import { createShell, type Shell } from './shell';
+import { SLOW_START_MS } from './start-panel';
 
 const SETUP_FINISHED = 'setupFinished';
 
@@ -34,6 +37,22 @@ const MEMBER: IdentityResult = { ok: true, identity: { login: 'member-a', name: 
 
 type Handler = (payload: unknown) => unknown;
 
+/** Every later start that is not ready: a row not fine, no internet, or a check that failed or timed out. */
+const FAILING_STARTS: Array<[string, Record<string, Handler>]> = [
+  ['Claude Code is missing', { 'tools:details': () => laptop({ ...ALL_GREEN, claude: missing }) }],
+  ['gh is missing', { 'tools:details': () => laptop({ ...ALL_GREEN, gh: missing, githubReach: 'not-checked' }) }],
+  ['Claude Code is signed out', { 'tools:details': () => laptop({ ...ALL_GREEN, claude: signedOut }) }],
+  ['gh is signed out', { 'tools:details': () => laptop({ ...ALL_GREEN, gh: signedOut, githubReach: 'not-checked' }) }],
+  // A laptop that passed before Git was checked: the shared ready rule now holds it back until Git is installed.
+  ['Git is missing, all else passing', { 'tools:details': () => laptop({ ...ALL_GREEN, git: NO_GIT }) }],
+  ['GitHub cannot be reached', { 'tools:details': () => laptop({ ...ALL_GREEN, githubReach: 'unreachable' }) }],
+  // Every row really checked, as "Open Grillo" asks: a command that ran out of time is not a pass, whatever the rows say.
+  ['a check ran out of time, all else passing', { 'tools:details': () => laptop({ ...ALL_GREEN, failures: [{ check: 'claude', command: 'claude --version' }] }) }],
+  ['the check is refused', { 'tools:details': () => Promise.reject(new Error('made-up failure')) }],
+  ['the check gives no answer', { 'tools:details': () => null }],
+  ['the check answers in the wrong shape', { 'tools:details': () => laptop({ claude: ready } as LaptopReport) }],
+];
+
 /** A stand-in for `window.grillo` whose settings outlive a restart, so one fake can play several starts of Grillo. */
 function fakeGrillo(stored: Record<string, unknown>, overrides: Record<string, Handler> = {}) {
   const handlers: Record<string, Handler> = {
@@ -58,8 +77,19 @@ function fakeGrillo(stored: Record<string, unknown>, overrides: Record<string, H
     if (!handler) throw new Error(`No fake for ${channel}`);
     return handler(payload);
   });
-  const grillo = { invoke, on: vi.fn(() => () => undefined) } as unknown as GrilloApi;
-  return { grillo, calls: (channel: string) => invoke.mock.calls.filter(([name]) => name === channel) };
+  const listeners = new Map<string, Set<(payload: unknown) => void>>();
+  const on = vi.fn((channel: string, listener: (payload: unknown) => void) => {
+    const set = listeners.get(channel) ?? new Set();
+    listeners.set(channel, set.add(listener));
+    return () => set.delete(listener);
+  });
+  const grillo = { invoke, on } as unknown as GrilloApi;
+  return {
+    grillo,
+    calls: (channel: string) => invoke.mock.calls.filter(([name]) => name === channel),
+    /** Main pushing an event to the window. */
+    emit: (channel: string, payload: unknown) => listeners.get(channel)?.forEach((listener) => listener(payload)),
+  };
 }
 
 /** A promise the test settles by hand, for an answer that must stay pending. */
@@ -103,11 +133,15 @@ const openScreen = (root: HTMLElement) => root.querySelector('.page-head h3')?.t
 const headerButton = (root: HTMLElement, label: string) =>
   [...root.querySelectorAll<HTMLElement>('.app-header button')].find((candidate) => candidate.textContent === label) as HTMLElement;
 const checkingNote = (root: HTMLElement) => root.querySelector('main [role="status"]');
+/** Each row of the start panel: its name and its word. */
+const startRows = (root: HTMLElement) =>
+  [...root.querySelectorAll('main .start-ticks > li')].map((row) => [row.firstElementChild?.textContent, row.lastElementChild?.textContent?.replace('✓', '')]);
 
 afterEach(() => {
   shells.splice(0).forEach((shell) => shell.dispose());
   document.body.replaceChildren();
   document.head.replaceChildren();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -146,15 +180,22 @@ describe('which screen Grillo opens on', () => {
     expect(activeTab(root)).toBeUndefined();
   });
 
-  it('opens Projects on a later start when every check passes, showing a checking note and never Setup meanwhile', async () => {
+  it('opens Projects on a later start when every check passes, showing the calm start panel and never Setup meanwhile', async () => {
     const check = deferred<LaptopDetails>();
     const modules = screens();
     const fake = fakeGrillo({ [SETUP_FINISHED]: true }, { 'tools:details': () => check.promise });
     const root = startGrillo(modules.registry, fake.grillo);
     await flush();
 
-    expect(checkingNote(root)?.textContent).toBe('Checking your setup…');
-    expect(checkingNote(root)?.classList.contains('card')).toBe(true);
+    expect(checkingNote(root)?.querySelector('h3')?.textContent).toBe('Opening Grillo…');
+    expect(startRows(root)).toEqual([
+      ['Claude Code', 'Checking…'],
+      ['GitHub', 'Checking…'],
+      ['Git', 'Checking…'],
+    ]);
+    // The panel stands alone under the logo and the name: no Help, no Settings, no agents row.
+    expect(headerButton(root, 'Settings').hidden).toBe(true);
+    expect(root.querySelector<HTMLElement>('nav.agents-row')?.hidden).toBe(true);
     expect(activeTab(root)).toBeUndefined();
     expect(openScreen(root)).toBeUndefined();
     expect(modules.setup.mount).not.toHaveBeenCalled();
@@ -190,18 +231,7 @@ describe('which screen Grillo opens on', () => {
     expect(modules.setup.mount).not.toHaveBeenCalled();
   });
 
-  it.each<[string, Record<string, Handler>]>([
-    ['Claude Code is missing', { 'tools:details': () => laptop({ ...ALL_GREEN, claude: missing }) }],
-    ['gh is missing', { 'tools:details': () => laptop({ ...ALL_GREEN, gh: missing, githubReach: 'not-checked' }) }],
-    ['Claude Code is signed out', { 'tools:details': () => laptop({ ...ALL_GREEN, claude: signedOut }) }],
-    ['gh is signed out', { 'tools:details': () => laptop({ ...ALL_GREEN, gh: signedOut, githubReach: 'not-checked' }) }],
-    // A laptop that passed before Git was checked: the shared ready rule now holds it back until Git is installed.
-    ['Git is missing, all else passing', { 'tools:details': () => laptop({ ...ALL_GREEN, git: NO_GIT }) }],
-    ['GitHub cannot be reached', { 'tools:details': () => laptop({ ...ALL_GREEN, githubReach: 'unreachable' }) }],
-    ['the check is refused', { 'tools:details': () => Promise.reject(new Error('made-up failure')) }],
-    ['the check gives no answer', { 'tools:details': () => null }],
-    ['the check answers in the wrong shape', { 'tools:details': () => laptop({ claude: ready } as LaptopReport) }],
-  ])('opens Setup on a later start when %s, and keeps the setting', async (_case, overrides) => {
+  it.each<[string, Record<string, Handler>]>(FAILING_STARTS)('opens Setup on a later start when %s, and keeps the setting', async (_case, overrides) => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const modules = screens();
     const stored = { [SETUP_FINISHED]: true };
@@ -263,6 +293,289 @@ describe('which screen Grillo opens on', () => {
 
     expect(modules.project.mount).not.toHaveBeenCalled();
     expect(modules.setup.mount).not.toHaveBeenCalled();
+  });
+});
+
+const PROJECT_1 = 'example-org/sample-project-1';
+const PROJECT_2 = 'example-org/sample-project-2';
+/** The store opening a project: it answers for exactly the project it was asked about. */
+const storeOpens: Handler = (payload) => ({ ok: true, value: { id: (payload as unknown[])[0], name: 'Sample project', archived: false } });
+const LAST_PLACE = 'lastPlace';
+
+/** The made-up screens plus a stand-in Settings page. */
+function screensWithSettings() {
+  const modules = screens();
+  const settings = screen('settings');
+  return { ...modules, settings, registry: registry(modules.setup, modules.project, modules.map, settings) };
+}
+/** The context a screen was mounted with, its latest mount first. */
+const mountedContext = (module: { mount: Mock<ScreenModule['mount']> }) => module.mount.mock.calls.at(-1)?.[2] as ShellContext;
+
+describe('a later start, row by row', () => {
+  it('fills each row the moment its own check finishes, while the others are still checked', async () => {
+    const check = deferred<LaptopDetails>();
+    const fake = fakeGrillo({ [SETUP_FINISHED]: true }, { 'tools:details': () => check.promise });
+    const root = startGrillo(screens().registry, fake.grillo);
+    await flush();
+
+    fake.emit('tools:row-checked', { check: 'claude', state: 'fine' });
+    expect(startRows(root)).toEqual([
+      ['Claude Code', 'Connected'],
+      ['GitHub', 'Checking…'],
+      ['Git', 'Checking…'],
+    ]);
+
+    fake.emit('tools:row-checked', { check: 'git', state: 'fine' });
+    fake.emit('tools:row-checked', { check: 'gh', state: 'not-connected' });
+    expect(startRows(root)).toEqual([
+      ['Claude Code', 'Connected'],
+      ['GitHub', 'Not connected'],
+      ['Git', 'Installed'],
+    ]);
+  });
+
+  it.each<[string, unknown]>([
+    ['nothing', null],
+    ['a word', 'gh'],
+    ['a list', [{ check: 'gh', state: 'fine' }]],
+    ['an unknown row', { check: 'svn', state: 'fine' }],
+    ['an unknown state', { check: 'gh', state: 'great' }],
+    ['no state', { check: 'gh' }],
+  ])('leaves the rows as they are when main tells %s', async (_case, payload) => {
+    const check = deferred<LaptopDetails>();
+    const fake = fakeGrillo({ [SETUP_FINISHED]: true }, { 'tools:details': () => check.promise });
+    const root = startGrillo(screens().registry, fake.grillo);
+    await flush();
+
+    fake.emit('tools:row-checked', payload);
+
+    expect(startRows(root).map(([, word]) => word)).toEqual(['Checking…', 'Checking…', 'Checking…']);
+  });
+
+  it('says a slow start is slow only after five seconds, and Skip to Settings opens Settings at once, never replaced by the check', async () => {
+    vi.useFakeTimers();
+    const check = deferred<LaptopDetails>();
+    const modules = screensWithSettings();
+    const stored = { [SETUP_FINISHED]: true, [LAST_PLACE]: { project: PROJECT_1, page: 'map' } };
+    const root = startGrillo(modules.registry, fakeGrillo(stored, { 'tools:details': () => check.promise, 'store:getProject': storeOpens }).grillo);
+    const slow = () => root.querySelector<HTMLElement>('main .start-slow');
+
+    await vi.advanceTimersByTimeAsync(SLOW_START_MS - 1);
+    expect(slow()?.hidden).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(slow()?.hidden).toBe(false);
+    expect(slow()?.querySelector('p')?.textContent).toBe('This is taking longer than usual.');
+    const skip = slow()?.querySelector('button');
+    expect(skip?.textContent).toBe('Skip to Settings');
+
+    skip?.click();
+    expect(modules.settings.mount).toHaveBeenCalledTimes(1);
+    expect(modules.settings.mount.mock.calls[0][1]).toEqual({});
+    expect(root.querySelector('main .start-panel')).toBeNull();
+
+    check.resolve(laptop(ALL_GREEN));
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(modules.map.mount).not.toHaveBeenCalled();
+    expect(modules.project.mount).not.toHaveBeenCalled();
+    expect(modules.settings.mount).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('where a passing later start opens', () => {
+  it('opens the remembered project on its remembered page', async () => {
+    const modules = screens();
+    const stored = { [SETUP_FINISHED]: true, [LAST_PLACE]: { project: PROJECT_1, page: 'map' } };
+    const root = startGrillo(modules.registry, fakeGrillo(stored, { 'store:getProject': storeOpens }).grillo);
+    await flush();
+
+    expect(modules.map.mount).toHaveBeenCalledTimes(1);
+    expect(modules.map.mount.mock.calls[0][1]).toEqual({ project: PROJECT_1 });
+    expect(activeTab(root)).toBe('Map');
+    expect(modules.project.mount).not.toHaveBeenCalled();
+  });
+
+  it("opens the project's first page there is when the remembered page does not exist", async () => {
+    const modules = screens();
+    const stored = { [SETUP_FINISHED]: true, [LAST_PLACE]: { project: PROJECT_1, page: 'people' } };
+    startGrillo(modules.registry, fakeGrillo(stored, { 'store:getProject': storeOpens }).grillo);
+    await flush();
+
+    expect(modules.map.mount.mock.calls[0]?.[1]).toEqual({ project: PROJECT_1 });
+  });
+
+  it.each<[string, Record<string, unknown>, Record<string, Handler>]>([
+    ['nothing is remembered', {}, {}],
+    ['the setting holds text', { [LAST_PLACE]: `${PROJECT_1} map` }, {}],
+    ['the setting holds a list', { [LAST_PLACE]: [PROJECT_1, 'map'] }, {}],
+    ['the setting has no project', { [LAST_PLACE]: { page: 'map' } }, {}],
+    ['the project has no owner', { [LAST_PLACE]: { project: 'sample-project-1', page: 'map' } }, {}],
+    ['the project holds a line break', { [LAST_PLACE]: { project: 'example-org/sample\nproject', page: 'map' } }, {}],
+    ['the page is not in the navigation row', { [LAST_PLACE]: { project: PROJECT_1, page: 'settings' } }, {}],
+    ["the page is an agent's page", { [LAST_PLACE]: { project: PROJECT_1, page: 'agent-tab' } }, {}],
+    [
+      'the setting cannot be read',
+      { [LAST_PLACE]: { project: PROJECT_1, page: 'map' } },
+      {
+        'settings:get': (payload) =>
+          (payload as { key: string }).key === LAST_PLACE ? Promise.reject(new Error('made-up read failure')) : true,
+      },
+    ],
+    ['the store refuses the project', { [LAST_PLACE]: { project: PROJECT_1, page: 'map' } }, { 'store:getProject': () => ({ ok: false, error: { kind: 'not-found', message: 'made-up' } }) }],
+    ['the store answers for another project', { [LAST_PLACE]: { project: PROJECT_1, page: 'map' } }, { 'store:getProject': () => ({ ok: true, value: { id: PROJECT_2 } }) }],
+    ['the store call fails', { [LAST_PLACE]: { project: PROJECT_1, page: 'map' } }, { 'store:getProject': () => Promise.reject(new Error('made-up failure')) }],
+  ])('opens the project list when %s', async (_case, remembered, overrides) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const modules = screens();
+    startGrillo(modules.registry, fakeGrillo({ [SETUP_FINISHED]: true, ...remembered }, { 'store:getProject': storeOpens, ...overrides }).grillo);
+    await flush();
+
+    expect(modules.project.mount).toHaveBeenCalledTimes(1);
+    expect(modules.map.mount).not.toHaveBeenCalled();
+    expect(modules.setup.mount).not.toHaveBeenCalled();
+  });
+
+  it('keeps a page the member opened while the remembered project is being looked up', async () => {
+    const lookup = deferred<unknown>();
+    const modules = screens();
+    const stored = { [SETUP_FINISHED]: true, [LAST_PLACE]: { project: PROJECT_1, page: 'map' } };
+    const root = startGrillo(modules.registry, fakeGrillo(stored, { 'store:getProject': () => lookup.promise }).grillo);
+    await flush();
+
+    shells[0].navigate('projects');
+    lookup.resolve({ ok: true, value: { id: PROJECT_1 } });
+    await flush();
+
+    expect(modules.project.mount).toHaveBeenCalledTimes(1);
+    expect(modules.map.mount).not.toHaveBeenCalled();
+    expect(openScreen(root)).toBe('projects');
+  });
+});
+
+describe('where the member left off', () => {
+  it("is stored when the project or page changes, never for an agent's page, forgotten on the project list, and opened by the next start", async () => {
+    const stored: Record<string, unknown> = { [SETUP_FINISHED]: true };
+    const fake = fakeGrillo(stored, { 'store:getProject': storeOpens });
+    startGrillo(screens().registry, fake.grillo);
+    await flush();
+    // Nothing was remembered and the project list opened: nothing to write.
+    expect(fake.calls('settings:set')).toEqual([]);
+
+    shells[0].navigate('map', { project: PROJECT_1 });
+    await flush();
+    expect(stored[LAST_PLACE]).toEqual({ project: PROJECT_1, page: 'map' });
+
+    shells[0].navigate('agent-tab', { agentId: 'a1' });
+    shells[0].navigate('map');
+    await flush();
+    expect(fake.calls('settings:set')).toHaveLength(1);
+
+    shells[0].navigate('projects');
+    await flush();
+    expect(stored[LAST_PLACE]).toBeNull();
+
+    shells[0].navigate('map', { project: PROJECT_2 });
+    await flush();
+    expect(stored[LAST_PLACE]).toEqual({ project: PROJECT_2, page: 'map' });
+
+    const next = screens();
+    startGrillo(next.registry, fake.grillo);
+    await flush();
+    expect(next.map.mount.mock.calls[0]?.[1]).toEqual({ project: PROJECT_2 });
+    expect(next.project.mount).not.toHaveBeenCalled();
+  });
+});
+
+describe('a later start that is not ready, where Settings exists', () => {
+  it.each<[string, Record<string, Handler>]>(FAILING_STARTS)('opens Settings with the failed-start note when %s, never set-up', async (_case, overrides) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const modules = screensWithSettings();
+    const stored = { [SETUP_FINISHED]: true };
+    startGrillo(modules.registry, fakeGrillo(stored, overrides).grillo);
+    await flush();
+
+    expect(modules.settings.mount).toHaveBeenCalledTimes(1);
+    expect(modules.settings.mount.mock.calls[0][1]).toEqual(FAILED_START_NOTE);
+    expect(modules.setup.mount).not.toHaveBeenCalled();
+    expect(modules.project.mount).not.toHaveBeenCalled();
+    expect(stored[SETUP_FINISHED]).toBe(true);
+  });
+
+  it('goes on from that Settings to where the member left off, once, and only while that Settings is open', async () => {
+    const modules = screensWithSettings();
+    const stored = { [SETUP_FINISHED]: true, [LAST_PLACE]: { project: PROJECT_1, page: 'map' } };
+    const fake = fakeGrillo(stored, { 'tools:details': () => laptop({ ...ALL_GREEN, claude: signedOut }), 'store:getProject': storeOpens });
+    startGrillo(modules.registry, fake.grillo);
+    await flush();
+    const failedStart = mountedContext(modules.settings);
+
+    failedStart.continueStart?.();
+    failedStart.continueStart?.();
+    await flush();
+    expect(modules.map.mount).toHaveBeenCalledTimes(1);
+    expect(modules.map.mount.mock.calls[0][1]).toEqual({ project: PROJECT_1 });
+
+    // Settings opened by the member, and a Settings the member has left, never move them.
+    shells[0].navigate('settings');
+    const opened = mountedContext(modules.settings);
+    opened.continueStart?.();
+    failedStart.continueStart?.();
+    await flush();
+    expect(modules.map.mount).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a page the member opened from that Settings before Grillo went on', async () => {
+    const lookup = deferred<unknown>();
+    const modules = screensWithSettings();
+    const stored = { [SETUP_FINISHED]: true, [LAST_PLACE]: { project: PROJECT_1, page: 'map' } };
+    const fake = fakeGrillo(stored, { 'tools:details': () => laptop({ ...ALL_GREEN, git: NO_GIT }), 'store:getProject': () => lookup.promise });
+    const root = startGrillo(modules.registry, fake.grillo);
+    await flush();
+
+    mountedContext(modules.settings).continueStart?.();
+    shells[0].navigate('projects');
+    lookup.resolve({ ok: true, value: { id: PROJECT_1 } });
+    await flush();
+
+    expect(modules.map.mount).not.toHaveBeenCalled();
+    expect(openScreen(root)).toBe('projects');
+  });
+
+  it('shows the real Settings with the sentence and the help line, no button that signs in or installs, and goes on by itself after Check again passes', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const modules = screens();
+    const settings = { ...settingsScreen, mount: vi.fn(settingsScreen.mount) };
+    let report: LaptopReport = { ...ALL_GREEN, gh: signedOut, githubReach: 'not-checked' };
+    const stored = { [SETUP_FINISHED]: true, [LAST_PLACE]: { project: PROJECT_1, page: 'map' } };
+    const fake = fakeGrillo(stored, {
+      'tools:details': () => laptop(report),
+      'tools:check': () => report,
+      'store:getProject': storeOpens,
+      'transcription:check-model-update': () => ({ status: 'up-to-date' }),
+    });
+    const root = startGrillo(registry(modules.setup, modules.project, modules.map, settings), fake.grillo);
+    await flush();
+
+    const note = root.querySelector('main .start-reason');
+    expect(note?.textContent).toBe('GitHub is not connected any more. Grillo opens your projects again when it is. Nothing is lost: your answers are kept on GitHub.');
+    expect(note?.querySelector('strong')?.textContent).toBe('GitHub is not connected any more.');
+    expect(note?.getAttribute('role')).toBe('alert');
+    const gitHubRow = [...root.querySelectorAll('main .status-list li')].find((row) => row.querySelector('strong')?.textContent === 'GitHub');
+    expect(gitHubRow?.textContent).toContain('Open a terminal and run sample sign-in, then press Check again.');
+    const laptopButtons = [...root.querySelectorAll('main .status-list button')].map((button) => button.textContent);
+    expect(laptopButtons).toEqual(['Check again']);
+    expect([...root.querySelectorAll('main button')].map((button) => button.textContent).filter((text) => /sign|install|log in/i.test(text ?? ''))).toEqual([]);
+    expect(modules.map.mount).not.toHaveBeenCalled();
+
+    report = ALL_GREEN;
+    [...root.querySelectorAll<HTMLButtonElement>('main button')].find((button) => button.textContent === 'Check again')?.click();
+    await flush();
+
+    expect(modules.map.mount).toHaveBeenCalledTimes(1);
+    expect(modules.map.mount.mock.calls[0][1]).toEqual({ project: PROJECT_1 });
+    expect(activeTab(root)).toBe('Map');
   });
 });
 

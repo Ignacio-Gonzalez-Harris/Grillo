@@ -39,6 +39,8 @@ import {
 } from './screens';
 import { createAgentsRow, meetingView, type ActiveTab } from './agents-row';
 import { createNeedsYou, isNextWaitingKey } from './needs-you';
+import { createPlaceMemory, placeToOpen } from './last-place';
+import { createStartPanel, type StartPanel } from './start-panel';
 import { chooseStartScreen } from './start-up';
 import { createUpdatePill } from './update-pill';
 
@@ -70,18 +72,6 @@ const TICKET_NUMBER = /^[1-9]\d*$/;
 /** The headers that show the member's name, Help and Settings. */
 const WITH_MEMBER: ReadonlySet<HeaderVariant> = new Set(['app', 'project']);
 
-/** The calm note a later start shows while the setup check runs (prototype `screen-setup-check`, state `start-check`). */
-function startCheckNote(): HTMLElement {
-  const text = document.createElement('span');
-  text.className = 'muted';
-  text.textContent = 'Checking your setup…';
-  const note = document.createElement('div');
-  note.className = 'card';
-  note.setAttribute('role', 'status');
-  note.append(text);
-  return note;
-}
-
 function emptyState(title: string): HTMLElement {
   const message = document.createElement('p');
   message.className = 'muted';
@@ -98,8 +88,11 @@ function emptyState(title: string): HTMLElement {
  * ones that ended by themselves (`agents:exited`) and who hears the meeting (`session:changed`). The recording band sits
  * above the header; the closed-project and approval banners sit under it. Nothing ever covers the page to offer an update.
  *
- * The first screen is chosen by `chooseStartScreen`. Any screen opened before that answer, such as a tab the member
- * pressed while the check runs, wins over it, so nobody is pulled off a screen they chose.
+ * The first screen is chosen by `chooseStartScreen`, under the calm panel of a later start. Any screen opened before
+ * that answer, such as Settings from "Skip to Settings" or a page opened while the check runs, wins over it, so nobody
+ * is pulled off a screen they chose. Settings opened by a failed start goes on, once every row is fine, to where the
+ * member left off: the last project and navigation page, remembered on this laptop each time a page of the navigation
+ * row opens (and forgotten when the project list opens).
  *
  * The current project is the one the member opened last in this window: the last screen opened with
  * `{ project }`, or the one a screen says it shows (`showProject`). The header's project button names it, and the
@@ -135,12 +128,17 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   /** What the page title row shows now, so it is drawn again only when that changes: a new link would lose the focus. */
   let titleShown = '';
   let disposed = false;
+  /** The calm panel of a later start, while it stands in the content area before the first screen. */
+  let startPanel: StartPanel | null = null;
+  /** The count of the Settings screen a failed start opened (`openedScreens`); null when none is open. */
+  let failedStartSettings: number | null = null;
+  const places = createPlaceMemory(grillo);
 
   const openSettings = (): void => navigate(screens.has(SETTINGS_SCREEN) ? SETTINGS_SCREEN : SETUP_CHECK_SCREEN);
   const openAgent = (agentId: string): void => navigate(AGENT_SCREEN, { agentId });
   const needsYou = createNeedsYou(openAgent);
   // The update pill names the agents a restart closes: those of the agent runtime's list.
-  const updatePill = createUpdatePill({ grillo, openAgents: () => agents });
+  const updatePill = createUpdatePill({ grillo, openAgents: () => agents, openProject: () => (headerVariant() === 'project' ? project : null) });
   const header = createHeader(
     {
       openProjects: () => navigate(PROJECT_SCREEN),
@@ -298,6 +296,14 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
         headerRequest = request;
         drawHeader();
       },
+      continueStart() {
+        if (opened !== openedScreens || opened !== failedStartSettings || disposed) return;
+        failedStartSettings = null;
+        void placeToOpen(grillo, places, (screenId) => screens.has(screenId)).then(({ screenId, params }) => {
+          // The member may have left Settings meanwhile: then the page they chose stays.
+          if (opened === openedScreens && !disposed) navigate(screenId, params);
+        });
+      },
     };
   }
 
@@ -307,6 +313,8 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
 
   /** The header the open screen asks for, whether or not there is a project to name. */
   function askedVariant(): HeaderVariant {
+    // The calm panel of a later start stands alone, under the logo and the name.
+    if (startPanel !== null && current.screenId === NO_SCREEN) return 'first-run';
     return (
       headerRequest?.variant ??
       (firstRun && current.screenId === START_SCREEN ? 'first-run' : headerOf(current.screenId, screens.get(current.screenId)))
@@ -433,6 +441,13 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     };
   }
 
+  /** A page of the navigation row in an open project is where the member is now; the project list forgets it. */
+  function rememberPlace(screenId: string): void {
+    const item = navItemOf(screenId, screens.get(screenId));
+    if (isProjectPage(item) && project !== null && screens.has(screenId)) places.remember({ project, page: item });
+    else if (screenId === PROJECT_SCREEN) places.remember(null);
+  }
+
   function navigate(screenId: string, params: ScreenParams = {}): void {
     // Help speaks of the page it opened over: a new page closes it.
     help.close();
@@ -446,8 +461,11 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     ticketShown = undefined;
     if (screenId !== START_SCREEN) firstRun = false;
     awaitingFirstScreen = false;
+    startPanel?.dispose();
+    startPanel = null;
     screenNamedProject = false;
     followProject(params['project']);
+    rememberPlace(screenId);
     content.replaceChildren();
     agentsRow.setActive(activeTabFor(screenId, params));
     navRow.pageOpened();
@@ -504,12 +522,21 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   drawHeader();
   const stopScreens = [...screens.values()].flatMap((screen) => screen.start?.(contextOf(screen)) ?? []);
 
-  void chooseStartScreen(grillo, () => {
-    if (awaitingFirstScreen) content.replaceChildren(startCheckNote());
+  void chooseStartScreen(grillo, {
+    showChecking() {
+      if (!awaitingFirstScreen) return;
+      startPanel = createStartPanel({ skipToSettings: openSettings });
+      content.replaceChildren(startPanel.root);
+      drawHeader();
+    },
+    showRow: (check, word) => startPanel?.showRow(check, word),
+    hasScreen: (screenId) => screens.has(screenId),
+    places,
   }).then((start) => {
     if (!awaitingFirstScreen) return;
     firstRun = start.firstRun;
-    navigate(start.screenId);
+    navigate(start.screenId, start.params);
+    if (start.screenId === SETTINGS_SCREEN) failedStartSettings = openedScreens;
   });
 
   return {
@@ -518,6 +545,8 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     dispose() {
       disposed = true;
       awaitingFirstScreen = false;
+      startPanel?.dispose();
+      startPanel = null;
       stopListening();
       stopHearingEnds();
       document.removeEventListener('keydown', nextWaiting);

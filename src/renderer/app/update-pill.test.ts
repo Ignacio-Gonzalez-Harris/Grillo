@@ -320,6 +320,19 @@ describe('the update pill in the header', () => {
       expect(pillShown(root)).toBe('Restart to update');
     });
 
+    it('says Grillo opens again on this project when a project is open', async () => {
+      const fake = fakeGrillo({ 'agents:list': () => OPEN_AGENTS, 'updates:get-state': () => ({ ...OFFER, phase: 'ready' }) });
+      const root = await startOnMap(fake.grillo);
+      shells[0].navigate('map', { project: PROJECT });
+      await flush();
+      await openCard(root);
+
+      cardButton(root, 'Restart to install')?.click();
+      await flush();
+
+      expect(confirmBox()?.textContent).toContain('What they have already recorded is kept. Grillo opens again by itself, on this project.');
+    });
+
     it('restarts on Restart now, and names a single agent in the singular', async () => {
       const fake = fakeGrillo({ 'agents:list': () => OPEN_AGENTS.slice(1), 'updates:get-state': () => ({ ...OFFER, phase: 'ready' }) });
       const root = await startOnMap(fake.grillo);

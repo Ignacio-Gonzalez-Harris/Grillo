@@ -165,11 +165,24 @@ its own sign-in, and runs no sign-in and no installer.
   row. Pressing **Open Grillo** stores `setupFinished` in the app data folder's `settings.json` and opens Projects. A
   setting that cannot be read, or holds anything but `true`, counts as a first launch, and so does the first start of
   a member who used Grillo before this setting existed.
-- **Every later start** runs the same laptop check while the screen says "Checking your setup…". A ready laptop (see
-  How Grillo checks this laptop: both tools connected, Git installed, GitHub reached) opens Projects. Anything else
-  opens "Set up Grillo", which shows what is wrong; that includes a check that itself fails and no internet. **A laptop
-  that passed before Git was checked, and has no Git, now opens on "Set up Grillo"**: its Git row says where to get
-  Git. The setting stays stored, so the next passing start opens Projects again.
+- **Every later start** runs the same laptop check under a calm panel, "Opening Grillo…", with the three rows Claude
+  Code, GitHub and Git under the first-run header. Each row fills in the moment its own check finishes ("Checking…",
+  then "Connected" or "Installed" with a tick, or what is not fine); main tells each row on the event
+  `tools:row-checked` (`{ check, state }`). After five seconds the panel adds "This is taking longer than usual." and
+  **Skip to Settings**, which opens Settings at once; the check's answer then never moves you.
+- **A passing start** (every row really checked and fine: the same rule as "Open Grillo", so a command that ran out of
+  time is not a pass) opens where you left off: the last open project on its last navigation page. With nothing
+  remembered it opens Projects. A remembered page that does not exist (yet) opens the project's first page that does;
+  a project the store no longer opens, and a remembered value Grillo cannot read, open Projects.
+- **A start that is not fine opens Settings**, never "Set up Grillo": one sentence above the list says what is not
+  fine, such as "**GitHub is not connected any more.** Grillo opens your projects again when it is. Nothing is lost:
+  your answers are kept on GitHub.", and the row shows its one help line. No internet and a check that failed or ran
+  out of time show the same error card as the set-up page, with their own sentence. Nothing signs in or installs.
+  Once **Check again** finds every row fine, Grillo goes on by itself to where you left off. The setting stays stored.
+- **Where you left off** is stored as `lastPlace` in the app data folder's `settings.json`:
+  `{ "project": "<owner>/<repo>", "page": "<navigation page>" }`, written each time a page of the navigation row opens in
+  a project (`home`, `tickets`, `map`, `meeting`, `prd` or `people`; answering a ticket counts as `tickets`). An
+  agent's page is never remembered. Opening Projects sets it to `null`. To start on Projects, delete it.
 - **A tab you press while the check runs** stays open: the check's answer does not move you.
 - **To see "Set up Grillo" again**, start over as a first launch; the same rows are also on the Settings page.
 - **To start over as a first launch**, close Grillo and delete `setupFinished` from `settings.json`.
@@ -258,7 +271,8 @@ Grillo only checks. It runs no sign-in and no installer, and every command below
   A `gh auth status` that never answers counts as "could not be reached" too: with no stored sign-in gh answers at
   once, so it was waiting for GitHub. Claude Code's status is read from the laptop alone and does not need the internet.
 - **This laptop is ready** when both tools are installed and signed in, Git is installed and GitHub was reached. This
-  one rule decides "Ready" on the Settings page, "Open Grillo" on "Set up Grillo", and where a later start opens.
+  one rule decides "Ready" on the Settings page. "Open Grillo" on "Set up Grillo" and where a later start opens also
+  ask that every row was really checked: no command ran out of time.
 - **A check that runs out of time is named.** A command stopped at the 15-second limit is listed with its check and
   its exact command line, such as gh and `gh auth status --hostname github.com --active`, for Technical details.
 - **Details to copy for help.** Grillo can hand over a short text: the Grillo version, the operating system with its
@@ -1869,7 +1883,9 @@ the update pill in the header and the small card under it.
   - Downloading: a bar with the percent (no time left), "You can keep working. Nothing restarts until you say so.",
     **Stop the download** (the offer goes back to available) and **Hide** (the pill stays).
   - Ready: **Restart to install**. With agents open, a confirm box first names each agent the restart closes (one
-    still working says so), with **Not yet** and **Restart now**; with none open Grillo restarts at once.
+    still working says so), with **Not yet** and **Restart now**; with none open Grillo restarts at once. With a
+    project open the box ends "Grillo opens again by itself, on this project.", since a later start opens where you
+    left off.
 - **Found before the window was ready.** Grillo may find a version before its window is listening. So the window also
   asks for the current state when it starts, and takes the Updates choice again whenever the offer changes and on
   every page opened, so a choice changed on the Settings page is followed from the next page on.

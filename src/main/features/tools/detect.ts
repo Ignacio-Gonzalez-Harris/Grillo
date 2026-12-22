@@ -5,6 +5,8 @@ import type {
   GitHubReach,
   GitStatus,
   LaptopReport,
+  RowCheckState,
+  RowChecked,
   ToolGuidance,
   ToolName,
   ToolStatus,
@@ -187,23 +189,44 @@ export interface ToolChecker {
   checkTools(options?: CheckToolsOptions): Promise<LaptopReport>;
 }
 
+/** A tool's row by the shared ready rule: installed, and signed in where GitHub (for gh) answered. */
+function toolRowState(status: ToolStatus, reached: boolean): RowCheckState {
+  if (!status.installed) return 'not-installed';
+  return status.signedIn && reached ? 'fine' : 'not-connected';
+}
+
 export function createToolChecker({
   runner,
   now = Date.now,
   platform = process.platform,
+  onRowChecked,
 }: {
   runner: ProcessRunner;
   now?: () => number;
   platform?: NodeJS.Platform;
+  /** Hears each row the moment its own check finishes, so a screen can fill the rows one by one. */
+  onRowChecked?: (row: RowChecked) => void;
 }): ToolChecker {
   let cached: { at: number; report: Promise<LaptopReport> } | undefined;
+
+  /** Tells `onRowChecked` how one row came out; a listener that fails never fails the check. */
+  function told<T>(answer: Promise<T>, rowOf: (value: T) => RowChecked): Promise<T> {
+    return answer.then((value) => {
+      try {
+        onRowChecked?.(rowOf(value));
+      } catch (error) {
+        console.warn('Grillo could not tell how one row of the laptop check came out.', error);
+      }
+      return value;
+    });
+  }
 
   async function check(): Promise<LaptopReport> {
     const asked = { claude: watched(runner, 'claude'), gh: watched(runner, 'gh'), git: watched(runner, 'git') };
     const [claude, gh, git] = await Promise.all([
-      probe(asked.claude.runner, CLAUDE),
-      probe(asked.gh.runner, GH),
-      probeGit(asked.git.runner, platform),
+      told(probe(asked.claude.runner, CLAUDE), ({ status }) => ({ check: 'claude', state: toolRowState(status, true) })),
+      told(probe(asked.gh.runner, GH), ({ status, signIn }) => ({ check: 'gh', state: toolRowState(status, signIn?.githubReach === 'reached') })),
+      told(probeGit(asked.git.runner, platform), ({ installed }) => ({ check: 'git', state: installed ? 'fine' : 'not-installed' })),
     ]);
     return {
       claude: claude.status,
