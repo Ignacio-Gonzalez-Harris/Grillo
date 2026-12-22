@@ -52,7 +52,7 @@ const isText = (value: unknown): value is string => typeof value === 'string';
 const span = (className: string, children: Content): HTMLSpanElement => element('span', [className], children);
 
 /** Words quoted from the store, as a reader sees them: trimmed, without the lines Grillo hides. */
-const quoted = (text: string): string => `“${withoutHiddenLines(text).trim()}”`;
+export const quoted = (text: string): string => `“${withoutHiddenLines(text).trim()}”`;
 
 function actions(buttons: HTMLElement[]): HTMLSpanElement {
   return element('span', ['actions'], buttons);
@@ -74,18 +74,18 @@ async function sourceWords(code: string, deps: CodeCardDeps): Promise<CardWords>
   };
 }
 
-function isQuestion(value: unknown): value is Question {
+export function isQuestion(value: unknown): value is Question {
   const question = value as Partial<Record<keyof Question, unknown>> | null;
   return isText(question?.code) && isText(question.text);
 }
 
-function isAnswer(value: unknown): value is Answer {
+export function isAnswer(value: unknown): value is Answer {
   const answer = value as Partial<Record<keyof Answer, unknown>> | null;
   return isText(answer?.question) && isText(answer.who) && isText(answer.when) && isText(answer.text);
 }
 
 /** Whose answer it is: the members it names, else the person who recorded it. */
-function answeredBy(answer: Answer, members: readonly Member[]): string {
+export function answeredBy(answer: Answer, members: readonly Member[]): string {
   const from = Array.isArray(answer.answerFrom) ? answer.answerFrom.filter(isText) : [];
   const logins = from.length > 0 ? from : [answer.who];
   return logins.map((login) => nameOf(login, members)).join(' and ');

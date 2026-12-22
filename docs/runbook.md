@@ -1587,8 +1587,19 @@ this laptop). A screen may open it on another project. The document comes first;
 - **Three views:** **Document**, **Score 6.3** and **Sources (7)**. Document is the PRD itself at reading width with
   a **Contents** column that stays in view: each section with its mark in words ("8 of 10, Strong", Strong from 8,
   Needs work at 5 or below, Fair between), the section being read marked, a press jumps to it; under it the count of
-  statements without a source (a press jumps to the first) and of sources. Score is the score card (below); Sources
-  is the audit appendix, every code an anchor to its entry.
+  statements without a source (a press jumps to the first) and of sources. Score is the score card (below).
+- **Sources** (the audit appendix as cards): the tab counts the source codes the version on show cites, so an older
+  version shows its own. One card per source: its code, its kind in words ("A meeting", "An answer given in their own
+  time", "An email or pasted text", "A document"), who, when, where, the exact words and "Used by 3 statements" (the
+  statements of this version citing it). The sources of one meeting (the same session file in "where") share one card
+  that names the people who were there and lists each code with its words; the store still keeps one source per
+  answer. Words over 280 characters are cut; **Open the whole source** shows them all. An own-time answer has **Open
+  the ticket** instead. **Show where it is used** goes to the Document view at the first statement citing it. A code
+  the store cannot find shows a card that says so. The filters **All**, **Meetings**, **Own-time answers**, **Emails
+  and documents** and **Questions** each give their count and say what is shown. The sources are read in one go when
+  the view opens; under them, "Questions the PRD cites" shows four questions (ticket, question, who answered) and
+  **Show all** reads the other tickets, since each ticket is one read through GitHub. A ticket that cannot be read
+  says why on its card, with **Try again**. Hidden `[//]: # (grillo:…)` lines never show.
 - **Every code is a button.** `S4` opens a card under its sentence: the kind of source, who, where, when and the
   exact words. `Q1.2` shows the question, its ticket, and who answered it and when, by name, with **Open the
   question**. `no source` says nobody said it. Esc or a second press closes the card and the focus goes back to the
