@@ -293,6 +293,16 @@ export interface Score {
 }
 
 /**
+ * The last sorting of the tickets by subject, as the sorting agent records it in `.grillo/sorting.json`
+ * (docs/store-layout.md): when it ran, who ran it, and the members in the members file at that moment.
+ */
+export interface LastSorting {
+  sortedAt: IsoDateTime;
+  sortedBy: Login;
+  members: Login[];
+}
+
+/**
  * Why a PRD version was written, one fixed word (docs/store-layout.md, `prd/v<n>.md`): every question was answered
  * (`all-answered`), a member asked for a new one (`asked`), the sections were changed (`sections-changed`), or a
  * member said what was wrong with the PRD (`feedback`).

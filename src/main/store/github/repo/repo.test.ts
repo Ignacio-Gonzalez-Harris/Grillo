@@ -1357,3 +1357,32 @@ describe("GitHub repository backend: the members' dates", () => {
     expect(remoteJson(repository, '.grillo/members.json')).toEqual([{ login: 'ada-example', role: 'lead', domains: ['platform'] }]);
   });
 });
+
+describe('GitHub repository backend: the last sorting', () => {
+  const SORTED = { sortedAt: '2026-10-22T09:15:00.000Z', sortedBy: 'ada-example', members: ['ada-example'] };
+  const SORTING_FILE = '.grillo/sorting.json';
+
+  it('reads when, by whom and the members then from the file the sorting agent saved on main, and a later round from another laptop', async () => {
+    const { store, seed, github } = await setup();
+    seed(PROJECT, {}, undefined, { [SORTING_FILE]: `${JSON.stringify(SORTED, null, 2)}\n` });
+
+    await expect(store.getLastSorting(PROJECT)).resolves.toEqual(SORTED);
+
+    const again = { sortedAt: '2026-10-24T09:00:00.000Z', sortedBy: 'ben-example', members: ['ada-example', 'ben-example'] };
+    github.pushFromElsewhere(PROJECT, SORTING_FILE, JSON.stringify(again));
+    await expect(store.getLastSorting(PROJECT)).resolves.toEqual(again);
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ['no file: a project sorted before the file was kept', {}],
+    ['a file that is not JSON', { [SORTING_FILE]: '{ "sortedAt": ' }],
+    ['a file with a member that is no login', { [SORTING_FILE]: JSON.stringify({ ...SORTED, members: [7] }) }],
+    ['a file that says it ran after now', { [SORTING_FILE]: JSON.stringify({ ...SORTED, sortedAt: '2026-10-24T09:15:00.001Z' }) }],
+  ])('reads %s as not recorded, and fails nothing', async (_case, files) => {
+    const { store, seed } = await setup();
+    seed(PROJECT, {}, undefined, files);
+
+    await expect(store.getLastSorting(PROJECT)).resolves.toBeNull();
+    await expect(store.getProject(PROJECT)).resolves.toMatchObject({ id: PROJECT });
+  });
+});

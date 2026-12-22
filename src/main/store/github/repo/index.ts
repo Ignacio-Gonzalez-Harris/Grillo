@@ -42,6 +42,7 @@ import {
   GRILLO_LINE_START,
   holdsGrilloLine,
   holdsWhyLine,
+  lastSortingIn,
   parseMembers,
   parsePrdVersion,
   parseProjectName,
@@ -96,6 +97,7 @@ export const REPO_METHODS = [
   'createPrdVersion',
   'getPrdVersion',
   'listPrdVersions',
+  'getLastSorting',
   'getScore',
   'setScore',
 ] as const satisfies readonly StoreMethod[];
@@ -624,6 +626,10 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
         const numbers = numbersIn(await files.list(GRILLO_FILES.prd), 'v', '.md');
         return Promise.all(numbers.map((number) => listedVersionIn(files, number)));
       });
+    },
+
+    async getLastSorting(id) {
+      return lastSortingIn(await read(id, (files) => files.read(GRILLO_FILES.sorting)), now());
     },
 
     async getScore(id, number) {

@@ -106,6 +106,7 @@ export const STORE_METHODS = [
   'createPrdVersion',
   'getPrdVersion',
   'listPrdVersions',
+  'getLastSorting',
   'getScore',
   'setScore',
 ] as const satisfies readonly (keyof Store)[];

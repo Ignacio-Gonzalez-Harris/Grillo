@@ -7,7 +7,7 @@ import { accountNameIn, matchesPerson, searchResult, searchTextOf, typedAccountN
 import { checkPrdVersionWhy } from '../prd-version-why';
 import { checkSessionEnd } from '../session-end';
 import { checkAnswerFrom } from '../answer-from';
-import { GRILLO_LINE_START, holdsGrilloLine } from '../github/repo/records';
+import { GRILLO_LINE_START, holdsGrilloLine, lastSortingIn } from '../github/repo/records';
 import { TICKET_KINDS } from '../github/issues/bodies';
 import { checkProjectName } from '../project-name';
 import { readRecentProjects, recordRecentProject } from '../recent-projects';
@@ -103,6 +103,11 @@ export interface MemoryStore extends Store {
   addMemberComment(id: TicketId, author: Login, text: string): PickupComment;
   /** Stands in for someone adding another kind label to the ticket's issue on GitHub, so Grillo cannot read it. */
   addKindLabel(id: TicketId, kind: TicketKind): void;
+  /**
+   * Stands in for the sorting agent saving `.grillo/sorting.json` at the end of a round: the text is kept as written
+   * and read the way the GitHub backend reads the file, so a damaged one can be staged too.
+   */
+  writeSortingFile(project: ProjectId, text: string): void;
 }
 
 /** Made-up people and organisations only. */
@@ -178,6 +183,8 @@ interface ProjectRecord {
   sources: Source[];
   sessions: GrillingSession[];
   versions: PrdVersion[];
+  /** The text of `.grillo/sorting.json` as the sorting agent wrote it (`writeSortingFile`); null while there is none. */
+  sortingFile: string | null;
 }
 
 const clone = <T>(value: T): T => structuredClone(value);
@@ -424,6 +431,7 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       sources: [],
       sessions: [],
       versions: [],
+      sortingFile: null,
     };
     projects.set(record.id, record);
     return record;
@@ -1008,6 +1016,10 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       return clone(project(id).versions);
     },
 
+    async getLastSorting(id) {
+      return lastSortingIn(project(id).sortingFile, now());
+    },
+
     async getScore(id, number) {
       return clone(version(project(id), number).score);
     },
@@ -1030,6 +1042,10 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
     addKindLabel(id, kind) {
       const entry = project(id.project).tickets.get(id.number) ?? refuse('not-found', `No ticket ${id.number} in ${id.project}`);
       if (kind !== entry.ticket.kind && !entry.otherKinds.includes(kind)) entry.otherKinds.push(kind);
+    },
+
+    writeSortingFile(id, text) {
+      project(id).sortingFile = text;
     },
   };
 }
