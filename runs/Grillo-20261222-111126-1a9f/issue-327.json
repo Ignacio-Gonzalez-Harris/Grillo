@@ -1,0 +1,60 @@
+{
+  "run_id": "Grillo-20261222-111126-1a9f",
+  "issue": 327,
+  "title": "Change the PRD sections on the PRD page, with undo and a running summary",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T11:11:26Z",
+  "finished_at": "2026-12-22T12:14:07Z",
+  "outcome": "merged",
+  "pr": 416,
+  "summary": "Changing a running project's PRD sections moved to a 'PRD sections' page of the PRD screen: the shared row editor with Undo, Add a section, Reset to Grillo default, a running 'Your changes:' summary, and 'Save and write the PRD again', which starts one writer told the sections changed.",
+  "agents": [
+    {
+      "name": "dev-327",
+      "model": "opus",
+      "tokens_total": 351649,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-327-r1",
+      "model": "opus",
+      "tokens_total": 188256,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-327-r2",
+      "model": "opus",
+      "tokens_total": 182993,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-327-r3",
+      "model": "opus",
+      "tokens_total": 118243,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 2792,
+    "review_seconds": 889,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 3,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [
+    "Moving CSS rules out of a screen's scope lowers their specificity: check each moved rule against the screen's own rules on the same elements."
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/prd/",
+      "what": "Pressing 'Save and write the PRD again' while a PRD writer is already working starts a second writer, because 'Change the sections…' is not greyed while writing (the old editor behaved the same way).",
+      "why": "Two writers on one version.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

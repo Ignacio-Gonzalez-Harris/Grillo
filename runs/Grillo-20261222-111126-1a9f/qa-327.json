@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261222-111126-1a9f",
+  "issue": 327,
+  "title": "Change the PRD sections on the PRD page, with undo and a running summary",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 416,
+  "merged_at": "2026-12-22T12:14:00Z",
+  "merge_commit": "34b9e9dbec1346f4c28d7c95cb4035ce2891f424",
+  "seam": "src/renderer/screens/prd/sections/",
+  "story": "Changing a running project's PRD sections moved from the New project screen to a page of the PRD screen: More → Change the sections… (or Change the sections… on People) opens 'PRD sections', and PRD stays marked in the navigation. The rows are the same editor as the New project review (drag handle, Move up/Move down, × with Undo); around them are Add a section, Reset to Grillo default, a running 'Your changes:' summary, and 'Save and write the PRD again', which is greyed until something changed. The old 'Change the PRD structure' editor with 'Save and regenerate' is gone; the New project screen opened with a project now just starts the steps.",
+  "checks": [
+    {
+      "key": "prd/sections-open",
+      "criterion": "More → Change the sections… opens PRD sections with a way back, PRD stays marked, Save blocked until something changes",
+      "steps": "Open a made-up project that has at least one PRD version; open PRD; press More, then Change the sections…",
+      "expected": "A page titled 'PRD sections' with '← PRD', the PRD item still marked in the navigation, the project's sections as rows, 'Your changes: none yet', and 'Save and write the PRD again' greyed with 'No changes yet.' under it"
+    },
+    {
+      "key": "prd/sections-summary",
+      "criterion": "Add, rename, move by drag and by the row menu, remove and undo each change the summary at once",
+      "steps": "On PRD sections: press Add a section and type 'Waiting list'; rename the last section; drag one row by its ↕ handle onto another; focus another row's ↕, press Enter, ArrowDown, Enter; press × on 'Design system'; press Undo",
+      "expected": "After each step the 'Your changes:' line updates at once, e.g. '1 section added (Waiting list) · 1 removed (Design system) · 1 renamed (… to …) · 2 moved'; the removed row leaves '“Design system” is removed. It leaves the next PRD version. Earlier versions keep it.' with Undo; Undo puts it back; with the keyboard the focus stays on the moved row's handle"
+    },
+    {
+      "key": "prd/sections-save",
+      "criterion": "Saving writes the sections, starts exactly one writer with the kept renames, and returns to the PRD page",
+      "steps": "On PRD sections, rename one section and add one; press Save and write the PRD again once",
+      "expected": "Back on the PRD page with the bar 'Grillo is writing version N'; exactly one 'Interview · PRD' agent, whose first message is '/grillo-prd regenerate sections-changed renamed: [[\"old\",\"new\"]]'; opening PRD sections again shows the saved list"
+    },
+    {
+      "key": "prd/sections-cancel",
+      "criterion": "Cancel and ← PRD go back without saving",
+      "steps": "On PRD sections, change a name, then press Cancel; open it again, change a name, press ← PRD; open it again",
+      "expected": "Both go back to the PRD page; the list shown again is the one saved before, with 'Your changes: none yet'"
+    },
+    {
+      "key": "prd/sections-reset",
+      "criterion": "Reset to Grillo default asks before changes are replaced",
+      "steps": "On PRD sections, rename a section, then press Reset to Grillo default; press Keep my changes; press Reset to Grillo default again and Replace the sections",
+      "expected": "A question 'Replace your changes with the Grillo default sections?' that names the changes; Keep my changes changes nothing; Replace the sections shows the 13 default sections, with the summary counted against the list as it was loaded"
+    }
+  ],
+  "no_qa_reason": null
+}
