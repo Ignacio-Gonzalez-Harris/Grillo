@@ -19,7 +19,7 @@
 .meeting-page .step-body legend { padding: 0; margin-bottom: var(--space-2); font-weight: var(--font-weight-strong); }
 .meeting-page .step-body .choices { grid-template-columns: repeat(auto-fit, minmax(calc(var(--size-side-column) * 0.8), 1fr)); }
 .meeting-page .members > li { align-items: center; padding: var(--space-2) 0; flex-wrap: wrap; }
-.meeting-page .members .reason.full { flex-basis: 100%; margin: 0; }
+.meeting-page .members > li > .full { flex-basis: 100%; margin: 0; }
 .meeting-page .strong { font-weight: var(--font-weight-strong); }
 .meeting-page .field { display: grid; gap: var(--space-1); }
 .meeting-page .progress { width: 100%; height: var(--size-dot); accent-color: var(--color-accent); }

@@ -5,8 +5,9 @@
  * the project opened last on this laptop.
  *
  * The page holds nothing a meeting needs: the shell takes it down on every navigation, so the capture, the clocks and
- * the meeting agents live in the meeting controller, and the page only shows them. "Start a meeting" opens the meeting
- * agent's tab, starting the agent when none runs for this project, until the get-ready checklist takes its place.
+ * the meeting agents live in the meeting controller, and the page only shows them. "Start a meeting" fills the page
+ * with the get-ready checklist (./get-ready/), which starts the meeting and its agent behind it; with a meeting agent
+ * already running for this project and no checklist under way, it opens that agent's tab instead.
  */
 import './meeting.css';
 import type { Store } from '../../../main/store/store';
