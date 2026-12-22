@@ -82,12 +82,13 @@ afterEach(() => {
 });
 
 const helpButton = (root: HTMLElement) => [...root.querySelectorAll<HTMLButtonElement>('header button')].find((el) => el.textContent === 'Help') as HTMLButtonElement;
-const panel = (root: HTMLElement) => root.querySelector<HTMLElement>('.side-panel.help-panel');
-const panelTitle = (root: HTMLElement) => panel(root)?.querySelector('.side-panel-head h3')?.textContent;
+/** The Help panel: it opens on the window, fixed in view, beside the page. */
+const panel = () => document.querySelector<HTMLElement>('.side-panel.help-panel');
+const panelTitle = () => panel()?.querySelector('.side-panel-head h3')?.textContent;
 const content = (root: HTMLElement) => root.querySelector('main') as HTMLElement;
 
-function inPanel(root: HTMLElement, words: string): HTMLButtonElement {
-  const found = [...(panel(root)?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((el) => (el.querySelector('.entry-title')?.firstChild?.textContent ?? el.textContent) === words);
+function inPanel(words: string): HTMLButtonElement {
+  const found = [...(panel()?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((el) => (el.querySelector('.entry-title')?.firstChild?.textContent ?? el.textContent) === words);
   if (!found) throw new Error(`No "${words}" in the Help panel`);
   return found;
 }
@@ -98,8 +99,8 @@ function pressHelp(root: HTMLElement): void {
   helpButton(root).click();
 }
 
-const askLines = (root: HTMLElement) => [...(panel(root)?.querySelectorAll('.help-entry.ask p') ?? [])].map((p) => p.textContent);
-const standing = (root: HTMLElement) => panel(root)?.querySelector('.standing')?.textContent ?? '';
+const askLines = () => [...(panel()?.querySelectorAll('.help-entry.ask p') ?? [])].map((p) => p.textContent);
+const standing = () => panel()?.querySelector('.standing')?.textContent ?? '';
 
 /** Every store read Help or the header started has been answered or refused, and what follows from it has run. */
 async function storeSettled(invoke: Mock): Promise<void> {
@@ -117,17 +118,17 @@ describe('Help: the panel over the page', () => {
     content(root).scrollTop = 120;
 
     pressHelp(root);
-    expect(panelTitle(root)).toBe('Help');
-    expect(panel(root)?.contains(document.activeElement)).toBe(true);
+    expect(panelTitle()).toBe('Help');
+    expect(panel()?.contains(document.activeElement)).toBe(true);
 
-    panel(root)?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    expect(panel(root)).toBeNull();
+    panel()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(panel()).toBeNull();
     expect(document.activeElement).toBe(helpButton(root));
 
     pressHelp(root);
-    inPanel(root, 'Words Grillo uses').click();
-    (panel(root)?.querySelector('.chip-x') as HTMLButtonElement).click();
-    expect(panel(root)).toBeNull();
+    inPanel('Words Grillo uses').click();
+    (panel()?.querySelector('.chip-x') as HTMLButtonElement).click();
+    expect(panel()).toBeNull();
     expect(document.activeElement).toBe(helpButton(root));
 
     expect(tickets.mount).toHaveBeenCalledTimes(1);
@@ -144,13 +145,29 @@ describe('Help: the panel over the page', () => {
     pressHelp(root);
 
     shell?.navigate('settings');
-    expect(panel(root)).toBeNull();
+    expect(panel()).toBeNull();
     expect(helpButton(root).getAttribute('aria-expanded')).toBe('false');
 
     context?.openHelp?.();
-    expect(panelTitle(root)).toBe('How Grillo works');
+    expect(panelTitle()).toBe('How Grillo works');
     expect(helpButton(root).getAttribute('aria-expanded')).toBe('true');
     expect(settings.mount).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays in view as the whole window scrolls: from the top of the page down, never above the window', () => {
+    const root = start(registry(screen('map')), fakeGrillo().grillo);
+    shell?.navigate('map', { project: PROJECT });
+    const pageTop = vi.spyOn(root.querySelector('.page-area') as HTMLElement, 'getBoundingClientRect');
+    pageTop.mockReturnValue(DOMRect.fromRect({ y: 120, height: 600 }));
+
+    pressHelp(root);
+    expect(panel()?.style.top).toBe('120px');
+    inPanel('Words Grillo uses').click();
+    expect(panel()?.style.top).toBe('120px');
+
+    pageTop.mockReturnValue(DOMRect.fromRect({ y: -300, height: 600 }));
+    window.dispatchEvent(new Event('scroll'));
+    expect(panel()?.style.top).toBe('0px');
   });
 });
 
@@ -159,17 +176,17 @@ describe('Help: the two text pages', () => {
     const root = start(registry(screen('map'), screen('home')), fakeGrillo().grillo);
     shell?.navigate('map', { project: PROJECT });
     pressHelp(root);
-    inPanel(root, 'How Grillo works').click();
+    inPanel('How Grillo works').click();
 
-    expect(panelTitle(root)).toBe('How Grillo works');
-    expect([...(panel(root)?.querySelectorAll('.help-steps > li strong') ?? [])].map((lead) => lead.textContent)).toEqual([
+    expect(panelTitle()).toBe('How Grillo works');
+    expect([...(panel()?.querySelectorAll('.help-steps > li strong') ?? [])].map((lead) => lead.textContent)).toEqual([
       'Someone describes the idea.',
       'Grillo turns the idea into tickets.',
       'The tickets are sorted by subject.',
       'People answer the questions.',
       'Grillo writes the PRD.',
     ]);
-    await vi.waitFor(() => expect(standing(root)).toBe('Sample project 1: 2 of its 3 tickets are settled. Open Home to see what is next for you.'));
+    await vi.waitFor(() => expect(standing()).toBe('Sample project 1: 2 of its 3 tickets are settled. Open Home to see what is next for you.'));
   });
 
   it('"Open Home" opens Home of the project, and is left out while no Home page exists', async () => {
@@ -177,29 +194,29 @@ describe('Help: the two text pages', () => {
     const withHome = start(registry(screen('map'), home), fakeGrillo().grillo);
     shell?.navigate('map', { project: PROJECT });
     pressHelp(withHome);
-    inPanel(withHome, 'How Grillo works').click();
-    await vi.waitFor(() => expect(standing(withHome)).toContain('Open Home'));
-    inPanel(withHome, 'Open Home').click();
+    inPanel('How Grillo works').click();
+    await vi.waitFor(() => expect(standing()).toContain('Open Home'));
+    inPanel('Open Home').click();
     expect(home.mount).toHaveBeenCalledTimes(1);
     expect(home.mount.mock.calls[0][1]).toEqual({ project: PROJECT });
-    expect(panel(withHome)).toBeNull();
+    expect(panel()).toBeNull();
     shell?.dispose();
 
     const withoutHome = start(registry(screen('map')), fakeGrillo().grillo);
     shell?.navigate('map', { project: PROJECT });
     pressHelp(withoutHome);
-    inPanel(withoutHome, 'How Grillo works').click();
-    await vi.waitFor(() => expect(standing(withoutHome)).toBe('Sample project 1: 2 of its 3 tickets are settled.'));
+    inPanel('How Grillo works').click();
+    await vi.waitFor(() => expect(standing()).toBe('Sample project 1: 2 of its 3 tickets are settled.'));
   });
 
   it('"Words Grillo uses" holds exactly the thirteen words in their order, each with one sentence', () => {
     const root = start(registry(screen('map')), fakeGrillo().grillo);
     shell?.navigate('map', { project: PROJECT });
     pressHelp(root);
-    inPanel(root, 'Words Grillo uses').click();
+    inPanel('Words Grillo uses').click();
 
-    expect(panelTitle(root)).toBe('Words Grillo uses');
-    const glossary = panel(root)?.querySelector('dl.glossary');
+    expect(panelTitle()).toBe('Words Grillo uses');
+    const glossary = panel()?.querySelector('dl.glossary');
     expect([...(glossary?.querySelectorAll('dt') ?? [])].map((word) => word.textContent)).toEqual([
       'Ticket',
       'Subject',
@@ -219,8 +236,8 @@ describe('Help: the two text pages', () => {
     expect(meanings).toHaveLength(13);
     for (const meaning of meanings) expect(meaning.match(/[.!?]”?(\s|$)/g)).toHaveLength(1);
 
-    inPanel(root, '← All help').click();
-    expect(panelTitle(root)).toBe('Help');
+    inPanel('← All help').click();
+    expect(panelTitle()).toBe('Help');
   });
 
   it('both open with the store unreachable, and the line about the project is left out', async () => {
@@ -228,27 +245,27 @@ describe('Help: the two text pages', () => {
     const root = start(registry(screen('map'), screen('home')), fake.grillo);
     shell?.navigate('map', { project: PROJECT });
     pressHelp(root);
-    inPanel(root, 'How Grillo works').click();
+    inPanel('How Grillo works').click();
     await storeSettled(fake.invoke);
 
-    expect(panelTitle(root)).toBe('How Grillo works');
-    expect(panel(root)?.querySelectorAll('.help-steps > li')).toHaveLength(5);
-    expect(standing(root)).toBe('');
-    expect(panel(root)?.textContent).not.toMatch(/Sample project 1|Open Home/);
+    expect(panelTitle()).toBe('How Grillo works');
+    expect(panel()?.querySelectorAll('.help-steps > li')).toHaveLength(5);
+    expect(standing()).toBe('');
+    expect(panel()?.textContent).not.toMatch(/Sample project 1|Open Home/);
 
-    inPanel(root, 'Words Grillo uses').click();
-    expect(panel(root)?.querySelectorAll('dl.glossary dt')).toHaveLength(13);
+    inPanel('Words Grillo uses').click();
+    expect(panel()?.querySelectorAll('dl.glossary dt')).toHaveLength(13);
   });
 
   it('says nothing of a price, a plan, an e-mail address or a switch for the chat view', () => {
     const root = start(registry(screen('map'), screen('home')), fakeGrillo().grillo);
     shell?.navigate('map', { project: PROJECT });
     pressHelp(root);
-    const pages = [panel(root)?.textContent ?? ''];
-    inPanel(root, 'How Grillo works').click();
-    pages.push(panel(root)?.textContent ?? '');
-    inPanel(root, 'Words Grillo uses').click();
-    pages.push(panel(root)?.textContent ?? '');
+    const pages = [panel()?.textContent ?? ''];
+    inPanel('How Grillo works').click();
+    pages.push(panel()?.textContent ?? '');
+    inPanel('Words Grillo uses').click();
+    pages.push(panel()?.textContent ?? '');
 
     for (const words of pages) {
       expect(words).not.toMatch(/@|e-?mail|\bprices?\b|\bcosts?\b|\bpaid\b|per month|subscription|free plan|pro plan|[$€£]|chat view|terminal view|switch/i);
@@ -263,11 +280,11 @@ describe('Help: the support agent and Settings', () => {
     shell?.navigate('own-time', { project: PROJECT, ticket: '7' });
     pressHelp(root);
 
-    expect(askLines(root)[1]).toMatch(/^It will know you are on Sample own-time, looking at /);
-    await vi.waitFor(() => expect(askLines(root)[1]).toBe('It will know you are on Sample own-time, looking at “Who may cancel a booking?”.'));
-    inPanel(root, 'Ask a question').click();
+    expect(askLines()[1]).toMatch(/^It will know you are on Sample own-time, looking at /);
+    await vi.waitFor(() => expect(askLines()[1]).toBe('It will know you are on Sample own-time, looking at “Who may cancel a booking?”.'));
+    inPanel('Ask a question').click();
 
-    expect(panel(root)).toBeNull();
+    expect(panel()).toBeNull();
     expect(support.mount).toHaveBeenCalledTimes(1);
     expect(support.mount.mock.calls[0][1]).toEqual({ project: PROJECT, page: 'Sample own-time', ticket: '7' });
   });
@@ -277,12 +294,12 @@ describe('Help: the support agent and Settings', () => {
     const root = start(registry(screen('map'), screen('own-time'), screen('support-agent')), fake.grillo);
     shell?.navigate('map', { project: PROJECT });
     pressHelp(root);
-    expect(askLines(root)[1]).toBe('It will know you are on Sample map.');
+    expect(askLines()[1]).toBe('It will know you are on Sample map.');
 
     shell?.navigate('own-time', { project: PROJECT, ticket: '7' });
     pressHelp(root);
     await storeSettled(fake.invoke);
-    expect(askLines(root)[1]).toBe('It will know you are on Sample own-time, looking at ticket 7.');
+    expect(askLines()[1]).toBe('It will know you are on Sample own-time, looking at ticket 7.');
   });
 
   it('"Something is broken" opens the same page as the Settings button', () => {
@@ -294,9 +311,9 @@ describe('Help: the support agent and Settings', () => {
       const bySettings = pages.map(({ mount }) => mount.mock.calls.length);
 
       pressHelp(root);
-      inPanel(root, 'Something is broken').click();
+      inPanel('Something is broken').click();
 
-      expect(panel(root)).toBeNull();
+      expect(panel()).toBeNull();
       expect(pages.map(({ mount }) => mount.mock.calls.length)).toEqual(bySettings.map((count) => count * 2));
       expect(bySettings.reduce((sum, count) => sum + count)).toBe(1);
       shell?.dispose();
@@ -313,22 +330,40 @@ describe('Help: the support agent and Settings', () => {
     pressHelp(root);
 
     await vi.waitFor(() =>
-      expect(askLines(root)[0]).toBe(
+      expect(askLines()[0]).toBe(
         'An agent (an AI assistant) that answers questions about this project and about how Grillo works. This project is closed, and it can still answer: it only reads.',
       ),
     );
-    inPanel(root, 'How Grillo works').click();
-    expect(panelTitle(root)).toBe('How Grillo works');
-    inPanel(root, 'Words Grillo uses').click();
-    expect(panelTitle(root)).toBe('Words Grillo uses');
-    inPanel(root, '← All help').click();
-    inPanel(root, 'Something is broken').click();
+    inPanel('How Grillo works').click();
+    expect(panelTitle()).toBe('How Grillo works');
+    inPanel('Words Grillo uses').click();
+    expect(panelTitle()).toBe('Words Grillo uses');
+    inPanel('← All help').click();
+    inPanel('Something is broken').click();
     expect(settings.mount).toHaveBeenCalledTimes(1);
 
     shell?.navigate('tickets', { project: PROJECT });
     pressHelp(root);
-    inPanel(root, 'Ask a question').click();
+    inPanel('Ask a question').click();
     expect(support.mount).toHaveBeenCalledTimes(1);
+  });
+
+  it('says the project is closed at once when the header already knows it, while its own reads are still running', async () => {
+    let reads = 0;
+    const pending = () => new Promise(() => undefined);
+    const fake = fakeGrillo({
+      // The header's read answers; Help's own reads never do.
+      'store:getProject': () => (++reads === 1 ? stored({ id: PROJECT, name: 'Sample project 1', archived: true }) : pending()),
+      'store:listTickets': pending,
+      'store:getMap': pending,
+    });
+    const root = start(registry(screen('tickets')), fake.grillo);
+    shell?.navigate('tickets', { project: PROJECT });
+    await vi.waitFor(() => expect(root.querySelector('header')?.textContent).toContain('Closed · read-only'));
+
+    pressHelp(root);
+
+    expect(askLines()[0]).toContain('This project is closed, and it can still answer: it only reads.');
   });
 
   it('keeps the open project\'s wording while the store cannot say whether the project is closed', async () => {
@@ -338,6 +373,6 @@ describe('Help: the support agent and Settings', () => {
     pressHelp(root);
     await storeSettled(fake.invoke);
 
-    expect(askLines(root)[0]).toBe('An agent (an AI assistant) that answers questions about this project and about how Grillo works. It only reads; it never changes anything.');
+    expect(askLines()[0]).toBe('An agent (an AI assistant) that answers questions about this project and about how Grillo works. It only reads; it never changes anything.');
   });
 });

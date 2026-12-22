@@ -45,6 +45,8 @@ export interface HelpPlace {
   page: string;
   project: string | null;
   ticket: number | null;
+  /** Whether the project is closed, as the shell already knows it from the header; null when it does not know. */
+  closed: boolean | null;
 }
 
 /** The three pages of the panel: the four entries, and the two text pages. */
@@ -52,8 +54,8 @@ export type HelpPage = 'entries' | 'how-it-works' | 'words';
 
 export interface HelpOptions {
   grillo: GrilloApi;
-  /** The part of the window the panel opens over, on its right. */
-  within: HTMLElement;
+  /** The part of the window with the page in it: the panel opens over it, on its right, and never above its top. */
+  beside: HTMLElement;
   /** Where the person is now; asked each time Help opens. */
   place(): HelpPlace;
   /** Opens the support agent with what it is handed: the project, the page and the ticket. */
@@ -76,10 +78,28 @@ export interface Help {
   isOpen(): boolean;
 }
 
+/**
+ * Keeps the panel in the visible part of the page: from the top of `page`, or the top of the window once the page is
+ * scrolled past it, down to the bottom of the window. The whole window scrolls on a long page (shell.css), so a panel
+ * as tall as the page would start or end out of sight. Gives back the function that stops following.
+ */
+function pinBeside(panel: HTMLElement, page: HTMLElement): () => void {
+  const place = (): void => {
+    panel.style.top = `${Math.max(0, page.getBoundingClientRect().top)}px`;
+  };
+  place();
+  window.addEventListener('scroll', place, { passive: true });
+  window.addEventListener('resize', place);
+  return () => {
+    window.removeEventListener('scroll', place);
+    window.removeEventListener('resize', place);
+  };
+}
+
 export function createHelp(options: HelpOptions): Help {
   const store = createStoreClient(options.grillo);
   let panel: OverlayHandle | undefined;
-  let place: HelpPlace = { page: '', project: null, ticket: null };
+  let place: HelpPlace = { page: '', project: null, ticket: null, closed: null };
   let facts: HelpProjectFacts = NOTHING_KNOWN;
   /** Counts the times Help opened, so an answer for an earlier opening is dropped. */
   let openings = 0;
@@ -93,9 +113,9 @@ export function createHelp(options: HelpOptions): Help {
     const { project } = place;
     if (project === null) return;
     const opening = openings;
-    void readHelpProjectFacts(store, project).then((answer) => {
+    void readHelpProjectFacts(store, project, (answer) => {
       if (opening !== openings || !isOpen()) return;
-      facts = answer;
+      facts = { ...answer, closed: answer.closed ?? place.closed };
       refreshers.forEach((refresh) => refresh());
     });
   }
@@ -202,13 +222,15 @@ export function createHelp(options: HelpOptions): Help {
     const content = body();
     switching = true;
     let handle: OverlayHandle | undefined;
+    let unpin = (): void => undefined;
     try {
+      // Opened on the window, where the side panel is fixed in view: focus moving into it never scrolls the page.
       handle = openSidePanel({
         title,
         body: content,
         narrow: true,
-        within: options.within,
         onClose: () => {
+          unpin();
           if (switching || handle !== panel) return;
           panel = undefined;
           refreshers = [];
@@ -219,6 +241,7 @@ export function createHelp(options: HelpOptions): Help {
       switching = false;
     }
     handle.root.classList.add('help-panel');
+    unpin = pinBeside(handle.root, options.beside);
     panel = handle;
   }
 
@@ -231,7 +254,7 @@ export function createHelp(options: HelpOptions): Help {
     if (!wasOpen) {
       openings += 1;
       place = options.place();
-      facts = NOTHING_KNOWN;
+      facts = { ...NOTHING_KNOWN, closed: place.closed };
     }
     show(page);
     if (!wasOpen) {

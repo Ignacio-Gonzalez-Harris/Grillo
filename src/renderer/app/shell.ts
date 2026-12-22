@@ -153,14 +153,14 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   pageHead.className = 'page-head';
   const content = document.createElement('main');
   content.className = 'window-body';
-  // The save notices, the page title row and the page, with Help open over them on the right: the page under it is never redrawn.
+  // The save notices, the page title row and the page: Help opens over them on the right, and the page is never redrawn.
   const saveNotice = createSaveNotice(grillo);
   const pageArea = document.createElement('div');
   pageArea.className = 'page-area';
   pageArea.append(saveNotice.root, pageHead, content);
   const help = createHelp({
     grillo,
-    within: pageArea,
+    beside: pageArea,
     place: () => helpPlace(),
     openSupport: (handOver) => navigate(SUPPORT_SCREEN, handOver),
     openSettings,
@@ -365,10 +365,13 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   function helpPlace(): HelpPlace {
     const { screenId, params } = current;
     const ticket = params['ticket'] ?? '';
+    const named = headerVariant() === 'project' ? project : null;
+    const visibility = named === null ? null : projectFacts.get(named).visibility;
     return {
       page: titleFor(screenId, params),
-      project: headerVariant() === 'project' ? project : null,
+      project: named,
       ticket: TICKET_NUMBER.test(ticket) ? Number(ticket) : null,
+      closed: visibility === null ? null : visibility === 'closed',
     };
   }
 

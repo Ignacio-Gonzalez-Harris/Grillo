@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Store } from '../../../main/store/store';
 import { StoreError } from '../../../shared/store';
 import { readHelpProjectFacts } from './project-facts';
@@ -79,6 +79,22 @@ describe('what Help says about the project', () => {
     const facts = await readHelpProjectFacts(storeAnswering({ project }), PROJECT);
 
     expect(facts.closed).toBe(closed);
+  });
+
+  it('tells whether the project is closed as soon as the project is read, without waiting for the tickets', async () => {
+    let answerTickets: (tickets: unknown) => void = () => undefined;
+    const store = {
+      ...storeAnswering({ project: { name: 'Sample project 1', archived: true } }),
+      listTickets: () => new Promise((settle) => (answerTickets = settle)),
+    } as unknown as Store;
+    const told: Array<{ closed: boolean | null; standing: unknown }> = [];
+
+    const reading = readHelpProjectFacts(store, PROJECT, ({ closed, standing }) => told.push({ closed, standing }));
+    await vi.waitFor(() => expect(told).toContainEqual({ closed: true, standing: null }));
+    answerTickets([ticket(1, 'closed')]);
+
+    expect((await reading).standing).toEqual({ name: 'Sample project 1', settled: 1, tickets: 1 });
+    expect(told.at(-1)?.standing).toEqual({ name: 'Sample project 1', settled: 1, tickets: 1 });
   });
 
   it('knows no title when the tickets cannot be trusted, and never throws', async () => {

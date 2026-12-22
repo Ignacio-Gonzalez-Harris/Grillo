@@ -42,16 +42,21 @@ function outOfScopeOf(answer: PromiseSettledResult<unknown>): string[] | null {
   return Array.isArray(lines) && lines.every((line) => typeof line === 'string') ? lines : null;
 }
 
-const fulfilled = (answer: PromiseSettledResult<unknown>): unknown => (answer.status === 'fulfilled' ? answer.value : undefined);
+const fulfilled = (answer: PromiseSettledResult<unknown> | undefined): unknown => (answer?.status === 'fulfilled' ? answer.value : undefined);
 
-/** Reads what Help says about `project`; it never throws. */
-export async function readHelpProjectFacts(store: Store, project: ProjectId): Promise<HelpProjectFacts> {
-  const [projectAnswer, ticketsAnswer, mapAnswer] = await Promise.allSettled([store.getProject(project), store.listTickets(project), store.getMap(project)]);
-  const record = fulfilled(projectAnswer);
+/** The store's answers so far; a read still running has none. */
+interface Answers {
+  project?: PromiseSettledResult<unknown>;
+  tickets?: PromiseSettledResult<unknown>;
+  map?: PromiseSettledResult<unknown>;
+}
+
+function factsOf(answers: Answers): HelpProjectFacts {
+  const record = fulfilled(answers.project);
   const name = isRecord(record) && typeof record.name === 'string' && record.name.trim() !== '' ? record.name.trim() : null;
   const closed = isRecord(record) && typeof record.archived === 'boolean' ? record.archived : null;
-  const tickets = ticketsOf(fulfilled(ticketsAnswer));
-  const outOfScope = outOfScopeOf(mapAnswer);
+  const tickets = ticketsOf(fulfilled(answers.tickets));
+  const outOfScope = answers.map === undefined ? null : outOfScopeOf(answers.map);
 
   let standing: HelpProjectFacts['standing'] = null;
   if (name !== null && tickets !== null && outOfScope !== null) {
@@ -60,4 +65,33 @@ export async function readHelpProjectFacts(store: Store, project: ProjectId): Pr
     standing = { name, settled: inScope.filter((ticket) => ticket.state === 'closed').length, tickets: inScope.length };
   }
   return { closed, standing, titles: new Map((tickets ?? []).map((ticket) => [ticket.id.number, ticket.title])) };
+}
+
+/** Settles `read` as `Promise.allSettled` would, refusing a read that throws before it starts the same way. */
+async function settled(read: () => Promise<unknown>): Promise<PromiseSettledResult<unknown>> {
+  try {
+    return { status: 'fulfilled', value: await read() };
+  } catch (reason) {
+    return { status: 'rejected', reason };
+  }
+}
+
+/**
+ * Reads what Help says about `project`, and tells `tell` what is known each time one read answers, so the closed-project
+ * wording never waits for the tickets. It never throws; the promise gives the last facts told.
+ */
+export async function readHelpProjectFacts(store: Store, project: ProjectId, tell: (facts: HelpProjectFacts) => void = () => undefined): Promise<HelpProjectFacts> {
+  const answers: Answers = {};
+  const reads: Record<keyof Answers, () => Promise<unknown>> = {
+    project: () => store.getProject(project),
+    tickets: () => store.listTickets(project),
+    map: () => store.getMap(project),
+  };
+  await Promise.all(
+    (Object.keys(reads) as (keyof Answers)[]).map(async (key) => {
+      answers[key] = await settled(reads[key]);
+      tell(factsOf(answers));
+    }),
+  );
+  return factsOf(answers);
 }

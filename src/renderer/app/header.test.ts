@@ -370,13 +370,13 @@ describe('the header: Help and Settings', () => {
 
     headerButton(root, 'Help').click();
 
-    expect(root.querySelector('.side-panel h3')?.textContent).toBe('Help');
+    expect(document.querySelector('.side-panel h3')?.textContent).toBe('Help');
     expect(screens.map(({ mount }) => mount.mock.calls.length)).toEqual([0, 0, 1]);
     expect(headerButton(root, 'Help').getAttribute('aria-expanded')).toBe('true');
     expect(header(root).querySelectorAll('[aria-current]')).toHaveLength(0);
 
     headerButton(root, 'Help').click();
-    expect(root.querySelector('.side-panel')).toBeNull();
+    expect(document.querySelector('.side-panel')).toBeNull();
     expect(headerButton(root, 'Help').getAttribute('aria-expanded')).toBe('false');
 
     // The support agent's screen and a screen registered as Help belong to Help.

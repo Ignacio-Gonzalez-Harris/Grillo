@@ -62,8 +62,8 @@
 .page-head { padding: var(--space-5) var(--space-5) 0; }
 .page-head:empty { display: none; }
 
-/* The page title row and the page; Help's side panel opens over them on the right, below the header and the rows. */
-.page-area { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* The save notices, the page title row and the page; Help opens over them on the right, never above their top. */
+.page-area { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .window-body { flex: 1; min-height: 0; overflow: auto; padding: var(--space-5); display: grid; gap: var(--space-5); align-content: start; }
 .empty-screen { padding: var(--space-5); }
 
