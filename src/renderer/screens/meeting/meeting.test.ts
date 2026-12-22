@@ -16,7 +16,7 @@ import { createMemorySettings } from '../../../main/store/memory/settings';
 import { createGrilloApi } from '../../../preload/bridge';
 import type { TicketHold } from '../../../main/features/session/holds';
 import type { CaptureEndReason, StartCaptureResult } from '../../../shared/audio';
-import type { AudioCapture } from '../../audio';
+import type { SoundCapture } from '../../audio';
 import { CALL_AUDIO_ENDED, MICROPHONE_ENDED } from '../../audio/capture';
 import { registerScreens, type ScreenModule } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
@@ -49,13 +49,18 @@ import { createMeetingAgents, MEETING_AGENT_TITLE, MEETING_COMMAND, startMeeting
 import { createMeetingController } from './meeting-controller';
 import { END_THAT, GO_TO_THAT, NO_EARLIER, NOT_RUNNING, PURPOSE, SORT_FIRST, START_ANYWAY, START_LABEL, WATCH, WHERE_IT_GOES } from './meeting-page';
 import { BUILDING_REASON, CLOSED_REASON, otherMeetingReason } from './start-data';
+import { BEGIN_TYPED, CONTINUE_TO, GET_READY_TITLE } from './get-ready/get-ready-view';
 import meetingTabPanels from './tab-panel';
 
 // Made-up project, members and tickets only.
 const NOW = new Date('2026-10-24T09:15:00.000Z');
 const PROJECT = 'example-org/sample-project-1';
 const HOST = 'ada-example';
-const PUBLIC_SCRIPT = '"This call is recorded and transcribed by Grillo. This project is public, so anyone on the internet can read the transcript."';
+/** The line read aloud, word for word as issue #320 gives it (decision record for the UX redesign, section 6 · Meetings). */
+const SENTENCE =
+  'This meeting is recorded and turned into text by Grillo. The text is saved in the project, where its members can read it, and Claude, an AI assistant, reads it to write down our answers.';
+const PRIVATE_SCRIPT = `“${SENTENCE}”`;
+const PUBLIC_SCRIPT = `“${SENTENCE} This project is public, so anyone on the internet can read the transcript.”`;
 const BEN = 'ben-example';
 const CARLA = 'carla-example';
 const ENTER = '\r';
@@ -70,7 +75,7 @@ function showPromptAndTakeCommand(pty: FakePty): void {
 }
 
 /** Stands in for the microphone: records what was asked, and the test hands slices to main itself. */
-class FakeCapture implements AudioCapture {
+class FakeCapture implements SoundCapture {
   readonly calls: string[] = [];
   result: StartCaptureResult = { ok: true };
 
@@ -94,6 +99,24 @@ class FakeCapture implements AudioCapture {
   listInputDevices = async () => [];
   selectInputDevice = async () => undefined;
   selectedInputDevice = async () => null;
+  /** What the next sound check answers. */
+  soundCheckResult: StartCaptureResult = { ok: true };
+  async startSoundCheck({ source }: { source: string }): Promise<StartCaptureResult> {
+    this.calls.push(`sound check ${source}`);
+    return this.soundCheckResult;
+  }
+  async stopSoundCheck(): Promise<void> {
+    this.calls.push('sound check stop');
+  }
+  private readonly levelListeners = new Set<(level: number) => void>();
+  onLevel(listener: (level: number) => void): () => void {
+    this.levelListeners.add(listener);
+    return () => this.levelListeners.delete(listener);
+  }
+  /** The sound check or the recording hears this level. */
+  level(value: number): void {
+    for (const listener of [...this.levelListeners]) listener(value);
+  }
 }
 
 /** Lets every queued IPC call, store write, typed Enter and redraw finish. */
@@ -142,16 +165,15 @@ async function app() {
   const held: TicketHold[] = [];
   const host = createSessionHost({ store, slices: bus, transcriber, agents: runtime, sliceHeard: changed, holds: async () => held });
   registerSessionChannels(ipc, host);
-  let modelReady: () => void = () => undefined;
-  let modelFailed: (error: Error) => void = () => undefined;
-  ipc.handle(
-    'transcription:ensure-model',
-    () =>
-      new Promise<void>((resolve, reject) => {
-        modelReady = resolve;
-        modelFailed = reject;
-      }),
-  );
+  // As in main, a second ask while the model is being prepared joins the one under way: one answer settles them all.
+  const modelAsks: Array<{ resolve: () => void; reject: (error: Error) => void }> = [];
+  const model = { asked: 0 };
+  const modelReady = () => modelAsks.splice(0).forEach(({ resolve }) => resolve());
+  const modelFailed = (error: Error) => modelAsks.splice(0).forEach(({ reject }) => reject(error));
+  ipc.handle('transcription:ensure-model', () => {
+    model.asked += 1;
+    return new Promise<void>((resolve, reject) => modelAsks.push({ resolve, reject }));
+  });
 
   await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-1' } });
   await store.updateMember(PROJECT, HOST, { role: 'product owner', domains: ['product'] });
@@ -223,6 +245,8 @@ async function app() {
       modelReady();
       await settle();
     },
+    /** How many times the window asked main to make sure of the speech model. */
+    modelAsked: () => model.asked,
     modelFailed: async (reason: string) => {
       modelFailed(new Error(reason));
       await settle();
@@ -290,6 +314,14 @@ async function flip(box: HTMLInputElement, checked: boolean): Promise<void> {
 }
 /** What was typed into the agent after its first message and Enter. */
 const typedAfterCommand = (pty: FakePty) => pty.written.slice(pty.written.indexOf(MEETING_COMMAND) + 2);
+/** The get-ready step being worked on. */
+const openStep = () => document.querySelector<HTMLElement>('.meeting-page .ready-step[aria-current="step"]') as HTMLElement;
+/** Claude Code shows its prompt, takes the meeting command and goes quiet: the meeting agent is ready. */
+async function agentReady(pty: FakePty): Promise<void> {
+  showPromptAndTakeCommand(pty);
+  await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS + ENTER_AFTER_QUIET_MS);
+  await settle();
+}
 
 describe('meeting screen: where the panels show', () => {
   it('shows the meeting controls on a meeting agent only, and draws nothing inside an agent tab', async () => {
@@ -367,7 +399,7 @@ describe('meeting screen: its states', () => {
 
   it.each([
     ['says the transcript is public on a public project', () => Promise.resolve(true), PUBLIC_SCRIPT],
-    ['stays as it was on a private project', () => Promise.resolve(false), '"This call is recorded and transcribed by Grillo."'],
+    ['says the sentence alone on a private project', () => Promise.resolve(false), PRIVATE_SCRIPT],
     ['says public when GitHub cannot say', () => Promise.reject(new Error('GitHub did not answer')), PUBLIC_SCRIPT],
   ])('the consent script %s', async (_case, answer, script) => {
     const { store, panel, modelReady, startMeeting } = await app();
@@ -1170,7 +1202,7 @@ describe('the Meeting page', () => {
     expect(page().textContent).not.toMatch(/session|grilling|domain/i);
   });
 
-  it('with an open ticket not sorted by subject, Start a meeting advises sorting first; Start anyway starts the meeting agent and opens its tab', async () => {
+  it('with an open ticket not sorted by subject, Start a meeting advises sorting first; Start anyway opens the get-ready steps and starts the meeting agent behind them', async () => {
     const { grillo, meetingAgents, ptys, folder } = await app();
     await openMeeting();
 
@@ -1192,6 +1224,11 @@ describe('the Meeting page', () => {
     expect(await agentTitles(grillo)).toEqual([MEETING_AGENT_TITLE]);
     expect((ptys.at(-1) as FakePty).written).toContain(MEETING_COMMAND);
     expect(meetingAgents.count()).toBe(1);
+    // The page stays: the get-ready steps fill it, and the agent works behind them.
+    expect(currentPage()).toMatch(/^Meeting/);
+    expect(text(page().querySelector('.page-title h3'))).toBe(GET_READY_TITLE);
+    shell?.navigate('agent-tab', { agentId: started.id });
+    await settle();
     expect(activeTab()).toContain(MEETING_AGENT_TITLE);
     expect(meetingPanelOf(document.querySelector('.agent-tab') as HTMLElement).hidden).toBe(false);
   });
@@ -1210,8 +1247,8 @@ describe('the Meeting page', () => {
     expect(currentPage()).toBe('Tickets');
   });
 
-  it('with every ticket sorted it starts at once; it opens the running meeting agent instead of a second, and starts a new one once that stopped', async () => {
-    const { store, grillo, folder } = await app();
+  it('with every ticket sorted it opens the get-ready steps at once; it opens that meeting instead of a second, and starts a new one once that stopped', async () => {
+    const { store, grillo, folder, ptys } = await app();
     await tagEveryTicket(store);
     // Another agent of the project runs (a sorting round): only a meeting agent counts as the running meeting.
     await grillo.invoke('agents:start', { kind: 'grilling', folder, firstMessage: TAGGING_COMMAND, title: TAGGING_TITLE });
@@ -1220,9 +1257,21 @@ describe('the Meeting page', () => {
 
     await click(startButton());
     expect(await agentTitles(grillo)).toEqual([TAGGING_TITLE, MEETING_AGENT_TITLE]);
-    expect(activeTab()).toContain(MEETING_AGENT_TITLE);
+    expect(text(page().querySelector('.page-title h3'))).toBe(GET_READY_TITLE);
     const [, meeting] = await grillo.invoke('agents:list', undefined);
 
+    // Back on the page while getting ready: the steps as they were, and no second agent.
+    await click(navItem('Tickets'));
+    await openMeeting();
+    expect(text(page().querySelector('.page-title h3'))).toBe(GET_READY_TITLE);
+    expect(startButton()).toBeUndefined();
+    expect(await agentTitles(grillo)).toEqual([TAGGING_TITLE, MEETING_AGENT_TITLE]);
+
+    // Begun with typed answers: the agent's tab opens once it is ready, and Start a meeting opens it again later.
+    await click(buttonNamed(openStep(), CONTINUE_TO[1]));
+    await click(buttonNamed(openStep(), BEGIN_TYPED));
+    await agentReady(ptys.at(-1) as FakePty);
+    expect(activeTab()).toContain(MEETING_AGENT_TITLE);
     await openMeeting();
     await click(startButton());
     expect(await agentTitles(grillo)).toEqual([TAGGING_TITLE, MEETING_AGENT_TITLE]);
@@ -1236,7 +1285,11 @@ describe('the Meeting page', () => {
     await click(startButton());
 
     expect(await agentTitles(grillo)).toEqual([TAGGING_TITLE, MEETING_AGENT_TITLE]);
-    expect((await grillo.invoke('agents:list', undefined))[1].id).not.toBe(meeting.id);
+    const fresh = (await grillo.invoke('agents:list', undefined))[1];
+    expect(fresh.id).not.toBe(meeting.id);
+    expect(text(page().querySelector('.page-title h3'))).toBe(GET_READY_TITLE);
+    shell?.navigate('agent-tab', { agentId: fresh.id });
+    await settle();
     expect(activeTab()).toContain(MEETING_AGENT_TITLE);
     expect(meetingPanelOf(document.querySelector('.agent-tab') as HTMLElement).hidden).toBe(false);
   });

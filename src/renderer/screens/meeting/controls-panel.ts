@@ -24,14 +24,16 @@ import { badge, button, toggle } from '../../theme/components';
 import { slotPart, type TabPanel } from '../agent-tab/tab-panels';
 import { domainTags, el, messageOf, note } from '../map/view';
 import { sendUseIt } from '../own-time/agents';
+import { CONSENT_LABEL, readAloud } from './get-ready/consent';
 import type { MeetingController } from './meeting-controller';
 import { MEETING_AGENT_TITLE, startMeetingAgent } from './meeting-agents';
 
 /** Below the own-time panel, which never shows on a meeting agent anyway. */
 export const MEETING_PANEL_PRIORITY = 5;
-export const CONSENT_SCRIPT = '"This call is recorded and transcribed by Grillo."';
-export const CONSENT_SCRIPT_PUBLIC = '"This call is recorded and transcribed by Grillo. This project is public, so anyone on the internet can read the transcript."';
-export const CONSENT_LABEL = 'Everyone here agreed';
+/** The line read aloud, the same words as the get-ready steps show (./get-ready/consent.ts). */
+export const CONSENT_SCRIPT = readAloud(false);
+export const CONSENT_SCRIPT_PUBLIC = readAloud(true);
+export { CONSENT_LABEL };
 
 export const REASON_MODEL = 'Record unlocks once the speech model is ready.';
 export const REASON_CONSENT = 'Read the line above aloud and tick "Everyone here agreed" first.';
@@ -128,7 +130,6 @@ export function meetingPanels({ controller, now = () => new Date() }: MeetingPan
       let state: SessionState | null = null;
       let model: Model = { status: 'preparing', percent: null };
       let ticked = new Set<string>();
-      let greeted = false;
       let waiting = agent.waiting;
       let tabs: readonly AgentInfo[] = [];
       let busy = false;
@@ -457,7 +458,7 @@ export function meetingPanels({ controller, now = () => new Date() }: MeetingPan
             drawPresent();
             throw error;
           }
-          if (greeted) await session.typePresent(agent.id, presentLogins());
+          if (agents.greeted(agent.id)) await session.typePresent(agent.id, presentLogins());
         });
       }
 
@@ -587,8 +588,8 @@ export function meetingPanels({ controller, now = () => new Date() }: MeetingPan
        * `resources/skills/README.md`, Session row) and who is present; the session tells it the mode itself.
        */
       async function greet(): Promise<void> {
-        if (greeted || !waiting || state === null || host === null) return;
-        greeted = true;
+        if (agents.greeted(agent.id) || !waiting || state === null || host === null) return;
+        agents.markGreeted(agent.id);
         try {
           await session.tellSession(agent.id);
           await session.typePresent(agent.id, presentLogins());
@@ -678,6 +679,11 @@ export function meetingPanels({ controller, now = () => new Date() }: MeetingPan
       const stopSession = grillo.on('session:changed', (changed) => {
         if (project === undefined || (changed !== null && changed.project !== project)) return;
         state = changed;
+        // Who is here may have changed elsewhere (the get-ready steps): the ticks follow, unless this tab is saving its own.
+        if (changed !== null && !busy) {
+          ticked = new Set(changed.present);
+          drawPresent();
+        }
         draw();
       });
       const stopAgents = agents.onChange(() => {

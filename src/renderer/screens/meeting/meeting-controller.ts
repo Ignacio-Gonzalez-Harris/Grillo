@@ -9,18 +9,22 @@
  * long it has recorded.
  */
 import type { AgentId } from '../../../shared/agents';
-import type { CaptureSource, StartCaptureResult } from '../../../shared/audio';
+import type { CaptureSource, InputDevice, StartCaptureResult } from '../../../shared/audio';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import { SessionError, type SessionState } from '../../../shared/session';
 import { createSessionClient, type SessionClient } from '../../../shared/session-ipc';
-import { createBrowserAudioCapture, type AudioCapture } from '../../audio';
+import { createBrowserAudioCapture, type SoundCapture } from '../../audio';
 import { messageOf } from '../map/view';
+import type { GetReady } from './get-ready/progress';
 import { meetingAgents, type MeetingAgents } from './meeting-agents';
 
 export interface MeetingControllerOptions {
   agents: MeetingAgents;
-  /** Makes the audio capture, on the first recording: the page's microphone or call audio in the app, a fake in tests. */
-  capture: () => AudioCapture;
+  /**
+   * Makes the audio capture, on first use: the page's microphone or call audio in the app, a fake in tests. The sound
+   * check before a meeting and the meeting's recording go through this one capture, which runs one of them at a time.
+   */
+  capture: () => SoundCapture;
   now?: () => Date;
 }
 
@@ -50,11 +54,34 @@ export interface MeetingController {
   onCaptureEnded(listener: (why: string) => void): Unsubscribe;
   /** Ends the running meeting, its capture stopped and its transcript saved, then stops every meeting agent of `project`. */
   endMeeting(grillo: GrilloApi, project: string): Promise<void>;
+  /**
+   * Starts the sound check of the get-ready steps on the meeting's one capture: refused while a recording runs, so a
+   * sound check never opens a second microphone stream beside a recording.
+   */
+  startSoundCheck(source: CaptureSource): Promise<StartCaptureResult>;
+  /** Stops the sound check, if one runs. */
+  stopSoundCheck(): Promise<void>;
+  /** The source the sound check measures; null while none runs. */
+  soundChecking(): CaptureSource | null;
+  /** Told the level of the recording or the sound check, from 0 to 1, about ten times a second, and 0 when it stops. */
+  onLevel(listener: (level: number) => void): Unsubscribe;
+  listInputDevices(): Promise<InputDevice[]>;
+  /** Picks the microphone; a sound check on the microphone moves over to it, and the result of that is returned. */
+  selectInputDevice(deviceId: string | null): Promise<StartCaptureResult | undefined>;
+  selectedInputDevice(): Promise<string | null>;
+  /** The get-ready checklist under way, kept for as long as the window, so leaving the page loses no step; null when none is. */
+  getReady(): GetReady | null;
+  /** Replaces the checklist under way and tells every `onChange` listener. */
+  setGetReady(next: GetReady | null): void;
 }
 
 export function createMeetingController({ agents, capture, now = () => new Date() }: MeetingControllerOptions): MeetingController {
-  let audio: AudioCapture | undefined;
+  let audio: SoundCapture | undefined;
   let capturing: CaptureSource | null = null;
+  let checking: CaptureSource | null = null;
+  /** Sound checks asked for whose source is still opening. */
+  let checksOpening = 0;
+  let getReady: GetReady | null = null;
   let since: number | null = null;
   /** The session client of the last capture started, through which a capture that stopped by itself is reported. */
   let reporter: SessionClient | undefined;
@@ -78,7 +105,7 @@ export function createMeetingController({ agents, capture, now = () => new Date(
     since = null;
   }
 
-  function audioCapture(): AudioCapture {
+  function audioCapture(): SoundCapture {
     if (audio === undefined) {
       audio = capture();
       audio.onEnded((why) => {
@@ -94,6 +121,17 @@ export function createMeetingController({ agents, capture, now = () => new Date(
       });
     }
     return audio;
+  }
+
+  /** Stops the sound check, one still opening its source included: the capture then stops it once it has started. */
+  async function stopSoundCheck(): Promise<void> {
+    if (checking === null && checksOpening === 0) return;
+    try {
+      await audioCapture().stopSoundCheck();
+    } finally {
+      checking = null;
+      tell();
+    }
   }
 
   async function stopCapture(): Promise<void> {
@@ -146,6 +184,8 @@ export function createMeetingController({ agents, capture, now = () => new Date(
     captureSince: () => since,
     async startCapture(source, session) {
       reporter = session;
+      // The recording takes the device over from a sound check still measuring it.
+      await stopSoundCheck();
       const started = await audioCapture().startCapture({ source });
       if (started.ok) {
         capturing = source;
@@ -170,6 +210,39 @@ export function createMeetingController({ agents, capture, now = () => new Date(
         if (!(error instanceof SessionError && error.kind === 'no-session')) throw error;
       }
       await Promise.all(agents.of(project).map((id: AgentId) => grillo.invoke('agents:stop', { id })));
+    },
+    async startSoundCheck(source) {
+      checksOpening += 1;
+      let started: StartCaptureResult;
+      try {
+        started = await audioCapture().startSoundCheck({ source });
+      } finally {
+        checksOpening -= 1;
+      }
+      if (started.ok) {
+        checking = source;
+        tell();
+      }
+      return started;
+    },
+    stopSoundCheck,
+    soundChecking: () => checking,
+    onLevel: (listener) => audioCapture().onLevel(listener),
+    listInputDevices: () => audioCapture().listInputDevices(),
+    async selectInputDevice(deviceId) {
+      const moved = await audioCapture().selectInputDevice(deviceId);
+      // A sound check that could not move to the picked microphone is over.
+      if (moved !== undefined && !moved.ok) {
+        checking = null;
+        tell();
+      }
+      return moved;
+    },
+    selectedInputDevice: () => audioCapture().selectedInputDevice(),
+    getReady: () => getReady,
+    setGetReady(next) {
+      getReady = next;
+      tell();
     },
   };
 }

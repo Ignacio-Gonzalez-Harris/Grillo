@@ -1,0 +1,52 @@
+/*
+ * The get-ready checklist on the Meeting page, ported from the UX prototype's screen-meeting (states get-ready to
+ * starting, docs/ux/prototypes/grillo/index.html). Every colour, spacing, radius and size comes from theme/tokens.css.
+ */
+
+/* Four numbered steps that fill the page; one is open at a time. */
+.meeting-page .ready-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+.meeting-page .ready-step { display: grid; grid-template-columns: var(--size-control-height) minmax(0, 1fr); gap: var(--space-3) var(--space-4); align-items: start; }
+.meeting-page .ready-step[aria-current="step"] { border-color: var(--color-accent); }
+.meeting-page .step-n { display: inline-flex; align-items: center; justify-content: center; width: var(--size-control-height); height: var(--size-control-height); border-radius: var(--radius-pill); background: var(--color-disabled-fill); color: var(--color-text-muted); font-size: var(--font-size-l); font-weight: var(--font-weight-strong); }
+.meeting-page .ready-step[aria-current="step"] .step-n { background: var(--color-accent); color: var(--color-text-on-accent); }
+.meeting-page .ready-step.done .step-n { background: var(--color-success-soft); color: var(--color-success-text); }
+.meeting-page .step-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-height: var(--size-control-height); }
+.meeting-page .step-head h4 { margin: 0; font-size: var(--font-size-l); }
+.meeting-page .ready-step.waiting .step-head h4 { color: var(--color-text-muted); }
+.meeting-page .step-head .fill { flex: 1; min-width: 0; }
+.meeting-page .step-body { grid-column: 2; display: grid; gap: var(--space-3); }
+.meeting-page .step-body fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-2); min-width: 0; }
+.meeting-page .step-body legend { padding: 0; margin-bottom: var(--space-2); font-weight: var(--font-weight-strong); }
+.meeting-page .step-body .choices { grid-template-columns: repeat(auto-fit, minmax(calc(var(--size-side-column) * 0.8), 1fr)); }
+.meeting-page .members > li { align-items: center; padding: var(--space-2) 0; flex-wrap: wrap; }
+.meeting-page .members .reason.full { flex-basis: 100%; margin: 0; }
+.meeting-page .strong { font-weight: var(--font-weight-strong); }
+.meeting-page .field { display: grid; gap: var(--space-1); }
+.meeting-page .progress { width: 100%; height: var(--size-dot); accent-color: var(--color-accent); }
+.meeting-page .step-body .note { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); }
+.meeting-page .step-body .note.warn { background: var(--color-warning-soft); }
+.meeting-page .step-body .note.err { background: var(--color-danger-soft); }
+
+/* Sound-level meter: bars that light up from the left while Grillo hears something. */
+.meeting-page .level { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--color-accent); }
+.meeting-page .level > span { width: var(--space-2); height: var(--space-5); border-radius: var(--space-0); background: currentColor; opacity: 0.3; }
+.meeting-page .level > .on { opacity: 1; }
+.meeting-page .sound-test { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-accent-soft); }
+
+/* The line the host reads aloud: large, upright, set apart. */
+.meeting-page .read-aloud { margin: 0; padding: var(--space-4); font-size: var(--font-size-l); line-height: 1.5; max-width: var(--size-doc-measure); border-left: var(--focus-ring-width) solid var(--color-accent); border-radius: var(--radius-s); background: var(--color-accent-soft); }
+.meeting-page .disagree > summary { font-weight: var(--font-weight-regular); color: var(--color-accent-text); text-decoration: underline; cursor: pointer; }
+.meeting-page .disagree[open] { display: grid; gap: var(--space-2); justify-items: start; }
+.meeting-page .check { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.meeting-page input[type="checkbox"] { accent-color: var(--color-accent); margin: 0; }
+
+/* Starting: what is heard so far, one line per row with its time. */
+.meeting-page .heard-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); max-height: calc(var(--size-terminal-min) * 1.5); overflow-y: auto; font-size: var(--font-size-m); }
+.meeting-page .heard-lines > li { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-3); align-items: baseline; }
+.meeting-page .heard-lines time { font-size: var(--font-size-s); font-variant-numeric: tabular-nums; color: var(--color-text-muted); }
+
+/* ---------- Phone width (breakpoint-narrow in tokens.css) ---------- */
+@media (max-width: 760px) {
+  .meeting-page .ready-step { grid-template-columns: minmax(0, 1fr); }
+  .meeting-page .step-body { grid-column: 1; }
+}
