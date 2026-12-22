@@ -1,0 +1,52 @@
+{
+  "run_id": "Grillo-20261222-170151-77e1",
+  "issue": 301,
+  "title": "A later start is calm: three rows while Grillo opens, then back to where you left off",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T17:01:52Z",
+  "finished_at": "2026-12-22T17:35:56Z",
+  "outcome": "merged",
+  "pr": 424,
+  "summary": "A later start shows a calm 'Opening Grillo…' panel whose Claude Code, GitHub and Git rows fill in one by one, then opens the last project and navigation page (remembered on this laptop); a start that is not fine opens Settings with one sentence saying why and goes on by itself once Check again passes.",
+  "agents": [
+    {
+      "name": "dev-301",
+      "model": "opus",
+      "tokens_total": 321593,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-301-r1",
+      "model": "opus",
+      "tokens_total": 178622,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-301-r2",
+      "model": "opus",
+      "tokens_total": 128774,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1345,
+    "review_seconds": 631,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/main/features/tools/",
+      "what": "The new tools:row-checked event is sent through one line in register(), which has no test because that function needs Electron's app; if that line were dropped, the rows would only fill in at the end of the check.",
+      "why": "A silent regression of the one-by-one rows on the later start.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

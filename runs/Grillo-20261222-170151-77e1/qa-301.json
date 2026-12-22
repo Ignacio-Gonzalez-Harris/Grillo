@@ -1,0 +1,56 @@
+{
+  "run_id": "Grillo-20261222-170151-77e1",
+  "issue": 301,
+  "title": "A later start is calm: three rows while Grillo opens, then back to where you left off",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 424,
+  "merged_at": "2026-12-22T17:35:48Z",
+  "merge_commit": "b693d49efec15b41f6fd5b4585b0884b3da345ff",
+  "seam": "src/renderer/app/",
+  "story": "Starting Grillo after set-up is done now shows a calm 'Opening Grillo…' panel with Claude Code, GitHub and Git rows that fill in one by one. It replaces the old 'Checking your setup…' note. If the start takes more than five seconds, the panel says so and offers 'Skip to Settings'. When everything is fine, Grillo opens the last project and navigation page you used instead of always opening Projects. When something is not fine, it opens Settings, not the 'Set up Grillo' list, with one sentence saying why, and goes on by itself once 'Check again' passes. The update restart box now ends with 'Grillo opens again by itself, on this project.' when a project is open.",
+  "checks": [
+    {
+      "key": "app/later-start-panel",
+      "criterion": "A later start shows 'Opening Grillo…' with three rows that fill in independently",
+      "steps": "Finish set-up once with every row fine. Close Grillo and open it again.",
+      "expected": "A panel with the Grillo logo, 'Opening Grillo…' and the rows Claude Code, GitHub and Git. Each row changes from 'Checking…' to 'Connected' or 'Installed' with a tick on its own. Only the logo and the name show in the header. No navigation row and no agents row."
+    },
+    {
+      "key": "app/later-start-returns-to-place",
+      "criterion": "A passing start opens the last project and page; with nothing remembered it opens Projects",
+      "steps": "Open a made-up project from Projects, then open Map in the navigation row. Close Grillo and open it again. Then open Projects, close Grillo and open it again.",
+      "expected": "The first restart opens that project's Map. After leaving on Projects, the next restart opens Projects. settings.json in the app data folder holds lastPlace with the project and 'map', then null."
+    },
+    {
+      "key": "app/later-start-failed-settings",
+      "criterion": "A start with a row not fine opens Settings with one sentence, the row's help line and no sign-in or install button, and goes on after Check again passes",
+      "steps": "With a remembered project, sign gh out of a throwaway GH_CONFIG_DIR (never the real one) and open Grillo. Sign it in again and press Check again.",
+      "expected": "Settings opens with 'GitHub is not connected any more. Grillo opens your projects again when it is. Nothing is lost: your answers are kept on GitHub.' above the list. The GitHub row shows its terminal command. After Check again, Grillo opens the remembered project and page by itself."
+    },
+    {
+      "key": "app/later-start-offline",
+      "criterion": "No internet on a later start opens Settings with the set-up page's error card",
+      "steps": "Turn off the network and open Grillo after set-up is finished.",
+      "expected": "Settings opens with 'Grillo cannot reach GitHub.' above the list, and an error card 'No internet connection. Grillo needs it to check GitHub.' with Try again. Every row reads 'Not checked'."
+    },
+    {
+      "key": "app/later-start-slow-skip",
+      "criterion": "'This is taking longer than usual.' and 'Skip to Settings' appear only after five seconds, and Skip opens Settings at once",
+      "steps": "Open Grillo on a slow network so the check takes more than five seconds. Wait five seconds, then press Skip to Settings.",
+      "expected": "The line and the link appear only after five seconds. Settings opens at once, with no 'why' sentence, and stays open when the check finishes."
+    },
+    {
+      "key": "app/later-start-keeps-chosen-screen",
+      "criterion": "A screen the member opened while the check ran is never replaced",
+      "steps": "On a slow start, press Skip to Settings or open any page before the check finishes.",
+      "expected": "The page you opened stays open after the check finishes."
+    },
+    {
+      "key": "app/update-restart-on-project",
+      "criterion": "The restart confirm box ends with 'Grillo opens again by itself, on this project.'",
+      "steps": "With a project open and an agent running, wait for a downloaded update and press Restart to install in the header pill.",
+      "expected": "The box ends 'Grillo opens again by itself, on this project.' With no project open it ends 'Grillo opens again by itself.'"
+    }
+  ],
+  "no_qa_reason": null
+}
