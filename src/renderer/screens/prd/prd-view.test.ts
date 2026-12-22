@@ -169,6 +169,8 @@ const doc = (content: HTMLElement) => content.querySelector('article.prd-doc') a
 const views = (content: HTMLElement) => content.querySelector('[aria-label="Views of the PRD"]') as HTMLElement;
 const panel = (content: HTMLElement) => content.querySelector('.prd-view > [role="region"]') as HTMLElement;
 const describedBy = (control: Element) => text(document.getElementById(control.getAttribute('aria-describedby') ?? ''));
+/** Every line a control is described by, in order. */
+const describedByAll = (control: Element) => (control.getAttribute('aria-describedby') ?? '').split(' ').map((id) => text(document.getElementById(id)));
 
 async function newTicket(store: MemoryStore, title: string, questions: string[] = []) {
   return store.createTicket(PROJECT, { title, question: 'A made-up question?', whyItMatters: '', assumptions: [], kind: 'grilling', blockers: [], questions });
@@ -852,7 +854,8 @@ describe('PRD page: Closed project', () => {
     await click(views(content()), 'Score');
     const scoreAgain = buttonNamed(panel(content()), 'Score again') as HTMLButtonElement;
     expect(scoreAgain.disabled).toBe(archived);
-    expect(describedBy(scoreAgain)).toBe(archived ? CLOSED_REASON : '');
+    const whatItDoes = '“Score again” reads version 2 again and replaces its score. It uses your own Claude subscription.';
+    expect(describedByAll(scoreAgain)).toEqual(archived ? [CLOSED_REASON, whatItDoes] : [whatItDoes]);
   });
 
   it('a closed project still reads every version, its three views, and exports', async () => {
@@ -1008,6 +1011,7 @@ describe('PRD page: Score', () => {
 
     expect(panel(content()).getAttribute('aria-label')).toBe('Score of version 2');
     expect(text(panel(content()).querySelector('.score-big'))).toBe('6.3');
+    expect(text(panel(content()).querySelector('.prd-change'))).toBe('up 0.5 from version 1');
     expect(text(panel(content()))).toContain('Sample comment on version 2.');
     expect(text(content().querySelector('.prd-views > p'))).toBe('Score 6.3 of 10 Fair · 1 weak area');
     versionButton(content()).click();
@@ -1020,6 +1024,45 @@ describe('PRD page: Score', () => {
     expect(panel(content()).getAttribute('aria-label')).toBe('Score of version 1');
     expect(text(panel(content()))).toContain('Sample comment on version 1.');
     expect(buttonNamed(panel(content()), 'Score again')).toBeUndefined();
+    expect(text(panel(content()))).toContain('Only the latest version can be scored again.');
+    // Version 1 has no earlier scored version, so it has no change line.
+    expect(panel(content()).querySelector('.prd-change')).toBeNull();
+  });
+
+  it('Work on this starts the feedback agent with the weak point already written, and opens its tab', async () => {
+    const { content, starts, visited } = await scored();
+
+    await click(panel(content()), 'Work on this');
+
+    expect(starts).toEqual([
+      {
+        kind: 'grilling',
+        folder: FOLDER,
+        firstMessage:
+          '/grillo-prd feedback The score of version 2 marks “Sample section 1” (how much is really decided) 5 of 10. What is weak: Sample section comment. Suggestion: add an outcome.',
+        title: 'Interview · PRD feedback',
+      },
+    ]);
+    expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'agent-1' } });
+  });
+
+  it('holds Work on this on an older version, pointing to the latest, as Suggest a change is', async () => {
+    const { content } = await scored();
+
+    await openVersion(content(), 1);
+
+    const workOn = buttonNamed(panel(content()), 'Work on this') as HTMLButtonElement;
+    expect([workOn.disabled, describedBy(workOn)]).toEqual([true, 'Go to the latest version to suggest a change.']);
+  });
+
+  it('a section name in the score jumps to that section in the document', async () => {
+    const { content } = await scored();
+
+    await click(panel(content()), 'Sample section 1');
+
+    expect(views(content()).querySelector('[aria-pressed="true"]')?.textContent).toBe('Document');
+    expect([document.activeElement?.id, text(document.activeElement)]).toEqual(['prd-sec-1', 'Sample section 1']);
+    expect(content().querySelector('.prd-contents [aria-current]')?.textContent).toContain('Sample section 1');
   });
 
   it('leads from the band beside the views to the Score view', async () => {
@@ -1038,7 +1081,12 @@ describe('PRD page: Score', () => {
 
     expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: '/grillo-score', title: 'Interview · PRD score' }]);
     expect(buttonNamed(panel(content()), 'Score again')?.disabled).toBe(true);
-    expect(text(panel(content()).querySelector('.badge.warn'))).toBe('Scoring…');
+    expect(text(panel(content()).querySelector('.badge.busy'))).toBe('Scoring…');
+    // The old marks stay readable, greyed, under a line that says so, with the way to the scorer's tab.
+    expect(text(panel(content()).querySelector('.score-big'))).toBe('6.3');
+    expect(panel(content()).querySelectorAll('.card.prd-stale').length).toBeGreaterThan(0);
+    expect(text(panel(content()).querySelector('[role="status"]'))).toContain('Grillo is scoring version 2 again. The marks below are the old ones.');
+    expect(buttonNamed(panel(content()), 'See the agent at work')).toBeDefined();
 
     await store.setScore(PROJECT, 2, score(7.4, 'Sample comment after the rerun.'));
     setAgents([]);
@@ -1046,7 +1094,17 @@ describe('PRD page: Score', () => {
 
     expect(text(panel(content()).querySelector('.score-big'))).toBe('7.4');
     expect(text(panel(content()))).toContain('Sample comment after the rerun.');
+    expect(panel(content()).querySelector('.prd-stale, [role="status"]')).toBeNull();
     expect(buttonNamed(panel(content()), 'Score again')?.disabled).toBe(false);
+  });
+
+  it('See the agent at work opens the tab of the scorer at work', async () => {
+    const { content, visited } = await scored();
+    await click(panel(content()), 'Score again');
+
+    await click(panel(content()), 'See the agent at work');
+
+    expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'agent-1' } });
   });
 
   it('labels only the latest version Scoring while it is scored again, since an earlier score does not change', async () => {
@@ -1059,17 +1117,33 @@ describe('PRD page: Score', () => {
     expect(text(panel(content()))).not.toContain('Scoring…');
   });
 
-  it('shows a score it cannot read as an error in the Score view, and keeps the PRD readable', async () => {
-    const { store, content, openPrdTab } = await app();
+  it('shows a score it cannot read as an error card in the Score view, and leaves the PRD, its title row and Export exactly as they are', async () => {
+    const { store, content, openPrdTab, setAgents } = await app();
     await store.createPrdVersion(PROJECT, V1);
     const [version] = await store.listPrdVersions(PROJECT);
-    vi.spyOn(store, 'listPrdVersions').mockResolvedValue([{ ...version, score: { overall: 6, criteria: null } as never }]);
+    const unreadable = vi.spyOn(store, 'listPrdVersions').mockResolvedValue([{ ...version, score: { overall: 6, criteria: null } as never }]);
     await openPrdTab();
+    /** The title row as the person sees and uses it: its words, and which of its buttons can be pressed. */
+    const titleRowNow = () => [text(titleRow(content())), [...titleRow(content()).querySelectorAll('button')].map((each) => [label(each), each.disabled])];
 
     expect(text(doc(content()))).toContain('Sample decision statement one.');
+    expect(texts(views(content()).querySelectorAll('button'))).toEqual(['Document', 'Score Can’t be read', 'Sources (1)']);
+    expect(views(content()).querySelector('.badge.err')).not.toBeNull();
+    await click(views(content()), 'Score Can’t be read');
+    const card = panel(content()).querySelector('.error-card') as HTMLElement;
+    expect(text(card.querySelector('.error-title'))).toBe('ProblemThe saved score of version 1 cannot be read.');
+    expect(text(card)).toContain('The PRD itself is fine: you can read it and export it.');
+    expect(text(card.querySelector('details.tech pre'))).toBe('Grillo could not read the score of version 1 from the store.');
+    const withUnreadableScore = titleRowNow();
+
+    // The same version with nothing wrong with its score: the title row is the same.
+    unreadable.mockRestore();
+    setAgents([{ id: 'sample-agent', kind: 'grilling', title: 'Interview · Sample', folder: FOLDER, waiting: false }]);
+    setAgents([]);
+    await flush();
     expect(texts(views(content()).querySelectorAll('button'))).toEqual(['Document', 'Score', 'Sources (1)']);
-    await click(views(content()), 'Score');
-    expect(text(panel(content()).querySelector('.note.err'))).toBe('Grillo could not read the score of version 1 from the store.');
+    expect(titleRowNow()).toEqual(withUnreadableScore);
+    expect(withUnreadableScore[1]).toContainEqual(['Export', false]);
   });
 
   it('flags a version whose score file the store found damaged, with the reason, and keeps Score again within reach', async () => {
@@ -1086,9 +1160,9 @@ describe('PRD page: Score', () => {
     expect(text(choices(content())[0].querySelector('.muted'))).toBe('22 Oct 2026 · its score file is damaged');
     document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
 
-    await click(views(content()), 'Score');
-    expect(texts(panel(content()).querySelectorAll('.badge'))).toEqual(['Damaged']);
-    expect(text(panel(content()).querySelector('.reason'))).toBe(`${reason}. “Score again” writes a fresh score over it.`);
+    await click(views(content()), 'Score Can’t be read');
+    expect(text(panel(content()).querySelector('.error-title'))).toBe('ProblemThe saved score of version 1 cannot be read.');
+    expect(text(panel(content()).querySelector('details.tech pre'))).toBe(reason);
 
     await click(panel(content()), 'Score again');
 

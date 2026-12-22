@@ -237,8 +237,10 @@ through a ticket, answered by the members, as every decision does.
 
 1. Run Step 0. Read the latest version (the highest `n`). There is none: say the PRD has not been written yet, and
    stop.
-2. Ask the member what is wrong, **one point at a time**, in plain words. Repeat each point back in one line, then
-   sort it, asking with clickable options (`AskUserQuestion`) when the sorting is unclear:
+2. Ask the member what is wrong, **one point at a time**, in plain words. Words written after `feedback` (a weak
+   point of the score, which "Work on this" on the PRD view writes) are the member's first point: start with it.
+   Repeat each point back in one line, then sort it, asking with clickable options (`AskUserQuestion`) when the
+   sorting is unclear:
    - **Wording**: a statement says what its answers say badly, unclearly, or in the wrong section, while the
      decision behind it stands. This is **an edit**.
    - **Remove an unsourced statement**: a `[no source]` statement is wrong or not wanted. This is **an edit**.

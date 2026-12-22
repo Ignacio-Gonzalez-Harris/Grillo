@@ -23,6 +23,10 @@ export interface DocumentOptions extends CodeCardDeps {
 
 export interface DocumentView {
   root: HTMLElement;
+  /** Whether the text has a section of this name, as a score names it. */
+  hasSection(name: string): boolean;
+  /** Moves to the section of this name; the view must be on the page. */
+  showSection(name: string): void;
   dispose(): void;
 }
 
@@ -71,5 +75,10 @@ export function documentView(options: DocumentOptions): DocumentView {
     onSources: options.onSources,
   });
   const text = element('div', ['stack'], [...(options.readyNote ? [readyNote(options.version, options.onGotIt)] : []), article]);
-  return { root: element('div', ['split', 'prd-document'], [contents.root, text]), dispose: contents.dispose };
+  return {
+    root: element('div', ['split', 'prd-document'], [contents.root, text]),
+    hasSection: contents.hasSection,
+    showSection: contents.showSection,
+    dispose: contents.dispose,
+  };
 }

@@ -743,7 +743,6 @@ describe('the look of the shared building blocks: every block takes it from glas
     ['map-screen', 'screens/map/map.css'],
     ['tickets-screen', 'screens/tickets/tickets.css'],
     ['meeting', 'screens/meeting/meeting.css'],
-    ['prd-score', 'screens/prd/score/score.css'],
     ['setup-check', 'screens/setup-check/setup-check.css'],
   ];
 

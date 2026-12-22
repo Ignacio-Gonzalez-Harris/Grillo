@@ -30,7 +30,8 @@ people who read it, never a decision: the members choose what to do with it.
 1. **Score what the PRD says, and nothing else.** Read the version and the structure only: a reader of the PRD sees
    nothing more, so a gap the PRD leaves is a gap even when a ticket somewhere holds the answer.
 2. **One mark and one comment per item**, as [`references/score-format.md`](references/score-format.md) says: what
-   is weak, why, and a concrete suggestion. A mark without a reason helps nobody.
+   is weak, why, and a concrete suggestion that ends the comment after `Suggestion: `. A mark without a reason helps
+   nobody.
 3. **Same weight for everything.** Quality and coverage are half each; every criterion weighs the same, and so does
    every section.
 4. **Write only the score file.** A run writes at most one file, `.grillo/prd/v<n>.score.json`. The version, every
@@ -117,7 +118,7 @@ on the PRD view. Nothing waits on it.
 | Mistake | What goes wrong |
 |---|---|
 | Opening a ticket or a fog line after a low mark | The score becomes a gate the members never asked for, and the map is no longer done. |
-| A mark with no comment, or a comment with no suggestion | The member sees a number and cannot act on it. |
+| A mark with no comment, or a comment with no suggestion, or one where words follow the suggestion | The member sees a number and cannot act on it; the PRD view shows the wrong words as the suggestion. |
 | Scoring from the tickets instead of the PRD | Gaps the reader of the PRD meets are hidden by answers the PRD never says. |
 | Dropping a structure section the version does not write | The coverage half looks better than the PRD is. Mark it 0. |
 | Weighing a favourite criterion more | The overall no longer means the same across versions. |

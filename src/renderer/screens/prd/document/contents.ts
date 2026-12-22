@@ -27,6 +27,10 @@ export interface ContentsOptions {
 
 export interface Contents {
   root: HTMLElement;
+  /** Whether the text has a section of this name, as a score names it. */
+  hasSection(name: string): boolean;
+  /** Moves to the section of this name, as a press on its line does. */
+  showSection(name: string): void;
   dispose(): void;
 }
 
@@ -63,17 +67,21 @@ export function contentsColumn(options: ContentsOptions): Contents {
   /** The section the member jumped to: it stays marked while its heading is near the top, even if the next is close. */
   let jumpedTo: number | null = null;
 
+  function jumpTo(index: number): void {
+    const heading = headings[index];
+    heading.scrollIntoView({ block: 'start' });
+    heading.focus({ preventScroll: true });
+    jumpedTo = index;
+    markReading(index);
+  }
+
   const links = headings.map((heading, index) => {
     heading.id = `prd-sec-${index + 1}`;
     heading.tabIndex = -1;
     const mark = marks.get(plainName(heading.textContent ?? ''));
-    return line(heading.textContent ?? '', mark === undefined ? null : markBadge(mark), () => {
-      heading.scrollIntoView({ block: 'start' });
-      heading.focus({ preventScroll: true });
-      jumpedTo = index;
-      markReading(index);
-    }).link;
+    return line(heading.textContent ?? '', mark === undefined ? null : markBadge(mark), () => jumpTo(index)).link;
   });
+  const sectionIndex = (name: string): number => headings.findIndex((heading) => plainName(heading.textContent ?? '') === plainName(name));
 
   function markReading(index: number): void {
     current = index;
@@ -126,6 +134,11 @@ export function contentsColumn(options: ContentsOptions): Contents {
   document.addEventListener('scroll', follow, { capture: true, passive: true });
   return {
     root,
+    hasSection: (name) => sectionIndex(name) !== -1,
+    showSection: (name) => {
+      const index = sectionIndex(name);
+      if (index !== -1) jumpTo(index);
+    },
     dispose: () => document.removeEventListener('scroll', follow, { capture: true }),
   };
 }
