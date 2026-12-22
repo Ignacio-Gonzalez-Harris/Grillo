@@ -5,11 +5,13 @@
  * for later, Give back, Send to someone, Take it over, under the store's claim rule) that starts with the "⋯" menu of
  * the rare actions (more-menu.ts), and Undo on a recorded answer. A refused action is explained right under the buttons.
  * "Add ticket" and "Edit the ticket…" open one plain form in place of the ticket card (ticket-form.ts).
- * "Pick up GitHub comments" starts the agent that turns members' GitHub comments into answers. Release 3: a research,
- * prototype or task ticket can start an agent tab running its catalogue command (`launch/`).
+ * Two banners above the list (banners.ts): "Sort tickets by subject" starts the sorting agent and follows it to its
+ * result, and "Record them" starts the agent that turns members' GitHub comments into answers and says what came of it.
+ * Release 3: a research, prototype or task ticket can start an agent tab running its catalogue command (`launch/`).
  *
  * A merge or close from here involves no agent, so a `mapDone` result starts the PRD writer (the map-done rule). The
- * screen reads the store afresh whenever an agent goes quiet, since agents answer, tag and close tickets as they work.
+ * screen reads the store afresh whenever an agent goes quiet, since agents answer, tag and close tickets as they work,
+ * and every few seconds while the sorting agent works, so the list fills in as it goes.
  */
 import './tickets.css';
 import type { Store } from '../../../main/store/store';
@@ -43,8 +45,12 @@ import {
 import { OWN_TIME_SCREEN } from '../own-time/agent-panel';
 import { startAnsweringAgent, type OwnTimeAgents } from '../own-time/agents';
 import type { QuestionView } from '../own-time/ticket';
+import { startTaggingRound, TAGGING_TITLE } from '../map/agents';
 import { actionRow, createHangingKeeper, rowKind, type RowKind } from './action-row';
+import { agentRun } from './agent-run';
 import { startCommentPickup, startPrdWriter } from './agents';
+import { sortCounts, type SortCounts } from './banner-words';
+import { githubBanners, SORT_LABEL, sortBanner, sortInTitle, sortStage, type SortStage } from './banners';
 import { keepAnswerWay, readAnswerWay, type AnswerWay } from './answer-way';
 import { startKindAgent, type Launch } from './launch/launch';
 import { personName } from './person-words';
@@ -68,6 +74,7 @@ import {
   withTicket,
   type TicketDetail,
   type TicketsView,
+  type WaitingComment,
 } from './tickets-data';
 
 /** The PRD view's screen id (its tab in the project tab bar). */
@@ -117,7 +124,6 @@ const NO_TICKETS = 'No tickets yet. They appear here once the interview agent ha
 const ARCHIVED = 'The repository is archived: everything stays readable and nothing can change.';
 const ANSWER_ANYWAY = 'You can answer it now; the answer may need a second look once the other ticket is settled.';
 const GIVEN_BACK_FIRST = 'It was given back first, so it is free now.';
-const PICKUP_STARTED = 'The comment pickup runs in its own tab. The answers appear here when it finishes.';
 const MAP_DONE = 'The map is done: no open tickets and no fog.';
 const NO_LEFT_OUT_REASON = 'No reason was given when it was left out.';
 const SAID = 'What was said (word for word)';
@@ -127,7 +133,13 @@ const ELSEWHERE_KEY = ' elsewhere';
 /** The Map's screen id; the source code of an answer opens it on that source. */
 const MAP_SCREEN = 'map';
 const WRITING_PRD = 'Grillo is writing the PRD now.';
-const CLOSED_PROJECT = 'Closed project. Reopen it to add a ticket.';
+const CLOSED_PROJECT = 'Closed project. Reopen it to add or sort tickets.';
+const NOT_SORTED_YET = 'They are not sorted by subject yet.';
+const SORTING_RUNS = 'Sorting by subject is running.';
+/** The People page, where a member names their subjects. */
+const PEOPLE_SCREEN = 'people';
+/** How often the list is read again while the sorting agent works (the issue's decision: every five seconds). */
+export const SORTING_READ_EVERY_MS = 5000;
 const ADD_REASON_ID = 'tk-add-reason';
 const PHONE_LINK_COPIED = 'Link copied. Whoever opens it on a phone writes the answer as a comment on GitHub; it then waits on this page to be recorded.';
 const PHONE_LINK_FAILED = 'Grillo could not copy the link. Try again.';
@@ -144,11 +156,18 @@ interface Editor {
   controls: Array<HTMLButtonElement | HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>;
 }
 
-/** "3 comments written in GitHub wait…", or "1 comment written in GitHub waits…". */
-function pickupWaiting(count: number): string {
-  return count === 1
-    ? '1 comment written in GitHub waits to be recorded as an answer.'
-    : `${count} comments written in GitHub wait to be recorded as answers.`;
+/**
+ * After an agent run ended: the list read its result waits for (a read begun before the end would show stale counts),
+ * then shown until the person hides it.
+ */
+type RunEnd = { after: number } | 'shown' | null;
+
+const awaitsRead = (end: RunEnd): end is { after: number } => typeof end === 'object' && end !== null;
+
+/** The answers written on GitHub that the recording agent was given, and where its run stands. */
+interface Pickup {
+  given: WaitingComment[];
+  end: RunEnd;
 }
 
 /** A small fact, with what hovering over it adds. */
@@ -199,7 +218,16 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   let copied: { ticket: number; ok: boolean } | null = null;
   /** The open ticket's "Change" as drawn last: "Change the subjects…" in the menu presses it. */
   let changeOpener: HTMLButtonElement | null = null;
-  let pickupAgent: AgentId | null = null;
+  /** The project's folder on this laptop, where the sorting agent runs; null until read, or when it cannot be. */
+  let folder: string | null = null;
+  /** The sorting agent, whether started here, on Home or on the Map. */
+  const sorting = agentRun((agent) => agent.title === TAGGING_TITLE && folder !== null && agent.folder === folder);
+  let sortEnd: RunEnd = null;
+  /** The agent that records the answers written on GitHub; only this page starts it. */
+  const recording = agentRun();
+  let pickup: Pickup | null = null;
+  /** The timer that reads the list again while the sorting agent works. */
+  let poll: ReturnType<typeof setInterval> | null = null;
   let prdWriter: AgentId | null = null;
   let prdError: string | null = null;
   /** The running agent tabs, so a ticket whose agent still runs is not launched twice. */
@@ -261,7 +289,25 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     if (read !== listRead) return;
     await loadDetail(pickSelected(view));
     if (read !== listRead) return;
+    showEnds(read);
     set({ name: 'ready', project, view });
+  }
+
+  /** A run that ended before this read began shows its result now: the counts are read after the end. */
+  function showEnds(read: number): void {
+    if (awaitsRead(sortEnd) && read > sortEnd.after) sortEnd = 'shown';
+    if (pickup !== null && awaitsRead(pickup.end) && read > pickup.end.after) pickup.end = 'shown';
+    keepReading();
+  }
+
+  /** Reads the list every few seconds while the sorting agent works, or while a run's end waits for its read. */
+  function keepReading(): void {
+    const wanted = sorting.working || awaitsRead(sortEnd) || (pickup !== null && awaitsRead(pickup.end));
+    if (wanted && poll === null && !disposed) poll = setInterval(() => void refresh(), SORTING_READ_EVERY_MS);
+    if (!wanted && poll !== null) {
+      clearInterval(poll);
+      poll = null;
+    }
   }
 
   /** Shows the ticket a write returned, in the list and on its card, without waiting for the list to be read again. */
@@ -578,13 +624,46 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     };
   }
 
-  function pickUpComments(): Promise<void> {
+  /** "Record them": the agent turns the comments waiting now into answers; what came of it shows once it goes quiet. */
+  function recordAnswers(): Promise<void> {
+    const given = phase.name === 'ready' ? phase.view.waiting : [];
     return act(
       async (project) => {
-        pickupAgent = await startCommentPickup(grillo, await projectFolder(store, project));
+        const agentId = await startCommentPickup(grillo, await projectFolder(store, project));
+        pickup = { given, end: null };
+        recording.start(agentId);
       },
       { page: true },
     );
+  }
+
+  /** "Sort tickets by subject": the sorting agent runs in the project's folder; the list fills in as it goes. */
+  function sortTickets(): Promise<void> {
+    return act(
+      async (project) => {
+        const where = await projectFolder(store, project);
+        folder ??= where;
+        const agentId = await startTaggingRound(grillo, where);
+        sortEnd = null;
+        sorting.start(agentId);
+        keepReading();
+      },
+      { page: true },
+    );
+  }
+
+  /** "See the ones that fit me": the free tickets on the person's subjects, unfolded, the first one open. */
+  function seeFits(view: TicketsView): void {
+    const first = groupTickets(view).freeFits[0];
+    if (first === undefined) return;
+    search = '';
+    folding.set('freeFits', false, true);
+    if (first.id.number === selected && form === null) draw();
+    else select(first);
+  }
+
+  function watch(agentId: AgentId | null): void {
+    if (agentId !== null) navigate(AGENT_SCREEN, { agentId });
   }
 
   /** Starts the ticket's research, prototype or task agent and opens its tab. */
@@ -928,15 +1007,48 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
 
   // ---------- Notes above the list ----------
 
-  function pickupNote(view: TicketsView): HTMLElement | null {
-    if (pickupAgent !== null) {
-      const agentId = pickupAgent;
-      const openAgent = button('Open the comment pickup', { small: true, onClick: () => navigate(AGENT_SCREEN, { agentId }) });
-      return note([el('div', 'row', [el('span', 'fill', [PICKUP_STARTED]), openAgent])]);
-    }
-    if (view.pickupComments === 0 || view.project.archived) return null;
-    const pick = button('Pick up GitHub comments', { variant: 'primary', small: true, disabled: busy, onClick: () => void pickUpComments() });
-    return note([el('div', 'row', [el('span', 'fill', [pickupWaiting(view.pickupComments)]), pick])]);
+  /** Where sorting stands, as the banner and the title row tell it. */
+  function sortStageOf(view: TicketsView, counts: SortCounts): SortStage {
+    return sortStage(counts, { archived: view.project.archived, working: sorting.working || awaitsRead(sortEnd), resultShown: sortEnd === 'shown' });
+  }
+
+  function sortingBanner(project: ProjectId, view: TicketsView): HTMLElement | null {
+    const counts = sortCounts(view.tickets, view.member);
+    return sortBanner({
+      stage: sortStageOf(view, counts),
+      counts,
+      subjects: declaredDomains(view),
+      mySubjects: view.member.domains,
+      busy,
+      fitsMe: groupTickets(view).freeFits.length > 0,
+      onSort: () => void sortTickets(),
+      onSetSubjects: () => navigate(PEOPLE_SCREEN, { project }),
+      onWatch: () => watch(sorting.agent),
+      onSeeFits: () => seeFits(view),
+      onHide: () => {
+        sortEnd = null;
+        draw();
+      },
+    });
+  }
+
+  function answersBanners(view: TicketsView): HTMLElement[] {
+    const agentId = recording.agent;
+    const tabOpen = agentId !== null && (recording.working || agents.some(({ id }) => id === agentId));
+    return githubBanners({
+      view,
+      given: pickup?.given ?? null,
+      recording: recording.working || (pickup !== null && awaitsRead(pickup.end)),
+      resultShown: pickup?.end === 'shown',
+      busy,
+      onRecord: () => void recordAnswers(),
+      onWatch: tabOpen ? () => watch(agentId) : null,
+      onOpenTicket: select,
+      onHide: () => {
+        pickup = null;
+        draw();
+      },
+    });
   }
 
   function doneNote(project: ProjectId): HTMLElement {
@@ -974,8 +1086,9 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     if (prdWriter !== null) parts.push(doneNote(project));
     if (prdError !== null) parts.push(note(`The map is done, but Grillo could not start the PRD writer: ${prdError}`, 'err'));
     if (actionError !== null) parts.push(note(actionError, 'err'));
-    const pickup = pickupNote(view);
-    if (pickup) parts.push(pickup);
+    parts.push(...answersBanners(view));
+    const sortNote = sortingBanner(project, view);
+    if (sortNote) parts.push(sortNote);
     // A project closed meanwhile takes no new ticket and no edit.
     if (view.project.archived) form = null;
     if (form !== null) form.controls.forEach((control) => (control.disabled = busy));
@@ -992,16 +1105,29 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     return ticket ? ticketCard(ticket, view, declaredDomains(view)) : el('div', 'card', [el('p', 'muted', ['Pick a ticket from the list.'])]);
   }
 
-  /** "Add ticket" in the title row: pressed while the form adds one, greyed with why in a closed project. */
+  /**
+   * "Add ticket" in the title row, pressed while the form adds one, then "Sort tickets by subject" unless the banner
+   * offers it or the agent is at it; both greyed with why in a closed project.
+   */
   function titleRow(): HTMLElement[] {
-    const closed = phase.name === 'ready' && phase.view.project.archived;
-    const add = button('Add ticket', { disabled: busy || phase.name !== 'ready' || closed, onClick: () => openForm(null) });
+    const view = phase.name === 'ready' ? phase.view : null;
+    const closed = view?.project.archived ?? false;
+    const add = button('Add ticket', { disabled: busy || view === null || closed, onClick: () => openForm(null) });
     add.setAttribute('aria-pressed', String(form !== null && form.ticket === null));
-    if (!closed) return [pageTitle({ title: 'Tickets', sub: PURPOSE, actions: [add] })];
-    add.setAttribute('aria-describedby', ADD_REASON_ID);
+    const actions = [add];
+    let sub = PURPOSE;
+    if (view !== null) {
+      const counts = sortCounts(view.tickets, view.member);
+      const stage = sortStageOf(view, counts);
+      if (sortInTitle(stage, counts, { archived: closed, subjectsNamed: declaredDomains(view).length > 0 })) actions.push(button(SORT_LABEL, { disabled: busy || closed, onClick: () => void sortTickets() }));
+      if (stage === 'not-sorted') sub = `${PURPOSE} ${NOT_SORTED_YET}`;
+      if (stage === 'sorting') sub = `${PURPOSE} ${SORTING_RUNS}`;
+    }
+    if (!closed) return [pageTitle({ title: 'Tickets', sub, actions })];
+    actions.forEach((action) => action.setAttribute('aria-describedby', ADD_REASON_ID));
     const reason = el('p', 'reason', [CLOSED_PROJECT]);
     reason.id = ADD_REASON_ID;
-    return [pageTitle({ title: 'Tickets', sub: PURPOSE, actions: [add] }), reason];
+    return [pageTitle({ title: 'Tickets', sub, actions }), reason];
   }
 
   function draw(): void {
@@ -1044,9 +1170,22 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     waiting = now;
     const tabsChanged = tabNames(list) !== tabNames(agents);
     agents = list;
-    if (quieted) void refresh();
+    const ended = followRuns(list);
+    if (quieted || ended) void refresh();
     else if (tabsChanged) draw();
   });
+
+  /** Follows the sorting and recording runs through the tab list; true when one of them just ended. */
+  function followRuns(list: readonly AgentInfo[]): boolean {
+    const sortEnded = sorting.update(list);
+    const pickupEnded = recording.update(list);
+    if (sorting.working) sortEnd = null;
+    else if (sortEnded) sortEnd = { after: listRead };
+    if (pickup !== null && recording.working) pickup.end = null;
+    else if (pickup !== null && pickupEnded) pickup.end = { after: listRead };
+    keepReading();
+    return sortEnded || pickupEnded;
+  }
 
   // An interview started or finished on this laptop changes which ticket reads "With your agent".
   const stopAnswering = answering.onChange(() => draw());
@@ -1060,11 +1199,27 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     }
   }
 
+  /**
+   * The folder the project's agents run in, so a sorting agent started on Home or on the Map shows here too. One that
+   * cannot be read leaves only the sorting started on this page to follow.
+   */
+  async function loadFolder(project: ProjectId): Promise<void> {
+    try {
+      folder ??= await projectFolder(store, project);
+    } catch (error) {
+      console.warn('Grillo could not find the project’s folder, so only a sorting started here shows on this page.', error);
+      return;
+    }
+    if (disposed) return;
+    followRuns(agents);
+    draw();
+  }
+
   async function load(): Promise<void> {
     try {
       const [project] = await Promise.all([projectFrom(store, params), loadAnswerWay()]);
       if (project === null) set({ name: 'failed', message: NO_PROJECT });
-      else await reload(project);
+      else await Promise.all([reload(project), loadFolder(project)]);
     } catch (error) {
       set({ name: 'failed', message: messageOf(error) });
     }
@@ -1075,6 +1230,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
 
   return () => {
     disposed = true;
+    if (poll !== null) clearInterval(poll);
     stopTabs();
     stopAnswering();
     keeper.closeAll();

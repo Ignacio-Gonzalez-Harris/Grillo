@@ -65,14 +65,14 @@ async function openWindow({ seed = {}, connect }: { seed?: Partial<MemorySeed>; 
   const grillo = grilloOver(store, refusals, fake);
   const root = document.createElement('div');
   document.body.append(root);
-  const map = placeholder('map');
+  const tickets = placeholder('tickets');
   const sections = placeholder('project-creation');
   const opened = createShell(root, {
     grillo,
     screens: registerScreens({
       '/src/renderer/screens/home/index.ts': homeScreen,
       '/src/renderer/screens/people/index.ts': peopleScreen,
-      '/src/renderer/screens/map/index.ts': map,
+      '/src/renderer/screens/tickets/index.ts': tickets,
       '/src/renderer/screens/project-creation/index.ts': sections,
     }),
   });
@@ -86,7 +86,7 @@ async function openWindow({ seed = {}, connect }: { seed?: Partial<MemorySeed>; 
     settings: fake.settings,
     grillo,
     joined,
-    map,
+    tickets,
     sections,
     navigate,
     async open() {
@@ -252,11 +252,11 @@ describe('About you', () => {
   });
 
   it('leads to the page that sorts the tickets by subject', async () => {
-    const { id, root, map, open } = await openWindow();
+    const { id, root, tickets, open } = await openWindow();
     await open();
     press(about(root), 'Edit my role and subjects');
     press(about(root), 'sort the tickets by subject');
-    expect(map.mount.mock.calls[0][1]).toEqual({ project: id });
+    expect(tickets.mount.mock.calls[0][1]).toEqual({ project: id });
   });
 });
 

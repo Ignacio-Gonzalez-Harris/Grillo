@@ -38,8 +38,8 @@ export interface PeopleDeps {
   clearPill(): void;
 }
 
-/** Where the button that sorts the tickets by subject is today. */
-const SORTING_SCREEN: ProjectNavItem = 'map';
+/** Where the button that sorts the tickets by subject is. */
+const SORTING_SCREEN: ProjectNavItem = 'tickets';
 
 export function noProjectPage(text: string): HTMLElement[] {
   return [pageTitle({ title: 'People' }), element('p', ['muted'], [text])];

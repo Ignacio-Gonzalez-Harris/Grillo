@@ -107,6 +107,6 @@ export function sampleView(now: Date): TicketsView {
     map: sampleMap,
     tickets: sampleTickets(now),
     sources: [],
-    pickupComments: 0,
+    waiting: [],
   };
 }
