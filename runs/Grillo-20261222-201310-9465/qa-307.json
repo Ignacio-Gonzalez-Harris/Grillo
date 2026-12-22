@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261222-201310-9465",
+  "issue": 307,
+  "title": "Merge a ticket into another found by search: open questions move, with 'Undo the merge'",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 429,
+  "merged_at": "2026-12-22T21:03:31Z",
+  "merge_commit": "90855d58115814860e779f917d01bdcd5ca5151a",
+  "seam": "src/renderer/screens/tickets/",
+  "story": "On the Tickets page, 'Merge with another ticket…' in a ticket's ⋯ menu now opens a box that searches the open tickets by title and question words and says what happens to the questions. 'Merge the tickets' copies the questions still to answer onto the ticket you picked, then removes the merged ticket from the list as a duplicate; its answered questions stay readable on it. A strip above the list then offers 'Undo the merge' until you leave the page; undoing restores both tickets, except copies answered in the meantime, which the strip names. This replaces the old small 'Merge into' dialog inside the ticket card, which only closed the ticket and moved nothing.",
+  "checks": [
+    {
+      "key": "tickets/merge-box-search",
+      "criterion": "The search finds tickets by title and question text and never offers the ticket itself or a settled one.",
+      "steps": "1. Start Grillo with a made-up project that has an open ticket 'Booking for someone else', an open ticket 'Can patients book without an account?', an open ticket 'Who may cancel a booking?' and a settled ticket 'Opening hours per clinic, booking'. 2. Open Tickets and open 'Booking for someone else'. 3. Press ⋯, then 'Merge with another ticket…'. 4. Type 'cancel', then 'opening hours', then 'nothing like this' in 'Which ticket does it belong to?'.",
+      "expected": "The box is titled 'Merge “Booking for someone else” into another ticket'. With an empty search it lists the two other open tickets, each with who has it and how far it is answered (e.g. 'Free · 0 of 1 answered'). 'cancel' shows only 'Who may cancel a booking?'. 'opening hours' shows nothing, because the settled ticket is never offered. 'nothing like this' says 'No open ticket matches “nothing like this”. Try other words.' and greys 'Merge the tickets'. 'Booking for someone else' itself is never listed."
+    },
+    {
+      "key": "tickets/merge-and-undo",
+      "criterion": "After a merge the chosen ticket holds the merged ticket's open questions as new questions, answered ones stay readable on the merged ticket, and 'Undo the merge' restores both tickets.",
+      "steps": "1. In the same made-up project, give 'Booking for someone else' three questions and answer the second one. 2. Press ⋯, then 'Merge with another ticket…', pick 'Can patients book without an account?' and press 'Merge the tickets'. 3. Look at both tickets. 4. Press 'Undo the merge' in the strip above the list. 5. Look at both tickets again.",
+      "expected": "After the merge, 'Booking for someone else' reads 'Merged into Can patients book without an account?', still shows its three questions with the answer, and is in no group of the list. The chosen ticket has its own question plus the two open ones. The strip reads 'Merged into “Can patients book without an account?”.' with 'Undo the merge' and ×. After the undo, 'Booking for someone else' is open again with whoever had it, the chosen ticket has only its own question, and the strip is gone."
+    },
+    {
+      "key": "tickets/merge-undo-answered-meanwhile",
+      "criterion": "When a copied question was answered meanwhile it stays on the chosen ticket and the strip says so.",
+      "steps": "1. Merge 'Booking for someone else' into 'Can patients book without an account?' as above. 2. Open the chosen ticket and answer one of the copied questions. 3. Press 'Undo the merge' in the strip.",
+      "expected": "The strip reads 'The merge is undone. “<that question>” was answered meanwhile, so it stays on “Can patients book without an account?”.' with only ×. The answered copy stays on the chosen ticket, the other copy is gone, and 'Booking for someone else' is open again."
+    },
+    {
+      "key": "tickets/merge-strip-visit-only",
+      "criterion": "The strip is gone after the member leaves the page; nothing about it is stored.",
+      "steps": "1. Merge a ticket into another as above. 2. Go to Home, then back to Tickets.",
+      "expected": "The strip 'Merged into …' is no longer shown and 'Undo the merge' is not offered anywhere. The merged ticket stays merged."
+    },
+    {
+      "key": "tickets/merge-closed-project",
+      "criterion": "In a closed project, 'Undo the merge' is greyed with the reason, like the other ticket actions.",
+      "steps": "1. Merge a ticket into another. 2. Close the project from People while staying on Tickets (or have another laptop close it), and wait for the page to read the list again.",
+      "expected": "'Undo the merge' in the strip is greyed, and a screen reader reads 'Closed project. Reopen it to make changes.' with it. The × to hide the strip still works."
+    }
+  ],
+  "no_qa_reason": null
+}

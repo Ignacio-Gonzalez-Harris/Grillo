@@ -1,0 +1,69 @@
+{
+  "run_id": "Grillo-20261222-201310-9465",
+  "issue": 307,
+  "title": "Merge a ticket into another found by search: open questions move, with 'Undo the merge'",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T20:13:10Z",
+  "finished_at": "2026-12-22T21:03:38Z",
+  "outcome": "merged",
+  "pr": 429,
+  "summary": "'Merge with another ticket…' opens a box that searches the open tickets by title and question words; merging copies the questions still to answer onto the chosen ticket and closes the merged one as a duplicate (its answered questions stay readable), with 'Undo the merge' for the visit; every write first checks it is still needed and both tickets are still in a state to merge, so a retry never doubles a question or overwrites another laptop's settle.",
+  "agents": [
+    {
+      "name": "dev-307",
+      "model": "opus",
+      "tokens_total": 341161,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-307-r1",
+      "model": "opus",
+      "tokens_total": 163322,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-307-r2",
+      "model": "opus",
+      "tokens_total": 169495,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-307-r3",
+      "model": "opus",
+      "tokens_total": 186921,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 2345,
+    "review_seconds": 1043,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 3,
+    "ci": 1
+  },
+  "friction": [
+    "Multi-write ticket actions needed three review rounds: each round found another halfway-failure or other-laptop path (retry from the menu, another way back wiping the unfinished record, a ticket settled elsewhere)."
+  ],
+  "lessons_learned": [
+    "For a multi-write action, list every way the state can change between writes (retry from another control, another action on the same ticket, another laptop) before the first review, and test each one."
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/tickets/ (merged ticket card)",
+      "what": "A merged ticket's card has no reopen button, so a merge cannot be taken back once the member leaves the page; reversing it needs a reopen that also removes the copies and the 'Merged into' decision.",
+      "why": "The issue's Out list promises a merged ticket can be reopened like a settled one.",
+      "owner": "unowned — next harvest"
+    },
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/tickets/merge.ts",
+      "what": "An unfinished merge's record lives only in the page: after a halfway failure, leaving the page and merging the same ticket again, 'Undo the merge' leaves the first visit's copies on the chosen ticket, so a question is asked on both tickets.",
+      "why": "A question asked twice after a GitHub failure plus a page change.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
