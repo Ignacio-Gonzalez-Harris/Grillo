@@ -1,0 +1,124 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createMemorySettings } from '../memory/settings';
+import { createIssuesStore } from './issues';
+import { parseComment } from './issues/bodies';
+import { createFakeIssues } from './issues/fake-issues';
+import { createRepoStore } from './repo';
+import { createFakeGithub } from './repo/fake-github';
+import { parseSession } from './repo/records';
+
+// Whose answer it is (`answer-from`) and how a meeting ended (the six end facts) are kept where a Grillo older than
+// them reads past them (docs/store-layout.md, "Lines after the header"). This file was first run against the store
+// as it stood before these lines, and passed: an older Grillo keeps opening a project a newer one wrote.
+
+const PROJECT = 'example-org/demo';
+const ANSWER_TEXT = 'Sign in with GitHub only.';
+const SPOKEN = 'Ada: Which provider?\nBen: GitHub only.';
+
+/** An answer comment with whose answer it is, as Grillo writes it. */
+const ANSWER_WITH_ANSWER_FROM = [
+  '<!-- grillo:answer -->',
+  'who: ada-example',
+  'when: 2026-10-24T09:20:00.000Z',
+  'sources: S1',
+  'via:',
+  'question: Q2.1',
+  'from:',
+  '',
+  '[//]: # (grillo:answer-from: ben-example, cy-example)',
+  '',
+  ANSWER_TEXT,
+].join('\n');
+
+/** A session file of a meeting that ended, as Grillo writes it. */
+const SESSION_WITH_END = [
+  'date: 2026-10-24T09:15:00.000Z',
+  'present: ada-example, ben-example',
+  'consent-by: ada-example',
+  'consent-at: 2026-10-24T09:16:00.000Z',
+  '',
+  '[//]: # (grillo:ended-at: 2026-10-24T10:02:00.000Z)',
+  '[//]: # (grillo:recorded-seconds: 2760)',
+  '[//]: # (grillo:answered: Q2.1, Q2.2)',
+  '[//]: # (grillo:skipped: Q3.1)',
+  '[//]: # (grillo:finished: 2)',
+  '[//]: # (grillo:left-open: 3, 4)',
+  '',
+  SPOKEN,
+].join('\n');
+
+const SESSION_ID = '2026-10-24-091500';
+const SESSION_PATH = `.grillo/sessions/${SESSION_ID}.md`;
+
+const roots: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+describe('a Grillo older than the answer-from line and the end facts', () => {
+  it('reads an answer comment that says whose answer it is, header and all, with the answer text after it', () => {
+    const read = parseComment({ id: '2412345700', body: ANSWER_WITH_ANSWER_FROM, author: 'ada-example', createdAt: '2026-10-24T09:20:00.000Z' });
+
+    expect(read).toMatchObject({ kind: 'answer', who: 'ada-example', sources: ['S1'], via: null, question: 'Q2.1', from: null });
+    expect(read.kind === 'answer' && read.text.endsWith(ANSWER_TEXT)).toBe(true);
+  });
+
+  it('reads a session file that says how the meeting ended, header and all, with the transcript after it', () => {
+    const read = parseSession(SESSION_WITH_END, SESSION_ID, SESSION_PATH);
+
+    expect(read).toMatchObject({ id: SESSION_ID, date: '2026-10-24T09:15:00.000Z', present: ['ada-example', 'ben-example'], consent: { by: 'ada-example', at: '2026-10-24T09:16:00.000Z' } });
+    expect(read.transcript.endsWith(SPOKEN)).toBe(true);
+  });
+
+  it('lists the answer on a ticket that is not damaged, its question answered, through the GitHub issues backend', async () => {
+    const github = createFakeIssues();
+    github.addRepository(PROJECT);
+    const store = createIssuesStore({ gh: github.gh, settings: createMemorySettings() });
+    await store.createMap(PROJECT, { destination: 'A PRD', notes: '', fog: [], outOfScope: [] });
+    const ticket = await store.createTicket(PROJECT, {
+      title: 'Login flow',
+      question: 'How do members sign in?',
+      whyItMatters: 'Every screen needs a member',
+      assumptions: [],
+      kind: 'grilling',
+      blockers: [],
+      questions: ['Which provider?'],
+    });
+    github.addComment(PROJECT, ticket.id.number, 'ada-example', ANSWER_WITH_ANSWER_FROM);
+
+    const answers = await store.listAnswers(ticket.id);
+    const read = await store.getTicket(ticket.id);
+
+    expect(answers).toHaveLength(1);
+    expect(answers[0]).toMatchObject({ who: 'ada-example', question: 'Q2.1', sources: ['S1'] });
+    expect(answers[0].text.endsWith(ANSWER_TEXT)).toBe(true);
+    expect(read.damaged).toBeUndefined();
+    expect(read.questions).toEqual([{ code: 'Q2.1', text: 'Which provider?', answered: true }]);
+    await expect(store.listProjectAnswers(PROJECT)).resolves.toEqual(answers);
+  });
+
+  it('reads and lists the session through the GitHub repository backend, without an error', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'grillo-older-'));
+    roots.push(root);
+    const github = createFakeGithub();
+    github.addRepository(PROJECT, {
+      files: {
+        'README.md': '# Demo\n',
+        '.grillo/members.json': JSON.stringify([{ login: 'ada-example', role: 'developer', domains: [] }]),
+        '.grillo/structure.json': JSON.stringify({ sections: [{ name: 'Problem', note: 'What goes wrong today' }] }),
+        [SESSION_PATH]: SESSION_WITH_END,
+      },
+    });
+    const store = createRepoStore({ gh: github.gh, git: github.git, settings: createMemorySettings(), folderRoot: root });
+
+    const read = await store.getSession(PROJECT, SESSION_ID);
+
+    expect(read).toMatchObject({ id: SESSION_ID, present: ['ada-example', 'ben-example'], consent: { by: 'ada-example' } });
+    expect(read.transcript.endsWith(SPOKEN)).toBe(true);
+    await expect(store.listSessions(PROJECT)).resolves.toEqual([read]);
+  });
+});
