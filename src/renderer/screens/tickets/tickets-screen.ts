@@ -90,6 +90,8 @@ export interface TicketsDeps {
   onAgentTabs(listener: (agents: readonly AgentInfo[]) => void): Unsubscribe;
   /** The interview agents started on this laptop, so a ticket one of them answers reads "With your agent". */
   answering: OwnTimeAgents;
+  /** Tells the shell which ticket is open now, or null for none (`ShellContext.showTicket`). */
+  showTicket?: (ticket: number | null) => void;
 }
 
 /** A refused action, shown right under the buttons of the ticket it was on. */
@@ -244,6 +246,8 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   let detailRead = 0;
   /** Bumped on every list read and every ticket a write shows, so a slower earlier read never overwrites either. */
   let listRead = 0;
+  /** The open ticket the shell was last told of; undefined before the first draw. */
+  let toldTicket: number | null | undefined;
 
   function set(next: Phase): void {
     if (disposed) return;
@@ -1172,6 +1176,14 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     const refocus = keepFocusOnKeptField();
     keepPlace(root, () => root.replaceChildren(...titleRow(), ...drawPhase(phase)));
     refocus();
+    tellOpenTicket();
+  }
+
+  /** Tells the shell which ticket is open, once each time it changes, so Help names the one the person is looking at. */
+  function tellOpenTicket(): void {
+    if (selected === toldTicket) return;
+    toldTicket = selected;
+    deps.showTicket?.(selected);
   }
 
   /**

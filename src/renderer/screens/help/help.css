@@ -1,0 +1,29 @@
+/*
+ * Help, ported from the UX prototype (docs/ux/prototypes/grillo/index.html, screen screen-support-agent-tab, states
+ * help-panel, how-it-works, words and closed-project). The panel itself is the theme's side panel (glass.css).
+ * Every colour, spacing, radius and size comes from theme/tokens.css.
+ */
+.help-panel p { margin: 0; }
+
+/* The four ways to get help. Three are whole-row buttons; the first holds the panel's one primary button. */
+.help-panel .help-entries { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.help-panel .help-entry { display: grid; gap: var(--space-1); padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); border: var(--border-width) solid var(--color-input-border); background: var(--color-glass-fill-strong); color: var(--color-text); text-decoration: none; }
+.help-panel button.help-entry { box-sizing: border-box; width: 100%; font: inherit; text-align: left; cursor: pointer; }
+.help-panel button.help-entry:hover { border-color: var(--color-accent); }
+.help-panel .help-entry.ask { gap: var(--space-2); border-color: var(--color-accent); background: var(--color-accent-soft); }
+.help-panel .help-entry h4 { margin: 0; }
+.help-panel .help-entry .entry-title { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); font-weight: var(--font-weight-strong); }
+
+/* How Grillo works: five steps with air between them. */
+.help-panel .help-steps { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-3); }
+.help-panel .help-steps li { margin: 0; }
+.help-panel .standing:empty { display: none; }
+
+/* Words Grillo uses: the word, then one sentence. */
+.help-panel .glossary { margin: 0; }
+.help-panel .glossary dt { font-weight: var(--font-weight-strong); margin-top: var(--space-3); }
+.help-panel .glossary dt:first-child { margin-top: 0; }
+.help-panel .glossary dd { margin: 0; color: var(--color-text-muted); }
+
+/* A button that reads as a link: "← All help" and "Open Home". */
+.help-panel .text-link { font: inherit; padding: 0; border: 0; background: none; color: var(--color-accent-text); text-align: left; text-decoration: underline; cursor: pointer; }

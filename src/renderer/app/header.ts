@@ -48,6 +48,8 @@ export interface HeaderHandlers {
 export interface Header {
   el: HTMLElement;
   render(view: HeaderView): void;
+  /** Marks Help as open while its panel shows. */
+  setHelpOpen(open: boolean): void;
 }
 
 function span(className: string, text = ''): HTMLSpanElement {
@@ -90,6 +92,7 @@ export function createHeader(handlers: HeaderHandlers): Header {
   const close = button('Close', { small: true, onClick: () => closeWizard() });
   const person = span('person');
   const help = button('Help', { small: true, quiet: true, onClick: () => handlers.openHelp() });
+  help.setAttribute('aria-expanded', 'false');
   const settings = button('Settings', { small: true, quiet: true, onClick: () => handlers.openSettings() });
 
   const el = document.createElement('header');
@@ -104,6 +107,7 @@ export function createHeader(handlers: HeaderHandlers): Header {
 
   return {
     el,
+    setHelpOpen: (open) => help.setAttribute('aria-expanded', String(open)),
     render({ variant, project, member, current, wizard }) {
       const slim = variant === 'wizard' && wizard !== null;
       const full = variant === 'app' || variant === 'project';
