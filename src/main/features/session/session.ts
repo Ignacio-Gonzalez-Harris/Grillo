@@ -1044,6 +1044,8 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
           if (last === undefined) {
             throw new SessionError('invalid', 'No answer was recorded from what was said for this question: record it first');
           }
+          // The agent records these lines again; only a new "not recorded" sends them with the next record.
+          last.notRecorded = false;
           await sendMessage(box, messageWith(textsOf(last.lines), recordLine(last.from)));
         });
       });

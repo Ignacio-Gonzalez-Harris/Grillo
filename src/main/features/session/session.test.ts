@@ -1219,6 +1219,7 @@ describe('grilling session: per-agent channels', () => {
 
     await host.correctLine(1, 'Words one, as corrected.');
     await done(host.retryRecord('a1'));
+    say('not recorded: Still two different answers.');
     await done(host.recordAnswer('a1', []));
 
     expect(agents.typed.get('a1')).toEqual([
@@ -1245,6 +1246,34 @@ describe('grilling session: per-agent channels', () => {
     const all = `Words 0.${LINE_BREAK}Words 1.${LINE_BREAK}Words 2.${LINE_BREAK}record:`;
     expect(agents.typed.get('a1')).toEqual([`Words 0.${LINE_BREAK}Words 1.${LINE_BREAK}record:`, ENTER, all, ENTER, all, ENTER]);
     expect((await host.heardForQuestion('a1')).map(({ text }) => text)).toEqual(['Words 0.', 'Words 1.', 'Words 2.']);
+  });
+
+  it('never sends the lines of a try again still being recorded with the next record, and sends them again once that try is not recorded either', async () => {
+    const { host, agents, bus, say } = await outcomeRig();
+    bus.publish(slice(0));
+    bus.publish(slice(1));
+    await settle();
+    await done(host.recordAnswer('a1', []));
+    say('not recorded: The talk gives two different answers.');
+    await host.lastOutcome('a1');
+    await done(host.retryRecord('a1'));
+    // The agent is still recording the try again when the room says more and the host records.
+    bus.publish(slice(2));
+    await settle();
+    await done(host.recordAnswer('a1', []));
+    // That record is not recorded either: the next one carries it with what was said since.
+    say('not recorded: Still two different answers.');
+    bus.publish(slice(3));
+    await settle();
+    await done(host.recordAnswer('a1', []));
+
+    const first = `Words 0.${LINE_BREAK}Words 1.${LINE_BREAK}record:`;
+    expect(agents.typed.get('a1')).toEqual([
+      first, ENTER,
+      first, ENTER,
+      `Words 2.${LINE_BREAK}record:`, ENTER,
+      `Words 2.${LINE_BREAK}Words 3.${LINE_BREAK}record:`, ENTER,
+    ]);
   });
 
   it('never sends the lines of an answer already recorded, or one still being recorded, with the next record', async () => {
