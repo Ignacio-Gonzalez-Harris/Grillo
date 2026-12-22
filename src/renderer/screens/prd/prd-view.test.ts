@@ -174,6 +174,15 @@ async function exportAs(content: HTMLElement, format: string): Promise<void> {
   await flush();
 }
 const openVersion = (content: HTMLElement, number: number, latest = false) => choose(content, versionButton(content), `Version ${number}${latest ? ' · latest' : ''}`);
+/**
+ * More → "Write a new version…", then "Write version <next>" in the box that asks first, and waits until the start
+ * has been answered: More is held meanwhile.
+ */
+async function writeNewVersion(content: HTMLElement, next: number): Promise<void> {
+  await choose(content, 'More', 'Write a new version…');
+  await click(document.querySelector('.modal[role="dialog"]') as HTMLElement, `Write version ${next}`);
+  await vi.waitFor(() => expect(buttonNamed(titleRow(content), 'More')?.disabled).toBe(false));
+}
 const doc = (content: HTMLElement) => content.querySelector('article.prd-doc') as HTMLElement;
 const sourcesOf = (content: HTMLElement) => content.querySelector('[role="region"][aria-label^="Sources of version"]') as HTMLElement;
 const cardLabels = (scope: Element) => [...scope.querySelectorAll('article[aria-label]')].map((card) => card.getAttribute('aria-label'));
@@ -274,10 +283,10 @@ describe('PRD page: Writing', () => {
     await openPrdTab();
 
     const card = content().querySelector('.prd-view > .prd-writing') as HTMLElement;
-    expect(text(card.querySelector('h4'))).toBe('Writing version 1');
-    expect(text(card.querySelector('.badge.warn'))).toBe('Working…');
-    expect(text(card.querySelector('p'))).toBe("Working through every answer, discussion and session transcript in stages, in this project's PRD structure.");
-    await click(card, 'Open the writer');
+    expect(text(card.querySelector('h4'))).toBe('Grillo is writing version 1');
+    expect(text(card.querySelector('.badge.busy'))).toBe('Working…');
+    expect(text(card.querySelector('p'))).toBe('Grillo reads all of it and writes the PRD in this project’s own sections.');
+    await click(card, 'See the agent at work');
     expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'writer-1' } });
 
     shell?.navigate('prd');
@@ -286,7 +295,7 @@ describe('PRD page: Writing', () => {
     setAgents([writer(true)]);
     await flush();
 
-    expect(content().textContent).not.toContain('Writing version');
+    expect(content().textContent).not.toContain('writing version');
     expect(label(versionButton(content()))).toBe('Version 1 · latest · 22 Oct 2026');
   });
 
@@ -299,8 +308,8 @@ describe('PRD page: Writing', () => {
     await openPrdTab();
 
     const card = content().querySelector('.prd-view > .prd-writing') as HTMLElement;
-    expect(text(card.querySelector('h4'))).toBe('Writing version 1');
-    await click(card, 'Open the writer');
+    expect(text(card.querySelector('h4'))).toBe('Grillo is writing version 1');
+    await click(card, 'See the agent at work');
     expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'closer-1' } });
 
     shell?.navigate('prd');
@@ -309,7 +318,7 @@ describe('PRD page: Writing', () => {
     setAgents([{ ...closer, waiting: true }]);
     await flush();
 
-    expect(content().textContent).not.toContain('Writing version');
+    expect(content().textContent).not.toContain('writing version');
     expect(label(versionButton(content()))).toBe('Version 1 · latest · 22 Oct 2026');
   });
 
@@ -505,10 +514,10 @@ describe('PRD page: the document and the version menu', () => {
     buttonNamed(titleRow(content()), 'More')?.click();
     await flush();
     expect(openMenu(content())).toBeNull();
-    await choose(content(), 'More', 'Write a new version…');
+    await writeNewVersion(content(), 3);
 
     expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: '/grillo-prd regenerate', title: 'Interview · PRD' }]);
-    expect(text(content().querySelector('.prd-writing h4'))).toBe('Writing version 3');
+    expect(text(content().querySelector('.prd-writing strong'))).toBe('Grillo is writing version 3.');
     expect(label(versionButton(content()))).toBe('Version 2 · latest · 22 Oct 2026');
     buttonNamed(titleRow(content()), 'More')?.click();
     await flush();
@@ -529,20 +538,20 @@ describe('PRD page: the document and the version menu', () => {
     it('Write a new version… sends the kept pairs once, and the next one the plain command', async () => {
       const { content, starts, settings, setAgents } = await withKeptRenames(kept);
 
-      await choose(content(), 'More', 'Write a new version…');
+      await writeNewVersion(content(), 2);
       expect(starts.map(({ firstMessage }) => firstMessage)).toEqual(['/grillo-prd regenerate renamed: [["Assumptions","Open risks"]]']);
       expect(settings.get(KEPT_RENAMES_KEY, [])).toEqual([]);
 
       setAgents([]);
       await flush();
-      await choose(content(), 'More', 'Write a new version…');
+      await writeNewVersion(content(), 2);
       expect(starts.map(({ firstMessage }) => firstMessage).at(-1)).toBe('/grillo-prd regenerate');
     });
 
     it("keeps the pairs when the writer's start is refused again", async () => {
       const { content, settings } = await withKeptRenames(kept, { startFails: 'Claude Code is not installed on this laptop' });
 
-      await choose(content(), 'More', 'Write a new version…');
+      await writeNewVersion(content(), 2);
 
       expect(settings.get(KEPT_RENAMES_KEY, [])).toEqual(kept);
     });
@@ -554,7 +563,7 @@ describe('PRD page: the document and the version menu', () => {
     ])('sends the plain command when the settings file holds %s', async (_case, value) => {
       const { content, starts } = await withKeptRenames(value);
 
-      await choose(content(), 'More', 'Write a new version…');
+      await writeNewVersion(content(), 2);
 
       expect(starts.map(({ firstMessage }) => firstMessage)).toEqual(['/grillo-prd regenerate']);
     });
@@ -973,7 +982,7 @@ describe('PRD page: refusals', () => {
     await context.store.createPrdVersion(PROJECT, V1);
     await context.openPrdTab();
 
-    await choose(context.content(), 'More', 'Write a new version…');
+    await writeNewVersion(context.content(), 2);
 
     expect(text(context.content().querySelector('.note.err'))).toContain('Claude Code is not installed on this laptop');
     expect(label(versionButton(context.content()))).toBe('Version 1 · latest · 22 Oct 2026');

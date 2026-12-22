@@ -8,7 +8,8 @@
  * (`suggest/`).
  *
  * Before the first version the page shows how far the tickets are and the one next step; while a PRD writer of the
- * project works, it says so above whatever is kept. On a closed (archived) project reading, the version menu, the
+ * project works, it says so above whatever is kept, with the step the writer reports, and a writing that stopped can be
+ * started again (`writing/`). "Write a new version…" asks first. On a closed (archived) project reading, the version menu, the
  * three views and Export keep working, and every control that would change the PRD keeps its place, greyed, pointing
  * to one reason.
  */
@@ -28,7 +29,8 @@ import { badge, banner, button, CROSS, element, plainButton } from '../../theme/
 import { openMenu, popoverHost, type MenuItem } from '../../theme/overlays';
 import { messageOf } from '../project-creation/view';
 import { el, note } from '../own-time/view';
-import { agentsOfProject, PRD_FEEDBACK_TITLE, startFeedback, startRegenerate, workingWriters } from './agents';
+import type { PrdWriting } from '../../../shared/prd-writing';
+import { agentsOfProject, PRD_FEEDBACK_TITLE, startFeedback, startPrdWriter, startRegenerate, workingWriters } from './agents';
 import { projectFolder, projectToShow, readLeftOnMap, readProjectFacts, readVersions, type LeftOnMap, type ProjectFacts } from './data';
 import { documentView, type DocumentView } from './document/document';
 import { exportFile, type Exporter, type ExportFormat } from './export';
@@ -47,6 +49,11 @@ import { suggestPanel, type SuggestPanel, type SuggestRequest } from './suggest/
 import { statementAt, type UnsourcedStatement } from './suggest/statements';
 import './suggest/suggest.css';
 import { overallOf, versionChoice, versionOnShow } from './words';
+import { changesSince } from './writing/changes';
+import { openNewVersionBox } from './writing/confirm';
+import { followWriting, NO_PROGRESS } from './writing/progress';
+import { firstWritingCard, stoppedCard, writingBar } from './writing/writing';
+import { ALREADY_WRITING, whyNotWriteNow } from './writing/words';
 
 /** The screen and parameters "Change the sections…" opens: the structure editor on the New project screen. */
 export const STRUCTURE_EDITOR = { screenId: 'project-creation', view: 'structure' } as const;
@@ -56,7 +63,6 @@ const TICKETS_SCREEN = 'tickets';
 const PEOPLE_SCREEN = 'people';
 
 export const NO_PROJECT = noProjectLine('to read its PRD here');
-const WRITING_TEXT = "Working through every answer, discussion and session transcript in stages, in this project's PRD structure.";
 const CARET = '▾';
 /** The id of the one line that says why a control is greyed out. */
 const REASON_ID = 'prd-title-reason';
@@ -169,6 +175,13 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
   let finishOpen = true;
   /** The last "Finish up" write, which the next one waits for. */
   let keeping: Promise<void> = Promise.resolve();
+  /** How far the writer is, as its progress file in the project folder says, and the way to stop following it. */
+  let progress: PrdWriting = NO_PROGRESS;
+  let stopProgress: Unsubscribe | null = null;
+  /** The version the writing on show is for, fixed once seen, so the bar goes once that version is listed. */
+  let writingFor: number | null = null;
+  /** "Write a new version…", while its box is open. */
+  let newVersionBox: { close(): void } | null = null;
 
   function set(next: Phase): void {
     if (disposed) return;
@@ -185,8 +198,12 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
    * tab (the map-done rule), so any agent of this project's folder counts as the writer.
    */
   function mapDoneWithoutVersion(project: Project): boolean {
-    const { left } = project;
-    return project.versions.length === 0 && left !== null && left.openTickets === 0 && left.fog === 0;
+    return project.versions.length === 0 && everyQuestionAnswered(project);
+  }
+
+  /** The map has no open ticket and no fog left; only known while no version exists. */
+  function everyQuestionAnswered({ left }: Project): boolean {
+    return left !== null && left.openTickets === 0 && left.fog === 0;
   }
 
   function isWriting(project: Project): boolean {
@@ -238,12 +255,51 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
 
   // ---------- What the controls do ----------
 
+  /** Counts a writer this screen started as writing, until the agent list shows it. */
+  function noteStarted(writer: AgentId): void {
+    // The agent list may already show it, when its change arrived before this answer.
+    startedWriter = agents.some(({ id }) => id === writer) ? null : writer;
+    working.add(writer);
+  }
+
+  /** "Write version <n>" and "Try again": the writer of a new version, never a second one while one works. */
   function regenerate(project: Project): Promise<void> {
     return act(async () => {
-      const writer = await startRegenerate(grillo, project.id, project.folder);
-      // The agent list may already show it, when its change arrived before this answer.
-      startedWriter = agents.some(({ id }) => id === writer) ? null : writer;
-      working.add(writer);
+      if (isWriting(project)) {
+        actionError = ALREADY_WRITING;
+        return;
+      }
+      noteStarted(await startRegenerate(grillo, project.id, project.folder));
+    });
+  }
+
+  /**
+   * "Write the PRD now", for a first version whose writing stopped: the facts are read again at the press, and the
+   * writer starts only when every question is answered, no version exists and no writer runs.
+   */
+  function writeNow(project: Project): Promise<void> {
+    return act(async () => {
+      const fresh: Project = { ...(await read(project.id, project.folder)), finish: project.finish };
+      if (!disposed) phase = { name: 'ready', project: fresh };
+      const refusal = whyNotWriteNow({ versions: fresh.versions.length, writing: isWriting(fresh), everyQuestionAnswered: everyQuestionAnswered(fresh) });
+      if (refusal !== null) {
+        actionError = refusal;
+        return;
+      }
+      noteStarted(await startPrdWriter(grillo, project.folder));
+    });
+  }
+
+  /** Opens the box that asks before a new version is written; what is new since the latest is counted after it opens. */
+  function askNewVersion(project: Project): void {
+    const latest = project.versions[0];
+    newVersionBox = openNewVersionBox({
+      latest: latest.number,
+      changes: changesSince(store, project.id, latest.date),
+      onWrite: () => {
+        newVersionBox = null;
+        if (phase.name === 'ready') void regenerate(phase.project);
+      },
     });
   }
 
@@ -414,7 +470,7 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
             label: 'Write a new version…',
             text: `Grillo reads every answer again and writes version ${next}. Version ${next - 1} is kept.`,
             disabled: writing,
-            onSelect: () => void regenerate(project),
+            onSelect: () => askNewVersion(project),
           },
           {
             label: 'Change the sections…',
@@ -506,20 +562,59 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
     });
   }
 
-  function writingCard(project: Project): HTMLElement {
-    const next = (project.versions[0]?.number ?? 0) + 1;
-    const card = el('div', 'card stack prd-writing', [
-      el('div', 'row', [el('h4', 'm0', [`Writing version ${next}`]), badge('Working…', 'warn')]),
-      el('p', 'muted', [WRITING_TEXT]),
-    ]);
-    const writer =
+  /** The agent writing the PRD, when the page knows which one. */
+  function writerAtWork(project: Project): AgentId | null {
+    return (
       writers(project)[0]?.id ??
       startedWriter ??
-      (mapDoneWithoutVersion(project) ? (agentsOfProject(agents, project.folder)[0]?.id ?? null) : null);
-    if (writer !== null) {
-      card.append(el('div', 'row', [button('Open the writer', { small: true, onClick: () => navigate(AGENT_SCREEN, { agentId: writer }) })]));
+      (mapDoneWithoutVersion(project) ? (agentsOfProject(agents, project.folder)[0]?.id ?? null) : null)
+    );
+  }
+
+  /**
+   * The version being written, or null when nothing is or that version is already listed. The number is the one the
+   * writer reports, else the next after the latest when the writing was first seen.
+   */
+  function versionBeingWritten(project: Project): number | null {
+    if (!isWriting(project)) {
+      writingFor = null;
+      return null;
     }
-    return card;
+    const latest = project.versions[0]?.number ?? 0;
+    const reported = progress.state === 'writing' && progress.version > latest ? progress.version : null;
+    writingFor = reported ?? writingFor ?? latest + 1;
+    return writingFor > latest ? writingFor : null;
+  }
+
+  /** The bar above a later version, or the card of the first version, with the step the writer reports. */
+  function writingPart(project: Project): HTMLElement | null {
+    const version = versionBeingWritten(project);
+    if (version === null) return null;
+    const writer = writerAtWork(project);
+    const options = {
+      version,
+      progress: progress.state === 'writing' && progress.version === version ? progress : null,
+      ...(writer === null ? {} : { onSeeAgent: () => navigate(AGENT_SCREEN, { agentId: writer }) }),
+    };
+    if (project.versions.length > 0) return writingBar(options);
+    return firstWritingCard({ ...options, everyQuestionAnswered: everyQuestionAnswered(project) });
+  }
+
+  /**
+   * A writing that stopped before its version was saved: its progress file was left behind and no writer runs. A
+   * version already listed under that number was saved after all, and a closed project starts nothing.
+   */
+  function stoppedPart(project: Project): HTMLElement | null {
+    if (progress.state !== 'stopped' || project.archived || isWriting(project)) return null;
+    const latest = project.versions[0]?.number ?? null;
+    if (latest !== null && progress.version <= latest) return null;
+    return stoppedCard({
+      progress,
+      latest,
+      everyQuestionAnswered: everyQuestionAnswered(project),
+      disabled: busy,
+      onRestart: () => void (latest === null ? writeNow(project) : regenerate(project)),
+    });
   }
 
   // ---------- The three views ----------
@@ -692,9 +787,12 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
     const parts: HTMLElement[] = [titleRow(project, version ?? null, writing)];
     if (actionError !== null) parts.push(note(actionError, 'err'));
     if (exported !== null) parts.push(savedNote(exported));
-    if (writing) parts.push(writingCard(project));
+    const writingNow = writingPart(project);
+    const stopped = writingNow === null ? stoppedPart(project) : null;
+    if (writingNow !== null) parts.push(writingNow);
+    if (stopped !== null) parts.push(stopped);
     if (version === undefined) {
-      if (!writing) parts.push(noVersion(project));
+      if (!writing && stopped === null) parts.push(noVersion(project));
       return parts;
     }
     const isLatest = version.number === latest.number;
@@ -774,6 +872,18 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
     if (finished) void reload(project);
   }
 
+  /**
+   * Follows the writer's progress file. A writing that ends, saved or stopped, may have left a new version, so the
+   * versions are read again then.
+   */
+  function showProgress(next: PrdWriting): void {
+    const ended = progress.state === 'writing' && next.state !== 'writing';
+    progress = next;
+    if (phase.name !== 'ready') return;
+    draw();
+    if (ended) void reload(phase.project);
+  }
+
   async function load(): Promise<void> {
     try {
       const id = await projectToShow(store, params);
@@ -785,6 +895,7 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
       const project = await read(id);
       working = workingIn(project.folder);
       set({ name: 'ready', project });
+      if (!disposed) stopProgress = followWriting(grillo, project.folder, showProgress);
     } catch (error) {
       set({ name: 'failed', message: messageOf(error) });
     }
@@ -798,6 +909,8 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
     disposed = true;
     stopAgents();
     stopCounts?.();
+    stopProgress?.();
+    newVersionBox?.close();
     shownDocument?.part.dispose();
     closeSuggest();
   };
