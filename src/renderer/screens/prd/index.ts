@@ -6,8 +6,9 @@ import { createStoreClient } from '../../../shared/store';
 import type { NavPill, ScreenParams, ShellContext } from '../../app/screens';
 import { markPrdVersionOpened } from '../../project-summary/markers';
 import { summaryLoaderFor } from '../../project-summary/shared';
+import { mount as showAgentTab } from '../agent-tab/index';
 import { downloadsExporter } from './export';
-import { mountPrdView } from './prd-view';
+import { mountPrdView, type PrdViewDeps } from './prd-view';
 
 export const id = 'prd';
 export const title = 'PRD';
@@ -16,9 +17,10 @@ export const ownPageTitle = true;
 /** The PRD's pill while a version this person has not opened on this laptop is the latest. */
 export const NEW_VERSION_PILL: NavPill = { text: 'New', hiddenText: ' version of the PRD' };
 
-export function mount(el: HTMLElement, params: ScreenParams, shell: ShellContext): () => void {
+/** What the page is mounted with in the app: the shell's IPC, store, navigation and agents. */
+export function prdViewDeps(shell: ShellContext): PrdViewDeps {
   const { grillo } = shell;
-  return mountPrdView(el, params, {
+  return {
     store: createStoreClient(grillo),
     grillo,
     navigate: shell.navigate,
@@ -26,6 +28,8 @@ export function mount(el: HTMLElement, params: ScreenParams, shell: ShellContext
     exporter: downloadsExporter(grillo),
     loaderFor: (project) => summaryLoaderFor(grillo, project),
     showProject: (project) => shell.showProject(project),
+    // The agent's own view, as its page shows it: the terminal, or the chat view when it was chosen at start-up.
+    showAgent: (slot, agentId) => showAgentTab(slot, { agentId }),
     openedLatest(project, version) {
       // The marker moves first, so the next reading no longer calls the version new; one that cannot move stops nobody.
       void markPrdVersionOpened(grillo, project, version)
@@ -36,7 +40,11 @@ export function mount(el: HTMLElement, params: ScreenParams, shell: ShellContext
         })
         .catch(() => undefined);
     },
-  });
+  };
+}
+
+export function mount(el: HTMLElement, params: ScreenParams, shell: ShellContext): () => void {
+  return mountPrdView(el, params, prdViewDeps(shell));
 }
 
 /**

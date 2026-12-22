@@ -23,6 +23,8 @@ export interface DocumentOptions extends CodeCardDeps {
 
 export interface DocumentView {
   root: HTMLElement;
+  /** The rendered text, for what the page adds to it ("Suggest a change", the statements without a source). */
+  article: HTMLElement;
   /** Whether the text has a section of this name, as a score names it. */
   hasSection(name: string): boolean;
   /** Moves to the section of this name; the view must be on the page. */
@@ -77,6 +79,7 @@ export function documentView(options: DocumentOptions): DocumentView {
   const text = element('div', ['stack'], [...(options.readyNote ? [readyNote(options.version, options.onGotIt)] : []), article]);
   return {
     root: element('div', ['split', 'prd-document'], [contents.root, text]),
+    article,
     hasSection: contents.hasSection,
     showSection: contents.showSection,
     dispose: contents.dispose,

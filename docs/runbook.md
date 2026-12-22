@@ -1622,20 +1622,38 @@ this laptop). A screen may open it on another project. The document comes first;
 - **More:** **Write a new version…** starts `/grillo-prd regenerate` (a member asked for the version) in a new
   "Interview · PRD" tab and shows Writing; it is greyed while a writer is working. Section renames kept after a
   refused writer start are sent with it, once (see the structure editor under The New project steps). **Change the
-  sections…** opens the structure editor. **Suggest a change** starts `/grillo-prd feedback` in a "Interview · PRD
-  feedback" tab and opens it; it works on the latest version only.
-- **A closed (archived) project:** Suggest a change, More and **Score again** stay in place, greyed out, each pointing
-  to the one line "Closed project. Reopen it to make changes." (**Reopen it** opens People). Reading, the version
-  menu, the three views and Export still work.
+  sections…** opens the structure editor.
+- **Suggest a change** opens a panel beside the document, which stays readable (Contents moves above the text to make
+  room), with an empty box. Selecting words of the text shows **Suggest a change to this** under their statement: the
+  panel then quotes them with their section, with **Remove the quote**. **Confirm it…** and **Remove it…** (on a
+  `no source` card and in the list at the end of the text) and **Work on this** (Score view) open it with the wish
+  already written. Nothing starts until **Send** (Enter): it starts `/grillo-prd feedback` in a "Interview · PRD
+  feedback" tab with the quote and the words as one message on one line (line breaks, control characters and double
+  quotes inside a quote are flattened, so nothing can send it early or end the quote). From then on the panel shows
+  that agent as its own page does (the terminal, or the chat view when it was chosen at start-up), with **Open full
+  size** for its page; a later quote or wish goes to it as one message. Closing the panel leaves the agent running;
+  once it stops, the panel offers the box again. Every opener works on the latest version of an open project only.
+- **Statements without a source:** above the text of the latest version, "To improve this PRD: 2 statements have no source · 3 weak
+  areas" (each a link: to the list, to the Score view); at the end of the text, "Statements without a source (2)",
+  each with its section, **Remove it…** and **Confirm it…**. Both count the version's `[no source]` marks and are gone
+  when there is none (the strip stays only while the score has weak areas).
+- **Finish up** (Document view of the latest version): "0 of 4 done" — **I have read it**, settle the statements without a source
+  (**Review it** jumps to the list), **Export** (ticked after an export of this version) and close the project
+  (**Go to project settings** opens People, where Close project lives). Read and exported are kept on this laptop per
+  project and version (`settings.json`, `prdFinishUp`). It is a personal list, never an approval step: no control on
+  the page waits for a tick.
+- **A closed (archived) project:** Suggest a change, every other opener of the panel, More and **Score again** stay in
+  place, greyed out, each pointing to the one line "Closed project. Reopen it to make changes." (**Reopen it** opens
+  People). Reading, the version menu, the three views, Finish up and Export still work.
 - **Score (release 3):** the Score view of the version on show says the mark in words: "6.3 of 10 · Fair · up 0.5
   from version 1" (the change line only when an earlier version has a score). Every mark carries its band in words:
   **Strong** 8 and up, **Fair** above 5 and below 8, **Needs work** 5 and below, explained under the two halves, "How
   well it is written" (the average of the eight checks) and "How much is really decided" (the average of the
   sections). Then "Start here: the three weakest points", and both tables weakest first: each check with the plain
   question it asks, each section name a link that jumps to that section in the Document view, each comment split
-  into what is weak and its suggestion. A mark of 5 or lower has **Work on this**, which starts `/grillo-prd
-  feedback` with that point already written (name, mark, what is weak, suggestion) and opens the tab; like Suggest a
-  change it works on the latest version only. Beside the views stands "Score 6.3 of 10", a Fair badge, "2 weak
+  into what is weak and its suggestion. A mark of 5 or lower has **Work on this**, which opens Suggest a change with
+  that point already written (name, mark, what is weak, suggestion); like Suggest a change it works on the latest
+  version only. Beside the views stands "Score 6.3 of 10", a Fair badge, "2 weak
   areas" and **See the score**; each version in the menu shows its score. Everything is worked out from the stored
   score; nothing new is stored.
 - **Score again:** the line under it says it reads the version again, replaces its score and uses your own Claude

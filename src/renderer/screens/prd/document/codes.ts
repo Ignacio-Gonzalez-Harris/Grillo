@@ -41,6 +41,8 @@ export interface CodeCardDeps {
   openTicket(number: number): void;
   /** Shows the Sources view at this code's entry. */
   showSources(code: string): void;
+  /** "Remove it…" and "Confirm it…" for the statement a "no source" mark ends, shown on its card; none when left out. */
+  settleButtons?(mark: HTMLElement): HTMLElement[];
 }
 
 /** What a card says once the store answered: its title, then its lines. */
@@ -173,9 +175,12 @@ function codeButton(code: string, deps: CodeCardDeps, cards: Map<string, Promise
   return popoverHost(pressed, 'dialog');
 }
 
-function noSourceButton(): HTMLSpanElement {
+function noSourceButton(deps: CodeCardDeps): HTMLSpanElement {
   const pressed = plainButton(['code-chip', 'nosrc'], [NO_SOURCE], () =>
-    openCard(pressed, NO_SOURCE_TITLE, (handle) => handle.root.append(span('', [NO_SOURCE_TEXT]))),
+    openCard(pressed, NO_SOURCE_TITLE, (handle) => {
+      const settle = deps.settleButtons?.(pressed) ?? [];
+      handle.root.append(span('', [NO_SOURCE_TEXT]), ...(settle.length > 0 ? [actions(settle)] : []));
+    }),
   );
   pressed.setAttribute('aria-label', 'No source: see what you can do');
   return popoverHost(pressed, 'dialog');
@@ -194,7 +199,7 @@ export function codesOf(chip: Element): string[] {
 export function pressableCodes(article: HTMLElement, deps: CodeCardDeps): void {
   const cards = new Map<string, Promise<CardWords>>();
   for (const chip of [...article.querySelectorAll('span.code-chip')]) {
-    const buttons = chip.classList.contains('nosrc') ? [noSourceButton()] : codesOf(chip).map((code) => codeButton(code, deps, cards));
+    const buttons = chip.classList.contains('nosrc') ? [noSourceButton(deps)] : codesOf(chip).map((code) => codeButton(code, deps, cards));
     chip.replaceWith(element('span', ['prd-codes'], buttons));
   }
 }

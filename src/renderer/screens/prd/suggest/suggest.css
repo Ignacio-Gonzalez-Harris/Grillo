@@ -1,0 +1,50 @@
+/*
+ * "Suggest a change", the strip and list of statements without a source, and "Finish up" on the PRD page, ported
+ * from the UX prototype's screen-prd-view (docs/ux/prototypes/grillo/index.html: states suggest-change, text-selected,
+ * no-source-card, document and export-done). Every colour, spacing, radius and size comes from theme/tokens.css.
+ */
+
+/* ---------- Suggest a change: the page makes room, so the panel sits beside the document, not over it ---------- */
+.prd-with-panel { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--size-side-column) * 2); gap: var(--space-5); align-items: start; }
+/* The panel stays in view while the document scrolls, as Contents does. */
+.prd-with-panel > .side-panel.prd-suggest { position: sticky; top: var(--space-4); bottom: auto; right: auto; width: auto; max-width: none; max-height: calc(100vh - var(--space-6)); border: var(--border-width) solid var(--color-glass-border); border-radius: var(--radius-l); }
+/* With the panel open, Contents goes above the text to leave the text its reading width. */
+.prd-with-panel .prd-view .prd-document { grid-template-columns: minmax(0, 1fr); }
+.prd-with-panel .prd-view .prd-contents { position: static; max-height: none; }
+/* The agent's own view in the panel: the page keeps its own height, which the agent's page would fix to the window. */
+.shell:has(.prd-suggest .agent-tab) { height: auto; }
+.prd-suggest .agent-tab-body { min-height: var(--size-terminal-min); }
+.prd-suggest .prd-quoted { display: grid; gap: var(--space-2); }
+.prd-suggest .prd-quoted p { margin: 0; }
+.prd-suggest .prd-quote { margin: 0; padding: var(--space-1) 0 var(--space-1) var(--space-3); border-left: var(--focus-ring-width) solid var(--color-input-border); overflow-wrap: anywhere; }
+.prd-suggest .note { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-accent-soft); }
+.prd-suggest .note.err { background: var(--color-danger-soft); }
+.prd-suggest [hidden] { display: none; }
+
+/* ---------- A selection in the text: the small button under its statement ---------- */
+.prd-view .prd-doc .prd-select-host { position: relative; }
+.prd-view .prd-doc .prd-select-action { position: absolute; z-index: 5; top: calc(100% + var(--space-1)); left: 0; border-color: var(--color-accent); background: var(--color-glass-fill-strong-fallback); box-shadow: 0 var(--shadow-offset-y) var(--shadow-blur) var(--color-glass-shadow); font-family: var(--font-family-ui); }
+
+/* ---------- Statements without a source, at the end of the text ---------- */
+.prd-view .prd-unsourced { display: grid; gap: var(--space-2); }
+.prd-view .prd-unsourced h4 { font-size: var(--font-size-l); margin: var(--space-5) 0 0; scroll-margin-top: var(--space-4); }
+.prd-view .prd-unsourced .grow { flex: 1; min-width: 0; }
+.prd-view .prd-unsourced .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+/* ---------- Finish up: four steps side by side, each with its one small action ---------- */
+.prd-view .prd-finish > summary { cursor: pointer; font-weight: var(--font-weight-strong); }
+.prd-view .prd-finish > summary .badge { margin-left: var(--space-2); }
+.prd-view .prd-finish[open] > summary { margin-bottom: var(--space-3); }
+.prd-view .prd-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(var(--size-side-column) * 0.7), 1fr)); gap: var(--space-3); }
+.prd-view .prd-steps > li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-2); align-items: center; align-content: start; padding: var(--space-3); border-radius: var(--radius-m); border: var(--border-width) solid transparent; background: var(--color-disabled-fill); }
+.prd-view .prd-steps > li.done { background: var(--color-success-soft); }
+.prd-view .prd-steps .n { display: inline-flex; align-items: center; justify-content: center; width: var(--size-icon); height: var(--size-icon); border-radius: var(--radius-pill); background: var(--color-glass-fill-strong-fallback); font-size: var(--font-size-s); font-weight: var(--font-weight-strong); }
+.prd-view .prd-steps > li.done .n { color: var(--color-success-text); }
+.prd-view .prd-steps .prd-step-action { grid-column: 2; justify-self: start; }
+.prd-view .prd-steps .check { display: inline-flex; align-items: center; gap: var(--space-2); cursor: pointer; }
+
+/* ---------- Narrow width ---------- */
+@media (max-width: 760px) {
+  .prd-with-panel { grid-template-columns: minmax(0, 1fr); }
+  .prd-with-panel > .side-panel.prd-suggest { position: static; max-height: none; }
+}
