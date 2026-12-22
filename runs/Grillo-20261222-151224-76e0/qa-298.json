@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261222-151224-76e0",
+  "issue": 298,
+  "title": "Banners on every page: recording, closed project, and a change waiting for approval",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 421,
+  "merged_at": "2026-12-22T15:56:47Z",
+  "merge_commit": "b544267fbb4790d616455a88c16e932c21060f2d",
+  "seam": "src/renderer/app/",
+  "story": "Every page now shows a recording band above the header while a meeting runs. It is red with a running clock while recording, and dark with the time once a person pauses it or it stops by itself. The Meeting pill and the meeting agent's chip say the same thing. A closed project shows a banner under the header on every page: an admin can reopen the project from it, and everyone else reads who can. A save that became a pull request now shows an amber approval banner under the header instead of the old save note above the page. That banner has technical details, a button to copy a message asking for approval, Open on GitHub and Hide. After Close project or Reopen on the Map, the header pill reads the project again.",
+  "checks": [
+    {
+      "key": "app/recording-band-live",
+      "criterion": "The recording band shows on every page except the meeting's own, with a running clock, and 'Back to the meeting' opens the meeting.",
+      "steps": "Start Grillo with GRILLO_STORE=memory. Open a made-up project and start a meeting, consent ticked, recording on. Open the Map page. Wait 5 seconds. Press 'Back to the meeting'.",
+      "expected": "A red band above the header reads 'Recording mm:ss · the sound is not kept' and the clock counts up. The Meeting pill says 'Live' with a red dot. The meeting agent's chip says 'Hears the meeting' with a red dot. 'Back to the meeting' opens the Meeting page, which shows no band."
+    },
+    {
+      "key": "app/recording-band-off",
+      "criterion": "Paused and stopped show the dark band with their own sentence and the time, never the red dot; the Meeting pill and the meeting chip say the same.",
+      "steps": "During a recorded meeting in a made-up project, pause recording on the meeting agent's page. Open Tickets. Then unplug or turn off the microphone while recording and open PRD.",
+      "expected": "Paused: a dark band reads 'Not recording · paused at HH:MM · nothing is recorded until someone resumes', the pill says 'Paused' and the chip says 'Recording paused', with no red dot. Stopped: 'Not recording · the recording stopped at HH:MM · go back to the meeting to start it again', and the pill and chip say 'Not recording'."
+    },
+    {
+      "key": "app/recording-band-none",
+      "criterion": "No band is shown when no meeting runs or recording has not started yet.",
+      "steps": "Open a made-up project with no meeting. Then start a meeting but do not turn recording on, and open Home.",
+      "expected": "No band above the header in either case. The Meeting pill reads 'Open' once the meeting is open."
+    },
+    {
+      "key": "app/closed-banner",
+      "criterion": "The closed banner shows on every page of a closed project; 'Reopen project' reopens it for an admin, and every other member reads 'Only an admin of (project name) can reopen it.' with no button.",
+      "steps": "In a made-up project where you are admin, open Map, press Close project and confirm. Open Home and Tickets. Press 'Reopen project' in the banner. Repeat in a made-up project where you only have write access.",
+      "expected": "The header pill reads 'Closed · read-only' right after closing. The banner 'This project is closed. Everyone in it can still read everything. Nothing can be changed until it is reopened.' shows on every page. As admin, Reopen removes the banner, the pill reads 'Private' and the page loads again with its changes enabled. With write access only, the banner reads 'Only an admin of <project> can reopen it.' and shows no button."
+    },
+    {
+      "key": "app/approval-banner",
+      "criterion": "The approval banner shows once per pull request, keeps 'Open on GitHub', copies a ready sentence with the link, and stays hidden after 'Hide'.",
+      "steps": "In a made-up project whose main branch is protected, make a save (add a member). Open Technical details. Press 'Copy a message to ask for approval' and paste somewhere. Press Hide. Make another save that joins the same pull request.",
+      "expected": "One amber banner under the header: 'Not final yet: this change waits for approval on GitHub.' with a plain explanation. Technical details name the pull request number, title and project. The pasted text asks for approval and ends with the pull request link. Open on GitHub links to the pull request. After Hide the banner does not come back for the same pull request."
+    }
+  ],
+  "no_qa_reason": null
+}

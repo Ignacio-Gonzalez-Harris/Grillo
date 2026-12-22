@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261222-151224-76e0",
+  "issue": 298,
+  "title": "Banners on every page: recording, closed project, and a change waiting for approval",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T15:12:24Z",
+  "finished_at": "2026-12-22T15:56:56Z",
+  "outcome": "merged",
+  "pr": 421,
+  "summary": "Every page shows a recording band above the header while a meeting records (dark with the time when paused or stopped), saying the same as the Meeting pill and the meeting chip; a closed project shows a banner with Reopen for admins; a save that became a pull request shows an approval banner; the header pill reads the project again after Close, Reopen and Refresh.",
+  "agents": [
+    {
+      "name": "dev-298",
+      "model": "opus",
+      "tokens_total": 347624,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-298-r1",
+      "model": "opus",
+      "tokens_total": 232867,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-298-r2",
+      "model": "opus",
+      "tokens_total": 118331,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1807,
+    "review_seconds": 799,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}
