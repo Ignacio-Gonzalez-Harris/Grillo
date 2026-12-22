@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261222-183341-1d8a",
+  "issue": 305,
+  "title": "Tickets never shows a blank or dead page: loading, empty, unreachable, closed, keyboard",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 427,
+  "merged_at": "2026-12-22T19:26:44Z",
+  "merge_commit": "7a384c5406a271e234efb6f6aeeeb91192b159c7",
+  "seam": "src/renderer/screens/tickets/",
+  "story": "The Tickets page never goes blank or dead. It keeps its frame while loading. A failed read offers 'Try again', and a failed later read keeps the earlier list and says when it was read. While a new project's first tickets are written it says so, with 'Watch it work'. With nothing for you it opens nobody's ticket and offers 'See the free tickets'. A closed project, or a list that cannot be read, greys every changing control with a reason. The list is one tab stop for the arrow keys, and '/' jumps to search.",
+  "checks": [
+    {
+      "key": "305-nothing-mine",
+      "criterion": "Tickets but none yours: 'With you (0)' stays and no other person's ticket opens by itself",
+      "steps": "Open Tickets in a project where every ticket is free or with someone else",
+      "expected": "'With you (0)' reads 'Nothing is waiting for you.'; no ticket is open; the right side says 'Nothing is waiting for you' and 'See the free tickets' opens the first free ticket"
+    },
+    {
+      "key": "305-closed",
+      "criterion": "Closed project: no control can change a ticket, and each greyed control has a reason a screen reader reads",
+      "steps": "Close the project from People, open Tickets, then open a free ticket and a settled one",
+      "expected": "Add ticket, Sort tickets by subject, ⋯, Send to someone…, Take for later, Answer now, Change and Undo all stay in place, greyed, with 'Closed project. Reopen it to make changes.'; search and filters still work"
+    },
+    {
+      "key": "305-unreachable",
+      "criterion": "Unreachable: the last list stays, the card says when it was read, every changing control is greyed and 'Try again' re-reads",
+      "steps": "Open Tickets, disconnect the laptop from the network, press Take for later on a free ticket (or wait for a re-read), then reconnect and press Try again",
+      "expected": "The list stays readable; an error card says the list may be out of date and 'It was last read today at HH:MM.'; changing controls are greyed with 'Needs a connection to GitHub.'; after Try again the card goes and the controls work"
+    },
+    {
+      "key": "305-building",
+      "criterion": "No ticket yet and the agent writing them: the page shows the first tickets being written, never an empty list",
+      "steps": "Create a new project from an idea and open Tickets while Grillo writes the first tickets",
+      "expected": "The title says 'Grillo is writing them from your idea now.'; the list shows the titles written so far; the right side says 'Grillo is writing the first tickets' and 'Watch it work' opens the agent's tab"
+    },
+    {
+      "key": "305-keyboard",
+      "criterion": "Arrows move through the list without tabbing every row, Enter opens Answer now, and '/' focuses search",
+      "steps": "Tab into the list, press ArrowDown, Home and End, press Enter on a free ticket, then click the page and press '/'; also type '/' inside the search and the Add ticket form",
+      "expected": "One Tab reaches the list; the arrows open each ticket; Enter on a free or own ticket goes to answering, and on someone else's ticket it only opens it; '/' focuses search but is typed normally inside a field"
+    }
+  ],
+  "no_qa_reason": null
+}

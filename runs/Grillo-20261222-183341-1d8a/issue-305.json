@@ -1,0 +1,46 @@
+{
+  "run_id": "Grillo-20261222-183341-1d8a",
+  "issue": 305,
+  "title": "Tickets never shows a blank or dead page: loading, empty, unreachable, closed, keyboard",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T18:33:41Z",
+  "finished_at": "2026-12-22T19:26:52Z",
+  "outcome": "merged",
+  "pr": 427,
+  "summary": "The Tickets page never goes blank or dead: it keeps its frame while loading, offers Try again on a failed read, keeps the earlier list (and when it was read) on a failed later read, shows the first tickets being written on a new project, opens nobody else's ticket by itself, greys every changing control with a reason when closed or unreachable, and the list is one tab stop for the arrows with '/' jumping to search.",
+  "agents": [
+    {
+      "name": "dev-305",
+      "model": "opus",
+      "tokens_total": 186350,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-305-r1",
+      "model": "opus",
+      "tokens_total": 284623,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-305-r2",
+      "model": "opus",
+      "tokens_total": 167413,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1864,
+    "review_seconds": 1264,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "Loading, unreachable and first-tickets-written could not be seen with the in-memory store (it never fails, loads too fast, and refuses to start an agent with no project folder); the reviewer had to fake main-process answers to see them."
+  ],
+  "lessons_learned": [],
+  "deferred": []
+}
