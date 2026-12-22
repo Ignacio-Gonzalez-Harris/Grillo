@@ -1,0 +1,69 @@
+{
+  "run_id": "Grillo-20261222-050500-8958",
+  "issue": 320,
+  "title": "Four steps before a meeting: who is here, sound, read aloud, start",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T05:05:00Z",
+  "finished_at": "2026-12-22T06:06:25Z",
+  "outcome": "failed",
+  "pr": 410,
+  "summary": "Start a meeting opens four steps (who is here, sound, read aloud, start) with consent word for word and no recording before the tick. Stopped after three reviews: leaving the steps while the set-up or the agent's panel still runs can leave a meeting running or the page stuck.",
+  "agents": [
+    {
+      "name": "dev-320",
+      "model": "opus",
+      "tokens_total": 225526,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-320-r1",
+      "model": "opus",
+      "tokens_total": 210755,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-320-r2",
+      "model": "opus",
+      "tokens_total": 172334,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-320-r3",
+      "model": "opus",
+      "tokens_total": 208732,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 2650,
+    "review_seconds": 1093,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 3,
+    "ci": 1
+  },
+  "friction": [
+    "three review rounds (about 60 minutes) each found one more way to leave the get-ready steps while something still ran in the background (the set-up, a second start, the agent's panel, a meeting ended while away): the meeting's start and end need one owner that every page and panel asks, not checks spread over the view, the controller and the panel"
+  ],
+  "lessons_learned": [
+    "Starting the meeting at step 1, before consent, makes every way out of the steps a clean-up path; list every async step that starts something and prove each way out ends it."
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/meeting/",
+      "what": "Each press of Start a meeting commits a session file at once, and Not now or ← Meeting leaves it behind: Earlier meetings then lists a meeting that never happened, and the next real meeting gets the wrong number.",
+      "why": "Needs a design decision: start the session later, or drop or hide an empty meeting ended before anything happened.",
+      "owner": "unowned — next harvest"
+    },
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/meeting/",
+      "what": "During step 1 the agent is sent 'present: <host>' as soon as it is ready, so it picks, claims and asks its first ticket from the host's subjects alone, before step 4; Up next can then list a different first ticket from the one the agent asks.",
+      "why": "The issue asks for the agent to be told who is here at step 1; when to send the first 'present:' needs a decision.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
