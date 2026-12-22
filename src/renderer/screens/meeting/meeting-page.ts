@@ -5,8 +5,9 @@
  * the project opened last on this laptop.
  *
  * The page holds nothing a meeting needs: the shell takes it down on every navigation, so the capture, the clocks and
- * the meeting agents live in the meeting controller, and the page only shows them. "Start a meeting" opens the meeting
- * agent's tab, starting the agent when none runs for this project, until the get-ready checklist takes its place.
+ * the meeting agents live in the meeting controller, and the page only shows them. "Start a meeting" fills the page
+ * with the get-ready checklist (./get-ready/), which starts the meeting and its agent behind it; with a meeting agent
+ * already running for this project and no checklist under way, it opens that agent's tab instead.
  */
 import './meeting.css';
 import type { Store } from '../../../main/store/store';
@@ -22,7 +23,8 @@ import { startTaggingRound } from '../map/agents';
 import { projectFolder, projectFrom, readMapView, type MapView } from '../map/map-data';
 import { el, messageOf, note, type Content } from '../map/view';
 import type { MeetingController } from './meeting-controller';
-import { startMeetingAgent } from './meeting-agents';
+import { beginGetReady } from './get-ready/progress';
+import { createGetReadyView } from './get-ready/get-ready-view';
 import {
   BUILDING_REASON,
   checkedMeetings,
@@ -116,6 +118,8 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
   const names = new Map<ProjectId, string>();
   let clock: HTMLElement | null = null;
   let timer: ReturnType<typeof setInterval> | undefined;
+  /** The get-ready checklist, drawn in place of the start page while one is under way for this project. */
+  const getReady = createGetReadyView({ grillo, navigate, controller, tabs: () => tabs, redraw: () => draw() });
 
   // ---------- Reading ----------
   async function read(project: ProjectId): Promise<Loaded> {
@@ -207,6 +211,10 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
   }
 
   function pressStart(loaded: Loaded): void {
+    if (controller.getReady()?.project === loaded.project) {
+      draw();
+      return;
+    }
     const running = agentOf(loaded.project);
     if (running !== null) {
       navigate(AGENT_SCREEN, { agentId: running });
@@ -217,16 +225,14 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
       draw();
       return;
     }
-    void startMeeting(loaded.project);
+    startMeeting(loaded.project);
   }
 
-  /** For now the meeting agent's tab is the meeting; the get-ready checklist takes its place in a later story. */
-  function startMeeting(project: ProjectId): Promise<void> {
-    return act(async () => {
-      const folder = await projectFolder(store, project);
-      const agentId = await startMeetingAgent(grillo, controller.agents, { project, folder });
-      navigate(AGENT_SCREEN, { agentId });
-    });
+  /** The get-ready checklist fills the page; the meeting and its agent start behind it, and nothing is recorded yet. */
+  function startMeeting(project: ProjectId): void {
+    advice = false;
+    message = null;
+    beginGetReady(project, { store, grillo, controller });
   }
 
   function sortFirst(project: ProjectId): Promise<void> {
@@ -306,7 +312,7 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
   function adviceBanner(project: ProjectId): HTMLElement {
     const band = el('div', 'banner warn', [
       el('div', 'fill', [el('p', '', [el('strong', '', [NOT_SORTED_LEAD])]), el('p', '', [NOT_SORTED_WHY])]),
-      button(START_ANYWAY, { small: true, disabled: busy, onClick: () => void startMeeting(project) }),
+      button(START_ANYWAY, { small: true, disabled: busy, onClick: () => startMeeting(project) }),
       button(SORT_FIRST, { small: true, variant: 'primary', disabled: busy, onClick: () => void sortFirst(project) }),
     ]);
     band.setAttribute('role', 'status');
@@ -372,7 +378,14 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
       root.replaceChildren(head, note(phase.message, 'err'));
     } else {
       const { loaded } = phase;
-      root.replaceChildren(head, sessionBar(loaded.project), startCard(loaded), earlierCard(loaded));
+      const checklist = controller.getReady();
+      if (checklist !== null && checklist.project === loaded.project) {
+        clock = null;
+        root.replaceChildren(...getReady.draw(checklist));
+      } else {
+        getReady.idle();
+        root.replaceChildren(head, sessionBar(loaded.project), startCard(loaded), earlierCard(loaded));
+      }
     }
     tickWhileCounting();
   }
@@ -416,6 +429,7 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
 
   return () => {
     disposed = true;
+    getReady.dispose();
     stopTabs();
     stopController();
     stopAgents();

@@ -16,7 +16,7 @@ import { createMemorySettings } from '../../../main/store/memory/settings';
 import { createGrilloApi } from '../../../preload/bridge';
 import type { TicketHold } from '../../../main/features/session/holds';
 import type { CaptureEndReason, StartCaptureResult } from '../../../shared/audio';
-import type { AudioCapture } from '../../audio';
+import type { SoundCapture } from '../../audio';
 import { CALL_AUDIO_ENDED, MICROPHONE_ENDED } from '../../audio/capture';
 import { registerScreens, type ScreenModule } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
@@ -47,15 +47,41 @@ import * as ticketsScreen from '../tickets/index';
 import { meetingScreen } from './index';
 import { createMeetingAgents, MEETING_AGENT_TITLE, MEETING_COMMAND, startMeetingAgent } from './meeting-agents';
 import { createMeetingController } from './meeting-controller';
+import { beginGetReady } from './get-ready/progress';
 import { END_THAT, GO_TO_THAT, NO_EARLIER, NOT_RUNNING, PURPOSE, SORT_FIRST, START_ANYWAY, START_LABEL, WATCH, WHERE_IT_GOES } from './meeting-page';
 import { BUILDING_REASON, CLOSED_REASON, otherMeetingReason } from './start-data';
+import { CONSENT_LABEL } from './get-ready/consent';
+import { fitWords, ticketsForPeople } from './get-ready/fitting';
+import {
+  AGENT_GETTING_READY,
+  BACK,
+  BEGIN_TYPED,
+  BEGIN_WITHOUT,
+  CHANGE,
+  CONTINUE_TO,
+  DOWNLOAD_FAILED,
+  ENDING_LINE,
+  ENDING_TITLE,
+  GET_READY_SUB,
+  GET_READY_TITLE,
+  NOT_NOW,
+  SOMEONE_DISAGREES,
+  START_RECORDING,
+  TICK_FIRST,
+  TRY_AGAIN,
+} from './get-ready/get-ready-view';
+import { createSessionClient } from '../../../shared/session-ipc';
 import meetingTabPanels from './tab-panel';
 
 // Made-up project, members and tickets only.
 const NOW = new Date('2026-10-24T09:15:00.000Z');
 const PROJECT = 'example-org/sample-project-1';
 const HOST = 'ada-example';
-const PUBLIC_SCRIPT = '"This call is recorded and transcribed by Grillo. This project is public, so anyone on the internet can read the transcript."';
+/** The line read aloud, word for word as issue #320 gives it (decision record for the UX redesign, section 6 · Meetings). */
+const SENTENCE =
+  'This meeting is recorded and turned into text by Grillo. The text is saved in the project, where its members can read it, and Claude, an AI assistant, reads it to write down our answers.';
+const PRIVATE_SCRIPT = `“${SENTENCE}”`;
+const PUBLIC_SCRIPT = `“${SENTENCE} This project is public, so anyone on the internet can read the transcript.”`;
 const BEN = 'ben-example';
 const CARLA = 'carla-example';
 const ENTER = '\r';
@@ -70,7 +96,7 @@ function showPromptAndTakeCommand(pty: FakePty): void {
 }
 
 /** Stands in for the microphone: records what was asked, and the test hands slices to main itself. */
-class FakeCapture implements AudioCapture {
+class FakeCapture implements SoundCapture {
   readonly calls: string[] = [];
   result: StartCaptureResult = { ok: true };
 
@@ -94,6 +120,24 @@ class FakeCapture implements AudioCapture {
   listInputDevices = async () => [];
   selectInputDevice = async () => undefined;
   selectedInputDevice = async () => null;
+  /** What the next sound check answers. */
+  soundCheckResult: StartCaptureResult = { ok: true };
+  async startSoundCheck({ source }: { source: string }): Promise<StartCaptureResult> {
+    this.calls.push(`sound check ${source}`);
+    return this.soundCheckResult;
+  }
+  async stopSoundCheck(): Promise<void> {
+    this.calls.push('sound check stop');
+  }
+  private readonly levelListeners = new Set<(level: number) => void>();
+  onLevel(listener: (level: number) => void): () => void {
+    this.levelListeners.add(listener);
+    return () => this.levelListeners.delete(listener);
+  }
+  /** The sound check or the recording hears this level. */
+  level(value: number): void {
+    for (const listener of [...this.levelListeners]) listener(value);
+  }
 }
 
 /** Lets every queued IPC call, store write, typed Enter and redraw finish. */
@@ -142,16 +186,15 @@ async function app() {
   const held: TicketHold[] = [];
   const host = createSessionHost({ store, slices: bus, transcriber, agents: runtime, sliceHeard: changed, holds: async () => held });
   registerSessionChannels(ipc, host);
-  let modelReady: () => void = () => undefined;
-  let modelFailed: (error: Error) => void = () => undefined;
-  ipc.handle(
-    'transcription:ensure-model',
-    () =>
-      new Promise<void>((resolve, reject) => {
-        modelReady = resolve;
-        modelFailed = reject;
-      }),
-  );
+  // As in main, a second ask while the model is being prepared joins the one under way: one answer settles them all.
+  const modelAsks: Array<{ resolve: () => void; reject: (error: Error) => void }> = [];
+  const model = { asked: 0 };
+  const modelReady = () => modelAsks.splice(0).forEach(({ resolve }) => resolve());
+  const modelFailed = (error: Error) => modelAsks.splice(0).forEach(({ reject }) => reject(error));
+  ipc.handle('transcription:ensure-model', () => {
+    model.asked += 1;
+    return new Promise<void>((resolve, reject) => modelAsks.push({ resolve, reject }));
+  });
 
   await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-1' } });
   await store.updateMember(PROJECT, HOST, { role: 'product owner', domains: ['product'] });
@@ -219,10 +262,14 @@ async function app() {
     grillo,
     folder,
     meetingAgents,
+    // The window's meeting controller, for a start asked from outside the Meeting page.
+    controller,
     modelReady: async () => {
       modelReady();
       await settle();
     },
+    /** How many times the window asked main to make sure of the speech model. */
+    modelAsked: () => model.asked,
     modelFailed: async (reason: string) => {
       modelFailed(new Error(reason));
       await settle();
@@ -290,6 +337,14 @@ async function flip(box: HTMLInputElement, checked: boolean): Promise<void> {
 }
 /** What was typed into the agent after its first message and Enter. */
 const typedAfterCommand = (pty: FakePty) => pty.written.slice(pty.written.indexOf(MEETING_COMMAND) + 2);
+/** The get-ready step being worked on. */
+const openStep = () => document.querySelector<HTMLElement>('.meeting-page .ready-step[aria-current="step"]') as HTMLElement;
+/** Claude Code shows its prompt, takes the meeting command and goes quiet: the meeting agent is ready. */
+async function agentReady(pty: FakePty): Promise<void> {
+  showPromptAndTakeCommand(pty);
+  await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS + ENTER_AFTER_QUIET_MS);
+  await settle();
+}
 
 describe('meeting screen: where the panels show', () => {
   it('shows the meeting controls on a meeting agent only, and draws nothing inside an agent tab', async () => {
@@ -367,7 +422,7 @@ describe('meeting screen: its states', () => {
 
   it.each([
     ['says the transcript is public on a public project', () => Promise.resolve(true), PUBLIC_SCRIPT],
-    ['stays as it was on a private project', () => Promise.resolve(false), '"This call is recorded and transcribed by Grillo."'],
+    ['says the sentence alone on a private project', () => Promise.resolve(false), PRIVATE_SCRIPT],
     ['says public when GitHub cannot say', () => Promise.reject(new Error('GitHub did not answer')), PUBLIC_SCRIPT],
   ])('the consent script %s', async (_case, answer, script) => {
     const { store, panel, modelReady, startMeeting } = await app();
@@ -1170,7 +1225,7 @@ describe('the Meeting page', () => {
     expect(page().textContent).not.toMatch(/session|grilling|domain/i);
   });
 
-  it('with an open ticket not sorted by subject, Start a meeting advises sorting first; Start anyway starts the meeting agent and opens its tab', async () => {
+  it('with an open ticket not sorted by subject, Start a meeting advises sorting first; Start anyway opens the get-ready steps and starts the meeting agent behind them', async () => {
     const { grillo, meetingAgents, ptys, folder } = await app();
     await openMeeting();
 
@@ -1192,6 +1247,11 @@ describe('the Meeting page', () => {
     expect(await agentTitles(grillo)).toEqual([MEETING_AGENT_TITLE]);
     expect((ptys.at(-1) as FakePty).written).toContain(MEETING_COMMAND);
     expect(meetingAgents.count()).toBe(1);
+    // The page stays: the get-ready steps fill it, and the agent works behind them.
+    expect(currentPage()).toMatch(/^Meeting/);
+    expect(text(page().querySelector('.page-title h3'))).toBe(GET_READY_TITLE);
+    shell?.navigate('agent-tab', { agentId: started.id });
+    await settle();
     expect(activeTab()).toContain(MEETING_AGENT_TITLE);
     expect(meetingPanelOf(document.querySelector('.agent-tab') as HTMLElement).hidden).toBe(false);
   });
@@ -1210,8 +1270,8 @@ describe('the Meeting page', () => {
     expect(currentPage()).toBe('Tickets');
   });
 
-  it('with every ticket sorted it starts at once; it opens the running meeting agent instead of a second, and starts a new one once that stopped', async () => {
-    const { store, grillo, folder } = await app();
+  it('with every ticket sorted it opens the get-ready steps at once; it opens that meeting instead of a second, and starts a new one once that stopped', async () => {
+    const { store, grillo, folder, ptys } = await app();
     await tagEveryTicket(store);
     // Another agent of the project runs (a sorting round): only a meeting agent counts as the running meeting.
     await grillo.invoke('agents:start', { kind: 'grilling', folder, firstMessage: TAGGING_COMMAND, title: TAGGING_TITLE });
@@ -1220,9 +1280,21 @@ describe('the Meeting page', () => {
 
     await click(startButton());
     expect(await agentTitles(grillo)).toEqual([TAGGING_TITLE, MEETING_AGENT_TITLE]);
-    expect(activeTab()).toContain(MEETING_AGENT_TITLE);
+    expect(text(page().querySelector('.page-title h3'))).toBe(GET_READY_TITLE);
     const [, meeting] = await grillo.invoke('agents:list', undefined);
 
+    // Back on the page while getting ready: the steps as they were, and no second agent.
+    await click(navItem('Tickets'));
+    await openMeeting();
+    expect(text(page().querySelector('.page-title h3'))).toBe(GET_READY_TITLE);
+    expect(startButton()).toBeUndefined();
+    expect(await agentTitles(grillo)).toEqual([TAGGING_TITLE, MEETING_AGENT_TITLE]);
+
+    // Begun with typed answers: the agent's tab opens once it is ready, and Start a meeting opens it again later.
+    await click(buttonNamed(openStep(), CONTINUE_TO[1]));
+    await click(buttonNamed(openStep(), BEGIN_TYPED));
+    await agentReady(ptys.at(-1) as FakePty);
+    expect(activeTab()).toContain(MEETING_AGENT_TITLE);
     await openMeeting();
     await click(startButton());
     expect(await agentTitles(grillo)).toEqual([TAGGING_TITLE, MEETING_AGENT_TITLE]);
@@ -1236,7 +1308,11 @@ describe('the Meeting page', () => {
     await click(startButton());
 
     expect(await agentTitles(grillo)).toEqual([TAGGING_TITLE, MEETING_AGENT_TITLE]);
-    expect((await grillo.invoke('agents:list', undefined))[1].id).not.toBe(meeting.id);
+    const fresh = (await grillo.invoke('agents:list', undefined))[1];
+    expect(fresh.id).not.toBe(meeting.id);
+    expect(text(page().querySelector('.page-title h3'))).toBe(GET_READY_TITLE);
+    shell?.navigate('agent-tab', { agentId: fresh.id });
+    await settle();
     expect(activeTab()).toContain(MEETING_AGENT_TITLE);
     expect(meetingPanelOf(document.querySelector('.agent-tab') as HTMLElement).hidden).toBe(false);
   });
@@ -1365,5 +1441,528 @@ describe('the Meeting page', () => {
     await settle();
     expect(text(panel().querySelector('.rec-banner'))).toMatch(/00:0[2-9]:\d\d$/);
     expect([...panel().querySelectorAll('.transcript p')].map(text)).toEqual([expect.stringMatching(/Sample words 7\.$/)]);
+  });
+});
+
+describe('the Meeting page: the four steps before a meeting', () => {
+  const DAN = 'dan-example';
+  const page = () => document.querySelector<HTMLElement>('.meeting-page') as HTMLElement;
+  const readySteps = () => [...page().querySelectorAll<HTMLElement>('.ready-step')];
+  const headOf = (step: HTMLElement) => text(step.querySelector('.step-head'));
+  const bar = () => text(page().querySelector('.session-bar .fill'));
+  const activeTab = () => text(document.querySelector('.tab.active'));
+  const press = (label: string) => click(buttonNamed(openStep(), label));
+  const pageButton = (label: string) => buttonNamed(page(), label);
+  const changeButton = (step: number) => readySteps()[step - 1].querySelector<HTMLButtonElement>('.step-head button');
+  const consentBox = () => checkNamed(openStep(), CONSENT_LABEL);
+
+  type Status = 'joined' | 'invited' | 'no facts';
+  /** The members file as a test wants it: who has joined, who is only invited, and who has neither fact (an older project). */
+  function membersAs(store: ReturnType<typeof createMemoryStore>, statuses: Record<string, Status>): void {
+    const original = store.listMembers.bind(store);
+    vi.spyOn(store, 'listMembers').mockImplementation(async (id) =>
+      (await original(id)).map((member) => {
+        const status = statuses[member.login];
+        if (status === 'joined') return { ...member, joinedAt: '2026-10-20T09:00:00.000Z', status: 'joined' as const };
+        if (status === 'no facts') return { ...member, invitedAt: null, invitedBy: null, joinedAt: null, status: 'joined' as const };
+        return member;
+      }),
+    );
+  }
+
+  /**
+   * The app with every ticket about "product" and Ben joined, on the Meeting page after "Start a meeting"; `prepare`
+   * replaces the tickets and members set-up, and `beforeStart` runs just before the button is pressed.
+   */
+  async function gettingReady(options: { isPublic?: boolean; prepare?: (store: ReturnType<typeof createMemoryStore>) => Promise<void>; beforeStart?: () => void } = {}) {
+    const harness = await app();
+    const { store } = harness;
+    vi.spyOn(store, 'isPublicRepository').mockResolvedValue(options.isPublic ?? false);
+    if (options.prepare) await options.prepare(store);
+    else {
+      membersAs(store, { [BEN]: 'joined' });
+      await everyTicketAboutProduct(store);
+    }
+    shell?.navigate('meeting', { project: PROJECT });
+    await settle();
+    options.beforeStart?.();
+    await click(pageButton(START_LABEL));
+    return { ...harness, pty: harness.ptys.at(-1) as FakePty };
+  }
+
+  /** Every open ticket about "product", so "Start a meeting" goes straight to the steps. */
+  async function everyTicketAboutProduct(store: ReturnType<typeof createMemoryStore>): Promise<void> {
+    for (const ticket of await store.listTickets(PROJECT, { state: 'open' })) await store.tagTicketByHand(ticket.id, { domains: ['product'], noDomain: false });
+  }
+
+  /** Walks the steps up to `step`: speech-to-text gets ready on the way, and step 3 is ticked to reach step 4. */
+  async function walkTo(step: 2 | 3 | 4, harness: { modelReady: () => Promise<void> }): Promise<void> {
+    await press(CONTINUE_TO[1]);
+    if (step === 2) return;
+    await harness.modelReady();
+    await press(CONTINUE_TO[2]);
+    if (step === 3) return;
+    await flip(consentBox(), true);
+    await press(CONTINUE_TO[3]);
+  }
+
+  const recordingStarts = (calls: readonly string[]) => calls.filter((call) => call.startsWith('start '));
+
+  it('fills the page after "Start a meeting" with four steps, step 1 open: nothing is asked or recorded, and the meeting agent starts behind them and is told who is here', async () => {
+    const { host, pty, captureCalls } = await gettingReady();
+
+    expect(text(page().querySelector('.page-title h3'))).toBe(GET_READY_TITLE);
+    expect(text(page().querySelector('.page-title .sub'))).toBe(GET_READY_SUB);
+    expect(bar()).toBe('Not recording · nothing is recorded before step 4');
+    expect(readySteps().map(headOf)).toEqual([
+      'Step 1: Who is hereUsed to pick the tickets that fit the people in the meeting.',
+      'Step 2: SoundChoose where the people are and test the sound.Waiting',
+      'Step 3: Read aloudRead one line aloud so that everyone can agree.Waiting',
+      'Step 4: StartStart recording and get the first question.Waiting',
+    ]);
+    expect(openStep()).toBe(readySteps()[0]);
+    expect(host.state()).toMatchObject({ project: PROJECT, present: [HOST], consent: null, recordingState: 'not-started' });
+
+    await agentReady(pty);
+
+    // Told who is here as soon as it is ready; still no question on the page and nothing recorded.
+    expect(typedAfterCommand(pty)).toEqual([`session: ${host.state()?.file}`, ENTER, `present: ${HOST}`, ENTER]);
+    expect(text(page().querySelector('.page-title h3'))).toBe(GET_READY_TITLE);
+    expect(page().querySelector('.question-card, .question-at-hand')).toBeNull();
+    expect(captureCalls()).toEqual([]);
+    expect(host.state()?.recordingState).toBe('not-started');
+  });
+
+  it('counts the tickets that fit as people are ticked, as the shared rule counts them; an invited member cannot be ticked, one with no such fact can', async () => {
+    const { store, host, pty } = await gettingReady({
+      prepare: async (store) => {
+        await store.addMember(PROJECT, { login: DAN, role: 'operations', domains: ['operations'] });
+        membersAs(store, { [BEN]: 'joined', [CARLA]: 'invited', [DAN]: 'no facts' });
+        const [first, second] = await store.listTickets(PROJECT, { state: 'open' });
+        await store.tagTicketByHand(first.id, { domains: ['product'], noDomain: false });
+        await store.tagTicketByHand(second.id, { domains: ['developer'], noDomain: false });
+        const operations = await store.createTicket(PROJECT, { title: 'Sample ticket 6', question: 'A made-up question?', whyItMatters: 'Made up.', assumptions: [], kind: 'grilling', blockers: [], questions: ['Sample question.'] });
+        await store.tagTicketByHand(operations.id, { domains: ['operations'], noDomain: false });
+        const waits = await store.createTicket(PROJECT, { title: 'Sample ticket 7', question: 'A made-up question?', whyItMatters: 'Made up.', assumptions: [], kind: 'grilling', blockers: [first.id.number], questions: ['Sample question.'] });
+        await store.tagTicketByHand(waits.id, { domains: [], noDomain: true });
+      },
+    });
+    await agentReady(pty);
+    pty.written.length = 0;
+    const step = () => openStep();
+    const counts = () => text(step().querySelector('.fit-counts'));
+    const shared = async () => {
+      const words = fitWords(ticketsForPeople(await store.listTickets(PROJECT, { state: 'open' }), await store.listMembers(PROJECT), host.state()?.present ?? []));
+      return `${words.lead}${words.rest === '' ? '' : ` ${words.rest}`}`;
+    };
+
+    expect(text(step().querySelector('legend'))).toBe('Tick everyone who is in the room or on the call (1 of 4)');
+    const rows = [...step().querySelectorAll<HTMLElement>('.members > li')];
+    expect(rows.map(text)).toEqual([
+      'Ada ExampleproductHost',
+      `${BEN}developer`,
+      `${CARLA}platformInvited${CARLA} has not joined the project yet. ${CARLA} can be ticked after joining.`,
+      `${DAN}operations`,
+    ]);
+    // The name shows; the GitHub name only on hover.
+    expect(rows[0].querySelector('label span')?.getAttribute('title')).toBe(`GitHub name: ${HOST}`);
+    expect(checkNamed(step(), CARLA).disabled).toBe(true);
+    expect(checkNamed(step(), CARLA).getAttribute('aria-describedby')).toBe(rows[2].querySelector('.reason')?.id);
+    expect(checkNamed(step(), DAN).disabled).toBe(false);
+    expect(counts()).toBe('1 open ticket fits the people here. 2 more need developer or operations (nobody here) · 1 waits for another ticket.');
+    expect(counts()).toBe(await shared());
+
+    await flip(checkNamed(step(), BEN), true);
+    expect(host.state()?.present).toEqual([HOST, BEN]);
+    expect(counts()).toBe('2 open tickets fit the people here. 1 more needs operations (nobody here) · 1 waits for another ticket.');
+    expect(counts()).toBe(await shared());
+
+    await flip(checkNamed(step(), DAN), true);
+    expect(counts()).toBe('3 open tickets fit the people here. 1 waits for another ticket.');
+    expect(counts()).toBe(await shared());
+    expect(text(step().querySelector('legend'))).toBe('Tick everyone who is in the room or on the call (3 of 4)');
+    // Stored in the meeting, and the agent hears each change of who is here.
+    expect((await store.getSession(PROJECT, host.state()?.id ?? '')).present).toEqual([HOST, BEN, DAN]);
+    expect(pty.written).toEqual([`present: ${HOST}, ${BEN}`, ENTER, `present: ${HOST}, ${BEN}, ${DAN}`, ENTER]);
+
+    await press(CONTINUE_TO[1]);
+    expect(headOf(readySteps()[0])).toBe(`Step 1, done: Who is hereAda, ${BEN} and ${DAN} · 3 open tickets fit them${CHANGE}`);
+  });
+
+  it('"Not now" ends what was started behind the steps and goes back to the start page', async () => {
+    const { host, grillo, meetingAgents } = await gettingReady();
+
+    await press(NOT_NOW);
+
+    expect(host.state()).toBeNull();
+    expect(await grillo.invoke('agents:list', undefined)).toEqual([]);
+    expect(meetingAgents.count()).toBe(0);
+    expect(text(page().querySelector('.page-title h3'))).toBe('Meeting');
+    expect(pageButton(START_LABEL).disabled).toBe(false);
+  });
+
+  const leaveBy = [
+    ['"Not now"', () => click(buttonNamed(page(), NOT_NOW))],
+    ['"← Meeting"', () => click(page().querySelector<HTMLElement>('.page-title .back') as HTMLElement)],
+  ] as const;
+
+  it.each(leaveBy)('%s while the steps are still being set up ends what the set-up starts once it is done', async (_way, leave) => {
+    // Who the host is stays unanswered from "Start a meeting" until after the host left.
+    let holding = false;
+    const held: Array<() => void> = [];
+    const { host, grillo, meetingAgents } = await gettingReady({
+      prepare: async (store) => {
+        await everyTicketAboutProduct(store);
+        const original = store.currentMember.bind(store);
+        vi.spyOn(store, 'currentMember').mockImplementation(async (id) => {
+          if (holding) await new Promise<void>((resolve) => held.push(resolve));
+          return original(id);
+        });
+      },
+      beforeStart: () => (holding = true),
+    });
+    expect(text(openStep().querySelector('.loading-line'))).toBe('Reading the project and starting the meeting agent…');
+
+    await leave();
+    expect(text(page().querySelector('.page-title h3'))).toBe(ENDING_TITLE);
+    expect(held.length).toBeGreaterThan(0);
+    holding = false;
+    held.splice(0).forEach((release) => release());
+    await settle();
+
+    expect(host.state()).toBeNull();
+    expect(await grillo.invoke('agents:list', undefined)).toEqual([]);
+    expect(meetingAgents.count()).toBe(0);
+    expect(text(page().querySelector('.page-title h3'))).toBe('Meeting');
+    expect(pageButton(START_LABEL).disabled).toBe(false);
+  });
+
+  it.each(leaveBy)('%s after the set-up failed once the meeting had started ends that meeting, so no other project is blocked', async (_way, leave) => {
+    const { host, grillo } = await gettingReady({
+      prepare: async (store) => {
+        await everyTicketAboutProduct(store);
+        vi.spyOn(store, 'openProjectFolder').mockRejectedValue(new Error('git clone failed: could not read from remote repository'));
+      },
+    });
+    expect(text(openStep().querySelector('.note.err'))).toContain('could not read from remote repository');
+    expect(host.state()?.project).toBe(PROJECT);
+
+    await leave();
+
+    expect(host.state()).toBeNull();
+    expect(await grillo.invoke('agents:list', undefined)).toEqual([]);
+    expect(text(page().querySelector('.page-title h3'))).toBe('Meeting');
+    expect(pageButton(START_LABEL).disabled).toBe(false);
+  });
+
+  /**
+   * The app on step 1 with the meeting started and its set-up held reading the project folder, until `release`;
+   * `hold` holds the next read too.
+   */
+  async function heldReadingTheFolder() {
+    let holding = false;
+    const held: Array<() => void> = [];
+    const harness = await gettingReady({
+      prepare: async (store) => {
+        await everyTicketAboutProduct(store);
+        const original = store.openProjectFolder.bind(store);
+        vi.spyOn(store, 'openProjectFolder').mockImplementation(async (id) => {
+          if (holding) {
+            // One call only: the read of the set-up, not the page's own read when it is opened again.
+            holding = false;
+            await new Promise<void>((resolve) => held.push(resolve));
+          }
+          return original(id);
+        });
+      },
+      beforeStart: () => (holding = true),
+    });
+    return {
+      ...harness,
+      held: () => held.length,
+      hold: () => (holding = true),
+      release: async () => {
+        holding = false;
+        held.splice(0).forEach((resolve) => resolve());
+        await settle();
+      },
+    };
+  }
+
+  /** The meeting runs with its one meeting agent, and step 1 can be used. */
+  async function expectMeetingRunning(harness: Awaited<ReturnType<typeof heldReadingTheFolder>>): Promise<void> {
+    await agentReady(harness.ptys.at(-1) as FakePty);
+    expect(harness.host.state()).toMatchObject({ project: PROJECT, present: [HOST] });
+    expect(harness.meetingAgents.count()).toBe(1);
+    expect((await harness.grillo.invoke('agents:list', undefined)).length).toBe(1);
+    expect(text(page().querySelector('.page-title h3'))).toBe(GET_READY_TITLE);
+    expect([buttonNamed(openStep(), NOT_NOW).disabled, buttonNamed(openStep(), CONTINUE_TO[1]).disabled]).toEqual([false, false]);
+  }
+
+  it('after "Not now" while the meeting is still being set up, the page says it is ending it and offers no new start until that is done, so a new start is never undone', async () => {
+    const harness = await heldReadingTheFolder();
+    expect(harness.host.state()?.project).toBe(PROJECT);
+    expect(harness.held()).toBe(1);
+
+    await click(buttonNamed(page(), NOT_NOW));
+
+    expect(text(page().querySelector('.page-title h3'))).toBe(ENDING_TITLE);
+    expect(text(page().querySelector('.loading-line'))).toBe(ENDING_LINE);
+    expect(pageButton(START_LABEL)).toBeUndefined();
+    // Leaving the page and coming back changes nothing while it ends.
+    shell?.navigate('tickets', { project: PROJECT });
+    await settle();
+    shell?.navigate('meeting', { project: PROJECT });
+    await settle();
+    expect(text(page().querySelector('.page-title h3'))).toBe(ENDING_TITLE);
+    expect(pageButton(START_LABEL)).toBeUndefined();
+
+    await harness.release();
+    expect(harness.host.state()).toBeNull();
+    expect(await harness.grillo.invoke('agents:list', undefined)).toEqual([]);
+    expect(text(page().querySelector('.page-title h3'))).toBe('Meeting');
+
+    // Started again: the new meeting and its agent stay.
+    await click(pageButton(START_LABEL));
+    await expectMeetingRunning(harness);
+  });
+
+  it('a start asked while an earlier leave still ends its meeting waits for that leave, so it never reuses the meeting being ended nor starts an agent for it', async () => {
+    const harness = await heldReadingTheFolder();
+    const { store, grillo, controller } = harness;
+    await click(buttonNamed(page(), NOT_NOW));
+
+    // Another start, not through this page's button (another project's page, a second window of the same meeting
+    // controller), whose own read of the folder would be held: it never gets that far while the first leave runs.
+    harness.hold();
+    beginGetReady(PROJECT, { store, grillo, controller });
+    await settle();
+    expect(harness.held()).toBe(1);
+    expect(harness.meetingAgents.count()).toBe(0);
+
+    await harness.release();
+    await settle();
+    await expectMeetingRunning(harness);
+  });
+
+  it('opens each step only once the one before is done, and "Change" reopens a done step without losing the others', async () => {
+    const harness = await gettingReady();
+    expect(readySteps().map((step) => step.querySelector('.step-head button'))).toEqual([null, null, null, null]);
+
+    await walkTo(4, harness);
+    expect(readySteps().map((step) => step.classList.contains('done'))).toEqual([true, true, true, false]);
+    expect(openStep()).toBe(readySteps()[3]);
+
+    await click(changeButton(1) as HTMLButtonElement);
+    expect(openStep()).toBe(readySteps()[0]);
+    expect(readySteps().map((step) => step.classList.contains('done'))).toEqual([false, true, true, false]);
+    // Nothing after the reopened step can be opened past it.
+    expect([changeButton(2), changeButton(3)]).toEqual([null, null]);
+    await press(CONTINUE_TO[1]);
+    expect(openStep()).toBe(readySteps()[3]);
+
+    await click(changeButton(2) as HTMLButtonElement);
+    expect(openStep()).toBe(readySteps()[1]);
+    await press(CONTINUE_TO[2]);
+    expect(openStep()).toBe(readySteps()[3]);
+
+    // The tick stays: step 3 reopened goes straight on.
+    await click(changeButton(3) as HTMLButtonElement);
+    expect([consentBox().checked, consentBox().disabled, buttonNamed(openStep(), CONTINUE_TO[3]).disabled]).toEqual([true, true, false]);
+    await press(CONTINUE_TO[3]);
+    await press(BACK);
+    expect(openStep()).toBe(readySteps()[2]);
+    expect(changeButton(1)?.getAttribute('aria-label')).toBe('Change step 1, Who is here');
+  });
+
+  it('runs the sound check of step 2 on the meeting\'s one capture, moves it with the source, shows its level, and stops it when the step closes or the page goes', async () => {
+    const { host, capture, captureCalls } = await gettingReady();
+    await press(CONTINUE_TO[1]);
+
+    expect(captureCalls()).toEqual(['sound check microphone']);
+    expect([...openStep().querySelectorAll('.choice')].map(text)).toEqual([
+      'People in this roomUses this laptop’s microphone.',
+      'People on a callRecords what your speakers play. Your own voice is not recorded: type your own answers.',
+    ]);
+    expect(text(openStep().querySelector('label[for="get-ready-microphone"]'))).toMatch(/^Microphone/);
+    capture.level(0.6);
+    const meter = openStep().querySelector<HTMLElement>('.level') as HTMLElement;
+    expect([meter.querySelectorAll('.on').length, meter.getAttribute('aria-label')]).toEqual([5, 'Sound level: Grillo hears you']);
+
+    const call = openStep().querySelectorAll<HTMLInputElement>('.choice input')[1];
+    call.checked = true;
+    call.dispatchEvent(new Event('change'));
+    await settle();
+    expect(host.state()?.source).toBe('call');
+    expect(captureCalls()).toEqual(['sound check microphone', 'sound check stop', 'sound check call']);
+    expect(openStep().querySelector('label[for="get-ready-microphone"]')).toBeNull();
+
+    shell?.navigate('tickets', { project: PROJECT });
+    await settle();
+    expect(captureCalls().at(-1)).toBe('sound check stop');
+    shell?.navigate('meeting', { project: PROJECT });
+    await settle();
+    expect(captureCalls().at(-1)).toBe('sound check call');
+
+    await press(CONTINUE_TO[2]);
+    expect(captureCalls().at(-1)).toBe('sound check stop');
+    expect(recordingStarts(captureCalls())).toEqual([]);
+    expect(host.state()).toMatchObject({ recordingState: 'not-started', slices: { heard: 0, transcribed: 0, silent: 0, dropped: 0 } });
+  });
+
+  it('shows the real size of the speech-to-text download, never starts a second one while it runs, lets the host go on, and "Try again" starts it again after a failure', async () => {
+    const { modelAsked, progress, modelFailed, modelReady } = await gettingReady();
+    const asked = modelAsked();
+
+    await press(CONTINUE_TO[1]);
+    expect(modelAsked()).toBe(asked + 1);
+    await progress(62_000_000, 148_000_000);
+    const download = openStep().querySelector<HTMLElement>('[role="status"]') as HTMLElement;
+    expect(text(download.querySelector('label'))).toMatch(/^Getting speech-to-text ready · 62 of 148 MB/);
+    expect(download.querySelector('progress')?.value).toBe(41);
+    expect([...openStep().querySelectorAll('.actions button')].map(text)).toEqual([BACK, BEGIN_TYPED, CONTINUE_TO[2]]);
+
+    // Step 2 opened again while the download runs: it joins it.
+    await click(changeButton(1) as HTMLButtonElement);
+    await press(CONTINUE_TO[1]);
+    expect(modelAsked()).toBe(asked + 1);
+
+    await modelFailed('net::ERR_INTERNET_DISCONNECTED');
+    const failed = openStep().querySelector<HTMLElement>('.error-card') as HTMLElement;
+    expect(text(failed.querySelector('.error-title'))).toBe(`Problem${DOWNLOAD_FAILED}`);
+    expect(text(failed.querySelector('.error-title + p'))).toBe(
+      'The download stopped at 62 of 148 MB. Check the connection, then try again. You can also begin now and type the answers.',
+    );
+    expect(text(failed.querySelector('pre'))).toContain('net::ERR_INTERNET_DISCONNECTED');
+    expect([...openStep().querySelectorAll('.step-body > .actions button')].map(text)).toEqual([BACK, BEGIN_TYPED]);
+
+    await click(buttonNamed(failed, TRY_AGAIN));
+    expect(modelAsked()).toBe(asked + 2);
+    expect(openStep().querySelector('.error-card')).toBeNull();
+    await modelReady();
+    expect(text(openStep().querySelector('.badge.ok')?.parentElement)).toBe('Ready Speech-to-text is ready on this laptop.');
+    expect([...openStep().querySelectorAll('.step-body > .actions button')].map(text)).toEqual([BACK, CONTINUE_TO[2]]);
+    expect(headOf(readySteps()[0])).toMatch(/^Step 1, done: /);
+  });
+
+  it('shows the sentence word for word; "Continue to Start" stays off with its reason until the tick, which is stored with who and when, and nothing reads it again or withdraws it', async () => {
+    const harness = await gettingReady();
+    const { host, store } = harness;
+    await walkTo(3, harness);
+
+    expect(text(openStep().querySelector('.read-aloud'))).toBe(PRIVATE_SCRIPT);
+    expect(openStep().querySelector('.note.warn')).toBeNull();
+    expect(bar()).not.toContain('Public project');
+    const onward = buttonNamed(openStep(), CONTINUE_TO[3]);
+    expect(onward.disabled).toBe(true);
+    expect(text(document.getElementById(onward.getAttribute('aria-describedby') ?? ''))).toBe(TICK_FIRST);
+    expect(pageButton(START_RECORDING)).toBeUndefined();
+
+    await flip(consentBox(), true);
+
+    const consent = host.state()?.consent;
+    expect(consent?.by).toBe(HOST);
+    expect((await store.getSession(PROJECT, host.state()?.id ?? '')).consent).toEqual(consent);
+    expect(buttonNamed(openStep(), CONTINUE_TO[3]).disabled).toBe(false);
+    expect([consentBox().checked, consentBox().disabled]).toEqual([true, true]);
+    expect(text(openStep().querySelector('.check + p'))).toMatch(/^Ada Example ticked “Everyone here agreed” at \d\d:\d\d\.$/);
+    expect(openStep().querySelector('.reason')).toBeNull();
+    // Every control of the step once ticked: none reads the sentence again or withdraws the tick.
+    expect([...openStep().querySelectorAll('button, summary, input')].map((control) => (control instanceof HTMLInputElement ? `tick ${control.disabled ? 'locked' : 'open'}` : text(control)))).toEqual([
+      SOMEONE_DISAGREES,
+      BEGIN_WITHOUT,
+      'tick locked',
+      BACK,
+      CONTINUE_TO[3],
+    ]);
+    await press(CONTINUE_TO[3]);
+    expect(bar()).toMatch(/^Not recording · Ada Example ticked “Everyone here agreed” at \d\d:\d\d · recording starts with the button below$/);
+    expect(headOf(readySteps()[2])).toMatch(/^Step 3, done: Read aloudAda Example ticked “Everyone here agreed” at \d\d:\d\dChange$/);
+  });
+
+  it('on a public project shows the warning and the public addition, and the meeting panel shows the same words', async () => {
+    const harness = await gettingReady({ isPublic: true });
+    await walkTo(3, harness);
+
+    expect(text(openStep().querySelector('.note.warn'))).toBe('Public project Everything said while recording can be read by anyone on the internet.');
+    expect(text(openStep().querySelector('.read-aloud'))).toBe(PUBLIC_SCRIPT);
+    expect(bar()).toBe('Not recording · nothing is recorded before step 4 Public project');
+
+    shell?.navigate('agent-tab', { agentId: harness.meetingAgents.of(PROJECT)[0] });
+    await settle();
+    expect(text(cardNamed(harness.panel(), 'Consent').querySelector('.script'))).toBe(PUBLIC_SCRIPT);
+  });
+
+  it('cannot start recording before the tick, whichever way it is asked: no step 4, the panel\'s Record off, and main refuses', async () => {
+    const harness = await gettingReady();
+    const { grillo, pty, captureCalls, host, panel } = harness;
+    await agentReady(pty);
+    await walkTo(3, harness);
+
+    expect(readySteps()[3].classList.contains('waiting')).toBe(true);
+    expect(pageButton(START_RECORDING)).toBeUndefined();
+    const session = createSessionClient(grillo);
+    await expect(session.resume()).rejects.toMatchObject({ kind: 'no-consent' });
+    await expect(session.setRecording(true)).rejects.toMatchObject({ kind: 'no-consent' });
+    shell?.navigate('agent-tab', { agentId: harness.meetingAgents.of(PROJECT)[0] });
+    await settle();
+    expect(recordSwitch(panel()).disabled).toBe(true);
+
+    expect(recordingStarts(captureCalls())).toEqual([]);
+    expect(host.state()?.recordingState).toBe('not-started');
+  });
+
+  it('"Start recording and begin" records the chosen source after the tick, then says the agent is getting ready with what is heard and what is next, and opens its tab once it is ready', async () => {
+    const harness = await gettingReady();
+    const { host, bus, pty, captureCalls, panel } = harness;
+    await walkTo(4, harness);
+
+    await click(pageButton(START_RECORDING));
+
+    expect(captureCalls()).toEqual(['sound check microphone', 'sound check stop', 'start microphone']);
+    expect(host.state()?.recordingState).toBe('recording');
+    expect(text(page().querySelector('.loading-line'))).toBe(AGENT_GETTING_READY);
+    const upNext = [...page().querySelectorAll<HTMLElement>('.card')].find((card) => text(card.querySelector('h4')) === 'Up next') as HTMLElement;
+    expect(text(upNext.querySelector('p'))).toBe('2 open tickets fit the people here');
+    expect([...upNext.querySelectorAll('li strong')].map(text)).toEqual(['Sample ticket 1', 'Sample ticket 5']);
+    bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(7) });
+    await settle();
+    expect([...page().querySelectorAll('.heard-lines li span')].map(text)).toEqual(['Sample words 7.']);
+
+    await agentReady(pty);
+
+    expect(activeTab()).toContain(MEETING_AGENT_TITLE);
+    expect(recordSwitch(panel()).checked).toBe(true);
+    shell?.navigate('meeting', { project: PROJECT });
+    await settle();
+    expect(text(page().querySelector('.page-title h3'))).toBe('Meeting');
+    expect(bar()).toMatch(/^Recording/);
+  });
+
+  it.each([
+    ['while speech-to-text downloads', 2, async () => press(BEGIN_TYPED)],
+    ['after the download failed', 2, async (harness: { modelFailed: (reason: string) => Promise<void> }) => {
+      await harness.modelFailed('net::ERR_INTERNET_DISCONNECTED');
+      await press(BEGIN_TYPED);
+    }],
+    ['when someone does not agree', 3, async () => {
+      await click(openStep().querySelector<HTMLElement>('.disagree summary') as HTMLElement);
+      expect(text(openStep().querySelector('.disagree p'))).toBe('Do not record. You can run the meeting with typed answers.');
+      await press(BEGIN_WITHOUT);
+    }],
+    ['in step 4', 4, async () => press(BEGIN_TYPED)],
+  ] as const)('"Begin without recording" is offered %s and starts a meeting that records nothing', async (_case, step, begin) => {
+    const harness = await gettingReady();
+    if (step === 2) await press(CONTINUE_TO[1]);
+    else await walkTo(step, harness);
+
+    await begin(harness);
+    expect(text(page().querySelector('.loading-line'))).toBe(AGENT_GETTING_READY);
+    await agentReady(harness.pty);
+
+    expect(activeTab()).toContain(MEETING_AGENT_TITLE);
+    expect(meetingPanelOf(harness.panel()).hidden).toBe(false);
+    expect(recordingStarts(harness.captureCalls())).toEqual([]);
+    expect(harness.host.state()?.recordingState).toBe('not-started');
   });
 });

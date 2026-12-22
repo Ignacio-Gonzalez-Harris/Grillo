@@ -21,12 +21,19 @@ export interface MeetingAgents {
   isExtra(agentId: AgentId): boolean;
   /** How many meeting agents are remembered: the session ends with the last of them. */
   count(): number;
+  /**
+   * True once the agent was told the session and who is here, by its tab or by the get-ready steps: from then on
+   * every change of who is here is typed into it.
+   */
+  greeted(agentId: AgentId): boolean;
+  markGreeted(agentId: AgentId): void;
   onChange(listener: () => void): Unsubscribe;
 }
 
 export function createMeetingAgents(): MeetingAgents {
   const projects = new Map<AgentId, string>();
   const extras = new Set<AgentId>();
+  const greeted = new Set<AgentId>();
   const listeners = new Set<() => void>();
   const tell = () => [...listeners].forEach((listener) => listener());
   return {
@@ -37,12 +44,17 @@ export function createMeetingAgents(): MeetingAgents {
     },
     forget(agentId) {
       extras.delete(agentId);
+      greeted.delete(agentId);
       if (projects.delete(agentId)) tell();
     },
     projectOf: (agentId) => projects.get(agentId),
     of: (project) => [...projects].filter(([, of]) => of === project).map(([agentId]) => agentId),
     isExtra: (agentId) => extras.has(agentId),
     count: () => projects.size,
+    greeted: (agentId) => greeted.has(agentId),
+    markGreeted(agentId) {
+      if (projects.has(agentId)) greeted.add(agentId);
+    },
     onChange(listener) {
       listeners.add(listener);
       return () => {
