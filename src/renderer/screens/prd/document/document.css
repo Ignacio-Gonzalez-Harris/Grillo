@@ -1,0 +1,38 @@
+/*
+ * The Document view of the PRD page, ported from the UX prototype's screen-prd-view, state document
+ * (docs/ux/prototypes/grillo/index.html): the Contents column that stays in view, the text at a readable width, and the
+ * codes as buttons whose card hangs under their sentence. Every colour, spacing, radius and size comes from theme/tokens.css.
+ */
+.prd-view .prd-document { grid-template-columns: var(--size-side-column) minmax(0, 1fr); }
+
+/* ---------- Contents ---------- */
+.prd-view .prd-contents { display: grid; gap: var(--space-2); position: sticky; top: var(--space-4); max-height: calc(100vh - var(--space-6)); overflow-y: auto; }
+.prd-view .prd-contents ol, .prd-view .prd-contents ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-0); }
+.prd-view .prd-contents .prd-contents-more { padding-top: var(--space-2); border-top: var(--border-width) solid var(--color-divider); }
+.prd-view .prd-contents button { font: inherit; text-align: left; width: 100%; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: var(--size-control-height-s); padding: var(--space-1) var(--space-2); border-radius: var(--radius-s); border: var(--border-width) solid transparent; background: none; color: var(--color-text); cursor: pointer; }
+.prd-view .prd-contents button:hover { background: var(--color-accent-soft); }
+.prd-view .prd-contents button[aria-current] { background: var(--color-accent-soft); border-color: var(--color-accent); color: var(--color-accent-text); font-weight: var(--font-weight-strong); }
+.prd-view .prd-contents .hint { margin: 0; font-size: var(--font-size-s); color: var(--color-text-muted); }
+
+/* ---------- The text, at a line length that reads well ---------- */
+.prd-view .prd-document article.prd-doc > * { max-width: var(--size-doc-measure); }
+.prd-view .prd-document article.prd-doc :is(h1, h2, h3) { scroll-margin-top: var(--space-4); }
+.prd-view .prd-document .note { display: flex; align-items: center; gap: var(--space-3); }
+.prd-view .prd-document .note .fill { flex: 1; min-width: 0; }
+
+/* ---------- Codes as buttons; the card hangs under the sentence they end ---------- */
+.prd-view .prd-doc .prd-codes { display: inline-flex; flex-wrap: wrap; gap: var(--space-1); white-space: nowrap; }
+.prd-view .prd-doc .prd-codes .popover-host { position: static; }
+.prd-view .prd-doc button.code-chip { font: inherit; font-family: var(--font-family-mono); font-size: var(--font-size-s); color: var(--color-accent-text); background: var(--color-accent-soft); padding: var(--space-0) var(--space-1); border: var(--border-width) solid transparent; border-radius: var(--radius-s); cursor: pointer; }
+.prd-view .prd-doc button.code-chip:hover, .prd-view .prd-doc button.code-chip[aria-expanded="true"] { border-color: var(--color-accent); }
+.prd-view .prd-doc button.code-chip.nosrc { color: var(--color-warning-text); background: var(--color-warning-soft); }
+.prd-view .prd-doc button.code-chip.nosrc:hover, .prd-view .prd-doc button.code-chip.nosrc[aria-expanded="true"] { border-color: var(--color-warning); }
+.prd-view .prd-doc .prd-card-host { position: relative; }
+.prd-view .prd-doc .prd-card-host .popover { line-height: 1.45; font-family: var(--font-family-ui); white-space: normal; }
+.prd-view .prd-doc .popover .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+/* ---------- Phone width (breakpoint-narrow in tokens.css) ---------- */
+@media (max-width: 760px) {
+  .prd-view .prd-document { grid-template-columns: minmax(0, 1fr); }
+  .prd-view .prd-contents { position: static; max-height: none; }
+}

@@ -409,7 +409,7 @@ Review. The PRD tab opens this screen too, to edit the sections of a project.
 - **A repository that already holds a Grillo project** is not connected twice: "Open it" opens that project. One
   that cannot be connected (issues turned off, read access only) says why, with "Check again". Both offer "Pick
   another repository", which goes back to "Where it is kept" with every answer kept.
-- **Editing the structure later.** The PRD view's "Edit structure and regenerate" opens this screen with the
+- **Editing the structure later.** The PRD page's **More → Change the sections…** opens this screen with the
   project (`{ project: '<owner>/<repo>' }`): edit the sections, then "Save and regenerate" saves
   `.grillo/structure.json` and starts a grilling agent with `/grillo-prd regenerate sections-changed`; Cancel goes
   back unsaved. The word `sections-changed` tells the writer why the version is written (see PRD, below).
@@ -420,7 +420,7 @@ Review. The PRD tab opens this screen too, to edit the sections of a project.
   opens no ticket for it and writes a new version. A section added and named is not a rename: it gets its ticket.
 - **A rename whose writer could not be started** (Claude Code missing, say) is not lost: from the save until a writer
   has started with it, the pairs are kept in the app data folder's `settings.json` under `keptSectionRenames`, per
-  project. The next "Save and regenerate" or the PRD tab's **Regenerate** sends them; a further rename of the same
+  project. The next "Save and regenerate" or the PRD page's **More → Write a new version…** sends them; a further rename of the same
   section is joined into one pair (`A` to `B`, then `B` to `C`, is sent as `A` to `C`), a name changed back or a
   section removed since is dropped. They live on this laptop only. Once a writer has started with them they
   are forgotten, so if that writer stops before it finishes, the rename is not sent again by any later regenerate.
@@ -1525,7 +1525,7 @@ with `/grillo-answer <ticket number>`.
 ## PRD
 
 The PRD writer is the skill `grillo-prd`, shipped into the project folder beside `grillo-wayfinder`. Read, export
-and regenerate the PRD on the PRD tab ([The PRD view](#the-prd-view) below).
+and write a new version of the PRD on the PRD tab ([The PRD page](#the-prd-page) below).
 
 - **When it runs:** by itself the moment the map is done (no open ticket, no fog): the agent that closed the last
   ticket starts `/grillo-prd` itself, through Claude Code's Skill tool. That is why `grillo-prd`, unlike the other
@@ -1568,50 +1568,71 @@ and regenerate the PRD on the PRD tab ([The PRD view](#the-prd-view) below).
   with `resources/skills/grillo-prd/prd-check.ts`: version numbers, codes on every statement, sections resting on
   decisions, and an appendix listing every cited code word for word.
 
-### The PRD view
+### The PRD page
 
 The **PRD** tab shows the PRD of the current project (see App shell, above; with none, the project opened last on
-this laptop). A screen may open it on another project.
+this laptop). A screen may open it on another project. The document comes first; everything else sits around it.
 
-- **No PRD yet:** says the PRD is written the moment the map is done, and what is still left (open tickets and fog
-  items). **Open the map** goes to the map.
-- **Writing:** the screen shows "Writing version <n>" with **Open the writer** while a "Interview · PRD" tab of this
+- **The title row:** "PRD", the version on show as a menu ("Version 2 · latest · 22 Oct 2026"), **Suggest a change**,
+  **More** and **Export**. Under it, one line says what the PRD is for this project.
+- **No PRD yet:** says Grillo writes the PRD by itself once every question is answered, shows "12 of 30 tickets are
+  settled" with the bar Home uses, and what is still to do (open tickets, fog points, how many are with you).
+  **See what is left** opens the map; **Answer my tickets (3)** opens the tickets that are with you, and is the main
+  button while there are any. The counts come from the same ticket list as Home.
+- **Writing:** the page shows "Writing version <n>" with **Open the writer** while a "Interview · PRD" tab of this
   project is still working (no waiting dot), and also when the map is done, no version is kept yet and any agent of
   this project runs: the agent that closed the last ticket writes the PRD in its own tab. When an agent of the
-  project goes quiet or stops, the screen reads the versions again and shows the new one. Earlier versions stay
-  readable below. With the map done, no version and no agent running, it shows "No PRD yet" with nothing left.
-- **The version on show:** the latest one first, with its date and "Latest". Every code chip `[S4, Q12.3]` links to
-  its entry in the audit appendix; `[no source]` is marked in amber. Raw HTML in a version is shown as text, and
-  images as links: nothing in a PRD runs or loads.
-- **Versions:** every kept version, numbered and dated, each with **Open**, **Markdown** and **HTML**.
-- **Export:** **Download Markdown** saves the stored file `.grillo/prd/v<n>.md` as it is, the two lines saying why
-  it was written and who asked included; **Download HTML** saves one
-  self-contained page (styles inlined from the liquid glass tokens, nothing fetched) that opens in any browser. Files
-  are named `<repo>-prd-v<n>.md` and `.html`; Grillo asks where to save them.
-- **Regenerate** starts `/grillo-prd regenerate` (the plain command: a member asked for the version) in a new
-  "Interview · PRD" tab and shows Writing; it is greyed while
-  a writer is working. Section renames kept after a refused writer start are sent with it, once (see the structure
-  editor under The New project steps). **Edit structure and regenerate** opens the structure editor.
-  **Talk to an agent about this PRD** starts `/grillo-prd feedback` in a "Interview · PRD feedback" tab and opens it.
-- **A closed (archived) project:** Talk to an agent, Edit structure and regenerate, Regenerate and the score's
-  **Rerun** are greyed out, with "Archived: reopen the project to change anything." under the heading. Reading,
-  **Open** on any version and every download still work. Reopen the project from the map.
-- **Score (release 3):** above the document, the score of the version on show: the overall mark out of 10, then one
-  mark (a badge, green from 8, amber at 5 or below, and a bar) and one comment per quality criterion and per section of
-  the PRD structure. Each version in the list shows "Score <n.n>" once scored; one not scored yet says so. **Rerun**
-  starts `/grillo-score` in a new "Interview · PRD score" tab and shows "Scoring…" until that tab goes quiet, then the
-  new score. Rerun is offered only on the latest version, the only one `/grillo-score` scores. A score file with a
-  mark outside 0 to 10 or an empty name shows as an error in the score panel, and the PRD stays readable. A score
-  file that is not JSON, or lacks a field, is refused by the store while it reads the versions, so the whole PRD tab
-  shows only that error until the file is fixed or `/grillo-score` is run again in an agent tab.
-- **Developers:** the screen's id is `prd`, opened with no parameters or `{ project: '<owner>/<repo>' }`; Edit
-  structure opens `project-creation` with `{ project, view: 'structure' }`. `npx vitest run src/renderer/screens/prd`
-  runs its tests against the in-memory store.
+  project goes quiet or stops, the page reads the versions again and shows the new one. With the map done, no
+  version and no agent running, it shows "No PRD yet" with nothing left.
+- **Three views:** **Document**, **Score 6.3** and **Sources (7)**. Document is the PRD itself at reading width with
+  a **Contents** column that stays in view: each section with its mark in words ("8 of 10, Strong", Strong from 8,
+  Needs work at 5 or below, Fair between), the section being read marked, a press jumps to it; under it the count of
+  statements without a source (a press jumps to the first) and of sources. Score is the score card (below); Sources
+  is the audit appendix, every code an anchor to its entry.
+- **Every code is a button.** `S4` opens a card under its sentence: the kind of source, who, where, when and the
+  exact words. `Q1.2` shows the question, its ticket, and who answered it and when, by name, with **Open the
+  question**. `no source` says nobody said it. Esc or a second press closes the card and the focus goes back to the
+  code. Hidden `[//]: # (grillo:…)` lines in a quoted answer are never shown. Raw HTML in a version is shown as text,
+  and images as links: nothing in a PRD runs or loads.
+- **"Version 2 is ready"** stands above a new latest version until **Got it**; that is kept on this laptop per
+  project (`settings.json`, `prdReadyNoteDismissed`). Opening the latest version clears the navigation's **New**
+  mark on PRD (`prdVersionOpened`).
+- **The version menu** lists every kept version, newest first: its date, why it was written and who asked ("Ana Reyes
+  asked for it", "written by Grillo when every question was answered", "… after the sections changed", "… after a
+  suggested change"; the date alone when the version does not say), and its score. An older version shows "You are
+  reading version 1. The latest is version 2, …" with **Go to the latest**; the version a member chose stays on show
+  when the versions are read again.
+- **Export** offers "A page to read or send (HTML)" (one self-contained page, styles inlined from the liquid glass
+  tokens, nothing fetched) and "Text for developers and other tools (Markdown)" (the stored file `.grillo/prd/v<n>.md`
+  as it is, the two lines saying why it was written and who asked included), and reminds that the file quotes people.
+  It saves the version on show straight into the Downloads folder, through the main process, as
+  `<repo>-prd-v<n>.md` or `.html`; a name already there gets a number added (`… (1).html`), nothing is written over.
+  "Saved <name> to Downloads." then offers **Show in folder**, which opens only a file Grillo saved itself.
+- **More:** **Write a new version…** starts `/grillo-prd regenerate` (a member asked for the version) in a new
+  "Interview · PRD" tab and shows Writing; it is greyed while a writer is working. Section renames kept after a
+  refused writer start are sent with it, once (see the structure editor under The New project steps). **Change the
+  sections…** opens the structure editor. **Suggest a change** starts `/grillo-prd feedback` in a "Interview · PRD
+  feedback" tab and opens it; it works on the latest version only.
+- **A closed (archived) project:** Suggest a change, More and **Score again** stay in place, greyed out, each pointing
+  to the one line "Closed project. Reopen it to make changes." (**Reopen it** opens People). Reading, the version
+  menu, the three views and Export still work.
+- **Score (release 3):** the Score view shows the score card of the version on show: the overall mark out of 10, then
+  one mark (a badge, green from 8, amber at 5 or below, and a bar) and one comment per quality criterion and per
+  section of the PRD structure. Beside the views stands "Score 6.3 of 10", a Fair badge, "2 weak areas" and **See the score**; each
+  version in the menu shows its score. **Score again** starts `/grillo-score` in a new "Interview · PRD score" tab and
+  shows "Scoring…" until that tab goes quiet, then the new score. It is offered only on the latest version, the only
+  one `/grillo-score` scores. A score file with a mark outside 0 to 10 or an empty name shows as an error in the
+  Score view, and the PRD stays readable; a damaged one shows **Damaged** with the reason.
+- **Developers:** the screen's id is `prd`, opened with no parameters or `{ project: '<owner>/<repo>' }`; Change the
+  sections opens `project-creation` with `{ project, view: 'structure' }`. The main-process export lives in
+  `src/main/features/export/` (channels `export:save` and `export:show`). `npx vitest run src/renderer/screens/prd
+  src/main/features/export` runs their tests against the in-memory store and a temporary folder, never the real
+  Downloads.
 
 ## PRD grader
 
 The PRD grader is the skill `grillo-score` (release 3), shipped into the project folder beside `grillo-prd`. The PRD
-view shows its score, with a **Rerun** button ([The PRD view](#the-prd-view) above); the score is the file below.
+page shows its score, with a **Score again** button ([The PRD page](#the-prd-page) above); the score is the file below.
 
 - **When it runs:** the PRD writer runs `/grillo-score` in the same agent after it saves each version, so every
   generation is scored. Run it again at any time with `/grillo-score`: it scores the latest version and replaces that
@@ -1756,7 +1777,7 @@ whole list it belongs to:
 - **Map and tickets screens:** the ticket shows **Damaged** with the reason, and offers no action. Fix the issue
   on GitHub (one kind label, the sections as Grillo writes them, the comment header). Closing or merging another
   ticket still reports success.
-- **PRD view:** a version whose score file cannot be read shows **Damaged** with the reason; **Rerun** writes a
+- **PRD page:** a version whose score file cannot be read shows **Damaged** with the reason; **Score again** writes a
   fresh score over it.
 
 The tickets screen reads the waiting GitHub comments of every open ticket with one listing per project.

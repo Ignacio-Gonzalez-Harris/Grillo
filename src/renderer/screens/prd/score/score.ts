@@ -1,11 +1,11 @@
 /**
  * The score of a PRD version on the PRD view (PRD section 4.7 item 7, section 5 screen 8; prototype `screen-prd-view`
  * state `score`): the overall mark out of 10, one mark and comment per quality criterion and per section of the PRD
- * structure, and Rerun, which starts `/grillo-score` in a grilling agent (resources/skills/README.md, Commands).
+ * structure, and Score again, which starts `/grillo-score` in a grilling agent (resources/skills/README.md, Commands).
  *
  * The score comes from the store with its version. Anything Grillo cannot read is refused with one `StoreError`
  * (`backend`), which the panel shows as its error; the PRD itself stays on show. `/grillo-score` takes no argument
- * and always scores the latest version, so only the latest version offers Rerun.
+ * and always scores the latest version, so only the latest version offers Score again.
  */
 import './score.css';
 import type { Score, ScoreItem } from '../../../../main/store/types';
@@ -28,7 +28,19 @@ const WEAK_MARK = 5;
 const WEIGHT_TEXT =
   'Quality and coverage weigh half each, and every criterion and section weighs the same. The score is guidance, not a gate: nothing happens by itself after a low mark.';
 const NOT_SCORED_TEXT = 'This version has no score yet.';
-const DAMAGED_RERUN_TEXT = 'Rerun writes a fresh score over it.';
+const DAMAGED_RERUN_TEXT = '“Score again” writes a fresh score over it.';
+/** The control that scores the latest version again (decision record for the UX redesign, section 8). */
+export const SCORE_AGAIN = 'Score again';
+
+/** A mark out of 10 in a word: Strong from 8, Needs work up to 5, Fair between. */
+export function markWord(mark: number): 'Strong' | 'Fair' | 'Needs work' {
+  if (mark >= GOOD_MARK) return 'Strong';
+  if (mark <= WEAK_MARK) return 'Needs work';
+  return 'Fair';
+}
+
+/** Whether a mark is weak: one at or below WEAK_MARK. */
+export const isWeakMark = (mark: number): boolean => mark <= WEAK_MARK;
 
 /** Starts the grader on the latest PRD version; a rerun replaces that version's score. */
 export function startScore(grillo: GrilloApi, folder: string): Promise<AgentId> {
@@ -76,7 +88,8 @@ export function scoreBadge(value: unknown): HTMLSpanElement | null {
   }
 }
 
-function markTone(mark: number): BadgeTone | undefined {
+/** The badge colour of a mark: green when Strong, amber when it Needs work. */
+export function markTone(mark: number): BadgeTone | undefined {
   if (mark >= GOOD_MARK) return 'ok';
   if (mark <= WEAK_MARK) return 'warn';
   return undefined;
@@ -107,8 +120,10 @@ export interface ScoreCardOptions {
   scoring: boolean;
   /** Another action of the screen is running. */
   disabled: boolean;
-  /** Why the version or its score file cannot be read (the list flagged it); Rerun still writes a fresh score. */
+  /** Why the version or its score file cannot be read (the list flagged it); Score again still writes a fresh score. */
   damaged?: string;
+  /** The id of the words that say why Score again is held, such as on a closed project. */
+  reasonId?: string;
   onRerun(): void;
 }
 
@@ -125,10 +140,12 @@ export function scoreCard(options: ScoreCardOptions): HTMLElement {
   const head = el('div', 'row', [el('h3', 'm0', ['Score'])]);
   if (options.damaged !== undefined) head.append(badge('Damaged', 'warn'));
   if (score !== null) head.append(el('span', 'score-big', [overallText(score.overall)]), el('span', 'muted', [`out of ${HIGHEST_MARK}`]));
-  // A scorer only ever scores the latest version, so only its panel is labelled Scoring and offers Rerun.
+  // A scorer only ever scores the latest version, so only its panel is labelled Scoring and offers Score again.
   if (options.canRerun) {
     if (options.scoring) head.append(badge('Scoring…', 'warn'));
-    head.append(el('span', 'spacer'), button('Rerun', { disabled: options.disabled || options.scoring, onClick: options.onRerun }));
+    const again = button(SCORE_AGAIN, { disabled: options.disabled || options.scoring, onClick: options.onRerun });
+    if (options.reasonId !== undefined) again.setAttribute('aria-describedby', options.reasonId);
+    head.append(el('span', 'spacer'), again);
   }
 
   const body: HTMLElement[] = [];

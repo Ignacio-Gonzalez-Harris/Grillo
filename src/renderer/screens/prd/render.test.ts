@@ -102,3 +102,24 @@ describe('renderPrdVersion', () => {
     expect([...appendixCodes('### S2\n### Q2.1 ###\n## Sources\n### S3 and more\n#### S10\r\n')]).toEqual(['S2', 'Q2.1', 'S10']);
   });
 });
+
+describe('renderPrdMarkdown: lines Grillo hides', () => {
+  // The answer-from line an answer starts with (docs/store-layout.md), quoted by a PRD in each place Markdown would show it.
+  it.each([
+    ['on its own line', '[//]: # (grillo:answer-from: ben-example)\n\nOnly members with a key card.'],
+    ['inside a paragraph', 'Ben said:\n[//]: # (grillo:answer-from: ben-example)\nOnly members with a key card.'],
+    ['inside a list item', '- Ben said:\n  [//]: # (grillo:answer-from: ben-example, cy-example)\n  Only members with a key card.'],
+    ['as a list item of its own', '- [//]: # (grillo:answer-from:)\n- Only members with a key card.'],
+    ['inside a quote', '> [//]: # (grillo:answer-from: ben-example)\r\n> Only members with a key card.'],
+  ])('never shows the line %s, and keeps the answer', (_case, markdown) => {
+    const html = renderPrdMarkdown(markdown);
+
+    expect(html).not.toContain('grillo:');
+    expect(html).not.toContain('[//]');
+    expect(html).toContain('Only members with a key card.');
+  });
+
+  it('keeps a line that only looks like one, in the middle of a sentence', () => {
+    expect(renderPrdMarkdown('The marker [//]: # (grillo:answer-from: ben-example) is hidden.')).toContain('grillo:answer-from');
+  });
+});

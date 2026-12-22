@@ -28,7 +28,7 @@ function card(options: Partial<ScoreCardOptions> = {}) {
   const onRerun = vi.fn();
   const element = scoreCard({ version: 2, score: SCORE, canRerun: true, scoring: false, disabled: false, onRerun, ...options });
   document.body.append(element);
-  const rerun = [...element.querySelectorAll('button')].find((each) => text(each) === 'Rerun');
+  const rerun = [...element.querySelectorAll('button')].find((each) => text(each) === 'Score again');
   return { element, onRerun, rerun };
 }
 
@@ -42,7 +42,7 @@ describe('PRD score: the score panel', () => {
 
     expect(element.getAttribute('aria-label')).toBe('Score of version 2');
     const head = element.querySelector('.row') as HTMLElement;
-    expect(texts(head.children)).toEqual(['Score', '6.3', 'out of 10', '', 'Rerun']);
+    expect(texts(head.children)).toEqual(['Score', '6.3', 'out of 10', '', 'Score again']);
     expect(text(element.querySelector('p'))).toBe(
       'Quality and coverage weigh half each, and every criterion and section weighs the same. The score is guidance, not a gate: nothing happens by itself after a low mark.',
     );
@@ -78,7 +78,7 @@ describe('PRD score: the score panel', () => {
     expect([bar.value, bar.max, bar.getAttribute('aria-label')]).toEqual([8, 10, 'Clear: 8 of 10']);
   });
 
-  it('Rerun asks for a new score of the latest version, and is held while a scorer works or another action runs', () => {
+  it('Score again asks for a new score of the latest version, and is held while a scorer works or another action runs', () => {
     const ready = card();
     ready.rerun?.click();
     expect(ready.onRerun).toHaveBeenCalledOnce();
@@ -89,11 +89,11 @@ describe('PRD score: the score panel', () => {
     expect(card({ disabled: true }).rerun?.disabled).toBe(true);
   });
 
-  it('offers no Rerun on an earlier version, since /grillo-score always scores the latest', () => {
+  it('offers no Score again on an earlier version, since /grillo-score always scores the latest', () => {
     expect(card({ canRerun: false }).rerun).toBeUndefined();
   });
 
-  it('says a version is not scored yet, with Rerun on the latest one', () => {
+  it('says a version is not scored yet, with Score again on the latest one', () => {
     const { element, rerun } = card({ score: null });
 
     expect(text(element.querySelector('h3'))).toBe('Score');
@@ -110,7 +110,7 @@ describe('PRD score: the score panel', () => {
     expect(text(element.querySelector('table tr:nth-child(2)'))).toContain(comment);
   });
 
-  it('shows a score it cannot read as an error inside the panel, and still offers Rerun', () => {
+  it('shows a score it cannot read as an error inside the panel, and still offers Score again', () => {
     const { element, rerun } = card({ score: { overall: 11, criteria: [], sections: [] } });
 
     expect(text(element.querySelector('.note.err'))).toBe('Grillo could not read the score of version 2 from the store.');

@@ -1,41 +1,55 @@
 /**
- * The PRD view (PRD section 4.7 items 4-6, section 5 screen 8; prototype `screen-prd-view`): the latest PRD version
- * with its trace codes and audit appendix, every kept version numbered and dated with Open, Markdown and HTML, the
- * export of the version on show, Regenerate, Edit structure and regenerate, and Talk to an agent about this PRD.
- * Opened with `{ project: '<owner>/<repo>' }`, or with nothing for the project opened last.
+ * The PRD page (decision record for the UX redesign, section 8; PRD section 4.7 items 4 and 5, section 5 row 8;
+ * prototype `screen-prd-view`). One layout for every state: a title row with the version menu, "Suggest a change",
+ * "More" and the one main button "Export", then the three views, Document, Score and Sources, each its own part of
+ * the page (`document/`, `score/`, `sources/`). Opened with `{ project: '<owner>/<repo>' }`, or with nothing for the
+ * project opened last.
  *
- * Its states follow the prototype: No version yet, Writing (a PRD writer of this project is still working), the
- * Versions list, and the Score of the version on show (PRD section 4.7 item 7, `score/`). On a closed (archived) project
- * everything stays readable and exportable, and every control that would change the PRD is greyed out with the reason
- * (PRD section 4.8), as on the map.
+ * Before the first version the page shows how far the tickets are and the one next step; while a PRD writer of the
+ * project works, it says so above whatever is kept. On a closed (archived) project reading, the version menu, the
+ * three views and Export keep working, and every control that would change the PRD keeps its place, greyed, pointing
+ * to one reason.
  */
 import './prd-doc.css';
 import './prd-view.css';
 import type { Store } from '../../../main/store/store';
 import type { PrdVersion, ProjectId } from '../../../main/store/types';
 import type { AgentId, AgentInfo } from '../../../shared/agents';
+import type { SavedExport } from '../../../shared/export';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import { AGENT_SCREEN, noProjectLine } from '../../app/navigation';
 import type { ScreenParams } from '../../app/screens';
-import { badge, button } from '../../theme/components';
-import { el, messageOf, note } from '../own-time/view';
+import { calendarDate } from '../../project-summary/dates';
+import type { SummaryLoader } from '../../project-summary/loader';
+import type { Counts } from '../../project-summary/reading';
+import { badge, banner, button, CROSS, element, plainButton } from '../../theme/components';
+import { openMenu, popoverHost, type MenuItem } from '../../theme/overlays';
+import { messageOf } from '../project-creation/view';
+import { el, note } from '../own-time/view';
 import { agentsOfProject, startFeedback, startRegenerate, workingWriters } from './agents';
-import { projectFolder, projectToShow, readArchived, readLeftOnMap, readVersions, type LeftOnMap } from './data';
-import { dayOf, exportFile, versionTitle, type ExportFile, type ExportFormat } from './export';
-import { renderPrdVersion } from './render';
-import { scoreBadge, scoreCard, startScore, workingScorers } from './score/score';
+import { projectFolder, projectToShow, readLeftOnMap, readProjectFacts, readVersions, type LeftOnMap, type ProjectFacts } from './data';
+import { documentView, type DocumentView } from './document/document';
+import { exportFile, type Exporter, type ExportFormat } from './export';
+import { keepNoteDismissed, readNoteDismissed } from './kept';
+import { noVersionPart } from './no-version';
+import { checkedScore, isWeakMark, markTone, scoreCard, startScore, workingScorers } from './score/score';
+import { sourceCount, sourcesView, type SourcesView } from './sources/sources';
+import { overallOf, versionChoice, versionOnShow } from './words';
 
-/** The screen and parameters "Edit structure and regenerate" opens: the structure editor on the New project screen. */
+/** The screen and parameters "Change the sections…" opens: the structure editor on the New project screen. */
 export const STRUCTURE_EDITOR = { screenId: 'project-creation', view: 'structure' } as const;
-/** The map screen "Open the map" opens. */
+/** The map screen "See what is left" opens. */
 export const MAP_SCREEN = 'map';
+const TICKETS_SCREEN = 'tickets';
+const PEOPLE_SCREEN = 'people';
 
 export const NO_PROJECT = noProjectLine('to read its PRD here');
 const WRITING_TEXT = "Working through every answer, discussion and session transcript in stages, in this project's PRD structure.";
-const NO_VERSION_TEXT = 'Grillo writes the PRD automatically the moment the map is done.';
-const KEPT_TEXT = 'Every version is kept, numbered and dated.';
-const SCORE_KEPT_TEXT = 'Each version keeps its own score. Rerun replaces the score of the latest version.';
-const ARCHIVED_REASON = 'Archived: reopen the project to change anything.';
+const CARET = '▾';
+/** The id of the one line that says why a control is greyed out. */
+const REASON_ID = 'prd-title-reason';
+const EXPORT_NOTE = 'The file includes the sources: who said what, word for word.';
+const VERSIONS_NOTE = 'Every version is kept. Export saves the version you are reading.';
 
 export interface PrdViewDeps {
   store: Store;
@@ -43,19 +57,24 @@ export interface PrdViewDeps {
   navigate(screenId: string, params?: ScreenParams): void;
   /** The running agents now, then after every change (the shell's `onAgentTabs`). */
   onAgents(listener: (agents: readonly AgentInfo[]) => void): Unsubscribe;
-  /** Hands an exported file to the member to save. */
-  save(file: ExportFile): void;
+  exporter: Exporter;
+  /** The project's shared reading, the one Home draws: the counts before the first version. */
+  loaderFor(project: ProjectId): SummaryLoader;
+  /** The person has the latest version open: the navigation's "New" mark on PRD goes. */
+  openedLatest(project: ProjectId, version: number): void;
+  /** Tells the shell which project the page shows, when it was opened with none. */
+  showProject?(project: ProjectId): void;
 }
 
-interface Project {
+interface Project extends ProjectFacts {
   id: ProjectId;
   folder: string;
-  /** Closed: its repository is archived, so nothing may change it. */
-  archived: boolean;
   /** Newest first. */
   versions: PrdVersion[];
   /** What is still left on the map; only read while no version exists. */
   left: LeftOnMap | null;
+  /** The newest version whose "is ready" note the person dismissed on this laptop; 0 when none. */
+  dismissed: number;
 }
 
 type Phase =
@@ -64,13 +83,30 @@ type Phase =
   | { name: 'no-project' }
   | { name: 'ready'; project: Project };
 
+export type PrdView = 'document' | 'score' | 'sources';
+
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
-/** "Still left: 3 open tickets and 1 fog item." */
-export function stillLeft(left: LeftOnMap): string {
-  return `Still left: ${plural(left.openTickets, 'open ticket', 'open tickets')} and ${plural(left.fog, 'fog item', 'fog items')}.`;
+/** A button that opens a menu, with its caret, placed so the menu hangs under it. */
+function menuOpener(label: string, options: { primary?: boolean; disabled?: boolean; name?: string } = {}): HTMLButtonElement {
+  const caret = element('span', [], [CARET]);
+  caret.setAttribute('aria-hidden', 'true');
+  const opener = plainButton(['btn', options.primary && 'primary'], [label, ' ', caret]);
+  opener.disabled = options.disabled ?? false;
+  if (options.name !== undefined) opener.setAttribute('aria-label', options.name);
+  popoverHost(opener, 'menu');
+  return opener;
+}
+
+/** Adds a closing line under a menu's choices, such as what Export saves. */
+function menuNote(menu: HTMLElement, words: string): void {
+  const line = element('li', ['sep']);
+  line.setAttribute('role', 'separator');
+  const noteLine = element('li', ['prd-menu-note'], [words]);
+  noteLine.setAttribute('role', 'none');
+  menu.append(line, noteLine);
 }
 
 export function mountPrdView(container: HTMLElement, params: ScreenParams, deps: PrdViewDeps): () => void {
@@ -83,14 +119,26 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
   let agents: readonly AgentInfo[] = [];
   /** The version on show; null shows the latest. */
   let shown: number | null = null;
+  let view: PrdView = 'document';
   let busy = false;
   let actionError: string | null = null;
+  /** The file the last export saved, for the note under the title row. */
+  let exported: SavedExport | null = null;
   /** A writer this screen started that the agent list does not show yet: it counts as writing meanwhile. */
   let startedWriter: AgentId | null = null;
   /** A scorer this screen started that the agent list does not show yet: it counts as scoring meanwhile. */
   let startedScorer: AgentId | null = null;
   /** The agents of the project's folder that were working at the last look; one going quiet may have written a version. */
   let working = new Set<AgentId>();
+  /** The latest version the page told the shell was opened. */
+  let toldOpened = 0;
+  /** The counts before the first version, and the way to stop following them. */
+  let counts: Counts | null = null;
+  let stopCounts: Unsubscribe | null = null;
+  /** The Document view on show, kept while nothing it shows changes, so an open card survives a redraw. */
+  let shownDocument: { key: string; part: DocumentView } | null = null;
+  /** The Sources view drawn last, so a card's "See all sources" can move to its entry. */
+  let sources: SourcesView | null = null;
 
   function set(next: Phase): void {
     if (disposed) return;
@@ -136,13 +184,15 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
   }
 
   async function read(id: ProjectId, folder?: string): Promise<Project> {
-    const [versions, knownFolder, archived] = await Promise.all([
+    const [versions, knownFolder, facts, dismissed] = await Promise.all([
       readVersions(store, id),
       folder ?? projectFolder(store, id),
-      readArchived(store, id),
+      readProjectFacts(store, id),
+      // A note that cannot be read shows again: nothing is lost.
+      readNoteDismissed(grillo, id).catch(() => null),
     ]);
     const left = versions.length === 0 ? await readLeftOnMap(store, id) : null;
-    return { id, folder: knownFolder, archived, versions, left };
+    return { id, folder: knownFolder, ...facts, versions, left, dismissed: dismissed ?? 0 };
   }
 
   async function reload(project: Project): Promise<void> {
@@ -153,6 +203,8 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
     }
   }
 
+  // ---------- What the controls do ----------
+
   function regenerate(project: Project): Promise<void> {
     return act(async () => {
       const writer = await startRegenerate(grillo, project.id, project.folder);
@@ -162,7 +214,7 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
     });
   }
 
-  function rerunScore(project: Project): Promise<void> {
+  function scoreAgain(project: Project): Promise<void> {
     return act(async () => {
       const scorer = await startScore(grillo, project.folder);
       startedScorer = agents.some(({ id }) => id === scorer) ? null : scorer;
@@ -174,26 +226,170 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
     return startedScorer !== null || workingScorers(agents, project.folder).length > 0;
   }
 
-  function talkToAgent(project: Project): Promise<void> {
+  function suggestChange(project: Project): Promise<void> {
     return act(async () => {
       const agentId = await startFeedback(grillo, project.folder);
       if (!disposed) navigate(AGENT_SCREEN, { agentId });
     });
   }
 
-  function download(project: Project, version: PrdVersion, format: ExportFormat): void {
-    try {
-      deps.save(exportFile(format, project.id, version));
-    } catch (error) {
+  function exportVersion(project: Project, version: PrdVersion, format: ExportFormat): Promise<void> {
+    return act(async () => {
+      exported = null;
+      exported = await deps.exporter.save(exportFile(format, project.id, version));
+    });
+  }
+
+  function showInFolder(saved: SavedExport): void {
+    deps.exporter.show(saved.path).catch((error: unknown) => {
       actionError = messageOf(error);
       draw();
+    });
+  }
+
+  function showVersion(number: number | null): void {
+    shown = number;
+    exported = null;
+    draw();
+  }
+
+  function showView(next: PrdView): void {
+    view = next;
+    draw();
+  }
+
+  function dismissNote(project: Project, version: number): void {
+    project.dismissed = version;
+    draw();
+    keepNoteDismissed(grillo, project.id, version).catch(() => undefined);
+  }
+
+  // ---------- The title row ----------
+
+  function versionMenu(project: Project, version: PrdVersion): HTMLElement {
+    const latest = project.versions[0];
+    const words = versionOnShow(version, version.number === latest.number);
+    const opener = menuOpener(words, { name: `Version on show: ${words}. Choose another version` });
+    opener.addEventListener('click', () => {
+      const items: MenuItem[] = project.versions.map((each) => ({
+        ...versionChoice(each, each.number === latest.number, project.members),
+        checked: each.number === version.number,
+        onSelect: () => showVersion(each.number === latest.number ? null : each.number),
+      }));
+      const menu = openMenu(opener, { name: 'Versions of the PRD', items, wide: true });
+      if (menu.isOpen()) menuNote(menu.root, VERSIONS_NOTE);
+    });
+    return opener.parentElement as HTMLElement;
+  }
+
+  function moreMenu(project: Project, writing: boolean, locked: boolean): HTMLElement {
+    const next = project.versions[0].number + 1;
+    const opener = menuOpener('More', { disabled: locked });
+    if (project.archived) opener.setAttribute('aria-describedby', REASON_ID);
+    opener.addEventListener('click', () => {
+      openMenu(opener, {
+        name: 'More actions',
+        align: 'right',
+        wide: true,
+        items: [
+          {
+            label: 'Write a new version…',
+            text: `Grillo reads every answer again and writes version ${next}. Version ${next - 1} is kept.`,
+            disabled: writing,
+            onSelect: () => void regenerate(project),
+          },
+          {
+            label: 'Change the sections…',
+            text: 'Add, rename, move or remove the sections the PRD is written in.',
+            onSelect: () => navigate(STRUCTURE_EDITOR.screenId, { project: project.id, view: STRUCTURE_EDITOR.view }),
+          },
+        ],
+      });
+    });
+    return opener.parentElement as HTMLElement;
+  }
+
+  function exportMenu(project: Project, version: PrdVersion): HTMLElement {
+    const opener = menuOpener('Export', { primary: true, disabled: busy });
+    opener.addEventListener('click', () => {
+      const menu = openMenu(opener, {
+        name: `Export version ${version.number}`,
+        align: 'right',
+        wide: true,
+        items: [
+          { label: 'A page to read or send (HTML)', text: 'Opens in any browser. Print it to make a PDF.', onSelect: () => void exportVersion(project, version, 'html') },
+          {
+            label: 'Text for developers and other tools (Markdown)',
+            text: 'Plain text with headings, for the people who build from the PRD.',
+            onSelect: () => void exportVersion(project, version, 'markdown'),
+          },
+        ],
+      });
+      if (menu.isOpen()) menuNote(menu.root, EXPORT_NOTE);
+    });
+    return opener.parentElement as HTMLElement;
+  }
+
+  /** The one line that says why the controls that change the PRD are greyed out. */
+  function reasonLine(project: Project, isLatest: boolean): HTMLElement | null {
+    const link = (words: string, onClick: () => void): HTMLButtonElement => plainButton(['text-link'], [words], onClick);
+    let line: HTMLElement | null = null;
+    if (project.archived) line = el('p', 'reason', ['Closed project. ', link('Reopen it', () => navigate(PEOPLE_SCREEN, { project: project.id })), ' to make changes.']);
+    else if (!isLatest) line = el('p', 'reason', [link('Go to the latest version', () => showVersion(null)), ' to suggest a change.']);
+    if (line !== null) {
+      line.id = REASON_ID;
+      line.classList.add('prd-title-reason');
     }
+    return line;
+  }
+
+  function titleRow(project: Project, version: PrdVersion | null, writing: boolean): HTMLElement {
+    const sub = `The PRD (product requirements document) is the written plan for ${project.name}. Grillo ${version === null ? 'writes' : 'wrote'} it from the team’s answers.`;
+    if (version === null) return element('div', ['page-title'], [element('h3', [], ['PRD']), element('p', ['sub'], [sub])]);
+
+    const isLatest = version.number === project.versions[0].number;
+    // A closed project changes nothing: the controls that would start a change keep their place, greyed out.
+    const locked = busy || project.archived;
+    const suggest = button('Suggest a change', { disabled: locked || !isLatest, onClick: () => void suggestChange(project) });
+    if (project.archived || !isLatest) suggest.setAttribute('aria-describedby', REASON_ID);
+    const reason = reasonLine(project, isLatest);
+    return element('div', ['page-title'], [
+      element('h3', [], ['PRD']),
+      versionMenu(project, version),
+      element('span', ['spacer']),
+      element('div', ['actions'], [suggest, moreMenu(project, writing, locked), exportMenu(project, version)]),
+      ...(reason === null ? [] : [reason]),
+      element('p', ['sub'], [sub]),
+    ]);
+  }
+
+  // ---------- Notes under the title row ----------
+
+  function olderBar(project: Project, version: PrdVersion): HTMLElement {
+    const latest = project.versions[0];
+    return banner({
+      message: [element('strong', [], [`You are reading version ${version.number}.`]), ` The latest is version ${latest.number}, written on ${calendarDate(latest.date)}.`],
+      actions: [button('Go to the latest', { small: true, onClick: () => showVersion(null) })],
+    });
+  }
+
+  function savedNote(saved: SavedExport): HTMLElement {
+    const hide = plainButton(['chip-x'], [CROSS], () => {
+      exported = null;
+      draw();
+    });
+    hide.setAttribute('aria-label', 'Hide this message');
+    return banner({
+      tone: 'ok',
+      message: [element('strong', [], [`Saved ${saved.name} to Downloads.`]), ' It includes the sources: who said what, word for word.'],
+      actions: [button('Show in folder', { small: true, onClick: () => showInFolder(saved) }), hide],
+    });
   }
 
   function writingCard(project: Project): HTMLElement {
     const next = (project.versions[0]?.number ?? 0) + 1;
-    const card = el('div', 'card stack', [
-      el('div', 'row', [el('h3', 'm0', [`Writing version ${next}`]), badge('Working…', 'warn')]),
+    const card = el('div', 'card stack prd-writing', [
+      el('div', 'row', [el('h4', 'm0', [`Writing version ${next}`]), badge('Working…', 'warn')]),
       el('p', 'muted', [WRITING_TEXT]),
     ]);
     const writer =
@@ -206,108 +402,142 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
     return card;
   }
 
-  function noVersionCard(project: Project): HTMLElement {
-    const text = project.left === null ? NO_VERSION_TEXT : `${NO_VERSION_TEXT} ${stillLeft(project.left)}`;
-    return el('div', 'card stack', [
-      el('h3', 'm0', ['No PRD yet']),
-      el('p', 'muted', [text]),
-      el('div', 'row', [button('Open the map', { onClick: () => navigate(MAP_SCREEN, { project: project.id }) })]),
+  // ---------- The three views ----------
+
+  function scoreSummary(version: PrdVersion): HTMLElement | null {
+    const overall = overallOf(version);
+    if (overall === null) return null;
+    const score = checkedScore(version.score, version.number);
+    const weak = score === null ? 0 : [...score.criteria, ...score.sections].filter(({ mark }) => isWeakMark(mark)).length;
+    return el('p', 'm0', [
+      'Score ',
+      element('strong', [], [`${overall.text} of 10`]),
+      ' ',
+      badge(overall.word, markTone(overall.mark)),
+      ...(weak === 0 ? [] : [` · ${plural(weak, 'weak area', 'weak areas')}`]),
+      ...(view === 'score' ? [] : [' · ', plainButton(['text-link'], ['See the score'], () => showView('score'))]),
     ]);
   }
 
-  function documentOf(version: PrdVersion): HTMLElement {
-    const article = el('article', 'card prd-doc');
-    article.innerHTML = renderPrdVersion(version);
-    // A code chip jumps to its entry in the appendix without changing the app's address.
-    article.addEventListener('click', (event) => {
-      const link = (event.target as Element | null)?.closest('a');
-      const target = link?.getAttribute('href') ?? '';
-      if (!target.startsWith('#')) return;
-      event.preventDefault();
-      const wanted = target.slice(1);
-      const entry = [...article.querySelectorAll('[id]')].find(({ id }) => id === wanted);
-      entry?.scrollIntoView({ block: 'start' });
-    });
-    return article;
-  }
-
-  function versionRow(project: Project, version: PrdVersion, latest: boolean, selected: boolean): HTMLLIElement {
-    const name = el('span', 'strong', [`Version ${version.number}`]);
-    const score = scoreBadge(version.score);
-    const about = el('div', 'grow full', [
-      name,
-      ...(latest ? [' ', badge('Latest', 'info')] : []),
-      ...(score ? [' ', score] : []),
-      ...(version.damaged === undefined ? [] : [' ', badge('Damaged', 'warn')]),
-      el('br', ''),
-      el('span', 'muted', [dayOf(version.date)]),
-    ]);
-    const actions = el('span', 'row', [
-      button('Open', {
-        small: true,
-        onClick: () => {
-          shown = version.number;
-          draw();
-        },
+  function viewsRow(version: PrdVersion): HTMLElement {
+    const overall = overallOf(version);
+    const choices: Array<[PrdView, string]> = [
+      ['document', 'Document'],
+      ['score', overall === null ? 'Score' : `Score ${overall.text}`],
+      ['sources', `Sources (${sourceCount(version)})`],
+    ];
+    const seg = element(
+      'div',
+      ['seg'],
+      choices.map(([choice, words]) => {
+        const option = plainButton([], [words], () => showView(choice));
+        option.setAttribute('aria-pressed', String(choice === view));
+        return option;
       }),
-      button('Markdown', { small: true, onClick: () => download(project, version, 'markdown') }),
-      button('HTML', { small: true, onClick: () => download(project, version, 'html') }),
-    ]);
-    actions.setAttribute('aria-label', `Version ${version.number}`);
-    const row = el('li', selected ? 'selected' : '', [about, actions]);
-    if (selected) row.setAttribute('aria-current', 'true');
-    return row;
+    );
+    seg.setAttribute('role', 'group');
+    seg.setAttribute('aria-label', 'Views of the PRD');
+    const summary = scoreSummary(version);
+    return element('div', ['row', 'prd-views'], [seg, ...(summary === null ? [] : [summary])]);
   }
 
-  function versionsView(project: Project, writing: boolean): HTMLElement {
+  function documentPart(project: Project, version: PrdVersion, isLatest: boolean): HTMLElement {
+    const readyNote = isLatest && project.dismissed < version.number;
+    const key = JSON.stringify([project.id, version.number, version.score, readyNote, project.members.map(({ login, name }) => [login, name])]);
+    if (shownDocument?.key === key) return shownDocument.part.root;
+    shownDocument?.part.dispose();
+    const part = documentView({
+      store,
+      project: project.id,
+      members: project.members,
+      version,
+      sources: sourceCount(version),
+      readyNote,
+      onGotIt: () => dismissNote(project, version.number),
+      onSources: () => showView('sources'),
+      openTicket: (number) => navigate(TICKETS_SCREEN, { project: project.id, ticket: String(number) }),
+      showSources: (code) => {
+        showView('sources');
+        sources?.showEntry(code);
+      },
+    });
+    shownDocument = { key, part };
+    return part.root;
+  }
+
+  function viewPart(project: Project, version: PrdVersion, isLatest: boolean): HTMLElement {
+    switch (view) {
+      case 'score':
+        return scoreCard({
+          version: version.number,
+          score: version.score,
+          canRerun: isLatest,
+          scoring: isScoring(project),
+          disabled: busy || project.archived,
+          ...(project.archived ? { reasonId: REASON_ID } : {}),
+          ...(version.damaged === undefined ? {} : { damaged: version.damaged }),
+          onRerun: () => void scoreAgain(project),
+        });
+      case 'sources':
+        sources = sourcesView(version);
+        return sources.root;
+      default:
+        return documentPart(project, version, isLatest);
+    }
+  }
+
+  // ---------- Before the first version ----------
+
+  function followCounts(project: Project): void {
+    if (stopCounts !== null) return;
+    const loader = deps.loaderFor(project.id);
+    counts = loader.current()?.reading.counts ?? null;
+    stopCounts = loader.onChange(
+      ({ reading }) => {
+        counts = reading.counts;
+        draw();
+      },
+      () => {
+        counts = null;
+        draw();
+      },
+    );
+    // A refusal is told to the listener above.
+    loader.refresh().catch(() => undefined);
+  }
+
+  function noVersion(project: Project): HTMLElement {
+    followCounts(project);
+    return noVersionPart({
+      counts,
+      seeWhatIsLeft: () => navigate(MAP_SCREEN, { project: project.id }),
+      answerMyTickets: () => navigate(TICKETS_SCREEN, { project: project.id, who: 'me' }),
+      openTickets: () => navigate(TICKETS_SCREEN, { project: project.id }),
+    });
+  }
+
+  // ---------- Drawing ----------
+
+  function readyPage(project: Project): HTMLElement[] {
+    const writing = isWriting(project);
     const latest = project.versions[0];
     const version = project.versions.find(({ number }) => number === shown) ?? latest;
+    const parts: HTMLElement[] = [titleRow(project, version ?? null, writing)];
+    if (actionError !== null) parts.push(note(actionError, 'err'));
+    if (exported !== null) parts.push(savedNote(exported));
+    if (writing) parts.push(writingCard(project));
+    if (version === undefined) {
+      if (!writing) parts.push(noVersion(project));
+      return parts;
+    }
     const isLatest = version.number === latest.number;
-    // A closed project changes nothing: the controls that would start a change stay greyed out.
-    const locked = busy || project.archived;
-    const heading = el('div', 'row', [
-      el('h3', 'm0', [versionTitle(version.number)]),
-      ...(isLatest ? [badge('Latest', 'info')] : []),
-      el('span', 'muted small', [dayOf(version.date)]),
-      el('span', 'spacer'),
-      button('Talk to an agent about this PRD', { disabled: locked, onClick: () => void talkToAgent(project) }),
-      button('Edit structure and regenerate', {
-        disabled: locked,
-        onClick: () => navigate(STRUCTURE_EDITOR.screenId, { project: project.id, view: STRUCTURE_EDITOR.view }),
-      }),
-      button('Regenerate', { disabled: locked || writing, onClick: () => void regenerate(project) }),
-    ]);
-    const exportRow = el('div', 'row', [
-      el('span', 'small strong muted', ['Export']),
-      button('Download Markdown', { variant: 'primary', small: true, onClick: () => download(project, version, 'markdown') }),
-      button('Download HTML', { variant: 'primary', small: true, onClick: () => download(project, version, 'html') }),
-    ]);
-    const score = scoreCard({
-      version: version.number,
-      score: version.score,
-      canRerun: isLatest,
-      scoring: isScoring(project),
-      disabled: locked,
-      ...(version.damaged === undefined ? {} : { damaged: version.damaged }),
-      onRerun: () => void rerunScore(project),
-    });
-    const main = el('div', 'stack', [
-      heading,
-      ...(project.archived ? [el('p', 'reason', [ARCHIVED_REASON])] : []),
-      exportRow,
-      ...(actionError ? [note(actionError, 'err')] : []),
-      score,
-      documentOf(version),
-    ]);
-
-    const rows = el(
-      'ul',
-      'rows small',
-      project.versions.map((each) => versionRow(project, each, each.number === latest.number, each.number === version.number)),
-    );
-    rows.setAttribute('aria-label', 'Versions');
-    const side = el('div', 'card stack', [el('h4', '', ['Versions']), rows, el('p', 'small muted', [KEPT_TEXT]), el('p', 'small muted', [SCORE_KEPT_TEXT])]);
-    return el('div', 'split rev', [main, side]);
+    if (isLatest && toldOpened !== latest.number) {
+      toldOpened = latest.number;
+      deps.openedLatest(project.id, latest.number);
+    }
+    if (!isLatest) parts.push(olderBar(project, version));
+    parts.push(viewsRow(version), viewPart(project, version, isLatest));
+    return parts;
   }
 
   function draw(): void {
@@ -321,20 +551,22 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
       case 'no-project':
         root.replaceChildren(note(NO_PROJECT, 'warn'));
         return;
-      case 'ready': {
-        const { project } = phase;
-        const writing = isWriting(project);
-        const parts: HTMLElement[] = [];
-        if (writing) parts.push(writingCard(project));
-        if (project.versions.length > 0) parts.push(versionsView(project, writing));
-        else if (!writing) parts.push(noVersionCard(project), ...(actionError ? [note(actionError, 'err')] : []));
-        root.replaceChildren(...parts);
-      }
+      case 'ready':
+        root.replaceChildren(...readyPage(phase.project));
     }
   }
 
-  /** Follows the agent list: when an agent of this project goes quiet or stops, the versions are read again. */
+  /** What the page shows of the agents: whether the PRD is being written, by whom, and whether it is being scored. */
+  function agentsShown(project: Project): string {
+    return JSON.stringify([isWriting(project), writers(project)[0]?.id, isScoring(project), agentsOfProject(agents, project.folder)[0]?.id]);
+  }
+
+  /**
+   * Follows the agent list: when an agent of this project goes quiet or stops, the versions are read again. The page is
+   * drawn again only when what it shows of the agents changed, so an open menu or card stays open meanwhile.
+   */
   function showAgents(list: readonly AgentInfo[]): void {
+    const before = phase.name === 'ready' ? agentsShown(phase.project) : '';
     agents = list;
     if (phase.name !== 'ready') return;
     const { project } = phase;
@@ -343,7 +575,7 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
     const now = workingIn(project.folder);
     const finished = [...working].some((id) => !now.has(id));
     working = now;
-    draw();
+    if (agentsShown(project) !== before) draw();
     if (finished) void reload(project);
   }
 
@@ -354,6 +586,7 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
         set({ name: 'no-project' });
         return;
       }
+      if (params['project'] !== id) deps.showProject?.(id);
       const project = await read(id);
       working = workingIn(project.folder);
       set({ name: 'ready', project });
@@ -369,5 +602,7 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
   return () => {
     disposed = true;
     stopAgents();
+    stopCounts?.();
+    shownDocument?.part.dispose();
   };
 }

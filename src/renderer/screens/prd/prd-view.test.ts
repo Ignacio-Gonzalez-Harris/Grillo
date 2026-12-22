@@ -1,5 +1,9 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createExportFeature } from '../../../main/features/export/export';
 import { registerStoreIpc } from '../../../main/features/store/ipc';
 import { createMainIpc } from '../../../main/ipc/bridge';
 import { createFakeIpc } from '../../../main/ipc/fake-ipc';
@@ -7,16 +11,18 @@ import { formatPrdVersion } from '../../../main/store/github/repo/records';
 import { createMemoryStore, type MemoryStore } from '../../../main/store/memory';
 import { createMemorySettings } from '../../../main/store/memory/settings';
 import type { Store } from '../../../main/store/store';
+import type { Answer, TicketId } from '../../../main/store/types';
 import { createGrilloApi } from '../../../preload/bridge';
 import type { AgentInfo, StartAgentRequest } from '../../../shared/agents';
-import { createStoreClient, StoreError } from '../../../shared/store';
-import { KEPT_RENAMES_KEY } from '../project-creation/renames';
+import { StoreError } from '../../../shared/store';
 import { registerScreens, type ScreenModule } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
-import type { ExportFile } from './export';
-import * as prdScreen from './index';
+import { PRD_VERSION_OPENED_KEY } from '../../project-summary/markers';
+import { KEPT_RENAMES_KEY } from '../project-creation/renames';
 import { readArchived, readVersions } from './data';
-import { mountPrdView, NO_PROJECT } from './prd-view';
+import * as prdScreen from './index';
+import { READY_NOTE_DISMISSED_KEY } from './kept';
+import { NO_PROJECT } from './prd-view';
 
 // Made-up project, members and PRD text only.
 const PROJECT = 'example-org/sample-project-1';
@@ -28,25 +34,34 @@ const V1 = {
 const V2 = {
   body: '# Sample PRD\n\n## Sample section 1\n\n- Sample decision statement two. [S1, Q2.1]\n- Sample statement that no answer supports. [no source]\n',
   appendix:
-    '# Audit appendix\n\n## Sources\n\n### S1\n- Who: sample-member\n\n## Questions\n\n### Q2.1\n- Question: A made-up question?\n\n## Unsourced\n\n- Sample section 1: Sample statement that no answer supports.\n',
+    '# Audit appendix\n\n## Sources\n\n### S1\n- Who: sample-member\n\n## Questions\n\n### Q2.1\n- Question: A made-up question?\n- Sources: [S1]\n\n## Unsourced\n\n- Sample section 1: Sample statement that no answer supports.\n',
 };
+const CLOSED_REASON = 'Closed project. Reopen it to make changes.';
 
 const flush = async () => {
   for (let i = 0; i < 4; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
 };
 
 let shell: Shell | undefined;
+/** The Downloads folder of these tests: a temporary folder of their own, never the laptop's real one. */
+let downloads = '';
 
-afterEach(() => {
+beforeEach(async () => {
+  downloads = await mkdtemp(join(tmpdir(), 'grillo-prd-export-'));
+});
+
+afterEach(async () => {
   shell?.dispose();
   shell = undefined;
   document.body.replaceChildren();
   vi.restoreAllMocks();
+  await rm(downloads, { recursive: true, force: true });
 });
 
 /**
- * The app as it runs, in process: the in-memory store behind the real store IPC, a stand-in agent runtime that only
- * records what is started, and the shell with this screen registered as discovery would.
+ * The app as it runs, in process: the in-memory store behind the real store IPC, the real export feature saving into a
+ * temporary folder, a stand-in agent runtime that only records what is started, and the shell with this screen
+ * registered as discovery would.
  */
 async function app(options: { opened?: boolean; startFails?: string } = {}) {
   const fake = createFakeIpc();
@@ -54,6 +69,10 @@ async function app(options: { opened?: boolean; startFails?: string } = {}) {
   const store: MemoryStore = createMemoryStore({ now: () => new Date('2026-10-22T10:00:00.000Z') });
   const settings = createMemorySettings();
   registerStoreIpc(ipc, store, settings);
+  const shownInFolder: string[] = [];
+  const exporter = createExportFeature({ folder: () => downloads, showInFolder: (path) => shownInFolder.push(path) });
+  ipc.handle('export:save', (request) => exporter.save(request));
+  ipc.handle('export:show', (request) => exporter.show(request));
 
   let running: AgentInfo[] = [];
   const starts: StartAgentRequest[] = [];
@@ -70,7 +89,7 @@ async function app(options: { opened?: boolean; startFails?: string } = {}) {
     return id;
   });
 
-  await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-1' } });
+  await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-1' }, projectName: 'Sample project' });
   if (options.opened !== false) await store.openProjectFolder(PROJECT);
 
   const visited: Array<{ screenId: string; params: Record<string, string> }> = [];
@@ -81,37 +100,28 @@ async function app(options: { opened?: boolean; startFails?: string } = {}) {
       visited.push({ screenId, params: { ...params } });
     },
   });
-  const saved: ExportFile[] = [];
   const root = document.createElement('div');
   document.body.append(root);
-  const prd: ScreenModule = {
-    id: prdScreen.id,
-    title: prdScreen.title,
-    mount: (el, params, context) =>
-      mountPrdView(el, params, {
-        store: createStoreClient(context.grillo),
-        grillo: context.grillo,
-        navigate: context.navigate,
-        onAgents: context.onAgentTabs,
-        save: (file) => saved.push(file),
-      }),
-  };
   const grillo = createGrilloApi(fake.renderer);
   shell = createShell(root, {
     grillo,
     screens: registerScreens({
-      '/src/renderer/screens/prd/index.ts': prd,
+      '/src/renderer/screens/prd/index.ts': prdScreen,
+      '/src/renderer/screens/home/index.ts': recorder('home'),
       '/src/renderer/screens/map/index.ts': recorder('map'),
+      '/src/renderer/screens/tickets/index.ts': recorder('tickets'),
+      '/src/renderer/screens/people/index.ts': recorder('people'),
       '/src/renderer/screens/project-creation/index.ts': recorder('project-creation'),
       '/src/renderer/screens/agent-tab/index.ts': recorder('agent-tab'),
     }),
   });
   const content = () => root.querySelector('main') as HTMLElement;
   return {
+    root,
     store,
     settings,
     starts,
-    saved,
+    shownInFolder,
     visited,
     content,
     setAgents,
@@ -123,82 +133,130 @@ async function app(options: { opened?: boolean; startFails?: string } = {}) {
   };
 }
 
+type App = Awaited<ReturnType<typeof app>>;
+
 const text = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
 const texts = (els: Iterable<Element>) => [...els].map(text);
-const buttonNamed = (scope: Element, label: string) =>
-  [...scope.querySelectorAll<HTMLButtonElement>('button')].find((candidate) => text(candidate) === label);
-async function click(scope: Element, label: string): Promise<void> {
-  const target = buttonNamed(scope, label);
-  if (!target) throw new Error(`No button '${label}' in: ${scope.textContent}`);
+/** A button's words, without the caret of one that opens a menu. */
+const label = (el: Element) => text(el).replace(/\s*▾$/, '');
+const buttonNamed = (scope: Element, name: string) => [...scope.querySelectorAll<HTMLButtonElement>('button')].find((candidate) => label(candidate) === name);
+async function click(scope: Element, name: string): Promise<void> {
+  const target = buttonNamed(scope, name);
+  if (!target) throw new Error(`No button '${name}' in: ${scope.textContent}`);
+  target.focus();
   target.click();
   await flush();
 }
-const versionRow = (content: HTMLElement, number: number) =>
-  [...content.querySelectorAll('ul[aria-label="Versions"] > li')].find((row) => text(row.querySelector('.strong')) === `Version ${number}`) as Element;
+const titleRow = (content: HTMLElement) => content.querySelector('.prd-view > .page-title') as HTMLElement;
+const versionButton = (content: HTMLElement) => titleRow(content).querySelector('.popover-host > button') as HTMLButtonElement;
+const openMenu = (content: HTMLElement) => content.querySelector('[role="menu"]') as HTMLElement;
+/** A choice of the open menu: its bold first line, without the tick of the one chosen now. */
+const choiceLabel = (choice: Element) => text(choice.querySelector('strong') ?? choice).replace(/^✓ /, '');
+const choices = (content: HTMLElement) => [...openMenu(content).querySelectorAll('[role^="menuitem"]')];
+/** Opens a menu of the title row and picks one of its choices. */
+async function choose(content: HTMLElement, opener: HTMLButtonElement | string, choice: string): Promise<void> {
+  const button = typeof opener === 'string' ? buttonNamed(titleRow(content), opener) : opener;
+  if (!button) throw new Error(`No menu '${String(opener)}' in: ${titleRow(content).textContent}`);
+  button.click();
+  await flush();
+  const item = choices(content).find((each) => choiceLabel(each) === choice) as HTMLButtonElement | undefined;
+  if (!item) throw new Error(`No choice '${choice}' in: ${openMenu(content).textContent}`);
+  item.click();
+  await flush();
+}
+const openVersion = (content: HTMLElement, number: number, latest = false) => choose(content, versionButton(content), `Version ${number}${latest ? ' · latest' : ''}`);
+const doc = (content: HTMLElement) => content.querySelector('article.prd-doc') as HTMLElement;
+const views = (content: HTMLElement) => content.querySelector('[aria-label="Views of the PRD"]') as HTMLElement;
+const panel = (content: HTMLElement) => content.querySelector('.prd-view > [role="region"]') as HTMLElement;
+const describedBy = (control: Element) => text(document.getElementById(control.getAttribute('aria-describedby') ?? ''));
 
-describe('PRD view: registration', () => {
-  it('registers under the id the PRD tab opens, through screen discovery', () => {
+async function newTicket(store: MemoryStore, title: string, questions: string[] = []) {
+  return store.createTicket(PROJECT, { title, question: 'A made-up question?', whyItMatters: '', assumptions: [], kind: 'grilling', blockers: [], questions });
+}
+
+describe('PRD page: registration', () => {
+  it('registers under the id the navigation opens, draws its own title row, and has a start for its pill', () => {
     const registry = registerScreens({ '/src/renderer/screens/prd/index.ts': prdScreen });
     expect(registry.get('prd')?.title).toBe('PRD');
+    expect(registry.get('prd')?.ownPageTitle).toBe(true);
+    expect(registry.get('prd')?.start).toBeTypeOf('function');
   });
 });
 
-describe('PRD view: which project', () => {
+describe('PRD page: which project', () => {
   it('asks for a project when the member has opened none', async () => {
     const { content, openPrdTab } = await app({ opened: false });
     await openPrdTab();
     expect(text(content().querySelector('.note.warn'))).toBe(NO_PROJECT);
   });
 
-  it('shows the project the screen was opened with', async () => {
+  it('shows the project the screen was opened with, by its name', async () => {
     const { store, content } = await app({ opened: false });
     await store.createPrdVersion(PROJECT, V1);
     shell?.navigate('prd', { project: PROJECT });
     await flush();
-    expect(text(content().querySelector('h3'))).toBe('PRD · version 1');
+    expect(label(versionButton(content()))).toBe('Version 1 · latest · 22 Oct 2026');
+    expect(text(titleRow(content()).querySelector('.sub'))).toBe(
+      'The PRD (product requirements document) is the written plan for Sample project. Grillo wrote it from the team’s answers.',
+    );
   });
 });
 
-describe('PRD view: No version yet', () => {
-  it('says the PRD is written when the map is done, what is still left, and opens the map', async () => {
+describe('PRD page: No PRD yet', () => {
+  it('shows the settled count as a bar, what is left, and leads to the map and to the member’s own tickets', async () => {
     const { store, content, visited, openPrdTab } = await app();
     await store.createMap(PROJECT, { destination: 'A PRD for a sample product', notes: '', fog: ['Sample section 1: a made-up unknown'], outOfScope: [] });
-    for (const title of ['Sample ticket 1', 'Sample ticket 2', 'Sample ticket 3']) {
-      await store.createTicket(PROJECT, { title, question: 'A made-up question?', whyItMatters: '', assumptions: [], kind: 'grilling', blockers: [], questions: [] });
-    }
-    const closed = await store.createTicket(PROJECT, { title: 'Sample ticket 4', question: 'A made-up question?', whyItMatters: '', assumptions: [], kind: 'grilling', blockers: [], questions: [] });
-    await store.closeTicket(closed.id);
+    const [mine] = [await newTicket(store, 'Sample ticket 1'), await newTicket(store, 'Sample ticket 2'), await newTicket(store, 'Sample ticket 3')];
+    await store.claimTicket(mine.id);
+    await store.closeTicket((await newTicket(store, 'Sample ticket 4')).id);
 
     await openPrdTab();
+    const empty = content().querySelector('.prd-view > .empty') as HTMLElement;
+    await vi.waitFor(() => expect(empty.isConnected ? empty : content().querySelector('.prd-view > .empty .seg-bar')).toBeTruthy());
+    await vi.waitFor(() => expect(content().querySelector('.prd-view > .empty .seg-bar')).not.toBeNull());
 
-    const card = content().querySelector('.prd-view > .card') as HTMLElement;
-    expect(text(card.querySelector('h3'))).toBe('No PRD yet');
-    expect(text(card.querySelector('p'))).toBe(
-      'Grillo writes the PRD automatically the moment the map is done. Still left: 3 open tickets and 1 fog item.',
-    );
-    await click(card, 'Open the map');
+    const page = content().querySelector('.prd-view > .empty') as HTMLElement;
+    expect(text(page.querySelector('h4'))).toBe('No PRD yet');
+    expect(texts(page.querySelectorAll(':scope > p'))).toEqual([
+      'Grillo writes the PRD by itself as soon as every question is answered.',
+      'Still to do: 3 tickets, and 1 point that is still too unclear to ask about (the “fog”). 1 of the tickets is with you.',
+    ]);
+    expect(text(page.querySelector('.prd-progress > p'))).toBe('1 of 4 tickets are settled');
+    expect(page.querySelector('.seg-bar')?.getAttribute('aria-label')).toBe('Of 4 tickets: 1 settled, 1 with someone (1 with you), 2 free, 0 waiting on another ticket');
+
+    expect(buttonNamed(page, 'Answer my tickets (1)')?.classList.contains('primary')).toBe(true);
+    await click(page, 'Answer my tickets (1)');
+    expect(visited.at(-1)).toEqual({ screenId: 'tickets', params: { project: PROJECT, who: 'me' } });
+
+    shell?.navigate('prd');
+    await vi.waitFor(() => expect(buttonNamed(content(), 'See what is left')).toBeDefined());
+    await click(content(), 'See what is left');
     expect(visited.at(-1)).toEqual({ screenId: 'map', params: { project: PROJECT } });
   });
 
-  it('leaves out what is left while the project has no map yet', async () => {
+  it('makes "See what is left" the main button when no ticket is with the member, and leaves out the bar while there is no ticket', async () => {
     const { content, openPrdTab } = await app();
     await openPrdTab();
-    expect(text(content().querySelector('.prd-view > .card p'))).toBe('Grillo writes the PRD automatically the moment the map is done.');
+    await flush();
+
+    const page = content().querySelector('.prd-view > .empty') as HTMLElement;
+    expect(texts(page.querySelectorAll(':scope > p'))).toEqual(['Grillo writes the PRD by itself as soon as every question is answered.']);
+    expect(page.querySelector('.seg-bar')).toBeNull();
+    expect(buttonNamed(page, 'See what is left')?.classList.contains('primary')).toBe(true);
+    expect(texts(page.querySelectorAll('button'))).toEqual(['See what is left']);
   });
 });
 
-describe('PRD view: Writing', () => {
+describe('PRD page: Writing', () => {
   it('shows Writing while a PRD writer of this project works, then the new version once it finishes', async () => {
     const { store, content, setAgents, writer, visited, openPrdTab } = await app();
     setAgents([writer(false), { ...writer(false), id: 'other-project', folder: '/memory/Grillo/example-org/another' }]);
     await openPrdTab();
 
-    const card = content().querySelector('.prd-view > .card') as HTMLElement;
-    expect(text(card.querySelector('h3'))).toBe('Writing version 1');
+    const card = content().querySelector('.prd-view > .prd-writing') as HTMLElement;
+    expect(text(card.querySelector('h4'))).toBe('Writing version 1');
     expect(text(card.querySelector('.badge.warn'))).toBe('Working…');
-    expect(text(card.querySelector('p'))).toBe(
-      "Working through every answer, discussion and session transcript in stages, in this project's PRD structure.",
-    );
+    expect(text(card.querySelector('p'))).toBe("Working through every answer, discussion and session transcript in stages, in this project's PRD structure.");
     await click(card, 'Open the writer');
     expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'writer-1' } });
 
@@ -209,20 +267,19 @@ describe('PRD view: Writing', () => {
     await flush();
 
     expect(content().textContent).not.toContain('Writing version');
-    expect(text(content().querySelector('h3'))).toBe('PRD · version 1');
+    expect(label(versionButton(content()))).toBe('Version 1 · latest · 22 Oct 2026');
   });
 
   it('shows Writing when the map is done and the agent that closed the last ticket writes the PRD in its own tab', async () => {
     const { store, content, setAgents, visited, openPrdTab } = await app();
     await store.createMap(PROJECT, { destination: 'A PRD for a sample product', notes: '', fog: [], outOfScope: [] });
-    const last = await store.createTicket(PROJECT, { title: 'Sample ticket 3', question: 'A made-up question?', whyItMatters: '', assumptions: [], kind: 'grilling', blockers: [], questions: [] });
-    await store.closeTicket(last.id);
+    await store.closeTicket((await newTicket(store, 'Sample ticket 3')).id);
     const closer: AgentInfo = { id: 'closer-1', kind: 'grilling', title: 'Interview · Sample ticket 3', folder: FOLDER, waiting: false };
     setAgents([closer, { ...closer, id: 'other', folder: '/memory/Grillo/example-org/another' }]);
     await openPrdTab();
 
-    const card = content().querySelector('.prd-view > .card') as HTMLElement;
-    expect(text(card.querySelector('h3'))).toBe('Writing version 1');
+    const card = content().querySelector('.prd-view > .prd-writing') as HTMLElement;
+    expect(text(card.querySelector('h4'))).toBe('Writing version 1');
     await click(card, 'Open the writer');
     expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'closer-1' } });
 
@@ -233,83 +290,143 @@ describe('PRD view: Writing', () => {
     await flush();
 
     expect(content().textContent).not.toContain('Writing version');
-    expect(text(content().querySelector('h3'))).toBe('PRD · version 1');
+    expect(label(versionButton(content()))).toBe('Version 1 · latest · 22 Oct 2026');
   });
 
   it('says nothing is left, not Writing, when the map is done but no agent of the project runs', async () => {
     const { store, content, openPrdTab } = await app();
     await store.createMap(PROJECT, { destination: 'A PRD for a sample product', notes: '', fog: [], outOfScope: [] });
+    await store.closeTicket((await newTicket(store, 'Sample ticket 1')).id);
     await openPrdTab();
-    expect(text(content().querySelector('.prd-view > .card p'))).toBe(
-      'Grillo writes the PRD automatically the moment the map is done. Still left: 0 open tickets and 0 fog items.',
-    );
+
+    await vi.waitFor(() => expect(text(content().querySelector('.prd-view > .empty'))).toContain('Nothing is left to answer.'));
+    expect(content().querySelector('.prd-writing')).toBeNull();
+    expect(text(content().querySelector('.prd-progress > p'))).toBe('1 of 1 ticket is settled');
   });
 
   it('ignores a writer of another project and one waiting for the member', async () => {
     const { content, setAgents, writer, openPrdTab } = await app();
     setAgents([writer(true), { ...writer(false), id: 'other', folder: '/memory/Grillo/example-org/another' }]);
     await openPrdTab();
-    expect(text(content().querySelector('h3'))).toBe('No PRD yet');
+    expect(text(content().querySelector('.prd-view > .empty h4'))).toBe('No PRD yet');
   });
 });
 
-describe('PRD view: Versions list', () => {
-  async function withTwoVersions() {
-    const context = await app();
-    await context.store.createPrdVersion(PROJECT, V1);
-    await context.store.createPrdVersion(PROJECT, V2);
-    await context.openPrdTab();
-    return context;
+describe('PRD page: the document and the version menu', () => {
+  async function withTwoVersions(context?: App) {
+    const opened = context ?? (await app());
+    await opened.store.createPrdVersion(PROJECT, V1);
+    await opened.store.createPrdVersion(PROJECT, { ...V2, why: { reason: 'feedback', askedBy: 'ada-example' } });
+    await opened.openPrdTab();
+    return opened;
   }
 
-  it('shows the latest version with its codes and appendix, and every version numbered and dated', async () => {
+  it('opens on the latest version: its text with every code a button, Sources as its own view', async () => {
     const { content } = await withTwoVersions();
 
-    const heading = content().querySelector('.split > .stack > .row') as HTMLElement;
-    expect(text(heading.querySelector('h3'))).toBe('PRD · version 2');
-    expect(text(heading.querySelector('.badge.info'))).toBe('Latest');
-    expect(text(heading.querySelector('.muted'))).toBe('2026-10-22');
-    expect(texts(heading.querySelectorAll('button'))).toEqual(['Talk to an agent about this PRD', 'Edit structure and regenerate', 'Regenerate']);
+    expect(label(versionButton(content()))).toBe('Version 2 · latest · 22 Oct 2026');
+    expect(versionButton(content()).getAttribute('aria-label')).toBe('Version on show: Version 2 · latest · 22 Oct 2026. Choose another version');
+    expect(texts(views(content()).querySelectorAll('button'))).toEqual(['Document', 'Score', 'Sources (1)']);
+    expect(views(content()).querySelector('[aria-pressed="true"]')?.textContent).toBe('Document');
 
-    const doc = content().querySelector('article.prd-doc') as HTMLElement;
-    expect(text(doc)).toContain('Sample decision statement two.');
-    expect(texts(doc.querySelectorAll('.code-chip'))).toEqual(['[S1, Q2.1]', '[no source]']);
-    expect(doc.querySelector('.code-chip.nosrc')).not.toBeNull();
-    const appendix = doc.querySelector('.appendix') as HTMLElement;
-    expect(texts(appendix.querySelectorAll('[id]'))).toEqual(['S1', 'Q2.1']);
-    expect(text(appendix)).toContain('Unsourced');
-
-    const rows = [...content().querySelectorAll('ul[aria-label="Versions"] > li')];
-    expect(rows.map((row) => texts(row.querySelectorAll('.grow > *:not(br)')))).toEqual([
-      ['Version 2', 'Latest', '2026-10-22'],
-      ['Version 1', '2026-10-22'],
+    expect(text(doc(content()))).toContain('Sample decision statement two.');
+    expect(texts(doc(content()).querySelectorAll('button.code-chip'))).toEqual(['S1', 'Q2.1', 'no source']);
+    expect([...doc(content()).querySelectorAll('button.code-chip')].map((code) => code.getAttribute('aria-label'))).toEqual([
+      'Source S1: show where this came from',
+      'Question Q2.1: show the question',
+      'No source: see what you can do',
     ]);
-    expect(rows[0].classList.contains('selected')).toBe(true);
-    expect(texts(rows[1].querySelectorAll('button'))).toEqual(['Open', 'Markdown', 'HTML']);
-    expect(text(content().querySelector('.split > .card > p'))).toBe('Every version is kept, numbered and dated.');
+    // The appendix is the Sources view, not the end of the document.
+    expect(doc(content()).querySelector('.appendix')).toBeNull();
+    expect(text(doc(content()))).not.toContain('Audit appendix');
+
+    await click(views(content()), 'Sources (1)');
+    const sources = doc(content());
+    expect(sources.getAttribute('aria-label')).toBe('Sources of version 2');
+    expect(texts(sources.querySelectorAll('[id]'))).toEqual(['S1', 'Q2.1']);
+    expect(text(sources)).toContain('Unsourced');
   });
 
-  it('opens an earlier version, kept beside the latest', async () => {
+  it('lists every kept version in the menu with when it was written, why and by whom, and the date alone when the version does not say', async () => {
     const { content } = await withTwoVersions();
 
-    await click(versionRow(content(), 1), 'Open');
+    versionButton(content()).click();
+    await flush();
 
-    const heading = content().querySelector('.split > .stack > .row') as HTMLElement;
-    expect(text(heading.querySelector('h3'))).toBe('PRD · version 1');
-    expect(heading.querySelector('.badge')).toBeNull();
-    expect(text(content().querySelector('article.prd-doc'))).toContain('Sample decision statement one.');
-    expect(versionRow(content(), 1).classList.contains('selected')).toBe(true);
-    expect(versionRow(content(), 2).classList.contains('selected')).toBe(false);
+    expect(openMenu(content()).getAttribute('aria-label')).toBe('Versions of the PRD');
+    expect(choices(content()).map((choice) => [choiceLabel(choice), text(choice.querySelector('.muted')), choice.getAttribute('aria-checked')])).toEqual([
+      ['Version 2 · latest', '22 Oct 2026 · Ada Example asked for it after a suggested change', 'true'],
+      ['Version 1', '22 Oct 2026', 'false'],
+    ]);
+    expect(text(openMenu(content()).querySelector('.prd-menu-note'))).toBe('Every version is kept. Export saves the version you are reading.');
   });
 
-  it('jumps from a code chip to its entry in the audit appendix', async () => {
+  it.each([
+    ['every question answered', { reason: 'all-answered', askedBy: null }, 'written by Grillo when every question was answered'],
+    ['a member asked', { reason: 'asked', askedBy: 'ada-example' }, 'Ada Example asked for it'],
+    ['the sections changed', { reason: 'sections-changed', askedBy: 'ada-example' }, 'Ada Example asked for it after the sections changed'],
+    ['someone who is no member asked', { reason: 'asked', askedBy: 'sample-former-member' }, 'sample-former-member asked for it'],
+  ] as const)('says why a version was written when %s, by name', async (_case, why, words) => {
+    const { store, content, openPrdTab } = await app();
+    await store.createPrdVersion(PROJECT, { ...V1, why });
+    await openPrdTab();
+
+    versionButton(content()).click();
+    await flush();
+
+    expect(text(choices(content())[0].querySelector('.muted'))).toBe(`22 Oct 2026 · ${words}`);
+  });
+
+  it('opens an earlier version with a bar back to the latest, and keeps it on show when the versions are read again', async () => {
+    const { store, content, setAgents, writer } = await withTwoVersions();
+
+    await openVersion(content(), 1);
+
+    expect(label(versionButton(content()))).toBe('Version 1 · 22 Oct 2026');
+    const older = content().querySelector('.prd-view > .banner') as HTMLElement;
+    expect(text(older.querySelector('.fill'))).toBe('You are reading version 1. The latest is version 2, written on 22 Oct 2026.');
+    expect(texts(older.querySelectorAll('button'))).toEqual(['Go to the latest']);
+    expect(text(doc(content()))).toContain('Sample decision statement one.');
+    // Suggesting a change belongs to the latest version only.
+    const suggest = buttonNamed(titleRow(content()), 'Suggest a change') as HTMLButtonElement;
+    expect(suggest.disabled).toBe(true);
+    expect(describedBy(suggest)).toBe('Go to the latest version to suggest a change.');
+
+    // A writer finishing reads the versions again: the version the member chose stays on show.
+    setAgents([writer(false)]);
+    await flush();
+    await store.createPrdVersion(PROJECT, V2);
+    setAgents([writer(true)]);
+    await flush();
+    expect(label(versionButton(content()))).toBe('Version 1 · 22 Oct 2026');
+    expect(text(content().querySelector('.prd-view > .banner'))).toContain('The latest is version 3');
+
+    await click(content().querySelector('.prd-view > .banner') as HTMLElement, 'Go to the latest');
+    expect(label(versionButton(content()))).toBe('Version 3 · latest · 22 Oct 2026');
+    expect(content().querySelector('.prd-view > .banner')).toBeNull();
+    expect(buttonNamed(titleRow(content()), 'Suggest a change')?.disabled).toBe(false);
+  });
+
+  it('keeps an open menu open while agents the page does not show come and go', async () => {
+    const { content, setAgents } = await withTwoVersions();
+    versionButton(content()).click();
+    await flush();
+
+    setAgents([{ id: 'other-1', kind: 'grilling', title: 'Interview · Sample ticket 9', folder: '/memory/Grillo/example-org/another', waiting: false }]);
+    await flush();
+
+    expect(openMenu(content())?.getAttribute('aria-label')).toBe('Versions of the PRD');
+  });
+
+  it('moves from a code in the Sources view to its entry', async () => {
     const { content } = await withTwoVersions();
+    await click(views(content()), 'Sources (1)');
+    const sources = doc(content());
     const scrolled = vi.fn();
-    const doc = content().querySelector('article.prd-doc') as HTMLElement;
-    const entry = [...doc.querySelectorAll('[id]')].find(({ id }) => id === 'code-Q2.1') as HTMLElement;
+    const entry = [...sources.querySelectorAll('[id]')].find(({ id }) => id === 'code-S1') as HTMLElement;
     entry.scrollIntoView = scrolled;
 
-    const link = [...doc.querySelectorAll('.code-chip a')].find((each) => text(each) === 'Q2.1') as HTMLAnchorElement;
+    const link = [...sources.querySelectorAll('.code-chip a')].find((each) => text(each) === 'S1') as HTMLAnchorElement;
     const event = new MouseEvent('click', { bubbles: true, cancelable: true });
     link.dispatchEvent(event);
 
@@ -317,47 +434,27 @@ describe('PRD view: Versions list', () => {
     expect(event.defaultPrevented).toBe(true);
   });
 
-  it('downloads the shown version as its stored Markdown file and as one HTML file, from the export row and the list', async () => {
-    const { store, content, saved } = await withTwoVersions();
-    const [v2, v1] = [await store.getPrdVersion(PROJECT, 2), await store.getPrdVersion(PROJECT, 1)];
-
-    await click(content(), 'Download Markdown');
-    await click(content(), 'Download HTML');
-    await click(versionRow(content(), 1), 'Markdown');
-    await click(versionRow(content(), 1), 'HTML');
-
-    expect(saved.map(({ name, type }) => [name, type])).toEqual([
-      ['sample-project-1-prd-v2.md', 'text/markdown'],
-      ['sample-project-1-prd-v2.html', 'text/html'],
-      ['sample-project-1-prd-v1.md', 'text/markdown'],
-      ['sample-project-1-prd-v1.html', 'text/html'],
-    ]);
-    expect(saved[0].content).toBe(formatPrdVersion(v2));
-    expect(saved[2].content).toBe(formatPrdVersion(v1));
-    expect(saved[1].content).toContain('Sample decision statement two.');
-    expect(saved[3].content).toContain('Sample decision statement one.');
-  });
-
-  it('downloads a version that says why it was written and who asked with its two lines, as the store keeps it', async () => {
-    const context = await app();
-    const version = await context.store.createPrdVersion(PROJECT, { ...V1, why: { reason: 'feedback', askedBy: 'sample-member' } });
-    await context.openPrdTab();
-
-    await click(context.content(), 'Download Markdown');
-
-    expect(context.saved[0].content).toBe(formatPrdVersion(version));
-    expect(context.saved[0].content).toContain('\n\n[//]: # (grillo:v1:asked-by: sample-member)\n[//]: # (grillo:v1:reason: feedback)\n\n# Sample PRD');
-  });
-
-  it('Regenerate starts the PRD writer with /grillo-prd regenerate and shows Writing above the kept versions', async () => {
+  it('Write a new version… starts the PRD writer with /grillo-prd regenerate and shows Writing above the kept versions', async () => {
     const { content, starts } = await withTwoVersions();
 
-    await click(content(), 'Regenerate');
+    buttonNamed(titleRow(content()), 'More')?.click();
+    await flush();
+    expect(choices(content()).map((choice) => [choiceLabel(choice), text(choice.querySelector('.muted'))])).toEqual([
+      ['Write a new version…', 'Grillo reads every answer again and writes version 3. Version 2 is kept.'],
+      ['Change the sections…', 'Add, rename, move or remove the sections the PRD is written in.'],
+    ]);
+    // A second press closes the menu.
+    buttonNamed(titleRow(content()), 'More')?.click();
+    await flush();
+    expect(openMenu(content())).toBeNull();
+    await choose(content(), 'More', 'Write a new version…');
 
     expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: '/grillo-prd regenerate', title: 'Interview · PRD' }]);
-    expect(text(content().querySelector('.prd-view > .card h3'))).toBe('Writing version 3');
-    expect(text(content().querySelector('.split h3'))).toBe('PRD · version 2');
-    expect(buttonNamed(content(), 'Regenerate')?.disabled).toBe(true);
+    expect(text(content().querySelector('.prd-writing h4'))).toBe('Writing version 3');
+    expect(label(versionButton(content()))).toBe('Version 2 · latest · 22 Oct 2026');
+    buttonNamed(titleRow(content()), 'More')?.click();
+    await flush();
+    expect((choices(content())[0] as HTMLButtonElement).disabled).toBe(true);
   });
 
   describe('section renames kept after a refused writer start', () => {
@@ -371,23 +468,23 @@ describe('PRD view: Versions list', () => {
       return context;
     }
 
-    it('Regenerate sends the kept pairs once, and the next Regenerate the plain command', async () => {
+    it('Write a new version… sends the kept pairs once, and the next one the plain command', async () => {
       const { content, starts, settings, setAgents } = await withKeptRenames(kept);
 
-      await click(content(), 'Regenerate');
+      await choose(content(), 'More', 'Write a new version…');
       expect(starts.map(({ firstMessage }) => firstMessage)).toEqual(['/grillo-prd regenerate renamed: [["Assumptions","Open risks"]]']);
       expect(settings.get(KEPT_RENAMES_KEY, [])).toEqual([]);
 
       setAgents([]);
       await flush();
-      await click(content(), 'Regenerate');
+      await choose(content(), 'More', 'Write a new version…');
       expect(starts.map(({ firstMessage }) => firstMessage).at(-1)).toBe('/grillo-prd regenerate');
     });
 
-    it('keeps the pairs when the writer\'s start is refused again', async () => {
+    it("keeps the pairs when the writer's start is refused again", async () => {
       const { content, settings } = await withKeptRenames(kept, { startFails: 'Claude Code is not installed on this laptop' });
 
-      await click(content(), 'Regenerate');
+      await choose(content(), 'More', 'Write a new version…');
 
       expect(settings.get(KEPT_RENAMES_KEY, [])).toEqual(kept);
     });
@@ -395,38 +492,332 @@ describe('PRD view: Versions list', () => {
     it.each([
       ['text', 'not a list'],
       ['a null entry, a half record and a pair of three names', [null, { project: PROJECT }, { project: PROJECT, renames: [['A', 'B', 'C']] }]],
-      ['another project\'s pairs', [{ project: 'example-org/another', renames: [['Assumptions', 'Open risks']] }]],
+      ["another project's pairs", [{ project: 'example-org/another', renames: [['Assumptions', 'Open risks']] }]],
     ])('sends the plain command when the settings file holds %s', async (_case, value) => {
       const { content, starts } = await withKeptRenames(value);
 
-      await click(content(), 'Regenerate');
+      await choose(content(), 'More', 'Write a new version…');
 
       expect(starts.map(({ firstMessage }) => firstMessage)).toEqual(['/grillo-prd regenerate']);
     });
   });
 
-  it('Talk to an agent starts a grilling agent with /grillo-prd feedback and opens its tab', async () => {
+  it('Suggest a change starts a grilling agent with /grillo-prd feedback and opens its tab', async () => {
     const { content, starts, visited } = await withTwoVersions();
 
-    await click(content(), 'Talk to an agent about this PRD');
+    await click(titleRow(content()), 'Suggest a change');
 
     expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: '/grillo-prd feedback', title: 'Interview · PRD feedback' }]);
     expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'agent-1' } });
   });
 
-  it('Edit structure and regenerate opens the structure editor on the New project screen', async () => {
+  it('Change the sections… opens the structure editor on the New project screen', async () => {
     const { content, visited } = await withTwoVersions();
 
-    await click(content(), 'Edit structure and regenerate');
+    await choose(content(), 'More', 'Change the sections…');
 
     expect(visited.at(-1)).toEqual({ screenId: 'project-creation', params: { project: PROJECT, view: 'structure' } });
   });
+
+  it('shows "Version 2 is ready" until Got it, and keeps that on this laptop', async () => {
+    const context = await withTwoVersions();
+    const readyNote = () => context.content().querySelector('.prd-document [role="note"]');
+
+    expect(text(readyNote()?.querySelector('p'))).toBe(
+      'Version 2 is ready. The small codes after a sentence show where each decision came from. Press one to see who said it and when.',
+    );
+    await openVersion(context.content(), 1);
+    expect(readyNote()).toBeNull();
+    await openVersion(context.content(), 2, true);
+
+    await click(readyNote() as HTMLElement, 'Got it');
+
+    expect(readyNote()).toBeNull();
+    expect(context.settings.get(READY_NOTE_DISMISSED_KEY, [])).toEqual([{ project: PROJECT, version: 2 }]);
+    shell?.navigate('map');
+    await context.openPrdTab();
+    expect(readyNote()).toBeNull();
+  });
 });
 
-describe('PRD view: Closed project, archived', () => {
-  const ARCHIVED_REASON = 'Archived: reopen the project to change anything.';
-  const CHANGES = ['Talk to an agent about this PRD', 'Edit structure and regenerate', 'Regenerate', 'Rerun'];
+describe('PRD page: Contents', () => {
+  const BODY = '# Sample PRD\n\n## 1. Problem\n\nSample problem. [S1]\n\n## 2. Users\n\nSample users. [no source]\n\n## 3. Flows\n\nSample flows. [S1]\n';
+  const score = {
+    overall: 6.3,
+    criteria: [{ name: 'Clear', mark: 7, comment: 'Sample comment.' }],
+    sections: [
+      { name: 'Problem', mark: 8, comment: 'Sample comment.' },
+      { name: 'Users', mark: 5, comment: 'Sample comment.' },
+    ],
+  };
 
+  async function withSections() {
+    const context = await app();
+    await context.store.createPrdVersion(PROJECT, { body: BODY, appendix: '### S1\n- Who: sample-member\n' });
+    await context.store.setScore(PROJECT, 1, score);
+    await context.openPrdTab();
+    const contents = context.content().querySelector('nav[aria-label="Contents of the PRD"]') as HTMLElement;
+    return { ...context, contents, sections: () => [...contents.querySelectorAll('ol button')] };
+  }
+
+  it("lists each section with its mark in words, and the statements without a source and the Sources below", async () => {
+    const { contents, sections } = await withSections();
+
+    expect(sections().map((section) => [text(section.firstElementChild), text(section.querySelector('.badge'))])).toEqual([
+      ['1. Problem', '8 of 10, Strong'],
+      ['2. Users', '5 of 10, Needs work'],
+      ['3. Flows', ''],
+    ]);
+    expect([...contents.querySelectorAll('.prd-contents-more button')].map((one) => [text(one.firstElementChild), text(one.querySelector('.badge'))])).toEqual([
+      ['Statements without a source', '1'],
+      ['Sources', '1'],
+    ]);
+    expect(text(contents.querySelector('.hint'))).toBe('The number beside a section says how much of it is really decided, out of 10.');
+  });
+
+  it('jumps to a section on press and marks it, and marks the section being read as the text scrolls', async () => {
+    const { content, sections } = await withSections();
+    const headings = [...doc(content()).querySelectorAll('h2')] as HTMLElement[];
+    const scrolled = headings.map((heading) => (heading.scrollIntoView = vi.fn()));
+    const current = () => sections().findIndex((section) => section.getAttribute('aria-current') === 'location');
+    expect(current()).toBe(0);
+
+    (sections()[2] as HTMLButtonElement).click();
+    expect(scrolled[2]).toHaveBeenCalledWith({ block: 'start' });
+    expect(current()).toBe(2);
+
+    const tops = [-400, 40, window.innerHeight];
+    headings.forEach((heading, index) => (heading.getBoundingClientRect = () => ({ top: tops[index] }) as DOMRect));
+    content().dispatchEvent(new Event('scroll'));
+    expect(current()).toBe(1);
+  });
+
+  it('opens the Sources view from Contents', async () => {
+    const { content, contents } = await withSections();
+    (contents.querySelector('.prd-contents-more li:last-child button') as HTMLButtonElement).click();
+    await flush();
+    expect(views(content()).querySelector('[aria-pressed="true"]')?.textContent).toBe('Sources (1)');
+  });
+});
+
+describe('PRD page: code cards', () => {
+  /** A version citing a real source and question of the made-up store; `answer` changes the one answer on record. */
+  async function withCodes(answer: Partial<Answer> = {}) {
+    const context = await app();
+    const { store } = context;
+    await store.createMap(PROJECT, { destination: 'A PRD for a sample product', notes: '', fog: [], outOfScope: [] });
+    const ticket = await newTicket(store, 'Who may cancel a booking?', ['Can a patient cancel on the day?', 'A second made-up question?']);
+    const question = `Q${ticket.id.number}.2`;
+    const source = await store.createSource(PROJECT, {
+      kind: 'own-time-answer',
+      who: 'Ada Example, product',
+      when: '2026-10-21T18:05:00.000Z',
+      where: 'own-time chat on the ticket',
+      text: '[//]: # (grillo:answer-from: ada-example)\n\nUp to 2 hours before.',
+    });
+    await store.createAnswer(ticket.id, { question, text: 'Only the clinic, later than that.', fromComment: null, sources: [source.code], via: null, answerFrom: ['ada-example'], ...answer });
+    await store.createPrdVersion(PROJECT, {
+      body: `# Sample PRD\n\n## Flows\n\nA patient cancels up to 2 hours before. [${source.code}, ${question}]\n\nThe manager sees all clinics. [no source]\n`,
+      appendix: '',
+    });
+    await context.openPrdTab();
+    const code = (name: string) => [...doc(context.content()).querySelectorAll<HTMLButtonElement>('button.code-chip')].find((each) => text(each) === name) as HTMLButtonElement;
+    const card = () => doc(context.content()).querySelector('.popover[role="dialog"]') as HTMLElement | null;
+    return { ...context, ticket: ticket.id, source: source.code, question, code, card };
+  }
+
+  async function press(code: HTMLButtonElement): Promise<void> {
+    code.focus();
+    code.click();
+    await vi.waitFor(() => expect(text(code.closest('.prd-card-host'))).not.toContain('Reading…'));
+  }
+
+  it('opens a source card under its sentence with who, where, when and the exact words, never the hidden line', async () => {
+    const { code, card, source } = await withCodes();
+
+    await press(code(source));
+
+    expect(code(source).getAttribute('aria-expanded')).toBe('true');
+    expect(card()?.closest('p')?.classList.contains('prd-card-host')).toBe(true);
+    expect(texts((card() as HTMLElement).children)).toEqual([
+      `Source ${source} · an answer given in their own time`,
+      'Ada Example, product · own-time chat on the ticket · 21 Oct 2026',
+      '“Up to 2 hours before.”',
+      'See all sources',
+    ]);
+    expect(text(card())).not.toContain('grillo:');
+  });
+
+  it('closes the card on Esc and on a second press, and gives the focus back to the code', async () => {
+    const { code, card, source } = await withCodes();
+
+    await press(code(source));
+    (card() as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(card()).toBeNull();
+    expect(document.activeElement).toBe(code(source));
+    expect(code(source).getAttribute('aria-expanded')).toBe('false');
+
+    await press(code(source));
+    code(source).click();
+    expect(card()).toBeNull();
+    expect(document.activeElement).toBe(code(source));
+  });
+
+  it('shows the question and who answered it, by name, and opens the question', async () => {
+    const { code, card, question, ticket, visited } = await withCodes();
+
+    await press(code(question));
+
+    expect(texts((card() as HTMLElement).children)).toEqual([
+      `Question ${question} · question 2 of ticket ${ticket.number}, “Who may cancel a booking?”`,
+      'A second made-up question?',
+      'Ada Example answered on 22 Oct 2026: “Only the clinic, later than that.”',
+      'See all sourcesOpen the question',
+    ]);
+    await click(card() as HTMLElement, 'Open the question');
+    expect(visited.at(-1)).toEqual({ screenId: 'tickets', params: { project: PROJECT, ticket: String(ticket.number) } });
+  });
+
+  it('never shows the hidden line of an answer whose whose-answer line could not be read', async () => {
+    const { store, code, card, question } = await withCodes();
+    const listed = await store.listAnswers({ project: PROJECT, number: Number(question.slice(1).split('.')[0]) } as TicketId);
+    vi.spyOn(store, 'listAnswers').mockResolvedValue(listed.map((answer) => ({ ...answer, text: `[//]: # (grillo:answer-from: not a login!)\n\n${answer.text}` })));
+
+    await press(code(question));
+
+    expect(text(card())).toContain('“Only the clinic, later than that.”');
+    expect(text(card())).not.toContain('grillo:');
+  });
+
+  it('says what "no source" means', async () => {
+    const { code, card } = await withCodes();
+
+    await press(code('no source'));
+
+    expect(texts((card() as HTMLElement).children)).toEqual([
+      'No answer supports this statement',
+      'Grillo wrote it, but nobody said it. Someone can confirm it, which turns it into an answer with their name on it, or it can be removed.',
+    ]);
+  });
+
+  it('moves to the source in the Sources view from its card', async () => {
+    const { content, code, card, source } = await withCodes();
+    await press(code(source));
+
+    await click(card() as HTMLElement, 'See all sources');
+
+    expect(views(content()).querySelector('[aria-pressed="true"]')?.textContent).toBe('Sources (0)');
+  });
+
+  it("says why a card cannot be read, and reads it again on the next press", async () => {
+    const { store, code, card, source } = await withCodes();
+    const refused = vi.spyOn(store, 'getSource').mockRejectedValueOnce(new StoreError('backend', 'HTTP 403: Resource not accessible by integration'));
+
+    await press(code(source));
+    expect(texts((card() as HTMLElement).children)).toEqual([`Source ${source}`, 'HTTP 403: Resource not accessible by integration']);
+
+    code(source).click();
+    await press(code(source));
+    expect(text(card())).toContain('“Up to 2 hours before.”');
+    expect(refused).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('PRD page: Export', () => {
+  async function withTwoVersions() {
+    const context = await app();
+    await context.store.createPrdVersion(PROJECT, V1);
+    await context.store.createPrdVersion(PROJECT, V2);
+    await context.openPrdTab();
+    return context;
+  }
+  const savedNote = (content: HTMLElement) => content.querySelector('.prd-view > .banner.ok') as HTMLElement | null;
+
+  it('explains its two formats and that the file quotes people', async () => {
+    const { content } = await withTwoVersions();
+
+    buttonNamed(titleRow(content()), 'Export')?.click();
+    await flush();
+
+    expect(openMenu(content()).getAttribute('aria-label')).toBe('Export version 2');
+    expect(choices(content()).map((choice) => [choiceLabel(choice), text(choice.querySelector('.muted'))])).toEqual([
+      ['A page to read or send (HTML)', 'Opens in any browser. Print it to make a PDF.'],
+      ['Text for developers and other tools (Markdown)', 'Plain text with headings, for the people who build from the PRD.'],
+    ]);
+    expect(text(openMenu(content()).querySelector('.prd-menu-note'))).toBe('The file includes the sources: who said what, word for word.');
+  });
+
+  it('saves the version on show to Downloads as its stored Markdown file and as one HTML file, and names the file saved', async () => {
+    const { store, content } = await withTwoVersions();
+    const [v2, v1] = [await store.getPrdVersion(PROJECT, 2), await store.getPrdVersion(PROJECT, 1)];
+
+    await choose(content(), 'Export', 'Text for developers and other tools (Markdown)');
+    expect(text(savedNote(content())?.querySelector('.fill'))).toBe(
+      'Saved sample-project-1-prd-v2.md to Downloads. It includes the sources: who said what, word for word.',
+    );
+    expect(texts((savedNote(content()) as HTMLElement).querySelectorAll('button'))).toEqual(['Show in folder', '×']);
+    await choose(content(), 'Export', 'A page to read or send (HTML)');
+    await openVersion(content(), 1);
+    expect(savedNote(content())).toBeNull();
+    await choose(content(), 'Export', 'Text for developers and other tools (Markdown)');
+    await choose(content(), 'Export', 'A page to read or send (HTML)');
+    // The same name again gets a number added; nothing is written over.
+    await choose(content(), 'Export', 'A page to read or send (HTML)');
+    expect(text(savedNote(content()))).toContain('Saved sample-project-1-prd-v1 (1).html to Downloads.');
+
+    expect((await readdir(downloads)).sort()).toEqual([
+      'sample-project-1-prd-v1 (1).html',
+      'sample-project-1-prd-v1.html',
+      'sample-project-1-prd-v1.md',
+      'sample-project-1-prd-v2.html',
+      'sample-project-1-prd-v2.md',
+    ]);
+    expect(await readFile(join(downloads, 'sample-project-1-prd-v2.md'), 'utf8')).toBe(formatPrdVersion(v2));
+    expect(await readFile(join(downloads, 'sample-project-1-prd-v1.md'), 'utf8')).toBe(formatPrdVersion(v1));
+    const html = await readFile(join(downloads, 'sample-project-1-prd-v2.html'), 'utf8');
+    expect(html).toContain('Sample decision statement two.');
+    // The exported page keeps the appendix at its end.
+    expect(html).toContain('<section class="appendix">');
+    expect(await readFile(join(downloads, 'sample-project-1-prd-v1.html'), 'utf8')).toContain('Sample decision statement one.');
+  });
+
+  it('saves a version that says why it was written and who asked with its two lines, as the store keeps it', async () => {
+    const context = await app();
+    const version = await context.store.createPrdVersion(PROJECT, { ...V1, why: { reason: 'feedback', askedBy: 'sample-member' } });
+    await context.openPrdTab();
+
+    await choose(context.content(), 'Export', 'Text for developers and other tools (Markdown)');
+
+    const saved = await readFile(join(downloads, 'sample-project-1-prd-v1.md'), 'utf8');
+    expect(saved).toBe(formatPrdVersion(version));
+    expect(saved).toContain('\n\n[//]: # (grillo:v1:asked-by: sample-member)\n[//]: # (grillo:v1:reason: feedback)\n\n# Sample PRD');
+  });
+
+  it('opens the folder of the saved file, and the note can be hidden', async () => {
+    const { content, shownInFolder } = await withTwoVersions();
+    await choose(content(), 'Export', 'A page to read or send (HTML)');
+
+    await click(savedNote(content()) as HTMLElement, 'Show in folder');
+    expect(shownInFolder).toEqual([join(downloads, 'sample-project-1-prd-v2.html')]);
+
+    const hide = (savedNote(content()) as HTMLElement).querySelector('[aria-label="Hide this message"]') as HTMLButtonElement;
+    hide.click();
+    expect(savedNote(content())).toBeNull();
+  });
+
+  it('says why a file could not be saved', async () => {
+    const { content } = await withTwoVersions();
+    downloads = join(downloads, 'no-such-folder');
+
+    await choose(content(), 'Export', 'A page to read or send (HTML)');
+
+    expect(text(content().querySelector('.prd-view > .note.err'))).toContain('Grillo could not save sample-project-1-prd-v2.html to Downloads:');
+    expect(savedNote(content())).toBeNull();
+    downloads = join(downloads, '..');
+  });
+});
+
+describe('PRD page: Closed project', () => {
   async function withVersions(archived: boolean) {
     const context = await app();
     await context.store.createPrdVersion(PROJECT, V1);
@@ -437,28 +828,58 @@ describe('PRD view: Closed project, archived', () => {
   }
 
   it.each([
-    ['an archived project greys out every control that changes the PRD and says why', true],
+    ['a closed project greys out every control that changes the PRD in its place, each pointing to one reason', true],
     ['an open project keeps them and shows no reason', false],
   ])('%s', async (_case, archived) => {
     const { content } = await withVersions(archived);
+    const changes = () => [buttonNamed(titleRow(content()), 'Suggest a change'), buttonNamed(titleRow(content()), 'More')] as HTMLButtonElement[];
 
-    expect(CHANGES.map((label) => buttonNamed(content(), label)?.disabled)).toEqual(CHANGES.map(() => archived));
-    expect(text(content().querySelector('.split > .stack > .reason'))).toBe(archived ? ARCHIVED_REASON : '');
+    expect(texts(titleRow(content()).querySelectorAll('.actions > *')).map((each) => each.replace(/\s*▾$/, ''))).toEqual(['Suggest a change', 'More', 'Export']);
+    expect(changes().map(({ disabled }) => disabled)).toEqual([archived, archived]);
+    expect(changes().map(describedBy)).toEqual(archived ? [CLOSED_REASON, CLOSED_REASON] : ['', '']);
+    expect(text(titleRow(content()).querySelector('.reason'))).toBe(archived ? CLOSED_REASON : '');
+
+    await click(views(content()), 'Score');
+    const scoreAgain = buttonNamed(panel(content()), 'Score again') as HTMLButtonElement;
+    expect(scoreAgain.disabled).toBe(archived);
+    expect(describedBy(scoreAgain)).toBe(archived ? CLOSED_REASON : '');
   });
 
-  it('an archived project still opens earlier versions and exports them', async () => {
-    const { content, saved } = await withVersions(true);
+  it('a closed project still reads every version, its three views, and exports', async () => {
+    const { content, visited } = await withVersions(true);
 
-    await click(versionRow(content(), 1), 'Open');
-    await click(content(), 'Download Markdown');
-    await click(versionRow(content(), 2), 'HTML');
+    await openVersion(content(), 1);
+    await click(views(content()), 'Sources (1)');
+    expect(doc(content()).getAttribute('aria-label')).toBe('Sources of version 1');
+    await choose(content(), 'Export', 'Text for developers and other tools (Markdown)');
 
-    expect(text(content().querySelector('.split h3'))).toBe('PRD · version 1');
-    expect(saved.map(({ name }) => name)).toEqual(['sample-project-1-prd-v1.md', 'sample-project-1-prd-v2.html']);
+    expect(await readdir(downloads)).toEqual(['sample-project-1-prd-v1.md']);
+    await click(titleRow(content()), 'Reopen it');
+    expect(visited.at(-1)).toEqual({ screenId: 'people', params: { project: PROJECT } });
   });
 });
 
-describe('PRD view: refusals', () => {
+describe('PRD page: the New mark in the navigation', () => {
+  const pill = (root: HTMLElement) => text([...root.querySelectorAll('.nav-item')].find((one) => text(one).startsWith('PRD'))?.querySelector('.badge'));
+
+  it('shows New while the latest version was not opened on this laptop, and opening the page clears it', async () => {
+    const { root, store, settings } = await app();
+    await store.createPrdVersion(PROJECT, V1);
+    shell?.navigate('home', { project: PROJECT });
+    await vi.waitFor(() => expect(pill(root)).toBe('New'));
+
+    shell?.navigate('prd', { project: PROJECT });
+
+    await vi.waitFor(() => expect(pill(root)).toBe(''));
+    expect(settings.get(PRD_VERSION_OPENED_KEY, [])).toEqual([{ project: PROJECT, version: 1 }]);
+    shell?.navigate('home', { project: PROJECT });
+    await flush();
+    await flush();
+    expect(pill(root)).toBe('');
+  });
+});
+
+describe('PRD page: refusals', () => {
   it('shows a store refusal as an error', async () => {
     const { store, content, openPrdTab } = await app();
     vi.spyOn(store, 'listPrdVersions').mockRejectedValue(new StoreError('backend', 'GitHub could not be reached.'));
@@ -471,11 +892,11 @@ describe('PRD view: refusals', () => {
     await context.store.createPrdVersion(PROJECT, V1);
     await context.openPrdTab();
 
-    await click(context.content(), 'Regenerate');
+    await choose(context.content(), 'More', 'Write a new version…');
 
     expect(text(context.content().querySelector('.note.err'))).toContain('Claude Code is not installed on this laptop');
-    expect(text(context.content().querySelector('.split h3'))).toBe('PRD · version 1');
-    expect(buttonNamed(context.content(), 'Regenerate')?.disabled).toBe(false);
+    expect(label(versionButton(context.content()))).toBe('Version 1 · latest · 22 Oct 2026');
+    expect(buttonNamed(titleRow(context.content()), 'More')?.disabled).toBe(false);
   });
 
   it.each([
@@ -496,6 +917,20 @@ describe('PRD view: refusals', () => {
   ])('refuses %s from the store as one backend error', async (_case, project) => {
     const store = { getProject: async () => project } as unknown as Store;
     await expect(readArchived(store, PROJECT)).rejects.toMatchObject({ kind: 'backend', message: `Grillo could not read project ${PROJECT} from the store.` });
+  });
+
+  it('names people by login when the members cannot be read, and the project by its repository when it has no name', async () => {
+    const { store, content, openPrdTab } = await app();
+    await store.createPrdVersion(PROJECT, { ...V1, why: { reason: 'asked', askedBy: 'ada-example' } });
+    const project = await store.getProject(PROJECT);
+    vi.spyOn(store, 'getProject').mockResolvedValue({ ...project, name: '', members: [null, { login: 4 }] as never });
+    await openPrdTab();
+
+    versionButton(content()).click();
+    await flush();
+
+    expect(text(choices(content())[0].querySelector('.muted'))).toBe('22 Oct 2026 · ada-example asked for it');
+    expect(text(titleRow(content()).querySelector('.sub'))).toContain('the written plan for sample-project-1.');
   });
 
   it('keeps why each version was written and who asked, and nothing for a version that does not say', async () => {
@@ -539,7 +974,7 @@ describe('PRD view: refusals', () => {
   });
 });
 
-describe('PRD view: Score', () => {
+describe('PRD page: Score', () => {
   // A made-up score of the made-up PRD above.
   const score = (overall: number, comment: string) => ({
     overall,
@@ -554,34 +989,45 @@ describe('PRD view: Score', () => {
     await context.store.setScore(PROJECT, 1, score(5.8, 'Sample comment on version 1.'));
     await context.store.setScore(PROJECT, 2, score(6.3, 'Sample comment on version 2.'));
     await context.openPrdTab();
+    await click(views(context.content()), 'Score 6.3');
     return context;
   }
-  const panel = (content: HTMLElement) => content.querySelector('.split > .stack > [role="region"]') as HTMLElement;
 
-  it('shows the score of the version on show beside it, and each version its score in the list', async () => {
+  it('shows the score of the version on show in the Score view, its band beside the views, and each version its score in the menu', async () => {
     const { content } = await scored();
 
     expect(panel(content()).getAttribute('aria-label')).toBe('Score of version 2');
     expect(text(panel(content()).querySelector('.score-big'))).toBe('6.3');
     expect(text(panel(content()))).toContain('Sample comment on version 2.');
-    expect(panel(content()).nextElementSibling?.matches('article.prd-doc')).toBe(true);
-    expect(texts(versionRow(content(), 2).querySelectorAll('.badge'))).toEqual(['Latest', 'Score 6.3']);
-    expect(texts(versionRow(content(), 1).querySelectorAll('.badge'))).toEqual(['Score 5.8']);
+    expect(text(content().querySelector('.prd-views > p'))).toBe('Score 6.3 of 10 Fair · 1 weak area');
+    versionButton(content()).click();
+    await flush();
+    expect(choices(content()).map((choice) => text(choice.querySelector('.muted')))).toEqual(['22 Oct 2026 · Score 6.3, Fair', '22 Oct 2026 · Score 5.8, Fair']);
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
 
-    await click(versionRow(content(), 1), 'Open');
+    await openVersion(content(), 1);
 
     expect(panel(content()).getAttribute('aria-label')).toBe('Score of version 1');
     expect(text(panel(content()))).toContain('Sample comment on version 1.');
-    expect(buttonNamed(panel(content()), 'Rerun')).toBeUndefined();
+    expect(buttonNamed(panel(content()), 'Score again')).toBeUndefined();
   });
 
-  it('Rerun starts /grillo-score, holds itself while the scorer works, then shows the new score', async () => {
+  it('leads from the band beside the views to the Score view', async () => {
+    const { content } = await scored();
+    await click(views(content()), 'Document');
+
+    await click(content().querySelector('.prd-views > p') as HTMLElement, 'See the score');
+
+    expect(panel(content()).getAttribute('aria-label')).toBe('Score of version 2');
+  });
+
+  it('Score again starts /grillo-score, holds itself while the scorer works, then shows the new score', async () => {
     const { content, starts, store, setAgents } = await scored();
 
-    await click(panel(content()), 'Rerun');
+    await click(panel(content()), 'Score again');
 
     expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: '/grillo-score', title: 'Interview · PRD score' }]);
-    expect(buttonNamed(panel(content()), 'Rerun')?.disabled).toBe(true);
+    expect(buttonNamed(panel(content()), 'Score again')?.disabled).toBe(true);
     expect(text(panel(content()).querySelector('.badge.warn'))).toBe('Scoring…');
 
     await store.setScore(PROJECT, 2, score(7.4, 'Sample comment after the rerun.'));
@@ -590,32 +1036,33 @@ describe('PRD view: Score', () => {
 
     expect(text(panel(content()).querySelector('.score-big'))).toBe('7.4');
     expect(text(panel(content()))).toContain('Sample comment after the rerun.');
-    expect(buttonNamed(panel(content()), 'Rerun')?.disabled).toBe(false);
+    expect(buttonNamed(panel(content()), 'Score again')?.disabled).toBe(false);
   });
 
-  it('labels only the latest version Scoring while a Rerun runs, since an earlier score does not change', async () => {
+  it('labels only the latest version Scoring while it is scored again, since an earlier score does not change', async () => {
     const { content } = await scored();
 
-    await click(panel(content()), 'Rerun');
-    await click(versionRow(content(), 1), 'Open');
+    await click(panel(content()), 'Score again');
+    await openVersion(content(), 1);
 
     expect(panel(content()).getAttribute('aria-label')).toBe('Score of version 1');
     expect(text(panel(content()))).not.toContain('Scoring…');
   });
 
-  it('shows a score it cannot read as an error in the panel, and keeps the PRD on show', async () => {
+  it('shows a score it cannot read as an error in the Score view, and keeps the PRD readable', async () => {
     const { store, content, openPrdTab } = await app();
     await store.createPrdVersion(PROJECT, V1);
     const [version] = await store.listPrdVersions(PROJECT);
     vi.spyOn(store, 'listPrdVersions').mockResolvedValue([{ ...version, score: { overall: 6, criteria: null } as never }]);
     await openPrdTab();
 
+    expect(text(doc(content()))).toContain('Sample decision statement one.');
+    expect(texts(views(content()).querySelectorAll('button'))).toEqual(['Document', 'Score', 'Sources (1)']);
+    await click(views(content()), 'Score');
     expect(text(panel(content()).querySelector('.note.err'))).toBe('Grillo could not read the score of version 1 from the store.');
-    expect(text(content().querySelector('article.prd-doc'))).toContain('Sample decision statement one.');
-    expect(texts(versionRow(content(), 1).querySelectorAll('.badge'))).toEqual(['Latest']);
   });
 
-  it('flags a version whose score file the store found damaged, with the reason, and keeps Rerun within reach', async () => {
+  it('flags a version whose score file the store found damaged, with the reason, and keeps Score again within reach', async () => {
     const { store, content, openPrdTab, starts } = await app();
     await store.createPrdVersion(PROJECT, V1);
     const [version] = await store.listPrdVersions(PROJECT);
@@ -623,12 +1070,17 @@ describe('PRD view: Score', () => {
     vi.spyOn(store, 'listPrdVersions').mockResolvedValue([{ ...version, damaged: reason }]);
     await openPrdTab();
 
-    expect(texts(panel(content()).querySelectorAll('.badge'))).toEqual(['Damaged']);
-    expect(text(panel(content()).querySelector('.reason'))).toBe(`${reason}. Rerun writes a fresh score over it.`);
-    expect(texts(versionRow(content(), 1).querySelectorAll('.badge'))).toEqual(['Latest', 'Damaged']);
-    expect(text(content().querySelector('article.prd-doc'))).toContain('Sample decision statement one.');
+    expect(text(doc(content()))).toContain('Sample decision statement one.');
+    versionButton(content()).click();
+    await flush();
+    expect(text(choices(content())[0].querySelector('.muted'))).toBe('22 Oct 2026 · its score file is damaged');
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
 
-    await click(panel(content()), 'Rerun');
+    await click(views(content()), 'Score');
+    expect(texts(panel(content()).querySelectorAll('.badge'))).toEqual(['Damaged']);
+    expect(text(panel(content()).querySelector('.reason'))).toBe(`${reason}. “Score again” writes a fresh score over it.`);
+
+    await click(panel(content()), 'Score again');
 
     expect(starts.map((start) => start.firstMessage)).toEqual(['/grillo-score']);
   });
