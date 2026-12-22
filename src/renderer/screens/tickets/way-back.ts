@@ -28,14 +28,17 @@ const isOpen = (ticket: unknown): boolean => (ticket as { state?: unknown } | nu
 const isFree = (ticket: unknown): boolean => (ticket as { assignee?: unknown } | null)?.assignee === null;
 
 /**
- * "Reopen ticket" and "Bring back": reopens the ticket, which takes its line off the map's Settled or Out of scope
- * list, then gives it back. A ticket already open is reopened again while the map still names it (GitHub reopened the
- * issue but refused the map), and given back while somebody still has it.
+ * Reopens the ticket, which takes its line off the map's Settled or Out of scope list, and hands it back as it is now. A
+ * ticket already open is reopened again while the map still names it (GitHub reopened the issue but refused the map).
  */
-export async function reopenAsFree(store: Store, id: TicketId): Promise<void> {
+export async function reopenOnce(store: Store, id: TicketId): Promise<unknown> {
   const [ticket, map]: unknown[] = await Promise.all([store.getTicket(id), store.getMap(id.project)]);
-  const reopened: unknown = isOpen(ticket) && !stillOnMap(map, id.number) ? ticket : await store.reopenTicket(id);
-  if (!isFree(reopened)) await store.releaseTicket(id);
+  return isOpen(ticket) && !stillOnMap(map, id.number) ? ticket : store.reopenTicket(id);
+}
+
+/** "Reopen ticket" and "Bring back": reopens the ticket, then gives it back while somebody still has it. */
+export async function reopenAsFree(store: Store, id: TicketId): Promise<void> {
+  if (!isFree(await reopenOnce(store, id))) await store.releaseTicket(id);
 }
 
 export interface RemoveAnswerOptions {

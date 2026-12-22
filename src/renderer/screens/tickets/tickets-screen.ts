@@ -6,8 +6,10 @@
  * for later, Give back, Send to someone, Take it over, under the store's claim rule) that starts with the "⋯" menu of
  * the rare actions (more-menu.ts), and "Remove answer…" in the "⋯" of a recorded answer. A settled ticket offers
  * "Reopen ticket" and a left-out one "Bring back"; leaving a ticket out asks first and leaves a strip above the list that
- * offers "Bring back" for the rest of the visit (way-back.ts, way-back-words.ts). A way back that fails halfway keeps its
- * button, which finishes it. A refused action is explained right under the buttons.
+ * offers "Bring back" for the rest of the visit (way-back.ts, way-back-words.ts). Merging searches for the ticket to merge
+ * into and leaves a strip that offers "Undo the merge" for the rest of the visit (merge.ts, merge-box.ts, merge-words.ts).
+ * A way back or a merge that fails halfway keeps its button, which finishes it. A refused action is explained right
+ * under the buttons.
  * "Add ticket" and "Edit the ticket…" open one plain form in place of the ticket card (ticket-form.ts).
  * Two banners above the list (banners.ts): "Sort tickets by subject" starts the sorting agent and follows it to its
  * result, and "Record them" starts the agent that turns members' GitHub comments into answers and says what came of it.
@@ -31,19 +33,17 @@ import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import { AGENT_SCREEN, noProjectLine } from '../../app/navigation';
 import type { ScreenParams } from '../../app/screens';
 import { asSentence } from '../../../shared/store';
-import { badge, button, dialog, iconButton, pageTitle } from '../../theme/components';
+import { badge, button, iconButton, pageTitle } from '../../theme/components';
 import { copyButton } from '../../theme/copy-button';
 import { openConfirmBox, openMenu, openPopover, openUndoStrip, popoverHost } from '../../theme/overlays';
 import {
   closeAsOutOfScope,
   declaredDomains,
-  mergeTicket,
   projectFolder,
   projectFrom,
   type CloseOutcome,
 } from '../map/map-data';
 import {
-  choice,
   DAMAGED_TICKET_HINT,
   el,
   messageOf,
@@ -77,6 +77,9 @@ import { filtersFrom, isFiltered, NO_FILTERS, opensSettled } from './ticket-filt
 import { createFolding, focusPlace, focusSearch, keepPlace, needBadge, shownGroups, ticketList } from './ticket-list';
 import { firstTicket, groupTickets, isLeftOut, isMerged, openBlockersOf, type GroupId } from './ticket-groups';
 import { reopenAsFree, removeAnswer } from './way-back';
+import { mergeCandidates, mergeInto, newMerge, undoMerge, type Merge } from './merge';
+import { openMergeBox } from './merge-box';
+import { MERGE_LABEL, mergedStrip, UNDO_MERGE_LABEL, undoneWords } from './merge-words';
 import {
   BRING_BACK_HINT,
   BRING_BACK_LABEL,
@@ -139,10 +142,19 @@ interface Sent {
   note: string;
 }
 
-/** A way back that failed halfway: the button it was, and its writes, which finish it when run again. */
+/** A way back or a merge that failed halfway: the button it was, and its writes, which finish it when run again. */
 interface Unfinished {
   label: string;
-  run: () => Promise<void>;
+  run: (project: ProjectId) => Promise<void>;
+}
+
+/** The merge done last on this visit, which the strip above the list offers to undo; kept in the page's memory only. */
+interface Merged {
+  merge: Merge;
+  /** The title of the ticket it was merged into. */
+  into: string;
+  /** Set once undone: the copies answered meanwhile, which stay on the chosen ticket and which the strip names. */
+  keptAnswered: string[] | null;
 }
 
 /** The ticket left out last on this visit, which the strip above the list offers to bring back. */
@@ -197,12 +209,6 @@ type Phase =
   | { name: 'failed'; message: string; readFailed: boolean }
   | { name: 'ready'; project: ProjectId; view: TicketsView };
 
-/** A dialog that stays in place across redraws, so what the member typed survives a busy state. */
-interface Editor {
-  el: HTMLElement;
-  /** Every control of the dialog, disabled while an action runs. */
-  controls: Array<HTMLButtonElement | HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>;
-}
 
 /**
  * After an agent run ended: the list read its result waits for (a read begun before the end would show stale counts),
@@ -258,6 +264,8 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   let sent: Sent | null = null;
   /** Shown above the list from leaving a ticket out until it is hidden or used; kept for this visit only. */
   let leftOut: LeftOut | null = null;
+  /** Shown above the list from a merge until it is hidden or undone; kept for this visit only, never stored. */
+  let merged: Merged | null = null;
   /** The ways back that failed halfway on this visit, by ticket number: the same button finishes each. */
   const unfinished = new Map<number, Unfinished>();
   /** The way answered last on this laptop; null until the person picks one. */
@@ -273,7 +281,6 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   let detailError: string | null = null;
   /** The questions whose "What was said" the person unfolded, so a redraw keeps them open. */
   let saidOpen = new Set<string>();
-  let editor: Editor | null = null;
   /** The add or edit form, in place of the ticket card; kept across redraws, so what the person typed survives. */
   let form: TicketForm | null = null;
   /** Whether the phone link of a ticket was copied, so its card says so. */
@@ -475,7 +482,6 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     let shown = false;
     await act(async (project) => {
       const ticket = await work(project);
-      editor = null;
       showTicket(project, ticket);
       shown = true;
     }, how);
@@ -553,40 +559,75 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   }
 
   /** A merge or close from this screen: the map-done rule's screen path starts the PRD writer. */
-  async function afterClose(project: ProjectId, outcome: CloseOutcome): Promise<void> {
-    editor = null;
-    if (outcome.mapDone) {
-      try {
-        prdWriter = await startPrdWriter(grillo, await projectFolder(store, project));
-        prdError = null;
-      } catch (error) {
-        prdError = messageOf(error);
-      }
+  async function startPrdIfDone(project: ProjectId, outcome: CloseOutcome): Promise<void> {
+    if (!outcome.mapDone) return;
+    try {
+      prdWriter = await startPrdWriter(grillo, await projectFolder(store, project));
+      prdError = null;
+    } catch (error) {
+      prdError = messageOf(error);
     }
+  }
+
+  async function afterClose(project: ProjectId, outcome: CloseOutcome): Promise<void> {
+    await startPrdIfDone(project, outcome);
     await reload(project);
   }
 
-  // ---------- The ways back ----------
+  // ---------- The ways back, and merging ----------
 
   /**
-   * A way back (Reopen ticket, Bring back, Remove answer): its writes, then a fresh read. Until every write went through
-   * the ticket keeps it as unfinished, so pressing the same button again finishes it; a ticket brought back takes the
-   * strip that offered it away.
+   * A way back (Reopen ticket, Bring back, Remove answer) or a merge: its writes, then a fresh read. Until every write
+   * went through the ticket keeps it as unfinished, so pressing the same button again finishes it; a ticket brought back
+   * takes the strip that offered it away.
    */
-  function wayBack(ticket: Ticket, label: string, run: () => Promise<void>): Promise<void> {
+  function inSteps(ticket: Ticket, label: string, run: Unfinished['run']): Promise<void> {
     const { number } = ticket.id;
     return act(async (project) => {
       unfinished.set(number, { label, run });
-      await run();
+      await run(project);
       unfinished.delete(number);
       if (label === BRING_BACK_LABEL && leftOut?.ticket === number) leftOut = null;
       await reload(project);
     });
   }
 
+  /** "Merge with another ticket…" asks first, with a search over the open tickets to merge it into. */
+  function confirmMerge(ticket: Ticket, view: TicketsView): void {
+    openMergeBox({ ticket, tickets: view.tickets, member: view.member, members: view.project.members, onMerge: (into) => void merge(ticket, into) });
+  }
+
+  /** "Merge the tickets": its open questions copied, then the close; the strip then offers "Undo the merge" for the rest of the visit. */
+  function merge(ticket: Ticket, into: Ticket): Promise<void> {
+    const record = newMerge(ticket.id, into.id);
+    return inSteps(ticket, MERGE_LABEL, async (project) => {
+      const outcome = await mergeInto(store, record);
+      merged = { merge: record, into: into.title, keptAnswered: null };
+      await startPrdIfDone(project, outcome);
+    });
+  }
+
+  /**
+   * "Undo the merge" in the strip: the merged ticket opens beside the list. A press that failed leaves the strip, and the
+   * next one finishes it; copies answered meanwhile stay on the chosen ticket, and the strip then says so.
+   */
+  function undoMergeFromStrip(done: Merged): void {
+    const { number } = done.merge.ticket;
+    const ticket = phase.name === 'ready' ? phase.view.tickets.find(({ id }) => id.number === number) : undefined;
+    if (ticket !== undefined && (selected !== number || form !== null)) select(ticket);
+    void act(
+      async (project) => {
+        const { keptAnswered } = await undoMerge(store, done.merge);
+        merged = keptAnswered.length === 0 ? null : { ...done, keptAnswered };
+        await reload(project);
+      },
+      { page: true },
+    );
+  }
+
   /** "Reopen ticket" on a settled ticket, "Bring back" on a left-out one: reopened, then given back, so it is Free. */
   function reopen(ticket: Ticket, label: string): Promise<void> {
-    return wayBack(ticket, label, () => reopenAsFree(store, ticket.id));
+    return inSteps(ticket, label, () => reopenAsFree(store, ticket.id));
   }
 
   /** "Bring back" in the strip: the ticket opens beside the list, so a refusal shows on its own card. */
@@ -622,7 +663,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
       cancelLabel: KEEP_ANSWER_LABEL,
       confirmLabel: REMOVE_ANSWER_LABEL,
       danger: true,
-      onConfirm: () => void wayBack(ticket, REMOVE_ANSWER_LABEL, () => removeAnswer(store, ticket.id, answerId, { settled })),
+      onConfirm: () => void inSteps(ticket, REMOVE_ANSWER_LABEL, () => removeAnswer(store, ticket.id, answerId, { settled })),
     });
   }
 
@@ -632,7 +673,6 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     detail = null;
     detailError = null;
     saidOpen = new Set();
-    editor = null;
     form = null;
     refusal = null;
     sent = null;
@@ -642,24 +682,6 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     void loadDetail(ticket).then(() => {
       if (!disposed) draw();
     });
-  }
-
-  function openEditor(build: () => Editor): void {
-    actionError = null;
-    editor = build();
-    draw();
-  }
-
-  function closeEditor(): void {
-    editor = null;
-    draw();
-  }
-
-  function editorActions(confirmLabel: string, onConfirm: () => void, danger = false): HTMLButtonElement[] {
-    return [
-      changesNothing(button('Cancel', { small: true, onClick: closeEditor })),
-      button(confirmLabel, { small: true, variant: danger ? 'danger' : 'primary', onClick: onConfirm }),
-    ];
   }
 
   // ---------- The add and edit form ----------
@@ -676,7 +698,6 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     refusal = null;
     sent = null;
     copied = null;
-    editor = null;
     keeper.closeAll();
     form = ticketForm({ ticket, choices: choicesFor(phase.view, ticket), onCancel: closeForm, onSave: () => void saveForm() });
     draw();
@@ -753,27 +774,6 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     const done = note([el('p', '', [PHONE_LINK_COPIED]), el('p', 'muted', [phoneLink(ticket.id)])], 'ok');
     done.setAttribute('role', 'status');
     return [done];
-  }
-
-  function mergeEditor(ticket: Ticket, view: TicketsView): Editor {
-    const others = view.tickets.filter((other) => other.state === 'open' && other.id.number !== ticket.id.number);
-    const into = choice(
-      'Merge into',
-      others.map((other) => [String(other.id.number), other.title] as const),
-    );
-    const actions = editorActions('Merge', () =>
-      void act(async (project) => afterClose(project, await mergeTicket(store, ticket.id, Number(into.input.value)))),
-    );
-    const body: Content[] =
-      others.length === 0
-        ? [el('p', 'reason', ['There is no other open ticket to merge it into.'])]
-        : [el('p', 'small muted', [`${ticket.title} closes as a duplicate of the ticket you pick.`]), into.root];
-    // Nothing to merge into: Merge stays off whatever the busy state.
-    if (others.length === 0) actions[1].dataset['off'] = 'true';
-    return {
-      el: dialog({ title: `Merge ${ticket.title}`, body, actions }),
-      controls: [into.input, ...actions],
-    };
   }
 
   /** "Record them": the agent turns the comments waiting now into answers; what came of it shows once it goes quiet. */
@@ -933,7 +933,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
 
   /** The "⋯" menu: edit, subjects, the phone link, then merging and leaving out, greyed with why when they cannot be done. */
   function moreActions(ticket: Ticket, view: TicketsView, kind: RowKind, answered: boolean): HTMLElement {
-    const others = view.tickets.some((other) => other.state === 'open' && other.id.number !== ticket.id.number);
+    const others = mergeCandidates(view.tickets, ticket, '').length > 0;
     const holder = kind.name === 'other' ? personWords(kind.holder, view.project.members).text : null;
     return moreMenu({
       ticket,
@@ -944,7 +944,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
       onEdit: () => openForm(latest(ticket)),
       onChangeSubjects: () => changeOpener?.click(),
       onCopyLink: () => copyPhoneLink(ticket),
-      onMerge: () => openEditor(() => mergeEditor(latest(ticket), phase.name === 'ready' ? phase.view : view)),
+      onMerge: () => confirmMerge(latest(ticket), phase.name === 'ready' ? phase.view : view),
       onLeaveOut: () => confirmLeaveOut(latest(ticket)),
     });
   }
@@ -1011,7 +1011,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   function unfinishedNote(ticket: Ticket, own: string | null): HTMLElement[] {
     const left = unfinished.get(ticket.id.number);
     if (left === undefined || left.label === own) return [];
-    const again = button(left.label, { small: true, disabled: busy, onClick: () => void wayBack(ticket, left.label, left.run) });
+    const again = button(left.label, { small: true, disabled: busy, onClick: () => void inSteps(ticket, left.label, left.run) });
     return [note([el('p', '', [unfinishedWords(left.label)]), el('div', 'actions', [again])], 'warn')];
   }
 
@@ -1193,10 +1193,6 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
       ...waitsNote(ticket, view),
     ];
     parts.push(...(kind === null ? closedActions(ticket, view) : actionsWithRefusal(ticket, view, kind, answered)), ...sentNoteOf(ticket, view), ...copiedNote(ticket));
-    if (editor) {
-      editor.controls.forEach((control) => (control.disabled = busy || control.dataset['off'] === 'true'));
-      parts.push(editor.el);
-    }
     parts.push(questionsHead(questions));
     if (ready === null) {
       parts.push(detailError === null ? el('p', 'small muted', ['Loading the questions…']) : note(detailError, 'err'));
@@ -1303,6 +1299,32 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     return host;
   }
 
+  /**
+   * Prototype state `merge`, its caption: right after a merge, "Merged into “…”." with "Undo the merge" and × to hide it,
+   * above the list for the rest of the visit. After an undo that left answered copies on the chosen ticket, it names
+   * them, with nothing left to undo.
+   */
+  function mergedStripOf(view: TicketsView): HTMLElement | null {
+    if (merged === null) return null;
+    const done = merged;
+    const host = el('div', '');
+    const hide = (): void => {
+      merged = null;
+      draw();
+    };
+    if (done.keptAnswered !== null) {
+      openUndoStrip({ within: host, message: undoneWords(done.into, done.keptAnswered), onHide: hide });
+      return host;
+    }
+    const strip = openUndoStrip({ within: host, message: mergedStrip(done.into), undoLabel: UNDO_MERGE_LABEL, onUndo: () => undoMergeFromStrip(done), onHide: hide });
+    const undo = strip.root.querySelector<HTMLButtonElement>('button.btn');
+    if (undo !== null) {
+      undo.disabled = busy;
+      if (lockOf(view) !== null) lockControl(undo, ADD_REASON_ID);
+    }
+    return host;
+  }
+
   function doneNote(project: ProjectId): HTMLElement {
     const parts: Content[] = [el('span', 'fill', [prdWriter === null ? MAP_DONE : `${MAP_DONE} ${WRITING_PRD}`])];
     if (prdWriter !== null) {
@@ -1372,6 +1394,8 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     if (sortNote) parts.push(sortNote);
     const strip = leftOutStripOf(view);
     if (strip) parts.push(strip);
+    const mergeStrip = mergedStripOf(view);
+    if (mergeStrip) parts.push(mergeStrip);
     // A project closed meanwhile takes no new ticket and no edit.
     if (view.project.archived) form = null;
     if (form !== null) {

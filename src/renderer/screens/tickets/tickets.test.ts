@@ -188,13 +188,6 @@ async function click(scope: Element, label: string): Promise<void> {
   target.click();
   await settle();
 }
-function fill(scope: Element, label: string, value: string): void {
-  const field = [...scope.querySelectorAll('label.field')].find((candidate) => candidate.firstChild?.textContent === label);
-  const input = field?.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input, textarea, select');
-  if (!input) throw new Error(`No field '${label}'`);
-  input.value = value;
-}
-
 const listCard = (content: HTMLElement) => content.querySelector('.tickets-screen .split > .card:first-child') as HTMLElement;
 const detailCard = (content: HTMLElement) => content.querySelector('.tickets-screen .split > .card:last-child') as HTMLElement;
 const groupsOf = (content: HTMLElement) => [...listCard(content).querySelectorAll<HTMLDetailsElement>('details.tk-group')];
@@ -235,7 +228,6 @@ function answerOf(row: HTMLElement) {
 }
 /** "yesterday (21 Oct 2026)", as the open ticket words a day; the day itself depends on the laptop's time zone. */
 const dayAndDate = (when: string) => `${wordedDate(when)} (${calendarDate(when)})`;
-const theDialog = (content: HTMLElement) => content.querySelector('[role="dialog"]') as HTMLElement;
 /** The open ticket's one action row: its buttons in their order, the split button's arrow included. */
 const actionButtons = (content: HTMLElement) => texts(detailCard(content).querySelector(':scope > .actions')?.querySelectorAll(':scope > button, :scope > .popover-host > button, .split-btn > button') ?? []);
 /** The lines under the action row. */
@@ -348,6 +340,29 @@ function greyedWithReason(scope: Element, label: string): string {
 const ANSWER_MENU_1 = 'More actions for the answer to question 1';
 /** The confirm box open over the window, or null. */
 const confirmBox = () => document.querySelector<HTMLElement>('.modal[role="dialog"]');
+/** The tickets the merge box offers: each title with the line under it, and whether it is picked. */
+const offeredInMergeBox = () =>
+  [...(confirmBox()?.querySelectorAll<HTMLElement>('label.choice') ?? [])].map((choice) => {
+    const picked = (choice.querySelector('input') as HTMLInputElement).checked ? '(x) ' : '( ) ';
+    return `${picked}${text(choice.querySelector('strong'))} | ${text(choice.querySelector('.muted'))}`;
+  });
+/** Types in the merge box's search, as a person does. */
+function searchMergeBox(words: string): void {
+  const find = confirmBox()?.querySelector<HTMLInputElement>('input[type="search"]');
+  if (!find) throw new Error('No search in the merge box');
+  find.value = words;
+  find.dispatchEvent(new Event('input'));
+}
+/** "Merge with another ticket…", the ticket picked by its title, then "Merge the tickets". */
+async function mergeFromMenu(content: HTMLElement, into: string): Promise<void> {
+  await fromMenu(content, 'Merge with another ticket…');
+  const choice = [...(confirmBox()?.querySelectorAll('label.choice') ?? [])].find((candidate) => text(candidate.querySelector('strong')) === into);
+  const input = choice?.querySelector('input');
+  if (!input) throw new Error(`No ticket '${into}' offered in the merge box`);
+  input.checked = true;
+  input.dispatchEvent(new Event('change'));
+  await click(confirmBox() as HTMLElement, 'Merge the tickets');
+}
 /** The "⋯" of an answered question, then "Remove answer…" in its menu: the box that asks first opens. */
 async function askToRemoveAnswer(row: HTMLElement): Promise<void> {
   await click(row, '⋯');
@@ -1222,9 +1237,7 @@ describe('the tickets screen: discussion, edit, merge and close as out of scope'
     const two = await store.createTicket(project, ticketInput('Sample ticket 2'));
     await open({ project, ticket: String(one.id.number) });
 
-    await fromMenu(content(), 'Merge with another ticket…');
-    fill(theDialog(content()), 'Merge into', String(two.id.number));
-    await click(theDialog(content()), 'Merge');
+    await mergeFromMenu(content(), 'Sample ticket 2');
 
     const merged = await store.getTicket(one.id);
     expect([merged.state, merged.duplicateOf]).toEqual(['closed', two.id.number]);
@@ -1242,9 +1255,7 @@ describe('the tickets screen: discussion, edit, merge and close as out of scope'
     const three = await store.createTicket(project, ticketInput('Sample ticket 3'));
     await open({ project, ticket: String(one.id.number) });
 
-    await fromMenu(content(), 'Merge with another ticket…');
-    fill(theDialog(content()), 'Merge into', String(three.id.number));
-    await click(theDialog(content()), 'Merge');
+    await mergeFromMenu(content(), 'Sample ticket 3');
     expect(starts).toEqual([]);
 
     await openTicket(content(), 'Sample ticket 3');
@@ -1550,6 +1561,199 @@ describe('the tickets screen: a way back for every ticket action', () => {
     await vi.waitFor(() => expect(heading(content())).toEqual([TICKET, 'With ben-example']));
     expect(stripOf(content())).toBeNull();
     expect((await store.getTicket(ticket.id)).assignee).toBe('ben-example');
+  });
+
+  describe('merging a ticket into another one found by search, and undoing the merge', () => {
+    const INTO = 'Can patients book without an account?';
+    const OTHER = 'Sample ticket 3';
+
+    /**
+     * "Sample ticket 1", mine, with two open questions and one answered, open on the page; a Free ticket to merge it into,
+     * another one Ben has with "booking" in a question, and a settled one with "booking" in its title.
+     */
+    async function mergeSetup() {
+      const context = await app();
+      const { store, project } = context;
+      const ticket = await store.createTicket(project, ticketInput(TICKET, { questions: ['Sample question A.', 'Sample question B.', 'Sample question C.'] }));
+      await store.claimTicket(ticket.id);
+      await store.createAnswer(ticket.id, { question: `Q${ticket.id.number}.2`, text: 'Sample answer B.', sources: [], via: null, fromComment: null });
+      const into = await store.createTicket(project, ticketInput(INTO, { questions: ['Sample question D.'] }));
+      const other = await store.createTicket(project, ticketInput(OTHER, { questions: ['Who may cancel a booking?'] }));
+      await store.sendTicket(other.id, 'ben-example');
+      const settled = await store.createTicket(project, ticketInput('Sample booking ticket, settled', { questions: ['Sample question E.'] }));
+      await store.closeTicket(settled.id);
+      await context.open({ project, ticket: String(ticket.id.number) });
+      return { ...context, ticket, into };
+    }
+    /** A ticket's questions as GitHub holds them, each marked when answered. */
+    const questionsOn = async (store: Store, id: Ticket['id']) =>
+      (await store.getTicket(id)).questions.map(({ text: words, answered }) => (answered ? `${words} (answered)` : words));
+    /** The words of the merge box, under its list. */
+    const mergeBoxWords = () => text(document.getElementById(confirmBox()?.getAttribute('aria-describedby') ?? ''));
+    const pageError = (content: HTMLElement) => text(content.querySelector('.tickets-screen > .note.err'));
+    const stripButtons = (strip: HTMLElement) => [...strip.querySelectorAll('button')].map((control) => control.getAttribute('aria-label') ?? text(control));
+
+    it('asks first in a box that searches the open tickets by title and question words, never itself or a settled one; Cancel changes nothing', async () => {
+      const { store, content, ticket, into } = await mergeSetup();
+
+      await fromMenu(content(), 'Merge with another ticket…');
+      const box = confirmBox() as HTMLElement;
+      expect(text(box.querySelector('h3'))).toBe(`Merge “${TICKET}” into another ticket`);
+      expect(text(box.querySelector('label.field'))).toBe('Which ticket does it belong to?');
+      expect(box.querySelector<HTMLInputElement>('input[type="search"]')?.placeholder).toBe('Search the open tickets');
+      expect(offeredInMergeBox()).toEqual([`(x) ${INTO} | Free · 0 of 1 answered`, `( ) ${OTHER} | With ben-example · 0 of 1 answered`]);
+      expect(mergeBoxWords()).toBe(
+        `Its 2 open questions move to “${INTO}”; its 1 answered question stays readable on it. “${TICKET}” is then removed from the list as a duplicate. You can undo the merge afterwards.`,
+      );
+      expect(texts(box.querySelectorAll('.actions button'))).toEqual(['Cancel', 'Merge the tickets']);
+
+      searchMergeBox('booking');
+      expect(offeredInMergeBox()).toEqual([`(x) ${OTHER} | With ben-example · 0 of 1 answered`]);
+      expect(text(box.querySelector('legend'))).toBe('Open tickets that match “booking”');
+      expect(mergeBoxWords()).toContain(`move to “${OTHER}”`);
+      searchMergeBox('Sample question A');
+      expect(offeredInMergeBox()).toEqual([]);
+      expect(mergeBoxWords()).toBe('No open ticket matches “Sample question A”. Try other words.');
+      expect(buttonNamed(box, 'Merge the tickets')?.disabled).toBe(true);
+
+      searchMergeBox('');
+      await click(box, 'Cancel');
+      expect(confirmBox()).toBeNull();
+      expect(await store.getTicket(ticket.id)).toMatchObject({ state: 'open', assignee: 'ada-example' });
+      expect(await questionsOn(store, into.id)).toEqual(['Sample question D.']);
+      expect(stripOf(content())).toBeNull();
+    });
+
+    it('moves the open questions, leaves the answered one readable on the merged ticket, and "Undo the merge" restores both tickets', async () => {
+      const { store, project, content, ticket, into } = await mergeSetup();
+
+      await mergeFromMenu(content(), INTO);
+
+      await vi.waitFor(() => expect(heading(content())).toEqual([TICKET, `Merged into ${INTO}`]));
+      expect(await questionsOn(store, into.id)).toEqual(['Sample question D.', 'Sample question A.', 'Sample question C.']);
+      expect(await questionsOn(store, ticket.id)).toEqual(['Sample question A.', 'Sample question B. (answered)', 'Sample question C.']);
+      expect((await mapLines(store, project)).settled).toEqual([ticket.id.number]);
+      expect(answerOf(questionRows(content())[1]).answer).toBe('Sample answer B.');
+      expect(actionButtons(content())).toEqual([]);
+      // Counted under neither Free nor Settled: it is in no group of the list.
+      expect(groupOfTicket(content(), TICKET)).toEqual([]);
+      expect(groupOfTicket(content(), INTO)).toEqual(['Free, other subjects']);
+      const strip = stripOf(content()) as HTMLElement;
+      expect([strip.getAttribute('role'), text(strip.querySelector('.fill'))]).toEqual(['status', `Merged into “${INTO}”.`]);
+      expect(stripButtons(strip)).toEqual(['Undo the merge', 'Hide this message']);
+
+      await click(strip, 'Undo the merge');
+
+      await vi.waitFor(() => expect(heading(content())).toEqual([TICKET, 'With you']));
+      expect(await store.getTicket(ticket.id)).toMatchObject({ state: 'open', assignee: 'ada-example', duplicateOf: null });
+      expect(await questionsOn(store, ticket.id)).toEqual(['Sample question A.', 'Sample question B. (answered)', 'Sample question C.']);
+      expect(await questionsOn(store, into.id)).toEqual(['Sample question D.']);
+      expect(await store.listDecisions(ticket.id)).toEqual([]);
+      expect(await mapLines(store, project)).toEqual({ settled: [], outOfScope: [] });
+      expect(groupOfTicket(content(), TICKET)).toEqual(['With you']);
+      expect(stripOf(content())).toBeNull();
+    });
+
+    it('a copied question answered meanwhile stays on the chosen ticket after the undo, and the strip says so', async () => {
+      const { store, content, ticket, into } = await mergeSetup();
+      await mergeFromMenu(content(), INTO);
+      await vi.waitFor(() => expect(stripOf(content())).not.toBeNull());
+      await store.createAnswer(into.id, { question: `Q${into.id.number}.3`, text: 'Sample answer C.', sources: [], via: null, fromComment: null });
+
+      await click(stripOf(content()) as HTMLElement, 'Undo the merge');
+
+      await vi.waitFor(() => expect(heading(content())).toEqual([TICKET, 'With you']));
+      const strip = stripOf(content()) as HTMLElement;
+      expect(text(strip.querySelector('.fill'))).toBe(`The merge is undone. “Sample question C.” was answered meanwhile, so it stays on “${INTO}”.`);
+      expect(stripButtons(strip)).toEqual(['Hide this message']);
+      expect(await questionsOn(store, into.id)).toEqual(['Sample question D.', 'Sample question C. (answered)']);
+      expect(await questionsOn(store, ticket.id)).toEqual(['Sample question A.', 'Sample question B. (answered)', 'Sample question C.']);
+    });
+
+    it('a merge refused halfway says so; "Merge the tickets" again finishes it and copies no question twice', async () => {
+      const { store, content, ticket, into } = await mergeSetup();
+      const add = store.addQuestion.bind(store);
+      vi.spyOn(store, 'addQuestion').mockImplementationOnce(add).mockRejectedValueOnce(refused());
+
+      await mergeFromMenu(content(), INTO);
+      await vi.waitFor(() => expect(refusalOf(content())).toContain('HTTP 403'));
+      expect(await questionsOn(store, into.id)).toEqual(['Sample question D.', 'Sample question A.']);
+      expect((await store.getTicket(ticket.id)).state).toBe('open');
+      expect(stripOf(content())).toBeNull();
+      expect(text(unfinishedOf(content())?.querySelector('p'))).toBe('“Merge the tickets” did not finish. Press it again to finish it.');
+      await click(unfinishedOf(content()) as HTMLElement, 'Merge the tickets');
+
+      await vi.waitFor(() => expect(heading(content())).toEqual([TICKET, `Merged into ${INTO}`]));
+      expect(await questionsOn(store, into.id)).toEqual(['Sample question D.', 'Sample question A.', 'Sample question C.']);
+      expect((await store.listDecisions(ticket.id)).map(({ text: words }) => words)).toEqual([`Merged into #${into.id.number}`]);
+      expect(unfinishedOf(content())).toBeNull();
+      expect(stripOf(content())).not.toBeNull();
+    });
+
+    it('an undo refused halfway leaves the strip, says why, and "Undo the merge" again finishes it', async () => {
+      const { store, content, ticket, into } = await mergeSetup();
+      await mergeFromMenu(content(), INTO);
+      await vi.waitFor(() => expect(stripOf(content())).not.toBeNull());
+      vi.spyOn(store, 'reopenTicket').mockRejectedValueOnce(refused());
+
+      await click(stripOf(content()) as HTMLElement, 'Undo the merge');
+      await vi.waitFor(() => expect(pageError(content())).toContain('HTTP 403'));
+      expect(await questionsOn(store, into.id)).toEqual(['Sample question D.']);
+      expect((await store.getTicket(ticket.id)).state).toBe('closed');
+      await click(stripOf(content()) as HTMLElement, 'Undo the merge');
+
+      await vi.waitFor(() => expect(heading(content())).toEqual([TICKET, 'With you']));
+      expect(await store.listDecisions(ticket.id)).toEqual([]);
+      expect(await questionsOn(store, into.id)).toEqual(['Sample question D.']);
+      expect([stripOf(content()), pageError(content())]).toEqual([null, '']);
+    });
+
+    it('the strip is gone once the member leaves the page, and nothing about it is stored; the merged ticket offers no undo of its own', async () => {
+      const { store, project, grillo, content, open, ticket } = await mergeSetup();
+      const invoke = vi.spyOn(grillo, 'invoke');
+      await mergeFromMenu(content(), INTO);
+      await vi.waitFor(() => expect(stripOf(content())).not.toBeNull());
+
+      await open({ project, ticket: String(ticket.id.number) });
+
+      expect(stripOf(content())).toBeNull();
+      expect(heading(content())).toEqual([TICKET, `Merged into ${INTO}`]);
+      expect(buttonNamed(content(), 'Undo the merge')).toBeUndefined();
+      // The laptop keeps where the page was (the last place), never anything about the merge.
+      expect(JSON.stringify(invoke.mock.calls.filter(([channel]) => channel === 'settings:set'))).not.toMatch(/merge|undo/i);
+      expect((await store.getTicket(ticket.id)).state).toBe('closed');
+    });
+
+    it('a project closed during the visit greys "Undo the merge" with the reason', async () => {
+      const { store, project, grillo, ptys, content } = await mergeSetup();
+      await mergeFromMenu(content(), INTO);
+      await vi.waitFor(() => expect(stripOf(content())).not.toBeNull());
+
+      await store.archiveProject(project);
+      // Any agent that goes quiet has the page read the list again.
+      await grillo.invoke('agents:start', { kind: 'grilling', folder: FOLDER, firstMessage: 'Sample message.', title: 'Sample tab' });
+      vi.useFakeTimers();
+      await agentGoesQuiet(ptys[0]);
+
+      await vi.waitFor(() => expect(greyedWithReason(stripOf(content()) as HTMLElement, 'Undo the merge')).toBe(CLOSED_REASON));
+      expect(greyedWithReason(stripOf(content()) as HTMLElement, 'Hide this message')).toBe('');
+    });
+
+    it('while the list cannot be read, "Undo the merge" is greyed until GitHub answers', async () => {
+      const { store, content, ticket } = await mergeSetup();
+      const lists = vi.spyOn(store, 'listTickets').mockRejectedValue(new StoreError('backend', 'gh: error connecting to api.github.com'));
+
+      await mergeFromMenu(content(), INTO);
+      await vi.waitFor(() => expect(readError(content())).not.toBeNull());
+      expect(greyedWithReason(stripOf(content()) as HTMLElement, 'Undo the merge')).toBe(NEEDS_CONNECTION);
+
+      lists.mockRestore();
+      await tryAgain(content());
+      await vi.waitFor(() => expect(readError(content())).toBeNull());
+      await click(stripOf(content()) as HTMLElement, 'Undo the merge');
+      await vi.waitFor(() => expect(heading(content())).toEqual([TICKET, 'With you']));
+      expect((await store.getTicket(ticket.id)).state).toBe('open');
+    });
   });
 });
 
