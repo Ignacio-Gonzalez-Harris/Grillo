@@ -142,10 +142,10 @@ async function app(choice: AgentRuntimeChoice = 'chat') {
     box,
     sendButton,
     buttonNamed,
-    /** The agent's tab on the tab bar, while it is there. */
+    /** The agent's chip in the agents row, while it is there. */
     tab: (id: string) => root.querySelector<HTMLElement>(`nav [data-agent-id="${id}"]`),
-    /** Whether the agent's tab shows its "waiting for you" dot. */
-    waitingDot: (id: string) => !(root.querySelector<HTMLElement>(`nav [data-agent-id="${id}"] .dot`) as HTMLElement).hidden,
+    /** Whether the agent's chip says it needs the member, in words. */
+    needsYou: (id: string) => root.querySelector<HTMLElement>(`nav [data-agent-id="${id}"] .agent-chip-state`)?.textContent === 'Needs you',
     /** The Use it line under the box, while it shows. */
     hint: () => {
       const hint = hintOf(chat());
@@ -384,21 +384,21 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
 
     process.emit(recorded.questionRequest);
     await flush();
-    expect(view.waitingDot(id)).toBe(true);
+    expect(view.needsYou(id)).toBe(true);
     view.buttonNamed('Blue').click();
     await flush();
-    expect(view.waitingDot(id)).toBe(false);
+    expect(view.needsYou(id)).toBe(false);
 
     process.emit(recorded.toolResult, recorded.permissionRequest);
     await flush();
-    expect(view.waitingDot(id)).toBe(true);
+    expect(view.needsYou(id)).toBe(true);
     view.buttonNamed('Deny').click();
     await flush();
-    expect(view.waitingDot(id)).toBe(false);
+    expect(view.needsYou(id)).toBe(false);
 
     process.emit(recorded.result('Sample turn end'));
     await flush();
-    expect(view.waitingDot(id)).toBe(true);
+    expect(view.needsYou(id)).toBe(true);
   });
 
   it.each([
@@ -417,7 +417,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
 
     expect(labels()).toEqual([]);
     expect(view.chat().querySelector('.msgs')?.textContent).toContain('The agent withdrew this');
-    expect(view.waitingDot(id)).toBe(false);
+    expect(view.needsYou(id)).toBe(false);
   });
 
   it('puts a withdrawn "Something else" answer back to a plain message', async () => {

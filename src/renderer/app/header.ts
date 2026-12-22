@@ -64,7 +64,24 @@ function markCurrent(el: HTMLElement, current: boolean): void {
   else el.removeAttribute('aria-current');
 }
 
-export function createHeader(handlers: HeaderHandlers): Header {
+/** A part the header places but does not draw: told whether its place shows, it decides whether it shows itself. */
+export interface HeaderPart {
+  el: HTMLElement;
+  setPlaceShown(shown: boolean): void;
+}
+
+/** Placed by a header that has no "N need you": never shows. */
+function emptyPart(): HeaderPart {
+  const el = span('needs-you');
+  el.hidden = true;
+  return { el, setPlaceShown: () => undefined };
+}
+
+/**
+ * `needsYou` is "N need you" (`needs-you.ts`), placed after the spacer; its place shows under the full headers only,
+ * and it hides itself while no agent waits.
+ */
+export function createHeader(handlers: HeaderHandlers, needsYou: HeaderPart = emptyPart()): Header {
   const logo = document.createElement('img');
   logo.className = 'logo';
   logo.src = logoUrl;
@@ -97,7 +114,7 @@ export function createHeader(handlers: HeaderHandlers): Header {
 
   const el = document.createElement('header');
   el.className = 'app-header';
-  el.append(logo, wizardTitle, wizardStep, appName, projectHost, spacer, close, person, help, settings);
+  el.append(logo, wizardTitle, wizardStep, appName, projectHost, spacer, close, needsYou.el, person, help, settings);
 
   function showPill(visibility: Visibility | null): void {
     pill?.remove();
@@ -135,6 +152,7 @@ export function createHeader(handlers: HeaderHandlers): Header {
         person.textContent = limitText(member.name);
         person.title = `GitHub name: ${limitText(member.login)}`;
       }
+      needsYou.setPlaceShown(full);
       help.hidden = !full;
       settings.hidden = !full;
       markCurrent(help, current === 'help');

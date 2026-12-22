@@ -1194,7 +1194,7 @@ describe('own-time answering: with a grilling agent', () => {
     for (const k of [1, 2, 3]) await store.createAnswer(ticket.id, answerFrom(code(k), 'Sample answer.'));
     await store.createDecision(ticket.id, { text: 'Sample decision.', gist: 'Sample gist.', sources: [], via: null });
     await store.closeTicket(ticket.id);
-    const tabName = document.querySelector<HTMLElement>('nav .tab[data-agent-id] .tab-name');
+    const tabName = document.querySelector<HTMLElement>('nav .agent-chip[data-agent-id] .agent-name');
     shell?.navigate('map');
     tabName?.click();
     await flush();

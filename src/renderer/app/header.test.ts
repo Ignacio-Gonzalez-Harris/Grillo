@@ -98,7 +98,7 @@ const projectShown = (root: HTMLElement) => (switcher(root).closest<HTMLElement>
 const pills = (root: HTMLElement) => [...switcher(root).querySelectorAll('.badge')].map((pill) => [pill.textContent, pill.className]);
 const headerButton = (root: HTMLElement, label: string) =>
   [...header(root).querySelectorAll<HTMLButtonElement>('button')].find((candidate) => candidate.textContent === label) as HTMLButtonElement;
-const tabBar = (root: HTMLElement) => root.querySelector('nav.tabbar') as HTMLElement;
+const tabBar = (root: HTMLElement) => root.querySelector('nav.agents-row') as HTMLElement;
 const pageTitle = (root: HTMLElement) => root.querySelector('.page-head .page-title h3')?.textContent;
 
 describe('the header: its four variants', () => {
@@ -437,7 +437,8 @@ describe('the header: the window drag area', () => {
     const region = (el: Element) => getComputedStyle(el).getPropertyValue('app-region');
 
     expect(region(header(root))).toBe('drag');
-    expect([...header(root).querySelectorAll('button')].map(region)).toEqual(['no-drag', 'no-drag', 'no-drag', 'no-drag']);
+    // The project button, Close, "N need you", Help and Settings.
+    expect([...header(root).querySelectorAll('button')].map(region)).toEqual(['no-drag', 'no-drag', 'no-drag', 'no-drag', 'no-drag']);
     expect(getComputedStyle(headerButton(root, 'Close')).display).toBe('none');
   });
 

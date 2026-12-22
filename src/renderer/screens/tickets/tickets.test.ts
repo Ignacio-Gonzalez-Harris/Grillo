@@ -1024,7 +1024,7 @@ describe('the tickets screen: answers from GitHub comments', () => {
     expect(bannerNamed(content(), 'Recording')?.querySelector('.spinner')).not.toBeNull();
     expect(buttonNamed(content(), 'Record them')).toBeUndefined();
     await click(content(), 'Watch it work');
-    expect(text(document.querySelector('.tab.active'))).toContain(PICKUP_TITLE);
+    expect(text(document.querySelector('.agent-chip.active'))).toContain(PICKUP_TITLE);
   });
 
   it('when the recording agent goes quiet, the store is read again and a result banner names the tickets; the GitHub banner is gone', async () => {
@@ -1067,7 +1067,7 @@ describe('the tickets screen: answers from GitHub comments', () => {
       '1 answer was written on GitHub and is not recorded yet (1 by ben-example). Recording it takes about a minute.',
     ]);
     await click(bannerNamed(content(), 'has stopped') as HTMLElement, 'Open the agent');
-    expect(text(document.querySelector('.tab.active'))).toContain(PICKUP_TITLE);
+    expect(text(document.querySelector('.agent-chip.active'))).toContain(PICKUP_TITLE);
   });
 
   it('keeps the recording result through a refused list read, and still shows it once GitHub answers again', async () => {
@@ -1469,7 +1469,7 @@ describe('the tickets screen: launching a research, prototype or task agent (rel
 
     expect(starts).toEqual([{ kind, folder: FOLDER, firstMessage: `/grillo-${kind} ${ticket.id.number}`, title: `${tabWord} · Sample ticket 1` }]);
     expect(content().querySelector('.tickets-screen')).toBeNull();
-    expect(text(document.querySelector('.tab.active'))).toContain(`${tabWord} · Sample ticket 1`);
+    expect(text(document.querySelector('.agent-chip.active'))).toContain(`${tabWord} · Sample ticket 1`);
   });
 
   it('while its tab runs the ticket reads "With your agent" and offers only its tab, so it is never started twice', async () => {
@@ -1487,7 +1487,7 @@ describe('the tickets screen: launching a research, prototype or task agent (rel
       'Your prototype agent has this ticket. It writes its outcome here as answers, each with its source. You can watch it, step in or stop it on its tab.',
     );
     await click(detailCard(content()), 'Open its tab');
-    expect(text(document.querySelector('.tab.active'))).toContain('Prototype · Sample ticket 1');
+    expect(text(document.querySelector('.agent-chip.active'))).toContain('Prototype · Sample ticket 1');
     expect(starts).toHaveLength(1);
   });
 
@@ -1595,7 +1595,7 @@ describe('the tickets screen: sorting the tickets by subject', () => {
     expect(tagsOf(content()).map((tag) => tag.split(':')[1])).toEqual(['product']);
 
     await click(content(), 'Watch it work');
-    expect(text(document.querySelector('.tab.active'))).toContain('Sorting tickets by subject');
+    expect(text(document.querySelector('.agent-chip.active'))).toContain('Sorting tickets by subject');
   });
 
   it('a list read slower than the five-second rhythm still lands: the count rises, and the result shows once the agent ends', async () => {
@@ -1719,7 +1719,7 @@ describe('the tickets screen: sorting the tickets by subject', () => {
     expect(sortButtons(content())).toEqual([]);
     expect(starts).toHaveLength(1);
     await click(content(), 'Watch it work');
-    expect(text(document.querySelector('.tab.active'))).toContain('Sorting tickets by subject');
+    expect(text(document.querySelector('.agent-chip.active'))).toContain('Sorting tickets by subject');
   });
 
   it('keeps the sorting banner through a refused list read and a signed-out read, and counts again once connected', async () => {
@@ -1817,7 +1817,7 @@ describe('the tickets screen: sorting the tickets by subject', () => {
     await click(content(), 'Sort tickets by subject');
     expect(page()).not.toMatch(oldWords);
     expect(TAGGING_TITLE).toBe('Sorting tickets by subject');
-    expect(texts(document.querySelectorAll('nav .tab[data-agent-id]')).join(' ')).not.toMatch(oldWords);
+    expect(texts(document.querySelectorAll('nav .agent-chip[data-agent-id]')).join(' ')).not.toMatch(oldWords);
 
     vi.useFakeTimers();
     await sortEach(store, tickets);
@@ -2101,7 +2101,7 @@ describe('the tickets screen: one action row per ticket', () => {
     // Answering takes the ticket first, then the interview agent opens in its tab.
     expect((await store.getTicket(tickets.mine.id)).assignee).toBe('ada-example');
     expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: `/grillo-answer ${tickets.mine.id.number}`, title: agentTitle('grilling', 'Sample ticket 2') }]);
-    expect(text(document.querySelector('.tab.active'))).toContain(agentTitle('grilling', 'Sample ticket 2'));
+    expect(text(document.querySelector('.agent-chip.active'))).toContain(agentTitle('grilling', 'Sample ticket 2'));
 
     await open({ project, ticket: String(tickets.anyone.id.number) });
     expect(buttonNamed(detailCard(content()), 'Answer now')?.title).toBe('Answers in an interview, the way you used last.');
@@ -2125,7 +2125,7 @@ describe('the tickets screen: one action row per ticket', () => {
     const waiting = detailCard(content()).querySelector('.note.warn[role="status"]');
     expect(text(waiting)).toBe('Your interview agent is waiting for you. It is an AI assistant that asks this ticket’s questions one by one.');
     await click(detailCard(content()), 'Open the interview');
-    expect(text(document.querySelector('.tab.active'))).toContain(agentTitle('grilling', 'Sample ticket 2'));
+    expect(text(document.querySelector('.agent-chip.active'))).toContain(agentTitle('grilling', 'Sample ticket 2'));
     expect(starts).toHaveLength(1);
   });
 });

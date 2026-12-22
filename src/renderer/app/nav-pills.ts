@@ -31,8 +31,11 @@ const fieldsOf = (value: unknown): Record<string, unknown> =>
 const samePill = (a: NavPill | undefined, b: NavPill | undefined): boolean =>
   a?.text === b?.text && a?.hiddenText === b?.hiddenText && a?.tone === b?.tone;
 
-/** `onChange` runs after any pill of any project changed. */
-export function createNavPills(grillo: GrilloApi, onChange: () => void): NavPills {
+/**
+ * `onChange` runs after any pill of any project changed; `onSession` gets every session state this reads or is told,
+ * unchecked, for the agents row to see who hears the meeting.
+ */
+export function createNavPills(grillo: GrilloApi, onChange: () => void, onSession: (state: unknown) => void = () => undefined): NavPills {
   const session = createSessionClient(grillo);
   const pills = new Map<string, Map<ProjectNavItem, NavPill>>();
   const readListeners = new Set<(project: string) => void>();
@@ -55,6 +58,7 @@ export function createNavPills(grillo: GrilloApi, onChange: () => void): NavPill
   }
 
   function showMeeting(state: unknown): void {
+    onSession(state);
     const { project, recording } = fieldsOf(state);
     const next = typeof project === 'string' ? project : null;
     if (meetingProject !== null && meetingProject !== next) set(meetingProject, 'meeting', null);

@@ -4,7 +4,7 @@ How to use each part of Grillo, one section per feature. Each feature's story ed
 
 ## App shell
 
-Every screen sits in one window: the header, the navigation row (in a project), the agent tabs, the screen's title,
+Every screen sits in one window: the header, the navigation row (in a project), the agents row, the screen's title,
 and the screen below it.
 
 - **The header**, left to right: the Grillo logo and "Grillo"; in a project, a button with the project's name and
@@ -19,10 +19,10 @@ and the screen below it.
   - **Settings** opens the Settings page (see The Settings page, below) and is marked as the current page while it is
     open. **Help** opens the Help panel over the page you are on (see Help, below) and is marked while the panel shows;
     it is also marked on the support agent's page.
-  - **Four headers.** On the very first start, until set-up is finished: the logo and "Grillo" only, and no agent tabs.
+  - **Four headers.** On the very first start, until set-up is finished: the logo and "Grillo" only, and no agents row.
     With no project open, on the Projects page, and on an agent's page that names no project: your name,
     Help and Settings, but no project button. In the New project steps: a slim header with the
-    project's name once it is typed ("New project" until then), "Step n of 4" and Close, and no agent tabs (a screen
+    project's name once it is typed ("New project" until then), "Step n of 4" and Close, and no agents row (a screen
     that asks for this header without its own words shows its title, and Close opens Projects). In a project:
     everything.
 - **The navigation row** shows only inside an open project, on every one of its screens (Settings, Help and an agent's
@@ -43,20 +43,45 @@ and the screen below it.
 - **With no project open**, "← Projects" above the screen's title opens Projects; a screen that needs a project
   says "No project is open. Choose one under Projects …". In a project, press the project button in the header.
   Where this run-book says "the Map tab", "the Tickets tab" and "the PRD tab" it means the items of the navigation row.
-- **The agent tabs** sit in their own row under the navigation: one tab per running agent, then "+". With many agents
-  the tabs scroll sideways. A screen whose own story has not landed yet says "<name> is not built yet."
+- **The agents row** sits under the navigation: "Agents:", one chip per agent running on this laptop (from every
+  project, not only the open one), then "+ Add material" on the right. With no agent it reads "Agents: none running".
+  The row wraps onto a second line and never scrolls sideways; past the first six chips the rest sit behind "+N more",
+  which lists them with their state and opens the one you pick, and turns amber ("+2 more · 1 needs you") when a
+  hidden agent needs you. The chip of the agent whose page is open always shows. A screen whose own story has not
+  landed yet says "<name> is not built yet."
 - **The screen's title** sits in a row above the screen, no longer in the header.
 - **Which screen Grillo opens on** is explained under Setup, Where Grillo opens, below.
 - **The current project** is the one you opened last in this window: opening a project (from Projects, a
   link such as Open the project, or a meeting agent's tab) makes it current. The header's project button names it,
-  and the navigation row and "+" open on it, so with two projects open you never see one project's map, tickets or
+  and the navigation row and "+ Add material" open on it, so with two projects open you never see one project's map, tickets or
   PRD while working in the other. Settings opened from a project stays in it. Projects and the New project steps stand
   outside any project. An agent's page names no project in the header, unless it says which one it works for (a meeting agent's
-  page does); its navigation row leads to the current project. Before you have opened a project, "+" and Support work
-  in the project opened last on this laptop.
-- **Agent tabs** are named "kind · ticket": "Interview · Sample ticket 1" for an interview (grilling) agent, "Research · Sample ticket 5" and the like for the other kinds, and only the name you typed for a generic agent ("Sample customer email"). They follow the agent when it
-  renames itself. A meeting agent's tab is named after the ticket it is grilling (see The meeting panel, below). An orange dot on a tab means that agent is waiting for you. Click the name to open the agent. A tab holds its name and dot only: nothing else is drawn inside it. Keyboard focus stays on an agent tab when agents start or stop.
-- **"+"** opens the generic agent tab.
+  page does); its navigation row leads to the current project. Before you have opened a project, "+ Add material" and
+  Support work in the project opened last on this laptop.
+- **Agent chips** are named "kind · ticket": "Interview · Sample ticket 1" for an interview (grilling) agent (a stored
+  title that still says "Grilling ·" shows as "Interview ·"), "Research · Sample ticket 5" and the like for the other
+  kinds, and only the name you typed for a generic agent ("Sample customer email"). They follow the agent when it
+  renames itself. A meeting agent's chip is named after the ticket it is grilling (see The meeting panel, below).
+  Click the name to open the agent. Pointing at the name of an agent of another project names that project
+  ("Agent of the project example-org/sample-project-2"). Keyboard focus stays on a chip when agents start, stop or
+  change state; when the chip you are on goes, the chip beside it takes the focus.
+- **Each chip says in words what its agent does**, exactly one of: a spinner and "Working"; an amber "Needs you"; a
+  tick and "Finished"; or, for the agent that hears a meeting while it is recorded, an ear, "Hears the meeting" and a
+  red dot. An agent that ended by itself (its Claude Code exited cleanly) keeps its chip reading "Finished", in this
+  window only, until you press its "×"; one that failed to start, or was stopped, goes.
+- **"×" closes an agent**, exactly as stopping it did before. A finished agent closes at once. A working or waiting
+  agent asks first in a confirm box ("Close “…”?", Keep it open / Close agent) and stops only on Close agent. The
+  agent that hears the meeting (its channel is open, recorded or not) always asks first and says the meeting loses its
+  agent; ending the meeting properly stays on the Meeting page.
+- **"+ Add material"** opens the add-material screen (today's generic agent screen) on the current project. In a
+  closed project it is greyed out, with "Closed project" beside it.
+- **"N need you"** in the header ("1 needs you", "2 need you") counts the agents that read "Needs you" (not the
+  finished ones, and not the one hearing the meeting). Press it for the list: each waiting agent's name with one fixed
+  sentence for its kind ("Interview agent: waits for your answer.", "Filing agent: waits for your reply." and the
+  like); pick one to open it. **Ctrl+Shift+N** opens the next agent that needs you, round and round. It is hidden when
+  nothing waits.
+- **Support** keeps its own chip first in the row (until the story that leaves Support to Help removes it), and the
+  running support agent's chip takes its place; Help reaches it too.
 - **The window frame is Grillo's own.** There is no separate system title bar: drag Grillo's header (the strip
   with the logo and "Grillo", anywhere but on its buttons) to move the window, and double-click it to maximise or
   restore. The system window buttons sit inside that header: minimise, maximise and close at the top right on Windows (hover over maximise
@@ -693,7 +718,7 @@ your list. With no ticket yet it says the interview agent has not built the map.
 
 ## Agents
 
-Each agent shows in its own tab: click the agent's name in the row of agent tabs.
+Each agent has its own page: click its name on its chip in the agents row (see App shell).
 
 - **Two runtimes, one choice: terminal (the default) or chat.** Every agent tab is a **terminal agent** by default:
   the release-1 plain terminal, where you type into the tab and answer clickable options and permission prompts
@@ -726,9 +751,8 @@ Each agent shows in its own tab: click the agent's name in the row of agent tabs
   withdrawing the question; a tool that runs, or the agent thinking, after its turn ended counts as work too. A terminal agent counts
   as waiting once it has printed nothing for 3 seconds after printing something, and stops waiting as soon as it
   prints again.
-- **Working, Needs you, Finished:** behind the dot Grillo keeps, for every agent, one of three states and what the
-  agent waits for. No screen shows these words yet (the agents row and the agent page will); the dot is on exactly
-  for "Needs you" and "Finished".
+- **Working, Needs you, Finished:** Grillo keeps, for every agent, one of three states and what the agent waits for,
+  and the agents row shows them in words on each agent's chip (see App shell, The agents row).
   - **Working:** the agent prints, or its chat turn runs. It waits for nothing.
   - **Needs you:** the agent has gone quiet. It waits for a **choice** when a numbered list is on its terminal, or a
     question or permission is open in the chat view; otherwise it waits for **text** at its prompt.
@@ -749,8 +773,15 @@ Each agent shows in its own tab: click the agent's name in the row of agent tabs
   - **Anything else at that path says nothing:** a folder, a link or a file with something in it reads "Needs you",
     and Grillo never reads or shows what such a file holds.
   - **New output takes the agent back to Working** and Grillo deletes the file, so the agent has to say "finished"
-    again for the work that followed. If a finished agent reads "Needs you" after you typed into it or its terminal
-    redrew, that is this rule at work: nothing is lost, and a wrong "Needs you" only costs a glance.
+    again for the work that followed. If a finished agent reads "Needs you" after you typed into it, that is this
+    rule at work: nothing is lost, and a wrong "Needs you" only costs a glance.
+  - **A redraw is not work.** A terminal draws its whole screen again when its size changes: when you open a quiet
+    agent's page for the first time, or resize the window. Until it is quiet again (3 seconds), that output changes
+    nothing: a finished agent keeps reading "Finished" and keeps its file, a waiting one keeps reading "Needs you".
+    Anything you type or press in its terminal (other than arrow and other navigation keys), a message you send, or text Grillo types for
+    you (its first message, the Enter Grillo presses after it and Esc on a menu included) ends the redraw at once, so the
+    output that follows is work as usual. A resize that comes after such input, before the agent has gone quiet again,
+    starts no redraw at all: what it prints answers you.
 - **What each agent changed:** an agent that saves a source, records or changes an answer (any skill, through the
   engine's `record-answer.md`), or, as the filing agent, opens a ticket, adds a question or changes a fog line, adds
   one line for it to `.git/grillo-agents/<agent id>/changes` in the project folder. Grillo reads the file each time
@@ -1418,7 +1449,7 @@ by hand.
 
 ## Generic agent tab
 
-"+" after the agent tabs opens the "New generic agent" dialog: you name the tab, and Grillo starts a generic agent
+"+ Add material" in the agents row opens the "New generic agent" dialog: you name the tab, and Grillo starts a generic agent
 (`/grillo-generic`, above) in the project folder.
 
 - **Name the tab:** type a name in "Tab name" (for example "Sample customer email"). "Open agent" stays locked
@@ -1489,14 +1520,14 @@ The Support tab (below) starts it with `/grillo-support` as the first message; a
 
 ## Support agent tab
 
-From release 2 the row of agent tabs always shows **Support** first. It is where you talk to
+From release 2 the agents row always shows **Support** first. It is where you talk to
 the support agent (above).
 
 - **Open Support:** the first time, Grillo starts the support agent in the folder of the project opened last, with
   `/grillo-support`, in a tab named "Support", and opens that tab. While it starts, the screen shows the "Support
   agent" card and the line "Opening the Support tab: Grillo starts the support agent with `/grillo-support`."
-- **From then on** the Support tab is the agent's own tab, with its waiting dot, kept first
-  among the agent tabs. Pressing it again opens the same agent; Grillo never starts a second one. When the agent
+- **From then on** the Support chip is the agent's own chip, with its state in words, kept first
+  among the chips. Pressing it again opens the same agent; Grillo never starts a second one. When the agent
   stops, the plain Support tab comes back and starts a new one the next time.
 - **Pass a message on:** ask the support agent to tell another tab something. It shows the message and the tab and
   waits for your Send; then Grillo posts it into that tab's chat as `[from Support, for <your GitHub login>]

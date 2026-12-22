@@ -6,6 +6,7 @@ import type { AgentInfo } from '../../shared/agents';
 import type { GrilloApi } from '../../shared/ipc';
 import type { IdentityResult, ToolStatus, ToolsReport } from '../../shared/tools';
 import * as setupCheck from '../screens/setup-check/index';
+import { MAX_SHOWN_CHIPS } from './agents-row';
 import { registerScreens, type ScreenModule, type ScreenRegistry } from './screens';
 import { createShell, type Shell } from './shell';
 
@@ -321,17 +322,17 @@ describe('from a first launch to later starts, through the real setup check', ()
     const visible = (selector: string) => !(root.querySelector<HTMLElement>(selector)?.hidden ?? true);
 
     expect([visible('.app-header .app-name'), visible('.app-header .person'), headerButton(root, 'Settings').hidden]).toEqual([true, false, true]);
-    expect(root.querySelector<HTMLElement>('nav.tabbar')?.hidden).toBe(true);
+    expect(root.querySelector<HTMLElement>('nav.agents-row')?.hidden).toBe(true);
 
     continueButton(root).click();
     await flush();
 
     expect(headerButton(root, 'Settings').hidden).toBe(false);
-    expect(root.querySelector<HTMLElement>('nav.tabbar')?.hidden).toBe(false);
+    expect(root.querySelector<HTMLElement>('nav.agents-row')?.hidden).toBe(false);
   });
 });
 
-describe('the row of agent tabs', () => {
+describe('the agents row', () => {
   const STYLESHEETS = ['../theme/tokens.css', '../theme/glass.css', 'shell.css'].map((sheet) => resolve(__dirname, sheet));
   const useRealStylesheets = () => {
     for (const sheet of STYLESHEETS) {
@@ -348,23 +349,27 @@ describe('the row of agent tabs', () => {
     waiting: false,
   }));
 
-  it('has the first agent first and "+" last, in a strip that scrolls, with Settings in the header', async () => {
+  it('has the first agents first, the rest behind "+N more", "+ Add material" last, in a row that wraps and never scrolls sideways, with Settings in the header', async () => {
     useRealStylesheets();
     const fake = fakeGrillo({}, { 'agents:list': () => manyAgents });
     const root = startGrillo(screens().registry, fake.grillo);
     shells[0].navigate('map');
     await flush();
 
-    const nav = root.querySelector('nav.tabbar') as HTMLElement;
-    const tabs = [...nav.querySelectorAll<HTMLElement>('.tab')];
-    expect(tabs[0].textContent).toBe('Grilling · Sample ticket 0');
-    expect(tabs.at(-1)?.textContent).toBe('+');
-    expect(tabs).toHaveLength(manyAgents.length + 1);
+    const nav = root.querySelector('nav.agents-row') as HTMLElement;
+    const chips = [...nav.querySelectorAll<HTMLElement>('.agent-chip')];
+    const shownChips = chips.filter((chip) => getComputedStyle(chip).display !== 'none');
+    expect(chips).toHaveLength(manyAgents.length);
+    expect(shownChips.map((chip) => chip.querySelector('.agent-name')?.textContent)).toEqual(
+      manyAgents.slice(0, MAX_SHOWN_CHIPS).map(({ title }) => title.replace('Grilling', 'Interview')),
+    );
+    expect(nav.querySelector('.agent-more')?.textContent).toBe(`+${manyAgents.length - MAX_SHOWN_CHIPS} more`);
+    // "+ Add material" comes after "+N more": the last place in the row, its closed-project reason under it.
+    const moreHost = nav.querySelector('.agent-more')?.parentElement as HTMLElement;
+    expect(moreHost.nextElementSibling?.querySelector('.add-material')?.textContent).toBe('+ Add material');
+    expect(nav.lastElementChild?.firstElementChild?.textContent).toBe('+ Add material');
 
-    const strip = nav.querySelector('.tab-strip') as HTMLElement;
-    expect(strip.contains(nav.querySelector('.agent-tabs'))).toBe(true);
-    expect(strip.contains(nav.querySelector('.add'))).toBe(true);
-    expect(getComputedStyle(strip).overflowX).toBe('auto');
+    expect(getComputedStyle(nav).flexWrap).toBe('wrap');
     expect(getComputedStyle(nav).overflowX).not.toBe('auto');
     expect(nav.contains(headerButton(root, 'Settings'))).toBe(false);
   });

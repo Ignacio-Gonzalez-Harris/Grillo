@@ -166,6 +166,18 @@ interface RunningAgent {
    * prompt. A choice in between settles nothing, since answering it leaves the message queued.
    */
   owesAnswer: boolean;
+  /**
+   * The quiet agent's terminal was resized and no input has reached it since it went quiet: Claude Code draws its whole
+   * screen again at the new size, and that output, until the agent next goes quiet, is a redraw, not work. A redraw alone
+   * never takes a finished agent's word back (issue 265).
+   */
+  redrawing: boolean;
+  /**
+   * A key that acts on the agent reached it since it last went quiet, the member's or Grillo's (typed text, its Enter,
+   * Esc). Its output from then on answers that, so a resize meanwhile starts no redraw. Cleared only when the agent
+   * goes quiet.
+   */
+  inputSinceQuiet: boolean;
   /** What waits on the agent's output: typed text's echo (the first message's, each sent message's), a menu closing. */
   outputWaits: Set<OutputWait>;
   waitingTimer: ReturnType<typeof setTimeout> | undefined;
@@ -190,6 +202,29 @@ function typesText(input: string): boolean {
   return input.replace(ESCAPE_SEQUENCE, '').replace(CONTROL_CHARACTERS, '') !== '';
 }
 
+/**
+ * Whether the input does something to the agent: anything but escape sequences (a focus report, an arrow key), which
+ * the terminal view sends without the member asking the agent for anything. A lone Esc counts: it closes a menu.
+ */
+function actsOnAgent(input: string): boolean {
+  return input.replace(ESCAPE_SEQUENCE, '') !== '';
+}
+
+/** Input reached the agent: what it prints next answers it, so it is work, never a redraw, until it is quiet again. */
+function noteInputReached(agent: RunningAgent): void {
+  agent.inputSinceQuiet = true;
+  agent.redrawing = false;
+}
+
+/**
+ * Every key Grillo or the member sends reaches the agent here. Keys that act on it (all but escape sequences such as a
+ * focus report or an arrow) mark input reached, so a resize before its answer never hides that answer as a redraw.
+ */
+function writeToAgent(agent: RunningAgent, text: string): void {
+  if (actsOnAgent(text)) noteInputReached(agent);
+  agent.pty.write(text);
+}
+
 function showsPrompt(output: string): boolean {
   return visibleText(output).includes(PROMPT_SIGNATURE);
 }
@@ -212,7 +247,7 @@ function typeInto(agent: RunningAgent, text: string): void {
   } else {
     agent.typed = box;
   }
-  agent.pty.write(text);
+  writeToAgent(agent, text);
 }
 
 /** What Grillo typed itself: the input box's text not sent yet, and the last line it sent. */
@@ -391,18 +426,26 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       agent.readiness.resolve();
       return;
     }
+    noteInputReached(agent);
     typeThenEnter(agent, agent.firstMessage, { entered: () => agent.readiness.resolve(), cancelled: () => undefined });
   }
 
   /**
    * New output: the agent works, and counts as quiet once WAITING_AFTER_MS pass with no more of it. Quiet with a
    * choice menu on its screen it asks for a choice; at its plain prompt it has finished if it said so, else it asks
-   * for text.
+   * for text. Output while its screen is redrawn (`redrawing`) is no work: only the wait for quiet starts again.
    */
   function restartWaitingTimer(agent: RunningAgent): void {
-    if (resumeWork(agent.info)) announce();
+    if (!agent.redrawing && resumeWork(agent.info)) announce();
+    restartQuietWait(agent);
+  }
+
+  /** Counts WAITING_AFTER_MS from now; then the agent is quiet, its redraw over, and its state is read afresh. */
+  function restartQuietWait(agent: RunningAgent): void {
     clearTimeout(agent.waitingTimer);
     agent.waitingTimer = setTimeout(() => {
+      agent.redrawing = false;
+      agent.inputSinceQuiet = false;
       const choiceOpen = menuOnScreen(agent.screen, agent);
       const owesAnswer = agent.owesAnswer;
       // Answering a choice leaves a queued follow-up queued: only a quiet at the plain prompt settles what is owed.
@@ -461,6 +504,8 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       awaitingPrompt: true,
       inputBegunWhileWorking: undefined,
       owesAnswer: false,
+      redrawing: false,
+      inputSinceQuiet: false,
       outputWaits: new Set(),
       waitingTimer: undefined,
       readiness: readiness(),
@@ -509,6 +554,7 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
     return new Promise((resolve, reject) => {
       const agent = find(id);
       assertSendableMessage(text);
+      noteInputReached(agent);
       // A sent message is text for the input box: a menu on the screen is dismissed before it is typed.
       beginMessage(agent);
       const entered = (): void => {
@@ -553,7 +599,7 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
   /** Presses Esc on the menu the screen shows; resolves once the screen has gone quiet. */
   function escapeMenu(agent: RunningAgent): Promise<void> {
     const settled = quiet(agent);
-    agent.pty.write(ESCAPE);
+    writeToAgent(agent, ESCAPE);
     return settled;
   }
 
@@ -597,7 +643,7 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       noteMemberInput(agent, text);
       // An Enter sends the input box, so it no longer holds what Grillo typed; any other key or report changes nothing.
       if (text.includes(ENTER)) agent.typed = '';
-      agent.pty.write(text);
+      writeToAgent(agent, text);
     },
     send,
     showsMenu(id) {
@@ -614,6 +660,11 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       const agent = find(id);
       if (!isTerminalDimension(cols) || !isTerminalDimension(rows)) {
         throw new Error(`Invalid terminal size: ${cols} columns by ${rows} rows`);
+      }
+      // Output answering input, or a working agent's, is work whatever the size; a quiet one's, until it is quiet again, is a redraw.
+      if (!isWorking(agent.info) && !agent.inputSinceQuiet) {
+        agent.redrawing = true;
+        restartQuietWait(agent);
       }
       agent.pty.resize(cols, rows);
     },

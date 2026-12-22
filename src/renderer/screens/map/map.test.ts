@@ -232,7 +232,7 @@ describe('the map screen: tickets untagged', () => {
     expect(TAGGING_TITLE).toBe('Sorting tickets by subject');
     expect(text(card(content(), 'Tickets')?.querySelector('.note'))).toContain('The tagging round runs in its own tab.');
     await click(content(), 'Open the tagging round');
-    expect(document.querySelector('.tab.active')?.textContent).toContain(TAGGING_TITLE);
+    expect(document.querySelector('.agent-chip.active')?.textContent).toContain(TAGGING_TITLE);
   });
 });
 
@@ -461,7 +461,7 @@ describe('the map screen: ticket actions', () => {
     expect(text(card(content(), 'Fog')?.querySelector('p'))).toBe('No fog left.');
     expect(text(card(content(), 'Tickets')?.querySelector('p'))).toBe('All 2 tickets are closed.');
     await click(content().querySelector('.note.ok') as HTMLElement, 'Open the PRD writer');
-    expect(document.querySelector('.tab.active')?.textContent).toContain(PRD_WRITER_TITLE);
+    expect(document.querySelector('.agent-chip.active')?.textContent).toContain(PRD_WRITER_TITLE);
   });
 });
 

@@ -47,8 +47,15 @@ function start(screens: ScreenRegistry, grillo: GrilloApi): HTMLElement {
   return root;
 }
 
+/** The agents row as the member reads it: "Agents:", each shown chip's name and state, then "+ Add material". */
 const tabLabels = (root: HTMLElement) =>
-  [...root.querySelectorAll('nav .tab')].map((tab) => tab.querySelector('.tab-name')?.textContent ?? tab.textContent);
+  [...root.querySelectorAll<HTMLElement>('nav.agents-row > :not([hidden]), nav.agents-row .agent-chip:not([hidden]), nav.agents-row .add-material-place > :not([hidden])')]
+    .filter((part) => !part.classList.contains('agent-chips') && !part.classList.contains('add-material-place'))
+    .map((part) =>
+      part.classList.contains('agent-chip')
+        ? `${part.querySelector('.agent-name')?.textContent} [${part.querySelector('.agent-chip-state')?.textContent}]`
+        : part.textContent,
+    );
 const activeTab = (root: HTMLElement) => root.querySelector('nav [aria-current="page"]')?.textContent;
 const content = (root: HTMLElement) => root.querySelector('main') as HTMLElement;
 /** The title of the open screen, in the page title row the shell draws above it. */
@@ -73,11 +80,11 @@ afterEach(() => {
 });
 
 describe('app shell', () => {
-  it('keeps only "+" among the agent tabs when no agent runs, and opens the setup check first', async () => {
+  it('reads "Agents: none running" and "+ Add material" when no agent runs, and opens the setup check first', async () => {
     const root = start(registry(), fakeGrillo().grillo);
     shell?.navigate('map');
 
-    expect(tabLabels(root)).toEqual(['+']);
+    expect(tabLabels(root)).toEqual(['Agents:', 'none running', '+ Add material']);
     shell?.dispose();
     const first = start(registry(), fakeGrillo().grillo);
     await flush();
@@ -128,26 +135,24 @@ describe('app shell', () => {
     expect(activeTab(root)).toBeUndefined();
   });
 
-  it("shows one tab per running agent with its name, the waiting dot and a header mount point that survives updates", async () => {
+  it("shows one chip per running agent with its name, its state in words and a header mount point that survives updates", async () => {
     const { grillo, emit } = fakeGrillo(Promise.resolve([agent('a1', 'Grilling · Map', true), agent('a2', 'Task · Sample ticket 3')]));
     const root = start(registry(), grillo);
     await flush();
 
-    expect(tabLabels(root)).toEqual(['Grilling · Map', 'Task · Sample ticket 3', '+']);
-    expect(agentTab(root, 'a1')?.querySelector('.dot')?.hasAttribute('hidden')).toBe(false);
-    expect(agentTab(root, 'a2')?.querySelector('.dot')?.hasAttribute('hidden')).toBe(true);
+    // A grilling agent's stored title says "Grilling"; its chip says "Interview".
+    expect(tabLabels(root)).toEqual(['Agents:', 'Interview · Map [Needs you]', 'Task · Sample ticket 3 [Working]', '+ Add material']);
     const header = shell?.agentTabHeader('a1');
     expect(header && agentTab(root, 'a1')?.contains(header)).toBe(true);
     header?.append(document.createTextNode('Channel'));
 
     emit('agents:list-changed', [agent('a3', 'Generic · Sample note'), agent('a1', 'Grilling · Sample ticket 4', false)]);
 
-    expect(tabLabels(root)).toEqual(['Generic · Sample note', 'Grilling · Sample ticket 4', '+']);
+    expect(tabLabels(root)).toEqual(['Agents:', 'Generic · Sample note [Working]', 'Interview · Sample ticket 4 [Working]', '+ Add material']);
     expect(agentTab(root, 'a2')).toBeNull();
     expect(shell?.agentTabHeader('a2')).toBeUndefined();
     expect(shell?.agentTabHeader('a1')).toBe(header);
     expect(header?.textContent).toBe('Channel');
-    expect(agentTab(root, 'a1')?.querySelector('.dot')?.hasAttribute('hidden')).toBe(true);
   });
 
   it("opens an agent's tab on the agent-tab screen with its id", async () => {
@@ -156,7 +161,7 @@ describe('app shell', () => {
     const root = start(registry(agentScreen), grillo);
     await flush();
 
-    agentTab(root, 'a1')?.querySelector<HTMLElement>('.tab-name')?.click();
+    agentTab(root, 'a1')?.querySelector<HTMLElement>('.agent-name')?.click();
 
     expect(agentScreen.mount.mock.calls[0][1]).toEqual({ agentId: 'a1' });
     expect(agentTab(root, 'a1')?.classList.contains('active')).toBe(true);
@@ -167,14 +172,15 @@ describe('app shell', () => {
     expect(titlebarContext(root)).toBe('Grilling · Sample ticket 4');
   });
 
-  it('opens the screen registered as generic-agent from "+"', () => {
+  it('opens the screen registered as generic-agent from "+ Add material"', () => {
     const generic = screen('generic-agent', 'Generic agent');
     const root = start(registry(generic), fakeGrillo().grillo);
-    const add = root.querySelector<HTMLButtonElement>('nav .add');
+    const add = root.querySelector<HTMLButtonElement>('nav .add-material');
 
     add?.click();
 
-    expect(add?.getAttribute('aria-label')).toBe('Open a generic agent');
+    expect(add?.textContent).toBe('+ Add material');
+    expect(add?.title).toBe('Paste an email, notes or something you heard. An agent (an AI assistant) files it with its source.');
     expect(generic.mount).toHaveBeenCalledTimes(1);
     expect(add?.getAttribute('aria-pressed')).toBe('true');
   });
@@ -214,7 +220,7 @@ describe('app shell', () => {
       expect(lastParams(screens.prd)).toEqual({ project: PROJECT_A });
       click(root, 'Tickets');
       expect(lastParams(screens.tickets)).toEqual({ project: PROJECT_A });
-      root.querySelector<HTMLElement>('nav .add')?.click();
+      root.querySelector<HTMLElement>('nav .add-material')?.click();
       expect(lastParams(screens.generic)).toEqual({ project: PROJECT_A });
 
       shell?.navigate('tickets', { project: PROJECT_B, ticket: '4' });
@@ -266,7 +272,7 @@ describe('app shell', () => {
 
       shell?.navigate('map', { project: PROJECT_A });
       shell?.navigate('map', { project: PROJECT_B });
-      agentTab(root, 'a1')?.querySelector<HTMLElement>('.tab-name')?.click();
+      agentTab(root, 'a1')?.querySelector<HTMLElement>('.agent-name')?.click();
 
       expect(titlebarContext(root)).toBe('Generic · Sample notes');
       expect(titlebarProject(root)).toBeUndefined();
@@ -280,7 +286,7 @@ describe('app shell', () => {
 
       shell?.navigate('map', { project: 'not a project id' });
       expect(root.querySelector<HTMLElement>('nav.app-nav')?.hidden).toBe(true);
-      root.querySelector<HTMLElement>('nav .add')?.click();
+      root.querySelector<HTMLElement>('nav .add-material')?.click();
 
       expect(lastParams(screens.generic)).toEqual({});
       expect(titlebarProject(root)).toBeUndefined();
@@ -288,8 +294,8 @@ describe('app shell', () => {
   });
 
   it.each([
-    ['"+"', 'nav .add', 'The generic agent tab'],
-    ['an agent tab', '[data-agent-id] .tab-name', 'The agent tab'],
+    ['"+"', 'nav .add-material', 'The generic agent tab'],
+    ['an agent tab', '[data-agent-id] .agent-name', 'The agent tab'],
   ])('names the screen %s opens while its story has not registered it', async (_case, selector, name) => {
     const root = start(registry(), fakeGrillo(Promise.resolve([agent('a1', 'Grilling · Map')])).grillo);
     await flush();
@@ -349,7 +355,7 @@ describe('app shell', () => {
     await flush();
     const control = document.createElement('button');
     context?.agentTabHeader('a1')?.append(control);
-    const name = agentTab(root, 'a2')?.querySelector<HTMLButtonElement>('.tab-name') as HTMLButtonElement;
+    const name = agentTab(root, 'a2')?.querySelector<HTMLButtonElement>('.agent-name') as HTMLButtonElement;
 
     for (const focused of [name, control]) {
       focused.focus();
@@ -362,7 +368,7 @@ describe('app shell', () => {
         expect(document.activeElement).toBe(focused);
       }
     }
-    expect(tabLabels(root)).toEqual(expect.arrayContaining(['Grilling · Map', 'Task · Sample ticket 5']));
+    expect(tabLabels(root)).toEqual(expect.arrayContaining(['Interview · Map [Working]', 'Task · Sample ticket 5 [Working]']));
   });
 
   it('tells agent-tab listeners the current tabs at once and after every change, once each tab header exists', async () => {
