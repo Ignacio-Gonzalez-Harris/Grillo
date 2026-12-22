@@ -1,0 +1,13 @@
+{
+  "run_id": "Grillo-20261222-131934-079e",
+  "issue": 381,
+  "title": "An agent never reads \"Finished\" when the member wrote to it while it worked",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 419,
+  "merged_at": "2026-12-22T14:05:05Z",
+  "merge_commit": "2a7031b34619423523e2bad03c463617c04486d3",
+  "seam": "src/main/features/agents/",
+  "story": "An agent you write to while it is still working (a follow-up typed in its terminal, sent from the message box or the chat view, or typed by Grillo for you) now reads Needs you when it next goes quiet, never Finished, and its finished file is deleted. A message you start while the agent is quiet starts new work as before, and that work can still end Finished. No screen shows these words yet, so there is nothing to see in the app.",
+  "checks": [],
+  "no_qa_reason": "No screen shows the Working / Needs you / Finished state yet (the agents row, issue #265, will); the behaviour is proven through the runtimes with the fake terminal and the fake chat process."
+}

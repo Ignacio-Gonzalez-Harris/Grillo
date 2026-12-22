@@ -1,0 +1,54 @@
+{
+  "run_id": "Grillo-20261222-131934-079e",
+  "issue": 381,
+  "title": "An agent never reads \"Finished\" when the member wrote to it while it worked",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T13:19:34Z",
+  "finished_at": "2026-12-22T14:05:13Z",
+  "outcome": "merged",
+  "pr": 419,
+  "summary": "An agent the member wrote to while it worked (a follow-up typed in its terminal, sent from the message box or the chat view, or queued during a question) now reads Needs you when it next goes quiet, never Finished, and its finished file is taken away; menu answers and stray keys do not count.",
+  "agents": [
+    {
+      "name": "dev-381",
+      "model": "opus",
+      "tokens_total": 178475,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-381-r1",
+      "model": "opus",
+      "tokens_total": 178293,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-381-r2",
+      "model": "opus",
+      "tokens_total": 170055,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-381-r3",
+      "model": "opus",
+      "tokens_total": 176771,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 883,
+    "review_seconds": 1774,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 3,
+    "ci": 1
+  },
+  "friction": [
+    "Three review rounds were needed to settle which keystrokes count as 'the member wrote while it worked' (stray keys and focus reports, menu answers by number, by arrow and Enter, the trust question, a message during an open question); the issue named the cases to cover only in general terms."
+  ],
+  "lessons_learned": [
+    "When a state is read from keystrokes, list every ordinary input path (menu answers, focus reports, start-up prompts, queued messages) as test cases before building, and check each against the 'which wrong answer is harmless' rule."
+  ],
+  "deferred": []
+}
