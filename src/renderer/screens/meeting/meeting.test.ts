@@ -47,6 +47,7 @@ import * as ticketsScreen from '../tickets/index';
 import { meetingScreen } from './index';
 import { createMeetingAgents, MEETING_AGENT_TITLE, MEETING_COMMAND, startMeetingAgent } from './meeting-agents';
 import { createMeetingController } from './meeting-controller';
+import { beginGetReady } from './get-ready/progress';
 import { END_THAT, GO_TO_THAT, NO_EARLIER, NOT_RUNNING, PURPOSE, SORT_FIRST, START_ANYWAY, START_LABEL, WATCH, WHERE_IT_GOES } from './meeting-page';
 import { BUILDING_REASON, CLOSED_REASON, otherMeetingReason } from './start-data';
 import { CONSENT_LABEL } from './get-ready/consent';
@@ -59,6 +60,8 @@ import {
   CHANGE,
   CONTINUE_TO,
   DOWNLOAD_FAILED,
+  ENDING_LINE,
+  ENDING_TITLE,
   GET_READY_SUB,
   GET_READY_TITLE,
   NOT_NOW,
@@ -259,6 +262,8 @@ async function app() {
     grillo,
     folder,
     meetingAgents,
+    // The window's meeting controller, for a start asked from outside the Meeting page.
+    controller,
     modelReady: async () => {
       modelReady();
       await settle();
@@ -1619,7 +1624,7 @@ describe('the Meeting page: the four steps before a meeting', () => {
     expect(text(openStep().querySelector('.loading-line'))).toBe('Reading the project and starting the meeting agent…');
 
     await leave();
-    expect(text(page().querySelector('.page-title h3'))).toBe('Meeting');
+    expect(text(page().querySelector('.page-title h3'))).toBe(ENDING_TITLE);
     expect(held.length).toBeGreaterThan(0);
     holding = false;
     held.splice(0).forEach((release) => release());
@@ -1648,6 +1653,96 @@ describe('the Meeting page: the four steps before a meeting', () => {
     expect(await grillo.invoke('agents:list', undefined)).toEqual([]);
     expect(text(page().querySelector('.page-title h3'))).toBe('Meeting');
     expect(pageButton(START_LABEL).disabled).toBe(false);
+  });
+
+  /**
+   * The app on step 1 with the meeting started and its set-up held reading the project folder, until `release`;
+   * `hold` holds the next read too.
+   */
+  async function heldReadingTheFolder() {
+    let holding = false;
+    const held: Array<() => void> = [];
+    const harness = await gettingReady({
+      prepare: async (store) => {
+        await everyTicketAboutProduct(store);
+        const original = store.openProjectFolder.bind(store);
+        vi.spyOn(store, 'openProjectFolder').mockImplementation(async (id) => {
+          if (holding) {
+            // One call only: the read of the set-up, not the page's own read when it is opened again.
+            holding = false;
+            await new Promise<void>((resolve) => held.push(resolve));
+          }
+          return original(id);
+        });
+      },
+      beforeStart: () => (holding = true),
+    });
+    return {
+      ...harness,
+      held: () => held.length,
+      hold: () => (holding = true),
+      release: async () => {
+        holding = false;
+        held.splice(0).forEach((resolve) => resolve());
+        await settle();
+      },
+    };
+  }
+
+  /** The meeting runs with its one meeting agent, and step 1 can be used. */
+  async function expectMeetingRunning(harness: Awaited<ReturnType<typeof heldReadingTheFolder>>): Promise<void> {
+    await agentReady(harness.ptys.at(-1) as FakePty);
+    expect(harness.host.state()).toMatchObject({ project: PROJECT, present: [HOST] });
+    expect(harness.meetingAgents.count()).toBe(1);
+    expect((await harness.grillo.invoke('agents:list', undefined)).length).toBe(1);
+    expect(text(page().querySelector('.page-title h3'))).toBe(GET_READY_TITLE);
+    expect([buttonNamed(openStep(), NOT_NOW).disabled, buttonNamed(openStep(), CONTINUE_TO[1]).disabled]).toEqual([false, false]);
+  }
+
+  it('after "Not now" while the meeting is still being set up, the page says it is ending it and offers no new start until that is done, so a new start is never undone', async () => {
+    const harness = await heldReadingTheFolder();
+    expect(harness.host.state()?.project).toBe(PROJECT);
+    expect(harness.held()).toBe(1);
+
+    await click(buttonNamed(page(), NOT_NOW));
+
+    expect(text(page().querySelector('.page-title h3'))).toBe(ENDING_TITLE);
+    expect(text(page().querySelector('.loading-line'))).toBe(ENDING_LINE);
+    expect(pageButton(START_LABEL)).toBeUndefined();
+    // Leaving the page and coming back changes nothing while it ends.
+    shell?.navigate('tickets', { project: PROJECT });
+    await settle();
+    shell?.navigate('meeting', { project: PROJECT });
+    await settle();
+    expect(text(page().querySelector('.page-title h3'))).toBe(ENDING_TITLE);
+    expect(pageButton(START_LABEL)).toBeUndefined();
+
+    await harness.release();
+    expect(harness.host.state()).toBeNull();
+    expect(await harness.grillo.invoke('agents:list', undefined)).toEqual([]);
+    expect(text(page().querySelector('.page-title h3'))).toBe('Meeting');
+
+    // Started again: the new meeting and its agent stay.
+    await click(pageButton(START_LABEL));
+    await expectMeetingRunning(harness);
+  });
+
+  it('a start asked while an earlier leave still ends its meeting waits for that leave, so it never reuses the meeting being ended nor starts an agent for it', async () => {
+    const harness = await heldReadingTheFolder();
+    const { store, grillo, controller } = harness;
+    await click(buttonNamed(page(), NOT_NOW));
+
+    // Another start, not through this page's button (another project's page, a second window of the same meeting
+    // controller), whose own read of the folder would be held: it never gets that far while the first leave runs.
+    harness.hold();
+    beginGetReady(PROJECT, { store, grillo, controller });
+    await settle();
+    expect(harness.held()).toBe(1);
+    expect(harness.meetingAgents.count()).toBe(0);
+
+    await harness.release();
+    await settle();
+    await expectMeetingRunning(harness);
   });
 
   it('opens each step only once the one before is done, and "Change" reopens a done step without losing the others', async () => {

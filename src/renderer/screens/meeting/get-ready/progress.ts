@@ -43,8 +43,16 @@ export interface GetReady {
   begun: { recording: boolean } | null;
   /** Settles once the set-up behind the steps has finished, whether it worked or not. */
   setUpSettled: Promise<void>;
-  /** Set when the host left the steps: the set-up starts nothing more, and whoever left ends what it started. */
-  leaving: { left: boolean };
+  /**
+   * Set when the host left the steps: the set-up starts nothing more, and `done` settles once what it started has
+   * ended. The checklist stays, showing that it ends, until then, and a new start waits for it.
+   */
+  leaving: Leaving;
+}
+
+export interface Leaving {
+  left: boolean;
+  done: Promise<void> | null;
 }
 
 export interface GetReadyDeps {
@@ -60,11 +68,19 @@ export function updateGetReady(controller: MeetingController, of: GetReady, chan
   controller.setGetReady({ ...current, ...change(current) });
 }
 
-/** Opens the checklist for `project` and starts the meeting and its agent behind it. */
+/**
+ * Opens the checklist for `project` and starts the meeting and its agent behind it, once an earlier checklist that
+ * is still ending what it started has done so: a new start never reuses, nor is undone by, a meeting being ended.
+ */
 export function beginGetReady(project: ProjectId, deps: GetReadyDeps): GetReady {
   const { controller } = deps;
-  const leaving = { left: false };
-  const setUpSettled = setUp(project, deps, leaving).then(
+  const earlierLeave = controller.getReady()?.leaving.done ?? Promise.resolve();
+  const leaving: Leaving = { left: false, done: null };
+  const setUpSettled = earlierLeave
+    // A leave that failed left its meeting as it was: this set-up then finds it running and says so, or reuses it.
+    .catch(() => undefined)
+    .then(() => setUp(project, deps, leaving))
+    .then(
     (ready) => updateGetReady(controller, started, () => ({ setup: ready })),
     (error: unknown) => updateGetReady(controller, started, () => ({ setup: { status: 'failed', message: messageOf(error) } })),
   );
@@ -84,14 +100,19 @@ export function beginGetReady(project: ProjectId, deps: GetReadyDeps): GetReady 
 /**
  * The host left the steps ("Not now", "← Meeting"): once the set-up behind them has settled, ends the meeting of
  * `progress`'s project and stops its meeting agents, whatever the set-up got as far as starting. A meeting of another
- * project is left alone.
+ * project is left alone. Asked twice, it ends once: the second call gets the first one's promise.
  */
-export async function leaveGetReady(progress: GetReady, { grillo, controller }: Pick<GetReadyDeps, 'grillo' | 'controller'>): Promise<void> {
-  progress.leaving.left = true;
-  await progress.setUpSettled;
-  const running = await createSessionClient(grillo).state();
-  const ours = running?.project === progress.project;
-  if (ours || controller.agents.of(progress.project).length > 0) await controller.endMeeting(grillo, progress.project);
+export function leaveGetReady(progress: GetReady, { grillo, controller }: Pick<GetReadyDeps, 'grillo' | 'controller'>): Promise<void> {
+  const { leaving } = progress;
+  if (leaving.done !== null) return leaving.done;
+  leaving.left = true;
+  leaving.done = (async () => {
+    await progress.setUpSettled;
+    const running = await createSessionClient(grillo).state();
+    const ours = running?.project === progress.project;
+    if (ours || controller.agents.of(progress.project).length > 0) await controller.endMeeting(grillo, progress.project);
+  })();
+  return leaving.done;
 }
 
 /** Thrown when the host left before the set-up was done: it starts nothing more. */

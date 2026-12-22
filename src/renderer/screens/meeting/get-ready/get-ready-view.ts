@@ -47,6 +47,9 @@ export const READY_LINE = 'Speech-to-text is ready on this laptop.';
 export const DOWNLOAD_HINT = 'One time on this laptop. You can go on to the next step while it downloads; recording can start when it is ready.';
 export const DOWNLOAD_FAILED = 'Speech-to-text could not be downloaded, so this meeting cannot be recorded yet.';
 export const AGENT_GETTING_READY = 'Getting the meeting agent ready…';
+/** Shown after "Not now" or "← Meeting" until what the steps started has ended: nothing can start meanwhile. */
+export const ENDING_TITLE = 'Ending the meeting';
+export const ENDING_LINE = 'Ending the meeting and stopping its meeting agent…';
 export const OPEN_AGENT = 'Open the meeting agent';
 const WHERE_IT_GOES = 'Sound is turned into text on this laptop and the sound is not kept. The text is saved in the project for its members.';
 const PEOPLE_HINT =
@@ -266,10 +269,13 @@ export function createGetReadyView(deps: GetReadyViewDeps): GetReadyView {
 
   function notNow(progress: GetReady): void {
     void act(async () => {
-      await controller.stopSoundCheck();
-      controller.setGetReady(null);
-      // The set-up may still be starting the meeting and its agent, or have failed after the meeting started.
-      await leaveGetReady(progress, { grillo, controller });
+      // The set-up may still be starting the meeting and its agent, or have failed after the meeting started. The
+      // checklist stays, saying that it ends, until all of that has ended, so no new start can come in between.
+      const leaving = leaveGetReady(progress, { grillo, controller });
+      deps.redraw();
+      const outcomes = await Promise.allSettled([leaving, controller.stopSoundCheck()]);
+      if (controller.getReady()?.speech === progress.speech) controller.setGetReady(null);
+      for (const outcome of outcomes) if (outcome.status === 'rejected') throw outcome.reason;
     });
   }
 
@@ -662,6 +668,11 @@ export function createGetReadyView(deps: GetReadyViewDeps): GetReadyView {
     draw(progress) {
       level = null;
       followSpeech(progress);
+      const notice = message === null ? [] : [note(message, 'err')];
+      if (progress.leaving.left) {
+        syncSoundCheck(null);
+        return [pageTitle({ title: ENDING_TITLE }), ...notice, el('div', 'card stack', [loadingLine(ENDING_LINE)])];
+      }
       if (ended(progress)) {
         // Taken away after this draw, which then draws the start page.
         queueMicrotask(() => {
@@ -671,7 +682,6 @@ export function createGetReadyView(deps: GetReadyViewDeps): GetReadyView {
       }
       syncSoundCheck(progress);
       const title = pageTitle({ title: GET_READY_TITLE, sub: GET_READY_SUB, back: { label: '← Meeting', onClick: () => notNow(progress) } });
-      const notice = message === null ? [] : [note(message, 'err')];
       if (progress.begun !== null) {
         const agent = readyAgent(progress);
         if (agent !== null && !opening) {
