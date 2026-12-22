@@ -32,7 +32,9 @@ import { documentView, type DocumentView } from './document/document';
 import { exportFile, type Exporter, type ExportFormat } from './export';
 import { keepNoteDismissed, readNoteDismissed } from './kept';
 import { noVersionPart } from './no-version';
-import { checkedScore, isWeakMark, markTone, scoreCard, startScore, workingScorers } from './score/score';
+import { earlierScore, workOnWords, type ScorePoint } from './score/points';
+import { checkedScore, isWeakMark, markTone, readScoreOf, startScore, workingScorers } from './score/score';
+import { scoreView } from './score/score-view';
 import { sourceCount, sourcesView, type SourcesView } from './sources/sources';
 import { overallOf, versionChoice, versionOnShow } from './words';
 
@@ -226,11 +228,23 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
     return startedScorer !== null || workingScorers(agents, project.folder).length > 0;
   }
 
-  function suggestChange(project: Project): Promise<void> {
+  /** Starts the feedback agent and opens its tab; `point` is a weak point of the score, written for it already. */
+  function suggestChange(project: Project, point?: string): Promise<void> {
     return act(async () => {
-      const agentId = await startFeedback(grillo, project.folder);
+      const agentId = await startFeedback(grillo, project.folder, point);
       if (!disposed) navigate(AGENT_SCREEN, { agentId });
     });
+  }
+
+  /** The scorer at work in this project's folder: the one this screen started, else one the agent list shows. */
+  function scorerAtWork(project: Project): AgentId | null {
+    return startedScorer ?? workingScorers(agents, project.folder)[0]?.id ?? null;
+  }
+
+  /** Moves to the Document view at a section the score names. */
+  function showSection(project: Project, version: PrdVersion, isLatest: boolean, name: string): void {
+    showView('document');
+    documentPart(project, version, isLatest).showSection(name);
   }
 
   function exportVersion(project: Project, version: PrdVersion, format: ExportFormat): Promise<void> {
@@ -421,16 +435,18 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
 
   function viewsRow(version: PrdVersion): HTMLElement {
     const overall = overallOf(version);
-    const choices: Array<[PrdView, string]> = [
-      ['document', 'Document'],
-      ['score', overall === null ? 'Score' : `Score ${overall.text}`],
-      ['sources', `Sources (${sourceCount(version)})`],
+    // A score that cannot be read says so on its view's name; the rest of the page stays as it is.
+    const scoreWords = readScoreOf(version).state === 'unreadable' ? ['Score ', badge('Can’t be read', 'err')] : [overall === null ? 'Score' : `Score ${overall.text}`];
+    const choices: Array<[PrdView, Array<string | HTMLElement>]> = [
+      ['document', ['Document']],
+      ['score', scoreWords],
+      ['sources', [`Sources (${sourceCount(version)})`]],
     ];
     const seg = element(
       'div',
       ['seg'],
       choices.map(([choice, words]) => {
-        const option = plainButton([], [words], () => showView(choice));
+        const option = plainButton([], words, () => showView(choice));
         option.setAttribute('aria-pressed', String(choice === view));
         return option;
       }),
@@ -441,10 +457,10 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
     return element('div', ['row', 'prd-views'], [seg, ...(summary === null ? [] : [summary])]);
   }
 
-  function documentPart(project: Project, version: PrdVersion, isLatest: boolean): HTMLElement {
+  function documentPart(project: Project, version: PrdVersion, isLatest: boolean): DocumentView {
     const readyNote = isLatest && project.dismissed < version.number;
     const key = JSON.stringify([project.id, version.number, version.score, readyNote, project.members.map(({ login, name }) => [login, name])]);
-    if (shownDocument?.key === key) return shownDocument.part.root;
+    if (shownDocument?.key === key) return shownDocument.part;
     shownDocument?.part.dispose();
     const part = documentView({
       store,
@@ -462,27 +478,41 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
       },
     });
     shownDocument = { key, part };
-    return part.root;
+    return part;
+  }
+
+  function scorePart(project: Project, version: PrdVersion, isLatest: boolean): HTMLElement {
+    const scorer = scorerAtWork(project);
+    // Work on this changes the PRD, so it is held as Suggest a change is: on a closed project and on an older version.
+    const changeHeld = project.archived || !isLatest;
+    return scoreView({
+      version,
+      earlier: earlierScore(project.versions, version.number),
+      canRerun: isLatest,
+      scoring: isScoring(project),
+      disabled: busy || project.archived,
+      ...(project.archived ? { reasonId: REASON_ID } : {}),
+      onRerun: () => void scoreAgain(project),
+      ...(scorer === null ? {} : { onOpenScorer: () => navigate(AGENT_SCREEN, { agentId: scorer }) }),
+      onLatest: () => showVersion(null),
+      workOn: {
+        disabled: busy || changeHeld,
+        ...(changeHeld ? { reasonId: REASON_ID } : {}),
+        onWorkOn: (point: ScorePoint) => void suggestChange(project, workOnWords(version.number, point)),
+      },
+      sectionLink: (name) => (documentPart(project, version, isLatest).hasSection(name) ? () => showSection(project, version, isLatest, name) : null),
+    });
   }
 
   function viewPart(project: Project, version: PrdVersion, isLatest: boolean): HTMLElement {
     switch (view) {
       case 'score':
-        return scoreCard({
-          version: version.number,
-          score: version.score,
-          canRerun: isLatest,
-          scoring: isScoring(project),
-          disabled: busy || project.archived,
-          ...(project.archived ? { reasonId: REASON_ID } : {}),
-          ...(version.damaged === undefined ? {} : { damaged: version.damaged }),
-          onRerun: () => void scoreAgain(project),
-        });
+        return scorePart(project, version, isLatest);
       case 'sources':
         sources = sourcesView(version);
         return sources.root;
       default:
-        return documentPart(project, version, isLatest);
+        return documentPart(project, version, isLatest).root;
     }
   }
 
@@ -558,7 +588,7 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
 
   /** What the page shows of the agents: whether the PRD is being written, by whom, and whether it is being scored. */
   function agentsShown(project: Project): string {
-    return JSON.stringify([isWriting(project), writers(project)[0]?.id, isScoring(project), agentsOfProject(agents, project.folder)[0]?.id]);
+    return JSON.stringify([isWriting(project), writers(project)[0]?.id, isScoring(project), scorerAtWork(project), agentsOfProject(agents, project.folder)[0]?.id]);
   }
 
   /**

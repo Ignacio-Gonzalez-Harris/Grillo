@@ -1616,13 +1616,25 @@ this laptop). A screen may open it on another project. The document comes first;
 - **A closed (archived) project:** Suggest a change, More and **Score again** stay in place, greyed out, each pointing
   to the one line "Closed project. Reopen it to make changes." (**Reopen it** opens People). Reading, the version
   menu, the three views and Export still work.
-- **Score (release 3):** the Score view shows the score card of the version on show: the overall mark out of 10, then
-  one mark (a badge, green from 8, amber at 5 or below, and a bar) and one comment per quality criterion and per
-  section of the PRD structure. Beside the views stands "Score 6.3 of 10", a Fair badge, "2 weak areas" and **See the score**; each
-  version in the menu shows its score. **Score again** starts `/grillo-score` in a new "Interview · PRD score" tab and
-  shows "Scoring…" until that tab goes quiet, then the new score. It is offered only on the latest version, the only
-  one `/grillo-score` scores. A score file with a mark outside 0 to 10 or an empty name shows as an error in the
-  Score view, and the PRD stays readable; a damaged one shows **Damaged** with the reason.
+- **Score (release 3):** the Score view of the version on show says the mark in words: "6.3 of 10 · Fair · up 0.5
+  from version 1" (the change line only when an earlier version has a score). Every mark carries its band in words:
+  **Strong** 8 and up, **Fair** above 5 and below 8, **Needs work** 5 and below, explained under the two halves, "How
+  well it is written" (the average of the eight checks) and "How much is really decided" (the average of the
+  sections). Then "Start here: the three weakest points", and both tables weakest first: each check with the plain
+  question it asks, each section name a link that jumps to that section in the Document view, each comment split
+  into what is weak and its suggestion. A mark of 5 or lower has **Work on this**, which starts `/grillo-prd
+  feedback` with that point already written (name, mark, what is weak, suggestion) and opens the tab; like Suggest a
+  change it works on the latest version only. Beside the views stands "Score 6.3 of 10", a Fair badge, "2 weak
+  areas" and **See the score**; each version in the menu shows its score. Everything is worked out from the stored
+  score; nothing new is stored.
+- **Score again:** the line under it says it reads the version again, replaces its score and uses your own Claude
+  subscription. It starts `/grillo-score` in a new "Interview · PRD score" tab; until that tab goes quiet the old
+  marks stay readable, greyed, under "Grillo is scoring version 2 again" with **See the agent at work**, then the new
+  score shows. Only the latest version can be scored again; an older one says so.
+- **A score that cannot be read** (a mark outside 0 to 10, an empty name, or a score file the store found damaged):
+  the Score view's name shows "Can’t be read" and the view is an error card that says the PRD itself is fine, with
+  **Score again** (on an older version, **Go to the latest version**) and the reason under Technical details. The
+  title row, Export and the Document view stay exactly as they are.
 - **Developers:** the screen's id is `prd`, opened with no parameters or `{ project: '<owner>/<repo>' }`; Change the
   sections opens `project-creation` with `{ project, view: 'structure' }`. The main-process export lives in
   `src/main/features/export/` (channels `export:save` and `export:show`). `npx vitest run src/renderer/screens/prd
@@ -1641,12 +1653,12 @@ page shows its score, with a **Score again** button ([The PRD page](#the-prd-pag
   from 0 to 10, then one mark and one comment for each of eight quality criteria (clear, complete, verifiable, tied
   to objectives, consistent, feasible, needs not solutions, scope and priorities) and for each section of the PRD
   structure (does it hold real decisions or gaps). Each comment says what is weak, why, and ends with
-  `Suggestion:` and a concrete change.
+  `Suggestion:` (exactly once) and a concrete change; the PRD page splits the comment there.
 - **How the overall is worked out:** quality and coverage weigh half each, every criterion and every section the
   same: (mean of the criteria + mean of the sections) / 2, to one decimal. A structure section the version does not
   write is marked 0.
 - **Guidance, not a gate:** nothing happens after a low score. The grader opens no ticket, adds no fog, changes no
-  PRD version and starts nothing; to act on a comment, use "Talk to an agent about this PRD" on the PRD view.
+  PRD version and starts nothing; to act on a comment, use **Work on this** in the PRD page's Score view.
 - **Run it by hand (developers):** in a clone of a made-up test project with at least one PRD version on `main`,
   copy `resources/skills/grillo-score/`, `resources/skills/grillo-prd/` and `resources/skills/grillo-wayfinder/`
   into `.claude/skills/`, start `claude` there and type `/grillo-score`. Never use a real transcript or customer text.
@@ -1654,7 +1666,8 @@ page shows its score, with a **Score again** button ([The PRD page](#the-prd-pag
   the catalogue, the score file it teaches against the store's `Score` type, that it writes only the score file, the
   one line in `grillo-prd` that starts it, and its fixture of a project with two scored versions with
   `resources/skills/grillo-score/score-check.ts`: the eight criteria in order, every written section scored, whole
-  marks from 0 to 10, a suggestion in every comment, only codes the version cites, and the overall the halves give.
+  marks from 0 to 10, every comment ending with its one suggestion, only codes the version cites, and the overall
+  the halves give.
 
 ## Updates
 
@@ -1777,8 +1790,8 @@ whole list it belongs to:
 - **Map and tickets screens:** the ticket shows **Damaged** with the reason, and offers no action. Fix the issue
   on GitHub (one kind label, the sections as Grillo writes them, the comment header). Closing or merging another
   ticket still reports success.
-- **PRD page:** a version whose score file cannot be read shows **Damaged** with the reason; **Score again** writes a
-  fresh score over it.
+- **PRD page:** a version whose score file cannot be read shows an error card in its Score view, with the reason
+  under Technical details; **Score again** writes a fresh score over it.
 
 The tickets screen reads the waiting GitHub comments of every open ticket with one listing per project.
 

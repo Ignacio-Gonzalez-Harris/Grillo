@@ -1,16 +1,34 @@
 /*
- * The score panel of the PRD view, ported from the UX prototype's screen-prd-view state `score`
- * (docs/ux/prototypes/grillo/index.html). The prototype's helper classes it needs, kept under .prd-score so no other
- * screen is touched. Every colour, spacing and size comes from theme/tokens.css.
+ * The Score view of the PRD page, ported from the UX prototype's screen-prd-view states score, scoring and
+ * score-unreadable (docs/ux/prototypes/grillo/index.html). The prototype's helper classes it needs, kept under
+ * .prd-score so no other screen is touched. Every colour, spacing and size comes from theme/tokens.css. The reason
+ * under a held Score again is the shared reason line (glass.css).
  */
+.prd-score { display: grid; gap: var(--space-5); align-content: start; }
 .prd-score .score-big { font-size: var(--font-size-xl); font-weight: var(--font-weight-strong); }
-.prd-score .mark { display: grid; gap: var(--space-1); min-width: var(--space-7); }
-.prd-score .progress { width: 100%; height: var(--size-dot); accent-color: var(--color-accent); }
-/* A damaged score file's reason (prototype state `damaged-score`). */
-.prd-score .reason { margin: 0; font-size: var(--font-size-s); color: var(--color-warning); }
+.prd-score .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
 
-/* ---------- Criterion and section tables ---------- */
+/* ---------- The two halves ---------- */
+.prd-score .prd-half { display: grid; gap: var(--space-1); padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); border: var(--border-width) solid transparent; background: var(--color-disabled-fill); }
+.prd-score .prd-half p { margin: 0; }
+
+/* ---------- Start here: the weakest points side by side ---------- */
+.prd-score .prd-start { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(var(--size-side-column) * 0.9), 1fr)); gap: var(--space-3); }
+.prd-score .prd-start > li { display: grid; gap: var(--space-2); align-content: start; padding: var(--space-3); border-radius: var(--radius-m); border: var(--border-width) solid var(--color-divider); }
+.prd-score .prd-start .actions { justify-content: flex-start; }
+/* A reason under a control that sits at the right end of its row. */
+.prd-score .prd-reason-right { text-align: right; }
+
+/* ---------- Check and section tables ---------- */
 .prd-score .table-wrap { overflow-x: auto; }
 .prd-score table { width: 100%; border-collapse: collapse; }
 .prd-score th, .prd-score td { text-align: left; padding: var(--space-2) var(--space-3); border-bottom: var(--border-width) solid var(--color-divider); vertical-align: top; }
 .prd-score th { font-size: var(--font-size-s); color: var(--color-text-muted); font-weight: var(--font-weight-strong); white-space: nowrap; }
+.prd-score .prd-score-table td:first-child { min-width: calc(var(--size-side-column) * 0.7); }
+.prd-score .prd-score-table td:last-child { white-space: nowrap; }
+.prd-score .mark { display: grid; gap: var(--space-1); min-width: calc(var(--space-7) * 2.5); }
+.prd-score .mark .badge { justify-self: start; }
+.prd-score .progress { width: 100%; height: var(--size-dot); accent-color: var(--color-accent); }
+
+/* ---------- The old score while a new one is made: still readable, clearly not current ---------- */
+.prd-score .prd-stale, .prd-score .prd-stale .score-big, .prd-score .prd-stale td, .prd-score .prd-stale .text-link { color: var(--color-text-muted); }

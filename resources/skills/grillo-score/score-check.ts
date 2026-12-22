@@ -8,7 +8,7 @@ import { type CheckedPrdFixture, checkPrdFixture, type ReadPrdVersion } from '..
  * Checks the score files in a skill's fixture, `.grillo/prd/v<n>.score.json`, against the store's `Score` type
  * (`docs/store-layout.md`) and the rules `grillo-score` scores by (its `references/score-format.md`): exactly the
  * Score fields, the eight quality criteria in order, every section the version writes scored in the version's order
- * (a section it does not write marked 0), whole marks from 0 to 10, one one-line comment per item holding its
+ * (a section it does not write marked 0), whole marks from 0 to 10, one one-line comment per item ending with its
  * suggestion, no Grillo marker and no code the version does not cite, and an overall that is the mean of the two
  * equal halves. The project and its versions are checked first with `checkPrdFixture`; every refusal is a
  * `FixtureError`.
@@ -87,8 +87,10 @@ function checkItem(value: unknown, what: string, cited: Set<string>): { name: st
   if (typeof comment !== 'string' || comment.trim() === '' || /[\r\n]/.test(comment)) {
     fail(`${what} '${name}' needs one comment on one line`);
   }
-  if (!comment.includes(SUGGESTION)) {
-    fail(`${what} '${name}': its comment says what is weak and why, then '${SUGGESTION}' and a concrete suggestion`);
+  // The suggestion ends the comment: the word once, with the suggestion after it (the PRD view splits the comment there).
+  const parts = comment.split(SUGGESTION);
+  if (parts.length !== 2 || parts[1].trim() === '') {
+    fail(`${what} '${name}': its comment says what is weak and why, then '${SUGGESTION}' once and a concrete suggestion that ends it`);
   }
   if (comment.includes(GRILLO_MARKER)) {
     fail(`${what} '${name}': its comment holds a Grillo marker`);

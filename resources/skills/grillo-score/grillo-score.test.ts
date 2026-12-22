@@ -247,6 +247,8 @@ describe('the score checker, given a malformed score file', () => {
     ['an empty comment', withComment('  ')],
     ['a comment over two lines', withComment('Plain words.\nSuggestion: define "for good".')],
     ['a comment with no suggestion', withComment('Plain short statements.')],
+    ['a comment with nothing after its suggestion word', withComment('Plain short statements. Suggestion: ')],
+    ['a comment with two suggestions', withComment('Plain words. Suggestion: define it. Suggestion: none.')],
     ['a comment holding a Grillo marker', withComment('<!-- grillo:appendix --> Suggestion: none.')],
     ['a comment citing a question the version never cites', withComment('Q9.1 is vague. Suggestion: reword it.')],
     ['a comment citing a source the version never cites', withComment('[S1] is vague. Suggestion: reword it.')],

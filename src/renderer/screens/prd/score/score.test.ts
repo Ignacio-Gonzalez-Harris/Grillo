@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Score } from '../../../../main/store/types';
 import type { AgentInfo } from '../../../../shared/agents';
 import type { GrilloApi } from '../../../../shared/ipc';
 import { StoreError } from '../../../../shared/store';
-import { checkedScore, scoreBadge, scoreCard, startScore, workingScorers, type ScoreCardOptions } from './score';
+import { checkedScore, markWord, readScoreOf, scoreBadge, startScore, workingScorers } from './score';
 
 // A made-up score of a made-up PRD.
 const SCORE: Score = {
@@ -22,100 +22,10 @@ const SCORE: Score = {
 const FOLDER = '/memory/Grillo/example-org/sample-project-1';
 
 const text = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
-const texts = (els: Iterable<Element>) => [...els].map(text);
 
-function card(options: Partial<ScoreCardOptions> = {}) {
-  const onRerun = vi.fn();
-  const element = scoreCard({ version: 2, score: SCORE, canRerun: true, scoring: false, disabled: false, onRerun, ...options });
-  document.body.append(element);
-  const rerun = [...element.querySelectorAll('button')].find((each) => text(each) === 'Score again');
-  return { element, onRerun, rerun };
-}
-
-afterEach(() => {
-  document.body.replaceChildren();
-});
-
-describe('PRD score: the score panel', () => {
-  it('shows the overall mark out of 10, then one mark and comment per criterion and per section', () => {
-    const { element } = card();
-
-    expect(element.getAttribute('aria-label')).toBe('Score of version 2');
-    const head = element.querySelector('.row') as HTMLElement;
-    expect(texts(head.children)).toEqual(['Score', '6.3', 'out of 10', '', 'Score again']);
-    expect(text(element.querySelector('p'))).toBe(
-      'Quality and coverage weigh half each, and every criterion and section weighs the same. The score is guidance, not a gate: nothing happens by itself after a low mark.',
-    );
-    expect(texts(element.querySelectorAll('h4'))).toEqual(['Quality', 'Coverage, per section of the PRD structure']);
-    const [quality, coverage] = [...element.querySelectorAll('table')];
-    // A mark cell reads as its badge; the bar repeats the same number for readers without progress bars.
-    const rowsOf = (table: Element) => [...table.querySelectorAll('tr')].map((row) => [...row.children].map((cell) => text(cell.querySelector('.badge') ?? cell)));
-    expect(rowsOf(quality)).toEqual([
-      ['Criterion', 'Mark', 'Comment'],
-      ['Clear', '8', SCORE.criteria[0].comment],
-      ['Complete', '6', SCORE.criteria[1].comment],
-      ['Scope and priorities', '4', SCORE.criteria[2].comment],
-    ]);
-    expect(rowsOf(coverage)).toEqual([
-      ['Section', 'Mark', 'Comment'],
-      ['Sample section 1', '9', SCORE.sections[0].comment],
-      ['Sample section 2', '3', SCORE.sections[1].comment],
-    ]);
-  });
-
-  it('draws each mark as a badge toned by how good it is and a bar out of 10', () => {
-    const { element } = card();
-
-    const badges = [...element.querySelectorAll('td .mark .badge')].map((badge) => [text(badge), badge.className]);
-    expect(badges).toEqual([
-      ['8', 'badge ok'],
-      ['6', 'badge'],
-      ['4', 'badge warn'],
-      ['9', 'badge ok'],
-      ['3', 'badge warn'],
-    ]);
-    const bar = element.querySelector('progress') as HTMLProgressElement;
-    expect([bar.value, bar.max, bar.getAttribute('aria-label')]).toEqual([8, 10, 'Clear: 8 of 10']);
-  });
-
-  it('Score again asks for a new score of the latest version, and is held while a scorer works or another action runs', () => {
-    const ready = card();
-    ready.rerun?.click();
-    expect(ready.onRerun).toHaveBeenCalledOnce();
-
-    const scoring = card({ scoring: true });
-    expect(scoring.rerun?.disabled).toBe(true);
-    expect(text(scoring.element.querySelector('.row .badge.warn'))).toBe('Scoring…');
-    expect(card({ disabled: true }).rerun?.disabled).toBe(true);
-  });
-
-  it('offers no Score again on an earlier version, since /grillo-score always scores the latest', () => {
-    expect(card({ canRerun: false }).rerun).toBeUndefined();
-  });
-
-  it('says a version is not scored yet, with Score again on the latest one', () => {
-    const { element, rerun } = card({ score: null });
-
-    expect(text(element.querySelector('h3'))).toBe('Score');
-    expect(text(element.querySelector('p'))).toBe('This version has no score yet.');
-    expect(element.querySelector('table')).toBeNull();
-    expect(rerun?.disabled).toBe(false);
-  });
-
-  it('shows a stored comment as text, never as markup', () => {
-    const comment = '<img src=x onerror=alert(1)> Suggestion: none.';
-    const { element } = card({ score: { ...SCORE, criteria: [{ name: '<b>Clear</b>', mark: 7, comment }] } });
-
-    expect(element.querySelector('img, td b')).toBeNull();
-    expect(text(element.querySelector('table tr:nth-child(2)'))).toContain(comment);
-  });
-
-  it('shows a score it cannot read as an error inside the panel, and still offers Score again', () => {
-    const { element, rerun } = card({ score: { overall: 11, criteria: [], sections: [] } });
-
-    expect(text(element.querySelector('.note.err'))).toBe('Grillo could not read the score of version 2 from the store.');
-    expect(element.querySelector('table')).toBeNull();
-    expect(rerun?.disabled).toBe(false);
+describe('PRD score: the band of a mark', () => {
+  it('reads 8 and up as Strong, 5 and below as Needs work, and Fair between', () => {
+    expect([10, 8, 7.9, 6, 5.1, 5, 0].map(markWord)).toEqual(['Strong', 'Strong', 'Fair', 'Fair', 'Fair', 'Needs work', 'Needs work']);
   });
 });
 
@@ -157,6 +67,15 @@ describe('PRD score: reading a stored score', () => {
     }
     expect(refusal).toBeInstanceOf(StoreError);
     expect(refusal).toMatchObject({ kind: 'backend', message: 'Grillo could not read the score of version 3 from the store.' });
+  });
+
+  it('tells a version with no score, one with a score, and one whose score the store found damaged or cannot be read', () => {
+    const reason = '.grillo/prd/v2.score.json is not in the format Grillo writes: not JSON';
+
+    expect(readScoreOf({ number: 2, score: null })).toEqual({ state: 'none' });
+    expect(readScoreOf({ number: 2, score: SCORE })).toEqual({ state: 'scored', score: SCORE });
+    expect(readScoreOf({ number: 2, score: null, damaged: reason })).toEqual({ state: 'unreadable', details: reason });
+    expect(readScoreOf({ number: 2, score: { overall: 11 } })).toEqual({ state: 'unreadable', details: 'Grillo could not read the score of version 2 from the store.' });
   });
 });
 
