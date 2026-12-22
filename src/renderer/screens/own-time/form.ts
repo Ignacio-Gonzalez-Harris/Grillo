@@ -507,6 +507,8 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
     q.box.value = kept ?? (q.answered ? (q.recorded?.text ?? '') : '');
     if (kept !== undefined && changed(q)) {
       q.kept = true;
+      // An earlier save of these words may have stopped part-way: read the store before writing them.
+      q.readFirst = true;
       if (q.answered) {
         q.changing = true;
         q.replaced = q.recorded?.id ?? null;

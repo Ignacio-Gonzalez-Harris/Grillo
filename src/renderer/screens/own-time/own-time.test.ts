@@ -450,6 +450,33 @@ describe('own-time answering: in a form', () => {
     expect(cardFor(content(), code(k)).querySelector('.error-card')).toBeNull();
   });
 
+  it.each([
+    ['pressing Try again', 'retry'],
+    ['leaving the page and saving the kept words on return', 'return'],
+  ])('reuses the source a failed save already wrote, when %s, so one source backs the answer', async (_case, way) => {
+    const { store, ticket, content, code, open } = await app();
+    await open();
+    vi.spyOn(store, 'createAnswer').mockRejectedValueOnce(new StoreError('backend', OFFLINE_GH));
+    await answer(content(), code(1), 'Sample words.');
+    expect(await store.listSources(PROJECT)).toHaveLength(1);
+    expect(await store.listAnswers(ticket.id)).toEqual([]);
+
+    if (way === 'retry') {
+      await click(cardFor(content(), code(1)), 'Try again');
+    } else {
+      shell?.navigate('map', { project: PROJECT });
+      await idle();
+      await open();
+      await idle();
+      await answer(content(), code(1), 'Sample words.');
+    }
+
+    const sources = await store.listSources(PROJECT);
+    expect(sources.map(({ text: words }) => words)).toEqual(['Sample words.']);
+    const answers = await store.listAnswers(ticket.id);
+    expect(answers.map(({ text: words, sources: cited }) => [words, cited])).toEqual([['Sample words.', [sources[0].code]]]);
+  });
+
   it('a save whose read-back is refused keeps the saved words and the words typed elsewhere, and the next change is written once', async () => {
     const { store, ticket, content, code, open } = await app();
     await open();
