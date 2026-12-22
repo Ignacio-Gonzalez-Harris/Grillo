@@ -173,8 +173,9 @@ interface RunningAgent {
    */
   redrawing: boolean;
   /**
-   * Something reached the agent since it last went quiet: acting member input, a sent message, the first message. Its
-   * output from then on answers that, so a resize meanwhile starts no redraw. Cleared only when the agent goes quiet.
+   * A key that acts on the agent reached it since it last went quiet, the member's or Grillo's (typed text, its Enter,
+   * Esc). Its output from then on answers that, so a resize meanwhile starts no redraw. Cleared only when the agent
+   * goes quiet.
    */
   inputSinceQuiet: boolean;
   /** What waits on the agent's output: typed text's echo (the first message's, each sent message's), a menu closing. */
@@ -215,6 +216,15 @@ function noteInputReached(agent: RunningAgent): void {
   agent.redrawing = false;
 }
 
+/**
+ * Every key Grillo or the member sends reaches the agent here. Keys that act on it (all but escape sequences such as a
+ * focus report or an arrow) mark input reached, so a resize before its answer never hides that answer as a redraw.
+ */
+function writeToAgent(agent: RunningAgent, text: string): void {
+  if (actsOnAgent(text)) noteInputReached(agent);
+  agent.pty.write(text);
+}
+
 function showsPrompt(output: string): boolean {
   return visibleText(output).includes(PROMPT_SIGNATURE);
 }
@@ -237,7 +247,7 @@ function typeInto(agent: RunningAgent, text: string): void {
   } else {
     agent.typed = box;
   }
-  agent.pty.write(text);
+  writeToAgent(agent, text);
 }
 
 /** What Grillo typed itself: the input box's text not sent yet, and the last line it sent. */
@@ -465,7 +475,6 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
    * that comes before Claude Code's prompt has first appeared, answers a question and is no message at all.
    */
   function noteMemberInput(agent: RunningAgent, text: string): void {
-    if (actsOnAgent(text)) noteInputReached(agent);
     if (agent.awaitingPrompt || menuOnScreen(agent.screen, agent)) return;
     text.split(ENTER).forEach((piece, at) => {
       if (at > 0) sendMessage(agent);
@@ -590,7 +599,7 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
   /** Presses Esc on the menu the screen shows; resolves once the screen has gone quiet. */
   function escapeMenu(agent: RunningAgent): Promise<void> {
     const settled = quiet(agent);
-    agent.pty.write(ESCAPE);
+    writeToAgent(agent, ESCAPE);
     return settled;
   }
 
@@ -634,7 +643,7 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       noteMemberInput(agent, text);
       // An Enter sends the input box, so it no longer holds what Grillo typed; any other key or report changes nothing.
       if (text.includes(ENTER)) agent.typed = '';
-      agent.pty.write(text);
+      writeToAgent(agent, text);
     },
     send,
     showsMenu(id) {
