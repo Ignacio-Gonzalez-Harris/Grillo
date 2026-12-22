@@ -28,7 +28,7 @@ import { badge, banner, button, CROSS, element, plainButton } from '../../theme/
 import { openMenu, popoverHost, type MenuItem } from '../../theme/overlays';
 import { messageOf } from '../project-creation/view';
 import { el, note } from '../own-time/view';
-import { agentsOfProject, startFeedback, startRegenerate, workingWriters } from './agents';
+import { agentsOfProject, PRD_FEEDBACK_TITLE, startFeedback, startRegenerate, workingWriters } from './agents';
 import { projectFolder, projectToShow, readLeftOnMap, readProjectFacts, readVersions, type LeftOnMap, type ProjectFacts } from './data';
 import { documentView, type DocumentView } from './document/document';
 import { exportFile, type Exporter, type ExportFormat } from './export';
@@ -265,6 +265,8 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
    */
   function openSuggest(project: Project, request: SuggestRequest): void {
     if (suggest === null) {
+      const runningOn = feedback === null ? runningFeedback(project) : null;
+      if (runningOn !== null) feedback = { id: runningOn, seen: true };
       suggest = suggestPanel({
         version: project.versions[0].number,
         agent: feedback?.id ?? null,
@@ -281,6 +283,11 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
       container.append(suggest.root);
     }
     suggest.open(request);
+  }
+
+  /** A feedback agent of this project still running from an earlier visit of the page: the panel shows it again. */
+  function runningFeedback(project: Project): AgentId | null {
+    return agentsOfProject(agents, project.folder).filter(({ title }) => title === PRD_FEEDBACK_TITLE).at(-1)?.id ?? null;
   }
 
   function closeSuggest(): void {

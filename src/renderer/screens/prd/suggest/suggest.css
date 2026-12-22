@@ -23,7 +23,7 @@
 
 /* ---------- A selection in the text: the small button under its statement ---------- */
 .prd-view .prd-doc .prd-select-host { position: relative; }
-.prd-view .prd-doc .prd-select-action { position: absolute; z-index: 5; top: calc(100% + var(--space-1)); left: 0; border-color: var(--color-accent); box-shadow: 0 var(--shadow-offset-y) var(--shadow-blur) var(--color-glass-shadow); font-family: var(--font-family-ui); }
+.prd-view .prd-doc .prd-select-action { position: absolute; z-index: 5; top: calc(100% + var(--space-1)); left: 0; border-color: var(--color-accent); background: var(--color-glass-fill-strong-fallback); box-shadow: 0 var(--shadow-offset-y) var(--shadow-blur) var(--color-glass-shadow); font-family: var(--font-family-ui); }
 
 /* ---------- Statements without a source, at the end of the text ---------- */
 .prd-view .prd-unsourced { display: grid; gap: var(--space-2); }

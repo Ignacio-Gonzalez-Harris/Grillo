@@ -316,6 +316,23 @@ describe('PRD page: Suggest a change beside the document', () => {
     await vi.waitFor(() => expect(starts.map(({ firstMessage }) => firstMessage)).toEqual(['/grillo-prd feedback A made-up wish.', '/grillo-prd feedback Another made-up wish.']));
   });
 
+  it('shows the feedback agent still running when the member comes back to the page, instead of starting a second one', async () => {
+    const { content, starts } = await app();
+    await click(titleRow(content()), 'Suggest a change');
+    await send(content(), 'A made-up wish.');
+    await vi.waitFor(() => expect(starts).toHaveLength(1));
+
+    shellNavigateAgain();
+    await vi.waitFor(() => expect(content().querySelector('.prd-view > .prd-views')).not.toBeNull());
+    await click(titleRow(content()), 'Suggest a change');
+
+    expect([
+      (panel(content()) as HTMLElement).querySelector('.agent-tab .agent-terminal') !== null,
+      box(content()).closest('[hidden]') !== null,
+      starts.length,
+    ]).toEqual([true, true, 1]);
+  });
+
   it('opens the running agent full size on its own page', async () => {
     const { content } = await app();
     await click(titleRow(content()), 'Suggest a change');
