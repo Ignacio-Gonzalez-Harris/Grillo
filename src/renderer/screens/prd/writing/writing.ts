@@ -35,7 +35,9 @@ function spinner(): HTMLSpanElement {
   return spin;
 }
 
-const seeAgent = (onSeeAgent: (() => void) | undefined): HTMLElement[] => (onSeeAgent === undefined ? [] : [button(SEE_THE_AGENT, { small: true, onClick: onSeeAgent })]);
+/** "See the agent at work": small in the bar, as the bar's own button; full size in the first version's card. */
+const seeAgent = (onSeeAgent: (() => void) | undefined, small: boolean): HTMLElement[] =>
+  onSeeAgent === undefined ? [] : [button(SEE_THE_AGENT, { small, onClick: onSeeAgent })];
 
 /** The bar above a version that stays open while the next one is written. */
 export function writingBar({ version, progress, onSeeAgent }: WritingOptions): HTMLElement {
@@ -46,7 +48,7 @@ export function writingBar({ version, progress, onSeeAgent }: WritingOptions): H
       element('p', [], [element('strong', [], [`Grillo is writing version ${version}.`]), ...step]),
       element('p', [], [`${KEEP_WORKING} Version ${version - 1} stays open until then.`]),
     ]),
-    ...seeAgent(onSeeAgent),
+    ...seeAgent(onSeeAgent, true),
   ]);
   bar.setAttribute('role', 'status');
   return bar;
@@ -75,7 +77,7 @@ export function firstWritingCard(options: WritingOptions & { everyQuestionAnswer
   heading.id = HEADING_ID;
   const reads = 'Grillo reads all of it and writes the PRD in this project’s own sections.';
   const list = progress === null ? [] : [namedStepList(progress)];
-  const actions = seeAgent(options.onSeeAgent);
+  const actions = seeAgent(options.onSeeAgent, false);
   const card = element('div', ['card', 'stack', 'prd-writing'], [
     element('div', ['row'], [heading, badge('Working…', 'busy')]),
     element('p', ['m0'], [options.everyQuestionAnswered ? `Every question is answered. ${reads}` : reads]),
