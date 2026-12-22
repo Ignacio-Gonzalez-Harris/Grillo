@@ -636,8 +636,30 @@ its map."
 ### The tickets screen
 
 The Tickets tab is where you work through tickets one by one. Its title says "A ticket is a group of questions on one
-topic." It opens the same project the Map tab would, and the ticket it was opened for, or else the first ticket of
-your list. With no ticket yet it says the interview agent has not built the map.
+topic." It opens the same project the Map tab would, and the ticket it was opened for, or else the first ticket with
+you. It never opens somebody else's ticket, or a free one, by itself. With no ticket yet and no agent writing them, it
+says the interview agent has not built the map.
+
+- **Never a blank page.** While the list is read, the page keeps its frame: the title, the search and the filters
+  greyed, grey placeholder rows, and "Loading the tickets…" on the right.
+- **When the first read fails**, one error card says "Grillo could not read the tickets of this project from GitHub."
+  with what to check and one button, **Try again**; what GitHub said is folded under the technical details.
+- **When a later read fails** (an action took, then reading the list again failed; or a read every few seconds), the
+  list read before stays, readable and searchable, for as long as you stay on the page (nothing is stored). An error
+  card above it says the list may be out of date and "It was last read today at 14:02.", with **Try again**. Until a
+  read works, every control that would change something stays in its place, greyed, with "Needs a connection to
+  GitHub." (the title's buttons, the banners' buttons, every button of the open ticket, the form's save button). What
+  you typed in the ticket form stays.
+- **While Grillo writes a new project's first tickets** (an interview agent named after the project runs in its
+  folder), the title says "Grillo is writing them from your idea now.", the list shows the titles written so far
+  ("2 tickets written so far", none opens yet) and the right side says "Grillo is writing the first tickets" with
+  **Watch it work**, which opens the agent's tab. Never an empty list. No sorting banner shows until it is done.
+- **When nothing is with you**, **With you (0)** stays at the top with "Nothing is waiting for you.", no ticket is
+  open, and the right side says so: how many free tickets fit your subjects (or are on other subjects) with **See the
+  free tickets**, which opens the first; with none free, it says "No ticket is free now." and offers nothing.
+- **Keyboard.** The list is one stop for Tab: the arrow keys, Home and End move through the unfolded rows and open
+  each ticket; Enter opens it and goes on with **Answer now** on your own or a free ticket (only opens it otherwise).
+  "/" jumps to the search, except while you type in a field.
 
 - **Sort tickets by subject** sits in the title row beside **Add ticket**. While an open ticket has no subject yet, a
   banner says so instead: "30 tickets are not sorted by subject yet. Sorting reads each ticket and marks whose subject
@@ -662,8 +684,11 @@ your list. With no ticket yet it says the interview agent has not built the map.
   "3 answers written on GitHub are now recorded, on 2 tickets." and names each ticket ("“…” is settled", or "“…” has 2
   of 3 answered"); click a title to open that ticket, × to hide the message. If the agent stopped and none was
   recorded, it says so and offers **Open the agent**; the comments still wait under **Record them**.
-- **A closed project** shows neither banner; **Add ticket** and **Sort tickets by subject** are greyed with "Closed
-  project. Reopen it to add or sort tickets."
+- **A closed project** shows neither banner (the shell's own closed-project banner offers **Reopen project**); every
+  control that would change a ticket keeps its place, greyed, with the one reason "Closed project. Reopen it to make
+  changes.", which a screen reader reads with it: **Add ticket**, **Sort tickets by subject**, and every button of an
+  open ticket (⋯, Send, Take, Give back, Answer now, Change, Undo, the research or prototype start). Reading,
+  searching and filtering still work.
 
 - **The summary line** above the list says "3 with you · 3 you could take · 12 of 30 settled". The total leaves out
   tickets left out of scope and merged ones; these numbers are the same as on Home and on the Tickets pill. Each part

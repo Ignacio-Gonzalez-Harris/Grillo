@@ -741,7 +741,6 @@ describe('the look of the shared building blocks: every block takes it from glas
   /** The screens that still draw their own, older reason line, each with the stylesheet that draws it. */
   const SCREENS_WITH_THEIR_OWN_REASON: Array<[root: string, stylesheet: string]> = [
     ['map-screen', 'screens/map/map.css'],
-    ['tickets-screen', 'screens/tickets/tickets.css'],
     ['meeting', 'screens/meeting/meeting.css'],
   ];
 

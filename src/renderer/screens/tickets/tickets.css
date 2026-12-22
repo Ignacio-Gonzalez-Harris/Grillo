@@ -8,8 +8,9 @@
 .tickets-screen .fill { flex: 1; min-width: 0; }
 .tickets-screen .strong { font-weight: var(--font-weight-strong); }
 .tickets-screen .card > :last-child { margin-bottom: 0; }
-.tickets-screen .reason { margin: 0; font-size: var(--font-size-s); color: var(--color-warning); }
 .tickets-screen h4 { margin: 0; }
+/* A reason under the page's own buttons sits at the right, under the buttons it explains; the line is the shared one (glass.css). */
+.tickets-screen .tk-title-reason { flex-basis: 100%; text-align: right; }
 
 /* ---------- List beside the open ticket ---------- */
 .tickets-screen .split { display: grid; grid-template-columns: var(--size-list-column) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
@@ -19,6 +20,7 @@
 .tickets-screen .tk-list { display: flex; flex-direction: column; padding: 0; max-height: calc(var(--size-terminal-min) * 4.5); }
 .tickets-screen .tk-tools { display: grid; gap: var(--space-2); padding: var(--space-4); border-bottom: var(--border-width) solid var(--color-divider); }
 .tickets-screen .tk-summary, .tickets-screen .tk-showing { margin: 0; }
+.tickets-screen .tk-tools .chip:disabled { background: var(--color-disabled-fill); border-color: var(--color-divider); color: var(--color-text-muted); cursor: not-allowed; }
 /* A part of the summary line narrows the list to what it counts; pressed, it reads bold. */
 .tickets-screen .tk-summary .tk-link[aria-pressed="true"] { font-weight: var(--font-weight-strong); }
 /* "Showing 11 of 80 tickets · Clear filters" under the filter chips. */
@@ -44,6 +46,17 @@
 .tickets-screen .tk-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); font-size: var(--font-size-s); color: var(--color-text-muted); }
 /* A dot between two plain facts on the second line ("1 of 3 answered · taken 2 days ago"); pills and tags need none. */
 .tickets-screen .tk-meta > span:not([class]) + span:not([class])::before { content: "\00B7\00A0\00A0"; content: "\00B7\00A0\00A0" / ""; }
+
+/* Loading: grey placeholder rows in the shape of ticket rows. */
+.tickets-screen .tk-skel { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-2); }
+.tickets-screen .tk-skel span { display: block; height: var(--space-3); border-radius: var(--radius-pill); background: var(--color-disabled-fill); }
+.tickets-screen .tk-skel .w1 { width: 85%; }
+.tickets-screen .tk-skel .w2 { width: 45%; }
+.tickets-screen .tk-skel .w3 { width: 65%; }
+.tickets-screen .tk-skel .w4 { width: 30%; }
+/* A row while the first tickets are being written: its title only, not yet a button. */
+.tickets-screen span.tk-row { cursor: default; }
+.tickets-screen span.tk-row:hover { background: none; }
 
 /* ---------- The open ticket: status line, why it matters, then the questions with their answers ---------- */
 .tickets-screen .tk-card h3 { margin: 0; }
