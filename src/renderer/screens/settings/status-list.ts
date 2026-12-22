@@ -9,7 +9,7 @@ import type { CheckFailure, CheckName, LaptopReport, ToolGuidance } from '../../
 import { agoText, MINUTE_MS } from '../../app/ago';
 import { badge, button, element, errorCard, list, tickBadge, type Content } from '../../theme/components';
 import { copyButton } from '../../theme/copy-button';
-import { isGitHubConnected, runLaptopCheck, type LaptopView } from './laptop-check';
+import { isGitHubConnected, isReady, runLaptopCheck, type LaptopView } from './laptop-check';
 import { outsideLink } from './outside-link';
 
 export const CHECKS: readonly CheckName[] = ['claude', 'gh', 'git'];
@@ -87,7 +87,16 @@ export function rowWords(view: LaptopView, foldProblems = false): Record<CheckNa
   return { claude: toolWord('claude', report), gh: toolWord('gh', report), git: report.git.installed ? 'Installed' : 'Not installed' };
 }
 
-function pillOf(word: RowWord): HTMLElement {
+/**
+ * The ready rule Grillo opens by: the shared rule, and every row really checked, so a check that ran out of time or
+ * found no internet never counts as ready, even where the shared rule alone would pass.
+ */
+export function isCheckedAndReady(view: LaptopView): boolean {
+  return isReady(view) && problemOf(view, true) === null;
+}
+
+/** The pill of a row's word: a tick for a fine row, a spinner while it is checked. */
+export function pillOf(word: RowWord): HTMLElement {
   if (FINE_WORDS.has(word)) return tickBadge(word);
   if (word === 'Checking…') return badge(word, 'busy');
   return word === 'Not checked' ? badge(word) : badge(word, 'warn');

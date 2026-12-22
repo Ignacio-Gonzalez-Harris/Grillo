@@ -9,6 +9,10 @@
 .settings-page .settings-cols > .stack { gap: var(--space-4); align-content: start; }
 .settings-page .card h3, .settings-page .card p { margin: 0; }
 .settings-page .card > .row > .fill { flex: 1; min-width: 0; }
+/* Why a failed start opened Settings (state start-failed); an empty slot leaves no gap. */
+.settings-page .start-reason-slot { display: contents; }
+.settings-page .note { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); border: var(--border-width) solid transparent; background: var(--color-accent-soft); }
+.settings-page .note.warn { background: var(--color-warning-soft); }
 /* A card's own display would win over the attribute otherwise. */
 .settings-page [hidden], .settings-page .field-error:empty { display: none; }
 

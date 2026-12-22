@@ -57,6 +57,8 @@ export interface UpdatePillOptions {
   grillo: GrilloApi;
   /** The agents open now: a restart closes each of them. */
   openAgents(): readonly AgentInfo[];
+  /** The project the header names now, which Grillo opens again after a restart; null when none is open. */
+  openProject?(): string | null;
 }
 
 export interface UpdatePill extends HeaderPart {
@@ -77,17 +79,20 @@ function agentLine(agent: AgentInfo): string {
   return working ? `${shownTitle(agent)}, which is still working` : shownTitle(agent);
 }
 
-/** What the restart confirm box says: each agent the restart closes, by name. */
-function restartText(agents: readonly AgentInfo[]): Content {
+/**
+ * What the restart confirm box says: each agent the restart closes, by name, and that Grillo comes back by itself, on
+ * the open project when there is one (a later start opens where the member left off).
+ */
+function restartText(agents: readonly AgentInfo[], onProject: boolean): Content {
   const count = agents.length;
   return [
     `Restarting closes ${count} ${plural(count, 'agent (AI assistant)', 'agents (AI assistants)')}:`,
     element('ul', [], agents.map((agent) => element('li', [], [agentLine(agent)]))),
-    `What ${plural(count, 'it has', 'they have')} already recorded is kept. Grillo opens again by itself.`,
+    `What ${plural(count, 'it has', 'they have')} already recorded is kept. Grillo opens again by itself${onProject ? ', on this project' : ''}.`,
   ];
 }
 
-export function createUpdatePill({ grillo, openAgents }: UpdatePillOptions): UpdatePill {
+export function createUpdatePill({ grillo, openAgents, openProject = () => null }: UpdatePillOptions): UpdatePill {
   const updates = createUpdatesClient(grillo);
   /** The last update state read; null until one is read, and when none could be used. */
   let status: UpdatesStatus | null = null;
@@ -164,7 +169,7 @@ export function createUpdatePill({ grillo, openAgents }: UpdatePillOptions): Upd
     }
     confirm = openConfirmBox({
       title: `Restart Grillo to install ${version}?`,
-      text: restartText(agents),
+      text: restartText(agents, openProject() !== null),
       cancelLabel: 'Not yet',
       confirmLabel: 'Restart now',
       onConfirm: restartNow,

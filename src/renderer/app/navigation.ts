@@ -8,7 +8,7 @@ import type { HeaderVariant, NavItem, ProjectNavItem, ScreenParams } from './scr
 /** The setup check, which shows the update offer itself (PRD section 4.1 item 4). */
 export const SETUP_CHECK_SCREEN = 'setup-check';
 
-/** The Projects page: where a start with set-up done opens, where set-up's Continue goes and where the project button leads. */
+/** The Projects page: where a start with nothing remembered opens, where set-up's Continue goes and where the project button leads. */
 export const PROJECT_SCREEN = 'projects';
 
 /** The New project steps, and the editor of a project's PRD sections, which the PRD page opens there. */
@@ -59,8 +59,18 @@ export function firstVisitNote(invitedBy: string): ScreenParams {
   return { invitedBy };
 }
 
-/** The screen the shell opens first on a first launch, and on any start whose checks do not all pass. */
+/** The screen the shell opens first on a first launch. */
 export const START_SCREEN = SETUP_CHECK_SCREEN;
+
+/**
+ * A note for Settings: a later start found something not fine and opened it. Settings then says why above its list,
+ * and Grillo goes on to where the member left off once every row is fine.
+ */
+export const FAILED_START_NOTE: ScreenParams = { startCheck: 'failed' };
+
+export function isFailedStart(params: ScreenParams): boolean {
+  return params['startCheck'] === FAILED_START_NOTE['startCheck'];
+}
 
 /** The screen an agent's tab opens, with `{ agentId }`. */
 export const AGENT_SCREEN = 'agent-tab';

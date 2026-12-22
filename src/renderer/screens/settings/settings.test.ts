@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import type { GrilloApi } from '../../../shared/ipc';
 import type { GitStatus, IdentityResult, LaptopDetails, LaptopReport, ToolStatus } from '../../../shared/tools';
 import type { UpdatesStatus } from '../../../shared/updates';
-import type { ShellContext } from '../../app/screens';
+import { FAILED_START_NOTE } from '../../app/navigation';
+import type { ScreenParams, ShellContext } from '../../app/screens';
 import * as settings from './index';
 
 // Made-up tool results and a made-up member.
@@ -95,10 +96,10 @@ const flush = async () => {
 };
 
 let unmount: (() => void) | undefined;
-async function open(grillo: GrilloApi, shell: Partial<ShellContext> = {}): Promise<HTMLElement> {
+async function open(grillo: GrilloApi, shell: Partial<ShellContext> = {}, params: ScreenParams = {}): Promise<HTMLElement> {
   const el = document.createElement('main');
   document.body.append(el);
-  unmount = settings.mount(el, {}, { grillo, navigate: vi.fn(), ...shell } as unknown as ShellContext);
+  unmount = settings.mount(el, params, { grillo, navigate: vi.fn(), ...shell } as unknown as ShellContext);
   await flush();
   return el;
 }
@@ -314,6 +315,93 @@ describe('Settings page: This laptop', () => {
     await flush();
     expect(copied).toHaveBeenCalledWith(details().text);
     expect(tech.textContent).toContain('Copied.');
+  });
+});
+
+describe('Settings page: opened by a later start that was not ready', () => {
+  const NOTHING_LOST = 'Nothing is lost: your answers are kept on GitHub.';
+  const reason = (el: HTMLElement) => el.querySelector('.start-reason');
+  const openAfterFailedStart = (grillo: GrilloApi, continueStart = vi.fn()) => open(grillo, { continueStart }, FAILED_START_NOTE);
+
+  it.each<[string, Partial<LaptopReport>, string, string]>([
+    ['GitHub signed out', { gh: signedOut('gh auth login'), githubReach: 'not-checked' }, 'GitHub is not connected any more.', 'Grillo opens your projects again when it is.'],
+    ['Claude Code missing', { claude: missing(CLAUDE_URL) }, 'Claude Code is not installed any more.', 'Grillo opens your projects again when it is.'],
+    ['Git missing', { git: NO_GIT }, 'Git is not installed any more.', 'Grillo opens your projects again when it is.'],
+    [
+      'two rows not fine',
+      { claude: signedOut('claude auth login'), git: NO_GIT },
+      'Claude Code is not connected and Git is not installed any more.',
+      'Grillo opens your projects again when they are.',
+    ],
+    [
+      'all three rows not fine',
+      { claude: missing(CLAUDE_URL), gh: missing(GH_URL), githubReach: 'not-checked', git: NO_GIT },
+      'Claude Code is not installed, GitHub is not installed and Git is not installed any more.',
+      'Grillo opens your projects again when they are.',
+    ],
+  ])('says in one sentence above the list what is not fine when %s', async (_case, change, what, then) => {
+    const continueStart = vi.fn();
+    const el = await openAfterFailedStart(fakeGrillo({ 'tools:details': () => details({ ...FINE, ...change }) }).grillo, continueStart);
+
+    expect(reason(el)?.textContent).toBe(`${what} ${then} ${NOTHING_LOST}`);
+    expect(reason(el)?.querySelector('strong')?.textContent).toBe(what);
+    expect(reason(el)?.getAttribute('role')).toBe('alert');
+    // Above the list, under the title.
+    expect((reason(el)?.compareDocumentPosition(card(el, 'This laptop')) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(buttons(card(el, 'This laptop')).map((each) => each.textContent)).toEqual(['Check again', 'Copy']);
+    expect(continueStart).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, Handler, string, string]>([
+    ['there is no internet', () => details({ ...FINE, githubReach: 'unreachable' }), 'Grillo cannot reach GitHub.', 'No internet connection. Grillo needs it to check GitHub.'],
+    ['the check itself failed', refused(), 'Grillo could not check this laptop.', 'Grillo could not check this laptop.'],
+    [
+      'a check ran out of time',
+      () => details({ ...FINE, failures: [{ check: 'git', command: 'git --version' }] }),
+      'Grillo could not check this laptop.',
+      'Grillo could not check this laptop.',
+    ],
+  ])('shows the error card of the set-up page with its own sentence when %s', async (_case, answer, what, happened) => {
+    const continueStart = vi.fn();
+    const el = await openAfterFailedStart(fakeGrillo({ 'tools:details': answer }).grillo, continueStart);
+
+    expect(reason(el)?.querySelector('strong')?.textContent).toBe(what);
+    expect(reason(el)?.textContent).toContain(NOTHING_LOST);
+    expect(card(el, 'This laptop').querySelector('.error-card, [role="alert"]')?.textContent).toContain(happened);
+    expect(rows(el).map(([, state]) => state)).toEqual(['Not checked', 'Not checked', 'Not checked']);
+    expect(continueStart).not.toHaveBeenCalled();
+  });
+
+  it('goes on by itself once Check again finds every row fine, keeping the sentence while it checks', async () => {
+    const continueStart = vi.fn();
+    const check = deferred<LaptopDetails>();
+    const fake = fakeGrillo({ 'tools:details': () => details({ ...FINE, gh: signedOut('gh auth login'), githubReach: 'not-checked' }) });
+    const el = await openAfterFailedStart(fake.grillo, continueStart);
+
+    fake.answer('tools:details', () => check.promise);
+    buttonNamed(el, 'Check again').click();
+    await flush();
+    expect(reason(el)?.querySelector('strong')?.textContent).toBe('GitHub is not connected any more.');
+    expect(continueStart).not.toHaveBeenCalled();
+
+    check.resolve(details());
+    await flush();
+    expect(continueStart).toHaveBeenCalledTimes(1);
+    expect(reason(el)).toBeNull();
+  });
+
+  it('says nothing about a start and never goes on when the member opened it themselves', async () => {
+    const continueStart = vi.fn();
+    const el = await open(fakeGrillo({ 'tools:details': () => details({ ...FINE, githubReach: 'unreachable' }) }).grillo, { continueStart });
+
+    expect(reason(el)).toBeNull();
+    // Without a failed start, no internet stays the GitHub row's own help line, as before.
+    expect(rows(el)[1][2]).toBe('Grillo could not reach GitHub. Check that this laptop is online, then press Check again.');
+    unmount?.();
+
+    const fine = await open(fakeGrillo().grillo, { continueStart });
+    expect(reason(fine)).toBeNull();
+    expect(continueStart).not.toHaveBeenCalled();
   });
 });
 

@@ -18,8 +18,11 @@ export interface LaptopCard extends Card {
   dispose(): void;
 }
 
-/** Starts the check as soon as it is made; `onChange` hears every view. */
-export function createLaptopCard(grillo: GrilloApi, onChange: (view: LaptopView) => void): LaptopCard {
+/**
+ * Starts the check as soon as it is made; `onChange` hears every view. `foldProblems` as the status list's own option:
+ * after a failed start, no internet and a failed check show the error card of the set-up page.
+ */
+export function createLaptopCard(grillo: GrilloApi, onChange: (view: LaptopView) => void, { foldProblems = false } = {}): LaptopCard {
   const laptop = card('This laptop');
   const text = element('pre', []);
   const copy = copyButton('Copy', () => text.textContent ?? '');
@@ -27,6 +30,7 @@ export function createLaptopCard(grillo: GrilloApi, onChange: (view: LaptopView)
 
   const statusList = createStatusList(grillo, {
     note: 'Grillo checks again each time it opens.',
+    foldProblems,
     onChange(view) {
       laptop.setPill(laptopPill(view));
       // The details of the check before stay readable while the next one runs.

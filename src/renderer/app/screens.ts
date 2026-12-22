@@ -50,6 +50,12 @@ export interface ShellContext {
    * member left the screen is ignored. Optional as `setHeader` is.
    */
   showTicket?(ticket: number | null): void;
+  /**
+   * Goes on from Settings, opened by a later start that found something not fine, to where the member left off: called
+   * once every row is fine. Does nothing on any other screen, or once the member left this one. Optional as
+   * `setHeader` is.
+   */
+  continueStart?(): void;
   /** Opens Help on "How Grillo works", beside the page. Optional as `setHeader` is. */
   openHelp?(): void;
   /**

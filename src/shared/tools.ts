@@ -100,10 +100,23 @@ export type IdentityFailure = 'not-installed' | 'signed-out' | 'failed';
 /** The identity as it crosses IPC: an error class would lose its type on the way to the renderer. */
 export type IdentityResult = { ok: true; identity: GitHubIdentity } | { ok: false; reason: IdentityFailure };
 
+/** How one row came out, by the ready rule above: fine, not installed, or installed but not connected (Git is never). */
+export type RowCheckState = 'fine' | 'not-installed' | 'not-connected';
+
+/** One row of the laptop check, told the moment its own check finishes, before the whole report is ready. */
+export interface RowChecked {
+  check: CheckName;
+  state: RowCheckState;
+}
+
 declare module './ipc' {
   interface InvokeChannels {
     'tools:check': { request: CheckToolsOptions; response: LaptopReport };
     'tools:details': { request: void; response: LaptopDetails };
     'tools:identity': { request: void; response: IdentityResult };
+  }
+  interface EventChannels {
+    /** Sent for each row of every check main runs (a check answered from the short cache sends none). */
+    'tools:row-checked': RowChecked;
   }
 }

@@ -10,8 +10,8 @@ import type { CheckName } from '../../../shared/tools';
 import { PROJECT_SCREEN } from '../../app/navigation';
 import type { ShellContext } from '../../app/screens';
 import { button, element, loadingLine, pageTitle, TICK } from '../../theme/components';
-import { isReady, type LaptopView } from '../settings/laptop-check';
-import { CHECKS, createStatusList, NAMES, rowWords, type RowWord } from '../settings/status-list';
+import type { LaptopView } from '../settings/laptop-check';
+import { CHECKS, createStatusList, isCheckedAndReady, NAMES, rowWords, type RowWord } from '../settings/status-list';
 import { readSetupFinished, storeSetupFinished } from './setup-finished';
 import { createSpeechLine } from './speech-line';
 
@@ -89,7 +89,7 @@ export function mountSetupCheck(container: HTMLElement, shell: ShellContext): ()
     const words = rowWords(view, true);
     const reached = view.phase === 'done' && words.claude !== 'Not checked';
     // A check that ran out of time leaves every row unticked, even when the shared rule alone would pass.
-    const ready = isReady(view) && reached;
+    const ready = isCheckedAndReady(view);
     // The page's main action gives way to "Try again" while an error card stands.
     const problem = view.phase === 'failed' || (view.phase === 'done' && !reached);
     open.disabled = !ready;
