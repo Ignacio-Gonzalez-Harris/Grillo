@@ -690,6 +690,8 @@ describe('the Map: acting on fog and left-out items', () => {
     await leaveOut(page(), FOG, '');
 
     expect(text(failedNote(page()))).toBe('The map is done, but Grillo could not start the PRD writer: git pull failed: could not read from the remote. Try again');
+    // The topic did leave Fog, so its strip offers the way back all the same.
+    expect(text(page().querySelector('.undo-strip'))).toBe(`“${FOG}” is left out of scope. Bring back ×`);
     const writes = vi.spyOn(store, 'updateMap');
     writes.mockClear();
     const tryAgain = buttonNamed(failedNote(page()) as HTMLElement, 'Try again') as HTMLButtonElement;

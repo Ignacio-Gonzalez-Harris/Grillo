@@ -257,13 +257,14 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
   }
 
   /**
-   * The topic moves to Out of scope, then the PRD writer starts when that got the map done; the strip then offers
-   * "Bring back" for ten seconds. Pressed again, the move is not written twice and still says whether the map is done.
+   * The topic moves to Out of scope, and the strip offers "Bring back" for ten seconds; then the PRD writer starts
+   * when that got the map done. Pressed again, the move is not written twice and still says whether the map is done.
    */
   function leaveOut(pending: FogLeftOut): Promise<void> {
     return act(async (project) => {
-      if ((await leaveFogOut(store, pending)).mapDone) await startPrd(project);
+      const { mapDone } = await leaveFogOut(store, pending);
       showLeftOut(pending);
+      if (mapDone) await startPrd(project);
     });
   }
 

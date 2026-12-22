@@ -8,6 +8,7 @@
 .map-screen .fill { flex: 1; min-width: 0; }
 .map-screen .grow { flex: 1; min-width: 0; }
 .map-screen .nowrap { white-space: nowrap; }
+.map-screen .full { flex-basis: 100%; }
 .map-screen .card > :last-child { margin-bottom: 0; }
 
 /* A button that reads as a link: every number, settled line and "Show all" that opens another page. */
