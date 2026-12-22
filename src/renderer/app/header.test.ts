@@ -437,8 +437,8 @@ describe('the header: the window drag area', () => {
     const region = (el: Element) => getComputedStyle(el).getPropertyValue('app-region');
 
     expect(region(header(root))).toBe('drag');
-    // The project button, Close, "N need you", Help and Settings.
-    expect([...header(root).querySelectorAll('button')].map(region)).toEqual(['no-drag', 'no-drag', 'no-drag', 'no-drag', 'no-drag']);
+    // The project button, Close, "N need you", the update pill, Help and Settings.
+    expect([...header(root).querySelectorAll('button')].map(region)).toEqual(['no-drag', 'no-drag', 'no-drag', 'no-drag', 'no-drag', 'no-drag']);
     expect(getComputedStyle(headerButton(root, 'Close')).display).toBe('none');
   });
 

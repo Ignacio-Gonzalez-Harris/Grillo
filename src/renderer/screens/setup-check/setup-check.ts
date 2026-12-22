@@ -1,6 +1,7 @@
 /**
  * The setup check screen (PRD section 4.1 and section 5 screen 1; prototype `screen-setup-check`): are Claude Code and
- * `gh` installed and signed in, who the member is on GitHub, what to do about anything missing, and the update card.
+ * `gh` installed and signed in, who the member is on GitHub and what to do about anything missing. A newer Grillo is
+ * offered by the update pill in the header, never here.
  */
 import './setup-check.css';
 import { button } from '../../theme/components';
@@ -10,7 +11,6 @@ import { el } from './dom';
 import { anyToolMissing, isAllGreen, offersCheckAgain, renderRequirements, type CheckView } from './requirements';
 import { runSetupCheck } from './run-check';
 import { storeSetupFinished } from './setup-finished';
-import { createUpdateCard, type UpdateCard } from './update-card';
 
 /** Where Continue goes once every row is green. */
 export const NEXT_SCREEN = PROJECT_SCREEN;
@@ -26,9 +26,6 @@ export function mountSetupCheck(container: HTMLElement, shell: ShellContext): ()
 
   let disposed = false;
   let view: CheckView = { phase: 'checking' };
-  /** The update card joins the screen once the first check has finished, as in the prototype's states. */
-  let cardShown = false;
-  const card: UpdateCard = createUpdateCard(grillo);
 
   function finishSetup(): void {
     void storeSetupFinished(grillo);
@@ -53,7 +50,6 @@ export function mountSetupCheck(container: HTMLElement, shell: ShellContext): ()
     const parts: HTMLElement[] = [];
     if (note) parts.push(el('p', 'note err', [note]));
     parts.push(renderRequirements(view));
-    if (cardShown) parts.push(card.root);
     parts.push(actionRow());
     root.replaceChildren(...parts);
   }
@@ -64,7 +60,6 @@ export function mountSetupCheck(container: HTMLElement, shell: ShellContext): ()
     const next = await runSetupCheck(grillo, force);
     if (disposed) return;
     view = next;
-    cardShown = true;
     render();
   }
 
@@ -72,6 +67,5 @@ export function mountSetupCheck(container: HTMLElement, shell: ShellContext): ()
 
   return () => {
     disposed = true;
-    card.dispose();
   };
 }
