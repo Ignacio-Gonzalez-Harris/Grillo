@@ -325,6 +325,109 @@ describe('agent runtime', () => {
       expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
     });
 
+    describe('when its screen is redrawn after a resize (its tab opened for the first time, the window resized)', () => {
+      /** Claude Code draws its whole screen again at the new size: the same words, nothing asked. */
+      const REDRAW = `\x1b[2J\x1b[H Sample closing words.${READY_PROMPT}`;
+
+      it.each([
+        ['finished', true, { state: 'finished', asks: undefined, waiting: true }],
+        ['needs you', false, { state: 'needs-you', asks: 'text', waiting: true }],
+      ] as const)('still reads %s through the redraw and after it, and a finished file stays', async (_what, finishedFirst, before) => {
+        const { pty, says, sayFinished, goQuiet, finishedFile, runtime, id, lists } = await agentIn();
+        pty.print(READY_PROMPT);
+        if (finishedFirst) sayFinished();
+        goQuiet();
+        expect(says()).toEqual(before);
+        const announced = lists.length;
+
+        runtime.resize(id, 100, 40);
+        pty.print(REDRAW);
+        vi.advanceTimersByTime(WAITING_AFTER_MS - 1);
+        pty.print(READY_PROMPT);
+        expect(says()).toEqual(before);
+        goQuiet();
+
+        expect(says()).toEqual(before);
+        expect(existsSync(finishedFile)).toBe(finishedFirst);
+        expect(lists.length).toBe(announced);
+      });
+
+      it('needs the person once the redrawn screen shows a choice beside its finished file', async () => {
+        const { pty, says, sayFinished, goQuiet, runtime, id } = await agentIn();
+        pty.print(READY_PROMPT);
+        sayFinished();
+        goQuiet();
+
+        runtime.resize(id, 100, 40);
+        pty.print(NUMBERED_LIST);
+        goQuiet();
+
+        expect(says()).toEqual({ state: 'needs-you', asks: 'choice', waiting: true });
+      });
+
+      it.each([
+        ['the redraw has gone quiet', true],
+        ['a resize that drew nothing has been quiet as long', false],
+      ])('works again on output once %s, as on any new output', async (_what, redrawn) => {
+        const { pty, says, sayFinished, goQuiet, finishedFile, runtime, id } = await agentIn();
+        pty.print(READY_PROMPT);
+        sayFinished();
+        goQuiet();
+        runtime.resize(id, 100, 40);
+        if (redrawn) pty.print(REDRAW);
+        goQuiet();
+
+        pty.print('Sample new output.');
+
+        expect(says()).toEqual({ state: 'working', asks: undefined, waiting: false });
+        expect(existsSync(finishedFile)).toBe(false);
+      });
+
+      it.each([
+        ['types a message and sends it', (runtime: AgentRuntime, id: string) => runtime.keystrokes(id, 'Sample next request\r')],
+        ['presses Ctrl+C', (runtime: AgentRuntime, id: string) => runtime.keystrokes(id, '\x03')],
+        ['has Grillo type for them', (runtime: AgentRuntime, id: string) => runtime.write(id, 'Sample control line')],
+      ])('works again on the output that follows when the member %s after the resize', async (_what, act) => {
+        const { pty, says, sayFinished, goQuiet, finishedFile, runtime, id } = await agentIn();
+        pty.print(READY_PROMPT);
+        sayFinished();
+        goQuiet();
+        runtime.resize(id, 100, 40);
+
+        act(runtime, id);
+        pty.print('Sample answer.');
+
+        expect(says()).toEqual({ state: 'working', asks: undefined, waiting: false });
+        expect(existsSync(finishedFile)).toBe(false);
+      });
+
+      it('keeps the redraw a redraw when only a focus report or an arrow key reaches it', async () => {
+        const { pty, says, sayFinished, goQuiet, runtime, id } = await agentIn();
+        pty.print(READY_PROMPT);
+        sayFinished();
+        goQuiet();
+
+        runtime.resize(id, 100, 40);
+        runtime.keystrokes(id, '\x1b[I');
+        runtime.keystrokes(id, '\x1b[A');
+        pty.print(REDRAW);
+
+        expect(says()).toEqual({ state: 'finished', asks: undefined, waiting: true });
+      });
+
+      it('changes nothing for a working agent: it goes quiet as usual', async () => {
+        const { pty, says, runtime, id } = await agentIn();
+        pty.print('Sample work.');
+        runtime.resize(id, 100, 40);
+        pty.print(REDRAW);
+        vi.advanceTimersByTime(WAITING_AFTER_MS - 1);
+        expect(says().state).toBe('working');
+        vi.advanceTimersByTime(1);
+
+        expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+      });
+    });
+
     describe('when the member writes to it while it works', () => {
       /** The member's follow-up reaches the agent while it prints: typed in its terminal, or sent from the message box. */
       const followUps = [

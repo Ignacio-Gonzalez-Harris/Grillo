@@ -166,6 +166,12 @@ interface RunningAgent {
    * prompt. A choice in between settles nothing, since answering it leaves the message queued.
    */
   owesAnswer: boolean;
+  /**
+   * The quiet agent's terminal was resized and nothing the member did has reached it since: Claude Code draws its whole
+   * screen again at the new size, and that output, until the agent next goes quiet, is a redraw, not work. A redraw alone
+   * never takes a finished agent's word back (issue 265).
+   */
+  redrawing: boolean;
   /** What waits on the agent's output: typed text's echo (the first message's, each sent message's), a menu closing. */
   outputWaits: Set<OutputWait>;
   waitingTimer: ReturnType<typeof setTimeout> | undefined;
@@ -188,6 +194,14 @@ const CONTROL_CHARACTERS = /[\x00-\x1f\x7f]/g;
 /** Whether the input types something into Claude Code's input box: anything but escape sequences and control keys. */
 function typesText(input: string): boolean {
   return input.replace(ESCAPE_SEQUENCE, '').replace(CONTROL_CHARACTERS, '') !== '';
+}
+
+/**
+ * Whether the input does something to the agent: anything but escape sequences (a focus report, an arrow key), which
+ * the terminal view sends without the member asking the agent for anything. A lone Esc counts: it closes a menu.
+ */
+function actsOnAgent(input: string): boolean {
+  return input.replace(ESCAPE_SEQUENCE, '') !== '';
 }
 
 function showsPrompt(output: string): boolean {
@@ -397,12 +411,18 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
   /**
    * New output: the agent works, and counts as quiet once WAITING_AFTER_MS pass with no more of it. Quiet with a
    * choice menu on its screen it asks for a choice; at its plain prompt it has finished if it said so, else it asks
-   * for text.
+   * for text. Output while its screen is redrawn (`redrawing`) is no work: only the wait for quiet starts again.
    */
   function restartWaitingTimer(agent: RunningAgent): void {
-    if (resumeWork(agent.info)) announce();
+    if (!agent.redrawing && resumeWork(agent.info)) announce();
+    restartQuietWait(agent);
+  }
+
+  /** Counts WAITING_AFTER_MS from now; then the agent is quiet, its redraw over, and its state is read afresh. */
+  function restartQuietWait(agent: RunningAgent): void {
     clearTimeout(agent.waitingTimer);
     agent.waitingTimer = setTimeout(() => {
+      agent.redrawing = false;
       const choiceOpen = menuOnScreen(agent.screen, agent);
       const owesAnswer = agent.owesAnswer;
       // Answering a choice leaves a queued follow-up queued: only a quiet at the plain prompt settles what is owed.
@@ -432,6 +452,7 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
    * that comes before Claude Code's prompt has first appeared, answers a question and is no message at all.
    */
   function noteMemberInput(agent: RunningAgent, text: string): void {
+    if (actsOnAgent(text)) agent.redrawing = false;
     if (agent.awaitingPrompt || menuOnScreen(agent.screen, agent)) return;
     text.split(ENTER).forEach((piece, at) => {
       if (at > 0) sendMessage(agent);
@@ -461,6 +482,7 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       awaitingPrompt: true,
       inputBegunWhileWorking: undefined,
       owesAnswer: false,
+      redrawing: false,
       outputWaits: new Set(),
       waitingTimer: undefined,
       readiness: readiness(),
@@ -509,6 +531,7 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
     return new Promise((resolve, reject) => {
       const agent = find(id);
       assertSendableMessage(text);
+      agent.redrawing = false;
       // A sent message is text for the input box: a menu on the screen is dismissed before it is typed.
       beginMessage(agent);
       const entered = (): void => {
@@ -614,6 +637,11 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       const agent = find(id);
       if (!isTerminalDimension(cols) || !isTerminalDimension(rows)) {
         throw new Error(`Invalid terminal size: ${cols} columns by ${rows} rows`);
+      }
+      // A working agent's output is work whatever its size; a quiet one's, until it is quiet again, is a redraw.
+      if (!isWorking(agent.info)) {
+        agent.redrawing = true;
+        restartQuietWait(agent);
       }
       agent.pty.resize(cols, rows);
     },
