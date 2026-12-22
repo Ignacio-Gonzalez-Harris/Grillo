@@ -1,0 +1,56 @@
+{
+  "run_id": "Grillo-20261222-074745-1c90",
+  "issue": 325,
+  "title": "Say what should change beside the document, settle a statement without a source, finish up",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 414,
+  "merged_at": "2026-12-22T10:29:40Z",
+  "merge_commit": "75897b7bdc79f001ff7a3f4b2f56468ac622f368",
+  "seam": "src/renderer/screens/prd/suggest/",
+  "story": "The PRD page's Suggest a change now opens as a panel beside the document instead of a separate tab. It can quote a selected sentence or a statement without a source (Confirm it… / Remove it…), and Send gives the feedback agent the quote and the words as one line. The panel shows the agent as a terminal or as the chat view, whichever was chosen at start-up. A strip above the text and a list at its end count the version's [no source] marks. Finish up is a personal 4-step checklist: its ticks are kept on this laptop per version, and it never holds a control.",
+  "checks": [
+    {
+      "key": "panel-empty",
+      "criterion": "Panel opens with an empty box from the title row; the document can still be scrolled and read beside it",
+      "steps": "Open a project's PRD (latest version), press Suggest a change in the title row, then scroll the page",
+      "expected": "A Suggest a change panel at the right with an empty box and no agent started; the document scrolls while the panel stays in view"
+    },
+    {
+      "key": "panel-quote",
+      "criterion": "Panel opens with a quote from a selection and sends one message",
+      "steps": "Select words of a statement, press 'Suggest a change to this', type a wish over two lines that contains double quotes, press Enter",
+      "expected": "The panel quotes the words with their section; the agent receives one line: /grillo-prd feedback About this sentence in “<section>”: “<words>” <wish>"
+    },
+    {
+      "key": "settle",
+      "criterion": "Confirm it… and Remove it… send one message quoting the statement",
+      "steps": "Press a 'no source' chip, then Remove it… on its card, then Send; then press Confirm it… in 'Statements without a source' at the end of the text and Send",
+      "expected": "Each time the box holds the quoted statement and the remove or confirm wish; the agent receives each as one line, and the second goes to the agent already running"
+    },
+    {
+      "key": "counts",
+      "criterion": "The strip and the list show the same count as the version's [no source] marks and disappear at zero",
+      "steps": "Open a version with two [no source] marks, then one with none",
+      "expected": "'To improve this PRD: 2 statements have no source' and 'Statements without a source (2)'; on the version with none, neither is shown (the strip stays only while there are weak areas)"
+    },
+    {
+      "key": "finish-up",
+      "criterion": "Finish up ticks Read and Export per version, never disables a control, and step 4 opens People",
+      "steps": "Tick 'I have read it', export the version from step 3, switch to an older version, then press 'Go to project settings'",
+      "expected": "'2 of 4 done' with step 3 'Saved to Downloads' and no control disabled; the older version shows its own ticks; People opens"
+    },
+    {
+      "key": "held",
+      "criterion": "On an older version and on a closed project the panel's openers are disabled with one reason",
+      "steps": "Open an older version; then close the project and open the latest version",
+      "expected": "Suggest a change, Remove it…, Confirm it… and the selection button are disabled, all pointing to one reason line"
+    },
+    {
+      "key": "chat-view",
+      "criterion": "With the chat view chosen at start-up, the panel shows the chat view",
+      "steps": "Start Grillo with GRILLO_AGENT_RUNTIME=chat, open the PRD, Suggest a change, type a wish and Send",
+      "expected": "The panel shows the chat view with the message, not a terminal; Open full size opens the agent's page"
+    }
+  ],
+  "no_qa_reason": null
+}

@@ -1,0 +1,48 @@
+{
+  "run_id": "Grillo-20261222-074745-1c90",
+  "issue": 325,
+  "title": "Say what should change beside the document, settle a statement without a source, finish up",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T07:47:45Z",
+  "finished_at": "2026-12-22T10:29:48Z",
+  "outcome": "merged",
+  "pr": 414,
+  "summary": "Suggest a change opens as a panel beside the PRD: it quotes a selected sentence or a statement without a source (Confirm it… / Remove it…) and sends quote and wish to the feedback agent as one message; a strip and a list count the [no source] marks; Finish up is a personal four-step checklist that never holds a control.",
+  "agents": [
+    {
+      "name": "dev-325",
+      "model": "opus",
+      "tokens_total": 223912,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-325-r1",
+      "model": "opus",
+      "tokens_total": 181766,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-325-r2",
+      "model": "opus",
+      "tokens_total": 132273,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 8897,
+    "review_seconds": 565,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "The dev phase took about 2.4 hours (8,636 seconds), most of it trying the panel in the real app in both agent views with a stand-in agent."
+  ],
+  "lessons_learned": [
+    "When a fix hides a part on older versions, re-check every test that opened an older version to prove that part: it may now pass for the wrong reason."
+  ],
+  "deferred": []
+}
