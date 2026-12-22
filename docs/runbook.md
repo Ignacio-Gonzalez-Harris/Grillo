@@ -32,7 +32,7 @@ and the screen below it.
   - **Tickets** carries the number of open tickets that are with you (taken by you or sent to you), and nothing at zero
     or when GitHub cannot be read. It is read when a project opens, when you open a page of the row, and on Refresh.
     Home shows the same number: both come from one reading of the project.
-  - **Meeting**, once its page exists, says "Live" with a red dot while this project's meeting is recorded, and a grey
+  - **Meeting** says "Live" with a red dot while this project's meeting is recorded, and a grey
     "Open" while the meeting is open and nothing is recorded.
   - **People** says "2 new" while people joined since you last opened that page on this laptop. Someone who is only
     invited does not count until they join, and there is no pill when GitHub cannot be read.
@@ -1059,29 +1059,47 @@ drive it by typing the protocol messages (`resources/skills/README.md`).
 
 ### Starting a meeting
 
-The host starts a live session from the **Map** tab: **Start meeting** sits in the Tickets card's header, beside Add
-ticket and Run tagging round.
+A meeting starts from the **Meeting** page, its own item in the project's navigation row (the Map has no Start
+meeting button any more). With no meeting running in the project the page is the start page:
 
-- **Pressing it** starts a grilling agent in the project folder that types `/grillo-meeting`, named "Interview · Live
-  session", and opens its tab, where the meeting panel shows (below).
-- **One meeting agent at a time:** while this project's meeting agent is running, Start meeting opens its tab
-  instead of starting a second one. Once that agent has stopped, it starts a new one.
-- **Another project's meeting running:** the laptop runs one live session at a time, so while another project's
-  meeting agent runs, Start meeting opens nothing and starts nothing. A note under the Tickets header says "A live
-  session of `<owner>/<repo>` is running on this laptop, and Grillo runs one live session at a time. To start one
-  for this project, end that session first: type /exit in each of its grilling agent tabs, or quit Grillo."
-  **Open that session** opens that meeting's tab, whose title bar names its project. Agent tabs have no close
-  control: typing `/exit` in a terminal agent's tab (the default runtime) ends its Claude Code and the tab goes away,
-  and the session ends with its last meeting agent. Quitting Grillo stops every agent, whatever the runtime.
-- **A closed (archived) project** shows no Start meeting button; Reopen brings it back.
-- **While the engine builds the map** the Tickets card has no header row, so there is no Start meeting either.
-- **Developers:** `npx vitest run src/renderer/screens/map/map.test.ts -t "starting a live meeting"` runs the button
-  against the real agent runtime, live session and meeting panel, with fake terminals and the in-memory store.
+- **The bar** at the top always says whether anything records: "Not recording · no meeting is running in this
+  project" in neutral grey; red "Recording", with the time recorded so far counting on and the sound source ("People
+  in this room" or "People on a call"), while a meeting records; dark "Not recording · paused at 10:15" (or "the
+  microphone stopped at …") with the time recorded when it is paused or stopped by itself. While this project's
+  meeting runs, **Go to the meeting** on the bar opens its meeting agent's tab.
+- **Answer together** says what a meeting is in four lines, that sound is turned into text on this laptop and not
+  kept while the text is saved in the project, and offers one button: **Start a meeting**.
+- **Pressing it** (for now, until the get-ready checklist arrives) starts a grilling agent in the project folder that
+  types `/grillo-meeting`, named "Interview · Live session", and opens its tab, where the meeting panel shows (below).
+  While this project's meeting agent runs, it opens that agent's tab instead of starting a second one.
+- **Tickets not sorted by subject** (an open ticket with no subject that is not marked open to anyone, the rule of the
+  Tickets page's banner): pressing Start a meeting first says "The tickets are not sorted by subject yet." with
+  **Start anyway** (goes on as above) and **Sort tickets by subject first** (starts the sorting agent and opens
+  Tickets, where its work shows).
+- **Tickets still being built:** the button stays in its place, greyed out, with the reason under it ("Grillo is still
+  building the tickets from your idea. A meeting can start when they are ready.") and **Watch it work**, which opens
+  the agent building them when it runs on this laptop.
+- **A meeting running in another project:** Grillo runs one meeting at a time on this laptop, so the bar names that
+  project before any click, the button is greyed out with "A meeting is running in `<project>`. Grillo runs one
+  meeting at a time on this laptop.", and two buttons lead out: **Go to that meeting** opens its meeting agent's tab,
+  and **End that meeting…** asks in a confirm box first; End that meeting then stops its recording, ends the meeting
+  (its transcript saved in that project) and stops its meeting agents. Cancel changes nothing.
+- **A closed project:** the button is greyed out with "Closed project. Reopen it to hold a meeting."; a screen reader
+  reads that reason with the button.
+- **Earlier meetings** lists every stored meeting of the project, newest first, as "Meeting 2 · 21 Oct 2026" with the
+  people who were there (their name on GitHub, else their GitHub name). With none it says "None yet. After a meeting,
+  it is listed here with its date and the people who were there." The meeting running now is not listed.
+- **Leaving the page never stops a meeting.** The recording, its clock and the meeting agents live in the window's
+  meeting controller, not in the page: open Tickets or any other page during a meeting and come back, and the bar's
+  clock has counted on, the transcript has grown and the agents still run.
+- **Developers:** `npx vitest run src/renderer/screens/meeting/meeting.test.ts -t "the Meeting page"` runs the page
+  against the real agent runtime, meeting and meeting panel, with fake terminals, a fake microphone and the in-memory
+  store; `meeting-controller.test.ts` and `start-data.test.ts` beside it cover the controller and the page's rules.
 
 ### The meeting panel
 
 The meeting screen sits on a meeting agent's own tab (a grilling agent started with `/grillo-meeting`); there is no
-separate session screen. **Start meeting** on the Map tab starts one (see Starting a meeting, above).
+separate session screen. **Start a meeting** on the Meeting page starts one (see Starting a meeting, above).
 
 - **Opening the tab** starts the live session for the project if none is running, ticks the host present, and once
   the agent has gone quiet after starting types `session: <session file>` and `present: <host>` into it (and

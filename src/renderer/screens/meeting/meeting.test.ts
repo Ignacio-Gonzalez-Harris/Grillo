@@ -41,7 +41,14 @@ import {
   SOURCE_LOCKED,
   USE_IT_HINT,
 } from './controls-panel';
-import { createMeetingAgents, MEETING_COMMAND, startMeetingAgent } from './meeting-agents';
+import { agentTitle } from '../../../shared/agents';
+import { TAGGING_COMMAND, TAGGING_TITLE } from '../map/agents';
+import * as ticketsScreen from '../tickets/index';
+import { meetingScreen } from './index';
+import { createMeetingAgents, MEETING_AGENT_TITLE, MEETING_COMMAND, startMeetingAgent } from './meeting-agents';
+import { createMeetingController } from './meeting-controller';
+import { END_THAT, GO_TO_THAT, NO_EARLIER, NOT_RUNNING, PURPOSE, SORT_FIRST, START_ANYWAY, START_LABEL, WATCH, WHERE_IT_GOES } from './meeting-page';
+import { BUILDING_REASON, CLOSED_REASON, otherMeetingReason } from './start-data';
 import meetingTabPanels from './tab-panel';
 
 // Made-up project, members and tickets only.
@@ -166,10 +173,12 @@ async function app() {
     captures.push(made);
     return made;
   };
+  // The window's meeting controller, shared by the panels and the Meeting page, as the app shares its one.
+  const controller = createMeetingController({ agents: meetingAgents, capture: makeCapture });
   let tabs: AgentTabs | undefined;
   const panels = registerTabPanels({}, [
     terminalPanel(() => new FakeTerminalView()),
-    ...meetingPanels({ agents: meetingAgents, capture: makeCapture }),
+    ...meetingPanels({ controller }),
     // The agent page's own switch, as the agent tab adds it beside the panels it discovers.
     hearsMeetingPanel(),
   ]);
@@ -184,7 +193,15 @@ async function app() {
   };
   const root = document.createElement('div');
   document.body.append(root);
-  shell = createShell(root, { grillo, screens: registerScreens({ '/src/renderer/screens/agent-tab/index.ts': agentTabScreen }) });
+  shell = createShell(root, {
+    grillo,
+    screens: registerScreens({
+      '/src/renderer/screens/agent-tab/index.ts': agentTabScreen,
+      // The Meeting page around this test's controller, and the real Tickets page to look at during a meeting.
+      '/src/renderer/screens/meeting/index.ts': meetingScreen(controller),
+      '/src/renderer/screens/tickets/index.ts': ticketsScreen as ScreenModule,
+    }),
+  });
 
   const content = () => root.querySelector('main') as HTMLElement;
   return {
@@ -1087,5 +1104,266 @@ describe('meeting screen: the controls call the session', () => {
     await settle();
 
     expect(host.state()).toBeNull();
+  });
+});
+
+describe('the Meeting page', () => {
+  const page = () => document.querySelector<HTMLElement>('.meeting-page') as HTMLElement;
+  const bar = () => page().querySelector<HTMLElement>('.session-bar') as HTMLElement;
+  const startButton = () => buttonNamed(page(), START_LABEL);
+  const reason = () => page().querySelector<HTMLElement>('.reason');
+  const pageCard = (heading: string) => [...page().querySelectorAll<HTMLElement>('.card')].find((card) => text(card.querySelector('h3')) === heading) as HTMLElement;
+  const navItem = (label: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>('.app-nav .nav-item')].find((item) => text(item).startsWith(label)) as HTMLButtonElement;
+  const currentPage = () => text(document.querySelector('.app-nav [aria-current="page"]'));
+  const activeTab = () => text(document.querySelector('.tab.active'));
+  const agentTitles = async (grillo: ReturnType<typeof createGrilloApi>) => (await grillo.invoke('agents:list', undefined)).map(({ title }) => title);
+  /** The recording clock on the bar, in seconds. */
+  const barSeconds = () => {
+    const [minutes, seconds] = text(bar().querySelector('.clock')).split(':').map(Number);
+    return minutes * 60 + seconds;
+  };
+  async function openMeeting(project = PROJECT): Promise<void> {
+    shell?.navigate('meeting', { project });
+    await settle();
+  }
+  /** A second project with its own map and ticket, so nothing about its tickets blocks a meeting. */
+  async function otherProject(store: ReturnType<typeof createMemoryStore>, options: { map?: boolean } = {}): Promise<string> {
+    const other = await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-2' } });
+    if (options.map !== false) {
+      await store.createMap(other.id, { destination: 'A PRD for a second sample product', notes: '', fog: [], outOfScope: [] });
+      const ticket = await store.createTicket(other.id, { title: 'Sample ticket 9', question: 'A made-up question?', whyItMatters: 'Made up.', assumptions: [], kind: 'grilling', blockers: [], questions: ['Sample question.'] });
+      await store.tagTicketByHand(ticket.id, { domains: [], noDomain: true });
+    }
+    return other.id;
+  }
+  async function tagEveryTicket(store: ReturnType<typeof createMemoryStore>): Promise<void> {
+    for (const ticket of await store.listTickets(PROJECT, { state: 'open' })) await store.tagTicketByHand(ticket.id, { domains: ['product'], noDomain: false });
+  }
+
+  it('opens from the navigation and, with no meeting running, shows the start page: what a meeting is, the idle bar and one button', async () => {
+    const { content } = await app();
+    shell?.navigate('tickets', { project: PROJECT });
+    await settle();
+
+    await click(navItem('Meeting'));
+
+    expect(currentPage()).toBe('Meeting');
+    expect(text(content().querySelector('.page-title h3'))).toBe('Meeting');
+    expect(text(content().querySelector('.page-title .sub'))).toBe(PURPOSE);
+    expect(bar().classList.contains('idle')).toBe(true);
+    expect(bar().getAttribute('aria-label')).toBe('Recording');
+    expect(text(bar().querySelector('.fill'))).toBe(`Not recording · ${NOT_RUNNING}`);
+    const start = pageCard('Answer together');
+    expect([...start.querySelectorAll('.start-steps li strong')].map(text)).toEqual([
+      'You say who is here.',
+      'You read one line aloud',
+      'You talk, Grillo writes.',
+      'You end the meeting',
+    ]);
+    expect([...start.querySelectorAll('p')].map(text)).toContain(WHERE_IT_GOES);
+    expect([...start.querySelectorAll('button')].map(text)).toEqual([START_LABEL]);
+    expect(startButton().disabled).toBe(false);
+    expect(reason()).toBeNull();
+    expect(text(pageCard('Earlier meetings').querySelector('p'))).toBe(NO_EARLIER);
+    // One word per thing: a meeting, never a session or a grilling; a subject, never a domain.
+    expect(page().textContent).not.toMatch(/session|grilling|domain/i);
+  });
+
+  it('with an open ticket not sorted by subject, Start a meeting advises sorting first; Start anyway starts the meeting agent and opens its tab', async () => {
+    const { grillo, meetingAgents, ptys, folder } = await app();
+    await openMeeting();
+
+    await click(startButton());
+
+    const advice = page().querySelector<HTMLElement>('.banner.warn') as HTMLElement;
+    expect(text(advice.querySelector('strong'))).toBe('The tickets are not sorted by subject yet.');
+    expect([...advice.querySelectorAll('button')].map(text)).toEqual([START_ANYWAY, SORT_FIRST]);
+    expect(await agentTitles(grillo)).toEqual([]);
+
+    await click(buttonNamed(advice, START_ANYWAY));
+    showPromptAndTakeCommand(ptys.at(-1) as FakePty);
+    await settle();
+
+    // The whole start request: a grilling agent in this project's own folder, named for the meeting, typing the command.
+    const [started] = await grillo.invoke('agents:list', undefined);
+    expect([started.kind, started.folder, started.title]).toEqual(['grilling', folder, MEETING_AGENT_TITLE]);
+    expect((ptys.at(-1) as FakePty).options.cwd).toBe(folder);
+    expect(await agentTitles(grillo)).toEqual([MEETING_AGENT_TITLE]);
+    expect((ptys.at(-1) as FakePty).written).toContain(MEETING_COMMAND);
+    expect(meetingAgents.count()).toBe(1);
+    expect(activeTab()).toContain(MEETING_AGENT_TITLE);
+    expect(meetingPanelOf(document.querySelector('.agent-tab') as HTMLElement).hidden).toBe(false);
+  });
+
+  it('"Sort tickets by subject first" starts the sorting agent and opens Tickets, where its work shows', async () => {
+    const { grillo, ptys } = await app();
+    await openMeeting();
+    await click(startButton());
+
+    await click(buttonNamed(page(), SORT_FIRST));
+    showPromptAndTakeCommand(ptys.at(-1) as FakePty);
+    await settle();
+
+    expect(await agentTitles(grillo)).toEqual([TAGGING_TITLE]);
+    expect((ptys.at(-1) as FakePty).written).toContain(TAGGING_COMMAND);
+    expect(currentPage()).toBe('Tickets');
+  });
+
+  it('with every ticket sorted it starts at once; it opens the running meeting agent instead of a second, and starts a new one once that stopped', async () => {
+    const { store, grillo, folder } = await app();
+    await tagEveryTicket(store);
+    // Another agent of the project runs (a sorting round): only a meeting agent counts as the running meeting.
+    await grillo.invoke('agents:start', { kind: 'grilling', folder, firstMessage: TAGGING_COMMAND, title: TAGGING_TITLE });
+    await settle();
+    await openMeeting();
+
+    await click(startButton());
+    expect(await agentTitles(grillo)).toEqual([TAGGING_TITLE, MEETING_AGENT_TITLE]);
+    expect(activeTab()).toContain(MEETING_AGENT_TITLE);
+    const [, meeting] = await grillo.invoke('agents:list', undefined);
+
+    await openMeeting();
+    await click(startButton());
+    expect(await agentTitles(grillo)).toEqual([TAGGING_TITLE, MEETING_AGENT_TITLE]);
+    expect(activeTab()).toContain(MEETING_AGENT_TITLE);
+    expect(activeTab()).not.toContain(TAGGING_TITLE);
+    expect(meetingPanelOf(document.querySelector('.agent-tab') as HTMLElement).hidden).toBe(false);
+
+    await grillo.invoke('agents:stop', { id: meeting.id });
+    await settle();
+    await openMeeting();
+    await click(startButton());
+
+    expect(await agentTitles(grillo)).toEqual([TAGGING_TITLE, MEETING_AGENT_TITLE]);
+    expect((await grillo.invoke('agents:list', undefined))[1].id).not.toBe(meeting.id);
+    expect(activeTab()).toContain(MEETING_AGENT_TITLE);
+    expect(meetingPanelOf(document.querySelector('.agent-tab') as HTMLElement).hidden).toBe(false);
+  });
+
+  it('while the tickets are still being built, the button keeps its place, blocked with its reason, and "Watch it work" opens the building agent', async () => {
+    const { store, grillo } = await app();
+    const other = await otherProject(store, { map: false });
+    const { name } = await store.getProject(other);
+    await grillo.invoke('agents:start', { kind: 'grilling', folder: await store.openProjectFolder(other), firstMessage: '/grillo-new', title: agentTitle('grilling', name) });
+    await openMeeting(other);
+
+    expect(startButton().disabled).toBe(true);
+    expect(text(reason())).toBe(`${BUILDING_REASON} ${WATCH}`);
+    expect(startButton().getAttribute('aria-describedby')).toBe(reason()?.id);
+
+    await click(buttonNamed(reason() as HTMLElement, WATCH));
+
+    expect(activeTab()).toContain(agentTitle('grilling', name));
+  });
+
+  it("names another project's running meeting before any click, opens it on request, and ends it with its agents only once the confirm box is accepted", async () => {
+    const { store, host, grillo, meetingAgents, startMeeting } = await app();
+    const other = await otherProject(store);
+    const { name } = await store.getProject(PROJECT);
+    await startMeeting();
+    await openMeeting(other);
+
+    expect(text(bar().querySelector('.fill'))).toBe(`A meeting is open in another project · ${name}`);
+    expect(startButton().disabled).toBe(true);
+    expect(text(reason())).toBe(otherMeetingReason(name));
+    expect(startButton().getAttribute('aria-describedby')).toBe(reason()?.id);
+    expect([...pageCard('Answer together').querySelectorAll('.actions button')].map(text)).toEqual([END_THAT, GO_TO_THAT, START_LABEL]);
+    // A press opens nothing and starts nothing: answers never land on the wrong project.
+    await click(startButton());
+    expect(await agentTitles(grillo)).toEqual([MEETING_AGENT_TITLE]);
+    expect(currentPage()).toBe('Meeting');
+
+    await click(buttonNamed(pageCard('Answer together'), GO_TO_THAT));
+    expect(activeTab()).toContain(MEETING_AGENT_TITLE);
+    expect(meetingPanelOf(document.querySelector('.agent-tab') as HTMLElement).hidden).toBe(false);
+    expect(text(document.querySelector('.app-header .project-name'))).toBe(name);
+
+    await openMeeting(other);
+    await click(buttonNamed(page(), END_THAT));
+    const box = document.querySelector<HTMLElement>('.modal') as HTMLElement;
+    expect(text(box.querySelector('h3'))).toBe(`End the meeting in ${name}?`);
+    await click(buttonNamed(box, 'Cancel'));
+
+    expect(host.state()?.project).toBe(PROJECT);
+    expect(await agentTitles(grillo)).toEqual([MEETING_AGENT_TITLE]);
+
+    await click(buttonNamed(page(), END_THAT));
+    await click(buttonNamed(document.querySelector<HTMLElement>('.modal') as HTMLElement, 'End that meeting'));
+
+    expect(host.state()).toBeNull();
+    expect(await agentTitles(grillo)).toEqual([]);
+    expect(meetingAgents.count()).toBe(0);
+    expect(text(bar().querySelector('.fill'))).toBe(`Not recording · ${NOT_RUNNING}`);
+    expect(startButton().disabled).toBe(false);
+  });
+
+  it('on a closed project the button is blocked and its reason is tied to it for screen readers; reopened, it can start again', async () => {
+    const { store } = await app();
+    await store.archiveProject(PROJECT);
+    await openMeeting();
+
+    expect(startButton().disabled).toBe(true);
+    expect(text(reason())).toBe(CLOSED_REASON);
+    expect(startButton().getAttribute('aria-describedby')).toBe(reason()?.id);
+    expect(document.getElementById(reason()?.id ?? '')).toBe(reason());
+
+    await store.unarchiveProject(PROJECT);
+    await openMeeting();
+
+    expect(startButton().disabled).toBe(false);
+    expect(startButton().hasAttribute('aria-describedby')).toBe(false);
+    expect(reason()).toBeNull();
+  });
+
+  it('lists the stored meetings, newest first, by date and the people who were there; the meeting running now is not an earlier one', async () => {
+    const { store, startMeeting } = await app();
+    vi.setSystemTime(new Date('2026-10-21T09:00:00.000Z'));
+    await store.createSession(PROJECT, { present: [HOST, BEN] });
+    vi.setSystemTime(new Date('2026-10-23T09:00:00.000Z'));
+    await store.createSession(PROJECT, { present: [] });
+    vi.setSystemTime(NOW);
+    const rows = () => [...pageCard('Earlier meetings').querySelectorAll('li')].map(text);
+
+    await openMeeting();
+    // Ada has a name on GitHub; Ben has none, so the row gives Ben's GitHub name.
+    expect(rows()).toEqual(['Meeting 2 · 23 Oct 2026Nobody was marked as present', `Meeting 1 · 21 Oct 2026Ada Example and ${BEN}`]);
+
+    await startMeeting();
+    await openMeeting();
+    expect(rows()).toEqual(['Meeting 2 · 23 Oct 2026Nobody was marked as present', `Meeting 1 · 21 Oct 2026Ada Example and ${BEN}`]);
+  });
+
+  it('keeps the recording, its clock and the meeting agent running while the member opens Tickets and comes back', async () => {
+    const { host, bus, capture, panel, modelReady, startMeeting, meetingAgents, microphonesOpen } = await app();
+    const { id } = await startMeeting();
+    await modelReady();
+    await flip(checkNamed(cardNamed(panel(), 'Consent'), 'Everyone here agreed'), true);
+    await flip(recordSwitch(panel()), true);
+
+    await click(navItem('Meeting'));
+    expect(bar().classList.contains('rec')).toBe(true);
+    expect(text(bar().querySelector('.fill'))).toMatch(/^Recording 00:\d\d · People in this room$/);
+    const before = barSeconds();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(barSeconds()).toBeGreaterThanOrEqual(before + 60);
+
+    await click(navItem('Tickets'));
+    expect(document.querySelector('.meeting-page')).toBeNull();
+    bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(7) });
+    await vi.advanceTimersByTimeAsync(60_000);
+    await settle();
+    await click(navItem('Meeting'));
+
+    expect(barSeconds()).toBeGreaterThanOrEqual(before + 120);
+    expect(capture.calls).toEqual(['start microphone']);
+    expect(microphonesOpen()).toBe(1);
+    expect(host.state()?.recordingState).toBe('recording');
+    expect(meetingAgents.count()).toBe(1);
+
+    shell?.navigate('agent-tab', { agentId: id });
+    await settle();
+    expect(text(panel().querySelector('.rec-banner'))).toMatch(/00:0[2-9]:\d\d$/);
+    expect([...panel().querySelectorAll('.transcript p')].map(text)).toEqual([expect.stringMatching(/Sample words 7\.$/)]);
   });
 });

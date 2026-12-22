@@ -15,6 +15,8 @@ export interface MeetingAgents {
   forget(agentId: AgentId): void;
   /** The project this meeting agent works for; undefined for any other agent. */
   projectOf(agentId: AgentId): string | undefined;
+  /** The meeting agents of one project, in the order they were remembered. */
+  of(project: string): AgentId[];
   /** True for a remembered agent opened with "Open another grilling agent". */
   isExtra(agentId: AgentId): boolean;
   /** How many meeting agents are remembered: the session ends with the last of them. */
@@ -38,6 +40,7 @@ export function createMeetingAgents(): MeetingAgents {
       if (projects.delete(agentId)) tell();
     },
     projectOf: (agentId) => projects.get(agentId),
+    of: (project) => [...projects].filter(([, of]) => of === project).map(([agentId]) => agentId),
     isExtra: (agentId) => extras.has(agentId),
     count: () => projects.size,
     onChange(listener) {

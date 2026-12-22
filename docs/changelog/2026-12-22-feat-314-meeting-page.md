@@ -1,0 +1,1 @@
+Meeting has its own page in the navigation: it says what a meeting is, starts one with one button, always says why one cannot start, and ends another project's meeting with a button instead of a typed command; the Map no longer starts meetings.

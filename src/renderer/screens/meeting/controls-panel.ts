@@ -20,12 +20,12 @@ import type { QuestionAtHand, SessionState, SliceCounts } from '../../../shared/
 import { createSessionClient } from '../../../shared/session-ipc';
 import { createStoreClient } from '../../../shared/store';
 import { AGENT_SCREEN } from '../../app/navigation';
-import type { AudioCapture } from '../../audio';
 import { badge, button, toggle } from '../../theme/components';
 import { slotPart, type TabPanel } from '../agent-tab/tab-panels';
 import { domainTags, el, messageOf, note } from '../map/view';
 import { sendUseIt } from '../own-time/agents';
-import { MEETING_AGENT_TITLE, startMeetingAgent, type MeetingAgents } from './meeting-agents';
+import type { MeetingController } from './meeting-controller';
+import { MEETING_AGENT_TITLE, startMeetingAgent } from './meeting-agents';
 
 /** Below the own-time panel, which never shows on a meeting agent anyway. */
 export const MEETING_PANEL_PRIORITY = 5;
@@ -60,9 +60,8 @@ const SECOND_MS = 1000;
 const PERCENT = 100;
 
 export interface MeetingPanelOptions {
-  agents: MeetingAgents;
-  /** The audio capture, made on the first Record: the page's microphone or call audio in the app, a fake in tests. */
-  capture: () => AudioCapture;
+  /** The window's meeting controller: the one capture, its clock and the meeting agents, which outlive every page. */
+  controller: MeetingController;
   now?: () => Date;
 }
 
@@ -102,27 +101,17 @@ function presenceHint(present: readonly Member[]): string {
   return `Used only to pick tickets: ${comeUp}. Change it at any time.`;
 }
 
-/** The one capture of the session, shared by every meeting agent's tab, as Record is. */
-interface Microphone {
-  audio?: AudioCapture;
-  /** The source being captured; null while nothing is. */
-  capturing: CaptureSource | null;
-  since: number | null;
-  /** Each mounted panel's handler for a capture that stopped by itself, given the reason. */
-  ended: Set<(message: string) => void>;
-}
-
 /** What the question card says of the question at hand (prototype screen-meeting). */
 export function questionCount(at: number, of: number): string {
   return `Question ${at} of ${of}`;
 }
 
-export function meetingPanels({ agents, capture, now = () => new Date() }: MeetingPanelOptions): TabPanel[] {
+export function meetingPanels({ controller, now = () => new Date() }: MeetingPanelOptions): TabPanel[] {
+  const { agents } = controller;
   // The speech model and the question card sit in the tab's slot above the body; everything else in the panel below.
   const above = slotPart('above', ['grilling'], MEETING_PANEL_PRIORITY, 'stack meeting meeting-head');
-  // Each tab's panel turns the same capture on and off: one per tab would hear every slice twice and leave a
-  // microphone running that no other tab can stop.
-  const microphone: Microphone = { capturing: null, since: null, ended: new Set() };
+  // Each tab's panel turns the controller's one capture on and off: one per tab would hear every slice twice and leave
+  // a microphone running that no other tab can stop.
   const controls: TabPanel = {
     kinds: ['grilling'],
     slot: 'controls',
@@ -260,7 +249,7 @@ export function meetingPanels({ agents, capture, now = () => new Date() }: Meeti
       const root = el('div', 'meeting meeting-panel', [banner, side, foot]);
       root.hidden = true;
       container.append(root);
-      microphone.ended.add(captureEnded);
+      const stopCaptureEnded = controller.onCaptureEnded(captureEnded);
       showImport(false);
 
       // ---------- Drawing ----------
@@ -306,7 +295,8 @@ export function meetingPanels({ agents, capture, now = () => new Date() }: Meeti
       }
 
       function drawBannerTime(): void {
-        bannerTime.textContent = microphone.since === null ? '' : elapsed(now().getTime() - microphone.since);
+        const since = controller.captureSince();
+        bannerTime.textContent = since === null ? '' : elapsed(now().getTime() - since);
       }
 
       function drawTickets(): void {
@@ -471,25 +461,6 @@ export function meetingPanels({ agents, capture, now = () => new Date() }: Meeti
         });
       }
 
-      function audioCapture(): AudioCapture {
-        if (microphone.audio === undefined) {
-          microphone.audio = capture();
-          // The one capture stopped by itself (the microphone unplugged): the session learns which sound stopped, once.
-          microphone.audio.onEnded((why) => {
-            const stopped = microphone.capturing;
-            if (stopped === null) return;
-            microphone.capturing = null;
-            microphone.since = null;
-            for (const handler of [...microphone.ended]) handler(why);
-            // A last transcript write that fails is said too, as when Record is turned off by hand.
-            session.captureStopped(stopped).catch((error: unknown) => {
-              for (const handler of [...microphone.ended]) handler(`${why} ${messageOf(error)}`);
-            });
-          });
-        }
-        return microphone.audio;
-      }
-
       /**
        * Record went off by itself: this tab says why. The session tells the agent to type itself, once the words still
        * with the speech model are held for it.
@@ -519,23 +490,20 @@ export function meetingPanels({ agents, capture, now = () => new Date() }: Meeti
           }
           const captured = source();
           await session.resume();
-          const started = await audioCapture().startCapture({ source: captured });
+          // The session learns from the controller which sound stopped, should the capture stop by itself.
+          const started = await controller.startCapture(captured, session);
           if (!started.ok) {
             // No sound arrives from the chosen source: to the session, a recording that stopped by itself.
             await session.captureStopped(captured);
             throw new Error(started.message);
           }
-          microphone.capturing = captured;
-          microphone.since = now().getTime();
         });
       }
 
       async function pauseRecording(): Promise<void> {
         try {
-          if (microphone.capturing !== null) await audioCapture().stopCapture();
+          await controller.stopCapture();
         } finally {
-          microphone.capturing = null;
-          microphone.since = null;
           stopTimer();
           await session.pause();
         }
@@ -543,7 +511,7 @@ export function meetingPanels({ agents, capture, now = () => new Date() }: Meeti
 
       /** The source the next Record captures, kept by the session; refused while recording, as the capture cannot change source mid-way. */
       function pickSource(picked: CaptureSource): void {
-        if (busy || state === null || state.recording || microphone.capturing !== null || picked === state.source) return;
+        if (busy || state === null || state.recording || controller.capturing() !== null || picked === state.source) return;
         void act(() => session.setSource(picked));
       }
 
@@ -733,7 +701,7 @@ export function meetingPanels({ agents, capture, now = () => new Date() }: Meeti
         },
         dispose() {
           disposed = true;
-          microphone.ended.delete(captureEnded);
+          stopCaptureEnded();
           stopSession();
           stopAgents();
           stopTabs();
@@ -742,9 +710,7 @@ export function meetingPanels({ agents, capture, now = () => new Date() }: Meeti
           agents.forget(agent.id);
           // The last meeting agent has gone: the session ends, its transcript file saved.
           if (agents.count() === 0) {
-            const ending = microphone.capturing !== null ? audioCapture().stopCapture().catch(() => undefined) : Promise.resolve();
-            microphone.capturing = null;
-            microphone.since = null;
+            const ending = controller.stopCapture().catch(() => undefined);
             void ending.then(() => session.endSession()).catch(() => undefined);
           }
         },
