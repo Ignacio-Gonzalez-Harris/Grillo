@@ -1,0 +1,56 @@
+{
+  "run_id": "Grillo-20261222-155719-ad41",
+  "issue": 299,
+  "title": "An 'Update available' pill in the header with a small card, never a pop-up over your work",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 422,
+  "merged_at": "2026-12-22T16:27:38Z",
+  "merge_commit": "a9d82af8af93e6eb7d1d17841529835d3192fa48",
+  "seam": "src/renderer/app/",
+  "story": "A newer Grillo is no longer offered in a pop-up that covers the whole window and blocks the keyboard, and the setup check no longer shows an update card. Instead, an amber pill in the header (\"Update available\", \"Downloading update…\", \"Restart to update\") opens a small card under it: download and restart are separate presses, and a restart with agents open asks first and names them. The pill hides while a meeting is being recorded, with Updates on Off, and with Auto on a laptop that installs by itself; on a Mac that cannot install by itself the card lists four steps and opens the release page.",
+  "checks": [
+    {
+      "key": "app/update-pill-offer",
+      "criterion": "No update offer covers the page or blocks the keyboard; the pill's words follow the three states and its card closes with Escape, giving focus back to the pill.",
+      "steps": "Start Grillo (an installed older version, Updates on Ask) with set-up finished while a newer release is published. Wait for the check. Look at the header. Press the pill, then press Escape. Press the pill again and press Download update, then wait.",
+      "expected": "An amber 'Update available' pill sits in the header beside the member's name; the page stays usable. The card under it reads 'Grillo <new> is ready to download', 'You have <old>. You can keep working while it downloads. Your projects and answers are not touched.', 'What is new', Later and Download update. Escape closes it and the focus is on the pill. After Download update the pill reads 'Downloading update…' and the card shows a percentage with a bar, 'You can keep working. Nothing restarts until you say so.', Stop the download and Hide; when done the pill reads 'Restart to update'."
+    },
+    {
+      "key": "app/update-pill-later",
+      "criterion": "After Later the pill disappears until Grillo restarts.",
+      "steps": "With 'Update available' showing, press the pill, then Later. Move between pages. Quit and start Grillo again.",
+      "expected": "The pill is gone on every page until the restart; after the restart it shows again."
+    },
+    {
+      "key": "app/update-pill-restart",
+      "criterion": "A restart with open agents asks first and lists them by name; with none it restarts at once.",
+      "steps": "With 'Restart to update' showing, open two agents (for example an interview and '+ Add material' with made-up text). Press the pill, then Restart to install. Press Not yet. Close both agents, press the pill and Restart to install again.",
+      "expected": "A confirm box 'Restart Grillo to install <new>?' lists both agents by name (a working one ends with ', which is still working') with Not yet and Restart now; Not yet closes it and nothing restarts. With no agent open, Restart to install closes Grillo, installs and opens it again."
+    },
+    {
+      "key": "app/update-pill-recording",
+      "criterion": "The pill is absent while a meeting is being recorded and comes back when recording ends.",
+      "steps": "With the pill showing, open a made-up project's Meeting page and start recording; go to another page. Stop the recording.",
+      "expected": "While recording, the red recording band shows and there is no update pill; after stopping, the pill is back."
+    },
+    {
+      "key": "app/update-pill-choice",
+      "criterion": "With Updates on Off, and with Auto on a laptop that installs by itself, no pill is shown; the card holds no settings.",
+      "steps": "On Settings set Updates to Off, restart Grillo with a newer release published. Then set Auto on Windows and restart. Then set Ask.",
+      "expected": "No pill with Off nor with Auto on Windows; with Ask the pill shows and its card has no dropdown or switch."
+    },
+    {
+      "key": "app/update-pill-mac",
+      "criterion": "On a Mac that cannot install by itself no download starts, four steps are listed and 'Get the update' opens the download page.",
+      "steps": "On an unsigned Mac build with a newer release published, press the pill, then Get the update.",
+      "expected": "The card reads 'Grillo <new> is available', 'You have <old>. On a Mac you install updates by hand.' and four numbered steps; Get the update opens the latest release page in the browser and nothing downloads."
+    },
+    {
+      "key": "setup-check/no-update-card",
+      "criterion": "The set-up screen no longer draws an update card.",
+      "steps": "With a newer release published, open Settings, then the setup check (or start Grillo for the first time).",
+      "expected": "The setup check shows only its rows and buttons, no update card; on a first start the header holds the logo and the name only."
+    }
+  ],
+  "no_qa_reason": null
+}

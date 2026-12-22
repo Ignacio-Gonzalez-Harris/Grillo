@@ -1,0 +1,46 @@
+{
+  "run_id": "Grillo-20261222-155719-ad41",
+  "issue": 299,
+  "title": "An 'Update available' pill in the header with a small card, never a pop-up over your work",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T15:57:19Z",
+  "finished_at": "2026-12-22T16:27:46Z",
+  "outcome": "merged",
+  "pr": 422,
+  "summary": "A newer Grillo is offered by an amber pill in the header with a small card under it (Update available, Downloading update…, Restart to update; a by-hand card on a Mac that cannot install itself), never a pop-up over the page; restart asks first when agents are open; the pill hides while recording, with Off, and with Auto on a self-installing laptop.",
+  "agents": [
+    {
+      "name": "dev-299",
+      "model": "opus",
+      "tokens_total": 327319,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-299-r1",
+      "model": "opus",
+      "tokens_total": 188480,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-299-r2",
+      "model": "opus",
+      "tokens_total": 112408,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1124,
+    "review_seconds": 638,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "A real restart-to-install could not be tried: it needs a newer published version; only the screen side was tried with made-up update events."
+  ],
+  "lessons_learned": [],
+  "deferred": []
+}
