@@ -1,0 +1,54 @@
+{
+  "run_id": "Grillo-20261222-103014-b9f6",
+  "issue": 326,
+  "title": "Writing a new version asks first, shows its steps, and can be restarted when it stopped",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T10:30:15Z",
+  "finished_at": "2026-12-22T11:10:40Z",
+  "outcome": "merged",
+  "pr": 415,
+  "summary": "Write a new version… on the PRD page asks first (what Grillo does, your own Claude subscription, the current version kept, what is new since it); while it writes a bar or a four-step card shows the writer's step; a writing that stopped shows Write the PRD now or Try again, each starting exactly one writer.",
+  "agents": [
+    {
+      "name": "dev-326",
+      "model": "opus",
+      "tokens_total": 290646,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-326-r1",
+      "model": "opus",
+      "tokens_total": 200818,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-326-r2",
+      "model": "opus",
+      "tokens_total": 106406,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1671,
+    "review_seconds": 684,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "The known random time-out in the real-git test 'tries once more after a short pause…' (src/main/store/github/repo/folder.test.ts, 5 s limit) hit the first full local run again on a busy PC; it passed alone and on the second full run."
+  ],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/prd/prd-view.ts (workingWriters)",
+      "what": "A later version's writer whose tab waits for the person (a permission choice, state needs-you) while its progress file still reads 'writing' does not count as writing: the bar goes, More → Write a new version… is enabled, and Write version N starts a second /grillo-prd regenerate on the same version.",
+      "why": "Two writers on one version; the fix changes the shared 'a writer is at work' rule the menu, the bar and the map-done rule all use.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

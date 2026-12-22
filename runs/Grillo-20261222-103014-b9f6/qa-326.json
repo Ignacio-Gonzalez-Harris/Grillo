@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261222-103014-b9f6",
+  "issue": 326,
+  "title": "Writing a new version asks first, shows its steps, and can be restarted when it stopped",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 415,
+  "merged_at": "2026-12-22T11:10:33Z",
+  "merge_commit": "359f7b6038a863abce99104b9786dac8af266e15",
+  "seam": "src/renderer/screens/prd/writing/",
+  "story": "Write a new version… on the PRD page now asks first: what Grillo will do, that it uses your own Claude subscription, that the current version is kept, and once counted what is new since it. While Grillo writes, a bar above the current version (or a card with four steps for the first version) shows the step the writer reports, and the current version stays open and exportable. A writing that stopped shows an error card: Write the PRD now for the first version, Try again for a later one. This replaces the old 'Writing version N' card with 'Open the writer', and Write a new version… no longer starts the writer straight away.",
+  "checks": [
+    {
+      "key": "prd/new-version-confirm",
+      "criterion": "Nothing starts before 'Write version N' is pressed; Cancel changes nothing; the dialog opens at once and the 'Since version' line appears once counted.",
+      "steps": "1. Open a made-up project that has two PRD versions, plus one answer and one source added after version 2. 2. Open the PRD page. 3. Press More, then 'Write a new version…'. 4. Read the box. 5. Press Cancel. 6. Press More, then 'Write a new version…' again, and press 'Write version 3'.",
+      "expected": "The box 'Write version 3?' opens at once. It says Grillo reads every answer, discussion and transcript again, that it uses your own Claude subscription, and that version 2 is kept. Shortly after, it shows 'Since version 2: 1 answer changed, 1 source added.' Cancel closes it, starts no agent and shows no bar. 'Write version 3' starts one 'Interview · PRD' agent and shows the bar 'Grillo is writing version 3.' above version 2."
+    },
+    {
+      "key": "prd/new-version-nothing-new",
+      "criterion": "With nothing new since the last version, the dialog says the new version will say the same in other words.",
+      "steps": "1. Open a made-up project with two PRD versions and no answers or sources dated after version 2. 2. Open the PRD page. 3. Press More, then 'Write a new version…'.",
+      "expected": "The box's last line reads 'Nothing has changed since version 2, so version 3 will say the same in other words.'"
+    },
+    {
+      "key": "prd/writing-bar-steps",
+      "criterion": "The bar shows the step the writer reports and disappears when the new version is listed.",
+      "steps": "1. On a made-up project with versions, start 'Write version N' from More. 2. Watch the bar while the writer works. 3. Let the writer save the version.",
+      "expected": "The bar reads 'Grillo is writing version N. Step k of 4: …' and follows the writer's step. The version on show stays open and Export works. Once version N is listed, the bar goes and 'Version N · latest' shows."
+    },
+    {
+      "key": "prd/writing-stopped-later",
+      "criterion": "A writing that stopped shows the stopped card with its step in the technical details, and 'Try again' starts exactly one writer.",
+      "steps": "1. Start 'Write version N' on a made-up project. 2. Close the writer's agent while it works. 3. Open 'Technical details' on the card. 4. Press 'Try again' twice quickly.",
+      "expected": "The card reads 'Version N was not written. The writing stopped before it finished. Version N-1 is still the latest and nothing is lost.' The technical details name the step it stopped at. One writer starts and the bar shows again."
+    },
+    {
+      "key": "prd/writing-stopped-first",
+      "criterion": "For a first version that stopped, 'Write the PRD now' starts exactly one writer, only when every question is answered, no version exists and no writer runs.",
+      "steps": "1. On a made-up project whose tickets are all closed and that has no PRD version, let the first PRD writer stop before it finishes. 2. Open the PRD page. 3. Press 'Write the PRD now' twice quickly.",
+      "expected": "Before the press, the card reads 'The PRD was not written. Every question is answered, but the writing stopped before it finished. Nothing is lost…', with 'Write the PRD now' as the main button. After the press, one writer starts and the card 'Grillo is writing version 1' shows the four steps."
+    }
+  ],
+  "no_qa_reason": null
+}
