@@ -108,5 +108,6 @@ export function sampleView(now: Date): TicketsView {
     tickets: sampleTickets(now),
     sources: [],
     waiting: [],
+    lastSorting: null,
   };
 }

@@ -20,7 +20,7 @@ import { TAGGING_COMMAND, TAGGING_TITLE } from '../map/agents';
 import { PICKUP_COMMAND, PICKUP_TITLE, PRD_COMMAND, PRD_WRITER_TITLE } from './agents';
 import { SORTING_READ_EVERY_MS } from './tickets-screen';
 import * as ticketsScreen from './index';
-import { calendarDate, wordedDate } from '../../project-summary/dates';
+import { calendarDate, shortDate, wordedDate } from '../../project-summary/dates';
 import { BEN, CARLA, ME, SAMPLE_PROJECT, sampleView } from './sample-list';
 import { groupTickets } from './ticket-groups';
 import { PHONE_LINK_LINE } from './more-menu';
@@ -2622,6 +2622,121 @@ describe('the tickets screen: sorting the tickets by subject', () => {
     await agentGoesQuiet(ptys[0]);
     expect(page()).toContain('3 tickets are sorted by subject.');
     expect(page()).not.toMatch(oldWords);
+  });
+});
+
+describe('the tickets screen: when the tickets were last sorted, and sorting again', () => {
+  const PURPOSE = 'A ticket is a group of questions on one topic.';
+  const sub = (content: HTMLElement) => text(content.querySelector('.page-title .sub'));
+  const titleButtons = (content: HTMLElement) => texts(content.querySelectorAll('.page-title button'));
+  const alerts = (content: HTMLElement) => content.querySelectorAll('[role="alert"]');
+  /** Sorted before Ben (who has subjects) was in the members file. */
+  const BEFORE_BEN = { sortedAt: '2026-10-20T11:00:00.000Z', sortedBy: 'ada-example', members: ['ada-example'] };
+  const SORT_AGAIN = '1 person joined since the tickets were last sorted. Sort again so they see their own questions first. Subjects that someone set by hand are kept.';
+  /** The line as this laptop words the day: "on 20 Oct", with the year only when it is another one. */
+  const lastSorted = (at: string, by: string) => `${PURPOSE} Last sorted by subject on ${shortDate(at)}, by ${by}.`;
+
+  /** Three open tickets, each with a subject or open to anyone. */
+  async function threeSorted(store: Store, project: string): Promise<void> {
+    const subjects = [{ domains: ['product'] }, { noDomain: true }, { domains: ['developer'] }];
+    for (const [index, patch] of subjects.entries()) {
+      await store.updateTicket((await store.createTicket(project, ticketInput(`Sample ticket ${index + 1}`))).id, patch);
+    }
+  }
+
+  it('says when and by whom the tickets were last sorted, offers "Sort again" naming who joined since, and after it the prompt is gone', async () => {
+    const { store, project, starts, ptys, content, open } = await app();
+    await threeSorted(store, project);
+    store.writeSortingFile(project, JSON.stringify(BEFORE_BEN));
+    await open();
+
+    expect(sub(content())).toBe(lastSorted(BEFORE_BEN.sortedAt, 'you'));
+    expect(banners(content())).toEqual([SORT_AGAIN]);
+    expect(bannerNamed(content(), 'joined since')?.classList.contains('warn')).toBe(true);
+    expect(titleButtons(content())).toEqual(['Add ticket', 'Sort tickets by subject']);
+
+    await click(bannerNamed(content(), 'joined since') as HTMLElement, 'Sort again');
+    expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: TAGGING_COMMAND, title: TAGGING_TITLE }]);
+    expect(banners(content())).toEqual(['Sorting the tickets by subject… 3 of 3 done. You can keep working; the list fills in as it goes.']);
+    expect(sub(content())).toBe(`${PURPOSE} Sorting by subject is running.`);
+
+    // The agent records its round, then goes quiet.
+    const again = { sortedAt: '2026-10-22T09:59:00.000Z', sortedBy: 'ben-example', members: ['ada-example', 'ben-example'] };
+    store.writeSortingFile(project, JSON.stringify(again));
+    vi.useFakeTimers();
+    await agentGoesQuiet(ptys[0]);
+    expect(banners(content())).toHaveLength(1);
+    expect(banners(content())[0]).toContain('3 tickets are sorted by subject.');
+    await click(content(), '×');
+
+    expect(banners(content())).toEqual([]);
+    // Ben's account has no name in the made-up GitHub, so the page names him by his login.
+    expect(sub(content())).toBe(lastSorted(again.sortedAt, 'ben-example'));
+    expect(buttonNamed(content(), 'Sort again')).toBeUndefined();
+  });
+
+  it.each<[string, string | null]>([
+    ['no file: a project sorted before it was kept', null],
+    ['a damaged file', '{ "sortedAt": '],
+    ['a file with the wrong types', JSON.stringify({ sortedAt: 20261020, sortedBy: ['ada-example'], members: 'ada-example' })],
+    ['a file that says it ran in the future', JSON.stringify({ ...BEFORE_BEN, sortedAt: '2026-10-22T10:00:01.000Z' })],
+  ])('shows no line and no prompt for %s, and everything else works', async (_case, file) => {
+    const { store, project, content, open } = await app();
+    await threeSorted(store, project);
+    if (file !== null) store.writeSortingFile(project, file);
+    await open();
+
+    expect(sub(content())).toBe(PURPOSE);
+    expect(banners(content())).toEqual([]);
+    expect(alerts(content())).toHaveLength(0);
+    expect(groups(content()).join(' ')).toContain('Sample ticket 1');
+    expect(titleButtons(content())).toEqual(['Add ticket', 'Sort tickets by subject']);
+  });
+
+  it('shows no line and no prompt while GitHub refuses the record, keeps the list, and shows both again once connected', async () => {
+    const { store, project, content, open } = await app();
+    await threeSorted(store, project);
+    store.writeSortingFile(project, JSON.stringify(BEFORE_BEN));
+    const refused = vi.spyOn(store, 'getLastSorting').mockRejectedValue(new StoreError('backend', 'You are signed out of GitHub.'));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await open();
+
+    expect(sub(content())).toBe(PURPOSE);
+    expect(banners(content())).toEqual([]);
+    expect(alerts(content())).toHaveLength(0);
+    expect(groups(content()).join(' ')).toContain('Sample ticket 1');
+
+    refused.mockRestore();
+    await open();
+    expect(sub(content())).toBe(lastSorted(BEFORE_BEN.sortedAt, 'you'));
+    expect(banners(content())).toEqual([SORT_AGAIN]);
+  });
+
+  it('a ticket not sorted yet says so instead, with its own banner; a closed project keeps the line and offers no sorting again', async () => {
+    const { store, project, content, open } = await app();
+    await threeSorted(store, project);
+    store.writeSortingFile(project, JSON.stringify(BEFORE_BEN));
+    await store.createTicket(project, ticketInput('Sample ticket 4'));
+    await open();
+
+    expect(sub(content())).toBe(`${PURPOSE} They are not sorted by subject yet.`);
+    expect(banners(content())).toHaveLength(1);
+    expect(banners(content())[0]).toContain('1 ticket is not sorted by subject yet.');
+
+    await store.archiveProject(project);
+    await open();
+    expect(sub(content())).toBe(lastSorted(BEFORE_BEN.sortedAt, 'you'));
+    expect(buttonNamed(content(), 'Sort again')).toBeUndefined();
+  });
+
+  it('counts nobody when everyone with a subject was in the members of the last sorting', async () => {
+    const { store, project, content, open } = await app();
+    await threeSorted(store, project);
+    store.writeSortingFile(project, JSON.stringify({ ...BEFORE_BEN, members: ['ADA-example', 'ben-example'] }));
+    await open();
+
+    expect(sub(content())).toBe(lastSorted(BEFORE_BEN.sortedAt, 'you'));
+    expect(banners(content())).toEqual([]);
   });
 });
 

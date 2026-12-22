@@ -60,7 +60,7 @@ import { startTaggingRound, TAGGING_TITLE } from '../map/agents';
 import { actionRow, createHangingKeeper, rowKind, type RowKind } from './action-row';
 import { agentRun } from './agent-run';
 import { startCommentPickup, startPrdWriter } from './agents';
-import { sortCounts, type SortCounts } from './banner-words';
+import { joinedSince, lastSortedWords, sortCounts, type SortCounts } from './banner-words';
 import { githubBanners, SORT_LABEL, sortBanner, sortInTitle, sortStage, type SortStage } from './banners';
 import { keepAnswerWay, readAnswerWay, type AnswerWay } from './answer-way';
 import { startKindAgent, type Launch } from './launch/launch';
@@ -1330,8 +1330,16 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
 
   /** Where sorting stands, as the banner and the title row tell it. */
   function sortStageOf(view: TicketsView, counts: SortCounts): SortStage {
-    return sortStage(counts, { archived: view.project.archived, working: sorting.working || awaitsRead(sortEnd), resultShown: sortEnd === 'shown' });
+    return sortStage(counts, {
+      archived: view.project.archived,
+      working: sorting.working || awaitsRead(sortEnd),
+      resultShown: sortEnd === 'shown',
+      joinedSince: joinedSinceOf(view),
+    });
   }
+
+  /** How many members joined since the last sorting; none while it is not recorded. */
+  const joinedSinceOf = (view: TicketsView): number => (view.lastSorting === null ? 0 : joinedSince(view.lastSorting, view.project.members).length);
 
   /** The id of the reason line every greyed control above the list names; null while things can change. */
   const lockedBy = (view: TicketsView): string | null => (lockOf(view) === null ? null : ADD_REASON_ID);
@@ -1348,6 +1356,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
       busy,
       lockedBy: lockedBy(view),
       fitsMe: groupTickets(view).freeFits.length > 0,
+      joinedSince: joinedSinceOf(view),
       onSort: () => void sortTickets(),
       onSetSubjects: () => navigate(PEOPLE_SCREEN, { project }),
       onWatch: () => watch(sorting.agent),
@@ -1556,7 +1565,8 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
       const stage = sortStageOf(view, counts);
       if (sortInTitle(stage, counts, { archived: closed, subjectsNamed: declaredDomains(view).length > 0 })) actions.push(button(SORT_LABEL, { disabled: busy, onClick: () => void sortTickets() }));
       if (stage === 'not-sorted') sub = `${PURPOSE} ${NOT_SORTED_YET}`;
-      if (stage === 'sorting') sub = `${PURPOSE} ${SORTING_RUNS}`;
+      else if (stage === 'sorting') sub = `${PURPOSE} ${SORTING_RUNS}`;
+      else if (view.lastSorting !== null) sub = `${PURPOSE} ${lastSortedWords(view.lastSorting, view.member, view.project.members)}`;
     }
     const title = pageTitle({ title: 'Tickets', sub, actions });
     if (lock === null) return [title];
