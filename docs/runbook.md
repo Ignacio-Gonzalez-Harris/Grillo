@@ -708,7 +708,8 @@ says the interview agent has not built the map.
   `nobody`), `subject` (names separated by commas), `needs` (`grilling`, `research`, `prototype`, `task`, separated
   by commas), `waiting=1`, and `settled=1`, which unfolds Settled without filtering. Unknown values are ignored. With a
   filter on and no ticket asked for, the first ticket the filtered list shows opens.
-- **Your list** comes in counted groups, in this order: **With you**, **Free, fits your subjects** (nobody has it, and
+- **Your list** comes in counted groups, in this order: **Needs repair** (a ticket Grillo cannot read, whoever has it; see
+  Damaged records), **With you**, **Free, fits your subjects** (nobody has it, and
   it carries one of your subjects or is open to anyone; a line under the heading names your subjects), **With other
   people**, **Free, other subjects** (an open ticket not sorted yet sits here, marked "Not sorted yet"), **Waiting on
   another ticket** (free tickets with a blocker still open), **Settled** and **Left out of scope** (closed as out of
@@ -719,7 +720,7 @@ says the interview agent has not built the map.
   "sent by <name> yesterday" on yours, "<name> · 3 days" on someone else's, "Waits for: <title>" while a blocker is
   open (also on a ticket somebody has), "Settled 14 Oct" or "Left out 14 Oct", and its subjects. People are named by
   the name they gave, with their GitHub name when you point at it. When GitHub does not say who made the assignment,
-  your row says "with you for 2 days". A damaged ticket's row says only "Damaged". The open ticket's row is marked.
+  your row says "with you for 2 days". A damaged ticket's row says only "Can’t be read". The open ticket's row is marked.
 - **Search** looks at the titles and the questions of every ticket, settled ones too, and shows the hits in their
   groups, all unfolded. With no hit it says so and offers **Clear search**; the open ticket stays open either way.
 - **The open ticket** reads like a page. Under the title, one status line: who has it ("Free", "Waiting", "With you",
@@ -2075,9 +2076,20 @@ whole list it belongs to:
 - **Projects page:** the project shows **Needs repair**, with the reason under Technical details (also when its project
   folder cannot be brought up to date with GitHub), and cannot be opened. Fix the file on GitHub, or the folder, then
   open the Projects page again: Open works once Grillo can read the project.
-- **Map and tickets screens:** the ticket shows **Damaged** with the reason, and offers no action. Fix the issue
-  on GitHub (one kind label, the sections as Grillo writes them, the comment header). Closing or merging another
-  ticket still reports success.
+- **Map screen:** the ticket shows **Damaged** with the reason, and offers no action. Fix the issue on GitHub (one
+  kind label, the sections as Grillo writes them, the comment header). Closing or merging another ticket still
+  reports success.
+- **Tickets screen:** the ticket sits in **Needs repair** on top of the list, its row saying only "Can’t be read" (its
+  subjects and what it needs could not be read). Its card says "Grillo cannot read this ticket. Someone changed it
+  outside Grillo." and that your other tickets are fine; they all work as usual.
+  - **It carries more than one kind label** (and nothing else is wrong): the card asks **What does this ticket need?**
+    with the four choices. Choose one and press **Repair the ticket**: the ticket keeps only that kind label, every
+    other label stays, and it is read normally again, in its usual group. Pressing it with nothing chosen asks you to
+    choose first. If another laptop repaired it meanwhile, the card says so and shows the ticket as it reads now. Greyed,
+    with the reason, in a closed project.
+  - **Anything else** (a hand-edited section such as Questions, a damaged comment): **Open on GitHub** opens the issue in
+    your browser, to put it right there; GitHub's own words are under **Technical details**, with **Copy** for a
+    colleague who can. Grillo does not restore an earlier version.
 - **PRD page:** a version whose score file cannot be read shows an error card in its Score view, with the reason
   under Technical details; **Score again** writes a fresh score over it.
 

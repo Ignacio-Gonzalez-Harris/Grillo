@@ -10,7 +10,7 @@ import { inMyDomains, type MapView } from '../map/map-data';
 import { isMine } from './tickets-data';
 
 /** The groups, in the order the list shows them. */
-export const GROUP_IDS = ['mine', 'freeFits', 'others', 'freeOther', 'waiting', 'settled', 'leftOut'] as const;
+export const GROUP_IDS = ['repair', 'mine', 'freeFits', 'others', 'freeOther', 'waiting', 'settled', 'leftOut'] as const;
 export type GroupId = (typeof GROUP_IDS)[number];
 
 /** Each group's tickets in issue order. A ticket merged into another is in none of them. */
@@ -37,8 +37,12 @@ export function openBlockersOf(ticket: Ticket, tickets: readonly Ticket[]): Tick
   return tickets.filter(({ id, state }) => state === 'open' && id.number !== ticket.id.number && ticket.blockers.includes(id.number));
 }
 
-/** Null for a merged ticket. A ticket somebody has is listed with that person, whatever it waits for. */
+/**
+ * Null for a merged ticket. A ticket Grillo cannot read needs repair, whoever has it: nothing else about it could be
+ * read. A ticket somebody has is listed with that person, whatever it waits for.
+ */
 function groupOf(ticket: Ticket, { tickets, member, map }: ListFacts): GroupId | null {
+  if (ticket.damaged !== undefined) return 'repair';
   if (isMerged(ticket)) return null;
   if (ticket.state === 'closed') return isLeftOut(ticket, map) ? 'leftOut' : 'settled';
   if (ticket.assignee !== null) return isMine(ticket, member) ? 'mine' : 'others';
@@ -56,7 +60,7 @@ export function matchesSearch(ticket: Ticket, search: string): boolean {
 
 /** The tickets matching the search, each in its group. */
 export function groupTickets(facts: ListFacts, search = ''): TicketGroups {
-  const groups: Record<GroupId, Ticket[]> = { mine: [], freeFits: [], others: [], freeOther: [], waiting: [], settled: [], leftOut: [] };
+  const groups: Record<GroupId, Ticket[]> = { repair: [], mine: [], freeFits: [], others: [], freeOther: [], waiting: [], settled: [], leftOut: [] };
   for (const ticket of facts.tickets) {
     const group = groupOf(ticket, facts);
     if (group !== null && matchesSearch(ticket, search)) groups[group].push(ticket);

@@ -11,7 +11,7 @@ import { el, subjectTags } from '../map/view';
 import { filterChips, showingLine, type FiltersChange } from './filter-bar';
 import { SEARCH_PLACEHOLDER, writtenSoFar } from './page-states';
 import { markPlace, PLACE, placed } from './place';
-import { fitsNote, GROUP_HEADINGS, needOf, rowFacts, summaryParts } from './row-words';
+import { CANNOT_BE_READ, fitsNote, GROUP_HEADINGS, needOf, rowFacts, summaryParts } from './row-words';
 import { isFiltered, narrowGroups, showingWords, type TicketFilters } from './ticket-filters';
 import { GROUP_IDS, groupTickets, type GroupId, type TicketGroups } from './ticket-groups';
 import type { TicketsView } from './tickets-data';
@@ -125,7 +125,7 @@ function summary(all: TicketGroups, { filters, onFilters }: TicketListOptions): 
 
 /** The small facts of a row, then its subjects. A ticket Grillo cannot read says only that. */
 function secondLine(ticket: Ticket, group: GroupId, view: TicketsView, declared: readonly string[]): HTMLElement {
-  if (ticket.damaged !== undefined) return el('span', 'tk-meta', [badge('Damaged', 'warn')]);
+  if (ticket.damaged !== undefined) return el('span', 'tk-meta', [badge(CANNOT_BE_READ, 'err')]);
   const facts = rowFacts(ticket, group, view).map(({ text, hover }) => {
     const fact = el('span', '', [text]);
     if (hover !== undefined) fact.title = hover;

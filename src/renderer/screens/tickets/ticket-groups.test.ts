@@ -23,6 +23,7 @@ describe('the groups of the ticket list', () => {
   it('counts the sample project as the prototype does', () => {
     const groups = groupTickets(view);
     expect(GROUP_IDS.map((id) => [id, groups[id].length])).toEqual([
+      ['repair', 0],
       ['mine', 3],
       ['freeFits', 3],
       ['others', 6],
@@ -65,6 +66,8 @@ describe('the groups of the ticket list', () => {
     ['closed', { state: 'closed' }, 'settled'],
     ['closed while somebody still had it', { state: 'closed', assignee: 'ada-example' }, 'settled'],
     ['merged into another', { state: 'closed', duplicateOf: 2 }, null],
+    ['Grillo cannot read, taken by me', { damaged: 'Issue #1 carries 2 kind labels', assignee: 'ada-example' }, 'repair'],
+    ['Grillo cannot read, closed', { damaged: 'Issue #1 is not in the format Grillo writes', state: 'closed' }, 'repair'],
   ])('a ticket %s', (_case, extra, group) => {
     const facts = listOf([sampleTicket(1, extra), sampleTicket(2), sampleTicket(3, { state: 'closed' })]);
     expect(placesOf(facts)[0]).toBe(group);

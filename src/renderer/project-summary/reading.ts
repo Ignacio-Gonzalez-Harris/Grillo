@@ -147,7 +147,9 @@ function stageOf(view: MapView, groups: TicketGroups, agents: ProjectAgents, prd
   if (view.project.archived) return 'closed';
   const { building } = agents;
   if (building !== null || engineBuilding(view)) return building !== null && needsPerson(building) ? 'building-needs-you' : 'building';
-  const open = [...groups.mine, ...groups.others, ...groups.waiting, ...groups.freeFits, ...groups.freeOther];
+  // A ticket that needs repair is still open: the project is not done while one is.
+  const needsRepair = groups.repair.filter((ticket) => ticket.state === 'open');
+  const open = [...needsRepair, ...groups.mine, ...groups.others, ...groups.waiting, ...groups.freeFits, ...groups.freeOther];
   if (open.length > 0) return open.some(isTagged) ? 'answering' : 'not-sorted';
   if ((view.map?.fog.length ?? 0) > 0) return 'fog-left';
   const writerWorks = agents.prdWriter !== null && !agents.prdWriter.waiting;

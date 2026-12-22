@@ -212,6 +212,11 @@ describe('the stage of a project', () => {
     ['answering: an open ticket has a subject', { view: answering() }, 'answering'],
     ['answering: an open ticket is open to anyone', { view: view({ tickets: [ticket(1, { domains: [], noDomain: true }), ticket(2, { domains: [] })] }) }, 'answering'],
     ['answering: a PRD version exists but a ticket was opened again', { view: answering(), versions: [version(1)] }, 'answering'],
+    [
+      'answering: the one open ticket left is one Grillo cannot read',
+      { view: view({ tickets: [...settled(1, 29), ticket(30, { domains: ['product'], damaged: 'Issue #30 carries 2 kind labels' })] }) },
+      'answering',
+    ],
     ['every ticket settled with fog left', { view: allSettled({ map: map({ fog: ['Insurance billing'] }) }) }, 'fog-left'],
     ['every ticket settled with fog left, even with a PRD version kept', { view: allSettled({ map: map({ fog: ['Insurance billing'] }) }), versions: [version(1)] }, 'fog-left'],
     ['PRD being written: every ticket settled, no fog, no version yet', { view: allSettled() }, 'writing-prd'],

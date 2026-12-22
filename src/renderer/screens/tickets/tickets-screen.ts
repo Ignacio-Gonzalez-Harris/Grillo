@@ -9,7 +9,9 @@
  * offers "Bring back" for the rest of the visit (way-back.ts, way-back-words.ts). Merging searches for the ticket to merge
  * into and leaves a strip that offers "Undo the merge" for the rest of the visit (merge.ts, merge-box.ts, merge-words.ts).
  * A way back or a merge that fails halfway keeps its button, which finishes it. A refused action is explained right
- * under the buttons.
+ * under the buttons. A ticket Grillo cannot read sits in "Needs repair" on top of the list, and its card says so in plain
+ * words: one that carries two kinds asks what it needs and repairs it; any other offers "Open on GitHub", with GitHub's
+ * own words under "Technical details".
  * "Add ticket" and "Edit the ticket…" open one plain form in place of the ticket card (ticket-form.ts).
  * Two banners above the list (banners.ts): "Sort tickets by subject" starts the sorting agent and follows it to its
  * result, and "Record them" starts the agent that turns members' GitHub comments into answers and says what came of it.
@@ -27,13 +29,14 @@
  */
 import './tickets.css';
 import type { Store } from '../../../main/store/store';
-import type { Discussion, Login, ProjectId, Ticket } from '../../../main/store/types';
+import type { Discussion, Login, ProjectId, Ticket, TicketKind } from '../../../main/store/types';
 import type { AgentId, AgentInfo } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import { AGENT_SCREEN, noProjectLine } from '../../app/navigation';
 import type { ScreenParams } from '../../app/screens';
 import { asSentence } from '../../../shared/store';
-import { badge, button, iconButton, pageTitle } from '../../theme/components';
+import { badge, button, errorCard, iconButton, pageTitle, radioCards } from '../../theme/components';
+import { outsideLink } from '../settings/outside-link';
 import { copyButton } from '../../theme/copy-button';
 import { openConfirmBox, openMenu, openPopover, openUndoStrip, popoverHost } from '../../theme/overlays';
 import {
@@ -44,7 +47,6 @@ import {
   type CloseOutcome,
 } from '../map/map-data';
 import {
-  DAMAGED_TICKET_HINT,
   el,
   messageOf,
   note,
@@ -63,12 +65,12 @@ import { githubBanners, SORT_LABEL, sortBanner, sortInTitle, sortStage, type Sor
 import { keepAnswerWay, readAnswerWay, type AnswerWay } from './answer-way';
 import { startKindAgent, type Launch } from './launch/launch';
 import { personName } from './person-words';
-import { GROUP_HEADINGS, type Fact } from './row-words';
+import { CANNOT_BE_READ, GROUP_HEADINGS, type Fact } from './row-words';
 import { closeRefusedFor, moreMenu, NO_OTHER_TICKET } from './more-menu';
 import { personWords } from './person-words';
 import { sentNote, type SendCandidate } from './send-to';
 import { subjectChoices, subjectsPicker, type SubjectChoice } from './subjects';
-import { ticketForm, type TicketForm } from './ticket-form';
+import { NEED_CHOICES, ticketForm, type TicketForm } from './ticket-form';
 import { addFromForm, formProblem, phoneLink, saveFromForm, setSubjects, ticksOf } from './ticket-form-data';
 import { FIRST_FILTER_PLACE } from './filter-bar';
 import { changesNothing, CLOSED_PROJECT, lockAll, lockControl, NEEDS_CONNECTION, reasonLine } from './locks';
@@ -205,6 +207,12 @@ const ADD_REASON_ID = 'tk-add-reason';
 const CARD_REASON_ID = 'tk-card-reason';
 const PHONE_LINK_COPIED = 'Link copied. Whoever opens it on a phone writes the answer as a comment on GitHub; it then waits on this page to be recorded.';
 const PHONE_LINK_FAILED = 'Grillo could not copy the link. Try again.';
+/** Prototype state `needs-repair`: the words of a ticket Grillo cannot read. */
+const CANNOT_READ = 'Grillo cannot read this ticket. Someone changed it outside Grillo.';
+const PUT_IT_RIGHT = 'Your other tickets are fine. Open the ticket on GitHub to put it right, or send the details below to a colleague who can.';
+const CHOOSE_THE_NEED = 'Your other tickets are fine. It says two different things about what it needs: choose one, and Grillo repairs it.';
+const CHOOSE_FIRST = 'Choose what the ticket needs first.';
+const REPAIR_LABEL = 'Repair the ticket';
 
 type Phase =
   | { name: 'loading' }
@@ -273,6 +281,10 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   const unfinished = new Map<number, Unfinished>();
   /** The merges that failed halfway on this visit, by the merged ticket's number, kept apart from its ways back: "Merge the tickets" finishes each. */
   const unfinishedMerges = new Map<number, PendingMerge>();
+  /** What the person chose a ticket that carries two kinds needs, by ticket number, so a redraw keeps it; this visit only. */
+  const repairChoices = new Map<number, TicketKind>();
+  /** The ticket whose "Repair the ticket" was pressed with nothing chosen, so its card asks for a choice. */
+  let repairUnchosen: number | null = null;
   /** The way answered last on this laptop; null until the person picks one. */
   let answerWay: AnswerWay | null = null;
   const keeper = createHangingKeeper();
@@ -1192,12 +1204,68 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     return el('p', 'small muted', ['Recorded from GitHub comments by ', ...names, '. Any member can undo it.']);
   }
 
-  /** Prototype state `damaged-ticket`: the ticket the store could not read, with why, and nothing to act on. */
-  function damagedCard(ticket: Ticket, damaged: string): HTMLElement {
-    return card(ticket, [
-      el('div', 'tk-head', [el('h3', '', [ticket.title]), badge('Damaged', 'warn')]),
-      note(`Grillo cannot read this ticket: ${asSentence(damaged)} ${DAMAGED_TICKET_HINT}`, 'warn'),
-    ]);
+  /**
+   * Prototype state `needs-repair`: a ticket Grillo cannot read, in plain words, with GitHub's own words under
+   * "Technical details" and "Copy". When all it needs is to say one thing about what it needs, the card asks and
+   * repairs it; otherwise "Open on GitHub". Its questions are never read: they would be refused the same way.
+   */
+  function damagedCard(ticket: Ticket, damaged: string, view: TicketsView): HTMLElement {
+    const details = `${view.project.id}: ${asSentence(damaged)}`;
+    const copy = copyButton('Copy', () => details);
+    changesNothing(copy.button);
+    const problem =
+      ticket.repair === 'kind'
+        ? kindRepair(ticket, details, copy.root)
+        : errorCard({ happened: CANNOT_READ, advice: PUT_IT_RIGHT, recovery: githubLink(ticket), technicalDetails: details, copyDetails: copy.root });
+    const parts = [el('div', 'tk-head', [el('h3', '', [ticket.title])]), el('div', 'tk-status', [badge(CANNOT_BE_READ, 'err')]), problem, ...refusalNote(ticket, view)];
+    return card(ticket, locked(parts, lockOf(view)));
+  }
+
+  /** "Open on GitHub": the ticket's issue, in the system browser. */
+  function githubLink(ticket: Ticket): HTMLElement {
+    const link = outsideLink('Open on GitHub', phoneLink(ticket.id));
+    link.className = 'btn primary';
+    return link;
+  }
+
+  /** The card of a ticket that carries two kinds: "What does this ticket need?" with the four choices, and the repair. */
+  function kindRepair(ticket: Ticket, details: string, copy: HTMLElement): HTMLElement {
+    const number = ticket.id.number;
+    const need = radioCards({
+      legend: 'What does this ticket need?',
+      name: `tk-repair-${number}`,
+      choices: NEED_CHOICES.map((choice) => ({ ...choice, checked: choice.value === repairChoices.get(number) })),
+      onChange: (value) => {
+        repairChoices.set(number, value as TicketKind);
+        if (repairUnchosen === number) {
+          repairUnchosen = null;
+          draw();
+        }
+      },
+    });
+    const repair = button(REPAIR_LABEL, { variant: 'primary', onClick: () => void repairKind(ticket) });
+    repair.disabled = busy;
+    const problem = errorCard({ happened: CANNOT_READ, advice: CHOOSE_THE_NEED, recovery: repair, technicalDetails: details, copyDetails: copy });
+    const unchosen = repairUnchosen === number ? [note(CHOOSE_FIRST, 'err')] : [];
+    problem.querySelector(':scope > .actions')?.before(need.root, ...unchosen);
+    return problem;
+  }
+
+  /** "Repair the ticket": the kind chosen becomes the ticket's one kind, and the ticket reads normally again. */
+  function repairKind(ticket: Ticket): Promise<void> {
+    const number = ticket.id.number;
+    const kind = repairChoices.get(number);
+    if (kind === undefined) {
+      repairUnchosen = number;
+      draw();
+      return Promise.resolve();
+    }
+    repairUnchosen = null;
+    return writeTicket(async () => {
+      const repaired = await store.repairTicketKind(ticket.id, kind);
+      repairChoices.delete(number);
+      return repaired;
+    });
   }
 
   /** Prototype `.tk-card`: a region named by the ticket's title. */
@@ -1220,7 +1288,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   }
 
   function ticketCard(ticket: Ticket, view: TicketsView, declared: string[]): HTMLElement {
-    if (ticket.damaged !== undefined) return damagedCard(ticket, ticket.damaged);
+    if (ticket.damaged !== undefined) return damagedCard(ticket, ticket.damaged, view);
     const ready = detail !== null && detail.ticket.number === ticket.id.number ? detail : null;
     const questions = ready?.questions ?? null;
     const open = ticket.state === 'open';
