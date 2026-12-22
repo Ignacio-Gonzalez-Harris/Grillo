@@ -1,9 +1,0 @@
-/*
- * The update card, ported from the UX prototype's screen-setup-check (state "All green, with update offer") and the
- * update pop-up of screen-map-and-tickets (docs/ux/prototypes/grillo/index.html). Kept under .update-card so the card
- * looks the same on the setup check and in the pop-up over any other screen.
- * Every colour, spacing, radius and size comes from theme/tokens.css.
- */
-.update-card .strong { font-weight: var(--font-weight-strong); }
-/* Out of sight while nothing is offered: its own display would win over the attribute otherwise. */
-.update-card[hidden] { display: none; }

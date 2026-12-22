@@ -306,7 +306,7 @@ describe('from a first launch to later starts, through the real setup check', ()
     await flush();
 
     expect(headerButton(root, 'Settings').getAttribute('aria-current')).toBe('page');
-    expect(root.querySelector('main .update-card')).not.toBeNull();
+    expect(root.querySelector('main .setup-check')).not.toBeNull();
     continueButton(root).click();
     await flush();
     expect(headerButton(root, 'Settings').hasAttribute('aria-current')).toBe(false);

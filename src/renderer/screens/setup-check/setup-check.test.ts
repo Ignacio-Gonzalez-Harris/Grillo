@@ -6,7 +6,6 @@ import type { UpdatesStatus } from '../../../shared/updates';
 import { START_SCREEN } from '../../app/navigation';
 import { registerScreens, type ShellContext } from '../../app/screens';
 import * as setupCheck from './index';
-import { RELEASE_PAGE_URL } from './update-card';
 
 // Made-up tool results, as the tools feature reports them.
 const CLAUDE_URL = 'https://example.com/install-claude';
@@ -55,7 +54,6 @@ function fakeGrillo(overrides: Record<string, Handler> = {}) {
     'tools:check': () => ALL_GREEN,
     'tools:identity': () => MEMBER,
     'updates:get-state': () => NO_UPDATE,
-    'updates:install': () => undefined,
     'updates:later': () => undefined,
     'settings:set': () => undefined,
     ...overrides,
@@ -340,94 +338,21 @@ describe('setup check screen: the requirement rows', () => {
   });
 });
 
-describe('setup check screen: the update card', () => {
-  it('offers the update with Download and install, and Later hides the offer', async () => {
+describe('setup check screen: no update offer', () => {
+  it('draws no update card and asks nothing about updates, even while a newer Grillo is offered: the header pill offers it', async () => {
     const fake = fakeGrillo({ 'updates:get-state': () => OFFER });
     const el = await open(fake.grillo);
 
-    expect(card(el)?.getAttribute('aria-label')).toBe('Update offer');
-    expect(card(el)?.textContent).toContain('Grillo 1.1.0 is available. You have 1.0.0.');
-    buttonNamed(card(el)!, 'Download and install')?.click();
-    await flush();
-    expect(fake.calls('updates:install')).toHaveLength(1);
-
-    buttonNamed(card(el)!, 'Later')?.click();
-    await flush();
-    expect(fake.calls('updates:later')).toHaveLength(1);
-    expect(card(el)?.textContent).not.toContain('1.1.0');
-    expect(buttonNamed(card(el)!, 'Download and install')).toBeUndefined();
-  });
-
-  it('follows the update events: offered, downloading with its progress, then ready to install', async () => {
-    const fake = fakeGrillo();
-    const el = await open(fake.grillo);
-    expect(buttonNamed(card(el)!, 'Download and install')).toBeUndefined();
-
     fake.emit('updates:update-available', { version: '1.2.0' });
-    expect(card(el)?.textContent).toContain('Grillo 1.2.0 is available. You have 1.0.0.');
-
-    fake.emit('updates:download-progress', { version: '1.2.0', percent: 41.6 });
-    expect(card(el)?.textContent).toContain('Downloading Grillo 1.2.0: 42%');
-    expect(buttonNamed(card(el)!, 'Download and install')?.disabled).toBe(true);
-
+    fake.emit('updates:download-progress', { version: '1.2.0', percent: 42 });
     fake.emit('updates:ready-to-install', { version: '1.2.0' });
-    expect(card(el)?.textContent).toContain('Grillo 1.2.0 is downloaded.');
-    buttonNamed(card(el)!, 'Restart and install')?.click();
-    await flush();
-    expect(fake.calls('updates:install')).toHaveLength(1);
-  });
-
-  it('ignores update events it cannot use', async () => {
-    const fake = fakeGrillo({ 'updates:get-state': () => OFFER });
-    const el = await open(fake.grillo);
-    const before = card(el)?.textContent;
-
-    fake.emit('updates:update-available', null as never);
-    fake.emit('updates:update-available', { version: '' });
-    fake.emit('updates:download-progress', { version: '1.1.0', percent: Number.NaN });
-    fake.emit('updates:download-progress', { version: null as never, percent: 10 });
-    fake.emit('updates:ready-to-install', {} as never);
-
-    expect(card(el)?.textContent).toBe(before);
-  });
-
-  it('opens the release page instead of installing on a Mac that cannot install updates itself', async () => {
-    const fake = fakeGrillo({ 'updates:get-state': () => ({ ...OFFER, manualInstall: true }) });
-    const el = await open(fake.grillo);
-
-    expect(card(el)?.textContent).toContain('drag it into Applications');
-    buttonNamed(card(el)!, 'Download and install')?.click();
     await flush();
 
-    expect(openWindow).toHaveBeenCalledWith(RELEASE_PAGE_URL);
-    expect(fake.calls('updates:install')).toEqual([]);
-  });
-
-  it('is out of sight while nothing is offered, and holds no setting when it offers', async () => {
-    const fake = fakeGrillo();
-    const el = await open(fake.grillo);
-    expect(card(el)?.hidden).toBe(true);
-
-    fake.emit('updates:update-available', { version: '1.2.0' });
-
-    expect(card(el)?.hidden).toBe(false);
-    expect([...card(el)!.querySelectorAll('button')].map((each) => each.textContent)).toEqual(['Download and install', 'Later']);
-    expect(card(el)?.querySelector('input')).toBeNull();
-  });
-
-  it.each<[string, Handler]>([
-    ['a refused read', () => Promise.reject(new Error('x'))],
-    ['no answer', () => null],
-    ['a switch that is not a boolean', () => ({ ...OFFER, autoUpdate: 'on' })],
-    ['an offer with no version', () => ({ ...OFFER, version: null })],
-    ['no Updates choice', () => ({ ...OFFER, choice: undefined })],
-    ['an unknown Updates choice', () => ({ ...OFFER, choice: 'sometimes' })],
-    ['a check time that is no time', () => ({ ...OFFER, lastCheckedAt: 'yesterday' })],
-    ['a check result that is not a boolean', () => ({ ...OFFER, lastCheckFailed: null })],
-  ])('offers nothing for %s', async (_case, updates) => {
-    const el = await open(fakeGrillo({ 'updates:get-state': updates }).grillo);
-
-    expect(card(el)?.hidden).toBe(true);
+    expect(card(el)).toBeNull();
+    expect(el.textContent).not.toMatch(/1\.1\.0|1\.2\.0/);
+    expect([...el.querySelectorAll('button')].map((each) => each.textContent)).toEqual(['Continue']);
+    expect(fake.calls('updates:get-state')).toEqual([]);
+    expect(fake.listenerCount()).toBe(0);
   });
 });
 

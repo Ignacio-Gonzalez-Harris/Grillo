@@ -1,5 +1,5 @@
 import { element } from '../../theme/components';
-import { RELEASES_URL } from '../setup-check/update-card';
+import { RELEASES_URL } from '../../../shared/updates';
 import { card, type Card } from './card';
 import { outsideLink } from './outside-link';
 import { whatIsNewUrl } from './updates-card';

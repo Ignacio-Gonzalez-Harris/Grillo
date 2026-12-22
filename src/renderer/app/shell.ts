@@ -40,7 +40,7 @@ import {
 import { createAgentsRow, meetingView, type ActiveTab } from './agents-row';
 import { createNeedsYou, isNextWaitingKey } from './needs-you';
 import { chooseStartScreen } from './start-up';
-import { createUpdatePopup } from './update-popup';
+import { createUpdatePill } from './update-pill';
 
 export interface ShellOptions {
   grillo: GrilloApi;
@@ -92,12 +92,11 @@ function emptyState(title: string): HTMLElement {
 }
 
 /**
- * The frame every screen sits in: the app window with its header ("N need you" included), the navigation row of the
+ * The frame every screen sits in: the app window with its header ("N need you" and the update pill included), the navigation row of the
  * open project, the agents row, the page title row and the content area. Screens come from the registry; the agents
  * row shows every agent on this laptop, from the agent runtime's list (`agents:list`, then `agents:list-changed`), the
  * ones that ended by themselves (`agents:exited`) and who hears the meeting (`session:changed`). The recording band sits
- * above the header; the closed-project and approval banners sit under it. The update pop-up covers the whole window
- * when a newer version is found.
+ * above the header; the closed-project and approval banners sit under it. Nothing ever covers the page to offer an update.
  *
  * The first screen is chosen by `chooseStartScreen`. Any screen opened before that answer, such as a tab the member
  * pressed while the check runs, wins over it, so nobody is pulled off a screen they chose.
@@ -140,6 +139,8 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   const openSettings = (): void => navigate(screens.has(SETTINGS_SCREEN) ? SETTINGS_SCREEN : SETUP_CHECK_SCREEN);
   const openAgent = (agentId: string): void => navigate(AGENT_SCREEN, { agentId });
   const needsYou = createNeedsYou(openAgent);
+  // The update pill names the agents a restart closes: those of the agent runtime's list.
+  const updatePill = createUpdatePill({ grillo, openAgents: () => agents });
   const header = createHeader(
     {
       openProjects: () => navigate(PROJECT_SCREEN),
@@ -147,6 +148,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
       openSettings,
     },
     needsYou,
+    updatePill,
   );
   const projectFacts = createProjectFactsReader(grillo, (answered) => {
     if (!disposed && answered === project) drawHeader();
@@ -166,13 +168,14 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
       return current.screenId === AGENT_SCREEN && agentId !== undefined && channels.includes(agentId);
     },
   });
-  // The pills read the running meeting; the agents row and the recording band learn from the same reads.
+  // The pills read the running meeting; the agents row, the recording band and the update pill learn from the same reads.
   const navPills = createNavPills(
     grillo,
     () => drawNavRow(),
     (state) => {
       agentsRow.setMeeting(meetingView(state));
       recordingBand.setMeeting(state);
+      updatePill.setMeeting(state);
     },
   );
   const navRow = createNavRow(
@@ -217,14 +220,8 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     onOpenChange: (open) => header.setHelpOpen(open),
   });
 
-  const updatePopup = createUpdatePopup({
-    grillo,
-    screenShowsOffer: () => current.screenId === SETUP_CHECK_SCREEN,
-    behind: [recordingBand.root, header.el, shellBanners, navRow.el, agentsRow.el, sessionNotices.root, pageHead, content, pageArea],
-  });
-
-  const appWindow = glassPanel([recordingBand.root, header.el, shellBanners, navRow.el, agentsRow.el, pageArea, updatePopup.root]);
-  appWindow.classList.add('window', 'overlay-host');
+  const appWindow = glassPanel([recordingBand.root, header.el, shellBanners, navRow.el, agentsRow.el, pageArea]);
+  appWindow.classList.add('window');
   const frame = document.createElement('div');
   frame.className = 'shell';
   frame.append(appWindow);
@@ -449,7 +446,6 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     ticketShown = undefined;
     if (screenId !== START_SCREEN) firstRun = false;
     awaitingFirstScreen = false;
-    updatePopup.start();
     screenNamedProject = false;
     followProject(params['project']);
     content.replaceChildren();
@@ -526,7 +522,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
       document.removeEventListener('keydown', nextWaiting);
       navRow.dispose();
       navPills.dispose();
-      updatePopup.dispose();
+      updatePill.dispose();
       recordingBand.dispose();
       approvalBanners.dispose();
       sessionNotices.dispose();

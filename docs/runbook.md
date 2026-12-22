@@ -185,13 +185,7 @@ is on GitHub. It holds no credentials: it only asks each tool about its own sign
   browser, then press "Check again" and Grillo reads your email again. Sign-in itself stays `gh auth login --web`.
 - **Continue** opens Projects and remembers that setup is finished (see Where Grillo opens). It unlocks when
   every row is green; a missing email does not lock it.
-- **The update card** shows below the rows only while a newer Grillo is offered. It holds no setting: the Updates
-  choice is on the Settings page.
-- **When a newer Grillo is offered**, the card says which version and which you have, with "Download and install"
-  and "Later". While it downloads it shows the percent; once downloaded the button reads "Restart and install".
-  "Later" hides the offer until Grillo offers it again.
-- **On a Mac that cannot install updates itself** (an unsigned build), "Download and install" opens the latest
-  release page on GitHub instead: download the new version there and drag it into Applications.
+- **No update card.** The setup check never offers a newer Grillo: the update pill in the header does (see Updates).
 
 ### The Settings page
 
@@ -1823,8 +1817,8 @@ page shows its score, with a **Score again** button ([The PRD page](#the-prd-pag
 ## Updates
 
 Grillo looks for a newer version on its GitHub Releases page when it starts and then every hour while it is open,
-unless the Updates choice is Off. It never opens a separate system window: the offer is the update card, drawn inside
-Grillo.
+unless the Updates choice is Off. It never opens a separate system window and never covers the page: the offer is
+the update pill in the header and the small card under it.
 
 - **The Updates choice** is one setting with three values, saved as `updatesChoice` in the app data folder's
   `settings.json`:
@@ -1840,28 +1834,36 @@ Grillo.
   `updatesChoice` is missing, `autoUpdate: true` reads as Auto and anything else as Ask. Grillo never rewrites
   `autoUpdate`; the first change of the choice adds `updatesChoice` beside it, and from then on only that is read.
 - **Where to choose:** the Updates card of the Settings page. The speech-to-text file follows the same choice.
-- **What the screens can ask for** (the Settings page is built on these, and the header pill will be): download the offered
+- **What the screens can ask for** (the Settings page and the header pill are built on these): download the offered
   version without restarting, stop a running download (the offer goes back to "available"), restart to install a
   downloaded version, and check for updates now. A check on request is refused while the choice is Off and while a
   download runs. The update state says when the last check finished, whether it failed, and which version "Later"
   hides (`putOffVersion`).
 - **A download stopped with Auto** starts again at the next hourly check; choose Ask or Off to keep it stopped.
 
-- **Where the offer shows.** On the setup screen, the update card below the rows. On any other screen, the same card
-  as a pop-up over the whole window, which blurs the screen behind it and blocks it until the member answers.
-- **Once per version.** The pop-up opens once for each new version found since Grillo started. A version first
-  offered while the setup screen was open does not pop up again on the other screens. The pop-up stays open while the
-  update downloads (with its percent) and once it is ready ("Restart and install").
-- **Found before the window was ready.** Grillo may find a version before its window is listening. So once the first
-  screen is open, the window also asks for the current offer: a member who starts on Project still gets the pop-up, and
-  a member who lands on the setup check sees it on the card.
-
-- **Download and install** downloads the new version, then closes Grillo, installs it and opens it again.
-- **Later** hides that version until Grillo starts again, and closes the pop-up; a newer version is still offered.
+- **Where the offer shows.** An amber pill in the header, beside "N need you", on every page with the full header
+  (with or without an open project; not in the first-run header, not in the slim header of the New project steps). It
+  reads "Update available", "Downloading update…" or "Restart to update". Nothing covers the page and every key keeps
+  working. The pill shows only while the choice asks: with Ask, and with Auto on a Mac that cannot install by itself;
+  never with Off, never with Auto on a laptop that installs by itself.
+- **Never while a meeting is being recorded.** The pill hides (and its card closes) while the meeting records, from the
+  same meeting state as the recording band, and comes back once the recording is paused or stops.
+- **The card.** Pressing the pill opens a small card under it; Escape or a click elsewhere closes it and the focus goes
+  back to the pill. It holds no settings.
+  - Available: "Grillo 1.1.0 is ready to download", which version you have, "What is new" (the release notes of that
+    version on GitHub), **Later** and **Download update**.
+  - Downloading: a bar with the percent (no time left), "You can keep working. Nothing restarts until you say so.",
+    **Stop the download** (the offer goes back to available) and **Hide** (the pill stays).
+  - Ready: **Restart to install**. With agents open, a confirm box first names each agent the restart closes (one
+    still working says so), with **Not yet** and **Restart now**; with none open Grillo restarts at once.
+- **Found before the window was ready.** Grillo may find a version before its window is listening. So the window also
+  asks for the current state when it starts, and takes the Updates choice again whenever the offer changes, so a choice
+  changed on the Settings page is followed.
+- **Later** hides that version until Grillo starts again; a newer version is still offered.
 - **On a Mac, Grillo installs updates itself only once the app is signed.** Until then the update state carries
-  `manualInstall: true`, so the card explains how to install the new version by hand from the Releases page, nothing
-  is downloaded, and Auto behaves as Ask: the version is offered and the member installs it by hand. The release job
-  that signs the Mac app builds with `MAIN_VITE_MAC_SIGNED=true`.
+  `manualInstall: true`, so the card lists the four steps to install by hand and **Get the update** opens the latest
+  release page; nothing is downloaded, and Auto behaves as Ask: the version is offered and the member installs it by
+  hand. The release job that signs the Mac app builds with `MAIN_VITE_MAC_SIGNED=true`.
 - **Limit on a signed Mac (no build is signed today):** a version downloaded while the choice was Auto is already
   handed to the system's own updater, which may install it when Grillo quits even after the choice became Off.
   Windows honours Off at quit. Whoever turns Mac signing on must close this gap or tell members about it.

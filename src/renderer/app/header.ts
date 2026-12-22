@@ -1,6 +1,6 @@
 /**
  * The window's header (prototype screen-shell-kit, states shell-project and shell-variants): logo, "Grillo", the
- * project button with its one pill, a spacer, the member's name, Help and Settings; or the slim header of the New
+ * project button with its one pill, a spacer, "N need you", the update pill, the member's name, Help and Settings; or the slim header of the New
  * project steps. The elements are built once and only shown or hidden, so keyboard focus stays on a header button
  * when the screen under it changes. Every text that comes from GitHub or a screen is written as text, never markup,
  * and cut to a fixed length.
@@ -78,10 +78,11 @@ function emptyPart(): HeaderPart {
 }
 
 /**
- * `needsYou` is "N need you" (`needs-you.ts`), placed after the spacer; its place shows under the full headers only,
- * and it hides itself while no agent waits.
+ * `needsYou` is "N need you" (`needs-you.ts`), placed after the spacer, and `updatePill` the update pill
+ * (`update-pill.ts`), placed after it. Their places show under the full headers only, never in the first-run or the
+ * slim header, and each hides itself while it has nothing to say.
  */
-export function createHeader(handlers: HeaderHandlers, needsYou: HeaderPart = emptyPart()): Header {
+export function createHeader(handlers: HeaderHandlers, needsYou: HeaderPart = emptyPart(), updatePill: HeaderPart = emptyPart()): Header {
   const logo = document.createElement('img');
   logo.className = 'logo';
   logo.src = logoUrl;
@@ -114,7 +115,7 @@ export function createHeader(handlers: HeaderHandlers, needsYou: HeaderPart = em
 
   const el = document.createElement('header');
   el.className = 'app-header';
-  el.append(logo, wizardTitle, wizardStep, appName, projectHost, spacer, close, needsYou.el, person, help, settings);
+  el.append(logo, wizardTitle, wizardStep, appName, projectHost, spacer, close, needsYou.el, updatePill.el, person, help, settings);
 
   function showPill(visibility: Visibility | null): void {
     pill?.remove();
@@ -153,6 +154,7 @@ export function createHeader(handlers: HeaderHandlers, needsYou: HeaderPart = em
         person.title = `GitHub name: ${limitText(member.login)}`;
       }
       needsYou.setPlaceShown(full);
+      updatePill.setPlaceShown(full);
       help.hidden = !full;
       settings.hidden = !full;
       markCurrent(help, current === 'help');
