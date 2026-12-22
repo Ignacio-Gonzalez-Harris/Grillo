@@ -135,6 +135,13 @@ In this order, so every code points at something that exists:
    finish it as `grillo-wayfinder`, "Working a ticket" step 7 says, with the decision comment marked
    `via: generic-agent`.
 
+**Tell Grillo each change** right after it is on GitHub, one line each, with the command of `record-answer.md`,
+"Telling Grillo what you changed": a saved source (`source-saved`) and an answer (`answer-recorded`, or
+`answer-changed` when it replaces an earlier answer, that answer word for word as `before`) as that file's steps say;
+and here a ticket opened (`ticket-opened`, its title as `after`), a question added to a ticket that was already there
+(`question-added`) and a fog line added or taken off (`fog-changed`). The member sees this list beside you, and it
+holds only what you tell it.
+
 After every ticket you close, merge or close as out of scope, and after the last fog line you take off, run
 `grillo-wayfinder`, "The map-done rule". Then run `grillo-wayfinder`, "The structure-section step", and propose
 what it would add as Step 4 does.
@@ -268,4 +275,5 @@ member writes to you again Grillo takes the file away, so run the command again 
 | Editing an earlier answer or source | The history behind a decision disappears; add a new answer instead. |
 | Reopening a closed ticket on a clash | Its settled line vanishes; open a `Revisit:` ticket instead. |
 | A change without the mark | Nobody can tell the change came from a generic agent, or for whom. |
+| A change not told to Grillo | The member's list of what you changed misses it, with no word that it does. |
 | An answer with no discussion | The conversation that shaped it is lost. |

@@ -66,13 +66,15 @@ describe('telling Grillo an agent has finished, from a skill', () => {
     expect(others.filter((file) => /grillo-agents|you have finished/.test(read(file)))).toEqual([]);
   });
 
-  it('is the only place a shipped instruction writes into the agents folder', () => {
+  it('is the only place a shipped instruction writes into the agents folder, beside the one command that adds a change (agent-changes.test.ts)', () => {
+    const addsAChange = (line: string): boolean => line.endsWith('>> "grillo-agents/$GRILLO_AGENT_ID/changes") ;; esac');
     const lines = skills
       .flatMap(shippedFilesOf)
       .flatMap((file) => read(file).split('\n'))
       .filter((line) => line.includes('grillo-agents'));
 
-    expect(lines).toEqual(CLOSING_SKILLS.map(() => COMMAND));
+    expect(lines.filter((line) => !addsAChange(line))).toEqual(CLOSING_SKILLS.map(() => COMMAND));
+    expect(lines.filter(addsAChange)).toHaveLength(1);
   });
 
   it("is the Finished row of the catalogue's agent-to-screen table, at the file Grillo reads", () => {
@@ -162,22 +164,26 @@ describe('the fixtures of the skills that say they have finished', () => {
   const agent = (n: number): string => `00000000-0000-4000-8000-00000000000${n}`;
   const fixture = (skill: string, name: string): Promise<Record<string, string>> => readFixtureFolder(join(SKILLS_ROOT, skill, 'fixtures', name));
 
-  it.each<[string, string, number]>([
-    ['grillo-generic', 'before-email', 0],
-    ['grillo-generic', 'after-email', 1],
-    ['grillo-wayfinder', 'after-first-answers', 1],
-    ['grillo-answer', 'before', 0],
-    ['grillo-answer', 'after-own-time-release', 1],
-    ['grillo-answer', 'after-own-time-close', 2],
-    ['grillo-answer', 'after-pickup', 3],
-    ['grillo-answer', 'after-last-pickup', 4],
-  ])("%s, %s: shows the finished file of each of the %i runs that ended before it, and nothing else in the agents' folders", async (skill, name, runs) => {
-    const files = await fixture(skill, name);
-    const expected = Array.from({ length: runs }, (_, at) => agent(at + 1));
+  it.each<[string, string, number, number[]]>([
+    ['grillo-generic', 'before-email', 0, []],
+    ['grillo-generic', 'after-email', 1, [1]],
+    ['grillo-wayfinder', 'after-first-answers', 1, [1]],
+    ['grillo-answer', 'before', 0, []],
+    ['grillo-answer', 'after-own-time-release', 1, []],
+    ['grillo-answer', 'after-own-time-close', 2, []],
+    ['grillo-answer', 'after-pickup', 3, []],
+    ['grillo-answer', 'after-last-pickup', 4, []],
+  ])(
+    "%s, %s: shows the finished file of each of the %i runs that ended before it, the changes files it shows (agent-changes.test.ts), and nothing else in the agents' folders",
+    async (skill, name, runs, withChanges) => {
+      const files = await fixture(skill, name);
+      const expected = Array.from({ length: runs }, (_, at) => agent(at + 1));
+      const changes = withChanges.map((n) => `dot-git/grillo-agents/${agent(n)}/changes`);
 
-    expect(finishedAgentsIn(files)).toEqual(expected);
-    expect(Object.keys(files).filter((path) => path.startsWith('dot-git/')).sort()).toEqual(expected.map((id) => `dot-git/grillo-agents/${id}/finished`));
-  });
+      expect(finishedAgentsIn(files)).toEqual(expected);
+      expect(Object.keys(files).filter((path) => path.startsWith('dot-git/')).sort()).toEqual([...expected.map((id) => `dot-git/grillo-agents/${id}/finished`), ...changes].sort());
+    },
+  );
 
   it.each([
     ['a file with something in it', { 'dot-git/grillo-agents/sample-agent-1/finished': 'finished' }],
