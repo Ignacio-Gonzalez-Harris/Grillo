@@ -402,8 +402,8 @@ describe('agent runtime', () => {
       });
 
       /** A whole turn of real work: output that never pauses as long as WAITING_AFTER_MS, as Claude Code's spinner. */
-      function steadyTurn(pty: FakePty, says: () => { state: string }): string[] {
-        const seen: string[] = [];
+      function steadyTurn(pty: FakePty, says: () => { state?: string }): Array<string | undefined> {
+        const seen: Array<string | undefined> = [];
         for (let second = 0; second < 20; second += 1) {
           pty.print(`Sample work, second ${second}.`);
           vi.advanceTimersByTime(1000);
