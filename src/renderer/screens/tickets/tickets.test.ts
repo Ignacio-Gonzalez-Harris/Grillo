@@ -573,24 +573,183 @@ describe('the tickets screen: the own list', () => {
     });
   });
 
-  it('flags a ticket the store could not read in the list and on its card, with the reason and nothing to act on', async () => {
+});
+
+describe('the tickets screen: a ticket Grillo cannot read (prototype state needs-repair)', () => {
+  const QUESTIONS_BROKEN = 'Issue #4 is not in the format Grillo writes: the Questions section';
+  const CANNOT_BE_READ = 'Can’t be read';
+  const HAPPENED = 'ProblemGrillo cannot read this ticket. Someone changed it outside Grillo.';
+  /** The error card on the open ticket's card. */
+  const repairCard = (content: HTMLElement) => detailCard(content).querySelector<HTMLElement>('.error-card[role="alert"]') as HTMLElement;
+  /** The four choices of "What does this ticket need?", each as `(x) Title` or `( ) Title`. */
+  const needChoices = (content: HTMLElement) =>
+    [...repairCard(content).querySelectorAll('label.choice')].map((choice) => `${(choice.querySelector('input') as HTMLInputElement).checked ? '(x)' : '( )'} ${text(choice.querySelector('strong'))}`);
+  function chooseRepair(content: HTMLElement, title: string): void {
+    const choice = [...repairCard(content).querySelectorAll('label.choice')].find((candidate) => text(candidate.querySelector('strong')) === title);
+    const input = choice?.querySelector('input');
+    if (!input) throw new Error(`No need '${title}'`);
+    input.checked = true;
+    input.dispatchEvent(new Event('change'));
+  }
+  /** The store's list with one ticket flagged as damaged, as the GitHub backend flags one whose body it cannot read. */
+  function damage(store: MemoryStore, number: number, fields: Record<string, unknown>): void {
+    const read = store.listTickets.bind(store);
+    vi.spyOn(store, 'listTickets').mockImplementation(async (id, filter) =>
+      (await read(id, filter)).map((ticket) => (ticket.id.number === number ? ({ ...ticket, questions: [], ...fields } as Ticket) : ticket)),
+    );
+  }
+
+  it('a broken Questions section: its own group on top, plain words, Open on GitHub and the details with Copy, and no repair', async () => {
     const { store, project, content, open } = await app();
     const tickets = await ownList(store, project);
-    const reason = 'Issue #4 is not in the format Grillo writes: the Questions section';
-    const listed = await store.listTickets(project);
-    vi.spyOn(store, 'listTickets').mockResolvedValue(listed.map((ticket) => (ticket.id.number === tickets.product.id.number ? { ...ticket, damaged: reason } : ticket)));
+    damage(store, tickets.product.id.number, { damaged: QUESTIONS_BROKEN });
     const detailReads = vi.spyOn(store, 'listAnswers');
     await open({ project, ticket: String(tickets.product.id.number) });
 
+    expect(groups(content()).slice(0, 2)).toEqual(['Needs repair (1): Sample ticket 4', 'With you (1): Sample ticket 1']);
     const row = rowOf(content(), 'Sample ticket 4');
-    expect(texts(row?.querySelectorAll('.badge') ?? [])).toEqual(['Damaged']);
-    expect(heading(content())).toEqual(['Sample ticket 4', 'Damaged']);
-    expect(text(detailCard(content()).querySelector('.note.warn'))).toBe(
-      `Grillo cannot read this ticket: ${reason}. Fix the issue on GitHub; the other tickets work as usual.`,
-    );
-    expect(detailCard(content()).querySelectorAll('button')).toHaveLength(0);
+    expect(texts(row?.querySelectorAll('.tk-meta > *') ?? [])).toEqual([CANNOT_BE_READ]);
+    expect(row?.querySelectorAll('.tag')).toHaveLength(0);
+    expect(heading(content())).toEqual(['Sample ticket 4', CANNOT_BE_READ]);
+    expect(texts(repairCard(content()).querySelectorAll(':scope > p'))).toEqual([
+      HAPPENED,
+      'Your other tickets are fine. Open the ticket on GitHub to put it right, or send the details below to a colleague who can.',
+    ]);
+    const github = repairCard(content()).querySelector<HTMLAnchorElement>('.actions > a.btn.primary');
+    expect([text(github), github?.href, github?.target]).toEqual(['Open on GitHub', `https://github.com/${project}/issues/${tickets.product.id.number}`, '_blank']);
+    expect(text(repairCard(content()).querySelector('details.tech > summary'))).toBe('Technical details');
+    expect(text(repairCard(content()).querySelector('details.tech pre'))).toBe(`${project}: ${QUESTIONS_BROKEN}.`);
+    expect(texts(detailCard(content()).querySelectorAll('button'))).toEqual(['Copy']);
+    expect(detailCard(content()).querySelector('fieldset')).toBeNull();
+    expect(text(detailCard(content()))).not.toMatch(/Restore|last version/);
     expect(detailReads).not.toHaveBeenCalled();
+  });
+
+  it('copies the technical details with Copy', async () => {
+    const { store, project, content, open } = await app();
+    const tickets = await ownList(store, project);
+    damage(store, tickets.product.id.number, { damaged: QUESTIONS_BROKEN });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    await open({ project, ticket: String(tickets.product.id.number) });
+
+    await click(repairCard(content()), 'Copy');
+
+    expect(writeText).toHaveBeenCalledWith(`${project}: ${QUESTIONS_BROKEN}.`);
+    expect(text(repairCard(content()).querySelector('.copy-button [role="status"]'))).toBe('Copied.');
+  });
+
+  it('keeps the other tickets usable while one needs repair', async () => {
+    const { store, project, content, open } = await app();
+    const tickets = await ownList(store, project);
+    store.addKindLabel(tickets.product.id, 'task');
+    await open({ project, ticket: String(tickets.product.id.number) });
+
+    await openTicket(content(), 'Sample ticket 2');
+    await click(detailCard(content()), 'Take for later');
+
+    expect((await store.getTicket(tickets.mine.id)).assignee).toBe('ada-example');
+    expect(groups(content()).slice(0, 2)).toEqual(['Needs repair (1): Sample ticket 4', 'With you (2): Sample ticket 1, Sample ticket 2']);
+  });
+
+  it('two kinds: asks what the ticket needs, and after "Repair the ticket" it reads normally in its usual group', async () => {
+    const { store, project, content, open } = await app();
+    const tickets = await ownList(store, project);
+    store.addKindLabel(tickets.product.id, 'task');
+    const repairs = vi.spyOn(store, 'repairTicketKind');
+    await open({ project, ticket: String(tickets.product.id.number) });
+
+    expect(heading(content())).toEqual(['Sample ticket 4', CANNOT_BE_READ]);
+    expect(text(repairCard(content()).querySelector(':scope > p'))).toBe(HAPPENED);
+    expect(text(repairCard(content()).querySelector(':scope > p + p'))).toBe(
+      'Your other tickets are fine. It says two different things about what it needs: choose one, and Grillo repairs it.',
+    );
+    expect(text(repairCard(content()).querySelector('fieldset > legend'))).toBe('What does this ticket need?');
+    expect(needChoices(content())).toEqual(['( ) Answers from people', '( ) Research', '( ) A prototype', '( ) A task done']);
+    expect(primaries(content())).toEqual(['Repair the ticket']);
+    expect(repairCard(content()).querySelector('a')).toBeNull();
+
+    await click(repairCard(content()), 'Repair the ticket');
+    expect(text(repairCard(content()).querySelector('.note.err'))).toBe('Choose what the ticket needs first.');
+    expect(repairs).not.toHaveBeenCalled();
+
+    chooseRepair(content(), 'Research');
+    await click(repairCard(content()), 'Repair the ticket');
+
+    expect(repairs).toHaveBeenCalledWith(tickets.product.id, 'research');
+    await vi.waitFor(() => expect(heading(content())).toEqual(['Sample ticket 4', 'Research', 'Free']));
+    expect(detailCard(content()).querySelector('.error-card')).toBeNull();
+    expect(groups(content()).some((group) => group.startsWith('Needs repair'))).toBe(false);
+    expect(groups(content())).toContain('Free, other subjects (2): Sample ticket 4, Sample ticket 6');
+    await vi.waitFor(() => expect(questionRows(content())).toHaveLength(2));
+  });
+
+  it('keeps the choice made across a redraw', async () => {
+    const { store, project, content, open } = await app();
+    const tickets = await ownList(store, project);
+    store.addKindLabel(tickets.product.id, 'task');
+    await open({ project, ticket: String(tickets.product.id.number) });
+
+    chooseRepair(content(), 'A task done');
+    await openTicket(content(), 'Sample ticket 2');
+    await openTicket(content(), 'Sample ticket 4');
+
+    expect(needChoices(content())).toEqual(['( ) Answers from people', '( ) Research', '( ) A prototype', '(x) A task done']);
+  });
+
+  it('a repair another laptop made first: says why under the button, and shows the ticket as it reads now', async () => {
+    const { store, project, content, open } = await app();
+    const tickets = await ownList(store, project);
+    store.addKindLabel(tickets.product.id, 'task');
+    await open({ project, ticket: String(tickets.product.id.number) });
+    await store.repairTicketKind(tickets.product.id, 'task');
+
+    chooseRepair(content(), 'Research');
+    await click(repairCard(content()), 'Repair the ticket');
+
+    expect(heading(content())).toEqual(['Sample ticket 4', 'Task', 'Free']);
+    expect(texts(detailCard(content()).querySelectorAll('.note.err'))).toEqual([`Ticket ${tickets.product.id.number} carries one kind label already: there is nothing to repair`]);
+    expect((await store.getTicket(tickets.product.id)).kind).toBe('task');
+  });
+
+  it('in a closed project the choice and "Repair the ticket" are greyed with the one reason; Copy stays', async () => {
+    const { store, project, content, open } = await app();
+    const tickets = await ownList(store, project);
+    store.addKindLabel(tickets.product.id, 'task');
+    await store.archiveProject(project);
+    await open({ project, ticket: String(tickets.product.id.number) });
+
+    expect(greyedWithReason(detailCard(content()), 'Repair the ticket')).toBe(CLOSED_REASON);
+    expect([...repairCard(content()).querySelectorAll<HTMLInputElement>('input[type="radio"]')].every((input) => input.disabled)).toBe(true);
+    expect(greyedWithReason(detailCard(content()), 'Copy')).toBe('');
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['a repair Grillo does not know', { damaged: QUESTIONS_BROKEN, repair: 'restore' }],
+    ['a repair that is no text', { damaged: QUESTIONS_BROKEN, repair: { kind: true } }],
+  ])('offers no repair for %s: only Open on GitHub and the details', async (_case, fields) => {
+    const { store, project, content, open } = await app();
+    const tickets = await ownList(store, project);
+    damage(store, tickets.product.id.number, fields);
+    await open({ project, ticket: String(tickets.product.id.number) });
+
+    expect(text(repairCard(content()).querySelector('.actions > a'))).toBe('Open on GitHub');
+    expect(texts(detailCard(content()).querySelectorAll('button'))).toEqual(['Copy']);
     expect(groups(content())).toContain('With you (1): Sample ticket 1');
+  });
+
+  it('reads a ticket that is not damaged as usual, whatever repair the store says fits it', async () => {
+    const { store, project, content, open } = await app();
+    const tickets = await ownList(store, project);
+    const read = store.listTickets.bind(store);
+    vi.spyOn(store, 'listTickets').mockImplementation(async (id) =>
+      (await read(id)).map((ticket) => (ticket.id.number === tickets.product.id.number ? ({ ...ticket, repair: 'kind' } as Ticket) : ticket)),
+    );
+    await open({ project, ticket: String(tickets.product.id.number) });
+
+    expect(heading(content())).toEqual(['Sample ticket 4', 'Free']);
+    expect(detailCard(content()).querySelector('.error-card')).toBeNull();
+    expect(groups(content()).some((group) => group.startsWith('Needs repair'))).toBe(false);
   });
 });
 

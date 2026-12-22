@@ -6,7 +6,7 @@ import type { Score, TicketId } from '../types';
 import { createMemoryStore, type MemoryStore } from '.';
 import { createMemorySettings } from './settings';
 
-// Every test drives the store through the Store interface; only `addMemberComment` stages GitHub's side.
+// Every test drives the store through the Store interface; only `addMemberComment` and `addKindLabel` stage GitHub's side.
 const PROJECT = 'example-org/grilling-demo';
 const OTHER = 'ben-example';
 const START = new Date('2026-10-24T09:15:00.000Z');
@@ -720,6 +720,49 @@ describe('in-memory store: tickets', () => {
     await store.reopenTicket(ticket);
 
     expect((await store.getMap(PROJECT)).settled).toEqual([{ ticket: 3, gist: 'Sign in with GitHub' }]);
+  });
+});
+
+describe('in-memory store: a ticket that carries two kinds', () => {
+  it('is listed damaged with the kind repair, refused one by one, and reads normally once repaired', async () => {
+    const { store, ticket } = await projectWithTicket();
+    const other = await store.createTicket(PROJECT, newTicket({ title: 'Pricing' }));
+    await store.claimTicket(ticket);
+    store.addKindLabel(ticket, 'task');
+
+    const [damaged, untouched] = await store.listTickets(PROJECT);
+    expect(damaged).toMatchObject({
+      id: ticket,
+      title: 'Login flow',
+      kind: 'grilling',
+      assignee: 'ada-example',
+      questions: [],
+      damaged: 'Issue #2 carries 2 kind labels; a ticket has exactly one',
+      repair: 'kind',
+    });
+    expect('repair' in untouched || 'damaged' in untouched).toBe(false);
+    expect(await refusal(store.getTicket(ticket))).toBe('backend');
+    expect(await refusal(store.releaseTicket(ticket))).toBe('backend');
+    await expect(store.getTicket(other.id)).resolves.toMatchObject({ title: 'Pricing' });
+
+    const repaired = await store.repairTicketKind(ticket, 'task');
+
+    expect(repaired).toMatchObject({ kind: 'task', questions: [{ code: 'Q2.1' }, { code: 'Q2.2' }] });
+    expect('damaged' in repaired || 'repair' in repaired).toBe(false);
+    expect((await store.listTickets(PROJECT))[0]).toMatchObject({ kind: 'task', assignee: 'ada-example' });
+    expect((await store.getTicket(ticket)).kind).toBe('task');
+  });
+
+  it('refuses the repair of a ticket that is not damaged, in a closed project, and of an unknown kind', async () => {
+    const { store, ticket } = await projectWithTicket();
+
+    expect(await refusal(store.repairTicketKind(ticket, 'research'))).toBe('conflict');
+    store.addKindLabel(ticket, 'task');
+    expect(await refusal(store.repairTicketKind(ticket, 'restore' as never))).toBe('invalid');
+    await store.archiveProject(PROJECT);
+    expect(await refusal(store.repairTicketKind(ticket, 'research'))).toBe('read-only');
+    await store.unarchiveProject(PROJECT);
+    expect((await store.listTickets(PROJECT))[0].repair).toBe('kind');
   });
 });
 

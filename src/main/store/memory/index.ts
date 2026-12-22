@@ -8,6 +8,7 @@ import { checkPrdVersionWhy } from '../prd-version-why';
 import { checkSessionEnd } from '../session-end';
 import { checkAnswerFrom } from '../answer-from';
 import { GRILLO_LINE_START, holdsGrilloLine } from '../github/repo/records';
+import { TICKET_KINDS } from '../github/issues/bodies';
 import { checkProjectName } from '../project-name';
 import { readRecentProjects, recordRecentProject } from '../recent-projects';
 import { StoreError, type CloseResult, type CommentInput, type PullRequestNotice, type Store, type TicketPatch, type TicketTags } from '../store';
@@ -38,6 +39,7 @@ import type {
   Ticket,
   TicketClaim,
   TicketId,
+  TicketKind,
 } from '../types';
 import { createMemorySettings } from './settings';
 
@@ -99,6 +101,8 @@ export interface MemoryStoreOptions {
 export interface MemoryStore extends Store {
   /** Stands in for a member commenting on the ticket in GitHub's own web or phone app. */
   addMemberComment(id: TicketId, author: Login, text: string): PickupComment;
+  /** Stands in for someone adding another kind label to the ticket's issue on GitHub, so Grillo cannot read it. */
+  addKindLabel(id: TicketId, kind: TicketKind): void;
 }
 
 /** Made-up people and organisations only. */
@@ -155,6 +159,8 @@ interface TicketRecord {
   discussions: Discussion[];
   decisions: Decision[];
   comments: PickupComment[];
+  /** Kind labels added on GitHub beside the ticket's own (`addKindLabel`): while there is one, the ticket cannot be read. */
+  otherKinds: TicketKind[];
 }
 
 interface ProjectRecord {
@@ -265,8 +271,14 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
     return record.map ?? refuse('not-found', `Project ${record.id} has no map yet`);
   }
 
+  /** The ticket's record; one that may not exist, or one Grillo cannot read (`damageOf`), is refused as GitHub's would be. */
   function ticketIn(record: ProjectRecord, number: number): TicketRecord {
-    return record.tickets.get(number) ?? refuse('not-found', `No ticket ${number} in ${record.id}`);
+    const entry = record.tickets.get(number) ?? refuse('not-found', `No ticket ${number} in ${record.id}`);
+    const damaged = damageOf(entry);
+    if (damaged !== null) {
+      refuse('backend', damaged);
+    }
+    return entry;
   }
 
   function ticket(id: TicketId, write = true): TicketRecord {
@@ -289,6 +301,24 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
   /** The ticket as `getTicket` and `listTickets` read it: with its claim, which a closed ticket does not have. */
   function readTicket(record: TicketRecord): Ticket {
     return { ...toTicket(record), claim: record.ticket.state === 'closed' ? null : clone(record.claim) };
+  }
+
+  /** The kinds the ticket's labels name, in the order GitHub's backend reads them. */
+  const kindsOf = ({ ticket: { kind }, otherKinds }: TicketRecord): TicketKind[] => TICKET_KINDS.filter((each) => each === kind || otherKinds.includes(each));
+
+  /** Why the ticket cannot be read, in the GitHub backend's words; null when it can. */
+  function damageOf(record: TicketRecord): string | null {
+    const kinds = kindsOf(record);
+    return kinds.length > 1 ? `Issue #${record.ticket.id.number} carries ${kinds.length} kind labels; a ticket has exactly one` : null;
+  }
+
+  /** A ticket as a list reads it: one that cannot be read keeps only what its issue says, as the GitHub backend's does. */
+  function listedTicket(record: TicketRecord): Ticket {
+    const read = readTicket(record);
+    const damaged = damageOf(record);
+    if (damaged === null) return read;
+    const empty = { question: '', whyItMatters: '', assumptions: [], blockers: [], questions: [], duplicateOf: null };
+    return { ...read, ...empty, kind: kindsOf(record)[0], damaged, repair: 'kind' };
   }
 
   function toProject(record: ProjectRecord): Project {
@@ -667,6 +697,7 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
         discussions: [],
         decisions: [],
         comments: [],
+        otherKinds: [],
       };
       record.tickets.set(number, entry);
       return toTicket(entry);
@@ -677,7 +708,7 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
     async listTickets(id, filter = {}) {
       const wanted = filter.domains === undefined ? null : new Set(filter.domains);
       return [...project(id).tickets.values()]
-        .map(readTicket)
+        .map(listedTicket)
         .filter((entry) => filter.state === undefined || entry.state === filter.state)
         .filter(
           (entry) =>
@@ -731,6 +762,17 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       entry.ticket.state = 'open';
       entry.closed = null;
       record.map = withReopenedTicket(map(record), id.number);
+      return toTicket(entry);
+    },
+    async repairTicketKind(id, kind) {
+      const chosen = TICKET_KINDS.find((each) => each === kind) ?? refuse('invalid', `'${String(kind)}' is not a ticket kind`);
+      const record = writable(id.project);
+      const entry = record.tickets.get(id.number) ?? refuse('not-found', `No ticket ${id.number} in ${record.id}`);
+      if (damageOf(entry) === null) {
+        refuse('conflict', `Ticket ${id.number} carries one kind label already: there is nothing to repair`);
+      }
+      entry.ticket.kind = chosen;
+      entry.otherKinds = [];
       return toTicket(entry);
     },
     async claimTicket(id) {
@@ -983,6 +1025,11 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       const added: PickupComment = { id: `c${nextCommentId++}`, ticket: clone(id), author, when: timestamp(), text };
       entry.comments.push(added);
       return clone(added);
+    },
+
+    addKindLabel(id, kind) {
+      const entry = project(id.project).tickets.get(id.number) ?? refuse('not-found', `No ticket ${id.number} in ${id.project}`);
+      if (kind !== entry.ticket.kind && !entry.otherKinds.includes(kind)) entry.otherKinds.push(kind);
     },
   };
 }

@@ -262,6 +262,13 @@ export interface Store {
   /** Undoes a close: the ticket leaves the map's settled and out-of-scope lists; its decision comments stay. */
   reopenTicket(id: TicketId): Promise<Ticket>;
   /**
+   * Repairs a ticket that carries more than one kind label (its `repair` is `kind`): `kind` becomes its one kind label,
+   * every other kind label goes, and the rest of its labels stay. The issue is read again right before the one write,
+   * so a ticket another laptop already repaired is refused with `conflict`, as is one whose kind is not damaged. The
+   * ticket is handed back as a list reads it: still flagged when something else on it is damaged.
+   */
+  repairTicketKind(id: TicketId, kind: TicketKind): Promise<Ticket>;
+  /**
    * Takes the ticket for the signed-in member under the claim rule (docs/store-layout.md): assign, re-read,
    * and the earlier assignment wins. Refused with `conflict` when someone else holds it.
    */

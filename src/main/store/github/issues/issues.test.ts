@@ -1023,11 +1023,15 @@ describe('GitHub issues backend: lists that survive one damaged ticket', () => {
   const QUESTIONS_DAMAGED = '### Question\n\n### Why it matters\n\n### Assumptions\n\n### Questions\n- Q7.1 x\n\n### Blocked by\n';
 
   it.each([
-    ['a second kind label', (context: Awaited<ReturnType<typeof projectWithTicket>>) => context.issue(3).labels.push('wayfinder:task')],
-    ['a hand-edited section', (context: Awaited<ReturnType<typeof projectWithTicket>>) => (context.issue(3).body = QUESTIONS_DAMAGED)],
+    ['a second kind label', (context: Awaited<ReturnType<typeof projectWithTicket>>) => context.issue(3).labels.push('wayfinder:task'), 'kind'],
+    ['a hand-edited section', (context: Awaited<ReturnType<typeof projectWithTicket>>) => (context.issue(3).body = QUESTIONS_DAMAGED), null],
     ['a damaged marked comment', (context: Awaited<ReturnType<typeof projectWithTicket>>) =>
-      context.github.addComment(PROJECT, 3, OTHER, '<!-- grillo:answer -->\nwho: ben-example\n\nGitHub')],
-  ])('lists every other ticket and flags one with %s, with the reason', async (_case, damage) => {
+      context.github.addComment(PROJECT, 3, OTHER, '<!-- grillo:answer -->\nwho: ben-example\n\nGitHub'), null],
+    ['a second kind label and a hand-edited section', (context: Awaited<ReturnType<typeof projectWithTicket>>) => {
+      context.issue(3).labels.push('wayfinder:task');
+      context.issue(3).body = QUESTIONS_DAMAGED;
+    }, null],
+  ])('lists every other ticket and flags one with %s, with the reason and only a repair that fits', async (_case, damage, repair) => {
     const context = await projectWithTicket();
     const { store, issue } = context;
     await store.createTicket(PROJECT, newTicket({ title: 'Pricing', kind: 'research' }));
@@ -1043,6 +1047,8 @@ describe('GitHub issues backend: lists that survive one damaged ticket', () => {
       [4, 'Hosting', null],
     ]);
     expect(tickets[1]).toMatchObject({ kind: 'research', assignee: OTHER, state: 'open', questions: [] });
+    expect(tickets[1].repair ?? null).toBe(repair);
+    expect([tickets[0], tickets[2]].map((ticket) => 'repair' in ticket)).toEqual([false, false]);
   });
 
   it('reports a close and a merge as done when another ticket or the map turns out damaged afterwards', async () => {
@@ -1152,6 +1158,83 @@ describe('GitHub issues backend: lists that survive one damaged ticket', () => {
     expect(await store.listProjectAnswers(PROJECT)).toEqual([answer]);
     expect((await store.listProjectPickupComments(PROJECT)).map((comment) => comment.id)).toEqual([String(waiting.id)]);
     expect(github.calls.filter((call) => call.includes('/issues/comments?'))).toHaveLength(2 * 102);
+  });
+});
+
+describe('GitHub issues backend: repairing a ticket that carries two kinds', () => {
+  /** The ticket (issue 2) tagged by hand, then given a second kind label outside Grillo. */
+  async function twoKinds() {
+    const context = await projectWithTicket();
+    await context.store.tagTicketByHand(context.ticket, { domains: ['platform'], noDomain: false });
+    context.issue(2).labels.push('wayfinder:task');
+    return context;
+  }
+
+  it('leaves exactly the kind chosen, keeps every other label, and the ticket reads normally again', async () => {
+    const { store, issue, ticket } = await twoKinds();
+    expect((await store.listTickets(PROJECT))[0]).toMatchObject({ damaged: expect.any(String), repair: 'kind' });
+
+    const repaired = await store.repairTicketKind(ticket, 'research');
+
+    expect(issue(2).labels.filter((label) => label.startsWith('wayfinder:')).sort()).toEqual(['wayfinder:research']);
+    expect(issue(2).labels).toContain('domain:platform');
+    expect(repaired).toMatchObject({ kind: 'research', title: 'Login flow', domains: ['platform'], questions: [{ code: 'Q2.1' }, { code: 'Q2.2' }] });
+    expect('damaged' in repaired || 'repair' in repaired).toBe(false);
+    const listed = (await store.listTickets(PROJECT))[0];
+    expect([listed.kind, listed.damaged, listed.repair]).toEqual(['research', undefined, undefined]);
+    expect((await store.getTicket(ticket)).kind).toBe('research');
+  });
+
+  it('reads the issue again before its one write: a ticket another laptop repaired meanwhile is refused, and nothing is written', async () => {
+    const { store, issue, ticket, writes } = await twoKinds();
+    await store.listTickets(PROJECT);
+    issue(2).labels = issue(2).labels.filter((label) => label !== 'wayfinder:grilling');
+    const before = writes().length;
+
+    expect(await refusal(store.repairTicketKind(ticket, 'research'))).toBe('conflict');
+    expect(writes()).toHaveLength(before);
+    expect(issue(2).labels).toContain('wayfinder:task');
+  });
+
+  it.each([
+    ['a ticket that is not damaged', async () => projectWithTicket(), 'conflict'],
+    ['a ticket whose body is damaged but whose kind is not', async () => {
+      const context = await projectWithTicket();
+      context.issue(2).body = 'Just some notes';
+      return context;
+    }, 'conflict'],
+    ['a ticket in a closed project', async () => {
+      const context = await twoKinds();
+      context.repository.archived = true;
+      return context;
+    }, 'read-only'],
+  ] as const)('refuses %s before writing anything', async (_case, prepare, kind) => {
+    const { store, ticket, writes } = await prepare();
+    const before = writes().length;
+
+    expect(await refusal(store.repairTicketKind(ticket, 'research'))).toBe(kind);
+    expect(writes()).toHaveLength(before);
+  });
+
+  it.each([
+    ['an unknown kind', (ticket: TicketId) => [ticket, 'restore']],
+    ['no kind', (ticket: TicketId) => [ticket, null]],
+    ['a ticket number that is no number', (ticket: TicketId) => [{ ...ticket, number: 'two' }, 'research']],
+  ])('refuses %s as invalid before writing anything', async (_case, args) => {
+    const { store, ticket, writes } = await twoKinds();
+    const before = writes().length;
+    const [id, kind] = args(ticket) as [TicketId, 'research'];
+
+    expect(await refusal(store.repairTicketKind(id, kind))).toBe('invalid');
+    expect(writes()).toHaveLength(before);
+  });
+
+  it('refuses an issue that is no ticket as not found', async () => {
+    const { store, github } = await twoKinds();
+    const plain = github.addIssue(PROJECT, { title: 'An issue from before Grillo' });
+
+    expect(await refusal(store.repairTicketKind({ project: PROJECT, number: plain.number }, 'research'))).toBe('not-found');
+    expect(await refusal(store.repairTicketKind({ project: PROJECT, number: 1 }, 'research'))).toBe('not-found');
   });
 });
 

@@ -62,6 +62,7 @@ export const ISSUES_METHODS = [
   'closeTicket',
   'mergeTicket',
   'reopenTicket',
+  'repairTicketKind',
   'claimTicket',
   'sendTicket',
   'reassignTicket',
@@ -270,11 +271,36 @@ function toTicket(ref: RepositoryRef, issue: IssueData, comments: IssueComment[]
   };
 }
 
+/** The issue with only its first kind label, as `repairTicketKind` would leave it. */
+const withOneKind = (issue: IssueData): IssueData => {
+  const [first] = kindsOf(issue);
+  return { ...issue, labels: issue.labels.filter((label) => !isKindLabel(label) || label === kindLabel(first)) };
+};
+
+/**
+ * Whether choosing one kind is all a damaged ticket needs (types.ts, `TicketRepair`): it carries more than one kind
+ * label, and with one of them it reads. Its comments are needed for that, so a ticket whose comments could not be read
+ * gets no repair.
+ */
+function kindRepairFits(ref: RepositoryRef, issue: IssueData, comments: IssueComment[] | null): boolean {
+  if (comments === null || kindsOf(issue).length < 2) {
+    return false;
+  }
+  try {
+    toTicket(ref, withOneKind(issue), comments);
+    return true;
+  } catch (error) {
+    damageOf(error);
+    return false;
+  }
+}
+
 /**
  * A ticket whose issue or comments are not in the format Grillo writes, as a list shows it: what the issue itself
- * says (title, state, assignee, its first kind label and its domain labels), flagged with why it cannot be read.
+ * says (title, state, assignee, its first kind label and its domain labels), flagged with why it cannot be read, and
+ * with the repair that fits, if any.
  */
-function damagedTicket(ref: RepositoryRef, issue: IssueData, damaged: string): Ticket {
+function damagedTicket(ref: RepositoryRef, issue: IssueData, damaged: string, comments: IssueComment[] | null): Ticket {
   const domains = issue.labels.filter((label) => isDomainLabel(label) && label !== NO_DOMAIN_LABEL).map(domainOf);
   return {
     id: { project: projectIdOf(ref), number: issue.number },
@@ -293,6 +319,7 @@ function damagedTicket(ref: RepositoryRef, issue: IssueData, damaged: string): T
     closedAt: issue.closedAt,
     closedBy: issue.closedBy,
     damaged,
+    ...(kindRepairFits(ref, issue, comments) ? { repair: 'kind' as const } : {}),
   };
 }
 
@@ -461,10 +488,12 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
 
   /** A ticket for a list, without its claim: one whose issue or comments are damaged is flagged, never fails the list. */
   async function listedTicketRecord(ref: RepositoryRef, issue: IssueData, gate: CommentGate): Promise<Ticket> {
+    let comments: IssueComment[] | null = null;
     try {
-      return toTicket(ref, issue, await commentsOf(ref, issue, gate));
+      comments = await commentsOf(ref, issue, gate);
+      return toTicket(ref, issue, comments);
     } catch (error) {
-      return damagedTicket(ref, issue, damageOf(error));
+      return damagedTicket(ref, issue, damageOf(error), comments);
     }
   }
 
@@ -860,6 +889,22 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
       const issue = await api.editIssue(ref, number, { state: 'open', state_reason: 'reopened' });
       await changeMap(ref, (map) => withReopenedTicket(map, number));
       return toTicket(ref, issue, comments);
+    },
+    async repairTicketKind(id, kind) {
+      const chosen = checkKind(kind);
+      const { ref, number } = ticketRef(id);
+      await writable(ref);
+      // Read again right before the one write: the list the person chose from may be older than another laptop's repair.
+      const issue = await api.issue(ref, number);
+      if (issue === null || !isListedTicketIssue(issue)) {
+        refuse('not-found', `No ticket ${number} in ${projectIdOf(ref)}`);
+      }
+      if (kindsOf(issue).length < 2) {
+        refuse('conflict', `Ticket ${number} carries one kind label already: there is nothing to repair`);
+      }
+      const gate = await commentGate(ref);
+      const labels = [...issue.labels.filter((label) => !isKindLabel(label)), kindLabel(chosen)];
+      return listedTicketRecord(ref, await api.editIssue(ref, number, { labels }), gate);
     },
     async claimTicket(id) {
       ticketRef(id);
