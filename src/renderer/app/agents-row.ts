@@ -299,16 +299,21 @@ export function createAgentsRow(handlers: AgentsRowHandlers): AgentsRow {
       }
     }
     const hidden = new Set(hiddenAgents(agents).map(({ id }) => id));
+    let focusGoesBehindMore = false;
     for (const agent of agents) {
       const chip = shown.get(agent.id) ?? createChip(agent.id);
       shown.set(agent.id, chip);
       drawChip(chip, agent);
-      chip.root.hidden = hidden.has(agent.id);
+      const hide = hidden.has(agent.id);
+      if (hide && !chip.root.hidden && chip.root.contains(document.activeElement)) focusGoesBehindMore = true;
+      chip.root.hidden = hide;
       markActive(chip, isActive(agent.id));
     }
     placeInOrder(agents.map(({ id }) => (shown.get(id) as Chip).root));
     none.hidden = agents.length > 0;
     moreHost.hidden = hidden.size === 0;
+    // A focused chip that goes behind "+N more" hands the focus to it, as a removed chip hands it to its neighbour.
+    if (focusGoesBehindMore) more.focus();
     const hiddenList = agents.filter(({ id }) => hidden.has(id));
     more.textContent = moreWords(hiddenList);
     more.classList.toggle('warn', hiddenList.some((agent) => stateOf(agent) === 'needs-you'));

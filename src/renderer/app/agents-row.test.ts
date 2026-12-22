@@ -307,4 +307,37 @@ describe('the agents row: more agents than fit', () => {
     expect(hiddenIds()).toEqual([`a${MAX_SHOWN_CHIPS}`]);
     expect(chip(root, `a${MAX_SHOWN_CHIPS + 1}`)?.classList.contains('active')).toBe(true);
   });
+
+  const nameOf = (root: HTMLElement, id: string) => chip(root, id)?.querySelector<HTMLButtonElement>('.agent-name') as HTMLButtonElement;
+  const moreButton = (root: HTMLElement) => root.querySelector<HTMLButtonElement>('nav .agent-more') as HTMLButtonElement;
+
+  it('hands keyboard focus to "+N more" when the support agent, put first, pushes the focused chip behind it', async () => {
+    const fitting = many.slice(0, MAX_SHOWN_CHIPS);
+    const last = `a${MAX_SHOWN_CHIPS - 1}`;
+    const { root, emit } = await openWindow(fitting);
+    nameOf(root, last).focus();
+
+    emit('agents:list-changed', [...fitting, agent('s1', 'Support', 'working', { kind: 'support' })]);
+
+    expect(shown(chip(root, last) as HTMLElement)).toBe(false);
+    expect(shown(moreButton(root))).toBe(true);
+    expect(document.activeElement).toBe(moreButton(root));
+  });
+
+  it('hands keyboard focus to "+N more" when the focused chip showed only for its open page and Ctrl+Shift+N opens another agent', async () => {
+    const extra = `a${MAX_SHOWN_CHIPS}`;
+    const waitingToo = many.slice(0, MAX_SHOWN_CHIPS + 1).map((one, at) =>
+      at === 0 || at === MAX_SHOWN_CHIPS ? { ...one, state: 'needs-you' as const, waiting: true } : one,
+    );
+    const { root, screens, shell: opened } = await openWindow(waitingToo);
+    opened.navigate('agent-tab', { agentId: extra });
+    await vi.waitFor(() => expect(shown(chip(root, extra) as HTMLElement)).toBe(true));
+    nameOf(root, extra).focus();
+
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'N', ctrlKey: true, shiftKey: true, bubbles: true }));
+
+    expect(screens.agent.mount.mock.calls.at(-1)?.[1]).toEqual({ agentId: 'a0' });
+    expect(shown(chip(root, extra) as HTMLElement)).toBe(false);
+    expect(document.activeElement).toBe(moreButton(root));
+  });
 });
