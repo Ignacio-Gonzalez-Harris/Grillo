@@ -1,8 +1,9 @@
 /**
  * The map and its tickets (PRD sections 4.2 item 7, 4.3, 4.8; section 5 screen 3; prototype `screen-map-and-tickets`):
  * destination, settled, fog and out of scope; the ticket list with kinds, domain tags, assignees and blockers, its
- * ticket actions and the tagging round; the Sources list with each source's full text; closing and reopening the
- * project. Opened with `{ project: '<owner>/<repo>' }`, or with nothing for the project opened last on this laptop.
+ * ticket actions and the tagging round; the Sources list with each source's full text. Closing and reopening the
+ * project live on People. Opened with `{ project: '<owner>/<repo>' }`, or with nothing for the project opened last on
+ * this laptop.
  *
  * A close or merge from here involves no agent, so a `mapDone` result starts the PRD writer (the map-done rule). The
  * screen reads the store afresh whenever an agent goes quiet, since agents change the map and tickets as they work.
@@ -62,17 +63,11 @@ export interface MapDeps {
   grillo: GrilloApi;
   navigate(screenId: string, params?: ScreenParams): void;
   onAgentTabs(listener: (agents: readonly AgentInfo[]) => void): Unsubscribe;
-  /** Tells the shell the project was closed or reopened, so its header and banners read it again. */
-  projectChanged?(project: ProjectId): void;
 }
 
 const NO_PROJECT = noProjectLine('to see its map');
 const BUILDING = 'The grilling agent is building the map and tickets from your idea. Tickets appear here as they are created.';
-const ARCHIVED = 'The repository is archived: everything stays readable and nothing can change.';
 const ARCHIVED_REASON = 'Archived: reopen the project to change anything.';
-const CLOSE_HINT = 'Closing archives the repository: everything stays readable and nothing can change. A repository admin can reopen it.';
-const CLOSE_QUESTION = 'Close this project?';
-const CLOSE_CONSEQUENCE = 'It becomes read-only; you can reopen it.';
 const MAP_DONE = 'The map is done: no open tickets and no fog.';
 const WRITING_PRD = 'Grillo is writing the PRD now.';
 const TAGGING_STARTED = 'The tagging round runs in its own tab. The tags appear here when it finishes.';
@@ -85,15 +80,12 @@ type Phase =
 
 type Order = 'mine' | 'all';
 
-/** The card a dialog opens in. */
-type EditorCard = 'tickets' | 'project';
 
 /** A dialog that stays in place across redraws, so what the member typed survives a busy state. */
 interface Editor {
   el: HTMLElement;
   /** Every control of the dialog, disabled while an action runs. */
   controls: Array<HTMLButtonElement | HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>;
-  card: EditorCard;
 }
 
 /** "All 5 tickets are closed.", or "The only ticket is closed." */
@@ -101,9 +93,6 @@ function allClosed(count: number): string {
   return count === 1 ? 'The only ticket is closed.' : `All ${count} tickets are closed.`;
 }
 
-function adminReason(permission: string, action: string): string {
-  return `Only a repository admin can ${action}; you have ${permission} access.`;
-}
 
 export function mountMap(container: HTMLElement, params: ScreenParams, deps: MapDeps): () => void {
   const { store, grillo, navigate } = deps;
@@ -201,7 +190,6 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
     return {
       el: dialog({ title: 'Add ticket', body: [title.root, kind.root, question.root, why.root, questions.root], actions }),
       controls: [title.input, kind.input, question.input, why.input, questions.input, ...actions],
-      card: 'tickets',
     };
   }
 
@@ -225,7 +213,6 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
     return {
       el: dialog({ title: `Edit ${ticket.title}`, body: [title.root, kind.root, question.root, why.root], actions }),
       controls: [title.input, kind.input, question.input, why.input, ...actions],
-      card: 'tickets',
     };
   }
 
@@ -247,7 +234,6 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
     return {
       el: dialog({ title: `Merge ${ticket.title}`, body, actions }),
       controls: [into.input, ...actions],
-      card: 'tickets',
     };
   }
 
@@ -262,7 +248,6 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
     return {
       el: dialog({ title: `Close ${ticket.title} as out of scope`, body: [hint, why.root], actions }),
       controls: [why.input, ...actions],
-      card: 'tickets',
     };
   }
 
@@ -272,28 +257,9 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
     });
   }
 
-  function setArchived(archived: boolean): Promise<void> {
-    return act(async (project) => {
-      await (archived ? store.archiveProject(project) : store.unarchiveProject(project));
-      deps.projectChanged?.(project);
-      editor = null;
-      await reload(project);
-    });
-  }
-
-  /** Closing asks first: nothing is archived until the member confirms. */
-  function closeProjectEditor(): Editor {
-    const actions = editorActions('Close project', () => void setArchived(true), true);
-    return {
-      el: dialog({ title: CLOSE_QUESTION, body: [el('p', 'small muted', [CLOSE_CONSEQUENCE])], actions }),
-      controls: actions,
-      card: 'project',
-    };
-  }
-
-  /** The open dialog when it belongs in this card, each control disabled while an action runs; else nothing. */
-  function editorIn(card: EditorCard): HTMLElement[] {
-    if (editor === null || editor.card !== card) return [];
+  /** The open dialog, each control disabled while an action runs; else nothing. */
+  function openEditorEl(): HTMLElement[] {
+    if (editor === null) return [];
     editor.controls.forEach((control) => (control.disabled = busy || control.dataset['off'] === 'true'));
     return [editor.el];
   }
@@ -395,7 +361,7 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
     }
     const parts: HTMLElement[] = [head];
     if (archived) parts.push(el('p', 'reason', [ARCHIVED_REASON]));
-    parts.push(...editorIn('tickets'));
+    parts.push(...openEditorEl());
     if (taggingAgent !== null) {
       const agentId = taggingAgent;
       const openAgent = button('Open the tagging round', { small: true, onClick: () => navigate(AGENT_SCREEN, { agentId }) });
@@ -453,21 +419,6 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
     return el('div', 'card stack', parts);
   }
 
-  function projectCard(view: MapView): HTMLElement {
-    const admin = view.permission === 'admin';
-    const close = button('Close project', { variant: 'danger', disabled: busy || !admin, onClick: () => openEditor(closeProjectEditor) });
-    const why = admin ? el('span', 'small muted', [CLOSE_HINT]) : el('span', 'reason', [adminReason(view.permission, 'close the project')]);
-    return el('div', 'card stack', [el('h3', '', ['Project']), el('div', 'row', [close, why]), ...editorIn('project')]);
-  }
-
-  function archivedNote(view: MapView): HTMLElement {
-    const admin = view.permission === 'admin';
-    const reopen = button('Reopen', { variant: 'primary', disabled: busy || !admin, onClick: () => void setArchived(false) });
-    const parts: Content[] = [el('span', 'fill', [ARCHIVED]), reopen];
-    if (!admin) parts.push(el('span', 'reason full', [adminReason(view.permission, 'reopen it')]));
-    return note([el('div', 'row', parts)], 'warn');
-  }
-
   function doneNote(project: ProjectId): HTMLElement {
     const parts: Content[] = [el('span', 'fill', [prdWriter === null ? MAP_DONE : `${MAP_DONE} ${WRITING_PRD}`])];
     if (prdWriter !== null) {
@@ -491,14 +442,12 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
     }
     const building = engineBuilding(view);
     const parts: HTMLElement[] = [];
-    if (view.project.archived) parts.push(archivedNote(view));
-    // An archived project says it is archived; whether its map was done is no longer news.
+    // A closed project says so in the shell's banner; whether its map was done is no longer news.
     if (!building && !view.project.archived && (mapIsDone(view) || prdWriter !== null)) parts.push(doneNote(project));
     if (prdError !== null) parts.push(note(`The map is done, but Grillo could not start the PRD writer: ${prdError}`, 'err'));
     if (actionError !== null) parts.push(note(actionError, 'err'));
     parts.push(mapCards(view), ticketsCard(view));
     if (!building) parts.push(sourcesCard(view));
-    if (!building && !view.project.archived) parts.push(projectCard(view));
     return parts;
   }
 

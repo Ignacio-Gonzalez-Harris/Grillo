@@ -73,7 +73,7 @@ function isAgent(value: unknown): value is AgentInfo {
 }
 
 /** The running agents; anything else the list holds is left out. */
-async function runningAgents(grillo: GrilloApi): Promise<AgentInfo[]> {
+export async function runningAgents(grillo: GrilloApi): Promise<AgentInfo[]> {
   const listed: unknown = await grillo.invoke('agents:list', undefined);
   return Array.isArray(listed) ? listed.filter(isAgent) : [];
 }

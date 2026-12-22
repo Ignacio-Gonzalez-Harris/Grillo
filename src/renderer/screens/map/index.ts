@@ -13,6 +13,5 @@ export function mount(el: HTMLElement, params: ScreenParams, shell: ShellContext
     grillo: shell.grillo,
     navigate: shell.navigate,
     onAgentTabs: shell.onAgentTabs,
-    projectChanged: shell.projectChanged,
   });
 }

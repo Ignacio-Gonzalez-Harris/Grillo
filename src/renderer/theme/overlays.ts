@@ -181,8 +181,8 @@ function holdFocus(layer: HTMLElement, box: HTMLElement): void {
 export interface ConfirmBoxOptions {
   /** Names the thing: "Close Clinic booking app?". */
   title: string;
-  /** The real consequence, in words. */
-  text: Line;
+  /** The real consequence, in words; several consequences as `points`, one item each of a list. */
+  text: Line | { points: readonly string[] };
   /** The verb on the main button: "Close project". */
   confirmLabel: string;
   /** The way out; "Cancel" when left out. */
@@ -205,7 +205,11 @@ export function openConfirmBox(options: ConfirmBoxOptions): OverlayHandle<HTMLDi
   const textId = uniqueId('confirm-text');
   const title = element('h3', [], [options.title]);
   title.id = titleId;
-  const text = element('p', [], contentOf(options.text));
+  const { text: words } = options;
+  const text =
+    typeof words === 'object' && 'points' in words
+      ? element('ul', [], words.points.map((point) => element('li', [], [point])))
+      : element('p', [], contentOf(words));
   text.id = textId;
   const cancel = button(options.cancelLabel ?? 'Cancel', { onClick: () => cancelBox() });
   const verb = button(options.confirmLabel, {

@@ -2,8 +2,15 @@
 // The People page inside the real window: the real shell with Home beside it, over one made-up store, so the pill, the
 // page and Home are proved to agree.
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { registerAgentChannels } from '../../../main/features/agents/channels';
+import { FakePty } from '../../../main/features/agents/fake-pty';
+import { createMainIpc } from '../../../main/ipc/bridge';
+import { createFakeIpc } from '../../../main/ipc/fake-ipc';
 import { createMemoryStore, type MemorySeed } from '../../../main/store/memory';
 import type { Member } from '../../../main/store/types';
+import { createGrilloApi } from '../../../preload/bridge';
+import type { AgentInfo } from '../../../shared/agents';
+import type { GrilloApi } from '../../../shared/ipc';
 import { StoreError } from '../../../shared/store';
 import { registerScreens } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
@@ -12,6 +19,7 @@ import { createFakeGrillo, grilloOver, type Refusals } from '../../project-summa
 import { MEMBERS_SEEN_KEY } from '../../project-summary/markers';
 import { summaryLoaderFor } from '../../project-summary/shared';
 import * as homeScreen from '../home';
+import { createMeetingAgents, startMeetingAgent } from '../meeting/meeting-agents';
 import { LAST_MEMBERSHIP_KEY } from '../project-creation/membership';
 import * as peopleScreen from './index';
 
@@ -45,6 +53,32 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/**
+ * The agent runtime as it runs, in process, with Claude Code played by fake terminals. `log` lists every agent
+ * stopped, in order; `refuseList` makes the list of running agents fail.
+ */
+function agentRuntime() {
+  const fake = createFakeIpc();
+  const ipc = createMainIpc(fake.main, () => [fake.window]);
+  registerAgentChannels(ipc, {
+    findClaude: () => '/opt/made-up/bin/claude',
+    shipSkills: async () => undefined,
+    spawnPty: (file, args, options) => new FakePty(file, args, options),
+    env: {},
+  });
+  const bridge = createGrilloApi(fake.renderer);
+  const runtime = {
+    log: [] as string[],
+    refuseList: false,
+    async invoke(channel: string, payload: unknown): Promise<unknown> {
+      if (channel === 'agents:list' && runtime.refuseList) throw new Error('The agent runtime did not answer.');
+      if (channel === 'agents:stop') runtime.log.push(`stop ${(payload as { id: string }).id}`);
+      return (bridge.invoke as (c: string, p: unknown) => Promise<unknown>)(channel, payload);
+    },
+  };
+  return runtime;
+}
+
 /** A project Ada created, with Ben in it since; `seed` changes the made-up GitHub around it. */
 async function openWindow({ seed = {}, connect }: { seed?: Partial<MemorySeed>; connect?: { owner: string; name: string } } = {}) {
   const store = createMemoryStore({ now: () => new Date(), seed: { people: PEOPLE, ...seed } });
@@ -62,7 +96,13 @@ async function openWindow({ seed = {}, connect }: { seed?: Partial<MemorySeed>; 
   };
   const refusals: Refusals = new Map();
   const fake = createFakeGrillo();
-  const grillo = grilloOver(store, refusals, fake);
+  const agents = agentRuntime();
+  const overStore = grilloOver(store, refusals, fake);
+  const grillo = {
+    ...overStore,
+    invoke: ((channel: string, payload: unknown) =>
+      channel.startsWith('agents:') ? agents.invoke(channel, payload) : (overStore.invoke as (c: string, p: unknown) => Promise<unknown>)(channel, payload)) as GrilloApi['invoke'],
+  };
   const root = document.createElement('div');
   document.body.append(root);
   const tickets = placeholder('tickets');
@@ -85,6 +125,7 @@ async function openWindow({ seed = {}, connect }: { seed?: Partial<MemorySeed>; 
     refusals,
     settings: fake.settings,
     grillo,
+    agents,
     joined,
     tickets,
     sections,
@@ -439,6 +480,239 @@ describe('project settings', () => {
       expect(control.disabled).toBe(true);
       expect(describedBy(control)).toContain('Closed project. Reopen it to');
     }
+  });
+});
+
+describe('closing and reopening the project', () => {
+  const OTHER_FOLDER = '/memory/Grillo/example-org/other-project';
+  const settingsCard = (root: HTMLElement) => card(root, 'Project settings');
+  /** The last row of Project settings: closing, or reopening once closed. */
+  const closeRow = (root: HTMLElement) => settingsCard(root).querySelector<HTMLElement>('.settings > li:last-child') as HTMLElement;
+  const theBox = () => document.querySelector<HTMLElement>('.modal-host [role="dialog"]');
+  const points = () => [...(theBox()?.querySelectorAll('li') ?? [])].map(textOf);
+  const visible = (scope: HTMLElement) => [...scope.querySelectorAll<HTMLButtonElement>('button')].filter((one) => !one.closest('[hidden]'));
+  const shownButtons = (scope: HTMLElement) => visible(scope).map((one) => [textOf(one), one.className, one.disabled]);
+  async function runningTitles(grillo: GrilloApi): Promise<string[]> {
+    return ((await grillo.invoke('agents:list', undefined)) as AgentInfo[]).map(({ title }) => title);
+  }
+  const startAgent = (grillo: GrilloApi, folder: string, title: string) => grillo.invoke('agents:start', { kind: 'task', folder, firstMessage: '', title });
+  /** Presses "Close project…" once GitHub has said the person may, and waits for the box. */
+  async function askToClose(root: HTMLElement): Promise<void> {
+    const control = named(settingsCard(root), 'Close project…');
+    await vi.waitFor(() => expect(control.disabled).toBe(false));
+    control.click();
+    await vi.waitFor(() => expect(theBox()).not.toBeNull());
+  }
+  const ticket = (title: string) => ({
+    title,
+    question: `A made-up question for ${title}?`,
+    whyItMatters: 'A made-up reason.',
+    assumptions: [],
+    kind: 'grilling' as const,
+    blockers: [],
+    questions: ['A made-up question?'],
+  });
+
+  it('asks first in one box that names the project, with Keep it open focused; Escape and Keep it open only close the box', async () => {
+    const { id, root, store, grillo, agents, open } = await openWindow();
+    await startAgent(grillo, await store.openProjectFolder(id), 'Task · Sample ticket');
+    await open();
+    expect(textOf(closeRow(root).querySelector('strong'))).toBe('Close the project');
+
+    await askToClose(root);
+    const box = theBox() as HTMLElement;
+    expect(textOf(box.querySelector('h3'))).toBe('Close Sample project?');
+    expect(textOf(document.activeElement)).toBe('Keep it open');
+    expect(named(box, 'Close project').className).toBe('btn danger');
+    document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(theBox()).toBeNull();
+
+    await askToClose(root);
+    press(theBox() as HTMLElement, 'Keep it open');
+    expect(theBox()).toBeNull();
+
+    await vi.waitFor(() => expect(named(settingsCard(root), 'Close project…').disabled).toBe(false));
+    expect((await store.getProject(id)).archived).toBe(false);
+    expect(agents.log).toEqual([]);
+    expect(await runningTitles(grillo)).toEqual(['Task · Sample ticket']);
+  });
+
+  it('counts the open tickets with who holds them, and only the agents running in this project', async () => {
+    const { id, root, store, grillo, open } = await openWindow();
+    const made = [];
+    for (let n = 1; n <= 8; n += 1) made.push(await store.createTicket(id, ticket(`Sample ticket ${n}`)));
+    await store.closeTicket(made[0].id);
+    await store.closeTicket(made[1].id);
+    await store.claimTicket(made[2].id);
+    await store.claimTicket(made[3].id);
+    const folder = await store.openProjectFolder(id);
+    await startAgent(grillo, folder, 'Task · Sample ticket 3');
+    await startAgent(grillo, folder, 'Research · Sample ticket 4');
+    await startAgent(grillo, OTHER_FOLDER, 'Task · Other project ticket');
+    await open();
+
+    await askToClose(root);
+    expect(points()).toEqual([
+      'Nobody can answer, change or add anything until it is reopened.',
+      '6 tickets are still open: 2 with Ada Example and 4 not taken yet.',
+      '2 agents are running in this project. Closing stops them first.',
+      'Everything stays readable.',
+      'An admin of Sample project can reopen it at any time: Ada Example.',
+    ]);
+  });
+
+  it('says when every ticket is settled and no agent is running', async () => {
+    const { id, root, store, grillo, open } = await openWindow();
+    for (const title of ['Sample ticket 1', 'Sample ticket 2']) await store.closeTicket((await store.createTicket(id, ticket(title))).id);
+    await startAgent(grillo, OTHER_FOLDER, 'Task · Other project ticket');
+    await open();
+
+    await askToClose(root);
+    expect(points().slice(1, 3)).toEqual(['All 2 tickets are settled.', 'No agent is running.']);
+  });
+
+  it('says what it could not count instead of showing a number', async () => {
+    const { root, refusals, agents, open } = await openWindow();
+    await open();
+    refusals.set('listTickets', 'HTTP 502: Bad Gateway (https://api.github.com/graphql)');
+    agents.refuseList = true;
+
+    await askToClose(root);
+    expect(points().slice(1, 3)).toEqual(['Grillo could not count the open tickets.', 'Grillo could not read which agents are running in this project.']);
+    expect(points().join(' ')).not.toMatch(/\d/);
+  });
+
+  // The test that proves only this project's agents are stopped.
+  it('stops exactly the two agents of this project, its meeting agent included, and no other project’s, then closes it; Reopen project reopens it at once', async () => {
+    const { id, root, store, grillo, agents, open } = await openWindow();
+    const folder = await store.openProjectFolder(id);
+    const interview = await startAgent(grillo, folder, 'Interview · Sample ticket');
+    const meeting = await startMeetingAgent(grillo, createMeetingAgents(), { project: id, folder });
+    await startAgent(grillo, OTHER_FOLDER, 'Task · Other project ticket');
+    const archive = store.archiveProject;
+    store.archiveProject = async (project) => {
+      agents.log.push('close');
+      await archive(project);
+    };
+    await open();
+
+    await askToClose(root);
+    expect(points()[2]).toBe('2 agents are running in this project. Closing stops them first.');
+    press(theBox() as HTMLElement, 'Close project');
+
+    await vi.waitFor(() => expect(textOf(closeRow(root).querySelector('strong'))).toBe('Reopen the project'));
+    expect(agents.log.slice(0, 2).sort()).toEqual([`stop ${interview}`, `stop ${meeting}`].sort());
+    expect(agents.log).toHaveLength(3);
+    expect(agents.log[2]).toBe('close');
+    expect(await runningTitles(grillo)).toEqual(['Task · Other project ticket']);
+    expect((await store.getProject(id)).archived).toBe(true);
+    expect(shownButtons(closeRow(root))).toEqual([['Reopen project', 'btn sm primary', false]]);
+    expect(textOf(closeRow(root).querySelector('span'))).toBe(
+      'Closed. Reopening lets everyone answer and change things again; nothing was lost while it was closed. An admin of Sample project can reopen it at any time: Ada Example.',
+    );
+    expect(named(about(root), 'Edit my role and subjects').disabled).toBe(true);
+    expect(named(invite(root), 'Send invitation').disabled).toBe(true);
+    expect(named(settingsCard(root), 'Change the sections…').disabled).toBe(true);
+    expect(textOf(root.querySelector('.people-page'))).not.toMatch(/archiv/i);
+    // The header and the closed-project banner read the project again.
+    await vi.waitFor(() => expect(textOf(root.querySelector('.app-header .project-switcher .badge'))).toBe('Closed · read-only'));
+    expect(textOf(root.querySelector('.closed-banner .banner strong'))).toBe('This project is closed.');
+
+    press(closeRow(root), 'Reopen project');
+
+    await vi.waitFor(() => expect(textOf(closeRow(root).querySelector('strong'))).toBe('Close the project'));
+    expect(theBox()).toBeNull();
+    expect((await store.getProject(id)).archived).toBe(false);
+    expect(named(about(root), 'Edit my role and subjects').disabled).toBe(false);
+    expect(shownButtons(closeRow(root))).toEqual([['Close project…', 'btn sm', false]]);
+    await vi.waitFor(() => expect(textOf(root.querySelector('.app-header .project-switcher .badge'))).toBe('Private'));
+    expect(root.querySelector('.closed-banner .banner')).toBeNull();
+  });
+
+  it('when closing fails after the agents were stopped, one error card says the project is still open and its agents were stopped', async () => {
+    const { id, root, store, grillo, open } = await openWindow();
+    const folder = await store.openProjectFolder(id);
+    await startAgent(grillo, folder, 'Task · Sample ticket 1');
+    await startAgent(grillo, folder, 'Task · Sample ticket 2');
+    store.archiveProject = async () => {
+      throw new StoreError('backend', 'HTTP 502: Bad Gateway (https://api.github.com/graphql)');
+    };
+    await open();
+
+    await askToClose(root);
+    press(theBox() as HTMLElement, 'Close project');
+
+    await vi.waitFor(() => expect(root.querySelectorAll('.people-page .error-card')).toHaveLength(1));
+    const failure = closeRow(root).querySelector('.error-card') as HTMLElement;
+    expect(textOf(failure.querySelector('.error-title'))).toContain('Grillo could not close the project. It is still open, and its 2 agents were stopped.');
+    expect(textOf(failure.querySelector('pre'))).toContain('HTTP 502');
+    expect((await store.getProject(id)).archived).toBe(false);
+    expect(await runningTitles(grillo)).toEqual([]);
+    expect(named(settingsCard(root), 'Close project…').disabled).toBe(false);
+
+    press(failure, 'Try again');
+    await vi.waitFor(() => expect(theBox()).not.toBeNull());
+    expect(points()[2]).toBe('No agent is running.');
+  });
+
+  it('in a personal-account project, a member who is not the owner sees Close project… off with who can, and copies a message for them', async () => {
+    const writeText = vi.fn(async () => undefined);
+    vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue({ writeText } as unknown as Clipboard);
+    const { id, root, store, open } = await openWindow({
+      seed: { repositories: [{ repository: { owner: 'raj-p', name: 'raj-notes' }, permission: 'write', issuesEnabled: true }] },
+      connect: { owner: 'raj-p', name: 'raj-notes' },
+    });
+    const { name } = await store.getProject(id);
+    await open();
+
+    const control = named(settingsCard(root), 'Close project…');
+    expect(control.disabled).toBe(true);
+    await vi.waitFor(() => expect(describedBy(control)).toBe('Only Raj Example can close it.'));
+    expect(shownButtons(closeRow(root))).toEqual([
+      ['Close project…', 'btn sm', true],
+      ['Copy a message for Raj Example', 'btn sm', false],
+    ]);
+    press(closeRow(root), 'Copy a message for Raj Example');
+    expect(writeText).toHaveBeenCalledWith(`Please close our Grillo project, ${name}.`);
+  });
+
+  it.each([
+    ['open', false, 'Close project…', 'close', 'btn sm'],
+    ['closed', true, 'Reopen project', 'reopen', 'btn sm primary'],
+  ])(
+    'in an organisation project whose admins GitHub does not return, a %s project names "an admin of" it and the message names no person',
+    async (_state, archived, label, verb, copyClass) => {
+      const writeText = vi.fn(async () => undefined);
+      vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue({ writeText } as unknown as Clipboard);
+      const { id, root, store, open } = await openWindow({
+        seed: { repositories: [{ repository: { owner: 'example-org', name: 'team-code' }, permission: 'write', issuesEnabled: true, admins: [] }] },
+        connect: { owner: 'example-org', name: 'team-code' },
+      });
+      const { name } = await store.getProject(id);
+      const read = store.getProject;
+      store.getProject = async (project) => ({ ...(await read(project)), archived });
+      await open();
+
+      const control = named(closeRow(root), label);
+      await vi.waitFor(() => expect(describedBy(control)).toBe(`Only an admin of ${name} can ${verb} it.`));
+      expect(shownButtons(closeRow(root))).toEqual([
+        [label, 'btn sm', true],
+        ['Copy a message for an admin', copyClass, false],
+      ]);
+      press(closeRow(root), 'Copy a message for an admin');
+      expect(writeText).toHaveBeenCalledWith(`Please ${verb} our Grillo project, ${name}.`);
+    },
+  );
+
+  it('is off with the reason when GitHub did not answer whether the person may close it', async () => {
+    const { root, refusals, open } = await openWindow();
+    refusals.set('viewerPermission', SIGNED_OUT);
+    await open();
+
+    const control = named(settingsCard(root), 'Close project…');
+    expect(control.disabled).toBe(true);
+    expect(describedBy(control)).toBe('Grillo could not check on GitHub whether you may close this project.');
+    expect(shownButtons(closeRow(root))).toEqual([['Close project…', 'btn sm', true]]);
   });
 });
 
