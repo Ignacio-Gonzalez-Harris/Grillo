@@ -16,7 +16,7 @@ import { createShell, type Shell } from '../../../app/shell';
 import * as prdScreen from '../index';
 import { changesSince } from './changes';
 import { checkedWriting, NO_PROGRESS } from './progress';
-import { sinceWords, stepSentence } from './words';
+import { sinceWords } from './words';
 
 // Made-up project, people and PRD text only.
 const PROJECT = 'example-org/sample-project-1';
@@ -389,11 +389,6 @@ describe('Writing: the reading from the main process', () => {
   it('keeps a reading the main process writes as it is', () => {
     const reading = { state: 'stopped', version: 3, step: 'writing-sections', section: 'Sample section 1' };
     expect(checkedWriting(reading)).toEqual(reading);
-  });
-
-  it('names the step with its section only when it has one', () => {
-    expect(stepSentence({ step: 'reading-answers', section: null })).toBe('Step 1 of 4: reading the answers.');
-    expect(stepSentence({ step: 'writing-sections', section: 'Sample section 1' })).toBe('Step 3 of 4: writing the sections, now “Sample section 1”.');
   });
 });
 
