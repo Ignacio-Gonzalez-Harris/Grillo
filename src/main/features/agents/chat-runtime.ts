@@ -2,7 +2,7 @@ import type { AgentId, AgentInfo, StartAgentRequest } from '../../../shared/agen
 import type { ChatMessage } from '../../../shared/agent-chat';
 import type { Unsubscribe } from '../../../shared/ipc';
 import type { ChatDriver, ChatDriverEvents } from '../agent-chat/driver';
-import { goQuiet, resumeWork, startedAgent } from './agent-state';
+import { goQuiet, isWorking, resumeWork, startedAgent } from './agent-state';
 import { assertSendableMessage, assertValidStartRequest, type AgentRuntime, type AgentRuntimeEvents } from './runtime';
 
 /** The exit code reported for a chat agent whose Claude Code could not start or was killed by a signal. */
@@ -14,7 +14,9 @@ const LINE_END = '\r\n';
 const REQUEST_MESSAGES: ReadonlySet<string> = new Set(['question', 'permission']);
 const SETTLED_MESSAGES: ReadonlySet<string> = new Set(['answered', 'cancelled']);
 /** The agent talks again, so every request it left open has gone by and its turn goes on. */
-const TALKING_MESSAGES: ReadonlySet<string> = new Set(['init', 'assistant', 'user']);
+/** A message the member sent the agent. */
+const MEMBER_MESSAGE = 'user';
+const TALKING_MESSAGES: ReadonlySet<string> = new Set(['init', 'assistant', MEMBER_MESSAGE]);
 
 /**
  * What the agent's state follows: the questions and permissions still waiting for the member, and whether the
@@ -24,6 +26,8 @@ const TALKING_MESSAGES: ReadonlySet<string> = new Set(['init', 'assistant', 'use
 interface ChatStatus {
   open: Set<string>;
   turnOver: boolean;
+  /** The member sent a message during the turn: when the agent next goes quiet, it owes them an answer. */
+  owesAnswer: boolean;
 }
 
 export interface ChatAgentRuntimeDeps {
@@ -82,10 +86,19 @@ export function createChatAgentRuntime(deps: ChatAgentRuntimeDeps): AgentRuntime
     const status = statuses.get(id);
     const type = messageType(message);
     if (!info || !status || type === undefined) return;
+    // The driver says every message the member sends, from the tab or the chat view, as a user message.
+    if (type === MEMBER_MESSAGE && isWorking(info)) status.owesAnswer = true;
     advance(status, type, message);
     const choiceOpen = status.open.size > 0;
-    const changed = status.turnOver || choiceOpen ? goQuiet(info, choiceOpen) : resumeWork(info);
-    if (changed) announce();
+    if (changedBy(info, status, choiceOpen)) announce();
+  }
+
+  /** Quiet with a request open or the turn over, the agent needs the member or has finished; otherwise it works. */
+  function changedBy(info: AgentInfo, status: ChatStatus, choiceOpen: boolean): boolean {
+    if (!status.turnOver && !choiceOpen) return resumeWork(info);
+    const owesAnswer = status.owesAnswer;
+    status.owesAnswer = false;
+    return goQuiet(info, choiceOpen, owesAnswer);
   }
 
   deps.observe({
@@ -121,7 +134,7 @@ export function createChatAgentRuntime(deps: ChatAgentRuntimeDeps): AgentRuntime
       const { kind, folder, firstMessage } = request;
       const id = await deps.driver.startChatAgent({ kind, folder, firstMessage });
       agents.set(id, { ...startedAgent(id, request), runtime: 'chat' });
-      statuses.set(id, { open: new Set(), turnOver: false });
+      statuses.set(id, { open: new Set(), turnOver: false, owesAnswer: false });
       announce();
       return id;
     },

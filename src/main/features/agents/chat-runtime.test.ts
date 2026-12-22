@@ -280,6 +280,31 @@ describe('chat agent runtime', () => {
       expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
     });
 
+    it.each([
+      ['the tab', 'runtime'],
+      ['the chat view', 'driver'],
+    ] as const)(
+      'needs the person, never finished, after a turn the member wrote to from %s while it ran; the next turn may finish',
+      async (_from, sender) => {
+        const started = await agentIn();
+        const { claude, says, sayFinished, finishedFile, id } = started;
+        const send = (text: string) => (sender === 'runtime' ? started.runtime.send(id, text) : started.driver.send(id, text));
+        claude.emit(recorded.init, recorded.assistantText('Sample reply'));
+
+        await send('Sample follow-up');
+        sayFinished();
+        claude.emit(recorded.result('Sample closing words.'));
+
+        expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+        expect(existsSync(finishedFile)).toBe(false);
+        await send('Sample answer');
+        claude.emit(recorded.assistantText('Sample answer reply'));
+        sayFinished();
+        claude.emit(recorded.result('Sample answer reply'));
+        expect(says()).toEqual({ state: 'finished', asks: undefined, waiting: true });
+      },
+    );
+
     it("repeats a generic agent's purpose in its record, and refuses one that is unknown or on another kind of agent", async () => {
       const { runtime, processes } = await agentIn({ kind: 'generic', title: 'Sample customer email', purpose: 'open' });
 

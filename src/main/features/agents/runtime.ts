@@ -10,7 +10,7 @@ import {
   type AgentRuntimeChoice,
   type StartAgentRequest,
 } from '../../../shared/agents';
-import { goQuiet, resumeWork, startedAgent } from './agent-state';
+import { goQuiet, isWorking, resumeWork, startedAgent } from './agent-state';
 
 /**
  * How long an agent must stay silent after output before it counts as quiet: it then needs the person or has
@@ -155,6 +155,14 @@ interface RunningAgent {
   sent: string;
   /** True until the prompt has first appeared and the first message has been typed. */
   awaitingPrompt: boolean;
+  /**
+   * Whether the member's input since their last Enter (their keystrokes, Grillo's typing for them, a sent message)
+   * began while the agent worked; undefined while none has begun. It turns false when the agent goes quiet: sent
+   * then, the input starts new work. Its own echo makes the agent print, so the moment it began is what counts.
+   */
+  inputBegunWhileWorking: boolean | undefined;
+  /** The member sent the agent something while it worked: when it next goes quiet, it owes them an answer. */
+  owesAnswer: boolean;
   /** What waits on the agent's output: typed text's echo (the first message's, each sent message's), a menu closing. */
   outputWaits: Set<OutputWait>;
   waitingTimer: ReturnType<typeof setTimeout> | undefined;
@@ -384,8 +392,23 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
     if (resumeWork(agent.info)) announce();
     clearTimeout(agent.waitingTimer);
     agent.waitingTimer = setTimeout(() => {
-      if (goQuiet(agent.info, menuOnScreen(agent.screen, agent))) announce();
+      const owesAnswer = agent.owesAnswer;
+      agent.owesAnswer = false;
+      if (agent.inputBegunWhileWorking) agent.inputBegunWhileWorking = false;
+      if (goQuiet(agent.info, menuOnScreen(agent.screen, agent), owesAnswer)) announce();
     }, WAITING_AFTER_MS);
+  }
+
+  /**
+   * The member's input reaches the agent. Sent with Enter, it is a message the agent owes an answer to when the input
+   * began while the agent worked; whatever follows the Enter begins the next input.
+   */
+  function noteMemberInput(agent: RunningAgent, text: string): void {
+    if (text === '') return;
+    agent.inputBegunWhileWorking ??= isWorking(agent.info);
+    if (!text.includes(ENTER)) return;
+    if (agent.inputBegunWhileWorking) agent.owesAnswer = true;
+    agent.inputBegunWhileWorking = text.endsWith(ENTER) ? undefined : isWorking(agent.info);
   }
 
   async function startAgent(request: StartAgentRequest): Promise<AgentId> {
@@ -408,6 +431,8 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       typed: '',
       sent: '',
       awaitingPrompt: true,
+      inputBegunWhileWorking: undefined,
+      owesAnswer: false,
       outputWaits: new Set(),
       waitingTimer: undefined,
       readiness: readiness(),
@@ -456,7 +481,12 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
     return new Promise((resolve, reject) => {
       const agent = find(id);
       assertSendableMessage(text);
-      const type = (): void => typeThenEnter(agent, text, { entered: resolve, cancelled: () => reject(gone(id)) });
+      noteMemberInput(agent, text);
+      const entered = (): void => {
+        noteMemberInput(agent, ENTER);
+        resolve();
+      };
+      const type = (): void => typeThenEnter(agent, text, { entered, cancelled: () => reject(gone(id)) });
       if (menuOnScreen(agent.screen, agent)) escapeMenu(agent).then(type, reject);
       else type();
     });
@@ -529,10 +559,13 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
     choice: 'terminal',
     startAgent,
     write(id, text) {
-      typeInto(find(id), text);
+      const agent = find(id);
+      noteMemberInput(agent, text);
+      typeInto(agent, text);
     },
     keystrokes(id, text) {
       const agent = find(id);
+      noteMemberInput(agent, text);
       // An Enter sends the input box, so it no longer holds what Grillo typed; any other key or report changes nothing.
       if (text.includes(ENTER)) agent.typed = '';
       agent.pty.write(text);

@@ -12,6 +12,7 @@ import {
   ENTER_AFTER_QUIET_MS,
   findClaude,
   WAITING_AFTER_MS,
+  type AgentRuntime,
   type AgentRuntimeDeps,
 } from './runtime';
 
@@ -221,6 +222,7 @@ describe('agent runtime', () => {
       const finishedFile = finishedFileOf(project, id) ?? '';
       return {
         ...started,
+        id,
         pty: started.ptys[0],
         finishedFile,
         /** What the agent's record says, as the list and the latest list-changed event both carry it. */
@@ -321,6 +323,117 @@ describe('agent runtime', () => {
       expect(existsSync(finishedFile)).toBe(false);
       goQuiet();
       expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+    });
+
+    describe('when the member writes to it while it works', () => {
+      /** The member's follow-up reaches the agent while it prints: typed in its terminal, or sent from the message box. */
+      const followUps = [
+        [
+          'typed in its terminal',
+          (runtime: AgentRuntime, id: string) => {
+            runtime.keystrokes(id, 'Sample follow-up');
+            runtime.keystrokes(id, '\r');
+          },
+        ],
+        [
+          'typed by Grillo for them',
+          (runtime: AgentRuntime, id: string) => {
+            runtime.write(id, 'Sample control line');
+            runtime.write(id, '\r');
+          },
+        ],
+        [
+          'sent as a message',
+          async (runtime: AgentRuntime, id: string) => {
+            const sent = runtime.send(id, 'Sample follow-up');
+            await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+            await sent;
+          },
+        ],
+      ] as const;
+
+      it.each(followUps)(
+        'needs the person, never finished, when a follow-up %s came after its finished file, which goes; its changes file stays',
+        async (_how, followUp) => {
+          const { pty, says, sayFinished, goQuiet, finishedFile, runtime, id } = await agentIn();
+          pty.echoTyping = true;
+          const changesFile = join(dirname(finishedFile), 'changes');
+          pty.print(READY_PROMPT);
+          sayFinished();
+          writeFileSync(changesFile, 'Sample change line\n');
+          pty.print('Sample closing words.');
+
+          await followUp(runtime, id);
+          pty.print('Sample answer still printing.');
+          goQuiet();
+
+          expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+          expect(existsSync(finishedFile)).toBe(false);
+          expect(existsSync(changesFile)).toBe(true);
+        },
+      );
+
+      it.each(followUps)('needs the person, never finished, when a follow-up %s was queued before it wrote its finished file', async (_how, followUp) => {
+        const { pty, says, sayFinished, goQuiet, finishedFile, runtime, id } = await agentIn();
+        pty.echoTyping = true;
+        pty.print(READY_PROMPT);
+
+        await followUp(runtime, id);
+        sayFinished();
+        pty.print('Sample closing words.');
+        goQuiet();
+
+        expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+        expect(existsSync(finishedFile)).toBe(false);
+      });
+
+      it.each(followUps)('can finish again once it went quiet after a follow-up %s: the next message starts new work', async (_how, followUp) => {
+        const { pty, says, sayFinished, goQuiet, runtime, id } = await agentIn();
+        pty.echoTyping = true;
+        pty.print(READY_PROMPT);
+        await followUp(runtime, id);
+        sayFinished();
+        goQuiet();
+        expect(says().state).toBe('needs-you');
+
+        await followUp(runtime, id);
+        pty.print('Sample answer.');
+        sayFinished();
+        goQuiet();
+
+        expect(says()).toEqual({ state: 'finished', asks: undefined, waiting: true });
+      });
+
+      it('finishes as usual after a message the member began while it worked but sent only once it was quiet', async () => {
+        const { pty, says, sayFinished, goQuiet, runtime, id } = await agentIn();
+        pty.echoTyping = true;
+        pty.print(READY_PROMPT);
+        runtime.keystrokes(id, 'Sample next');
+        goQuiet();
+        expect(says().state).toBe('needs-you');
+
+        runtime.keystrokes(id, ' request');
+        runtime.keystrokes(id, '\r');
+        pty.print('Sample answer.');
+        sayFinished();
+        goQuiet();
+
+        expect(says()).toEqual({ state: 'finished', asks: undefined, waiting: true });
+      });
+
+      it('finishes as usual after its first message, which Grillo types and sends while it starts up', async () => {
+        const { pty, says, sayFinished, goQuiet } = await agentIn({ firstMessage: 'Sample first message' });
+        pty.echoTyping = true;
+
+        pty.print(READY_PROMPT);
+        await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+        expect(pty.written).toEqual(['Sample first message', '\r']);
+        pty.print('Sample answer.');
+        sayFinished();
+        goQuiet();
+
+        expect(says()).toEqual({ state: 'finished', asks: undefined, waiting: true });
+      });
     });
 
     it("repeats a generic agent's purpose in its record, and leaves it out when the request names none", async () => {
