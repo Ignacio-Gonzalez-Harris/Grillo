@@ -1,0 +1,54 @@
+{
+  "run_id": "Grillo-20261222-123515-e831",
+  "issue": 353,
+  "title": "Help opens beside any page: ask Support, how Grillo works, the words Grillo uses",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T12:35:15Z",
+  "finished_at": "2026-12-22T13:19:13Z",
+  "outcome": "merged",
+  "pr": 418,
+  "summary": "Help in the header opens a side panel over any page: Ask the support agent (naming the page and the ticket open, handed to Support), How Grillo works (five steps and where the project stands), Words Grillo uses (thirteen words) and Something is broken (Settings); the text pages work with no connection.",
+  "agents": [
+    {
+      "name": "dev-353",
+      "model": "opus",
+      "tokens_total": 352569,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-353-r1",
+      "model": "opus",
+      "tokens_total": 173754,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-353-r2",
+      "model": "opus",
+      "tokens_total": 156142,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-353-r3",
+      "model": "opus",
+      "tokens_total": 161079,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1772,
+    "review_seconds": 777,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 3,
+    "ci": 1
+  },
+  "friction": [
+    "To try Help in the app, the dev agent opened a real archived test project on GitHub (read only) and started one real support agent in its folder, which the brief's in-memory-store rule should have prevented; nothing was written, and it was stopped by process id. Later rounds were told to use made-up projects only."
+  ],
+  "lessons_learned": [
+    "A side panel leaves the page usable beside it: anything the panel shows about the page (the open ticket) must follow the page while the panel stays open, and an action must read it when pressed, not when the panel opened."
+  ],
+  "deferred": []
+}

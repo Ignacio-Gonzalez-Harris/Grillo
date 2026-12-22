@@ -1,0 +1,62 @@
+{
+  "run_id": "Grillo-20261222-123515-e831",
+  "issue": 353,
+  "title": "Help opens beside any page: ask Support, how Grillo works, the words Grillo uses",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 418,
+  "merged_at": "2026-12-22T13:19:05Z",
+  "merge_commit": "32be6dd4c2bc5df24aa2db1b1c841ddb45e35708",
+  "seam": "src/renderer/screens/help/",
+  "story": "Pressing Help in the header now opens a Help panel on the right, over whatever page is open, instead of opening the Support screen. The panel has four entries: Ask the support agent (with Ask a question, which opens Support), How Grillo works (five steps plus where the project stands), Words Grillo uses (thirteen words) and Something is broken (which opens Settings). The two text pages work with no connection. The Settings page's 'See how Grillo works' now opens the panel on How Grillo works. The page under the panel is never redrawn and keeps its scroll place.",
+  "checks": [
+    {
+      "key": "help/open-close",
+      "criterion": "Help opens and closes without the page underneath reloading or losing its scroll place; focus moves in, and Escape or × returns it to Help",
+      "steps": "Open any made-up project, go to Tickets, scroll down a little, press Help in the header, then press Escape; press Help again and press ×",
+      "expected": "A Help panel opens on the right below the header with focus in it and Help highlighted; each time it closes, the Tickets page is exactly where it was and focus is on Help"
+    },
+    {
+      "key": "help/how-it-works",
+      "criterion": "How Grillo works shows five plain-text steps, then one line on how many tickets are settled",
+      "steps": "In an open project press Help, then How Grillo works",
+      "expected": "Five numbered steps, then '<project name>: N of its M tickets are settled.' with matching numbers on Home, and an Open Home link that opens Home"
+    },
+    {
+      "key": "help/words",
+      "criterion": "Words Grillo uses holds exactly thirteen words in order",
+      "steps": "Press Help, then Words Grillo uses",
+      "expected": "Ticket, Subject, Map, Settled, Fog, Out of scope, Source, PRD, Agent, Interview, Meeting, Hears the meeting, Clash, each with one sentence; '← All help' goes back to the four entries"
+    },
+    {
+      "key": "help/offline",
+      "criterion": "With GitHub unreachable both text pages still open and the project line is absent",
+      "steps": "Start Grillo with GitHub unreachable (for example network off), press Help, then How Grillo works, then Words Grillo uses",
+      "expected": "Both pages open in full; no line about the project's tickets"
+    },
+    {
+      "key": "help/something-broken",
+      "criterion": "Something is broken opens the same page as the header's Settings button",
+      "steps": "Press Help, then Something is broken",
+      "expected": "The panel closes and the Settings page opens"
+    },
+    {
+      "key": "help/ask-support",
+      "criterion": "Ask the support agent names the page; Ask a question opens Support",
+      "steps": "In an open project go to Tickets, press Help, read the first entry, press Ask a question",
+      "expected": "The entry says 'It will know you are on Tickets.'; pressing Ask a question closes the panel and opens Support as the Support tab does"
+    },
+    {
+      "key": "help/closed-project",
+      "criterion": "On a closed project all four entries work and the first entry carries the closed-project wording",
+      "steps": "Open a made-up closed project, go to Tickets, press Help, then try each of the four entries",
+      "expected": "The first entry says 'This project is closed, and it can still answer: it only reads.'; all four entries work"
+    },
+    {
+      "key": "help/from-settings",
+      "criterion": "Settings' 'See how Grillo works' opens Help on How Grillo works",
+      "steps": "Open Settings, press See how Grillo works in the Help card",
+      "expected": "The Help panel opens on How Grillo works beside the Settings page, which stays where it was"
+    }
+  ],
+  "no_qa_reason": null
+}
