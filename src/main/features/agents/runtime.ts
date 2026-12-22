@@ -156,12 +156,15 @@ interface RunningAgent {
   /** True until the prompt has first appeared and the first message has been typed. */
   awaitingPrompt: boolean;
   /**
-   * Whether the member's input since their last Enter (their keystrokes, Grillo's typing for them, a sent message)
-   * began while the agent worked; undefined while none has begun. It turns false when the agent goes quiet: sent
-   * then, the input starts new work. Its own echo makes the agent print, so the moment it began is what counts.
+   * Whether the message the member is typing (their keystrokes, Grillo's typing for them, a sent message) began while
+   * the agent worked; undefined while none has begun since their last Enter or since the agent last went quiet. Its
+   * own echo makes the agent print, so the moment it began is what counts.
    */
   inputBegunWhileWorking: boolean | undefined;
-  /** The member sent the agent something while it worked: when it next goes quiet, it owes them an answer. */
+  /**
+   * The member sent the agent something while it worked: it owes them an answer until it next goes quiet at its plain
+   * prompt. A choice in between settles nothing, since answering it leaves the message queued.
+   */
   owesAnswer: boolean;
   /** What waits on the agent's output: typed text's echo (the first message's, each sent message's), a menu closing. */
   outputWaits: Set<OutputWait>;
@@ -177,6 +180,14 @@ const WHITESPACE = /\s+/g;
 /** The text as Claude Code's screen shows it, with escape codes and spaces removed, so line wrapping never matters. */
 function visibleText(output: string): string {
   return output.replace(ESCAPE_SEQUENCE, '').replace(WHITESPACE, '');
+}
+
+// eslint-disable-next-line no-control-regex -- keys such as Backspace, Tab or Ctrl+C reach the terminal as control characters
+const CONTROL_CHARACTERS = /[\x00-\x1f\x7f]/g;
+
+/** Whether the input types something into Claude Code's input box: anything but escape sequences and control keys. */
+function typesText(input: string): boolean {
+  return input.replace(ESCAPE_SEQUENCE, '').replace(CONTROL_CHARACTERS, '') !== '';
 }
 
 function showsPrompt(output: string): boolean {
@@ -392,23 +403,38 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
     if (resumeWork(agent.info)) announce();
     clearTimeout(agent.waitingTimer);
     agent.waitingTimer = setTimeout(() => {
+      const choiceOpen = menuOnScreen(agent.screen, agent);
       const owesAnswer = agent.owesAnswer;
-      agent.owesAnswer = false;
-      if (agent.inputBegunWhileWorking) agent.inputBegunWhileWorking = false;
-      if (goQuiet(agent.info, menuOnScreen(agent.screen, agent), owesAnswer)) announce();
+      // Answering a choice leaves a queued follow-up queued: only a quiet at the plain prompt settles what is owed.
+      if (!choiceOpen) agent.owesAnswer = false;
+      // A message typed on from here on is sent to a quiet agent: it starts new work.
+      agent.inputBegunWhileWorking = undefined;
+      if (goQuiet(agent.info, choiceOpen, owesAnswer)) announce();
     }, WAITING_AFTER_MS);
   }
 
+  /** A message the member is typing begins now, unless one already has since their last Enter. */
+  function beginMessage(agent: RunningAgent): void {
+    agent.inputBegunWhileWorking ??= isWorking(agent.info);
+  }
+
+  /** The member's Enter sends their message: one begun while the agent worked is a message it owes an answer to. */
+  function sendMessage(agent: RunningAgent): void {
+    beginMessage(agent);
+    if (agent.inputBegunWhileWorking) agent.owesAnswer = true;
+    agent.inputBegunWhileWorking = undefined;
+  }
+
   /**
-   * The member's input reaches the agent. Sent with Enter, it is a message the agent owes an answer to when the input
-   * began while the agent worked; whatever follows the Enter begins the next input.
+   * The member's input reaches the agent. Only text that lands in the input box begins a message: a key a choice menu
+   * takes (an option's number) or one that types nothing (a focus report, an arrow) never does, so it never decides
+   * whether a later message began while the agent worked. Each Enter sends the message.
    */
   function noteMemberInput(agent: RunningAgent, text: string): void {
-    if (text === '') return;
-    agent.inputBegunWhileWorking ??= isWorking(agent.info);
-    if (!text.includes(ENTER)) return;
-    if (agent.inputBegunWhileWorking) agent.owesAnswer = true;
-    agent.inputBegunWhileWorking = text.endsWith(ENTER) ? undefined : isWorking(agent.info);
+    text.split(ENTER).forEach((piece, at) => {
+      if (at > 0) sendMessage(agent);
+      if (typesText(piece) && !menuOnScreen(agent.screen, agent)) beginMessage(agent);
+    });
   }
 
   async function startAgent(request: StartAgentRequest): Promise<AgentId> {
@@ -481,9 +507,10 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
     return new Promise((resolve, reject) => {
       const agent = find(id);
       assertSendableMessage(text);
-      noteMemberInput(agent, text);
+      // A sent message is text for the input box: a menu on the screen is dismissed before it is typed.
+      beginMessage(agent);
       const entered = (): void => {
-        noteMemberInput(agent, ENTER);
+        sendMessage(agent);
         resolve();
       };
       const type = (): void => typeThenEnter(agent, text, { entered, cancelled: () => reject(gone(id)) });

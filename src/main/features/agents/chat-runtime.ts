@@ -26,7 +26,10 @@ const TALKING_MESSAGES: ReadonlySet<string> = new Set(['init', 'assistant', MEMB
 interface ChatStatus {
   open: Set<string>;
   turnOver: boolean;
-  /** The member sent a message during the turn: when the agent next goes quiet, it owes them an answer. */
+  /**
+   * The member sent a message during a turn: the agent owes them an answer until a turn ends with nothing open. A
+   * question in between settles nothing, since answering it leaves the message queued.
+   */
   owesAnswer: boolean;
 }
 
@@ -97,7 +100,8 @@ export function createChatAgentRuntime(deps: ChatAgentRuntimeDeps): AgentRuntime
   function changedBy(info: AgentInfo, status: ChatStatus, choiceOpen: boolean): boolean {
     if (!status.turnOver && !choiceOpen) return resumeWork(info);
     const owesAnswer = status.owesAnswer;
-    status.owesAnswer = false;
+    // Answering a question leaves a queued message queued: only a turn's end with nothing open settles what is owed.
+    if (!choiceOpen) status.owesAnswer = false;
     return goQuiet(info, choiceOpen, owesAnswer);
   }
 

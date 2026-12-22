@@ -305,6 +305,22 @@ describe('chat agent runtime', () => {
       },
     );
 
+    it('still owes a message sent during a turn after a question it asked in between: answering leaves the message queued', async () => {
+      const { claude, says, sayFinished, finishedFile, runtime, driver, id } = await agentIn();
+      claude.emit(recorded.init, recorded.assistantText('Sample reply'));
+      await runtime.send(id, 'Sample follow-up');
+      claude.emit(recorded.questionRequest);
+      expect(says()).toEqual({ state: 'needs-you', asks: 'choice', waiting: true });
+
+      driver.answer(QUESTION_REQUEST_ID, 'Blue');
+      claude.emit(recorded.assistantText('Sample work on the answer'));
+      sayFinished();
+      claude.emit(recorded.result('Sample question about the follow-up?'));
+
+      expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+      expect(existsSync(finishedFile)).toBe(false);
+    });
+
     it("repeats a generic agent's purpose in its record, and refuses one that is unknown or on another kind of agent", async () => {
       const { runtime, processes } = await agentIn({ kind: 'generic', title: 'Sample customer email', purpose: 'open' });
 

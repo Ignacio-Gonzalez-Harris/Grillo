@@ -421,6 +421,62 @@ describe('agent runtime', () => {
         expect(says()).toEqual({ state: 'finished', asks: undefined, waiting: true });
       });
 
+      it.each([
+        [
+          "an option's number key on a choice menu",
+          (pty: FakePty, runtime: AgentRuntime, id: string) => {
+            pty.print(NUMBERED_LIST);
+            vi.advanceTimersByTime(WAITING_AFTER_MS);
+            runtime.keystrokes(id, '2');
+          },
+        ],
+        [
+          'a focus report from the terminal view',
+          (_pty: FakePty, runtime: AgentRuntime, id: string) => {
+            vi.advanceTimersByTime(WAITING_AFTER_MS);
+            runtime.keystrokes(id, '\x1b[I');
+          },
+        ],
+      ])('still sees a follow-up typed while it works after %s sent while it was quiet', async (_what, strayKey) => {
+        const { pty, says, sayFinished, goQuiet, finishedFile, runtime, id } = await agentIn();
+        pty.print(READY_PROMPT);
+        // Neither a menu's number key nor a focus report shows in Claude Code's input box.
+        strayKey(pty, runtime, id);
+        expect(says().state).toBe('needs-you');
+        pty.echoTyping = true;
+
+        pty.print(`${READY_PROMPT}Sample work the agent does.`);
+        runtime.keystrokes(id, 'Sample follow-up');
+        runtime.keystrokes(id, '\r');
+        sayFinished();
+        pty.print('Sample plain question?');
+        goQuiet();
+
+        expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+        expect(existsSync(finishedFile)).toBe(false);
+      });
+
+      it('still owes the follow-up after a choice it asked in between: answering the choice leaves the follow-up queued', async () => {
+        const { pty, says, sayFinished, goQuiet, finishedFile, runtime, id } = await agentIn();
+        pty.echoTyping = true;
+        pty.print(READY_PROMPT);
+        runtime.keystrokes(id, 'Sample follow-up');
+        runtime.keystrokes(id, '\r');
+        pty.print(NUMBERED_LIST);
+        goQuiet();
+        expect(says()).toEqual({ state: 'needs-you', asks: 'choice', waiting: true });
+
+        runtime.keystrokes(id, '\x1b[B');
+        runtime.keystrokes(id, '\r');
+        pty.print(`${READY_PROMPT}Sample work on the choice.`);
+        sayFinished();
+        pty.print('Sample question about the follow-up?');
+        goQuiet();
+
+        expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+        expect(existsSync(finishedFile)).toBe(false);
+      });
+
       it('finishes as usual after its first message, which Grillo types and sends while it starts up', async () => {
         const { pty, says, sayFinished, goQuiet } = await agentIn({ firstMessage: 'Sample first message' });
         pty.echoTyping = true;
