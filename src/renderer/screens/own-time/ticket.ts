@@ -258,11 +258,22 @@ function decisionFromAnswers(view: TicketView): NewDecision {
 }
 
 /**
+ * Whether an answer was recorded after the latest decision: the ticket was reopened and an answer changed, so that
+ * decision no longer says what the answers say. A decision whose moment cannot be read is kept, as before.
+ */
+function answeredSince(latest: unknown, view: TicketView): boolean {
+  const decided = Date.parse(String((latest as { when?: unknown } | null)?.when));
+  if (Number.isNaN(decided)) return false;
+  return view.questions.some(({ answer }) => answer !== null && Date.parse(answer.when) > decided);
+}
+
+/**
  * Done in the form, where no agent is involved (`resources/skills/README.md`, the map-done rule): read the ticket
  * fresh; every question answered closes it, otherwise it goes back to the pool, unlocked. A ticket closed here with no
  * decision gets one from its answers first, so it ends like one an agent closed: a decision, then one Settled line.
  * Everything is read before the writes, so an error never hides a close or release that already happened; a retry
- * after a failed close finds the decision already written and writes no second one.
+ * after a failed close finds the decision already written and writes no second one. A ticket reopened to change an
+ * answer gets a new decision from its answers, so the map's gist line follows the change.
  */
 export async function finishTicket(store: Store, id: TicketId): Promise<DoneResult> {
   const view = await readTicketView(store, id);
@@ -272,7 +283,7 @@ export async function finishTicket(store: Store, id: TicketId): Promise<DoneResu
   }
   const decisions: unknown = await store.listDecisions(id);
   if (!Array.isArray(decisions)) unreadable(`the decisions of ticket ${id.number}`);
-  if (decisions.length === 0) await store.createDecision(id, decisionFromAnswers(view));
+  if (decisions.length === 0 || answeredSince(decisions.at(-1), view)) await store.createDecision(id, decisionFromAnswers(view));
   const result = (await store.closeTicket(id)) as { mapDone?: unknown } | null;
   if (typeof result?.mapDone !== 'boolean') unreadable(`whether the map is done after closing ticket ${id.number}`);
   // closeTicket puts the latest decision's gist line on the map.

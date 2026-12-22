@@ -133,7 +133,7 @@ export function recordedLine(answer: { who: string; when: string }, me: string, 
 }
 
 /** Every question with its answer, or a pill when it has none: what a ticket that cannot be answered here shows. */
-function answerList(view: TicketView, members: readonly Member[], now: Date, none: string): HTMLDListElement {
+export function answerList(view: TicketView, members: readonly Member[], now: Date, none: string): HTMLDListElement {
   const rows = view.questions.flatMap((question: QuestionView, index) => [
     element('dt', [], [`${index + 1}. ${question.text}`]),
     element('dd', [], answerWords(question, view.member.login, members, now, none)),

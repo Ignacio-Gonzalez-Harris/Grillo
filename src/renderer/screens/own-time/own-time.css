@@ -72,6 +72,11 @@
 .own-time .answer-list dt { color: var(--color-text-muted); margin-top: var(--space-2); }
 .own-time .answer-list dt:first-child { margin-top: 0; }
 .own-time .answer-list dd { margin: 0; }
+/* The outcome card after Finish ticket or Hand back: its two links, and the next ticket of the person's own list. */
+.own-time .text-link { font: inherit; padding: 0; border: 0; background: none; color: var(--color-accent-text); text-decoration: underline; cursor: pointer; }
+.own-time .text-link:disabled { color: var(--color-text-disabled); cursor: not-allowed; }
+.own-time .next-ticket { display: grid; gap: var(--space-1); padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-accent-soft); }
+.own-time .next-ticket p { margin: 0; }
 
 /* ---------- Phone width (breakpoint-narrow in tokens.css) ---------- */
 @media (max-width: 760px) {

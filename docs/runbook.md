@@ -1264,9 +1264,21 @@ Grillo cannot check, a warning says to write as if anyone could.
   so its line shows under Settled on the map ("All questions answered… its decision is on the map"). The decision has
   one line per question (`<question code>: <answer>`, in question order), a gist of each answer's first line joined
   with `; ` (cut to 160 characters, ending in `…`), and the answers' sources, each once. A ticket that already has a
-  decision gets no second one. When closing it leaves no open ticket and no fog, Grillo starts the PRD writer
-  (`/grillo-prd`) in a new tab. Both buttons first save any box still being typed in; when that answers every
-  question, Hand back does nothing and the footer offers Finish ticket instead.
+  decision gets no second one, unless an answer was recorded after that decision (the ticket was reopened to change
+  an answer): then a new decision from the answers is written, and the map's line follows it. When closing it leaves
+  no open ticket and no fog, Grillo starts the PRD writer (`/grillo-prd`) in a new tab, once. Both buttons first
+  save any box still being typed in; when that answers every question, Hand back does nothing and the footer offers
+  Finish ticket instead.
+- **One outcome card after Finish ticket or Hand back.** It takes the keyboard focus and is read out (a status
+  region). **Ticket finished** lists the answers, with **See the decision on the map** and **Change an answer** (a
+  menu of the questions: the ticket is reopened, taken for you, and the form opens with that question's box open to
+  change). **Ticket handed back** says what is saved and what is still to answer, with **Take it back** (takes it
+  again under the claim rule; when a colleague took it first the card says who has it now, and the store's own words
+  show for any other refusal) and **Send to someone…** (the Tickets page's list of people; Grillo sends no message).
+  Both then offer **Next ticket: (title)**, the first open ticket with you in the order of the Tickets list. With
+  none: after the project's last ticket, "That was the last ticket of (project)" with **Open the PRD** and **Back to
+  my tickets**; otherwise "You have nothing else waiting" with **See the free tickets** and **Back to my tickets**.
+  When the list of tickets cannot be read, the card says so and offers those same two.
 - **Plain states:** "Loading the questions of this ticket…"; no ticket chosen ("No ticket is open here", with **Go
   to my tickets**); a ticket with someone else ("… is answering this ticket now", its answers, **Read the ticket**,
   **Back to my tickets**); a settled ticket, closed with every question answered ("This ticket is settled", its
