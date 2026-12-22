@@ -164,6 +164,15 @@ async function choose(content: HTMLElement, opener: HTMLButtonElement | string, 
   item.click();
   await flush();
 }
+/**
+ * Exports the version on show in one format and waits until the save has finished: Export is held while the file is
+ * written to disk, which takes longer than a few zero-length timers on a busy machine.
+ */
+async function exportAs(content: HTMLElement, format: string): Promise<void> {
+  await choose(content, 'Export', format);
+  while (buttonNamed(titleRow(content), 'Export')?.disabled !== false) await new Promise((resolve) => setTimeout(resolve, 10));
+  await flush();
+}
 const openVersion = (content: HTMLElement, number: number, latest = false) => choose(content, versionButton(content), `Version ${number}${latest ? ' · latest' : ''}`);
 const doc = (content: HTMLElement) => content.querySelector('article.prd-doc') as HTMLElement;
 const views = (content: HTMLElement) => content.querySelector('[aria-label="Views of the PRD"]') as HTMLElement;
@@ -763,18 +772,18 @@ describe('PRD page: Export', () => {
     const { store, content } = await withTwoVersions();
     const [v2, v1] = [await store.getPrdVersion(PROJECT, 2), await store.getPrdVersion(PROJECT, 1)];
 
-    await choose(content(), 'Export', 'Text for developers and other tools (Markdown)');
+    await exportAs(content(), 'Text for developers and other tools (Markdown)');
     expect(text(savedNote(content())?.querySelector('.fill'))).toBe(
       'Saved sample-project-1-prd-v2.md to Downloads. It includes the sources: who said what, word for word.',
     );
     expect(texts((savedNote(content()) as HTMLElement).querySelectorAll('button'))).toEqual(['Show in folder', '×']);
-    await choose(content(), 'Export', 'A page to read or send (HTML)');
+    await exportAs(content(), 'A page to read or send (HTML)');
     await openVersion(content(), 1);
     expect(savedNote(content())).toBeNull();
-    await choose(content(), 'Export', 'Text for developers and other tools (Markdown)');
-    await choose(content(), 'Export', 'A page to read or send (HTML)');
+    await exportAs(content(), 'Text for developers and other tools (Markdown)');
+    await exportAs(content(), 'A page to read or send (HTML)');
     // The same name again gets a number added; nothing is written over.
-    await choose(content(), 'Export', 'A page to read or send (HTML)');
+    await exportAs(content(), 'A page to read or send (HTML)');
     expect(text(savedNote(content()))).toContain('Saved sample-project-1-prd-v1 (1).html to Downloads.');
 
     expect((await readdir(downloads)).sort()).toEqual([
@@ -798,7 +807,7 @@ describe('PRD page: Export', () => {
     const version = await context.store.createPrdVersion(PROJECT, { ...V1, why: { reason: 'feedback', askedBy: 'sample-member' } });
     await context.openPrdTab();
 
-    await choose(context.content(), 'Export', 'Text for developers and other tools (Markdown)');
+    await exportAs(context.content(), 'Text for developers and other tools (Markdown)');
 
     const saved = await readFile(join(downloads, 'sample-project-1-prd-v1.md'), 'utf8');
     expect(saved).toBe(formatPrdVersion(version));
@@ -807,7 +816,7 @@ describe('PRD page: Export', () => {
 
   it('opens the folder of the saved file, and the note can be hidden', async () => {
     const { content, shownInFolder } = await withTwoVersions();
-    await choose(content(), 'Export', 'A page to read or send (HTML)');
+    await exportAs(content(), 'A page to read or send (HTML)');
 
     await click(savedNote(content()) as HTMLElement, 'Show in folder');
     expect(shownInFolder).toEqual([join(downloads, 'sample-project-1-prd-v2.html')]);
@@ -821,7 +830,7 @@ describe('PRD page: Export', () => {
     const { content } = await withTwoVersions();
     downloads = join(downloads, 'no-such-folder');
 
-    await choose(content(), 'Export', 'A page to read or send (HTML)');
+    await exportAs(content(), 'A page to read or send (HTML)');
 
     expect(text(content().querySelector('.prd-view > .note.err'))).toContain('Grillo could not save sample-project-1-prd-v2.html to Downloads:');
     expect(savedNote(content())).toBeNull();
@@ -864,7 +873,7 @@ describe('PRD page: Closed project', () => {
     await openVersion(content(), 1);
     await click(views(content()), 'Sources (1)');
     expect(doc(content()).getAttribute('aria-label')).toBe('Sources of version 1');
-    await choose(content(), 'Export', 'Text for developers and other tools (Markdown)');
+    await exportAs(content(), 'Text for developers and other tools (Markdown)');
 
     expect(await readdir(downloads)).toEqual(['sample-project-1-prd-v1.md']);
     await click(titleRow(content()), 'Reopen it');
