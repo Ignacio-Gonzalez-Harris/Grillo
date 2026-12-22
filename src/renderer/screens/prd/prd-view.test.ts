@@ -179,6 +179,13 @@ const sourcesOf = (content: HTMLElement) => content.querySelector('[role="region
 const cardLabels = (scope: Element) => [...scope.querySelectorAll('article[aria-label]')].map((card) => card.getAttribute('aria-label'));
 const views = (content: HTMLElement) => content.querySelector('[aria-label="Views of the PRD"]') as HTMLElement;
 const panel = (content: HTMLElement) => content.querySelector('.prd-view > [role="region"]') as HTMLElement;
+/** The box of "Suggest a change", open beside the page. */
+const suggestBox = (content: HTMLElement) => content.querySelector('aside.prd-suggest textarea') as HTMLTextAreaElement;
+/** Writes in the box of "Suggest a change", when given words, and presses Send. */
+async function sendFromPanel(content: HTMLElement, words?: string): Promise<void> {
+  if (words !== undefined) suggestBox(content).value = words;
+  await click(content.querySelector('aside.prd-suggest form') as HTMLElement, 'Send');
+}
 const describedBy = (control: Element) => text(document.getElementById(control.getAttribute('aria-describedby') ?? ''));
 /** Every line a control is described by, in order. */
 const describedByAll = (control: Element) => (control.getAttribute('aria-describedby') ?? '').split(' ').map((id) => text(document.getElementById(id)));
@@ -553,13 +560,21 @@ describe('PRD page: the document and the version menu', () => {
     });
   });
 
-  it('Suggest a change starts a grilling agent with /grillo-prd feedback and opens its tab', async () => {
+  it('Suggest a change opens a panel beside the document with an empty box; Send starts a grilling agent with /grillo-prd feedback and the words', async () => {
     const { content, starts, visited } = await withTwoVersions();
+    const before = visited.length;
 
     await click(titleRow(content()), 'Suggest a change');
 
-    expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: '/grillo-prd feedback', title: 'Interview · PRD feedback' }]);
-    expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'agent-1' } });
+    const box = suggestBox(content());
+    expect([box.value, starts]).toEqual(['', []]);
+    await sendFromPanel(content(), 'A made-up wish for the PRD.');
+    await vi.waitFor(() => expect(starts).toHaveLength(1));
+    expect(starts).toEqual([
+      { kind: 'grilling', folder: FOLDER, firstMessage: '/grillo-prd feedback A made-up wish for the PRD.', title: 'Interview · PRD feedback' },
+    ]);
+    // The document stays on the page beside the panel: nothing navigated away.
+    expect([visited.length, doc(content()).isConnected]).toEqual([before, true]);
   });
 
   it('Change the sections… opens the structure editor on the New project screen', async () => {
@@ -758,6 +773,7 @@ describe('PRD page: code cards', () => {
     expect(texts((card() as HTMLElement).children)).toEqual([
       'No answer supports this statement',
       'Grillo wrote it, but nobody said it. Someone can confirm it, which turns it into an answer with their name on it, or it can be removed.',
+      'Remove it…Confirm it…',
     ]);
   });
 
@@ -1081,10 +1097,13 @@ describe('PRD page: Score', () => {
     expect(panel(content()).querySelector('.prd-change')).toBeNull();
   });
 
-  it('Work on this starts the feedback agent with the weak point already written, and opens its tab', async () => {
-    const { content, starts, visited } = await scored();
+  it('Work on this opens Suggest a change with the weak point already written, and Send starts the feedback agent with it', async () => {
+    const { content, starts } = await scored();
 
     await click(panel(content()), 'Work on this');
+    expect(starts).toEqual([]);
+    await sendFromPanel(content());
+    await vi.waitFor(() => expect(starts).toHaveLength(1));
 
     expect(starts).toEqual([
       {
@@ -1095,7 +1114,7 @@ describe('PRD page: Score', () => {
         title: 'Interview · PRD feedback',
       },
     ]);
-    expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'agent-1' } });
+    expect(suggestBox(content()).value).toBe('');
   });
 
   it('holds Work on this on an older version, pointing to the latest, as Suggest a change is', async () => {

@@ -1,8 +1,8 @@
 /**
  * The PRD view's agents (resources/skills/README.md, Commands): Regenerate starts the PRD writer with
  * `/grillo-prd regenerate` (followed by the section renames kept on this laptop, when a writer could not be started
- * after they were saved), and "Suggest a change" starts a grilling agent with `/grillo-prd feedback` ("Work on this"
- * on the Score view adds the weak point after it).
+ * after they were saved), and Send in "Suggest a change" starts a grilling agent with `/grillo-prd feedback` followed
+ * by what the member wrote there, as one line (`suggest/message.ts`).
  * The plain command tells the writer a member asked for the version; the structure editor adds `sections-changed`.
  *
  * A PRD is being written in two ways (resources/skills/README.md, The map-done rule): a writer started in its own tab
@@ -31,7 +31,7 @@ export async function startRegenerate(grillo: GrilloApi, project: ProjectId, fol
 
 /**
  * Starts the grilling agent the member tells what is wrong with the PRD (PRD section 4.7 item 6). `point`, one line
- * such as a weak point of the score, is written after the command as the member's first point.
+ * such as what the member wrote in "Suggest a change", is written after the command as the member's first point.
  */
 export function startFeedback(grillo: GrilloApi, folder: string, point?: string): Promise<AgentId> {
   const firstMessage = point === undefined ? FEEDBACK_COMMAND : `${FEEDBACK_COMMAND} ${point}`;

@@ -84,6 +84,13 @@ export function readScoreOf(version: { number: number; score: unknown } & Damage
   }
 }
 
+/** How many marks of a version's score are weak, both halves together; none when it is not scored or cannot be read. */
+export function weakAreaCount(version: { number: number; score: unknown } & Damage): number {
+  const reading = readScoreOf(version);
+  if (reading.state !== 'scored') return 0;
+  return [...reading.score.criteria, ...reading.score.sections].filter(({ mark }) => isWeakMark(mark)).length;
+}
+
 /** The overall mark as the prototype writes it: one decimal. */
 const overallText = (overall: number): string => overall.toFixed(1);
 

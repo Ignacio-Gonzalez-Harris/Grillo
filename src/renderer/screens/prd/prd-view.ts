@@ -3,7 +3,9 @@
  * prototype `screen-prd-view`). One layout for every state: a title row with the version menu, "Suggest a change",
  * "More" and the one main button "Export", then the three views, Document, Score and Sources, each its own part of
  * the page (`document/`, `score/`, `sources/`). Opened with `{ project: '<owner>/<repo>' }`, or with nothing for the
- * project opened last.
+ * project opened last. "Suggest a change" opens the feedback agent in a panel beside the page, and the Document view
+ * carries "Finish up", a personal checklist that never holds a control, and the statements without a source
+ * (`suggest/`).
  *
  * Before the first version the page shows how far the tickets are and the one next step; while a PRD writer of the
  * project works, it says so above whatever is kept. On a closed (archived) project reading, the version menu, the
@@ -33,10 +35,17 @@ import { exportFile, type Exporter, type ExportFormat } from './export';
 import { keepNoteDismissed, readNoteDismissed } from './kept';
 import { noVersionPart } from './no-version';
 import { earlierScore, workOnWords, type ScorePoint } from './score/points';
-import { checkedScore, isWeakMark, markTone, readScoreOf, startScore, workingScorers } from './score/score';
+import { markTone, readScoreOf, startScore, weakAreaCount, workingScorers } from './score/score';
 import { scoreView } from './score/score-view';
 import { showFirstStatementCiting } from './sources/citations';
 import { sourceCount, sourcesView, type SourcesView } from './sources/sources';
+import { keepFinishUp, NOTHING_TICKED, readFinishUp, type FinishUpTicks } from './suggest/finish-kept';
+import { finishUp } from './suggest/finish-up';
+import { improveDocument, settleButtons, showUnsourcedList, type SettleOpeners } from './suggest/improve';
+import { CONFIRM_WISH, REMOVE_WISH } from './suggest/message';
+import { suggestPanel, type SuggestPanel, type SuggestRequest } from './suggest/panel';
+import { statementAt, type UnsourcedStatement } from './suggest/statements';
+import './suggest/suggest.css';
 import { overallOf, versionChoice, versionOnShow } from './words';
 
 /** The screen and parameters "Change the sections…" opens: the structure editor on the New project screen. */
@@ -67,7 +76,15 @@ export interface PrdViewDeps {
   openedLatest(project: ProjectId, version: number): void;
   /** Tells the shell which project the page shows, when it was opened with none. */
   showProject?(project: ProjectId): void;
+  /**
+   * Shows a running agent's own view, as its page shows it, in the element; returns the function that takes it out
+   * again (the agent keeps running).
+   */
+  showAgent(el: HTMLElement, agentId: AgentId): () => void;
 }
+
+/** The class the page's element carries while "Suggest a change" is open beside it. */
+const WITH_PANEL = 'prd-with-panel';
 
 interface Project extends ProjectFacts {
   id: ProjectId;
@@ -78,6 +95,8 @@ interface Project extends ProjectFacts {
   left: LeftOnMap | null;
   /** The newest version whose "is ready" note the person dismissed on this laptop; 0 when none. */
   dismissed: number;
+  /** What the person ticked in "Finish up" on this laptop, by version. */
+  finish: Map<number, FinishUpTicks>;
 }
 
 type Phase =
@@ -139,9 +158,17 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
   let counts: Counts | null = null;
   let stopCounts: Unsubscribe | null = null;
   /** The Document view on show, kept while nothing it shows changes, so an open card survives a redraw. */
-  let shownDocument: { key: string; part: DocumentView } | null = null;
+  let shownDocument: { key: string; part: DocumentView; unsourced: number } | null = null;
   /** The Sources view on show, kept while the version stays, so its filter and the questions read survive a redraw. */
   let shownSources: { key: string; part: SourcesView } | null = null;
+  /** "Suggest a change", while it is open beside the page. */
+  let suggest: SuggestPanel | null = null;
+  /** The feedback agent the panel started, while it runs; `seen` once the agent list has shown it. */
+  let feedback: { id: AgentId; seen: boolean } | null = null;
+  /** Whether "Finish up" is unfolded. */
+  let finishOpen = true;
+  /** The last "Finish up" write, which the next one waits for. */
+  let keeping: Promise<void> = Promise.resolve();
 
   function set(next: Phase): void {
     if (disposed) return;
@@ -187,20 +214,23 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
   }
 
   async function read(id: ProjectId, folder?: string): Promise<Project> {
-    const [versions, knownFolder, facts, dismissed] = await Promise.all([
+    const [versions, knownFolder, facts, dismissed, finish] = await Promise.all([
       readVersions(store, id),
       folder ?? projectFolder(store, id),
       readProjectFacts(store, id),
       // A note that cannot be read shows again: nothing is lost.
       readNoteDismissed(grillo, id).catch(() => null),
+      // Ticks that cannot be read show unticked: the list is the person's own, and nothing waits for it.
+      readFinishUp(grillo, id).catch(() => new Map<number, FinishUpTicks>()),
     ]);
     const left = versions.length === 0 ? await readLeftOnMap(store, id) : null;
-    return { id, folder: knownFolder, ...facts, versions, left, dismissed: dismissed ?? 0 };
+    return { id, folder: knownFolder, ...facts, versions, left, dismissed: dismissed ?? 0, finish };
   }
 
   async function reload(project: Project): Promise<void> {
     try {
-      set({ name: 'ready', project: await read(project.id, project.folder) });
+      // The ticks this page made stay as they are: one still being written would read as not ticked yet.
+      set({ name: 'ready', project: { ...(await read(project.id, project.folder)), finish: project.finish } });
     } catch (error) {
       set({ name: 'failed', message: messageOf(error) });
     }
@@ -229,12 +259,61 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
     return startedScorer !== null || workingScorers(agents, project.folder).length > 0;
   }
 
-  /** Starts the feedback agent and opens its tab; `point` is a weak point of the score, written for it already. */
-  function suggestChange(project: Project, point?: string): Promise<void> {
-    return act(async () => {
-      const agentId = await startFeedback(grillo, project.folder, point);
-      if (!disposed) navigate(AGENT_SCREEN, { agentId });
-    });
+  /**
+   * Opens "Suggest a change" beside the page, with what the opener hands it: a quote, a wish already written (a weak
+   * point of the score, "Confirm it…", "Remove it…"), or neither. Nothing starts until the member presses Send.
+   */
+  function openSuggest(project: Project, request: SuggestRequest): void {
+    if (suggest === null) {
+      suggest = suggestPanel({
+        version: project.versions[0].number,
+        agent: feedback?.id ?? null,
+        start: (message) => startFeedback(grillo, project.folder, message),
+        send: (id, message) => grillo.invoke('agents:send', { id, text: message }),
+        showAgent: deps.showAgent,
+        openFullSize: (agentId) => navigate(AGENT_SCREEN, { agentId }),
+        onAgent: (id) => {
+          if (feedback?.id !== id) feedback = { id, seen: agents.some((agent) => agent.id === id) };
+        },
+        onClose: closeSuggest,
+      });
+      container.classList.add(WITH_PANEL);
+      container.append(suggest.root);
+    }
+    suggest.open(request);
+  }
+
+  function closeSuggest(): void {
+    suggest?.dispose();
+    suggest?.root.remove();
+    suggest = null;
+    container.classList.remove(WITH_PANEL);
+  }
+
+  /** The wish "Confirm it…" or "Remove it…" writes, with the statement quoted. */
+  function settle(project: Project, statement: UnsourcedStatement, wish: string): void {
+    openSuggest(project, { quote: { text: statement.text, section: statement.section }, wish });
+  }
+
+  /** "Remove it…" and "Confirm it…", held as "Suggest a change" is: on a closed project and on an older version. */
+  function settleOpeners(project: Project, isLatest: boolean): SettleOpeners {
+    const held = project.archived || !isLatest;
+    return {
+      disabled: held,
+      ...(held ? { reasonId: REASON_ID } : {}),
+      onRemove: (statement) => settle(project, statement, REMOVE_WISH),
+      onConfirm: (statement) => settle(project, statement, CONFIRM_WISH),
+    };
+  }
+
+  /** Follows the feedback agent: once the agent list has shown it and then no longer does, it has stopped. */
+  function followFeedback(list: readonly AgentInfo[]): void {
+    if (feedback === null) return;
+    if (list.some(({ id }) => id === feedback?.id)) feedback.seen = true;
+    else if (feedback.seen) {
+      feedback = null;
+      suggest?.agentGone();
+    }
   }
 
   /** The scorer at work in this project's folder: the one this screen started, else one the agent list shows. */
@@ -252,7 +331,24 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
     return act(async () => {
       exported = null;
       exported = await deps.exporter.save(exportFile(format, project.id, version));
+      tick(project, version.number, { exported: true });
     });
+  }
+
+  /** "Finish up" ticks of one version, as kept on this laptop. */
+  const ticksOf = (project: Project, version: number): FinishUpTicks => project.finish.get(version) ?? NOTHING_TICKED;
+
+  /** Ticks or unticks a step of "Finish up" at once, and keeps it on this laptop; one that cannot be kept says so. */
+  function tick(project: Project, version: number, change: Partial<FinishUpTicks>): void {
+    const ticks = { ...ticksOf(project, version), ...change };
+    project.finish.set(version, ticks);
+    // One write after the other, so a quick second tick never writes over the first.
+    keeping = keeping
+      .then(() => keepFinishUp(grillo, project.id, version, ticks))
+      .catch((error: unknown) => {
+        actionError = `Grillo could not keep “Finish up” on this laptop: ${messageOf(error)}`;
+        if (!disposed) draw();
+      });
   }
 
   function showInFolder(saved: SavedExport): void {
@@ -324,8 +420,10 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
     return opener.parentElement as HTMLElement;
   }
 
-  function exportMenu(project: Project, version: PrdVersion): HTMLElement {
-    const opener = menuOpener('Export', { primary: true, disabled: busy });
+  /** The Export menu's opener: the title row's main button, or the small one of "Finish up". */
+  function exportMenu(project: Project, version: PrdVersion, small = false): HTMLElement {
+    const opener = menuOpener('Export', { primary: !small, disabled: busy });
+    if (small) opener.classList.add('sm');
     opener.addEventListener('click', () => {
       const menu = openMenu(opener, {
         name: `Export version ${version.number}`,
@@ -365,14 +463,14 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
     const isLatest = version.number === project.versions[0].number;
     // A closed project changes nothing: the controls that would start a change keep their place, greyed out.
     const locked = busy || project.archived;
-    const suggest = button('Suggest a change', { disabled: locked || !isLatest, onClick: () => void suggestChange(project) });
-    if (project.archived || !isLatest) suggest.setAttribute('aria-describedby', REASON_ID);
+    const suggestButton = button('Suggest a change', { disabled: locked || !isLatest, onClick: () => openSuggest(project, {}) });
+    if (project.archived || !isLatest) suggestButton.setAttribute('aria-describedby', REASON_ID);
     const reason = reasonLine(project, isLatest);
     return element('div', ['page-title'], [
       element('h3', [], ['PRD']),
       versionMenu(project, version),
       element('span', ['spacer']),
-      element('div', ['actions'], [suggest, moreMenu(project, writing, locked), exportMenu(project, version)]),
+      element('div', ['actions'], [suggestButton, moreMenu(project, writing, locked), exportMenu(project, version)]),
       ...(reason === null ? [] : [reason]),
       element('p', ['sub'], [sub]),
     ]);
@@ -422,8 +520,7 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
   function scoreSummary(version: PrdVersion): HTMLElement | null {
     const overall = overallOf(version);
     if (overall === null) return null;
-    const score = checkedScore(version.score, version.number);
-    const weak = score === null ? 0 : [...score.criteria, ...score.sections].filter(({ mark }) => isWeakMark(mark)).length;
+    const weak = weakAreaCount(version);
     return el('p', 'm0', [
       'Score ',
       element('strong', [], [`${overall.text} of 10`]),
@@ -460,9 +557,12 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
 
   function documentPart(project: Project, version: PrdVersion, isLatest: boolean): DocumentView {
     const readyNote = isLatest && project.dismissed < version.number;
-    const key = JSON.stringify([project.id, version.number, version.score, readyNote, project.members.map(({ login, name }) => [login, name])]);
+    // Whether the openers of "Suggest a change" are held is part of what the view shows.
+    const held = project.archived || !isLatest;
+    const key = JSON.stringify([project.id, version.number, version.score, readyNote, held, project.members.map(({ login, name }) => [login, name])]);
     if (shownDocument?.key === key) return shownDocument.part;
     shownDocument?.part.dispose();
+    const openers = settleOpeners(project, isLatest);
     const part = documentView({
       store,
       project: project.id,
@@ -477,8 +577,18 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
         showView('sources');
         shownSources?.part.showEntry(code);
       },
+      settleButtons: (mark) => {
+        const statement = statementAt(part.article, mark);
+        return statement === null ? [] : settleButtons(statement, openers);
+      },
     });
-    shownDocument = { key, part };
+    const unsourced = improveDocument(part.article, {
+      ...openers,
+      weak: weakAreaCount(version),
+      onWeak: () => showView('score'),
+      onQuote: (quote) => openSuggest(project, { quote }),
+    });
+    shownDocument = { key, part, unsourced };
     return part;
   }
 
@@ -499,7 +609,7 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
       workOn: {
         disabled: busy || changeHeld,
         ...(changeHeld ? { reasonId: REASON_ID } : {}),
-        onWorkOn: (point: ScorePoint) => void suggestChange(project, workOnWords(version.number, point)),
+        onWorkOn: (point: ScorePoint) => openSuggest(project, { wish: workOnWords(version.number, point) }),
       },
       sectionLink: (name) => (documentPart(project, version, isLatest).hasSection(name) ? () => showSection(project, version, isLatest, name) : null),
     });
@@ -585,8 +695,33 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
       deps.openedLatest(project.id, latest.number);
     }
     if (!isLatest) parts.push(olderBar(project, version));
-    parts.push(viewsRow(version), viewPart(project, version, isLatest));
+    parts.push(viewsRow(version));
+    if (view === 'document') {
+      const shownPart = documentPart(project, version, isLatest);
+      parts.push(finishCard(project, version, shownDocument?.unsourced ?? 0), shownPart.root);
+    } else parts.push(viewPart(project, version, isLatest));
     return parts;
+  }
+
+  /** "Finish up" for the version on show: a personal list, so every action in it works whatever is ticked. */
+  function finishCard(project: Project, version: PrdVersion, unsourced: number): HTMLElement {
+    const ticks = ticksOf(project, version.number);
+    return finishUp({
+      ...ticks,
+      unsourced,
+      closed: project.archived,
+      open: finishOpen,
+      onToggle: (open) => {
+        finishOpen = open;
+      },
+      onRead: (read) => {
+        tick(project, version.number, { read });
+        draw();
+      },
+      onReview: () => showUnsourcedList(root),
+      exportOpener: () => exportMenu(project, version, true),
+      onPeople: () => navigate(PEOPLE_SCREEN, { project: project.id }),
+    });
   }
 
   function draw(): void {
@@ -621,6 +756,7 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
     const { project } = phase;
     if (startedWriter !== null && list.some(({ id }) => id === startedWriter)) startedWriter = null;
     if (startedScorer !== null && list.some(({ id }) => id === startedScorer)) startedScorer = null;
+    followFeedback(list);
     const now = workingIn(project.folder);
     const finished = [...working].some((id) => !now.has(id));
     working = now;
@@ -653,5 +789,6 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
     stopAgents();
     stopCounts?.();
     shownDocument?.part.dispose();
+    closeSuggest();
   };
 }
