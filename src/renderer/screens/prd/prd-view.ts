@@ -505,7 +505,7 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
     });
   }
 
-  function sourcesPart(project: Project, version: PrdVersion, isLatest: boolean): SourcesView {
+  function sourcesPart(project: Project, version: PrdVersion): SourcesView {
     const key = JSON.stringify([project.id, version.number, project.members.map(({ login, name }) => [login, name])]);
     if (shownSources?.key === key) return shownSources.part;
     const part = sourcesView({
@@ -516,7 +516,8 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
       openTicket: (number) => navigate(TICKETS_SCREEN, { project: project.id, ticket: String(number) }),
       showUse: (code) => {
         showView('document');
-        showFirstStatementCiting(documentPart(project, version, isLatest).root, code);
+        // The part the redraw just put on the page: this view may outlive the version facts it was built with.
+        if (shownDocument !== null) showFirstStatementCiting(shownDocument.part.root, code);
       },
     });
     shownSources = { key, part };
@@ -528,7 +529,7 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
       case 'score':
         return scorePart(project, version, isLatest);
       case 'sources':
-        return sourcesPart(project, version, isLatest).root;
+        return sourcesPart(project, version).root;
       default:
         return documentPart(project, version, isLatest).root;
     }

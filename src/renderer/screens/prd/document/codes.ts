@@ -17,7 +17,8 @@ import { withoutHiddenLines } from '../render';
 import { nameOf } from '../words';
 
 const SOURCE_CODE = /^S[1-9]\d*$/;
-const QUESTION_CODE = /^Q([1-9]\d*)\.([1-9]\d*)$/;
+/** A question code, `Q<ticket>.<question>`, with both numbers caught. */
+export const QUESTION_CODE = /^Q([1-9]\d*)\.([1-9]\d*)$/;
 /** What a "no source" code is called on its button. */
 export const NO_SOURCE = 'no source';
 
@@ -125,9 +126,12 @@ function wordsOf(code: string, deps: CodeCardDeps): Promise<CardWords> {
   return Promise.reject(new Error(`${code} is not a code Grillo knows.`));
 }
 
+/** The blocks a code can end: a statement of the text, which its card hangs under. */
+export const STATEMENT = 'p, li, td, th, h1, h2, h3, h4, h5, h6';
+
 /** The block a card hangs under: the sentence the code ends. */
 function sentenceOf(code: HTMLElement): HTMLElement | null {
-  return code.closest<HTMLElement>('p, li, td, th, h1, h2, h3, h4, h5, h6');
+  return code.closest<HTMLElement>(STATEMENT);
 }
 
 /** Opens the card under the code's sentence; a second press of the code closes it. */
@@ -178,7 +182,7 @@ function noSourceButton(): HTMLSpanElement {
 }
 
 /** The codes of one chip as the text shows them: `[S4, Q1.2]`. */
-function codesOf(chip: Element): string[] {
+export function codesOf(chip: Element): string[] {
   return (chip.textContent ?? '')
     .replace(/^\s*\[|\]\s*$/g, '')
     .split(/,\s*/)

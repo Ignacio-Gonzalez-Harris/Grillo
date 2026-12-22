@@ -1150,6 +1150,27 @@ describe('PRD page: Score', () => {
     expect(buttonNamed(panel(content()), 'Score again')?.disabled).toBe(false);
   });
 
+  it('“Show where it is used” still moves to the statement on the page after a new score arrived under a kept Sources view', async () => {
+    const { content, store, setAgents } = await scored();
+    vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => undefined);
+    await click(views(content()), 'Sources (1)');
+    const s1 = () => sourcesOf(content()).querySelector('article[aria-label="Source S1"]') as HTMLElement | null;
+    await vi.waitFor(() => expect(s1()).not.toBeNull());
+    await click(views(content()), 'Score 6.3');
+    await click(panel(content()), 'Score again');
+    await store.setScore(PROJECT, 2, score(7.4, 'Sample comment after the rerun.'));
+    setAgents([]);
+    await vi.waitFor(() => expect(texts(views(content()).querySelectorAll('button'))).toContain('Score 7.4'));
+
+    await click(views(content()), 'Sources (1)');
+    await click(s1() as HTMLElement, 'Show where it is used');
+
+    const focused = document.activeElement as HTMLElement;
+    expect(focused.matches('button.code-chip')).toBe(true);
+    expect(text(focused)).toBe('S1');
+    expect(doc(content()).contains(focused)).toBe(true);
+  });
+
   it('See the agent at work opens the tab of the scorer at work', async () => {
     const { content, visited } = await scored();
     await click(panel(content()), 'Score again');

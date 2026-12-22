@@ -10,9 +10,7 @@ import type { Answer, Member, ProjectId, Question } from '../../../../main/store
 import { calendarDate } from '../../../project-summary/dates';
 import { button, element } from '../../../theme/components';
 import { messageOf } from '../../project-creation/view';
-import { answeredBy, isAnswer, isQuestion } from '../document/codes';
-
-const QUESTION_CODE = /^Q([1-9]\d*)\.([1-9]\d*)$/;
+import { answeredBy, isAnswer, isQuestion, QUESTION_CODE } from '../document/codes';
 
 /** What one read of a ticket gives the cards: its title, its questions and their answers. */
 export interface TicketRead {

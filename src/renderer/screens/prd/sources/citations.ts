@@ -5,12 +5,10 @@
  * version is read on its own.
  */
 import type { PrdVersion } from '../../../../main/store/types';
+import { codesOf, QUESTION_CODE, STATEMENT } from '../document/codes';
 import { renderPrdMarkdown } from '../render';
 
 const SOURCE_CODE = /^S([1-9]\d*)$/;
-const QUESTION_CODE = /^Q([1-9]\d*)\.([1-9]\d*)$/;
-/** The block a code belongs to: the statement it ends (the same blocks a code's card hangs under). */
-const STATEMENT = 'p, li, td, th, h1, h2, h3, h4, h5, h6';
 
 export interface Citations {
   /** The source codes the version cites, in number order. */
@@ -21,15 +19,6 @@ export interface Citations {
   usedBy(codes: readonly string[]): number;
   /** Of these codes, the one the earliest statement cites; undefined when none is cited. */
   firstCited(codes: readonly string[]): string | undefined;
-}
-
-/** The codes of one chip as the text shows them: `[S4, Q1.2]`. */
-function codesOf(chip: Element): string[] {
-  return (chip.textContent ?? '')
-    .replace(/^\s*\[|\]\s*$/g, '')
-    .split(/,\s*/)
-    .map((code) => code.trim())
-    .filter((code) => code !== '');
 }
 
 const sourceOrder = (code: string): number[] => [Number(SOURCE_CODE.exec(code)?.[1])];
