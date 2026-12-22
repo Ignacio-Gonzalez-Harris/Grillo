@@ -11,7 +11,7 @@ export interface ShellContext {
   grillo: GrilloApi;
   /** Opens another screen in the shell's content area. */
   navigate(screenId: string, params?: ScreenParams): void;
-  /** The empty element inside an agent's tab, beside its name and waiting dot, where a header control mounts. */
+  /** The empty element inside an agent's chip in the agents row, beside its name and state, where a header control mounts. */
   agentTabHeader(agentId: AgentId): HTMLElement | undefined;
   /**
    * Calls `listener` with the agent tabs the agents row shows now, then again after every change, once that row has

@@ -75,7 +75,7 @@ function element(tag: 'div' | 'span', className: string): HTMLElement {
 /**
  * Follows the agent tabs: when a tab appears it mounts that agent's panels (the body, the controls to its left, what
  * goes above it, the status row directly above it, and what goes to its right), and when it goes away it takes them
- * down. Nothing is mounted inside the tab in the tab bar.
+ * down. Nothing is mounted inside the agent's chip in the agents row.
  */
 export function createAgentTabs(shell: ShellContext, panels: TabPanels): AgentTabs {
   const sessions = new Map<AgentId, Session>();

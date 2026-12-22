@@ -169,7 +169,7 @@ describe('agent tab', () => {
     const generic = await startAgent('generic', 'Generic · Sample note');
     const statusParts = () => [...content(root).querySelectorAll('.agent-tab-status > .agent-tab-part')].map((el) => el.textContent);
 
-    // The tab in the tab bar holds its name and waiting dot only: no panel is mounted inside it.
+    // The chip in the agents row holds its name and state only: no panel is mounted inside it.
     expect(agentTab(root, grilling.id)?.querySelector('.tab-header')?.textContent).toBe('');
     expect(agentTab(root, generic.id)?.querySelector('.tab-header')?.textContent).toBe('');
     expect(agentTab(root, grilling.id)?.querySelector('.agent-name')?.textContent).toBe('Interview · Sample ticket 3');
