@@ -1,0 +1,46 @@
+{
+  "run_id": "Grillo-20261222-022507-f2db",
+  "issue": 296,
+  "title": "After a ticket: one outcome card with the answers, an undo and the next ticket",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T02:25:07Z",
+  "finished_at": "2026-12-22T02:53:50Z",
+  "outcome": "merged",
+  "pr": 406,
+  "summary": "After finishing or handing back a ticket in the form, one outcome card shows the answers, an undo (Take it back, Change an answer) and the next ticket, or the PRD ending or the free tickets when nothing of yours is left.",
+  "agents": [
+    {
+      "name": "dev-296",
+      "model": "opus",
+      "tokens_total": 314437,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-296-r1",
+      "model": "opus",
+      "tokens_total": 187906,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1293,
+    "review_seconds": 420,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/own-time/",
+      "what": "If someone uses Change an answer on the project's last ticket and finishes it again, the PRD writer starts again even when the first one is still running, so two writer tabs can open.",
+      "why": "Out of this story's scope.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

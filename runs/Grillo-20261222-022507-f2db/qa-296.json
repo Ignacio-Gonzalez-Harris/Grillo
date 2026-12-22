@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261222-022507-f2db",
+  "issue": 296,
+  "title": "After a ticket: one outcome card with the answers, an undo and the next ticket",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 406,
+  "merged_at": "2026-12-22T02:53:43Z",
+  "merge_commit": "fd50c3e3683c3a48405e4df32ce38eb785bb15fe",
+  "seam": "src/renderer/screens/own-time/",
+  "story": "When I finish or hand back a ticket in the form, I now see one outcome card instead of a one-line note. The card shows my answers, a way to undo (Take it back after a hand-back, Change an answer after finishing) and a button to my next ticket. When nothing of mine is left, I get either the PRD ending or the free tickets. It replaces the old notes after Finish ticket and Hand back on the answering page, and the old Open the PRD writer button there. The agent tab's own panel is unchanged.",
+  "checks": [
+    {
+      "key": "own-time/finished-next-ticket",
+      "criterion": "After finishing, the card takes the keyboard focus, is announced, and its main button opens the next ticket of my own list",
+      "steps": "1. Open a made-up project that has two tickets with you. 2. Open the first one with Answer now, choose the form, and answer every question. 3. Press Finish ticket. 4. Press the main button of the card.",
+      "expected": "The card is titled 'Ticket finished', lists the answers and has the focus. Its main button reads 'Next ticket: <title of your other ticket>' and opens that ticket on the answering page."
+    },
+    {
+      "key": "own-time/handed-back-take-it-back",
+      "criterion": "After handing back, Take it back returns the ticket to me unless someone else took it, which the card then says",
+      "steps": "1. Open a ticket with two or more questions and answer one of them in the form. 2. Press 'Hand back with N open questions'. 3. Press Take it back. 4. Hand it back again, have a colleague take the ticket, then press Take it back.",
+      "expected": "Step 2 shows 'Ticket handed back' with Take it back, Send to someone… and a way on. Step 3 opens the form again with the ticket back with you and the answer kept. Step 4 says '<colleague> took this ticket in the meantime…' and no longer offers Take it back."
+    },
+    {
+      "key": "own-time/change-an-answer",
+      "criterion": "Change an answer on a finished ticket reopens it, takes it for me and opens the form on that question",
+      "steps": "1. Finish a ticket in the form. 2. On the card press Change an answer and pick question 2. 3. Type new words and leave the box. 4. Press Finish ticket.",
+      "expected": "The form opens with question 2 marked 'Changing' and the cursor in its box. After finishing, the card shows the new answer and the map shows the new decision line."
+    },
+    {
+      "key": "own-time/last-ticket-prd",
+      "criterion": "Finishing the last open ticket with no fog left shows the PRD ending, and the PRD writer has started exactly once",
+      "steps": "1. In a made-up project whose map has no fog, leave exactly one open ticket. 2. Answer it in the form and press Finish ticket. 3. Press Open the PRD.",
+      "expected": "The card says 'That was the last ticket of <project>. Grillo is now writing the PRD…' and offers Back to my tickets and Open the PRD. One PRD writer tab opens, and Open the PRD shows the PRD page."
+    },
+    {
+      "key": "own-time/own-list-empty",
+      "criterion": "With no next ticket the card never shows a dead end: one of the two endings is offered",
+      "steps": "1. Have one ticket with you while colleagues or the pool still have open tickets. 2. Answer it in the form and press Finish ticket. 3. Press See the free tickets.",
+      "expected": "The card says 'You have nothing else waiting.' and what is still open, then offers See the free tickets and Back to my tickets (the main button). See the free tickets opens Tickets filtered to Nobody."
+    }
+  ],
+  "no_qa_reason": null
+}
