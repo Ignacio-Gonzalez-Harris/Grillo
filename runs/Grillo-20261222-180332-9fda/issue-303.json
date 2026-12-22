@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261222-180332-9fda",
+  "issue": 303,
+  "title": "Close and reopen the project from People, with a dialog that names the real consequences",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T18:03:32Z",
+  "finished_at": "2026-12-22T18:33:20Z",
+  "outcome": "merged",
+  "pr": 426,
+  "summary": "Closing and reopening a project moved from the Map to People: 'Close project…' opens one box with live numbers (open tickets and who holds them, agents running here, who can reopen); closing first stops exactly this project's agents, a meeting's agent included, and never closes if an agent cannot be read or stopped; Reopen works at once; who may close follows the store's admins.",
+  "agents": [
+    {
+      "name": "dev-303",
+      "model": "opus",
+      "tokens_total": 288597,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-303-r1",
+      "model": "opus",
+      "tokens_total": 156348,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-303-r2",
+      "model": "opus",
+      "tokens_total": 95775,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1197,
+    "review_seconds": 527,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}

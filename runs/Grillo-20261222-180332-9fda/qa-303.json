@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261222-180332-9fda",
+  "issue": 303,
+  "title": "Close and reopen the project from People, with a dialog that names the real consequences",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 426,
+  "merged_at": "2026-12-22T18:33:13Z",
+  "merge_commit": "9e186f03f165b19e32dd4fe6d68284b60fa64556",
+  "seam": "src/renderer/screens/people/",
+  "story": "Closing and reopening a project moved from the Map to People, in the last row of Project settings. 'Close project…' now opens one box that names the project and what closing does, built from live numbers: open tickets and who holds them, the agents running in this project, and who can reopen it. Closing first stops this project's agents, a meeting's agent included, and then closes the project. The Map's red 'Close project' button, its inline confirmation, the 'archived' note and 'Reopen' are gone; the shell banner says a project is closed.",
+  "checks": [
+    {
+      "key": "people/close-confirm-box",
+      "criterion": "Nothing is closed and no agent is stopped until the red button; Escape and 'Keep it open' close the box only; the box says how many tickets are open and how many agents run in this project, or 'No agent is running'.",
+      "steps": "Start Grillo with a made-up project you are admin of, with 8 made-up tickets, 2 settled and 2 taken by you, and no agent running. Open People and scroll to Project settings. Press 'Close project…'. Press Escape. Press 'Close project…' again, then press 'Keep it open'.",
+      "expected": "The box is titled 'Close <project>?' and 'Keep it open' has the focus. It lists: 'Nobody can answer, change or add anything until it is reopened.', '6 tickets are still open: 2 with <your name> and 4 not taken yet.', 'No agent is running.', 'Everything stays readable.', and who can reopen it. Escape and 'Keep it open' each close only the box; the project stays open and the row still reads 'Close the project'."
+    },
+    {
+      "key": "people/close-and-reopen",
+      "criterion": "After closing, People shows the closed state; 'Reopen project' reopens at once.",
+      "steps": "On the same made-up project, press 'Close project…' and then the red 'Close project' in the box. Then press 'Reopen project' in the last row of Project settings.",
+      "expected": "After closing: the header pill reads 'Closed · read-only', the banner says 'This project is closed.', and the last row reads 'Reopen the project' with a green 'Reopen project'. Edit my role, Send invitation and Change the sections… are off, each with its reason, and the word 'archive' appears nowhere on People. After 'Reopen project', with no question asked: the pill reads 'Private', the banner is gone and the row reads 'Close the project' again."
+    },
+    {
+      "key": "people/close-not-allowed",
+      "criterion": "Someone who may not close sees the button off with who can, and copies a message for them.",
+      "steps": "Open People in a made-up project where you have write access only (a personal account's project you do not own, or an organisation project whose admins GitHub does not return). Look at the 'Close the project' row and press the copy button.",
+      "expected": "'Close project…' is off. In the personal-account project the reason is 'Only <owner> can close it.' and the button is 'Copy a message for <owner>'. In the organisation project the reason is 'Only an admin of <project> can close it.' and the button is 'Copy a message for an admin'. The copied text is 'Please close our Grillo project, <project>.'"
+    },
+    {
+      "key": "map/no-close-control",
+      "criterion": "The Map no longer shows a Close or Reopen control.",
+      "steps": "Open the Map of a made-up project while it is open, then close the project from People and open the Map again.",
+      "expected": "Neither the open map nor the closed map has a 'Close project' or 'Reopen' button or a 'Project' card. The closed map stays readable, with its changes greyed out."
+    }
+  ],
+  "no_qa_reason": null
+}
