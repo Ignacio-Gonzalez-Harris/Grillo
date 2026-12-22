@@ -201,7 +201,13 @@ describe('Settings page: This laptop', () => {
 
   it.each<[string, Partial<LaptopReport>, number, string, string]>([
     ['Claude Code missing', { claude: missing(CLAUDE_URL) }, 0, 'Not installed', 'Install Claude Code yourself with its install guide, then press Check again.'],
-    ['Claude Code signed out', { claude: signedOut('claude auth login') }, 0, 'Not connected', 'Open a terminal and run claude auth login, then press Check again.'],
+    [
+      'Claude Code signed out',
+      { claude: signedOut('claude auth login') },
+      0,
+      'Not connected',
+      'Open a terminal, run claude and sign in with your own Claude subscription, then press Check again.',
+    ],
     [
       'GitHub’s tool missing',
       { gh: missing(GH_URL), githubReach: 'not-checked' },

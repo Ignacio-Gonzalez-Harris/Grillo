@@ -5,14 +5,16 @@
  */
 import './status-list.css';
 import type { GrilloApi } from '../../../shared/ipc';
-import type { CheckName, LaptopReport, ToolGuidance, ToolStatus } from '../../../shared/tools';
+import type { CheckFailure, CheckName, LaptopReport, ToolGuidance } from '../../../shared/tools';
 import { agoText, MINUTE_MS } from '../../app/ago';
 import { badge, button, element, errorCard, list, tickBadge, type Content } from '../../theme/components';
 import { copyButton } from '../../theme/copy-button';
 import { isGitHubConnected, runLaptopCheck, type LaptopView } from './laptop-check';
 import { outsideLink } from './outside-link';
 
-const NAMES: Record<CheckName, string> = { claude: 'Claude Code', gh: 'GitHub', git: 'Git' };
+export const CHECKS: readonly CheckName[] = ['claude', 'gh', 'git'];
+
+export const NAMES: Record<CheckName, string> = { claude: 'Claude Code', gh: 'GitHub', git: 'Git' };
 
 /** What each thing is for, shown until its own state is known. */
 const PURPOSES: Record<CheckName, string> = {
@@ -28,19 +30,82 @@ const INSTALLS: Record<CheckName, [what: string, joint: string, link: string]> =
   git: ['Git', 'from', 'git-scm.com'],
 };
 
+/** Each check as Technical details names it when it ran out of time. */
+const CHECK_NAMES: Record<CheckName, string> = { claude: 'Claude Code', gh: 'the GitHub command-line tool', git: 'Git' };
+
 const THEN_CHECK_AGAIN = ', then press Check again.';
 
-function row(check: CheckName, line: Content, pill: HTMLElement, fine: boolean): DocumentFragment {
-  const parts = document.createDocumentFragment();
-  parts.append(element('div', ['grow'], [element('strong', [], [NAMES[check]]), element('span', [fine && 'muted'], line)]), pill);
-  return parts;
+/** The word on the right of a row: what the member sees first. */
+export type RowWord = 'Checking…' | 'Not checked' | 'Connected' | 'Not connected' | 'Not installed' | 'Installed';
+
+const FINE_WORDS: ReadonlySet<RowWord> = new Set(['Connected', 'Installed']);
+
+/**
+ * A problem with the check as a whole, shown as one error card with every row "Not checked": the check itself failed,
+ * or (where the list folds them) GitHub did not answer or a command ran out of time.
+ */
+interface Problem {
+  kind: 'failed' | 'offline';
+  technicalDetails: string;
 }
 
-const fineRow = (check: CheckName, line: Content, word: string) => row(check, line, tickBadge(word), true);
+function failureSentence({ check, command }: CheckFailure): string {
+  return `The check of ${CHECK_NAMES[check]} (${command}) did not answer in time.`;
+}
+
+const lastTried = (): string => `Last tried: ${new Date().toLocaleString('en-GB')}.`;
+
+/** The problem a view shows as one error card; null when its rows tell the whole story. */
+function problemOf(view: LaptopView, foldProblems: boolean): Problem | null {
+  if (view.phase === 'failed') return { kind: 'failed', technicalDetails: `The check of this laptop failed: ${view.reason}` };
+  if (view.phase !== 'done' || !foldProblems) return null;
+  const { report, text } = view.details;
+  if (report.githubReach === 'unreachable') {
+    const reach = 'GitHub did not answer the GitHub command-line tool: no internet, or GitHub is in trouble.';
+    return { kind: 'offline', technicalDetails: [reach, lastTried(), '', text].join('\n') };
+  }
+  if (report.failures.length > 0) {
+    return { kind: 'failed', technicalDetails: [...report.failures.map(failureSentence), lastTried(), '', text].join('\n') };
+  }
+  return null;
+}
+
+function toolWord(check: 'claude' | 'gh', report: LaptopReport): RowWord {
+  const status = report[check];
+  const connected = check === 'gh' ? isGitHubConnected(report) : status.installed && status.signedIn;
+  if (connected) return 'Connected';
+  return status.guidance?.action === 'install' ? 'Not installed' : 'Not connected';
+}
+
+/** The word of each row for one view. `foldProblems` as the list's own option. */
+export function rowWords(view: LaptopView, foldProblems = false): Record<CheckName, RowWord> {
+  if (view.phase !== 'done' || problemOf(view, foldProblems) !== null) {
+    const word: RowWord = view.phase === 'checking' ? 'Checking…' : 'Not checked';
+    return { claude: word, gh: word, git: word };
+  }
+  const { report } = view.details;
+  return { claude: toolWord('claude', report), gh: toolWord('gh', report), git: report.git.installed ? 'Installed' : 'Not installed' };
+}
+
+function pillOf(word: RowWord): HTMLElement {
+  if (FINE_WORDS.has(word)) return tickBadge(word);
+  if (word === 'Checking…') return badge(word, 'busy');
+  return word === 'Not checked' ? badge(word) : badge(word, 'warn');
+}
+
+function row(check: CheckName, line: Content, word: RowWord): DocumentFragment {
+  // Only the help line of a row that needs the member is drawn at full strength.
+  const needsYou = word === 'Not connected' || word === 'Not installed';
+  const parts = document.createDocumentFragment();
+  parts.append(element('div', ['grow'], [element('strong', [], [NAMES[check]]), element('span', [!needsYou && 'muted'], line)]), pillOf(word));
+  return parts;
+}
 
 /** The help line of a row that is not fine: what the member does themselves. */
 function helpLine(check: CheckName, guidance: ToolGuidance): Content {
   if (guidance.action === 'sign-in') {
+    // Claude Code asks for its sign-in when it starts: the member runs it, not a command of its own.
+    if (check === 'claude') return ['Open a terminal, run ', element('code', [], ['claude']), ' and sign in with your own Claude subscription', THEN_CHECK_AGAIN];
     return ['Open a terminal and run ', element('code', [], [guidance.command]), THEN_CHECK_AGAIN];
   }
   const [what, joint, words] = INSTALLS[check];
@@ -48,7 +113,8 @@ function helpLine(check: CheckName, guidance: ToolGuidance): Content {
 }
 
 /** A tool that is not connected. One that ran out of time, or a GitHub out of reach, is not helped by signing in. */
-function notConnectedLine(check: CheckName, { guidance }: ToolStatus, report: LaptopReport): Content {
+function notConnectedLine(check: 'claude' | 'gh', report: LaptopReport): Content {
+  const { guidance } = report[check];
   if (check === 'gh' && report.githubReach === 'unreachable') {
     return ['Grillo could not reach GitHub. Check that this laptop is online', THEN_CHECK_AGAIN];
   }
@@ -58,44 +124,27 @@ function notConnectedLine(check: CheckName, { guidance }: ToolStatus, report: La
   return helpLine(check, guidance);
 }
 
-function toolRow(check: 'claude' | 'gh', report: LaptopReport, connected: boolean, fineLine: Content): DocumentFragment {
-  const status = report[check];
-  if (connected) return fineRow(check, fineLine, 'Connected');
-  if (status.guidance?.action === 'install') {
-    return row(check, helpLine(check, status.guidance), badge('Not installed', 'warn'), false);
-  }
-  return row(check, notConnectedLine(check, status, report), badge('Not connected', 'warn'), false);
-}
-
-function gitRow({ git }: LaptopReport): DocumentFragment {
-  if (git.guidance === null) return fineRow('git', [PURPOSES.git], 'Installed');
-  return row('git', helpLine('git', git.guidance), badge('Not installed', 'warn'), false);
-}
-
-function gitHubLine(view: LaptopView & { phase: 'done' }): Content {
-  const { member } = view;
+function gitHubLine(member: (LaptopView & { phase: 'done' })['member']): Content {
   if (member === null) return ['Signed in to GitHub.'];
   return member.name === null
     ? ['Connected as ', element('strong', [], [member.login]), '.']
     : ['Connected as ', element('strong', [], [member.name]), ` (${member.login}).`];
 }
 
-function rowsOf(view: LaptopView): DocumentFragment[] {
-  if (view.phase !== 'done') {
-    const pill = () => (view.phase === 'checking' ? badge('Checking…', 'busy') : badge('Not checked'));
-    return (['claude', 'gh', 'git'] as const).map((check) => row(check, [PURPOSES[check]], pill(), true));
-  }
+/** The line under a row: what it is for until its state is known, then what it is, or the one thing to do. */
+function lineOf(check: CheckName, word: RowWord, view: LaptopView): Content {
+  if (view.phase !== 'done' || word === 'Not checked') return [PURPOSES[check]];
   const { report } = view.details;
-  return [
-    toolRow('claude', report, report.claude.installed && report.claude.signedIn, ['Signed in with your own Claude subscription.']),
-    toolRow('gh', report, isGitHubConnected(report), gitHubLine(view)),
-    gitRow(report),
-  ];
+  if (check === 'git') return report.git.guidance === null ? [PURPOSES.git] : helpLine('git', report.git.guidance);
+  if (word === 'Connected') return check === 'gh' ? gitHubLine(view.member) : ['Signed in with your own Claude subscription.'];
+  const { guidance } = report[check];
+  return word === 'Not installed' && guidance !== null ? helpLine(check, guidance) : notConnectedLine(check, report);
 }
 
 /** The three rows of one view, in their fixed order. */
-function drawRows(view: LaptopView): HTMLUListElement {
-  const rows = list(rowsOf(view));
+function drawRows(view: LaptopView, foldProblems: boolean): HTMLUListElement {
+  const words = rowWords(view, foldProblems);
+  const rows = list(CHECKS.map((check) => row(check, lineOf(check, words[check], view), words[check])));
   rows.setAttribute('aria-label', 'What Grillo needs on this laptop');
   return rows;
 }
@@ -105,6 +154,13 @@ export interface StatusListOptions {
   onChange?: (view: LaptopView) => void;
   /** What stands after "Checked 2 min ago.", such as when Grillo checks again by itself. */
   note?: string;
+  /**
+   * No internet, and a command that ran out of time, each become one error card with every row "Not checked", as on
+   * the first start; without it they are the help line of the row they concern.
+   */
+  foldProblems?: boolean;
+  /** Where the error card goes; inside the list, above the rows, when left out. */
+  problemSlot?: HTMLElement;
 }
 
 export interface StatusList {
@@ -114,9 +170,9 @@ export interface StatusList {
   dispose(): void;
 }
 
-export function createStatusList(grillo: GrilloApi, { onChange, note }: StatusListOptions = {}): StatusList {
-  let rows = drawRows({ phase: 'checking' });
-  /** The error card of a check that itself failed; null otherwise. */
+export function createStatusList(grillo: GrilloApi, { onChange, note, foldProblems = false, problemSlot }: StatusListOptions = {}): StatusList {
+  let rows = drawRows({ phase: 'checking' }, foldProblems);
+  /** The error card of a problem with the whole check; null otherwise. */
   let problem: HTMLElement | null = null;
   const checkedLine = element('span', ['muted', 'fill']);
   const again = button('Check again', { small: true, onClick: () => void check(true) });
@@ -132,30 +188,36 @@ export function createStatusList(grillo: GrilloApi, { onChange, note }: StatusLi
   }
   const clock = setInterval(tellWhen, MINUTE_MS);
 
-  function failedCard(reason: string): HTMLElement {
-    const details = `The check of this laptop failed: ${reason}`;
+  function problemCard({ kind, technicalDetails }: Problem): HTMLElement {
+    const offline = kind === 'offline';
     return errorCard({
-      happened: 'Grillo could not check this laptop.',
-      advice: 'Try again. If it fails a second time, close Grillo and open it again.',
+      happened: offline ? 'No internet connection. Grillo needs it to check GitHub.' : 'Grillo could not check this laptop.',
+      advice: offline
+        ? 'Check the Wi-Fi or the network cable of this laptop, then try again.'
+        : 'Try again. If it fails a second time, close Grillo and open it again.',
       recovery: button('Try again', { variant: 'primary', onClick: () => void check(true) }),
-      technicalDetails: details,
-      copyDetails: copyButton('Copy', () => details).root,
+      technicalDetails,
+      copyDetails: copyButton('Copy', () => technicalDetails).root,
     });
   }
 
+  /** The keyboard is on the list or on its error card, wherever that card stands. */
+  const holdsFocus = (): boolean => root.contains(document.activeElement) || (problem?.contains(document.activeElement) ?? false);
+
   function show(view: LaptopView): void {
-    const heldFocus = root.contains(document.activeElement);
-    const drawn = drawRows(view);
+    const heldFocus = holdsFocus();
+    const drawn = drawRows(view, foldProblems);
     rows.replaceWith(drawn);
     rows = drawn;
     problem?.remove();
-    problem = view.phase === 'failed' ? failedCard(view.reason) : null;
-    if (problem) root.prepend(problem);
-    checkedAt = view.phase === 'done' ? Date.now() : null;
+    const found = problemOf(view, foldProblems);
+    problem = found === null ? null : problemCard(found);
+    if (problem) (problemSlot ?? root).prepend(problem);
+    checkedAt = view.phase === 'done' && problem === null ? Date.now() : null;
     tellWhen();
     checkedRow.hidden = problem !== null;
     // The pressed button may be the one that just went: the keyboard keeps its place on the one that took over.
-    const wentAway = !root.contains(document.activeElement) || checkedRow.contains(document.activeElement);
+    const wentAway = !holdsFocus() || checkedRow.contains(document.activeElement);
     if (heldFocus && wentAway) (problem?.querySelector('button') ?? again).focus();
   }
 
@@ -178,6 +240,7 @@ export function createStatusList(grillo: GrilloApi, { onChange, note }: StatusLi
     dispose() {
       disposed = true;
       clearInterval(clock);
+      problem?.remove();
     },
   };
 }

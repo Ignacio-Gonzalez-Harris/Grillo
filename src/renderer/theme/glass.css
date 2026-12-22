@@ -163,7 +163,7 @@ button.chip[aria-pressed="true"]::before { content: "\2713"; content: "\2713" / 
  * rule stops at their edge, so nothing of it reaches them. A story that moves a screen to the shared line deletes
  * that screen's own `.reason` rule and takes its name off this list (a test fails while the two disagree).
  */
-@scope (:root) to (.map-screen, .tickets-screen, .meeting, .setup-check) {
+@scope (:root) to (.map-screen, .tickets-screen, .meeting) {
   .reason { font-size: var(--font-size-m); font-weight: var(--font-weight-regular); color: var(--color-text-muted); margin: 0; }
   .reason::before { content: "\1F512\FE0E"; content: "\1F512\FE0E" / ""; margin-right: var(--space-1); }
   .actions + .reason { text-align: right; }

@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentInfo } from '../../shared/agents';
 import type { EventChannel, EventPayload, GrilloApi } from '../../shared/ipc';
-import type { ToolStatus } from '../../shared/tools';
+import type { LaptopDetails, ToolStatus } from '../../shared/tools';
 import { RELEASE_PAGE_URL, type UpdatesStatus } from '../../shared/updates';
 import { whatIsNewUrl } from '../screens/settings/updates-card';
 import { registerScreens } from './screens';
@@ -22,6 +22,13 @@ const NO_UPDATE: UpdatesStatus = {
 };
 const OFFER: UpdatesStatus = { ...NO_UPDATE, phase: 'available', version: '1.1.0' };
 const READY_TOOL: ToolStatus = { installed: true, signedIn: true, version: '1.0.0', guidance: null };
+/** What `tools:details` answers on a made-up laptop where every row is fine. */
+const READY_LAPTOP: LaptopDetails = {
+  system: 'Sample OS 11 (x64)',
+  grilloVersion: '1.0.0',
+  report: { claude: READY_TOOL, gh: READY_TOOL, git: { installed: true, version: '2.47.0', guidance: null }, githubReach: 'reached', failures: [] },
+  text: 'Grillo 1.0.0',
+};
 const PROJECT = 'example-org/sample-project-1';
 
 type Handler = (payload: unknown) => unknown;
@@ -81,7 +88,7 @@ async function startOnMap(grillo: GrilloApi): Promise<HTMLElement> {
 /** Everything a later start needs to pass, so Grillo opens on Project. */
 const LATER_START: Record<string, Handler> = {
   'settings:get': () => true,
-  'tools:check': () => ({ claude: READY_TOOL, gh: READY_TOOL }),
+  'tools:details': () => READY_LAPTOP,
   'tools:identity': () => ({ ok: true, identity: { login: 'member-a', name: null, email: null } }),
 };
 
@@ -562,11 +569,11 @@ describe('the update pill in the header', () => {
 
     it('shows a version found while the start-up check runs, once Project is open', async () => {
       let answerCheck: (report: unknown) => void = () => undefined;
-      const fake = fakeGrillo({ ...LATER_START, 'tools:check': () => new Promise((done) => (answerCheck = done)) });
+      const fake = fakeGrillo({ ...LATER_START, 'tools:details': () => new Promise((done) => (answerCheck = done)) });
       const root = await start(fake.grillo);
 
       fake.emit('updates:update-available', { version: '1.1.0' });
-      answerCheck({ claude: READY_TOOL, gh: READY_TOOL });
+      answerCheck(READY_LAPTOP);
       await flush();
 
       expect(openScreen(root)).toBe('Projects');
@@ -597,7 +604,7 @@ describe('the update pill in the header', () => {
       const fake = fakeGrillo({
         'updates:get-state': () => OFFER,
         'settings:get': () => true,
-        'tools:check': () => Promise.reject(new Error('made-up failure')),
+        'tools:details': () => Promise.reject(new Error('made-up failure')),
       });
       const root = await start(fake.grillo);
 

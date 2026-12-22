@@ -6,17 +6,15 @@
  */
 import type { GrilloApi } from '../../../shared/ipc';
 import type { ModelDownloadProgress } from '../../../shared/transcription';
-import { badge, button, element, errorCard, loadingLine, tickBadge, type Content } from '../../theme/components';
-import { copyButton } from '../../theme/copy-button';
+import { badge, button, element, loadingLine, tickBadge, type Content } from '../../theme/components';
 import { readDownloadProgress, readModelUpdateStatus } from '../setup-check/answers';
 import { card, type Card } from './card';
-
-const BYTES_PER_MB = 1_000_000;
+import { failedDownloadCard, failureReason, progressLine, type FailedDownload } from './speech-download';
 
 type SpeechState =
   | { status: 'checking' }
   | { status: 'downloading'; progress: ModelDownloadProgress }
-  | { status: 'failed'; reason: string; stoppedAt: ModelDownloadProgress | null }
+  | ({ status: 'failed' } & FailedDownload)
   | {
       status: 'ready';
       /** What is known of a newer file: nothing, a question to answer, one being installed, or one that failed. */
@@ -25,18 +23,6 @@ type SpeechState =
     };
 
 const READY = { status: 'ready', update: 'none', progress: null } as const satisfies SpeechState;
-
-/** "62 of 148 MB". */
-function amount({ receivedBytes, totalBytes }: ModelDownloadProgress): string {
-  return `${Math.round(receivedBytes / BYTES_PER_MB)} of ${Math.round(totalBytes / BYTES_PER_MB)} MB`;
-}
-
-function progressLine(doing: string, progress: ModelDownloadProgress): HTMLElement {
-  const bar = element('progress', ['progress'], [amount(progress)]);
-  bar.max = progress.totalBytes;
-  bar.value = progress.receivedBytes;
-  return element('label', ['progress-line'], [`${doing} · ${amount(progress)}`, bar]);
-}
 
 function pillOf(state: SpeechState): HTMLElement {
   if (state.status === 'ready') return tickBadge('Ready');
@@ -76,21 +62,10 @@ export function createSpeechCard(grillo: GrilloApi): SpeechCard {
     return [];
   }
 
-  function failedCard({ reason, stoppedAt }: SpeechState & { status: 'failed' }): HTMLElement {
-    const stopped = stoppedAt === null ? '' : `The download stopped at ${amount(stoppedAt)}. `;
-    return errorCard({
-      happened: 'Speech-to-text could not be downloaded.',
-      advice: `${stopped}Check that this laptop is online, then try again.`,
-      recovery: button('Try again', { variant: 'primary', onClick: () => void prepare() }),
-      technicalDetails: reason,
-      copyDetails: copyButton('Copy', () => reason).root,
-    });
-  }
-
   function partsOf(state: SpeechState): Content {
     if (state.status === 'checking') return [loadingLine('Checking speech-to-text…')];
     if (state.status === 'downloading') return [progressLine('Getting speech-to-text ready', state.progress)];
-    return state.status === 'failed' ? [failedCard(state)] : updateParts(state);
+    return state.status === 'failed' ? [failedDownloadCard(state, () => void prepare())] : updateParts(state);
   }
 
   function show(next: SpeechState): void {
@@ -111,8 +86,7 @@ export function createSpeechCard(grillo: GrilloApi): SpeechCard {
     try {
       await grillo.invoke('transcription:ensure-model', undefined);
     } catch (error) {
-      const reason = `${error instanceof Error ? error.message : String(error)}\nLast tried: ${new Date().toLocaleString('en-GB')}.`;
-      show({ status: 'failed', reason, stoppedAt: state.status === 'downloading' ? state.progress : null });
+      show({ status: 'failed', reason: failureReason(error), stoppedAt: state.status === 'downloading' ? state.progress : null });
       return;
     }
     show(READY);

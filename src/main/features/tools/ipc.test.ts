@@ -3,7 +3,6 @@ import { createGrilloApi } from '../../../preload/bridge';
 import type { LaptopDetails, LaptopReport } from '../../../shared/tools';
 import { createMainIpc } from '../../ipc/bridge';
 import { createFakeIpc } from '../../ipc/fake-ipc';
-import { runSetupCheck } from '../../../renderer/screens/setup-check/run-check';
 import { createToolChecker } from './detect';
 import { createFakeRunner, exited, type FakeAnswers } from './fake-runner';
 import { createIdentityReader, IdentityError } from './identity';
@@ -93,9 +92,12 @@ describe('tools IPC channels', () => {
     const { checkTools } = createToolChecker({ runner, platform: 'win32' });
     const grillo = connect({ checkTools, identity: createIdentityReader(runner).identity, details: vi.fn() });
 
-    const view = await runSetupCheck(grillo, false);
+    // The check first, then the account, as the screens ask for them.
+    const report = await grillo.invoke('tools:check', { force: false });
+    const identity = await grillo.invoke('tools:identity', undefined);
 
-    expect(view).toMatchObject({ phase: 'done', identity: { ok: false, reason: 'failed' } });
+    expect(report.gh).toMatchObject({ installed: true, signedIn: true });
+    expect(identity).toEqual({ ok: false, reason: 'failed' });
     expect(runner.calls).not.toContain('gh api user');
   });
 });
