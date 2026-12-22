@@ -357,13 +357,14 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     if (read !== listRead) return;
     showEnds(read);
     set({ name: 'ready', project, view });
+    // Only a ready page knows whether its first tickets are still being written, so the timer is decided after.
+    keepReading();
   }
 
   /** A run that ended before this read began shows its result now: the counts are read after the end. */
   function showEnds(read: number): void {
     if (awaitsRead(sortEnd) && read > sortEnd.after) sortEnd = 'shown';
     if (pickup !== null && awaitsRead(pickup.end) && read > pickup.end.after) pickup.end = 'shown';
-    keepReading();
   }
 
   /**
@@ -384,8 +385,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
    */
   function keepReading(): void {
     const writing = builder()?.waiting === false;
-    const wanted = sorting.working || writing || awaitsRead(sortEnd) || (pickup !== null && awaitsRead(pickup.end));
-    if (wanted && poll === null && !disposed) poll = setInterval(readOnTick, SORTING_READ_EVERY_MS);
+    const wanted = sorting.working || writing || awaitsRead(sortEnd) || (pickup !== null && awaitsRead(pickup.end));    if (wanted && poll === null && !disposed) poll = setInterval(readOnTick, SORTING_READ_EVERY_MS);
     if (!wanted && poll !== null) {
       clearInterval(poll);
       poll = null;

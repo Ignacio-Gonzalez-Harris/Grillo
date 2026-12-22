@@ -2770,6 +2770,42 @@ describe('the tickets screen: never a blank or dead page', () => {
     expect(banners(content())).toEqual([]);
   });
 
+  it.each([
+    ['the folder is read before the list', 'listTickets'],
+    ['the list is read before the folder', 'openProjectFolder'],
+  ] as const)('reads the list again every few seconds while the first tickets are being written, when %s', async (_order, later) => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { store, project, grillo, content } = await app();
+    await startBuilder(grillo, project);
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const read = store[later].bind(store) as (...args: unknown[]) => Promise<unknown>;
+    const folderReads = vi.spyOn(store, 'openProjectFolder');
+    // Every read of it waits (the header's summary reads it too), until the other read has landed.
+    vi.spyOn(store, later).mockImplementation((async (...args: unknown[]) => {
+      await held;
+      return read(...args);
+    }) as never);
+    shell?.navigate('tickets', { project });
+    await settle();
+    // The other read lands first: the folder's when the list is held, the list's when the folder is.
+    if (later === 'listTickets') {
+      await vi.waitFor(() => expect(folderReads).toHaveBeenCalled());
+      await Promise.all(folderReads.mock.results.map((result) => result.value));
+      await settle();
+      expect(content().querySelector('.tk-skel')).not.toBeNull();
+    } else {
+      await vi.waitFor(() => expect(content().querySelector('.tk-skel')).toBeNull());
+    }
+    release();
+    await vi.waitFor(() => expect(text(listCard(content()).querySelector('.tk-summary'))).toBe('No ticket written yet'));
+    await vi.waitFor(() => expect(text(sideCard(content()).querySelector('.empty h4'))).toBe('Grillo is writing the first tickets'));
+
+    await store.createTicket(project, ticketInput('Sample ticket 1'));
+    await vi.advanceTimersByTimeAsync(SORTING_READ_EVERY_MS);
+    await vi.waitFor(() => expect(groups(content())).toEqual(['Written so far (1): Sample ticket 1']));
+  });
+
   it('with tickets but none with the person, "With you (0)" stays, nothing opens by itself, and "See the free tickets" opens the first that fits', async () => {
     const { store, project, content, open } = await app();
     await nothingMine(store, project);
