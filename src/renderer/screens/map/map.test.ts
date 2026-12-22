@@ -244,12 +244,15 @@ describe('the Map: where the project stands', () => {
     // A merge writes a line on the map pointing at the other ticket: it is no decision, so Settled leaves it out too.
     expect(text(card(page(), 'Settled')?.querySelector('h3'))).toBe('Settled (1)');
     expect(lines(page(), 'Settled')).toEqual(['Sample ticket 1 sample decision gist, one line. today']);
-    // Each left-out ticket has its line under Out of scope, the reason trimmed and a reason of only spaces left off.
-    expect(lines(page(), 'Out of scope')).toEqual([
+    // Each left-out ticket has its line under Out of scope, the reason trimmed and a reason of only spaces left off. The
+    // stored lines are checked exactly: the screen's words squeeze runs of spaces, so only the map shows a stray one.
+    const outOfScope = [
       'Sample out-of-scope item 1',
       `Sample ticket 6: a made-up reason (#${leftOut.id.number})`,
       `Sample ticket 8 (#${leftOutWithoutWhy.id.number})`,
-    ]);
+    ];
+    expect((await store.getMap(project)).outOfScope).toEqual(outOfScope);
+    expect(lines(page(), 'Out of scope')).toEqual(outOfScope);
   });
 
   it('each part of the legend opens Tickets with the matching filter', async () => {
