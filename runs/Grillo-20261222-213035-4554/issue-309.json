@@ -1,0 +1,54 @@
+{
+  "run_id": "Grillo-20261222-213035-4554",
+  "issue": 309,
+  "title": "Tickets shows when it was last sorted and offers 'Sort again' when people joined since",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T21:30:35Z",
+  "finished_at": "2026-12-22T22:00:48Z",
+  "outcome": "merged",
+  "pr": 431,
+  "summary": "The sorting agent records each round in .grillo/sorting.json (when, by whom, the members then; a pull request on a protected main); Tickets shows 'Last sorted by subject on <day>, by <person>' and, when people with a subject joined since, a banner offering 'Sort again'; a missing or unreadable record shows nothing and never fails.",
+  "agents": [
+    {
+      "name": "dev-309",
+      "model": "opus",
+      "tokens_total": 345558,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-309-r1",
+      "model": "opus",
+      "tokens_total": 160711,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-309-r2",
+      "model": "opus",
+      "tokens_total": 108457,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1221,
+    "review_seconds": 525,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "The real sorting agent saving .grillo/sorting.json (open or protected main) could not be tried: it needs real GitHub and a real agent; only the skill-text tests and fixtures cover it."
+  ],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/tickets/banner-words.ts with resources/skills/grillo-tagging/SKILL.md",
+      "what": "People invited with no subjects before a sorting are stored in its members list, so when they join afterwards and save their subjects they are not counted and 'Sort again' never shows — the most common path (colleagues invited at creation join after the first sorting).",
+      "why": "New members never see their own questions first; the fix (store only members with a subject, or compare joinedAt to sortedAt) changes the issue's binding decision, so it is the owner's call.",
+      "owner": "project owner — decision needed"
+    }
+  ]
+}

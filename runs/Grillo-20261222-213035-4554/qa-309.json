@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261222-213035-4554",
+  "issue": 309,
+  "title": "Tickets shows when it was last sorted and offers 'Sort again' when people joined since",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 431,
+  "merged_at": "2026-12-22T22:00:41Z",
+  "merge_commit": "04c952cb9f5af2912c5b2012bb33c0c6886018ca",
+  "seam": "resources/skills/grillo-tagging/",
+  "story": "The Tickets page now says under its title when the tickets were last sorted by subject and by whom (\"Last sorted by subject on 22 Oct, by you.\"). When people with a subject joined since, a yellow banner offers 'Sort again', which starts the same sorting agent as 'Sort tickets by subject'. The sorting agent now records each round in .grillo/sorting.json; on a protected main it opens a pull request for that file. Before this change the title said only what a ticket is, and nothing told members that newcomers' questions were not sorted for them.",
+  "checks": [
+    {
+      "key": "tickets/last-sorted-line",
+      "criterion": "After a sorting round the line under the Tickets title shows the day and the person who sorted.",
+      "steps": "1. Start the app with GRILLO_STORE=memory, a throwaway --user-data-dir and the main-process inspector on. 2. Create the made-up project example-org/sort-sample, give ada-example the subject engineering, create a map and three tickets, and give each ticket a subject or 'anyone'. 3. Over the inspector, call the in-memory store's writeSortingFile('example-org/sort-sample', '{\"sortedAt\":\"2026-10-22T10:00:00.000Z\",\"sortedBy\":\"ada-example\",\"members\":[\"ada-example\"]}'). 4. Open the project and go to Tickets.",
+      "expected": "Under the title: 'A ticket is a group of questions on one topic. Last sorted by subject on 22 Oct, by you.' The year is added when it is another year; a recent date reads 'today', 'yesterday' or 'N days ago'."
+    },
+    {
+      "key": "tickets/sort-again-prompt",
+      "criterion": "When a member with a subject joined after the last round, the prompt shows with the count; after 'Sort again' it is gone.",
+      "steps": "1. Continue from tickets/last-sorted-line. 2. Add the member ben-example with the subject product. 3. Go to Home, then back to Tickets. 4. Replace the main process's agents:start handler with a stand-in that only records its request. 5. Press 'Sort again' in the banner.",
+      "expected": "Before the press: a yellow banner reads '1 person joined since the tickets were last sorted. Sort again so they see their own questions first. Subjects that someone set by hand are kept.' with 'Sort again'. After the press: the stand-in received /grillo-tagging for the project folder, the banner reads 'Sorting the tickets by subject… 3 of 3 done.', and no 'Sort again' remains. If you then stage a record listing ada-example and ben-example and reopen Tickets, the line reads 'today, by you' and there is no prompt."
+    },
+    {
+      "key": "tickets/sorting-not-recorded",
+      "criterion": "A project with no record, or with a record that cannot be read, shows no line and no prompt, and nothing fails.",
+      "steps": "1. Use a made-up in-memory project with sorted tickets and a member with a subject. 2. Open Tickets without any record. 3. Stage, one at a time, the text '{ \"sortedAt\": ', a record with the wrong types, and a record dated next year, reopening Tickets after each.",
+      "expected": "Each time the title line reads only 'A ticket is a group of questions on one topic.', there is no sort-again banner and no error, and the list and both title buttons work as usual."
+    },
+    {
+      "key": "tickets/sort-again-closed-project",
+      "criterion": "A closed project keeps the line and offers no sorting again.",
+      "steps": "1. Continue from tickets/sort-again-prompt with a record that lists only ada-example. 2. Close the project. 3. Reopen Tickets.",
+      "expected": "The 'Last sorted by subject …' line stays, there is no 'Sort again' banner, and 'Add ticket' and 'Sort tickets by subject' are greyed with the closed-project reason."
+    }
+  ],
+  "no_qa_reason": null
+}
