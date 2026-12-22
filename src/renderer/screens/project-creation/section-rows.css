@@ -8,7 +8,7 @@
 .section-rows > li.cols { font-size: var(--font-size-s); font-weight: var(--font-weight-strong); color: var(--color-text-muted); }
 .section-rows > li > .undo-strip { grid-column: 1 / -1; box-shadow: none; }
 .section-rows > li > .field-error { grid-column: 2 / -1; }
-.section-rows [aria-invalid="true"] { border-color: var(--color-danger); }
+.section-rows > li > input[aria-invalid="true"] { border-color: var(--color-danger); }
 .section-rows .handle { cursor: grab; }
 /* Where the section that is being dragged would land. */
 .section-rows > li.drop-here { outline: var(--focus-ring-width) solid var(--color-accent); border-radius: var(--radius-s); }

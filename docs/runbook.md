@@ -1697,7 +1697,7 @@ this laptop). A screen may open it on another project. The document comes first;
   **Score again** (on an older version, **Go to the latest version**) and the reason under Technical details. The
   title row, Export and the Document view stay exactly as they are.
 - **Developers:** the screen's id is `prd`, opened with no parameters or `{ project: '<owner>/<repo>' }`; Change the
-  sections opens `project-creation` with `{ project, view: 'structure' }`. The main-process export lives in
+  sections opens `prd` with `{ project, view: 'sections' }`. The main-process export lives in
   `src/main/features/export/` (channels `export:save` and `export:show`). `npx vitest run src/renderer/screens/prd
   src/main/features/export` runs their tests against the in-memory store and a temporary folder, never the real
   Downloads.

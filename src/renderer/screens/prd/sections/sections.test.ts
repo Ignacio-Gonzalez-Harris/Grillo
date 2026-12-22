@@ -261,7 +261,7 @@ describe('PRD sections: saving', () => {
 
     await context.saveAndReturn();
 
-    expect((await store.getStructure(PROJECT)).sections.map(({ name }) => name)).toEqual([...DEFAULT_NAMES, 'Waiting list']);
+    expect(await store.getStructure(PROJECT)).toEqual({ sections: [...DEFAULT_PRD_STRUCTURE.sections, { name: 'Waiting list', note: '' }] });
     expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: SECTIONS_CHANGED, title: 'Interview · PRD' }]);
     await vi.waitFor(() => expect(content().querySelector('.prd-view > .page-title')).not.toBeNull());
   });
@@ -271,12 +271,20 @@ describe('PRD sections: saving', () => {
     const { store, starts, content } = context;
     await context.openSections();
     type(nameAt(content(), 12), 'Assumptions and risks');
+    type(rows(content())[12].querySelector('input[aria-label^="What section"]') as HTMLInputElement, 'What is still unverified, and what could go wrong');
     moveByMenu(content(), 12, 'Move up');
     addSection(content(), 'Sample added section');
 
     await context.saveAndReturn();
 
-    expect((await store.getStructure(PROJECT)).sections.map(({ name }) => name).slice(-3)).toEqual(['Assumptions and risks', 'Release order', 'Sample added section']);
+    expect(await store.getStructure(PROJECT)).toEqual({
+      sections: [
+        ...DEFAULT_PRD_STRUCTURE.sections.slice(0, 11),
+        { name: 'Assumptions and risks', note: 'What is still unverified, and what could go wrong' },
+        DEFAULT_PRD_STRUCTURE.sections[11],
+        { name: 'Sample added section', note: '' },
+      ],
+    });
     expect(starts).toEqual([expect.objectContaining({ firstMessage: `${SECTIONS_CHANGED} renamed: [["Assumptions","Assumptions and risks"]]` })]);
   });
 
