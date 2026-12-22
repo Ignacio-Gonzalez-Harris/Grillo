@@ -1467,21 +1467,27 @@ describe('the Meeting page: the four steps before a meeting', () => {
 
   /**
    * The app with every ticket about "product" and Ben joined, on the Meeting page after "Start a meeting"; `prepare`
-   * replaces the tickets and members set-up.
+   * replaces the tickets and members set-up, and `beforeStart` runs just before the button is pressed.
    */
-  async function gettingReady(options: { isPublic?: boolean; prepare?: (store: ReturnType<typeof createMemoryStore>) => Promise<void> } = {}) {
+  async function gettingReady(options: { isPublic?: boolean; prepare?: (store: ReturnType<typeof createMemoryStore>) => Promise<void>; beforeStart?: () => void } = {}) {
     const harness = await app();
     const { store } = harness;
     vi.spyOn(store, 'isPublicRepository').mockResolvedValue(options.isPublic ?? false);
     if (options.prepare) await options.prepare(store);
     else {
       membersAs(store, { [BEN]: 'joined' });
-      for (const ticket of await store.listTickets(PROJECT, { state: 'open' })) await store.tagTicketByHand(ticket.id, { domains: ['product'], noDomain: false });
+      await everyTicketAboutProduct(store);
     }
     shell?.navigate('meeting', { project: PROJECT });
     await settle();
+    options.beforeStart?.();
     await click(pageButton(START_LABEL));
     return { ...harness, pty: harness.ptys.at(-1) as FakePty };
+  }
+
+  /** Every open ticket about "product", so "Start a meeting" goes straight to the steps. */
+  async function everyTicketAboutProduct(store: ReturnType<typeof createMemoryStore>): Promise<void> {
+    for (const ticket of await store.listTickets(PROJECT, { state: 'open' })) await store.tagTicketByHand(ticket.id, { domains: ['product'], noDomain: false });
   }
 
   /** Walks the steps up to `step`: speech-to-text gets ready on the way, and step 3 is ticked to reach step 4. */
@@ -1586,6 +1592,60 @@ describe('the Meeting page: the four steps before a meeting', () => {
     expect(host.state()).toBeNull();
     expect(await grillo.invoke('agents:list', undefined)).toEqual([]);
     expect(meetingAgents.count()).toBe(0);
+    expect(text(page().querySelector('.page-title h3'))).toBe('Meeting');
+    expect(pageButton(START_LABEL).disabled).toBe(false);
+  });
+
+  const leaveBy = [
+    ['"Not now"', () => click(buttonNamed(page(), NOT_NOW))],
+    ['"← Meeting"', () => click(page().querySelector<HTMLElement>('.page-title .back') as HTMLElement)],
+  ] as const;
+
+  it.each(leaveBy)('%s while the steps are still being set up ends what the set-up starts once it is done', async (_way, leave) => {
+    // Who the host is stays unanswered from "Start a meeting" until after the host left.
+    let holding = false;
+    const held: Array<() => void> = [];
+    const { host, grillo, meetingAgents } = await gettingReady({
+      prepare: async (store) => {
+        await everyTicketAboutProduct(store);
+        const original = store.currentMember.bind(store);
+        vi.spyOn(store, 'currentMember').mockImplementation(async (id) => {
+          if (holding) await new Promise<void>((resolve) => held.push(resolve));
+          return original(id);
+        });
+      },
+      beforeStart: () => (holding = true),
+    });
+    expect(text(openStep().querySelector('.loading-line'))).toBe('Reading the project and starting the meeting agent…');
+
+    await leave();
+    expect(text(page().querySelector('.page-title h3'))).toBe('Meeting');
+    expect(held.length).toBeGreaterThan(0);
+    holding = false;
+    held.splice(0).forEach((release) => release());
+    await settle();
+
+    expect(host.state()).toBeNull();
+    expect(await grillo.invoke('agents:list', undefined)).toEqual([]);
+    expect(meetingAgents.count()).toBe(0);
+    expect(text(page().querySelector('.page-title h3'))).toBe('Meeting');
+    expect(pageButton(START_LABEL).disabled).toBe(false);
+  });
+
+  it.each(leaveBy)('%s after the set-up failed once the meeting had started ends that meeting, so no other project is blocked', async (_way, leave) => {
+    const { host, grillo } = await gettingReady({
+      prepare: async (store) => {
+        await everyTicketAboutProduct(store);
+        vi.spyOn(store, 'openProjectFolder').mockRejectedValue(new Error('git clone failed: could not read from remote repository'));
+      },
+    });
+    expect(text(openStep().querySelector('.note.err'))).toContain('could not read from remote repository');
+    expect(host.state()?.project).toBe(PROJECT);
+
+    await leave();
+
+    expect(host.state()).toBeNull();
+    expect(await grillo.invoke('agents:list', undefined)).toEqual([]);
     expect(text(page().querySelector('.page-title h3'))).toBe('Meeting');
     expect(pageButton(START_LABEL).disabled).toBe(false);
   });

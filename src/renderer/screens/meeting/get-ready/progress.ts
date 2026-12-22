@@ -41,6 +41,10 @@ export interface GetReady {
   speech: SpeechToTextTracker;
   /** Set once the host began the meeting: the page waits for the meeting agent, then opens its tab. */
   begun: { recording: boolean } | null;
+  /** Settles once the set-up behind the steps has finished, whether it worked or not. */
+  setUpSettled: Promise<void>;
+  /** Set when the host left the steps: the set-up starts nothing more, and whoever left ends what it started. */
+  leaving: { left: boolean };
 }
 
 export interface GetReadyDeps {
@@ -59,16 +63,44 @@ export function updateGetReady(controller: MeetingController, of: GetReady, chan
 /** Opens the checklist for `project` and starts the meeting and its agent behind it. */
 export function beginGetReady(project: ProjectId, deps: GetReadyDeps): GetReady {
   const { controller } = deps;
-  const started: GetReady = { project, steps: FIRST_STEPS, setup: { status: 'starting' }, speech: trackSpeechToText(deps.grillo), begun: null };
-  controller.setGetReady(started);
-  setUp(project, deps).then(
+  const leaving = { left: false };
+  const setUpSettled = setUp(project, deps, leaving).then(
     (ready) => updateGetReady(controller, started, () => ({ setup: ready })),
     (error: unknown) => updateGetReady(controller, started, () => ({ setup: { status: 'failed', message: messageOf(error) } })),
   );
+  const started: GetReady = {
+    project,
+    steps: FIRST_STEPS,
+    setup: { status: 'starting' },
+    speech: trackSpeechToText(deps.grillo),
+    begun: null,
+    setUpSettled,
+    leaving,
+  };
+  controller.setGetReady(started);
   return started;
 }
 
-async function setUp(project: ProjectId, { store, grillo, controller }: GetReadyDeps): Promise<Setup> {
+/**
+ * The host left the steps ("Not now", "← Meeting"): once the set-up behind them has settled, ends the meeting of
+ * `progress`'s project and stops its meeting agents, whatever the set-up got as far as starting. A meeting of another
+ * project is left alone.
+ */
+export async function leaveGetReady(progress: GetReady, { grillo, controller }: Pick<GetReadyDeps, 'grillo' | 'controller'>): Promise<void> {
+  progress.leaving.left = true;
+  await progress.setUpSettled;
+  const running = await createSessionClient(grillo).state();
+  const ours = running?.project === progress.project;
+  if (ours || controller.agents.of(progress.project).length > 0) await controller.endMeeting(grillo, progress.project);
+}
+
+/** Thrown when the host left before the set-up was done: it starts nothing more. */
+class LeftBeforeReady extends Error {}
+
+async function setUp(project: ProjectId, { store, grillo, controller }: GetReadyDeps, leaving: { left: boolean }): Promise<Setup> {
+  const goOn = () => {
+    if (leaving.left) throw new LeftBeforeReady('The host left the steps before the meeting was ready.');
+  };
   const session = createSessionClient(grillo);
   const [host, members, tickets, isPublic] = await Promise.all([
     store.currentMember(project),
@@ -76,13 +108,16 @@ async function setUp(project: ProjectId, { store, grillo, controller }: GetReady
     store.listTickets(project, { state: 'open' }),
     store.isPublicRepository(project).catch(() => true),
   ]);
+  goOn();
   let running = await session.state();
   if (running === null) running = await session.startSession(project);
   else if (running.project !== project) throw new Error(`A meeting of ${running.project} is already running on this laptop.`);
   // The host is here unless they say otherwise.
   if (running.present.length === 0) await session.setPresent([host.login]);
   if (controller.agents.of(project).length === 0) {
-    await startMeetingAgent(grillo, controller.agents, { project, folder: await projectFolder(store, project) });
+    const folder = await projectFolder(store, project);
+    goOn();
+    await startMeetingAgent(grillo, controller.agents, { project, folder });
   }
   return { status: 'ready', facts: { host, members, tickets, isPublic }, sessionId: running.id };
 }

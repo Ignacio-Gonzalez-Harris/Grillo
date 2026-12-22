@@ -24,7 +24,7 @@ import { el, messageOf, note, subjectTags, type Content } from '../../map/view';
 import type { MeetingController } from '../meeting-controller';
 import { CONSENT_LABEL, PUBLIC_WARNING, readAloud } from './consent';
 import { fitPhrase, fitWords, ticketsForPeople } from './fitting';
-import { updateGetReady, type GetReady, type GetReadyFacts } from './progress';
+import { leaveGetReady, updateGetReady, type GetReady, type GetReadyFacts } from './progress';
 import { megabytes, type SpeechToText } from './speech-to-text';
 import { back, canOpen, change, finish, STEP_NUMBERS, type StepNumber } from './steps';
 
@@ -268,7 +268,8 @@ export function createGetReadyView(deps: GetReadyViewDeps): GetReadyView {
     void act(async () => {
       await controller.stopSoundCheck();
       controller.setGetReady(null);
-      if (progress.setup.status === 'ready') await controller.endMeeting(grillo, progress.project);
+      // The set-up may still be starting the meeting and its agent, or have failed after the meeting started.
+      await leaveGetReady(progress, { grillo, controller });
     });
   }
 
