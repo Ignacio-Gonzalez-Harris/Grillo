@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261222-192714-2b33",
+  "issue": 306,
+  "title": "A way back for every ticket action: reopen, bring back, remove an answer with a warning",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 428,
+  "merged_at": "2026-12-22T20:12:39Z",
+  "merge_commit": "7a9bf9e584bb2c48b774dd12e9e0122f95e1d0a3",
+  "seam": "src/renderer/screens/tickets/",
+  "story": "Every ticket action on Tickets now has a way back. A settled ticket shows 'Reopen ticket', and a left-out ticket shows 'Bring back'. Both reopen the ticket and give it back, so it is Free and its line leaves the Map's Settled or Out of scope list. 'Leave out of scope…' now asks first in a box with an optional reason, then shows a strip with 'Bring back' for the rest of the visit. The old one-click Undo on an answer became a ⋯ menu with 'Remove answer…'. It asks first and says that the source stays. On a settled ticket it also reopens the ticket and gives it back. If a way back fails halfway, the card asks you to press the same button again, and nothing is written twice.",
+  "checks": [
+    {
+      "key": "tickets/reopen-settled",
+      "criterion": "'Reopen ticket' puts a settled ticket under a Free group and takes its line off the Map's Settled list",
+      "steps": "Open a project with a settled ticket. On Tickets, open the settled ticket and press 'Reopen ticket'. Then open the Map.",
+      "expected": "The ticket shows Free under a Free group, and its answers are still there. The Map's Settled list no longer names it."
+    },
+    {
+      "key": "tickets/leave-out-and-bring-back",
+      "criterion": "Leave out asks first and Cancel changes nothing. Bring back from the strip or the card makes the ticket Free with its questions and takes its line off Out of scope",
+      "steps": "On a Free ticket choose ⋯ then 'Leave out of scope…' and press Cancel. Do it again with a reason and confirm. Press 'Bring back' in the strip. Leave it out once more, hide the strip with ×, then press 'Bring back' on the card. Check the Map each time.",
+      "expected": "After Cancel nothing changed. Leaving it out adds a line under Out of scope and shows the strip. Each 'Bring back' makes the ticket Free with its questions to answer and removes that line."
+    },
+    {
+      "key": "tickets/remove-answer",
+      "criterion": "Removing the only answer of a settled ticket leaves it open, Free, with that question 'To answer', and the source stays. 'Keep the answer' changes nothing",
+      "steps": "Open a settled ticket that has one answer. Press the ⋯ on the answer line, choose 'Remove answer…', press 'Keep the answer', then repeat and press 'Remove answer'. Then open the Map and the sources.",
+      "expected": "The box says the ticket is no longer settled and names the source. Keeping changes nothing. Removing leaves the ticket Free with the question 'To answer', the Settled line is gone, and the source is still listed."
+    },
+    {
+      "key": "tickets/refinish-decision",
+      "criterion": "A ticket reopened, changed and finished again shows the new decision on the Map, not the old one",
+      "steps": "Reopen a settled ticket, take it, change one answer and press Finish. Then open the Map.",
+      "expected": "The Map's Settled list shows the ticket once, with the new decision's words."
+    },
+    {
+      "key": "tickets/way-back-closed-project",
+      "criterion": "In a closed project the new buttons are greyed with the reason",
+      "steps": "Close a project that has a settled ticket and a left-out ticket. Open each on Tickets.",
+      "expected": "'Reopen ticket', 'Bring back' and the answer's ⋯ are greyed, with 'Closed project. Reopen it to make changes.' under them."
+    }
+  ],
+  "no_qa_reason": null
+}
