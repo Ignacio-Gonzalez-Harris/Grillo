@@ -244,6 +244,23 @@ describe('the recording band', () => {
 });
 
 describe('the closed-project banner', () => {
+  it('follows a project another member closed while it is open here, once Refresh is pressed', async () => {
+    let archived = false;
+    const fake = fakeGrillo({ 'store:getProject': (payload) => stored({ id: idOf(payload), name: 'Sample project 1', archived }) });
+    const root = await start(fake.grillo);
+    shell?.navigate('home', { project: PROJECT_A });
+    await flush();
+    expect(visibilityPill(root)).toBe('Private');
+
+    archived = true;
+    ([...root.querySelectorAll<HTMLButtonElement>('nav.app-nav button')].find((each) => each.textContent === 'Refresh') as HTMLButtonElement).click();
+    await flush();
+
+    expect(visibilityPill(root)).toBe('Closed · read-only');
+    expect(words(closedBanner(root))).toContain('This project is closed.');
+    expect(root.querySelector<HTMLButtonElement>('.add-material')?.disabled).toBe(true);
+  });
+
   const closedA: Handler = (payload) => stored({ id: idOf(payload), name: 'Sample project 1', archived: idOf(payload) === PROJECT_A });
 
   it('shows under the header on every page of a closed project, never elsewhere, and says it once', async () => {

@@ -373,9 +373,11 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     });
   }
 
-  /** Opens the open page afresh, as it was opened, and reads the pills again. */
+  /** Opens the open page afresh, as it was opened, and reads the pills and the header's project facts again. */
   function refresh(): void {
     pillsRead = null;
+    // The header reads the project again too: someone else may have closed or reopened it meanwhile.
+    projectRead = null;
     navigate(current.screenId, current.params);
   }
 
