@@ -1,0 +1,1 @@
+The Map is now an overview of where the project stands (progress to the PRD, settled, fog, out of scope, who has what, each number opening Tickets filtered), with its ticket work, meeting start and closing left to Tickets, Meeting and People.
