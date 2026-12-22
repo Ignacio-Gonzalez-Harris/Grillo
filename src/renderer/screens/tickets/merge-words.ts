@@ -12,6 +12,8 @@ export const MERGE_LABEL = 'Merge the tickets';
 export const UNDO_MERGE_LABEL = 'Undo the merge';
 export const FIND_LABEL = 'Which ticket does it belong to?';
 export const FIND_PLACEHOLDER = 'Search the open tickets';
+/** Under "Merge with another ticket…" while this ticket's merge did not finish: a second merge would leave the first one's copies behind. */
+export const MERGE_UNFINISHED = 'The last merge did not finish. Press “Merge the tickets” below to finish it first.';
 
 export const mergeTitle = (title: string): string => `Merge “${title}” into another ticket`;
 

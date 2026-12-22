@@ -79,7 +79,7 @@ import { firstTicket, groupTickets, isLeftOut, isMerged, openBlockersOf, type Gr
 import { reopenAsFree, removeAnswer } from './way-back';
 import { mergeCandidates, mergeInto, newMerge, undoMerge, type Merge } from './merge';
 import { openMergeBox } from './merge-box';
-import { MERGE_LABEL, mergedStrip, UNDO_MERGE_LABEL, undoneWords } from './merge-words';
+import { MERGE_LABEL, MERGE_UNFINISHED, mergedStrip, UNDO_MERGE_LABEL, undoneWords } from './merge-words';
 import {
   BRING_BACK_HINT,
   BRING_BACK_LABEL,
@@ -931,6 +931,15 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     return (phase.name === 'ready' ? currentTicket(phase.view) : undefined) ?? ticket;
   }
 
+  /**
+   * Why the ticket cannot be merged now, or null. While its last merge is unfinished, a new one would start a second
+   * record and leave the first one's copies out of its undo, so only "Merge the tickets" under the buttons finishes it.
+   */
+  function mergeRefusedFor(ticket: Ticket, others: boolean): string | null {
+    if (unfinished.get(ticket.id.number)?.label === MERGE_LABEL) return MERGE_UNFINISHED;
+    return others ? null : NO_OTHER_TICKET;
+  }
+
   /** The "⋯" menu: edit, subjects, the phone link, then merging and leaving out, greyed with why when they cannot be done. */
   function moreActions(ticket: Ticket, view: TicketsView, kind: RowKind, answered: boolean): HTMLElement {
     const others = mergeCandidates(view.tickets, ticket, '').length > 0;
@@ -940,7 +949,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
       busy,
       keeper,
       closeRefused: holder === null ? null : closeRefusedFor(holder, answered),
-      mergeRefused: others ? null : NO_OTHER_TICKET,
+      mergeRefused: mergeRefusedFor(ticket, others),
       onEdit: () => openForm(latest(ticket)),
       onChangeSubjects: () => changeOpener?.click(),
       onCopyLink: () => copyPhoneLink(ticket),

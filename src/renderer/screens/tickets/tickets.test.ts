@@ -1690,6 +1690,28 @@ describe('the tickets screen: a way back for every ticket action', () => {
       expect(stripOf(content())).not.toBeNull();
     });
 
+    it('while a merge is unfinished the menu greys "Merge with another ticket…" with why, so no second merge starts; finished, its undo restores the chosen ticket', async () => {
+      const { store, content, ticket, into } = await mergeSetup();
+      const add = store.addQuestion.bind(store);
+      vi.spyOn(store, 'addQuestion').mockImplementationOnce(add).mockRejectedValueOnce(refused());
+      await mergeFromMenu(content(), INTO);
+      await vi.waitFor(() => expect(unfinishedOf(content())).not.toBeNull());
+
+      await click(detailCard(content()), '⋯');
+      expect(menuItems(content()).find(({ label }) => label === 'Merge with another ticket…')).toMatchObject({
+        line: 'The last merge did not finish. Press “Merge the tickets” below to finish it first.',
+        disabled: true,
+      });
+      await click(detailCard(content()), '⋯');
+      await click(unfinishedOf(content()) as HTMLElement, 'Merge the tickets');
+      await vi.waitFor(() => expect(stripOf(content())).not.toBeNull());
+      await click(stripOf(content()) as HTMLElement, 'Undo the merge');
+
+      await vi.waitFor(() => expect(heading(content())).toEqual([TICKET, 'With you']));
+      expect(await questionsOn(store, into.id)).toEqual(['Sample question D.']);
+      expect((await store.getTicket(ticket.id)).state).toBe('open');
+    });
+
     it('an undo refused halfway leaves the strip, says why, and "Undo the merge" again finishes it', async () => {
       const { store, content, ticket, into } = await mergeSetup();
       await mergeFromMenu(content(), INTO);

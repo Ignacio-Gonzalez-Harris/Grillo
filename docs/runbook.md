@@ -772,7 +772,8 @@ says the interview agent has not built the map.
   tickets."
 - **The ⋯ menu** holds **Edit the ticket…**, **Change the subjects…**, **Copy a link for answering on a phone**,
   **Merge with another ticket…** and **Leave out of scope…**. What cannot be done stays in the menu, greyed, with why:
-  merging when no other ticket is open, and merging or leaving out a ticket somebody else has.
+  merging when no other ticket is open, merging while this ticket's last merge did not finish ("The last merge did not
+  finish. Press “Merge the tickets” below to finish it first."), and merging or leaving out a ticket somebody else has.
   - **Edit the ticket…** opens the same form, filled in, questions included. Saving changes only what changed: a line
     you reword changes that question under the same code, a new line adds a question, a line you delete removes its
     question. A question with an answer is never removed: the form says "“<question>” has an answer, so it cannot be

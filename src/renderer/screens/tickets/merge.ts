@@ -54,9 +54,12 @@ async function readTicket(store: Store, id: TicketId): Promise<Ticket> {
   return checkedTicket(await store.getTicket(id), id.project);
 }
 
-/** The chosen ticket's open question with these words, or undefined. */
-const openWith = (questions: readonly Question[], text: string): Question | undefined =>
-  questions.find((question) => isOpenQuestion(question) && wordsOf(question.text) === wordsOf(text));
+/**
+ * The chosen ticket's question with these words that makes a copy needless: one it had open already, or one this merge
+ * added (not among its codes at the first read), whether answered since or not. Undefined when there is none.
+ */
+const alreadyThere = (questions: readonly Question[], text: string, before: ReadonlySet<QuestionCode>): Question | undefined =>
+  questions.find((question) => wordsOf(question.text) === wordsOf(text) && (isOpenQuestion(question) || !before.has(question.code)));
 
 /**
  * The open tickets a ticket can be merged into, matching the search by title and question words: never the ticket
@@ -77,7 +80,7 @@ export async function mergeInto(store: Store, merge: Merge): Promise<CloseOutcom
   let questions = questionsOf(target);
   merge.before ??= new Set(questions.map(({ code }) => code));
   for (const question of questionsOf(ticket).filter(isOpenQuestion)) {
-    const there = openWith(questions, question.text);
+    const there = alreadyThere(questions, question.text, merge.before);
     if (there !== undefined) {
       if (!merge.before.has(there.code)) merge.copied.add(there.code);
       continue;

@@ -134,6 +134,19 @@ describe('merging a ticket into another', () => {
     expect((await shape(store, two)).questions).toEqual([`Q${two.number}.1 Sample question D.`, `Q${two.number}.2 Sample question A.`, `Q${two.number}.3 Sample question C.`]);
   });
 
+  it('a copy answered between the halfway failure and the retry is not copied again, and stays known as a copy', async () => {
+    const { store, two, merge } = await setup();
+    refusedSecond(store, 'addQuestion');
+    await expect(mergeInto(store, merge)).rejects.toThrow('HTTP 403');
+    vi.restoreAllMocks();
+    await store.createAnswer(two, { question: `Q${two.number}.2`, text: 'Sample answer A, given on another laptop.', sources: [], via: null, fromComment: null });
+
+    await mergeInto(store, merge);
+
+    expect((await shape(store, two)).questions).toEqual([`Q${two.number}.1 Sample question D.`, `Q${two.number}.2 Sample question A. (answered)`, `Q${two.number}.3 Sample question C.`]);
+    expect([...merge.copied].sort()).toEqual([`Q${two.number}.2`, `Q${two.number}.3`]);
+  });
+
   it('an answer to a copy that names no new question is refused; the next press finds the copy and adds none', async () => {
     const { store, two, merge } = await setup();
     const add = store.addQuestion.bind(store);
