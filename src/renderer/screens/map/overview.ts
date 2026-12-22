@@ -1,14 +1,18 @@
 /**
- * The Map's Overview (prototype `screen-map-and-tickets`, states overview, fog-left, done and closed): progress to the
- * PRD, Settled, Fog, Out of scope and who has what, with a banner only when the whole project needs saying. It changes
- * nothing: every number and settled line opens the page where the work is done.
+ * The Map's Overview (prototype `screen-map-and-tickets`, states overview, fog-left, fog-left-out, done and closed):
+ * progress to the PRD, Settled, Fog, Out of scope and who has what, with a banner only when the whole project needs
+ * saying. Every number and settled line opens the page where the work is done. The one work done here is on fog and on
+ * left-out items: each fog topic offers "Make it a ticket" and "Leave out of scope", each Out of scope line "Bring
+ * back" (fog-actions.ts). In a closed project those keep their place, greyed, with one shared reason line.
  */
 import type { Login, Member } from '../../../main/store/types';
 import type { ScreenParams } from '../../app/screens';
 import { badge, banner, button, plainButton, segmentedProgress } from '../../theme/components';
 import { calendarDate, NOT_RECORDED, wordedDate, wordedDays } from '../../project-summary/dates';
+import { lockAll, reasonLine } from '../tickets/locks';
 import { personName, personWords } from '../tickets/person-words';
 import { sameLogin } from '../tickets/tickets-data';
+import { BRING_BACK_LABEL, LEAVE_OUT_LABEL } from '../tickets/way-back-words';
 import { declaredDomains, engineBuilding, mapIsDone, type MapView } from './map-data';
 import {
   fogHoldsUp,
@@ -35,10 +39,28 @@ const NEWEST_SHOWN = 5;
 const PRD_RULE =
   'A ticket is a group of questions on one topic. Grillo writes the PRD by itself when every ticket is settled and no fog is left. What is left out of scope does not count.';
 
+/** The buttons on fog topics and Out of scope lines. */
+export interface FogControls {
+  /** Why nothing can change here, such as a closed project; null when the buttons work. */
+  locked: string | null;
+  /** An action runs: every button waits. */
+  busy: boolean;
+  makeTicket(topic: string): void;
+  leaveOut(topic: string): void;
+  bringBack(line: string): void;
+}
+
 export interface OverviewActions {
   /** Opens another page of this project, with the values it is opened with. */
   open(screenId: string, params?: ScreenParams): void;
+  fog: FogControls;
+  /** Opens the PRD writer this page started when the map got done; null while it started none. */
+  openPrdWriter: (() => void) | null;
 }
+
+export const MAKE_TICKET_LABEL = 'Make it a ticket';
+/** The id of the one reason line the greyed fog and Out of scope buttons name. */
+const LOCKED_REASON_ID = 'map-locked-reason';
 
 const countOf = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
@@ -73,6 +95,9 @@ function rows(items: Content[][]): HTMLElement {
 
 // ---------- The banner ----------
 
+const FOG_CHOICE = 'For each topic under Fog, choose: make it a ticket so that someone can answer it, or leave it out of scope.';
+const WRITING_PRD = 'Grillo is writing the PRD now.';
+
 function doneWords(settled: number): string {
   if (settled === 0) return 'The map is done: no ticket is left to answer and no fog is left.';
   if (settled === 1) return 'The map is done: the only ticket is settled and no fog is left.';
@@ -86,11 +111,15 @@ function projectBanner(view: MapView, standing: Standing, actions: OverviewActio
     const fog = view.map?.fog.length ?? 0;
     const topics = fog === 1 ? '1 fog topic is' : `${fog} fog topics are`;
     const words = `Every ticket is settled, but ${topics} still unclear, so the PRD is not written yet.`;
-    return [banner({ tone: 'warn', message: [el('strong', '', [words]), ' The PRD waits until none are left.'] })];
+    return [banner({ tone: 'warn', message: [el('strong', '', [words]), ` ${FOG_CHOICE}`] })];
   }
   if (!mapIsDone(view)) return [];
   const open = button('Open the PRD', { small: true, variant: 'primary', onClick: () => actions.open(PRD_SCREEN) });
-  return [banner({ tone: 'ok', message: [el('strong', '', [doneWords(standing.parts.settled.length)])], actions: [open] })];
+  const { openPrdWriter } = actions;
+  if (openPrdWriter === null) return [banner({ tone: 'ok', message: [el('strong', '', [doneWords(standing.parts.settled.length)])], actions: [open] })];
+  const writer = button('Open the PRD writer', { small: true, onClick: openPrdWriter });
+  const message = [el('strong', '', [doneWords(standing.parts.settled.length)]), ` ${WRITING_PRD}`];
+  return [banner({ tone: 'ok', message, actions: [writer, open] })];
 }
 
 // ---------- Progress to the PRD ----------
@@ -150,20 +179,47 @@ function settledCard(view: MapView, actions: OverviewActions): HTMLElement {
   return el('div', 'card stack', parts);
 }
 
-function fogCard(view: MapView): HTMLElement {
+/** A small button that names what it acts on for a screen reader, waiting while another action runs. */
+function lineButton(label: string, what: string, controls: FogControls, onClick: () => void): HTMLButtonElement {
+  const control = button(label, { small: true, onClick });
+  control.setAttribute('aria-label', `${label}: ${what}`);
+  control.disabled = controls.busy;
+  return control;
+}
+
+function fogCard(view: MapView, controls: FogControls): HTMLElement {
   const fog = view.map?.fog ?? [];
   const holds = fogHoldsUp(view) ? [badge('Holds up the PRD', 'warn')] : [];
   const head = cardHead('Fog', fog.length, 'Topics too unclear to ask about yet. The PRD waits until none are left.', holds);
-  if (fog.length > 0) return el('div', 'card stack', [head, rows(fog.map((line) => [el('span', 'grow', [line])]))]);
+  if (fog.length > 0) {
+    const lines = fog.map((topic) => [
+      el('span', 'grow', [topic]),
+      el('span', 'row full', [
+        lineButton(MAKE_TICKET_LABEL, topic, controls, () => controls.makeTicket(topic)),
+        lineButton(LEAVE_OUT_LABEL, topic, controls, () => controls.leaveOut(topic)),
+      ]),
+    ]);
+    return el('div', 'card stack', [head, rows(lines)]);
+  }
   const empty = view.project.archived ? 'No fog was left when the project was closed.' : 'No fog: everything can be asked.';
   return el('div', 'card stack', [head, el('p', 'm0', [empty])]);
 }
 
-function outOfScopeCard(view: MapView): HTMLElement {
+function outOfScopeCard(view: MapView, controls: FogControls): HTMLElement {
   const lines = view.map?.outOfScope ?? [];
-  const head = cardHead('Out of scope', lines.length, 'Left out of this PRD on purpose.');
-  if (lines.length > 0) return el('div', 'card stack', [head, rows(lines.map((line) => [el('span', 'grow', [line])]))]);
+  const explains = view.project.archived ? 'Left out of this PRD on purpose.' : 'Left out of this PRD on purpose. Bring one back and it counts again: a ticket is reopened, anything else returns to Fog.';
+  const head = cardHead('Out of scope', lines.length, explains);
+  if (lines.length > 0) {
+    return el('div', 'card stack', [head, rows(lines.map((line) => [el('span', 'grow', [line]), lineButton(BRING_BACK_LABEL, line, controls, () => controls.bringBack(line))]))]);
+  }
   return el('div', 'card stack', [head, el('p', 'm0', ['Nothing is left out of scope.'])]);
+}
+
+/** Fog beside Out of scope; when nothing can change, their buttons keep their place, greyed, naming one reason line. */
+function fogAndOutOfScope(view: MapView, controls: FogControls): HTMLElement {
+  const cards = [fogCard(view, controls), outOfScopeCard(view, controls)];
+  if (controls.locked !== null && lockAll(cards, LOCKED_REASON_ID) > 0) cards[1].append(reasonLine(controls.locked, LOCKED_REASON_ID));
+  return el('div', 'map-side', cards);
 }
 
 // ---------- Who has what ----------
@@ -235,7 +291,7 @@ export function overviewParts(view: MapView, actions: OverviewActions): HTMLElem
   return [
     ...projectBanner(view, standing, actions),
     progressCard(view, standing, actions),
-    el('div', 'grid-2 map-cards', [settledCard(view, actions), el('div', 'map-side', [fogCard(view), outOfScopeCard(view)])]),
+    el('div', 'grid-2 map-cards', [settledCard(view, actions), fogAndOutOfScope(view, actions.fog)]),
     whoHasWhatCard(view, standing, actions),
   ];
 }

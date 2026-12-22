@@ -11,12 +11,15 @@ import { createMemorySettings } from '../../../main/store/memory/settings';
 import type { NewTicket, Store } from '../../../main/store/store';
 import type { Ticket } from '../../../main/store/types';
 import { createGrilloApi } from '../../../preload/bridge';
+import type { StartAgentRequest } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
 import { StoreError } from '../../../shared/store';
 import { registerScreens, type ScreenModule, type ScreenParams } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
+import { PRD_COMMAND, PRD_WRITER_TITLE } from './agents';
 import * as mapScreen from './index';
 import { closeAsOutOfScope, readMapView } from './map-data';
+import { LEFT_OUT_STRIP_MS } from './map-screen';
 
 // Made-up projects, members, tickets and sources only.
 const NOW = new Date('2026-10-22T10:00:00.000Z');
@@ -88,7 +91,16 @@ async function app(setup: Setup = {}) {
   const clock = { now: NOW };
   const store: MemoryStore = createMemoryStore({ now: () => clock.now });
   registerStoreIpc(ipc, store, createMemorySettings());
-  const grillo: GrilloApi = createGrilloApi(fake.renderer);
+  // Every agent the page starts is recorded; the fake terminals stand in for Claude Code, so no real agent runs.
+  const bridge = createGrilloApi(fake.renderer);
+  const starts: StartAgentRequest[] = [];
+  const grillo: GrilloApi = {
+    invoke: ((channel: string, payload: unknown) => {
+      if (channel === 'agents:start') starts.push(payload as StartAgentRequest);
+      return (bridge.invoke as (c: string, p: unknown) => Promise<unknown>)(channel, payload);
+    }) as GrilloApi['invoke'],
+    on: bridge.on,
+  };
 
   const project = (await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-1' } })).id;
   await store.updateMember(project, 'ada-example', { role: 'developer', domains: ['developer'] });
@@ -123,6 +135,7 @@ async function app(setup: Setup = {}) {
     project,
     grillo,
     ptys,
+    starts,
     clock,
     page,
     ticketsOpens,
@@ -170,7 +183,13 @@ async function click(scope: Element, label: string): Promise<void> {
 }
 const card = (page: HTMLElement, heading: string) =>
   [...page.querySelectorAll<HTMLElement>('.card')].find((candidate) => text(candidate.querySelector('h3')).startsWith(heading));
-const lines = (page: HTMLElement, heading: string) => texts(card(page, heading)?.querySelectorAll('ul.rows > li') ?? []);
+/** A line's words as a person reads them, its links included, without the buttons beside them. */
+function lineText(line: Element): string {
+  const copy = line.cloneNode(true) as Element;
+  for (const control of copy.querySelectorAll('button:not(.text-link)')) control.remove();
+  return text(copy);
+}
+const lines = (page: HTMLElement, heading: string) => [...(card(page, heading)?.querySelectorAll('ul.rows > li') ?? [])].map(lineText);
 const legend = (page: HTMLElement) => texts(page.querySelectorAll('.seg-legend li'));
 const whoRows = (page: HTMLElement) => [...page.querySelectorAll<HTMLTableRowElement>('table.who-has-what tr')].slice(1);
 const rowOf = (page: HTMLElement, who: string) => whoRows(page).find((row) => text(row.cells[0]).startsWith(who)) as HTMLTableRowElement;
@@ -205,7 +224,7 @@ async function everyKind(store: MemoryStore, project: string, clock: { now: Date
 describe('the Map: where the project stands', () => {
   it('shows the title row with Overview and Sources and the goal line, no banner on a usual day, and no ticket work, sorting, meeting or closing', async () => {
     const { store, project, clock, page, open } = await app();
-    await everyKind(store, project, clock);
+    const { leftOut, leftOutWithoutWhy } = await everyKind(store, project, clock);
     await open();
 
     expect(text(page().querySelector('.page-title h3'))).toBe('Map');
@@ -215,9 +234,15 @@ describe('the Map: where the project stands', () => {
       'Where the project stands. Goal: A PRD for Sample project 1 (a PRD is the product requirements document: the written plan).',
     );
     expect(page().querySelector('.banner')).toBeNull();
-    // Every control is a segment or a link to another page: nothing here changes a ticket or the project.
+    // Every control is a segment or a link to another page, apart from the buttons on fog topics and Out of scope lines.
     const controls = [...page().querySelectorAll('button, input, select, textarea')];
-    expect(controls.every((control) => control.matches('.seg button, button.text-link'))).toBe(true);
+    expect(controls.filter((control) => !control.matches('.seg button, button.text-link')).map((control) => control.getAttribute('aria-label'))).toEqual([
+      'Make it a ticket: Problem: sample fog item 1, cannot be asked precisely yet.',
+      'Leave out of scope: Problem: sample fog item 1, cannot be asked precisely yet.',
+      'Bring back: Sample out-of-scope item 1',
+      `Bring back: Sample ticket 6: a made-up reason (#${leftOut.id.number})`,
+      `Bring back: Sample ticket 8 (#${leftOutWithoutWhy.id.number})`,
+    ]);
     for (const gone of ['Add ticket', 'Edit', 'Merge', 'Close as out of scope', 'Run tagging round', 'Sort tickets by subject', 'Start meeting', 'Close project', 'Reopen', 'Reopen project']) {
       expect(buttonNamed(document.body, gone)).toBeUndefined();
     }
@@ -351,7 +376,9 @@ describe('the Map: where the project stands', () => {
     expect(text(card(full.page(), 'Fog')?.querySelector('p.muted'))).toBe('Topics too unclear to ask about yet. The PRD waits until none are left.');
     expect(lines(full.page(), 'Fog')).toEqual(['Problem: sample fog item 1, cannot be asked precisely yet.']);
     expect(text(card(full.page(), 'Out of scope')?.querySelector('h3'))).toBe('Out of scope (1)');
-    expect(text(card(full.page(), 'Out of scope')?.querySelector('p.muted'))).toBe('Left out of this PRD on purpose.');
+    expect(text(card(full.page(), 'Out of scope')?.querySelector('p.muted'))).toBe(
+      'Left out of this PRD on purpose. Bring one back and it counts again: a ticket is reopened, anything else returns to Fog.',
+    );
     expect(lines(full.page(), 'Out of scope')).toEqual(['Sample out-of-scope item 1']);
     shell?.dispose();
 
@@ -377,7 +404,7 @@ describe('the Map: the banner for the whole project', () => {
     await open();
 
     expect(text(page().querySelector('.banner.warn'))).toBe(
-      'Every ticket is settled, but 1 fog topic is still unclear, so the PRD is not written yet. The PRD waits until none are left.',
+      'Every ticket is settled, but 1 fog topic is still unclear, so the PRD is not written yet. For each topic under Fog, choose: make it a ticket so that someone can answer it, or leave it out of scope.',
     );
     expect(texts(card(page(), 'Fog')?.querySelectorAll('.badge') ?? [])).toEqual(['Holds up the PRD']);
     expect(page().querySelector('.btn.primary')).toBeNull();
@@ -411,18 +438,345 @@ describe('the Map: the banner for the whole project', () => {
 
     await vi.waitFor(() => expect(text(document.querySelector('.closed-banner .banner strong'))).toBe('This project is closed.'));
     expect(page().querySelector('.banner')).toBeNull();
-    expect(page().querySelector('.reason')).toBeNull();
-    expect(page().textContent).not.toMatch(/this project is closed|reopen/i);
+    // The one reason line of the greyed "Bring back" is the page's only word on it, as on Tickets.
+    expect(texts(page().querySelectorAll('.reason'))).toEqual(['Closed project. Reopen it to make changes.']);
+    expect(page().textContent?.replace('Closed project. Reopen it to make changes.', '')).not.toMatch(/this project is closed|reopen/i);
     expect(text(page().querySelector('.page-title .sub'))).toMatch(/^How the project stood when it was closed\. Goal: /);
     expect(lines(page(), 'Settled')).toEqual(['Sample ticket 1 sample gist. 22 Oct 2026']);
     expect(text(card(page(), 'Fog')?.querySelector('p:not(.muted)'))).toBe('No fog was left when the project was closed.');
     expect(text(card(page(), 'Who has what')?.querySelector('p'))).toBe('Nobody had a ticket when the project was closed: the only one was settled.');
-    // Nothing that changes anything: the segments, the links and the one way to the PRD, which is not primary.
-    const controls = [...page().querySelectorAll('button, input, select, textarea')];
-    expect(controls.filter((control) => !control.matches('.seg button, button.text-link')).map(text)).toEqual(['Open the PRD']);
+    // Nothing that changes anything: the segments, the links, the one way to the PRD, which is not primary, and "Bring
+    // back", greyed in its place, naming the reason line.
+    const controls = [...page().querySelectorAll<HTMLButtonElement>('button, input, select, textarea')];
+    expect(controls.filter((control) => !control.matches('.seg button, button.text-link')).map(text)).toEqual(['Open the PRD', 'Bring back']);
+    const bringBack = buttonNamed(card(page(), 'Out of scope') as HTMLElement, 'Bring back') as HTMLButtonElement;
+    expect(bringBack.disabled).toBe(true);
+    expect(bringBack.getAttribute('aria-describedby')).toBe(page().querySelector('.reason')?.id);
     expect(page().querySelector('.btn.primary')).toBeNull();
     await click(page().querySelector('.page-title') as HTMLElement, 'Open the PRD');
     expect(prdOpens).toEqual([{ project }]);
+  });
+});
+
+describe('the Map: acting on fog and left-out items', () => {
+  const FOG = 'Problem: sample fog item 1, cannot be asked precisely yet.';
+  /** The words `gh` prints when GitHub refuses a write, as the real tool does. */
+  const refused = () => new StoreError('backend', 'gh issue edit failed: HTTP 403: Resource not accessible by integration');
+  const confirmBox = () => document.querySelector<HTMLElement>('.modal[role="dialog"]');
+  const rowOfLine = (page: HTMLElement, heading: string, line: string) =>
+    [...(card(page, heading)?.querySelectorAll<HTMLElement>('ul.rows > li') ?? [])].find((row) => row.querySelector('.grow')?.textContent === line) as HTMLElement;
+  const formField = (page: HTMLElement, label: string) =>
+    [...page.querySelectorAll('.tk-form label.field')].find((field) => text(field).startsWith(label))?.querySelector('input, textarea') as HTMLInputElement;
+  const failedNote = (page: HTMLElement) => page.querySelector<HTMLElement>('.note.err');
+
+  /** One ticket, settled: only the fog holds up the PRD. */
+  async function settledOne(store: MemoryStore, project: string): Promise<Ticket> {
+    const one = await store.createTicket(project, ticketInput('Sample ticket 1'));
+    await store.createDecision(one.id, { text: 'Sample decision.', gist: 'sample gist.', sources: [], via: null });
+    await store.closeTicket(one.id);
+    return one;
+  }
+
+  /** A write GitHub made but whose answer never came back: the change is there, and the page sees a failure. */
+  function answerLost(store: MemoryStore, method: 'updateMap'): void {
+    const real = store[method].bind(store);
+    vi.spyOn(store, method).mockImplementationOnce(async (...args) => {
+      await real(...args);
+      throw refused();
+    });
+  }
+
+  /** "Leave out of scope" on the topic, the reason typed, then the box's own button. */
+  async function leaveOut(page: HTMLElement, topic: string, why: string): Promise<void> {
+    await click(rowOfLine(page, 'Fog', topic), 'Leave out of scope');
+    (confirmBox()?.querySelector('input') as HTMLInputElement).value = why;
+    await click(confirmBox() as HTMLElement, 'Leave out of scope');
+  }
+
+  it('"Make it a ticket" opens the add-ticket form of Tickets filled in from the topic, and Cancel changes nothing', async () => {
+    const { store, project, page, open } = await app();
+    await settledOne(store, project);
+    await open();
+    const before = await store.getMap(project);
+
+    await click(rowOfLine(page(), 'Fog', FOG), 'Make it a ticket');
+
+    expect(text(page().querySelector('.note'))).toBe(
+      `Make “${FOG}” a ticket. It leaves Fog and becomes a ticket: a group of questions that someone can answer. It starts as a free ticket, so anyone can take it. The form is filled in from the fog topic: change it if you know more by now.`,
+    );
+    expect(text(page().querySelector('.tk-card h3'))).toBe('New ticket');
+    expect(formField(page(), 'What needs deciding?').value).toBe(FOG);
+    expect(formField(page(), 'Questions to ask').value).toBe(FOG);
+    expect(card(page(), 'Fog')).toBeUndefined();
+
+    await click(page().querySelector('.tk-form') as HTMLElement, 'Cancel');
+    expect(lines(page(), 'Fog')).toEqual([FOG]);
+    expect(await store.getMap(project)).toEqual(before);
+    expect((await store.listTickets(project)).map(({ title }) => title)).toEqual(['Sample ticket 1']);
+  });
+
+  it('"Add ticket" makes one Free ticket from the form, takes the topic off Fog and opens the new ticket on Tickets', async () => {
+    const { store, project, page, ticketsOpens, open } = await app();
+    await settledOne(store, project);
+    await open();
+
+    await click(rowOfLine(page(), 'Fog', FOG), 'Make it a ticket');
+    formField(page(), 'Questions to ask').value = 'Sample question A?\nSample question B?';
+    await click(page().querySelector('.tk-form') as HTMLElement, 'Add ticket');
+
+    await vi.waitFor(() => expect(ticketsOpens).toHaveLength(1));
+    const made = (await store.listTickets(project)).find(({ title }) => title === FOG) as Ticket;
+    expect(ticketsOpens).toEqual([{ project, ticket: String(made.id.number) }]);
+    expect({ state: made.state, assignee: made.assignee, questions: (await store.getTicket(made.id)).questions?.map(({ text: words }) => words) }).toEqual({
+      state: 'open',
+      assignee: null,
+      questions: ['Sample question A?', 'Sample question B?'],
+    });
+    expect(await store.getMap(project)).toMatchObject({ fog: [], outOfScope: ['Sample out-of-scope item 1'] });
+  });
+
+  it('refused after the ticket was made, the page says so above the form, and "Add ticket" again makes no second ticket', async () => {
+    const { store, project, page, ticketsOpens, open } = await app();
+    await settledOne(store, project);
+    await open();
+    vi.spyOn(store, 'updateMap').mockRejectedValueOnce(refused());
+
+    await click(rowOfLine(page(), 'Fog', FOG), 'Make it a ticket');
+    await click(page().querySelector('.tk-form') as HTMLElement, 'Add ticket');
+
+    expect(text(failedNote(page()))).toBe(
+      `The ticket was added, but “${FOG}” is still under Fog: gh issue edit failed: HTTP 403: Resource not accessible by integration. Press “Add ticket” again to take it off Fog. Open the ticket`,
+    );
+    expect(page().querySelector('.tk-form .note.err')).toBeNull();
+    expect(ticketsOpens).toEqual([]);
+    await click(page().querySelector('.tk-form') as HTMLElement, 'Add ticket');
+
+    await vi.waitFor(() => expect(ticketsOpens).toHaveLength(1));
+    expect((await store.listTickets(project)).map(({ title }) => title)).toEqual(['Sample ticket 1', FOG]);
+    expect((await store.getMap(project)).fog).toEqual([]);
+  });
+
+  it('refused after the ticket was made, the note opens that ticket, and after coming back to the Map "Add ticket" makes no second one', async () => {
+    const { store, project, page, ticketsOpens, open } = await app();
+    await settledOne(store, project);
+    await open();
+    vi.spyOn(store, 'updateMap').mockRejectedValueOnce(refused());
+    await click(rowOfLine(page(), 'Fog', FOG), 'Make it a ticket');
+    await click(page().querySelector('.tk-form') as HTMLElement, 'Add ticket');
+    const made = (await store.listTickets(project)).find(({ title }) => title === FOG) as Ticket;
+
+    await click(failedNote(page()) as HTMLElement, 'Open the ticket');
+    expect(ticketsOpens).toEqual([{ project, ticket: String(made.id.number) }]);
+    await open();
+    expect(lines(page(), 'Fog')).toEqual([FOG]);
+    await click(rowOfLine(page(), 'Fog', FOG), 'Make it a ticket');
+    await click(page().querySelector('.tk-form') as HTMLElement, 'Add ticket');
+
+    await vi.waitFor(() => expect(ticketsOpens).toHaveLength(2));
+    expect(ticketsOpens[1]).toEqual({ project, ticket: String(made.id.number) });
+    expect((await store.listTickets(project)).map(({ title }) => title)).toEqual(['Sample ticket 1', FOG]);
+    expect((await store.getMap(project)).fog).toEqual([]);
+  });
+
+  it('cancelled after a refusal, the next "Make it a ticket" on that topic finishes it without a form or a second ticket', async () => {
+    const { store, project, page, ticketsOpens, open } = await app();
+    await settledOne(store, project);
+    await open();
+    vi.spyOn(store, 'updateMap').mockRejectedValueOnce(refused());
+    await click(rowOfLine(page(), 'Fog', FOG), 'Make it a ticket');
+    await click(page().querySelector('.tk-form') as HTMLElement, 'Add ticket');
+    await click(page().querySelector('.tk-form') as HTMLElement, 'Cancel');
+
+    await click(rowOfLine(page(), 'Fog', FOG), 'Make it a ticket');
+
+    await vi.waitFor(() => expect(ticketsOpens).toHaveLength(1));
+    expect((await store.listTickets(project)).map(({ title }) => title)).toEqual(['Sample ticket 1', FOG]);
+    expect((await store.getMap(project)).fog).toEqual([]);
+  });
+
+  it('a ticket with the same title made on another laptop while the form was open is opened, and no second one is made', async () => {
+    const { store, project, page, ticketsOpens, open } = await app();
+    await settledOne(store, project);
+    await open();
+    await click(rowOfLine(page(), 'Fog', FOG), 'Make it a ticket');
+    const other = await store.createTicket(project, ticketInput(FOG));
+
+    await click(page().querySelector('.tk-form') as HTMLElement, 'Add ticket');
+
+    await vi.waitFor(() => expect(ticketsOpens).toEqual([{ project, ticket: String(other.id.number) }]));
+    expect((await store.listTickets(project)).map(({ title }) => title)).toEqual(['Sample ticket 1', FOG]);
+    expect((await store.getMap(project)).fog).toEqual([]);
+  });
+
+  it('"Leave out of scope" asks first, naming the topic, and Cancel changes nothing', async () => {
+    const { store, project, page, open } = await app();
+    await open();
+    const before = await store.getMap(project);
+
+    await click(rowOfLine(page(), 'Fog', FOG), 'Leave out of scope');
+    expect(text(confirmBox()?.querySelector('h3'))).toBe(`Leave “${FOG}” out of scope?`);
+    expect(text(confirmBox()?.querySelector('p'))).toBe('It moves from Fog to Out of scope, so the PRD will not cover it. You can bring it back at any time.');
+    expect(text(confirmBox()?.querySelector('label'))).toBe('Why it is left out (optional)');
+    (confirmBox()?.querySelector('input') as HTMLInputElement).value = 'a made-up reason';
+    await click(confirmBox() as HTMLElement, 'Cancel');
+
+    expect(confirmBox()).toBeNull();
+    expect(await store.getMap(project)).toEqual(before);
+    expect(lines(page(), 'Fog')).toEqual([FOG]);
+  });
+
+  it.each([
+    ['with a reason', '  a made-up reason  ', `${FOG} (left out: a made-up reason)`],
+    ['without one', '   ', FOG],
+  ])('left out %s, the topic moves under Out of scope, and the strip’s "Bring back" returns it to Fog', async (_case, why, line) => {
+    const { store, project, page, open } = await app();
+    await open();
+    const before = await store.getMap(project);
+
+    await leaveOut(page(), FOG, why);
+
+    expect(await store.getMap(project)).toMatchObject({ fog: [], outOfScope: ['Sample out-of-scope item 1', line] });
+    expect(rowOfLine(page(), 'Out of scope', line)).toBeDefined();
+    const strip = page().querySelector('.undo-strip') as HTMLElement;
+    expect(text(strip)).toBe(`“${FOG}” is left out of scope. Bring back ×`);
+    await click(strip, 'Bring back');
+
+    expect(await store.getMap(project)).toEqual(before);
+    expect(page().querySelector('.undo-strip')).toBeNull();
+    expect(lines(page(), 'Fog')).toEqual([FOG]);
+  });
+
+  it('the strip leaves by itself after ten seconds; the topic stays left out', async () => {
+    const { store, project, page, open } = await app();
+    await open();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    buttonNamed(rowOfLine(page(), 'Fog', FOG), 'Leave out of scope')?.click();
+    buttonNamed(confirmBox() as HTMLElement, 'Leave out of scope')?.click();
+    // The writes and reads settle with the clock stopped, so the strip's ten seconds start from the moment it shows.
+    for (let round = 0; round < 20 && page().querySelector('.undo-strip') === null; round += 1) await vi.advanceTimersByTimeAsync(0);
+    expect(page().querySelector('.undo-strip')).not.toBeNull();
+
+    await vi.advanceTimersByTimeAsync(LEFT_OUT_STRIP_MS - 1);
+    expect(page().querySelector('.undo-strip')).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(page().querySelector('.undo-strip')).toBeNull();
+    expect((await store.getMap(project)).outOfScope).toEqual(['Sample out-of-scope item 1', FOG]);
+  });
+
+  it('leaving the last fog topic out with every ticket settled starts the PRD writer once, even on a double press', async () => {
+    const { store, project, page, starts, open } = await app();
+    await settledOne(store, project);
+    await open();
+    const writes = vi.spyOn(store, 'updateMap');
+
+    // Two presses before the first box is answered open two boxes; both are confirmed.
+    await click(rowOfLine(page(), 'Fog', FOG), 'Leave out of scope');
+    await click(rowOfLine(page(), 'Fog', FOG), 'Leave out of scope');
+    for (const box of [...document.querySelectorAll<HTMLElement>('.modal[role="dialog"]')].reverse()) buttonNamed(box, 'Leave out of scope')?.click();
+    await vi.waitFor(() => expect(page().querySelector('.banner.ok')).not.toBeNull());
+    await settle();
+
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: PRD_COMMAND, title: PRD_WRITER_TITLE }]);
+    expect(await store.getMap(project)).toMatchObject({ fog: [], outOfScope: ['Sample out-of-scope item 1', FOG] });
+    expect(text(page().querySelector('.banner.ok'))).toBe(
+      'The map is done: the only ticket is settled and no fog is left. Grillo is writing the PRD now. Open the PRD writer Open the PRD',
+    );
+  });
+
+  it('a leave-out whose answer was lost says so, and "Try again" finishes it, writing nothing twice and starting the PRD writer once', async () => {
+    const { store, project, page, starts, open } = await app();
+    await settledOne(store, project);
+    await open();
+    answerLost(store, 'updateMap');
+
+    await leaveOut(page(), FOG, 'a made-up reason');
+
+    expect(text(failedNote(page()))).toBe('gh issue edit failed: HTTP 403: Resource not accessible by integration Try again');
+    expect(starts).toEqual([]);
+    const writes = vi.spyOn(store, 'updateMap');
+    writes.mockClear();
+    await click(failedNote(page()) as HTMLElement, 'Try again');
+
+    await vi.waitFor(() => expect(starts).toHaveLength(1));
+    expect(writes).not.toHaveBeenCalled();
+    expect(failedNote(page())).toBeNull();
+    expect(await store.getMap(project)).toMatchObject({ fog: [], outOfScope: ['Sample out-of-scope item 1', `${FOG} (left out: a made-up reason)`] });
+  });
+
+  it('a PRD writer that could not start says so, and "Try again" starts it once without writing the map again', async () => {
+    const { store, project, page, starts, open } = await app();
+    await settledOne(store, project);
+    await open();
+    vi.spyOn(store, 'openProjectFolder').mockRejectedValueOnce(new StoreError('backend', 'git pull failed: could not read from the remote'));
+
+    await leaveOut(page(), FOG, '');
+
+    expect(text(failedNote(page()))).toBe('The map is done, but Grillo could not start the PRD writer: git pull failed: could not read from the remote. Try again');
+    // The topic did leave Fog, so its strip offers the way back all the same.
+    expect(text(page().querySelector('.undo-strip'))).toBe(`“${FOG}” is left out of scope. Bring back ×`);
+    const writes = vi.spyOn(store, 'updateMap');
+    writes.mockClear();
+    const tryAgain = buttonNamed(failedNote(page()) as HTMLElement, 'Try again') as HTMLButtonElement;
+    tryAgain.click();
+    tryAgain.click();
+
+    await vi.waitFor(() => expect(starts).toHaveLength(1));
+    await settle();
+    expect(starts).toHaveLength(1);
+    expect(writes).not.toHaveBeenCalled();
+  });
+
+  it('"Bring back" on a left-out ticket reopens it as Free; on any other line it returns the line to Fog', async () => {
+    const { store, project, page, open } = await app({ noFog: true });
+    const ticket = await store.createTicket(project, ticketInput('Sample ticket 2'));
+    await store.claimTicket(ticket.id);
+    await closeAsOutOfScope(store, ticket, 'a made-up reason');
+    const line = `Sample ticket 2: a made-up reason (#${ticket.id.number})`;
+    await open();
+
+    await click(rowOfLine(page(), 'Out of scope', line), 'Bring back');
+    const now = await store.getTicket(ticket.id);
+    expect({ state: now.state, assignee: now.assignee }).toEqual({ state: 'open', assignee: null });
+    expect(await store.getMap(project)).toMatchObject({ fog: [], outOfScope: ['Sample out-of-scope item 1'] });
+
+    await click(rowOfLine(page(), 'Out of scope', 'Sample out-of-scope item 1'), 'Bring back');
+    expect(await store.getMap(project)).toMatchObject({ fog: ['Sample out-of-scope item 1'], outOfScope: [] });
+    expect(lines(page(), 'Fog')).toEqual(['Sample out-of-scope item 1']);
+  });
+
+  it('a topic another laptop took off since the page read it is refused in words, with nothing to try again', async () => {
+    const { store, project, page, open } = await app();
+    await open();
+    await store.updateMap(project, { fog: [], outOfScope: ['Sample out-of-scope item 1', `${FOG} (left out: another reason)`] });
+    const before = await store.getMap(project);
+
+    await leaveOut(page(), FOG, 'a made-up reason');
+
+    expect(text(failedNote(page()))).toBe(`“${FOG}” is no longer under Fog: the map changed since this page read it. Nothing was changed.`);
+    expect(buttonNamed(failedNote(page()) as HTMLElement, 'Try again')).toBeUndefined();
+    expect(await store.getMap(project)).toEqual(before);
+    expect(lines(page(), 'Out of scope')).toEqual(['Sample out-of-scope item 1', `${FOG} (left out: another reason)`]);
+  });
+
+  it('in a closed project every fog and Out of scope button keeps its place, greyed, naming one reason line', async () => {
+    const { store, project, page, open } = await app();
+    await settledOne(store, project);
+    await store.archiveProject(project);
+    await open();
+
+    const buttons = [...page().querySelectorAll<HTMLButtonElement>('.map-side button')];
+    expect(buttons.map((control) => control.getAttribute('aria-label'))).toEqual([
+      `Make it a ticket: ${FOG}`,
+      `Leave out of scope: ${FOG}`,
+      'Bring back: Sample out-of-scope item 1',
+    ]);
+    const reason = page().querySelectorAll('.reason');
+    expect(texts(reason)).toEqual(['Closed project. Reopen it to make changes.']);
+    for (const control of buttons) {
+      expect(control.disabled).toBe(true);
+      expect(control.getAttribute('aria-describedby')).toBe(reason[0].id);
+    }
   });
 });
 

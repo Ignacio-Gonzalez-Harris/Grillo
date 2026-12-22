@@ -26,6 +26,8 @@ export interface TicketForm {
 export interface TicketFormOptions {
   /** The ticket to edit, or null to add one. */
   ticket: Ticket | null;
+  /** What a new ticket's form starts with, such as a fog topic the Map makes a ticket; empty when left out. */
+  draft?: Pick<TicketFormValues, 'title' | 'questions'>;
   choices: readonly SubjectChoice[];
   onCancel(): void;
   onSave(): void;
@@ -68,12 +70,12 @@ export function ticketForm(options: TicketFormOptions): TicketForm {
 
   const title = el('input', '');
   title.type = 'text';
-  title.value = ticket?.title ?? '';
+  title.value = ticket?.title ?? options.draft?.title ?? '';
   title.required = true;
   const why = el('textarea', '');
   why.value = typeof ticket?.whyItMatters === 'string' ? ticket.whyItMatters : '';
   const questions = el('textarea', '');
-  questions.value = questionTexts(ticket).join('\n');
+  questions.value = ticket === null ? (options.draft?.questions ?? '') : questionTexts(ticket).join('\n');
   questions.required = true;
   const need = radioCards({
     legend: 'What does this ticket need?',

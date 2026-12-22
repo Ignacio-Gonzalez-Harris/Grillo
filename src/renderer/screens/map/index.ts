@@ -11,6 +11,7 @@ export const ownPageTitle = true;
 export function mount(el: HTMLElement, params: ScreenParams, shell: ShellContext): () => void {
   return mountMap(el, params, {
     store: createStoreClient(shell.grillo),
+    grillo: shell.grillo,
     navigate: shell.navigate,
     onAgentTabs: shell.onAgentTabs,
   });
