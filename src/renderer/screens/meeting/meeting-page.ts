@@ -255,7 +255,7 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
   }
 
   /** The bar's look and words for a meeting in this project (`here`) or another one. */
-  function barParts(state: SessionState | null, project: ProjectId): { look: string; words: Content[]; counts: boolean } {
+  function barParts(state: SessionState | null, project: ProjectId): { look: string; words: Content[]; counts: boolean; after?: Content[] } {
     const notRunning = { look: 'idle', words: [el('strong', '', ['Not recording']), ` · ${NOT_RUNNING}`], counts: false };
     const runningIn = meetingIn();
     if (runningIn === null) return notRunning;
@@ -267,7 +267,7 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
     }
     if (state.recordingState === 'recording') {
       const lead = here ? 'Recording' : 'Recording in another project';
-      return { look: 'rec', words: [el('strong', '', [lead]), ...where, ' · ', SOURCE_WORDS[state.source]], counts: true };
+      return { look: 'rec', words: [el('strong', '', [lead]), ...where, ...(here ? [] : [' ·'])], counts: true, after: [' · ', SOURCE_WORDS[state.source]] };
     }
     const why = state.recordingState === 'paused' ? 'paused' : state.stopReason === 'call' ? 'the call sound stopped' : 'the microphone stopped';
     const lead = here ? 'Not recording' : 'Not recording in another project';
@@ -275,7 +275,7 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
   }
 
   function sessionBar(project: ProjectId): HTMLElement {
-    const { look, words, counts } = barParts(controller.state(), project);
+    const { look, words, counts, after = [] } = barParts(controller.state(), project);
     const said = el('span', '', words);
     said.setAttribute('role', 'status');
     clock = counts ? el('span', 'clock', [clockText(controller.recordedMs())]) : null;
@@ -283,7 +283,7 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
     clock?.setAttribute('role', 'timer');
     const runningIn = meetingIn();
     const actions = runningIn === null ? [] : goTo(runningIn, runningIn === project ? GO_TO_OURS : GO_TO_THAT);
-    const bar = el('div', `banner session-bar ${look}`, [el('span', 'sdot'), el('div', 'fill', [el('p', '', [said, ...(clock ? [' ', clock] : [])])]), ...actions]);
+    const bar = el('div', `banner session-bar ${look}`, [el('span', 'sdot'), el('div', 'fill', [el('p', '', [said, ...(clock ? [' ', clock] : []), ...after])]), ...actions]);
     bar.querySelector('.sdot')?.setAttribute('aria-hidden', 'true');
     bar.setAttribute('role', 'group');
     bar.setAttribute('aria-label', 'Recording');

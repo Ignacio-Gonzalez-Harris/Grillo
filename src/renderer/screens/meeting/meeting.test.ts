@@ -1343,7 +1343,7 @@ describe('the Meeting page', () => {
 
     await click(navItem('Meeting'));
     expect(bar().classList.contains('rec')).toBe(true);
-    expect(text(bar().querySelector('.fill'))).toMatch(/^Recording · People in this room 00:\d\d$/);
+    expect(text(bar().querySelector('.fill'))).toMatch(/^Recording 00:\d\d · People in this room$/);
     const before = barSeconds();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(barSeconds()).toBeGreaterThanOrEqual(before + 60);
