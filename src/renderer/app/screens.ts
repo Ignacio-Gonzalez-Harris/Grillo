@@ -44,6 +44,12 @@ export interface ShellContext {
    * none. Optional as `setHeader` is.
    */
   back?: BackLink;
+  /**
+   * Tells the shell which ticket this screen has open now (its issue number), or null for none, when it opens one in place:
+   * Help names it and hands it to Support. Until the screen says, the `ticket` it was opened with counts; a call after the
+   * member left the screen is ignored. Optional as `setHeader` is.
+   */
+  showTicket?(ticket: number | null): void;
   /** Opens Help on "How Grillo works", beside the page. Optional as `setHeader` is. */
   openHelp?(): void;
   /**

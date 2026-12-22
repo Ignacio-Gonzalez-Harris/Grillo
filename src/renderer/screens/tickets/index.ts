@@ -17,5 +17,6 @@ export function mount(el: HTMLElement, params: ScreenParams, shell: ShellContext
     navigate: shell.navigate,
     onAgentTabs: shell.onAgentTabs,
     answering: ownTimeAgents,
+    showTicket: shell.showTicket,
   });
 }

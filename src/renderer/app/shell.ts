@@ -116,6 +116,8 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   let firstRun = false;
   /** What the open screen asked of the header, since it was opened. */
   let headerRequest: HeaderRequest | null = null;
+  /** The ticket the open screen said it has open since it was opened (null: none); undefined until it says. */
+  let ticketShown: number | null | undefined;
   /** Counts the screens opened, so a screen that has been left can no longer change the header. */
   let openedScreens = 0;
   let member: MemberFacts | null = null;
@@ -239,6 +241,10 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
       ...contextOf(screen),
       back: backLink(),
       openHelp: () => help.open('how-it-works'),
+      showTicket(ticket) {
+        if (opened !== openedScreens || disposed) return;
+        if (ticket === null || (Number.isInteger(ticket) && ticket > 0)) ticketShown = ticket;
+      },
       setHeader(request) {
         if (opened !== openedScreens || disposed) return;
         headerRequest = request;
@@ -364,13 +370,13 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   /** Where the member is, as Help tells the support agent: the open page, the project the header names and the open ticket. */
   function helpPlace(): HelpPlace {
     const { screenId, params } = current;
-    const ticket = params['ticket'] ?? '';
+    const openedWith = params['ticket'] ?? '';
     const named = headerVariant() === 'project' ? project : null;
     const visibility = named === null ? null : projectFacts.get(named).visibility;
     return {
       page: titleFor(screenId, params),
       project: named,
-      ticket: TICKET_NUMBER.test(ticket) ? Number(ticket) : null,
+      ticket: ticketShown !== undefined ? ticketShown : TICKET_NUMBER.test(openedWith) ? Number(openedWith) : null,
       closed: visibility === null ? null : visibility === 'closed',
     };
   }
@@ -385,6 +391,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     current = { screenId, params };
     openedScreens += 1;
     headerRequest = null;
+    ticketShown = undefined;
     if (screenId !== START_SCREEN) firstRun = false;
     awaitingFirstScreen = false;
     updatePopup.start();

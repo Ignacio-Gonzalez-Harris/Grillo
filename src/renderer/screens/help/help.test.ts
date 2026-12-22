@@ -236,8 +236,15 @@ describe('Help: the two text pages', () => {
     expect(meanings).toHaveLength(13);
     for (const meaning of meanings) expect(meaning.match(/[.!?]”?(\s|$)/g)).toHaveLength(1);
 
+    // As in the prototype, the way back stands above the page's title, on both text pages.
+    expect(panel()?.firstElementChild?.textContent).toBe('← All help');
+    inPanel('How Grillo works').click();
+    expect(panel()?.firstElementChild?.textContent).toBe('← All help');
+    expect(panel()?.querySelectorAll('.side-panel-head ~ * button.text-link')).toHaveLength(0);
+
     inPanel('← All help').click();
     expect(panelTitle()).toBe('Help');
+    expect(panel()?.firstElementChild?.classList.contains('side-panel-head')).toBe(true);
   });
 
   it('both open with the store unreachable, and the line about the project is left out', async () => {
@@ -287,6 +294,45 @@ describe('Help: the support agent and Settings', () => {
     expect(panel()).toBeNull();
     expect(support.mount).toHaveBeenCalledTimes(1);
     expect(support.mount.mock.calls[0][1]).toEqual({ project: PROJECT, page: 'Sample own-time', ticket: '7' });
+  });
+
+  it('names the ticket a page says it has open, over the one it was opened with, until the page says none or is left', async () => {
+    let context: ShellContext | undefined;
+    const tickets = screen('tickets', { mount: vi.fn((_el, _params, shellContext: ShellContext) => void (context = shellContext)) });
+    const support = screen('support-agent');
+    const root = start(registry(tickets, screen('map'), support), fakeGrillo().grillo);
+    const pageContext = (): ShellContext => {
+      if (!context) throw new Error('The page was not opened');
+      return context;
+    };
+
+    // Opened on ticket 8, then the page opens ticket 7 in place.
+    shell?.navigate('tickets', { project: PROJECT, ticket: '8' });
+    pageContext().showTicket?.(7);
+    pressHelp(root);
+    await vi.waitFor(() => expect(askLines()[1]).toBe('It will know you are on Sample tickets, looking at “Who may cancel a booking?”.'));
+    inPanel('Ask a question').click();
+    expect(support.mount.mock.calls[0][1]).toEqual({ project: PROJECT, page: 'Sample tickets', ticket: '7' });
+
+    // Opened on no ticket, the page opens its first one by itself.
+    shell?.navigate('tickets', { project: PROJECT });
+    const opened = pageContext();
+    opened.showTicket?.(9);
+    pressHelp(root);
+    expect(askLines()[1]).toMatch(/^It will know you are on Sample tickets, looking at (ticket 9|“Booking for someone else”)\.$/);
+    helpButton(root).click();
+
+    // The page has no ticket open any more.
+    opened.showTicket?.(null);
+    pressHelp(root);
+    expect(askLines()[1]).toBe('It will know you are on Sample tickets.');
+    helpButton(root).click();
+
+    // A page that was left cannot name a ticket on the next one.
+    shell?.navigate('map', { project: PROJECT });
+    opened.showTicket?.(9);
+    pressHelp(root);
+    expect(askLines()[1]).toBe('It will know you are on Sample map.');
   });
 
   it('names the page only when no ticket is open, and the ticket by number while its title cannot be read', async () => {

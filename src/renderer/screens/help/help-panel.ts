@@ -196,7 +196,6 @@ export function createHelp(options: HelpOptions): Help {
     const note = live('div', ['note', 'standing'], standing);
     note.setAttribute('role', 'status');
     return [
-      backToEntries(),
       element('p', [], [HOW_IT_WORKS_INTRO]),
       steps,
       note,
@@ -206,7 +205,7 @@ export function createHelp(options: HelpOptions): Help {
 
   function wordsPage(): Content {
     const glossary = element('dl', ['glossary'], GLOSSARY.flatMap(([word, meaning]) => [element('dt', [], [word]), element('dd', [], [meaning])]));
-    return [backToEntries(), glossary, actionRow([button(HOW_IT_WORKS_TITLE, { onClick: () => show('how-it-works') }), button(ASK_TITLE, { onClick: askSupport })])];
+    return [glossary, actionRow([button(HOW_IT_WORKS_TITLE, { onClick: () => show('how-it-works') }), button(ASK_TITLE, { onClick: askSupport })])];
   }
 
   const PAGES: Record<HelpPage, { title: string; body: () => Content }> = {
@@ -241,6 +240,8 @@ export function createHelp(options: HelpOptions): Help {
       switching = false;
     }
     handle.root.classList.add('help-panel');
+    // As in the prototype, the way back from a text page stands above its title.
+    if (page !== 'entries') handle.root.prepend(backToEntries());
     unpin = pinBeside(handle.root, options.beside);
     panel = handle;
   }

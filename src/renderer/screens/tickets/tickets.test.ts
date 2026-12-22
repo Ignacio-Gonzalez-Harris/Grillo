@@ -452,6 +452,27 @@ describe('the tickets screen: the own list', () => {
     expect(heading(content())[0]).toBe('Sample ticket 4');
   });
 
+  it('tells Help which ticket is open: the one it opened by itself, then one picked in the list', async () => {
+    const { store, project, content, open } = await app();
+    await ownList(store, project);
+    await open({ project });
+    const helpSays = async (): Promise<string> => {
+      const help = [...document.querySelectorAll<HTMLButtonElement>('header button')].find((candidate) => text(candidate) === 'Help');
+      help?.click();
+      await settle();
+      const line = text(document.querySelectorAll('.help-panel .help-entry.ask p')[1]);
+      help?.click();
+      return line;
+    };
+
+    const first = heading(content())[0];
+    expect(await helpSays()).toBe(`It will know you are on Tickets, looking at “${first}”.`);
+
+    const other = first === 'Sample ticket 4' ? 'Sample ticket 5' : 'Sample ticket 4';
+    await openTicket(content(), other);
+    expect(await helpSays()).toBe(`It will know you are on Tickets, looking at “${other}”.`);
+  });
+
   it('flags a ticket the store could not read in the list and on its card, with the reason and nothing to act on', async () => {
     const { store, project, content, open } = await app();
     const tickets = await ownList(store, project);

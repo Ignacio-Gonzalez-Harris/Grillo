@@ -1432,7 +1432,8 @@ was: it is not drawn again and keeps its scroll place. Focus moves into the pane
 and focus goes back to Help. Opening another page closes it.
 
 - **Ask the support agent**, with the panel's one highlighted button **Ask a question**. It says which page the agent
-  will know you are on, and the ticket when the page was opened on one ("looking at “Who may cancel a booking?”", or
+  will know you are on, and the ticket open there: the one open on Tickets, including one it opened by itself or one
+  picked in its list, or the one a page was opened on ("looking at “Who may cancel a booking?”", or
   "looking at ticket 7" while the title cannot be read). Ask a question closes Help and opens Support the way the
   Support tab does, handing over the project, the page and the ticket (`{ project, page, ticket }`). On a closed project
   it says the project is closed and Support can still answer, because it only reads.
