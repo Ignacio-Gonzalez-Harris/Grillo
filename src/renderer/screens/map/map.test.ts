@@ -177,7 +177,8 @@ const rowOf = (page: HTMLElement, who: string) => whoRows(page).find((row) => te
 
 /**
  * One ticket in every state that counts, and two that do not: 1 settled, 2 with someone (Ada took hers two days ago,
- * Ada sent Ben his yesterday), 1 free, 1 waiting on the free one, 1 left out of scope and 1 merged.
+ * Ada sent Ben his yesterday), 1 free, 1 waiting on the free one, 2 left out of scope (the reasons typed with spaces
+ * around them, one of nothing but spaces, as the Tickets box passes them) and 1 merged.
  */
 async function everyKind(store: MemoryStore, project: string, clock: { now: Date }) {
   const settled = await store.createTicket(project, ticketInput('Sample ticket 1'));
@@ -187,6 +188,7 @@ async function everyKind(store: MemoryStore, project: string, clock: { now: Date
   const waiting = await store.createTicket(project, ticketInput('Sample ticket 5', { blockers: [free.id.number] }));
   const leftOut = await store.createTicket(project, ticketInput('Sample ticket 6'));
   const merged = await store.createTicket(project, ticketInput('Sample ticket 7'));
+  const leftOutWithoutWhy = await store.createTicket(project, ticketInput('Sample ticket 8'));
   await store.createDecision(settled.id, { text: 'Sample decision.', gist: 'sample decision gist, one line.', sources: [], via: null });
   await store.closeTicket(settled.id);
   clock.now = daysBefore(2);
@@ -194,9 +196,10 @@ async function everyKind(store: MemoryStore, project: string, clock: { now: Date
   clock.now = daysBefore(1);
   await store.sendTicket(bens.id, 'ben-example');
   clock.now = NOW;
-  await closeAsOutOfScope(store, leftOut, 'a made-up reason');
+  await closeAsOutOfScope(store, leftOut, '  a made-up reason  ');
+  await closeAsOutOfScope(store, leftOutWithoutWhy, '   ');
   await store.mergeTicket(merged.id, free.id);
-  return { settled, mine, bens, free, waiting };
+  return { settled, mine, bens, free, waiting, leftOut, leftOutWithoutWhy };
 }
 
 describe('the Map: where the project stands', () => {
@@ -223,7 +226,7 @@ describe('the Map: where the project stands', () => {
 
   it('the four parts of the bar add up to the tickets that count: left-out and merged tickets are not counted', async () => {
     const { store, project, clock, page, open } = await app();
-    await everyKind(store, project, clock);
+    const { leftOut, leftOutWithoutWhy } = await everyKind(store, project, clock);
     pageReadsAtNow();
     await open();
 
@@ -241,6 +244,12 @@ describe('the Map: where the project stands', () => {
     // A merge writes a line on the map pointing at the other ticket: it is no decision, so Settled leaves it out too.
     expect(text(card(page(), 'Settled')?.querySelector('h3'))).toBe('Settled (1)');
     expect(lines(page(), 'Settled')).toEqual(['Sample ticket 1 sample decision gist, one line. today']);
+    // Each left-out ticket has its line under Out of scope, the reason trimmed and a reason of only spaces left off.
+    expect(lines(page(), 'Out of scope')).toEqual([
+      'Sample out-of-scope item 1',
+      `Sample ticket 6: a made-up reason (#${leftOut.id.number})`,
+      `Sample ticket 8 (#${leftOutWithoutWhy.id.number})`,
+    ]);
   });
 
   it('each part of the legend opens Tickets with the matching filter', async () => {
@@ -256,7 +265,7 @@ describe('the Map: where the project stands', () => {
       { project, settled: '1' },
       { project, who: 'me,ben-example' },
       { project, who: 'nobody' },
-      { project, waiting: '1' },
+      { project, who: 'nobody', waiting: '1' },
     ]);
   });
 
@@ -292,7 +301,7 @@ describe('the Map: where the project stands', () => {
       { project, who: 'me' },
       { project, who: 'ben-example' },
       { project, who: 'nobody' },
-      { project, waiting: '1' },
+      { project, who: 'nobody', waiting: '1' },
     ]);
     expect(peopleOpens).toEqual([{ project }]);
   });

@@ -73,7 +73,8 @@ export function partFilter(kind: PartKind, standing: Standing, member: Member): 
     case 'free':
       return { who: WHO_NOBODY };
     case 'waiting':
-      return { waiting: '1' };
+      // Waiting alone would also keep a waiting ticket somebody holds, which the bar counts as with someone.
+      return { who: WHO_NOBODY, waiting: '1' };
   }
 }
 

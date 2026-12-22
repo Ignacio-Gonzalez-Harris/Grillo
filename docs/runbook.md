@@ -619,8 +619,8 @@ The Map changes nothing: tickets are added, sorted, edited, merged and left out 
 - **Progress to the PRD:** "12 of 30 tickets settled", a bar in four parts (settled, with someone, free, waiting on
   another ticket) and the same parts in words under it. A ticket left out of scope or merged into another is not
   counted, so the four parts always add up to the total. Each part opens Tickets already filtered: settled unfolds the
-  Settled group, "with someone" picks the people who hold them, "free" picks Nobody, and "waiting" the tickets that wait
-  for another. Under it: the fog count and the rule "Grillo writes the PRD by itself when every ticket is settled and
+  Settled group, "with someone" picks the people who hold them, "free" picks Nobody, and "waiting" picks Nobody and
+  the tickets that wait for another. Under it: the fog count and the rule "Grillo writes the PRD by itself when every ticket is settled and
   no fog is left".
 - **Settled, Fog and Out of scope** each show a count, one line saying what they hold, and a line of their own when
   empty. Settled shows the five newest lines, each with the day it was settled ("today", "3 days ago", the day itself
@@ -629,7 +629,7 @@ The Map changes nothing: tickets are added, sorted, edited, merged and left out 
 - **Who has what:** one row per member (you marked "You", someone invited and not joined yet marked so) with their
   subjects, how many open tickets they have and how long the oldest has been with them ("· sent by you" when somebody
   else gave it to them), then "Nobody yet" with the free tickets and those waiting on another. Every count opens
-  Tickets filtered on that person, on Nobody, or on waiting. An agent works under its owner's name, so it has no row.
+  Tickets filtered on that person, on Nobody, or on Nobody and waiting. An agent works under its owner's name, so it has no row.
   With nothing open the card says "Nobody has a ticket right now: all 30 are settled."
 - **A banner only when the whole project needs saying:** every ticket settled with fog left ("… so the PRD is not
   written yet", and Fog is marked "Holds up the PRD"), or the map done, whose banner has **Open the PRD** as the one
@@ -2098,9 +2098,8 @@ whole list it belongs to:
 - **Projects page:** the project shows **Needs repair**, with the reason under Technical details (also when its project
   folder cannot be brought up to date with GitHub), and cannot be opened. Fix the file on GitHub, or the folder, then
   open the Projects page again: Open works once Grillo can read the project.
-- **Tickets:** the ticket sits in its own group on top, says in plain words what is wrong, and offers **Open on
-  GitHub**. Fix the issue on GitHub (one kind label, the sections as Grillo writes them, the comment header). Closing
-  or merging another ticket still reports success.
+- **Map:** the ticket still counts in Progress to the PRD, in the part its state and holder put it (settled, with
+  someone, free or waiting), so the four parts still add up.
 - **Tickets screen:** the ticket sits in **Needs repair** on top of the list, its row saying only "Can’t be read" (its
   subjects and what it needs could not be read). Its card says "Grillo cannot read this ticket. Someone changed it
   outside Grillo." and that your other tickets are fine; they all work as usual.
