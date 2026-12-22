@@ -1,0 +1,13 @@
+{
+  "run_id": "Grillo-20261222-025407-504a",
+  "issue": 310,
+  "title": "The project remembers whose answer it was and how a meeting ended",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 407,
+  "merged_at": "2026-12-22T03:23:39Z",
+  "merge_commit": "1c766a66acd8636361b70c4bb3614b5ba83823a4",
+  "seam": "src/main/store/",
+  "story": "Behind the scenes, the project can now remember whose answer an answer was (apart from who recorded it) and how a meeting ended: when, how long was recorded, which questions were answered or skipped, and which tickets were finished or left open. Nothing on screen changed yet; the meeting screens will show these facts in later stories. Answers and meetings saved before this still open as before, and a member on an older Grillo can still open a project that holds the new facts.",
+  "checks": [],
+  "no_qa_reason": "Store-format change only: no screen, command or flow a person can drive shows or writes the new facts until the meeting stories land."
+}

@@ -1,0 +1,56 @@
+{
+  "run_id": "Grillo-20261222-025407-504a",
+  "issue": 310,
+  "title": "The project remembers whose answer it was and how a meeting ended",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T02:54:07Z",
+  "finished_at": "2026-12-22T03:23:47Z",
+  "outcome": "merged",
+  "pr": 407,
+  "summary": "Behind the scenes the project can remember whose answer an answer was and how a meeting ended (when, how long was recorded, which questions were answered or skipped, which tickets were finished or left open), stored as marked comment lines an older Grillo can still read.",
+  "agents": [
+    {
+      "name": "dev-310",
+      "model": "opus",
+      "tokens_total": 303159,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-310-r1",
+      "model": "opus",
+      "tokens_total": 200799,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-310-r2",
+      "model": "opus",
+      "tokens_total": 120302,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1078,
+    "review_seconds": 624,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "the decided format (new header lines) could not be built: the reader on develop refuses extra header lines, so the story fell back to marked comment lines '[//]: # (grillo:…)' as its acceptance criteria allowed; the decision record docs/ADRs/adr-ux-redesign.md section 10 still says 'header lines' and 'minutes recorded' and needs a person to correct it"
+  ],
+  "lessons_learned": [
+    "A store-format story should start with a test that feeds the new format to the unchanged reader: here it showed at once that header lines would break older versions."
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/main/store/github/issues/",
+      "what": "When a later story fills the answer-from line, a Grillo from before issue #310 shows it as the first line of the answer (own-time box, outcome card) and uses it as the gist of a decision built by the form; the grillo-prd skill reads the raw comment and would copy the line into the audit appendix as part of the answer's words.",
+      "why": "Nothing writes the line yet; the story that adds the writer must handle older versions and teach the PRD skill.",
+      "owner": "the meeting story that writes answer-from"
+    }
+  ]
+}
