@@ -740,6 +740,13 @@ Each agent shows in its own tab: click the agent's name in the row of agent tabs
   - **New output takes the agent back to Working** and Grillo deletes the file, so the agent has to say "finished"
     again for the work that followed. If a finished agent reads "Needs you" after you typed into it or its terminal
     redrew, that is this rule at work: nothing is lost, and a wrong "Needs you" only costs a glance.
+- **What each agent changed:** an agent that saves a source, records or changes an answer (any skill, through the
+  engine's `record-answer.md`), or, as the filing agent, opens a ticket, adds a question or changes a fog line, adds
+  one line for it to `.git/grillo-agents/<agent id>/changes` in the project folder. Grillo reads the file each time
+  the agent goes quiet and keeps the list for the screens; no screen shows it yet. It holds only what the agent
+  reported. The file stays on this laptop (inside `.git`, so never committed or pushed) and is deleted when the agent
+  is closed, also when Grillo quits. A line Grillo cannot read is left out with a warning in the log naming the agent
+  and the line's number (`Grillo left out line 3 of the changes agent … reported: …`); the other lines still count.
 
 ### The agent tab
 

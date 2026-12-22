@@ -1,6 +1,9 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { basename, join, relative, sep } from 'node:path';
+import { readChangeLine } from '../../src/main/features/agent-changes/change-line';
+import { CHANGES_FILE } from '../../src/main/features/agent-changes/changes-file';
 import { AGENT_FILES_FOLDER, FINISHED_FILE, isAgentFolderName } from '../../src/main/features/agents/finished-file';
+import type { AgentChange } from '../../src/shared/agent-changes';
 import { StoreError } from '../../src/main/store/store';
 import {
   type IssueComment,
@@ -42,6 +45,7 @@ import type { Source, TicketKind, TicketState } from '../../src/main/store/types
 /** The folder that stands for the project folder's `.git` in a fixture. */
 export const FIXTURE_GIT_FOLDER = 'dot-git';
 const FINISHED_FILE_PATH = new RegExp(`^${FIXTURE_GIT_FOLDER}/${basename(AGENT_FILES_FOLDER)}/([^/]+)/${FINISHED_FILE}$`);
+const CHANGES_FILE_PATH = new RegExp(`^${FIXTURE_GIT_FOLDER}/${basename(AGENT_FILES_FOLDER)}/([^/]+)/${CHANGES_FILE}$`);
 
 /**
  * The agent whose finished file this is, when the fixture shows it at the path and in the shape Grillo reads
@@ -57,6 +61,36 @@ export function finishedAgentsIn(files: Record<string, string>): string[] {
   return Object.keys(files)
     .sort()
     .flatMap((path) => finishedAgentOf(path, files) ?? []);
+}
+
+/** The agent whose changes file this is, when the path is the one Grillo reads, in the folder of an id that may name one. */
+export function changesAgentOf(path: string): string | undefined {
+  const id = CHANGES_FILE_PATH.exec(path)?.[1];
+  return isAgentFolderName(id) ? id : undefined;
+}
+
+/**
+ * The changes each agent of a fixture reported, by agent id, each read by Grillo's own reader of a line
+ * (`resources/skills/README.md`, Agent-to-screen protocol). A line Grillo would leave out, or a line with no line break
+ * after it, breaks the fixture.
+ */
+export function agentChangesIn(files: Record<string, string>): Record<string, AgentChange[]> {
+  const found: Record<string, AgentChange[]> = {};
+  for (const path of Object.keys(files).sort()) {
+    const id = changesAgentOf(path);
+    if (id === undefined) continue;
+    const text = unixLines(files[path]);
+    if (!text.endsWith('\n')) fail(`the last line of ${path} has no line break, so Grillo would wait for it`);
+    found[id] = text
+      .slice(0, -1)
+      .split('\n')
+      .map((line, at) => {
+        const reading = readChangeLine(line);
+        if ('problem' in reading) fail(`line ${at + 1} of ${path} would be left out: ${reading.problem}`);
+        return reading.change;
+      });
+  }
+  return found;
 }
 
 /** The one error a malformed fixture raises. */

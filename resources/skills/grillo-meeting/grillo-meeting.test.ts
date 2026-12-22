@@ -769,7 +769,7 @@ describe('holding a ticket in a live session', () => {
     const questionFile = `${holds}/<session id>/<ticket number>/${QUESTION_FILE}`;
     const outcomeFile = `${holds}/<session id>/${OUTCOMES_FOLDER}/<agent id>`;
 
-    expect(rows.map((row) => row[0])).toEqual(['Question at hand', 'Outcomes', 'PRD writing progress', 'Finished']);
+    expect(rows.map((row) => row[0])).toEqual(['Question at hand', 'Outcomes', 'PRD writing progress', 'Finished', 'Changes']);
     expect(codeSpans(rows[0][1])).toEqual([questionFile]);
     expect(codeSpans(rows[0][3])).toEqual(expect.arrayContaining(['Q<ticket number>.<k>', '<n> of <m>']));
     // One command with no document a line could end: every line is an argument in single quotes of its own.

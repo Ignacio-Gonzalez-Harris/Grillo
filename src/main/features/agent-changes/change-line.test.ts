@@ -12,7 +12,7 @@ const SAMPLES: AgentChange[] = [
   { kind: 'fog-changed', ticket: null, question: null, source: null, before: 'Users and roles: guests', after: '', who: 'ben-example', at: '2026-10-26T10:09:00.000Z' },
 ];
 const ANSWER_CHANGED = SAMPLES[3];
-const lineOf = (fields: Record<string, unknown>): string => JSON.stringify(fields);
+const lineOf = (fields: object): string => JSON.stringify(fields);
 const problemOf = (line: string): string | undefined => {
   const reading = readChangeLine(line);
   return 'problem' in reading ? reading.problem : undefined;
@@ -70,6 +70,7 @@ describe('one line of an agent changes file', () => {
     ['who with a colon', { who: 'ben:example' }],
     ['who with a hash', { who: 'ben#example' }],
     ['who with an equals sign', { who: 'ben=example' }],
+    ['who in brackets', { who: '[ben-example]' }],
     ['who longer than any login', { who: 'b'.repeat(40) }],
     ['who missing', { who: null }],
     ['at with no time zone', { at: '2026-10-26T10:07:00.000' }],
