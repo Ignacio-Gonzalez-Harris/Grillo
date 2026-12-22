@@ -401,6 +401,85 @@ describe('agent runtime', () => {
         expect(existsSync(finishedFile)).toBe(false);
       });
 
+      /** A whole turn of real work: output that never pauses as long as WAITING_AFTER_MS, as Claude Code's spinner. */
+      function steadyTurn(pty: FakePty, says: () => { state: string }): string[] {
+        const seen: string[] = [];
+        for (let second = 0; second < 20; second += 1) {
+          pty.print(`Sample work, second ${second}.`);
+          vi.advanceTimersByTime(1000);
+          seen.push(says().state);
+        }
+        return seen;
+      }
+
+      it.each([
+        ['types a message and sends it', async (runtime: AgentRuntime, id: string) => runtime.keystrokes(id, 'Sample next request\r')],
+        ['sends a message', async (runtime: AgentRuntime, id: string) => {
+          const sent = runtime.send(id, 'Sample next request');
+          await vi.advanceTimersByTimeAsync(ECHO_WAIT_MS + ENTER_AFTER_QUIET_MS);
+          await sent;
+        }],
+        ['has Grillo type for them', async (runtime: AgentRuntime, id: string) => runtime.write(id, 'Sample control line\r')],
+      ])(
+        'works through the whole turn when the member %s and the terminal resizes before the first output comes back',
+        async (_what, act) => {
+          const { pty, says, sayFinished, goQuiet, finishedFile, runtime, id } = await agentIn();
+          pty.print(READY_PROMPT);
+          sayFinished();
+          goQuiet();
+          expect(says().state).toBe('finished');
+
+          await act(runtime, id);
+          // The agents row re-wraps, or the member opens the page: the open terminal resizes with nobody typing.
+          runtime.resize(id, 100, 40);
+
+          expect(new Set(steadyTurn(pty, says))).toEqual(new Set(['working']));
+          expect(existsSync(finishedFile)).toBe(false);
+          pty.print(READY_PROMPT);
+          goQuiet();
+          expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+        },
+      );
+
+      it('works through its first turn when its page opened during a slow start, and still owes the follow-up typed then', async () => {
+        const { pty, says, sayFinished, goQuiet, runtime, id } = await agentIn({ firstMessage: 'Sample first message' });
+        pty.echoTyping = true;
+        pty.print('Sample start-up banner.');
+        goQuiet();
+        expect(says().state).toBe('needs-you');
+
+        runtime.resize(id, 100, 40);
+        pty.print(REDRAW);
+        await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+        expect(pty.written).toEqual(['Sample first message', '\r']);
+
+        expect(new Set(steadyTurn(pty, says))).toEqual(new Set(['working']));
+        runtime.keystrokes(id, 'Sample follow-up\r');
+        pty.print('Sample answer still printing.');
+        sayFinished();
+        pty.print(READY_PROMPT);
+        goQuiet();
+
+        expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+      });
+
+      it('takes a resize after the turn that followed input, once the agent is quiet again, as a redraw again', async () => {
+        const { pty, says, sayFinished, goQuiet, runtime, id } = await agentIn();
+        pty.print(READY_PROMPT);
+        goQuiet();
+        runtime.keystrokes(id, 'Sample next request\r');
+        pty.print('Sample answer.');
+        sayFinished();
+        goQuiet();
+        expect(says().state).toBe('finished');
+
+        runtime.resize(id, 100, 40);
+        pty.print(REDRAW);
+        goQuiet();
+
+        expect(says()).toEqual({ state: 'finished', asks: undefined, waiting: true });
+      });
+
       it('keeps the redraw a redraw when only a focus report or an arrow key reaches it', async () => {
         const { pty, says, sayFinished, goQuiet, runtime, id } = await agentIn();
         pty.print(READY_PROMPT);

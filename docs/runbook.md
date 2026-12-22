@@ -779,7 +779,8 @@ Each agent has its own page: click its name on its chip in the agents row (see A
     agent's page for the first time, or resize the window. Until it is quiet again (3 seconds), that output changes
     nothing: a finished agent keeps reading "Finished" and keeps its file, a waiting one keeps reading "Needs you".
     Anything you type or press in its terminal (other than arrow and other navigation keys), a message you send, or text Grillo types for
-    you ends the redraw at once, so the output that follows is work as usual.
+    you (its first message included) ends the redraw at once, so the output that follows is work as usual. A resize that
+    comes after such input, before the agent has gone quiet again, starts no redraw at all: what it prints answers you.
 - **What each agent changed:** an agent that saves a source, records or changes an answer (any skill, through the
   engine's `record-answer.md`), or, as the filing agent, opens a ticket, adds a question or changes a fog line, adds
   one line for it to `.git/grillo-agents/<agent id>/changes` in the project folder. Grillo reads the file each time
