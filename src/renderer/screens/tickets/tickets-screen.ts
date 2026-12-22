@@ -149,6 +149,8 @@ interface Unfinished {
 interface LeftOut {
   ticket: number;
   title: string;
+  /** The list on show when it was left out: until a later read replaces it, the list cannot know it is left out. */
+  readBefore: TicketsView | null;
 }
 
 /** How an action reports a refusal. */
@@ -606,7 +608,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   function leaveOut(ticket: Ticket, why: string): Promise<void> {
     return act(async (project) => {
       const outcome = await closeAsOutOfScope(store, ticket, why);
-      leftOut = { ticket: ticket.id.number, title: ticket.title };
+      leftOut = { ticket: ticket.id.number, title: ticket.title, readBefore: phase.name === 'ready' ? phase.view : null };
       await afterClose(project, outcome);
     });
   }
@@ -1273,10 +1275,15 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   /**
    * Prototype state `undo-strip`: right after a ticket was left out, "“…” is left out of scope." with "Bring back" and ×
    * to hide it, above the list for the rest of the visit. A press that failed leaves it, so it can be pressed again.
+   * It shows only while the ticket is still left out (or no list was read since), or its own "Bring back" did not
+   * finish: a ticket somebody else brought back (and maybe took) never offers it, which would give their ticket back.
    */
   function leftOutStripOf(view: TicketsView): HTMLElement | null {
     if (leftOut === null) return null;
-    const { ticket, title } = leftOut;
+    const { ticket, title, readBefore } = leftOut;
+    const now = view.tickets.find(({ id }) => id.number === ticket);
+    const stillLeftOut = view === readBefore || (now !== undefined && isLeftOut(now, view.map));
+    if (!stillLeftOut && unfinished.get(ticket)?.label !== BRING_BACK_LABEL) return null;
     const host = el('div', '');
     const strip = openUndoStrip({
       within: host,

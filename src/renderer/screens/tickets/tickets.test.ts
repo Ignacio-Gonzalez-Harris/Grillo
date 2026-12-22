@@ -1531,6 +1531,26 @@ describe('the tickets screen: a way back for every ticket action', () => {
     expect(greyedWithReason(detailCard(content()), 'Reopen ticket')).toBe(CLOSED_REASON);
     expect((await store.getTicket(settled.id)).state).toBe('closed');
   });
+
+  it('a ticket somebody else brought back and took during the visit loses the strip, so nobody can take it from them', async () => {
+    const { store, project, grillo, ptys, content, open } = await app();
+    const ticket = await store.createTicket(project, ticketInput(TICKET));
+    await open({ project, ticket: String(ticket.id.number) });
+    await fromMenu(content(), 'Leave out of scope…');
+    await click(confirmBox() as HTMLElement, 'Leave out of scope');
+    await vi.waitFor(() => expect(stripOf(content())).not.toBeNull());
+
+    await store.reopenTicket(ticket.id);
+    await store.sendTicket(ticket.id, 'ben-example');
+    // Any agent that goes quiet has the page read the list again.
+    await grillo.invoke('agents:start', { kind: 'grilling', folder: FOLDER, firstMessage: 'Sample message.', title: 'Sample tab' });
+    vi.useFakeTimers();
+    await agentGoesQuiet(ptys[0]);
+
+    await vi.waitFor(() => expect(heading(content())).toEqual([TICKET, 'With ben-example']));
+    expect(stripOf(content())).toBeNull();
+    expect((await store.getTicket(ticket.id)).assignee).toBe('ben-example');
+  });
 });
 
 describe('the tickets screen: adding and editing a ticket in one plain form', () => {
