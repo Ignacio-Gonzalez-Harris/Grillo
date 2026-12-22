@@ -380,7 +380,10 @@ describe('PRD page: statements without a source', () => {
       `“${STATEMENT_TWO}” | In Sample section 2`,
     ]);
 
-    await openVersion(content(), 1);
+    // A latest version with no "no source" mark and no score: neither the strip nor the list is drawn.
+    await store.createPrdVersion(PROJECT, V1);
+    shellNavigateAgain();
+    await vi.waitFor(() => expect(text(titleRow(content()))).toContain('Version 3 · latest'));
     expect([strip(content()), list(content())]).toEqual([null, null]);
   });
 });
