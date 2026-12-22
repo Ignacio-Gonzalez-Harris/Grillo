@@ -3,9 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { registerAgentChannels } from '../../../main/features/agents/channels';
 import { FakePty } from '../../../main/features/agents/fake-pty';
 import { WAITING_AFTER_MS } from '../../../main/features/agents/runtime';
-import { createSliceBus } from '../../../main/features/audio/slices';
-import { registerSessionChannels } from '../../../main/features/session/channels';
-import { createSessionHost } from '../../../main/features/session/session';
 import { registerStoreIpc } from '../../../main/features/store/ipc';
 import { createMainIpc } from '../../../main/ipc/bridge';
 import { createFakeIpc } from '../../../main/ipc/fake-ipc';
@@ -19,12 +16,6 @@ import type { GrilloApi } from '../../../shared/ipc';
 import { StoreError } from '../../../shared/store';
 import { registerScreens, type ScreenModule } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
-import { FakeTerminalView } from '../../components/terminal/fake-terminal-view';
-import { createAgentTabs, type AgentTabs } from '../agent-tab/agent-tabs';
-import { registerTabPanels } from '../agent-tab/tab-panels';
-import { terminalPanel } from '../agent-tab/terminal-panel';
-import { MEETING_AGENT_TITLE, MEETING_COMMAND } from '../meeting/meeting-agents';
-import meetingTabPanels from '../meeting/tab-panel';
 import { PRD_COMMAND, PRD_WRITER_TITLE, TAGGING_COMMAND, TAGGING_TITLE } from './agents';
 import * as mapScreen from './index';
 import { readMapView } from './map-data';
@@ -59,8 +50,6 @@ interface Setup {
   writeOnly?: boolean;
   /** No fog line on the map. */
   noFog?: boolean;
-  /** The live session in main and the agent tab with the meeting screen's panels, as the app wires them. */
-  meeting?: boolean;
 }
 
 /**
@@ -71,7 +60,7 @@ async function app(setup: Setup = {}) {
   const fake = createFakeIpc();
   const ipc = createMainIpc(fake.main, () => [fake.window]);
   const ptys: FakePty[] = [];
-  const runtime = registerAgentChannels(ipc, {
+  registerAgentChannels(ipc, {
     findClaude: () => '/opt/made-up/bin/claude',
     shipSkills: async () => undefined,
     spawnPty: (file, args, spawnOptions) => {
@@ -83,11 +72,6 @@ async function app(setup: Setup = {}) {
   });
   const store: MemoryStore = createMemoryStore({ now: () => NOW });
   registerStoreIpc(ipc, store, createMemorySettings());
-  if (setup.meeting) {
-    registerSessionChannels(ipc, createSessionHost({ store, slices: createSliceBus(), transcriber: { transcribe: async () => '' }, agents: runtime }));
-    // The speech model stays in preparation: these tests never record.
-    ipc.handle('transcription:ensure-model', () => new Promise<void>(() => undefined));
-  }
 
   const bridge = createGrilloApi(fake.renderer);
   const starts: StartAgentRequest[] = [];
@@ -117,19 +101,6 @@ async function app(setup: Setup = {}) {
   const root = document.createElement('div');
   document.body.append(root);
   const screens: Record<string, ScreenModule> = { '/src/renderer/screens/map/index.ts': mapScreen as ScreenModule };
-  if (setup.meeting) {
-    let tabs: AgentTabs | undefined;
-    const panels = registerTabPanels({}, [terminalPanel(() => new FakeTerminalView()), ...meetingTabPanels]);
-    screens['/src/renderer/screens/agent-tab/index.ts'] = {
-      id: 'agent-tab',
-      title: 'Agent',
-      start(shellContext) {
-        tabs = createAgentTabs(shellContext, panels);
-        return () => tabs?.dispose();
-      },
-      mount: (el, params) => (tabs as AgentTabs).show(el, params['agentId'] ?? ''),
-    };
-  }
   shell = createShell(root, { grillo, screens: registerScreens(screens) });
 
   const content = () => root.querySelector('main') as HTMLElement;
@@ -265,75 +236,22 @@ describe('the map screen: tickets untagged', () => {
   });
 });
 
-describe('the map screen: starting a live meeting', () => {
-  const meetingPanel = () => document.querySelector<HTMLElement>('.agent-tab .meeting-panel');
+describe('the map screen: meetings start elsewhere', () => {
   const ticketsHead = (content: HTMLElement) => card(content, 'Tickets')?.querySelector('.row') as HTMLElement;
 
-  it('"Start meeting" sits beside Add ticket and Run tagging round, starts a meeting agent with /grillo-meeting and opens its tab on the meeting panel', async () => {
-    const { store, project, starts, content, open } = await app({ meeting: true });
+  // Starting a meeting, opening the running one and another project's meeting are the Meeting page's own
+  // (../meeting/meeting.test.ts, "the Meeting page").
+  it('has no "Start meeting": the Tickets card offers Add ticket and Run tagging round only, and no note about another meeting', async () => {
+    const { store, project, content, open } = await app();
     await sampleTickets(store, project);
     await open();
 
-    expect(texts(ticketsHead(content()).querySelectorAll('button'))).toEqual(['Add ticket', 'Run tagging round', 'Start meeting']);
-    expect(buttonNamed(content(), 'Start meeting')?.className).toBe(buttonNamed(content(), 'Add ticket')?.className);
-    await click(content(), 'Start meeting');
-
-    expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: MEETING_COMMAND, title: MEETING_AGENT_TITLE }]);
-    expect(document.querySelector('.tab.active')?.textContent).toContain(MEETING_AGENT_TITLE);
-    expect(meetingPanel()?.hidden).toBe(false);
-  });
-
-  it('opens the running meeting agent’s tab instead of starting a second one, and starts a new one once it has stopped', async () => {
-    const { store, project, grillo, starts, content, open } = await app({ meeting: true });
-    await sampleTickets(store, project);
-    await open();
-    await click(content(), 'Run tagging round');
-    await click(content(), 'Start meeting');
-    const [, meeting] = await grillo.invoke('agents:list', undefined);
-
-    await open();
-    await click(content(), 'Start meeting');
-
-    expect(starts.map(({ firstMessage }) => firstMessage)).toEqual([TAGGING_COMMAND, MEETING_COMMAND]);
-    expect(document.querySelector('.tab.active')?.textContent).toContain(MEETING_AGENT_TITLE);
-    expect(meetingPanel()?.hidden).toBe(false);
-
-    await grillo.invoke('agents:stop', { id: meeting.id });
-    await settle();
-    await open();
-    await click(content(), 'Start meeting');
-
-    expect(starts.map(({ firstMessage }) => firstMessage)).toEqual([TAGGING_COMMAND, MEETING_COMMAND, MEETING_COMMAND]);
-    expect(meetingPanel()?.hidden).toBe(false);
-  });
-
-  it("never opens another project's running meeting as this one's: it names that project and opens it only when asked", async () => {
-    const { store, project, starts, content, open } = await app({ meeting: true });
-    await sampleTickets(store, project);
-    const other = await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-2' } });
-    await store.createMap(other.id, { destination: 'A PRD for Sample project 2.', notes: '', fog: [], outOfScope: [] });
-    await store.createTicket(other.id, ticketInput('Sample ticket 9'));
-    await open();
-    await click(content(), 'Start meeting');
-
-    await open({ project: other.id });
-    await click(content(), 'Start meeting');
-
-    expect(starts.map(({ firstMessage }) => firstMessage)).toEqual([MEETING_COMMAND]);
-    expect(text(document.querySelector('nav [aria-current="page"]'))).toBe('Map');
-    const warning = ticketsHead(content()).parentElement?.querySelector('.note.warn');
-    expect(text(warning)).toBe(
-      `A live session of ${PROJECT} is running on this laptop, and Grillo runs one live session at a time. ` +
-        "To start one for this project, end that session first: type /exit in each of its grilling agent tabs, or quit Grillo.Open that session",
-    );
-
-    await click(content(), 'Open that session');
-
-    expect(document.querySelector('.tab.active')?.textContent).toContain(MEETING_AGENT_TITLE);
-    expect(meetingPanel()?.hidden).toBe(false);
-    expect(text(document.querySelector('.app-header .project-name'))).toBe((await store.getProject(PROJECT)).name);
+    expect(texts(ticketsHead(content()).querySelectorAll('button'))).toEqual(['Add ticket', 'Run tagging round']);
+    expect(buttonNamed(content(), 'Start meeting')).toBeUndefined();
+    expect(buttonNamed(content(), 'Open that session')).toBeUndefined();
   });
 });
+
 
 describe('the map screen: tagged and assigned, with sources', () => {
   async function tagged() {
@@ -625,7 +543,7 @@ describe('the map screen: closing and reopening the project', () => {
     expect((await store.getProject(project)).archived).toBe(false);
     expect(content().querySelector('.note.warn')).toBeNull();
     expect(buttonNamed(content(), 'Add ticket')?.disabled).toBe(false);
-    expect(buttonNamed(content(), 'Start meeting')?.disabled).toBe(false);
+    expect(buttonNamed(content(), 'Start meeting')).toBeUndefined();
   });
 
   it('greys out Close project with the reason when the member is not a repository admin', async () => {

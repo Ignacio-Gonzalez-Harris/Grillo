@@ -6,11 +6,7 @@
  *
  * A close or merge from here involves no agent, so a `mapDone` result starts the PRD writer (the map-done rule). The
  * screen reads the store afresh whenever an agent goes quiet, since agents change the map and tickets as they work.
- *
- * "Start meeting" starts the live session's meeting agent (`/grillo-meeting`, PRD 4.5) and opens its tab, where the
- * meeting panel shows; while this project's meeting agent runs it opens that agent's tab instead of starting a second.
- * The laptop runs one live session at a time, so while another project's runs it opens nothing: it names that project
- * and offers to open its session (prototype state `other-meeting`), so answers never land on the wrong project.
+ * A meeting starts from the Meeting page, never from here.
  */
 import './map.css';
 import type { Store } from '../../../main/store/store';
@@ -21,7 +17,6 @@ import { asSentence } from '../../../shared/store';
 import { AGENT_SCREEN, noProjectLine } from '../../app/navigation';
 import type { ScreenParams } from '../../app/screens';
 import { badge, button, dialog } from '../../theme/components';
-import { startMeetingAgent, type MeetingAgents } from '../meeting/meeting-agents';
 import { startPrdWriter, startTaggingRound } from './agents';
 import {
   addTicket,
@@ -67,8 +62,6 @@ export interface MapDeps {
   grillo: GrilloApi;
   navigate(screenId: string, params?: ScreenParams): void;
   onAgentTabs(listener: (agents: readonly AgentInfo[]) => void): Unsubscribe;
-  /** The live session's meeting agents, shared with the meeting panel on their tabs. */
-  meetingAgents: MeetingAgents;
 }
 
 const NO_PROJECT = noProjectLine('to see its map');
@@ -81,12 +74,6 @@ const CLOSE_CONSEQUENCE = 'It becomes read-only; you can reopen it.';
 const MAP_DONE = 'The map is done: no open tickets and no fog.';
 const WRITING_PRD = 'Grillo is writing the PRD now.';
 const TAGGING_STARTED = 'The tagging round runs in its own tab. The tags appear here when it finishes.';
-export function otherMeetingRunning(project: string): string {
-  return (
-    `A live session of ${project} is running on this laptop, and Grillo runs one live session at a time. ` +
-    "To start one for this project, end that session first: type /exit in each of its grilling agent tabs, or quit Grillo."
-  );
-}
 const RERUN_HINT = 'Rerun the tagging round when members join.';
 
 type Phase =
@@ -131,8 +118,6 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
   let taggingAgent: AgentId | null = null;
   let prdWriter: AgentId | null = null;
   let prdError: string | null = null;
-  /** Another project's meeting agent, found running when the member pressed Start meeting. */
-  let otherMeeting: { agentId: AgentId; project: string } | null = null;
 
   function set(next: Phase): void {
     if (disposed) return;
@@ -285,25 +270,6 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
     });
   }
 
-  /**
-   * Opens this project's running meeting agent, or starts one; while another project's runs, says so and opens
-   * nothing: one live session at a time on this laptop.
-   */
-  function startMeeting(): Promise<void> {
-    return act(async (project) => {
-      otherMeeting = null;
-      const running = [...waiting.keys()].find((agentId) => deps.meetingAgents.projectOf(agentId) !== undefined);
-      const runningFor = running === undefined ? undefined : deps.meetingAgents.projectOf(running);
-      if (running !== undefined && runningFor !== undefined && runningFor !== project) {
-        otherMeeting = { agentId: running, project: runningFor };
-        return;
-      }
-      const agentId =
-        running ?? (await startMeetingAgent(grillo, deps.meetingAgents, { project, folder: await projectFolder(store, project) }));
-      navigate(AGENT_SCREEN, { agentId });
-    });
-  }
-
   function setArchived(archived: boolean): Promise<void> {
     return act(async (project) => {
       await (archived ? store.archiveProject(project) : store.unarchiveProject(project));
@@ -424,18 +390,9 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
         }),
       );
     }
-    if (!archived) head.append(button('Start meeting', { disabled: busy, onClick: () => void startMeeting() }));
     const parts: HTMLElement[] = [head];
     if (archived) parts.push(el('p', 'reason', [ARCHIVED_REASON]));
     parts.push(...editorIn('tickets'));
-    if (otherMeeting !== null && waiting.has(otherMeeting.agentId)) {
-      const { agentId } = otherMeeting;
-      const openSession = button('Open that session', { small: true, onClick: () => navigate(AGENT_SCREEN, { agentId }) });
-      const warning = note([el('span', 'fill', [otherMeetingRunning(otherMeeting.project)]), openSession], 'warn');
-      warning.classList.add('row');
-      warning.setAttribute('role', 'status');
-      parts.push(warning);
-    }
     if (taggingAgent !== null) {
       const agentId = taggingAgent;
       const openAgent = button('Open the tagging round', { small: true, onClick: () => navigate(AGENT_SCREEN, { agentId }) });

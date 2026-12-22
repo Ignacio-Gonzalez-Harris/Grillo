@@ -1,0 +1,425 @@
+/**
+ * The Meeting page (prototype `screen-meeting`, states start-page, start-not-sorted, start-building, other-meeting and
+ * closed-project): with no meeting running in the project it says what a meeting is and offers one button to start
+ * one, and it always says why a meeting cannot start. Opened with `{ project: '<owner>/<repo>' }`, or with nothing for
+ * the project opened last on this laptop.
+ *
+ * The page holds nothing a meeting needs: the shell takes it down on every navigation, so the capture, the clocks and
+ * the meeting agents live in the meeting controller, and the page only shows them. "Start a meeting" opens the meeting
+ * agent's tab, starting the agent when none runs for this project, until the get-ready checklist takes its place.
+ */
+import './meeting.css';
+import type { Store } from '../../../main/store/store';
+import type { GrillingSession, ProjectId } from '../../../main/store/types';
+import type { AgentId, AgentInfo } from '../../../shared/agents';
+import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
+import type { SessionState } from '../../../shared/session';
+import { AGENT_SCREEN, noProjectLine } from '../../app/navigation';
+import type { ScreenParams } from '../../app/screens';
+import { button, pageTitle } from '../../theme/components';
+import { openConfirmBox } from '../../theme/overlays';
+import { startTaggingRound } from '../map/agents';
+import { projectFolder, projectFrom, readMapView, type MapView } from '../map/map-data';
+import { el, messageOf, note, type Content } from '../map/view';
+import type { MeetingController } from './meeting-controller';
+import { startMeetingAgent } from './meeting-agents';
+import {
+  BUILDING_REASON,
+  checkedMeetings,
+  CLOSED_REASON,
+  meetingRows,
+  notSorted,
+  otherMeetingReason,
+  startBlock,
+  ticketsBeingBuilt,
+  type StartBlock,
+} from './start-data';
+
+export interface MeetingPageDeps {
+  store: Store;
+  grillo: GrilloApi;
+  navigate(screenId: string, params?: ScreenParams): void;
+  onAgentTabs(listener: (agents: readonly AgentInfo[]) => void): Unsubscribe;
+  controller: MeetingController;
+}
+
+/** The Tickets page, where the sorting agent's work shows once it is started from here. */
+const TICKETS_SCREEN = 'tickets';
+
+export const PURPOSE = 'Answer the open questions together, in a room or on a call.';
+export const NOT_RUNNING = 'no meeting is running in this project';
+export const START_LABEL = 'Start a meeting';
+export const SORT_FIRST = 'Sort tickets by subject first';
+export const START_ANYWAY = 'Start anyway';
+export const WATCH = 'Watch it work';
+export const GO_TO_THAT = 'Go to that meeting';
+export const GO_TO_OURS = 'Go to the meeting';
+export const END_THAT = 'End that meeting…';
+export const NO_EARLIER = 'None yet. After a meeting, it is listed here with its date and the people who were there.';
+const NOT_SORTED_LEAD = 'The tickets are not sorted by subject yet.';
+const NOT_SORTED_WHY = 'Until they are, the meeting cannot pick the tickets that fit the people who are here.';
+const INTRO =
+  'Get the people who know into one room or onto one call. Grillo puts one question at a time on the screen, listens, ' +
+  'and writes down what you decide. A meeting works through the open tickets (a ticket is a group of questions on one ' +
+  'topic) that fit the people who are there.';
+const STEPS: ReadonlyArray<[lead: string, rest: string]> = [
+  ['You say who is here.', ' Grillo picks the tickets that fit them.'],
+  ['You read one line aloud', ' and everyone agrees to be recorded. Nothing is recorded before that.'],
+  ['You talk, Grillo writes.', ' For each question you press “Record this answer”, or you type the answer.'],
+  ['You end the meeting', ' and get a summary: what was answered and what is still open.'],
+];
+export const WHERE_IT_GOES = 'Sound is turned into text on this laptop and the sound is not kept. The text is saved in the project for its members.';
+const YOU_HOST = 'You host: this laptop listens and writes down what is said. Nothing is recorded before everyone agrees.';
+/** The recording sources in the words of the prototype's get-ready step. */
+const SOURCE_WORDS = { microphone: 'People in this room', call: 'People on a call' } as const;
+const SECOND_MS = 1000;
+const REASON_ID = 'meeting-start-why';
+
+const pad = (value: number) => String(value).padStart(2, '0');
+
+/** A recording clock: "08:15", and "1:02:03" past an hour. */
+export function clockText(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / SECOND_MS));
+  const hours = Math.floor(seconds / 3600);
+  const rest = `${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}`;
+  return hours > 0 ? `${hours}:${rest}` : rest;
+}
+
+/** "10:15", the laptop's time of an ISO moment. */
+function timeOf(moment: string | null): string {
+  const at = moment === null ? new Date(Number.NaN) : new Date(moment);
+  return Number.isNaN(at.getTime()) ? '' : `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+}
+
+interface Loaded {
+  project: ProjectId;
+  view: MapView;
+  /** The project's folder on this laptop; null when it could not be opened: then no agent of it is known. */
+  folder: string | null;
+  meetings: GrillingSession[];
+}
+
+type Phase = { name: 'loading' } | { name: 'failed'; message: string } | { name: 'ready'; loaded: Loaded };
+
+export function mountMeetingPage(container: HTMLElement, params: ScreenParams, deps: MeetingPageDeps): () => void {
+  const { store, grillo, navigate, controller } = deps;
+  const root = el('div', 'meeting-page stack');
+  container.replaceChildren(root);
+
+  let phase: Phase = { name: 'loading' };
+  let tabs: readonly AgentInfo[] = [];
+  let busy = false;
+  let disposed = false;
+  let advice = false;
+  let message: string | null = null;
+  /** The names of other projects, read when their meeting is found running. */
+  const names = new Map<ProjectId, string>();
+  let clock: HTMLElement | null = null;
+  let timer: ReturnType<typeof setInterval> | undefined;
+
+  // ---------- Reading ----------
+  async function read(project: ProjectId): Promise<Loaded> {
+    const [view, meetings, folder] = await Promise.all([
+      readMapView(store, project),
+      store.listSessions(project).then((value: unknown) => checkedMeetings(value, project)),
+      projectFolder(store, project).catch(() => null),
+    ]);
+    return { project, view, folder, meetings };
+  }
+
+  async function load(): Promise<void> {
+    try {
+      const project = await projectFrom(store, params);
+      if (project === null) {
+        set({ name: 'failed', message: noProjectLine('to hold a meeting') });
+        return;
+      }
+      set({ name: 'ready', loaded: await read(project) });
+    } catch (error) {
+      set({ name: 'failed', message: messageOf(error) });
+    }
+  }
+
+  async function refresh(): Promise<void> {
+    if (phase.name !== 'ready') return;
+    try {
+      set({ name: 'ready', loaded: await read(phase.loaded.project) });
+    } catch (error) {
+      console.warn('Grillo could not read the project again; the Meeting page shows what it read before.', error);
+    }
+  }
+
+  function set(next: Phase): void {
+    if (disposed) return;
+    phase = next;
+    draw();
+  }
+
+  /** The name a project goes by, read once; its `<owner>/<repo>` until then, and when it cannot be read. */
+  function nameOf(project: ProjectId): string {
+    if (!names.has(project)) {
+      names.set(project, project);
+      store.getProject(project).then(
+        (found) => {
+          if (typeof found?.name === 'string' && found.name !== '') {
+            names.set(project, found.name);
+            draw();
+          }
+        },
+        (error: unknown) => console.warn(`Grillo could not read the name of ${project}; the Meeting page names it by its repository.`, error),
+      );
+    }
+    return names.get(project) ?? project;
+  }
+
+  // ---------- What runs ----------
+  /** The project whose meeting runs on this laptop: the meeting main announced, else a meeting agent still running. */
+  function meetingIn(): ProjectId | null {
+    const state = controller.state();
+    if (state !== null) return state.project;
+    for (const tab of tabs) {
+      const project = controller.agents.projectOf(tab.id);
+      if (project !== undefined) return project;
+    }
+    return null;
+  }
+
+  /** The first running meeting agent of a project, whose tab "Go to" opens. */
+  function agentOf(project: ProjectId): AgentId | null {
+    const running = new Set(tabs.map(({ id }) => id));
+    return controller.agents.of(project).find((id) => running.has(id)) ?? null;
+  }
+
+  // ---------- Acting ----------
+  async function act(work: () => Promise<void>): Promise<void> {
+    if (busy) return;
+    busy = true;
+    message = null;
+    draw();
+    try {
+      await work();
+    } catch (error) {
+      message = messageOf(error);
+    } finally {
+      busy = false;
+      draw();
+    }
+  }
+
+  function pressStart(loaded: Loaded): void {
+    const running = agentOf(loaded.project);
+    if (running !== null) {
+      navigate(AGENT_SCREEN, { agentId: running });
+      return;
+    }
+    if (notSorted(loaded.view.tickets) && !advice) {
+      advice = true;
+      draw();
+      return;
+    }
+    void startMeeting(loaded.project);
+  }
+
+  /** For now the meeting agent's tab is the meeting; the get-ready checklist takes its place in a later story. */
+  function startMeeting(project: ProjectId): Promise<void> {
+    return act(async () => {
+      const folder = await projectFolder(store, project);
+      const agentId = await startMeetingAgent(grillo, controller.agents, { project, folder });
+      navigate(AGENT_SCREEN, { agentId });
+    });
+  }
+
+  function sortFirst(project: ProjectId): Promise<void> {
+    return act(async () => {
+      await startTaggingRound(grillo, await projectFolder(store, project));
+      advice = false;
+      navigate(TICKETS_SCREEN, { project });
+    });
+  }
+
+  function confirmEnd(project: ProjectId): void {
+    const name = nameOf(project);
+    openConfirmBox({
+      title: `End the meeting in ${name}?`,
+      text: `Recording stops and the meeting agents of ${name} are stopped. What was said so far stays in that project’s transcript.`,
+      confirmLabel: 'End that meeting',
+      danger: true,
+      onConfirm: () => void act(() => controller.endMeeting(grillo, project)),
+    });
+  }
+
+  // ---------- Drawing ----------
+  function goTo(project: ProjectId, label: string): HTMLButtonElement[] {
+    const agentId = agentOf(project);
+    return agentId === null ? [] : [button(label, { small: true, disabled: busy, onClick: () => navigate(AGENT_SCREEN, { agentId }) })];
+  }
+
+  /** The bar's look and words for a meeting in this project (`here`) or another one. */
+  function barParts(state: SessionState | null, project: ProjectId): { look: string; words: Content[]; counts: boolean } {
+    const notRunning = { look: 'idle', words: [el('strong', '', ['Not recording']), ` · ${NOT_RUNNING}`], counts: false };
+    const runningIn = meetingIn();
+    if (runningIn === null) return notRunning;
+    const here = runningIn === project;
+    const where = here ? [] : [` · ${nameOf(runningIn)}`];
+    if (state === null || state.project !== runningIn || state.recordingState === 'not-started') {
+      const lead = here ? 'Not recording' : 'A meeting is open in another project';
+      return { look: 'idle', words: [el('strong', '', [lead]), ...where, ...(here ? [' · a meeting is open in this project; nothing is recorded yet'] : [])], counts: false };
+    }
+    if (state.recordingState === 'recording') {
+      const lead = here ? 'Recording' : 'Recording in another project';
+      return { look: 'rec', words: [el('strong', '', [lead]), ...where, ' · ', SOURCE_WORDS[state.source]], counts: true };
+    }
+    const why = state.recordingState === 'paused' ? 'paused' : state.stopReason === 'call' ? 'the call sound stopped' : 'the microphone stopped';
+    const lead = here ? 'Not recording' : 'Not recording in another project';
+    return { look: 'stopped', words: [el('strong', '', [lead]), ...where, ` · ${why} at ${timeOf(state.recordingSince)} · recorded`], counts: true };
+  }
+
+  function sessionBar(project: ProjectId): HTMLElement {
+    const { look, words, counts } = barParts(controller.state(), project);
+    const said = el('span', '', words);
+    said.setAttribute('role', 'status');
+    clock = counts ? el('span', 'clock', [clockText(controller.recordedMs())]) : null;
+    clock?.setAttribute('title', 'Recorded so far');
+    clock?.setAttribute('role', 'timer');
+    const runningIn = meetingIn();
+    const actions = runningIn === null ? [] : goTo(runningIn, runningIn === project ? GO_TO_OURS : GO_TO_THAT);
+    const bar = el('div', `banner session-bar ${look}`, [el('span', 'sdot'), el('div', 'fill', [el('p', '', [said, ...(clock ? [' ', clock] : [])])]), ...actions]);
+    bar.querySelector('.sdot')?.setAttribute('aria-hidden', 'true');
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', 'Recording');
+    return bar;
+  }
+
+  function reasonLine(block: StartBlock): HTMLElement {
+    const reason = el('p', 'reason');
+    reason.id = REASON_ID;
+    if (block.kind === 'closed') reason.append(CLOSED_REASON);
+    else if (block.kind === 'other-meeting') reason.append(otherMeetingReason(nameOf(block.project)));
+    else {
+      reason.append(BUILDING_REASON);
+      const { agent } = block;
+      if (agent !== null) reason.append(' ', button(WATCH, { small: true, onClick: () => navigate(AGENT_SCREEN, { agentId: agent.id }) }));
+    }
+    return reason;
+  }
+
+  function adviceBanner(project: ProjectId): HTMLElement {
+    const band = el('div', 'banner warn', [
+      el('div', 'fill', [el('p', '', [el('strong', '', [NOT_SORTED_LEAD])]), el('p', '', [NOT_SORTED_WHY])]),
+      button(START_ANYWAY, { small: true, disabled: busy, onClick: () => void startMeeting(project) }),
+      button(SORT_FIRST, { small: true, variant: 'primary', disabled: busy, onClick: () => void sortFirst(project) }),
+    ]);
+    band.setAttribute('role', 'status');
+    return band;
+  }
+
+  function startCard(loaded: Loaded): HTMLElement {
+    const { project, view } = loaded;
+    const runningIn = meetingIn();
+    const block = startBlock({
+      archived: view.project.archived,
+      meetingIn: runningIn,
+      project,
+      building: ticketsBeingBuilt(view, tabs, loaded.folder),
+    });
+    const start = button(START_LABEL, { variant: 'primary', disabled: busy || block !== null, onClick: () => pressStart(loaded) });
+    if (block !== null) start.setAttribute('aria-describedby', REASON_ID);
+    const other = block?.kind === 'other-meeting' ? block.project : null;
+    const actions =
+      other === null
+        ? el('div', 'actions', [el('p', 'muted m0 start', [YOU_HOST]), start])
+        : el('div', 'actions', [button(END_THAT, { disabled: busy, onClick: () => confirmEnd(other) }), ...goTo(other, GO_TO_THAT), start]);
+    const steps = el(
+      'ol',
+      'start-steps',
+      STEPS.map(([lead, rest]) => el('li', '', [el('strong', '', [lead]), rest])),
+    );
+    return el('div', 'card stack', [
+      el('h3', 'm0', ['Answer together']),
+      el('p', 'm0', [INTRO]),
+      steps,
+      el('p', 'muted m0', [WHERE_IT_GOES]),
+      actions,
+      ...(block === null ? [] : [reasonLine(block)]),
+      ...(advice && block === null ? [adviceBanner(project)] : []),
+      ...(message === null ? [] : [note(message, 'err')]),
+    ]);
+  }
+
+  function earlierCard(loaded: Loaded): HTMLElement {
+    const state = controller.state();
+    const running = state !== null && state.project === loaded.project ? state.id : null;
+    const rows = meetingRows(loaded.meetings, loaded.view.project.members, running);
+    const body =
+      rows.length === 0
+        ? el('p', 'muted m0', [NO_EARLIER])
+        : el(
+            'ul',
+            'rows',
+            rows.map(({ title, people }) => el('li', '', [el('span', 'grow', [el('strong', '', [title]), el('br', ''), el('span', 'muted', [people])])])),
+          );
+    return el('div', 'card stack', [el('h3', 'm0', ['Earlier meetings']), body]);
+  }
+
+  function draw(): void {
+    if (disposed) return;
+    const head = pageTitle({ title: 'Meeting', sub: PURPOSE });
+    if (phase.name === 'loading') {
+      clock = null;
+      root.replaceChildren(head, el('p', 'muted', ['Reading the project…']));
+    } else if (phase.name === 'failed') {
+      clock = null;
+      root.replaceChildren(head, note(phase.message, 'err'));
+    } else {
+      const { loaded } = phase;
+      root.replaceChildren(head, sessionBar(loaded.project), startCard(loaded), earlierCard(loaded));
+    }
+    tickWhileCounting();
+  }
+
+  /** The bar's clock counts on each second while it shows a recording; the controller keeps the time itself. */
+  function tickWhileCounting(): void {
+    const counting = clock !== null && controller.state()?.recordingState === 'recording';
+    if (counting && timer === undefined) {
+      timer = setInterval(() => {
+        if (clock !== null) clock.textContent = clockText(controller.recordedMs());
+      }, SECOND_MS);
+    } else if (!counting && timer !== undefined) {
+      clearInterval(timer);
+      timer = undefined;
+    }
+  }
+
+  // ---------- Following ----------
+  let waiting = new Map<AgentId, boolean>();
+  const stopTabs = deps.onAgentTabs((list) => {
+    tabs = list.filter((candidate): candidate is AgentInfo => typeof candidate?.id === 'string');
+    const now = new Map(tabs.map((agent) => [agent.id, agent.waiting === true]));
+    // An agent that went quiet after working, or that stopped, may have built tickets, sorted them or ended a meeting.
+    const quieted = [...now].some(([id, isWaiting]) => isWaiting && waiting.get(id) === false) || [...waiting.keys()].some((id) => !now.has(id));
+    waiting = now;
+    if (quieted) void refresh();
+    else draw();
+  });
+  let meetingWas = controller.state()?.id ?? null;
+  const stopController = controller.onChange(() => {
+    const meetingNow = controller.state()?.id ?? null;
+    // A meeting that ended is an earlier one now.
+    if (meetingWas !== null && meetingNow === null) void refresh();
+    meetingWas = meetingNow;
+    draw();
+  });
+  const stopAgents = controller.agents.onChange(() => draw());
+
+  draw();
+  void load();
+
+  return () => {
+    disposed = true;
+    stopTabs();
+    stopController();
+    stopAgents();
+    if (timer !== undefined) clearInterval(timer);
+    timer = undefined;
+  };
+}

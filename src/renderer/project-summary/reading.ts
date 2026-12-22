@@ -131,7 +131,8 @@ function latestPrd(versions: readonly PrdVersion[], opened: number | null): Late
   };
 }
 
-function ticketsBuilt(view: MapView): TicketsBuilt {
+/** How far the tickets are built, as Home and the Meeting page tell the agent still building them. */
+export function ticketsBuilt(view: MapView): TicketsBuilt {
   if (engineBuilding(view)) return 'none';
   const untouched = view.tickets.every((ticket) => ticket.state === 'open' && ticket.assignee === null && !isTagged(ticket));
   return untouched ? 'untouched' : 'in-use';
