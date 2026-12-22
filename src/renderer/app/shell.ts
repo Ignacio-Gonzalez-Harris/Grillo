@@ -4,6 +4,10 @@ import type { GrilloApi } from '../../shared/ipc';
 import { glassPanel, pageTitle } from '../theme/components';
 import { createHeader, limitText } from './header';
 import { createProjectFactsReader, readMember, type MemberFacts } from './header-facts';
+import { createApprovalBanners } from './approval-banner';
+import { createClosedBanner } from './closed-banner';
+import { createRecordingBand } from './recording-band';
+import { createSessionNotices } from './session-notices';
 import { createNavPills } from './nav-pills';
 import { createNavRow } from './nav-row';
 import { createHelp, type HelpPlace } from '../screens/help/help-panel';
@@ -12,6 +16,7 @@ import {
   GENERIC_AGENT_SCREEN,
   isProjectPage,
   LANDING_SCREEN,
+  MEETING_SCREEN,
   PROJECT_ID,
   PROJECT_PAGES,
   PROJECT_SCREEN,
@@ -34,7 +39,6 @@ import {
 } from './screens';
 import { createAgentsRow, meetingView, type ActiveTab } from './agents-row';
 import { createNeedsYou, isNextWaitingKey } from './needs-you';
-import { createSaveNotice } from './save-notice';
 import { chooseStartScreen } from './start-up';
 import { createUpdatePopup } from './update-popup';
 
@@ -91,8 +95,9 @@ function emptyState(title: string): HTMLElement {
  * The frame every screen sits in: the app window with its header ("N need you" included), the navigation row of the
  * open project, the agents row, the page title row and the content area. Screens come from the registry; the agents
  * row shows every agent on this laptop, from the agent runtime's list (`agents:list`, then `agents:list-changed`), the
- * ones that ended by themselves (`agents:exited`) and who hears the meeting (`session:changed`). The update pop-up
- * covers the whole window when a newer version is found.
+ * ones that ended by themselves (`agents:exited`) and who hears the meeting (`session:changed`). The recording band sits
+ * above the header; the closed-project and approval banners sit under it. The update pop-up covers the whole window
+ * when a newer version is found.
  *
  * The first screen is chosen by `chooseStartScreen`. Any screen opened before that answer, such as a tab the member
  * pressed while the check runs, wins over it, so nobody is pulled off a screen they chose.
@@ -146,13 +151,29 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   const projectFacts = createProjectFactsReader(grillo, (answered) => {
     if (!disposed && answered === project) drawHeader();
   });
+  /** A project was closed or reopened: the header, the closed banner and the agents row read it again. */
+  const projectChanged = (changed: string): void => {
+    if (!disposed && PROJECT_ID.test(changed)) projectFacts.read(changed);
+  };
 
   const navigateOnProject = (screenId: string): void => navigate(screenId, project === null ? {} : { project });
-  // The pills read the running meeting; the agents row learns from the same reads who hears it.
+  // The recording band above the header, on every page but the meeting's own: the Meeting page, or the page of an agent that hears it.
+  const recordingBand = createRecordingBand({
+    openMeeting: (meetingProject) => navigate(MEETING_SCREEN, { project: meetingProject }),
+    onMeetingPage: ({ channels }) => {
+      if (navItemOf(current.screenId, screens.get(current.screenId)) === MEETING_SCREEN) return true;
+      const agentId = current.params['agentId'];
+      return current.screenId === AGENT_SCREEN && agentId !== undefined && channels.includes(agentId);
+    },
+  });
+  // The pills read the running meeting; the agents row and the recording band learn from the same reads.
   const navPills = createNavPills(
     grillo,
     () => drawNavRow(),
-    (state) => agentsRow.setMeeting(meetingView(state)),
+    (state) => {
+      agentsRow.setMeeting(meetingView(state));
+      recordingBand.setMeeting(state);
+    },
   );
   const navRow = createNavRow(
     [...PROJECT_PAGES.keys()].filter((page) => screens.has(page)),
@@ -171,11 +192,21 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   pageHead.className = 'page-head';
   const content = document.createElement('main');
   content.className = 'window-body';
-  // The save notices, the page title row and the page: Help opens over them on the right, and the page is never redrawn.
-  const saveNotice = createSaveNotice(grillo);
+  // The session's failure notes, the page title row and the page: Help opens over them on the right, and the page is never redrawn.
+  const sessionNotices = createSessionNotices(grillo);
   const pageArea = document.createElement('div');
   pageArea.className = 'page-area';
-  pageArea.append(saveNotice.root, pageHead, content);
+  pageArea.append(sessionNotices.root, pageHead, content);
+  // The closed-project and approval banners under the header.
+  // A project reopened from the banner is read again, and the open page, drawn for a closed project, loads again.
+  const closedBanner = createClosedBanner(grillo, (reopened) => {
+    projectChanged(reopened);
+    if (!disposed) refresh();
+  });
+  const approvalBanners = createApprovalBanners(grillo);
+  const shellBanners = document.createElement('div');
+  shellBanners.className = 'shell-banners';
+  shellBanners.append(closedBanner.root, approvalBanners.root);
   const help = createHelp({
     grillo,
     beside: pageArea,
@@ -189,10 +220,10 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   const updatePopup = createUpdatePopup({
     grillo,
     screenShowsOffer: () => current.screenId === SETUP_CHECK_SCREEN,
-    behind: [header.el, navRow.el, agentsRow.el, saveNotice.root, pageHead, content, pageArea],
+    behind: [recordingBand.root, header.el, shellBanners, navRow.el, agentsRow.el, sessionNotices.root, pageHead, content, pageArea],
   });
 
-  const appWindow = glassPanel([header.el, navRow.el, agentsRow.el, pageArea, updatePopup.root]);
+  const appWindow = glassPanel([recordingBand.root, header.el, shellBanners, navRow.el, agentsRow.el, pageArea, updatePopup.root]);
   appWindow.classList.add('window', 'overlay-host');
   const frame = document.createElement('div');
   frame.className = 'shell';
@@ -225,6 +256,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
       screenNamedProject = project === shown;
       drawHeader();
     },
+    projectChanged,
   };
 
   /** The context a screen starts with: the shell's, plus the pill of its own navigation item. */
@@ -323,6 +355,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     });
     agentsRow.el.hidden = WITHOUT_AGENTS_ROW.has(variant);
     agentsRow.setProject(project, facts?.visibility === 'closed');
+    closedBanner.show(variant === 'project' && project !== null && facts?.visibility === 'closed' ? { project, name: facts.name ?? project } : null);
     if (project !== null && pillsRead !== project && insideProject()) {
       pillsRead = project;
       navPills.read(project);
@@ -340,9 +373,11 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     });
   }
 
-  /** Opens the open page afresh, as it was opened, and reads the pills again. */
+  /** Opens the open page afresh, as it was opened, and reads the pills and the header's project facts again. */
   function refresh(): void {
     pillsRead = null;
+    // The header reads the project again too: someone else may have closed or reopened it meanwhile.
+    projectRead = null;
     navigate(current.screenId, current.params);
   }
 
@@ -420,6 +455,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     content.replaceChildren();
     agentsRow.setActive(activeTabFor(screenId, params));
     navRow.pageOpened();
+    recordingBand.pageOpened();
     if (isProjectPage(navItemOf(screenId, screens.get(screenId)))) pillsRead = null;
     drawHeader();
     readMemberOnce();
@@ -491,7 +527,9 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
       navRow.dispose();
       navPills.dispose();
       updatePopup.dispose();
-      saveNotice.dispose();
+      recordingBand.dispose();
+      approvalBanners.dispose();
+      sessionNotices.dispose();
       help.close();
       closeScreen?.();
       closeScreen = undefined;

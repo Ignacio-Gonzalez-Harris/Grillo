@@ -62,6 +62,8 @@ export interface MapDeps {
   grillo: GrilloApi;
   navigate(screenId: string, params?: ScreenParams): void;
   onAgentTabs(listener: (agents: readonly AgentInfo[]) => void): Unsubscribe;
+  /** Tells the shell the project was closed or reopened, so its header and banners read it again. */
+  projectChanged?(project: ProjectId): void;
 }
 
 const NO_PROJECT = noProjectLine('to see its map');
@@ -273,6 +275,7 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
   function setArchived(archived: boolean): Promise<void> {
     return act(async (project) => {
       await (archived ? store.archiveProject(project) : store.unarchiveProject(project));
+      deps.projectChanged?.(project);
       editor = null;
       await reload(project);
     });

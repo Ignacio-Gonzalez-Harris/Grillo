@@ -57,6 +57,11 @@ export interface ShellContext {
    * navigation row leaves out its item. Optional as `setHeader` is.
    */
   hasScreen?(screenId: string): boolean;
+  /**
+   * Tells the shell this project (`<owner>/<repo>`) was just closed or reopened: the header's pill, the closed-project
+   * banner and the agents row read it again. Optional as `setHeader` is.
+   */
+  projectChanged?(project: string): void;
 }
 
 /** A link back to an earlier page: its words, such as "← Map", and what it does. */

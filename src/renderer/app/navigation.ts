@@ -36,6 +36,9 @@ export const PROJECT_PAGES: ReadonlyMap<ProjectNavItem, string> = new Map([
   ['people', 'People'],
 ]);
 
+/** The Meeting page of the navigation row, where a running meeting shows its own bar. */
+export const MEETING_SCREEN: ProjectNavItem = 'meeting';
+
 export function isProjectPage(item: NavItem | undefined): item is ProjectNavItem {
   return (PROJECT_PAGES as ReadonlyMap<NavItem | undefined, string>).has(item);
 }
