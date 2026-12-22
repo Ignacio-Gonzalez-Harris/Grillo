@@ -1,0 +1,48 @@
+{
+  "run_id": "Grillo-20261222-162809-c423",
+  "issue": 300,
+  "title": "First start is a plain status list, 'Set up Grillo': what is connected and what to do",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T16:28:09Z",
+  "finished_at": "2026-12-22T17:01:19Z",
+  "outcome": "merged",
+  "pr": 423,
+  "summary": "The first start is a plain 'Set up Grillo' status list: Claude Code, GitHub and Git, each with its status in words and one help line when not fine; Open Grillo works only when all three were checked and fine; speech-to-text downloads by itself once they are; one error card for no internet or a failed check.",
+  "agents": [
+    {
+      "name": "dev-300",
+      "model": "opus",
+      "tokens_total": 330594,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-300-r1",
+      "model": "opus",
+      "tokens_total": 201365,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-300-r2",
+      "model": "opus",
+      "tokens_total": 191161,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1277,
+    "review_seconds": 639,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "The first version deleted six fail-closed parsing tests for code the page still uses, counting them as tests of the old screen; the reviewer caught it."
+  ],
+  "lessons_learned": [
+    "When a screen is rewritten, check each deleted test against the code it reaches, not the screen it was written for: a helper the new screen still uses keeps its tests."
+  ],
+  "deferred": []
+}

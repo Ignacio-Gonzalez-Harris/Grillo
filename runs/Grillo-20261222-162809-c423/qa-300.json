@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261222-162809-c423",
+  "issue": 300,
+  "title": "First start is a plain status list, 'Set up Grillo': what is connected and what to do",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 423,
+  "merged_at": "2026-12-22T17:01:10Z",
+  "merge_commit": "11b68752501279e33c0370d4c13d49201a1f6185",
+  "seam": "src/renderer/screens/setup-check/",
+  "story": "The first time Grillo opens, the page is now called 'Set up Grillo'. It shows three rows, Claude Code, GitHub and Git, each with its status in words and one help line under a row that is not fine. 'Open Grillo' only works once all three have a tick, and speech-to-text starts downloading by itself once they do. This replaces the old 'Setup check' with its GitHub account row, install steps, e-mail step and Continue button. Later starts now also need Git installed and GitHub reachable before they open Projects.",
+  "checks": [
+    {
+      "key": "setup-check/first-start-all-fine",
+      "criterion": "On a laptop where everything is fine, all three rows have a tick and Open Grillo stores set-up finished and opens the project list.",
+      "steps": "Start Grillo with an empty app data folder on a laptop with Claude Code and gh signed in and Git installed. Wait for the rows to fill in. Press Open Grillo.",
+      "expected": "The page 'Set up Grillo' appears under a header with only the logo and the name, and no navigation row. Each row shows a spinner and 'Checking…' at first. Then the rows read Connected, Connected ('Connected as <name> (<login>).') and Installed. The page says 'You are set up, <first name>. Next: accept your invitation or start a project.' Pressing Open Grillo opens Projects, and the next start goes straight to Projects."
+    },
+    {
+      "key": "setup-check/row-not-fine",
+      "criterion": "A row that is not fine has exactly one help line and no sign-in or install button, and Open Grillo stays greyed out with its reason.",
+      "steps": "Start Grillo with an empty app data folder and GH_CONFIG_DIR set to an empty folder, so gh is signed out.",
+      "expected": "The GitHub row reads 'Not connected' with one line: 'Open a terminal and run gh auth login --web, then press Check again.' Open Grillo is greyed out, with 'Open Grillo works when all three rows have a tick.' under it. The only buttons are Check again and Open Grillo."
+    },
+    {
+      "key": "setup-check/check-again-announces-change",
+      "criterion": "Check again runs the check again and announces a change of status once.",
+      "steps": "In the state above, set GH_CONFIG_DIR back to the real gh folder, restart Grillo on the same data folder, sign out of gh in a terminal, press Check again, sign back in, then press Check again.",
+      "expected": "While checking, the rows show spinners. After the last press, the line at the top changes to 'You are set up…' and Open Grillo works. A press that changes nothing shows no change line."
+    },
+    {
+      "key": "setup-check/no-internet",
+      "criterion": "With no internet there is exactly one error card with Try again, and every row reads Not checked.",
+      "steps": "Start Grillo with HTTPS_PROXY set to http://127.0.0.1:9, so gh cannot reach GitHub.",
+      "expected": "One card says 'No internet connection. Grillo needs it to check GitHub.' and 'Check the Wi-Fi or the network cable of this laptop, then try again.' It has Try again and folded Technical details with Copy. All three rows read 'Not checked', and Open Grillo is greyed out."
+    },
+    {
+      "key": "setup-check/speech-download",
+      "criterion": "Once all rows are fine the speech-to-text download starts without a press, a failed download offers Try again, and Open Grillo never waits for it.",
+      "steps": "Start Grillo with an empty app data folder on a laptop where all three rows are fine, adding the Electron switch --proxy-server=http://127.0.0.1:9 so the download fails. Press the speech card's Try again, then press Open Grillo.",
+      "expected": "Without any press, the card 'Speech-to-text could not be downloaded.' appears below the rows with Try again. Try again makes another attempt. Open Grillo opens Projects at once, even while the card is showing. With a working connection, a line 'Getting speech-to-text ready · N of 148 MB' with a progress bar shows instead."
+    }
+  ],
+  "no_qa_reason": null
+}
