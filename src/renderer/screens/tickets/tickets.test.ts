@@ -1692,9 +1692,14 @@ describe('the tickets screen: sorting the tickets by subject', () => {
       '3 tickets are sorted by subject. 2 fit your subjects (developer) or are open to anyone. 1 belongs to other people’s subjects.×',
     ]);
     expect(titleButtons(content())).toEqual(['Add ticket', 'Sort tickets by subject']);
+    // A filter that hides the fitting tickets is cleared, so the ticket it opens is in the list.
+    await tickFilter(content(), 'Needs', ['Research']);
+    expect(groups(content())).toEqual([]);
     await click(content(), 'See the ones that fit me');
     expect(heading(content())[0]).toBe('Sample ticket 2');
     expect(groups(content())[0]).toBe('Free, fits your subjects (2): Sample ticket 2, Sample ticket 3');
+    expect(text(filterChip(content(), 'Needs'))).toBe('Needs ▾');
+    expect(showing(content())).toBe('');
     await click(content(), '×');
     expect(banners(content())).toEqual([]);
   });
