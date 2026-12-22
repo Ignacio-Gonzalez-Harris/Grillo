@@ -1171,7 +1171,7 @@ describe('the Meeting page', () => {
   });
 
   it('with an open ticket not sorted by subject, Start a meeting advises sorting first; Start anyway starts the meeting agent and opens its tab', async () => {
-    const { grillo, meetingAgents, ptys } = await app();
+    const { grillo, meetingAgents, ptys, folder } = await app();
     await openMeeting();
 
     await click(startButton());
@@ -1185,6 +1185,10 @@ describe('the Meeting page', () => {
     showPromptAndTakeCommand(ptys.at(-1) as FakePty);
     await settle();
 
+    // The whole start request: a grilling agent in this project's own folder, named for the meeting, typing the command.
+    const [started] = await grillo.invoke('agents:list', undefined);
+    expect([started.kind, started.folder, started.title]).toEqual(['grilling', folder, MEETING_AGENT_TITLE]);
+    expect((ptys.at(-1) as FakePty).options.cwd).toBe(folder);
     expect(await agentTitles(grillo)).toEqual([MEETING_AGENT_TITLE]);
     expect((ptys.at(-1) as FakePty).written).toContain(MEETING_COMMAND);
     expect(meetingAgents.count()).toBe(1);
