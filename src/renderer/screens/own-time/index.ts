@@ -8,6 +8,8 @@ import { mountOwnTime } from './own-time';
 
 export const id = OWN_TIME_SCREEN;
 export const title = 'Own-time answering';
+/** The page draws its own title row: "← My tickets", the ticket's title and the switch between interview and form. */
+export const ownPageTitle = true;
 
 export function mount(el: HTMLElement, params: ScreenParams, shell: ShellContext): () => void {
   return mountOwnTime(el, params, {

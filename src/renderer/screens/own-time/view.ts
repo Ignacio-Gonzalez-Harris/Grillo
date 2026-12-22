@@ -42,7 +42,7 @@ function tagColour(domain: string): string {
   return `d${hash + 1}`;
 }
 
-function domainTags(ticket: Ticket): HTMLElement[] {
+export function domainTags(ticket: Ticket): HTMLElement[] {
   if (ticket.noDomain) return [el('span', 'tag none', ['no domain'])];
   return ticket.domains.map((domain) => el('span', `tag ${tagColour(domain)}`, [domain]));
 }

@@ -155,6 +155,32 @@ export async function saveAnswer(
   if (question.answer) await store.deleteAnswer(id, question.answer.id);
 }
 
+/**
+ * Saves an answer again after a save that failed, or whose outcome was not read back. It reads the store first: when
+ * the latest answer to the question already has these words, the earlier try got through, so nothing is written a
+ * second time; only the answer it was to replace (`replaced`) is deleted, if it is still there. Otherwise it saves as
+ * `saveAnswer` does, over the answer on record now.
+ */
+export async function saveAnswerAgain(
+  store: Store,
+  id: TicketId,
+  code: string,
+  text: string,
+  replaced: string | null,
+  options: SaveAnswerOptions = {},
+): Promise<void> {
+  const view = await readTicketView(store, id);
+  const onRecord = view.questions.find((question) => question.code === code)?.answer ?? null;
+  if (onRecord === null || onRecord.text.trim() !== text.trim()) {
+    await saveAnswer(store, view, code, text, options);
+    return;
+  }
+  if (replaced === null || replaced === onRecord.id) return;
+  const answers: unknown = await store.listAnswers(id);
+  if (!Array.isArray(answers)) unreadable(`the answers of ticket ${id.number}`);
+  if (answers.some((answer) => isAnswer(answer) && answer.id === replaced)) await store.deleteAnswer(id, replaced);
+}
+
 export type DoneResult =
   | { outcome: 'closed'; mapDone: boolean; view: TicketView }
   | { outcome: 'released'; view: TicketView };

@@ -1,32 +1,30 @@
 /**
- * Own-time answering (PRD section 4.4, section 5 screen 6; prototype `screen-own-time-answering`): the member answers
- * a ticket in a form, or starts a grilling agent for it, and presses Done. Opened with
- * `{ project: '<owner>/<repo>', ticket: '<issue number>' }`.
+ * Answering a ticket (PRD section 4.4, section 5 screen 6; prototype `screen-own-time-answering`): the member answers
+ * a ticket's questions in a form that saves by itself (form.ts), and leaves it by one of three named ways: Finish
+ * ticket, Continue later, or Hand back with its open questions. "Interview" starts a grilling agent for the ticket.
+ * Opened with `{ project: '<owner>/<repo>', ticket: '<issue number>' }`.
  *
- * In the form no agent is involved, so Done closes or releases the ticket itself and acts on `mapDone`. With a
- * grilling agent the agent tab hosts the agent, and its own-time panel (agent-panel.ts) only types `done`.
+ * A ticket that is with someone else, or closed, gets a plain state with a way on and no box to type in. On a project
+ * anyone can read, a warning stays on the page in every state.
+ *
+ * In the form no agent is involved, so Finish and Hand back close or release the ticket themselves and act on
+ * `mapDone`. While an agent this page started still answers the ticket, they type `done` into it instead (the map-done
+ * rule: one path per close, never both).
  */
 import './own-time.css';
 import type { Store } from '../../../main/store/store';
-import type { TicketId } from '../../../main/store/types';
+import type { Member, TicketId } from '../../../main/store/types';
 import type { AgentId } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
 import { AGENT_SCREEN } from '../../app/navigation';
 import type { ScreenParams } from '../../app/screens';
-import { badge, button } from '../../theme/components';
+import { badge, button, element, emptyState, errorCard, loadingLine, pageTitle, type Content } from '../../theme/components';
 import { DONE_SENT, sendDone, startAnsweringAgent, startPrdWriter, type OwnTimeAgents } from './agents';
-import {
-  finishTicket,
-  projectFolder,
-  readTicketView,
-  saveAnswer,
-  takeTicket,
-  ticketIdFrom,
-  type DoneResult,
-  type QuestionView,
-  type TicketView,
-} from './ticket';
-import { answeredBadge, closedOutcome, el, headingRow, messageOf, note, releasedOutcome, type AnswerWith } from './view';
+import { createAnswerForm, savesUnderway, type AnswerForm } from './form';
+import { aboutCard, alreadyClosed, answerSwitch, personNamed, readersSentence, readersWarning, withSomeoneElse, type Blocker, type Readers, type WaysOn } from './page';
+import { finishTicket, projectFolder, readTicketView, takeTicket, ticketIdFrom, type DoneResult, type TicketView } from './ticket';
+import { readUnsavedAnswers } from './unsaved-answers';
+import { closedOutcome, domainTags, messageOf, note, releasedOutcome } from './view';
 
 export interface OwnTimeDeps {
   store: Store;
@@ -36,26 +34,22 @@ export interface OwnTimeDeps {
   now?: () => Date;
 }
 
-const NO_TICKET = 'Open a ticket from the Tickets tab to answer it here.';
-const DONE_HINT = 'Done with open questions returns the ticket to the pool, unlocked.';
+const TICKETS_SCREEN = 'tickets';
+const MAP_SCREEN = 'map';
+const PAGE_NAME = 'Answering a ticket';
+const ABOUT_TICKETS = 'A ticket is a group of questions on one topic.';
 
 type Phase =
   | { name: 'loading' }
-  | { name: 'failed'; message: string }
-  | { name: 'unavailable'; message: string }
-  | { name: 'form'; view: TicketView }
+  | { name: 'no-ticket' }
+  | { name: 'failed'; error: unknown }
+  | { name: 'with-other'; view: TicketView }
+  | { name: 'closed'; view: TicketView }
+  | { name: 'form'; view: TicketView; form: AnswerForm; blockers: Blocker[] | null }
   | { name: 'done'; result: DoneResult; prdWriter: AgentId | null; prdError: string | null };
 
-/** Why a ticket cannot be answered here, or null when the member can answer it. */
-function unavailableReason(view: TicketView): string | null {
-  const { ticket, member } = view;
-  if (ticket.state === 'closed') return `${ticket.title} is closed: there is nothing left to answer.`;
-  const holder = ticket.assignee;
-  if (holder !== null && holder.toLowerCase() !== member.login.toLowerCase()) {
-    return `${ticket.title} is taken by ${holder}. Only they can answer it now; you can still read it on the Tickets tab.`;
-  }
-  return null;
-}
+const isConflict = (error: unknown): boolean => (error as { kind?: unknown } | null)?.kind === 'conflict';
+const isNotFound = (error: unknown): boolean => (error as { kind?: unknown } | null)?.kind === 'not-found';
 
 async function runningAgents(grillo: GrilloApi): Promise<AgentId[]> {
   const list: unknown = await grillo.invoke('agents:list', undefined);
@@ -63,9 +57,37 @@ async function runningAgents(grillo: GrilloApi): Promise<AgentId[]> {
   return list.map((agent) => (agent as { id?: unknown } | null)?.id).filter((id): id is AgentId => typeof id === 'string');
 }
 
+/** Members with a readable login; null when the list cannot be read. */
+function readableMembers(value: unknown): Member[] | null {
+  if (!Array.isArray(value)) return null;
+  return value.filter((member): member is Member => typeof (member as { login?: unknown } | null)?.login === 'string');
+}
+
+/** The tickets this one waits for, each read on its own: one that cannot be read is named by its number. */
+async function readBlockers(store: Store, view: TicketView): Promise<Blocker[] | null> {
+  const numbers: unknown = view.ticket.blockers;
+  if (!Array.isArray(numbers)) return null;
+  const valid = numbers.filter((number): number is number => Number.isInteger(number) && number > 0);
+  const read = await Promise.allSettled(valid.map((number) => store.getTicket({ project: view.ticket.id.project, number })));
+  return valid.map((number, at) => {
+    const result = read[at];
+    const ticket = result.status === 'fulfilled' && typeof result.value?.title === 'string' ? result.value : null;
+    return { number, ticket };
+  });
+}
+
 export function mountOwnTime(container: HTMLElement, params: ScreenParams, deps: OwnTimeDeps): () => void {
   const { store, grillo, agents, navigate } = deps;
-  const root = el('div', 'own-time');
+  const now = deps.now ?? (() => new Date());
+  const id = ticketIdFrom(params);
+  const project = id?.project ?? null;
+
+  const head = element('div', []);
+  const warning = element('div', []);
+  const notes = element('div', ['stack']);
+  const body = element('div', ['stack']);
+  const about = element('div', []);
+  const root = element('div', ['own-time'], [head, warning, notes, body]);
   container.replaceChildren(root);
 
   let disposed = false;
@@ -74,118 +96,211 @@ export function mountOwnTime(container: HTMLElement, params: ScreenParams, deps:
   let actionError: string | null = null;
   /** True once Done went to the agent answering this ticket instead of to the store. */
   let doneSentToAgent = false;
-  /** What the member has typed per question and not yet saved; it survives every redraw. */
-  const drafts = new Map<string, string>();
-  /** Answered questions the member is changing. */
-  const editing = new Set<string>();
+  let readers: Readers = { state: 'checking' };
+  let members: Member[] = [];
+  const readersLine = element('span', []);
+
+  const ways: WaysOn = {
+    myTickets: () => navigate(TICKETS_SCREEN, project === null ? { who: 'me' } : { project, who: 'me' }),
+    readTicket: () => (id === null ? undefined : navigate(TICKETS_SCREEN, { project: id.project, ticket: String(id.number) })),
+    map: () => (project === null ? undefined : navigate(MAP_SCREEN, { project })),
+  };
+  const back = { label: '← My tickets', onClick: ways.myTickets };
 
   function set(next: Phase): void {
     if (disposed) return;
+    if (phase.name === 'form' && next.name !== 'form') phase.form.dispose();
     phase = next;
-    draw();
+    drawHead();
+    drawBody();
   }
 
+  function drawNotes(): void {
+    notes.replaceChildren(...(doneSentToAgent ? [note(DONE_SENT)] : []), ...(actionError === null ? [] : [note(actionError, 'err')]));
+  }
+
+  function drawReaders(): void {
+    const me = 'view' in phase ? phase.view.member.login : null;
+    readersLine.textContent = readersSentence(readers, me);
+    const shown = readersWarning(readers);
+    warning.replaceChildren(...(shown === null ? [] : [shown]));
+  }
+
+  function sub(view: TicketView, pill: HTMLElement, line: Content): Content {
+    return [...domainTags(view.ticket), pill, ` ${ABOUT_TICKETS} `, ...line];
+  }
+
+  function drawHead(): void {
+    const parts = ((): Parameters<typeof pageTitle>[0] => {
+      switch (phase.name) {
+        case 'form':
+          return {
+            title: phase.view.ticket.title,
+            back,
+            actions: [answerSwitch(() => void answerWithAgent(), busy)],
+            sub: sub(phase.view, badge('With you', 'info'), [readersLine]),
+          };
+        case 'with-other': {
+          const holder = personNamed(phase.view.ticket.assignee ?? '', phase.view.member.login, members);
+          return { title: phase.view.ticket.title, back, sub: sub(phase.view, badge(`With ${holder}`, 'info'), []) };
+        }
+        case 'closed':
+          return { title: phase.view.ticket.title, back, sub: sub(phase.view, badge('Settled', 'ok'), []) };
+        case 'done':
+          return { title: phase.result.view.ticket.title, back };
+        default:
+          return { title: PAGE_NAME, back };
+      }
+    })();
+    head.replaceChildren(pageTitle(parts));
+    drawReaders();
+  }
+
+  function drawBody(): void {
+    drawNotes();
+    switch (phase.name) {
+      case 'loading':
+        body.replaceChildren(loadingLine('Loading the questions of this ticket…'));
+        return;
+      case 'no-ticket':
+        body.replaceChildren(
+          emptyState({
+            title: 'No ticket is open here',
+            text: 'Pick a ticket (a group of questions on one topic) from your list and press “Answer now”. Its questions appear here.',
+            action: button('Go to my tickets', { variant: 'primary', onClick: ways.myTickets }),
+          }),
+        );
+        return;
+      case 'failed': {
+        const recovery = isNotFound(phase.error)
+          ? button('Go to my tickets', { variant: 'primary', onClick: ways.myTickets })
+          : button('Try again', { variant: 'primary', onClick: () => void start() });
+        body.replaceChildren(
+          errorCard({
+            happened: 'Grillo could not open this ticket.',
+            advice: isNotFound(phase.error) ? 'It is not in this project any more. Pick another one from your tickets.' : 'Check that this laptop is online, then try again.',
+            recovery,
+            technicalDetails: messageOf(phase.error),
+          }),
+        );
+        return;
+      }
+      case 'with-other':
+        body.replaceChildren(withSomeoneElse(phase.view, members, ways, now()));
+        return;
+      case 'closed':
+        body.replaceChildren(alreadyClosed(phase.view, members, ways, now()));
+        return;
+      case 'form':
+        drawAbout();
+        body.replaceChildren(about, phase.form.root);
+        return;
+      case 'done':
+        body.replaceChildren(...drawDone(phase.result, phase.prdWriter, phase.prdError));
+    }
+  }
+
+  /** The card "About this ticket", drawn again when the members are read, staying open if it was. */
+  function drawAbout(): void {
+    if (phase.name !== 'form') return;
+    const wasOpen = (about.firstElementChild as HTMLDetailsElement | null)?.open === true;
+    const card = aboutCard(phase.view, members, phase.blockers, now()) as HTMLDetailsElement;
+    card.open = wasOpen;
+    about.replaceChildren(card);
+  }
+
+  /** Who can read the answers is known: the page says so, without drawing the form again. */
+  function readersKnown(): void {
+    if (phase.name === 'form') {
+      drawReaders();
+      drawAbout();
+      return;
+    }
+    drawHead();
+    drawBody();
+  }
+
+  function drawDone(result: DoneResult, prdWriter: AgentId | null, prdError: string | null): HTMLElement[] {
+    if (result.outcome === 'released') return releasedOutcome(result.view);
+    const parts: HTMLElement[] = [closedOutcome(result.view)];
+    if (prdWriter !== null) {
+      const open = button('Open the PRD writer', { small: true, onClick: () => navigate(AGENT_SCREEN, { agentId: prdWriter }) });
+      parts.push(element('div', ['row'], [badge('Map done', 'info'), element('span', ['small'], ['A grilling agent is writing the next PRD version.']), element('span', ['spacer']), open]));
+    }
+    if (prdError !== null) parts.push(note(`The map is done, but Grillo could not start the PRD writer: ${prdError}`, 'err'));
+    return parts;
+  }
+
+  /** Runs one press of a button that changes the ticket, with the form blocked until it is through. */
   async function act(work: () => Promise<void>): Promise<void> {
     if (busy) return;
     busy = true;
     actionError = null;
-    draw();
+    const form = phase.name === 'form' ? phase.form : null;
+    form?.setBlocked(true);
+    drawNotes();
     try {
       await work();
     } catch (error) {
       actionError = messageOf(error);
     } finally {
       busy = false;
-      if (!disposed) draw();
+      if (!disposed) {
+        form?.setBlocked(doneSentToAgent);
+        drawNotes();
+      }
     }
   }
 
-  function questionCard(view: TicketView, question: QuestionView): HTMLElement {
-    const head = el('div', 'row', [el('span', 'strong fill', [`${question.code} ${question.text}`]), answeredBadge(question)]);
-    const card = el('div', 'card stack', [head]);
-    if (question.answered && !editing.has(question.code)) {
-      if (question.answer) card.append(el('p', 'small', [question.answer.text]));
-      const edit = button('Edit', {
-        small: true,
-        disabled: busy,
-        onClick: () => {
-          editing.add(question.code);
-          if (!drafts.has(question.code)) drafts.set(question.code, question.answer?.text ?? '');
-          draw();
-        },
-      });
-      card.append(el('div', 'row', [edit]));
-      return card;
-    }
-
-    const field = el('textarea', '');
-    field.setAttribute('aria-label', `Answer to ${question.code}`);
-    field.placeholder = 'Your answer';
-    field.value = drafts.get(question.code) ?? '';
-    field.disabled = busy;
-    const save = button('Save answer', {
-      small: true,
-      disabled: busy,
-      onClick: () =>
-        void act(async () => {
-          await saveAnswer(store, view, question.code, field.value, { now: deps.now });
-          drafts.delete(question.code);
-          editing.delete(question.code);
-          set({ name: 'form', view: await readTicketView(store, view.ticket.id) });
-        }),
-    });
-    const markTyped = () => save.classList.toggle('primary', field.value.trim() !== '');
-    markTyped();
-    field.addEventListener('input', () => {
-      drafts.set(question.code, field.value);
-      markTyped();
-    });
-    const actions = el('div', 'row', [save]);
-    if (editing.has(question.code)) {
-      actions.append(
-        button('Cancel', {
-          small: true,
-          disabled: busy,
-          onClick: () => {
-            editing.delete(question.code);
-            drafts.delete(question.code);
-            draw();
-          },
-        }),
-      );
-    }
-    card.append(field, actions);
-    return card;
-  }
-
-  function answerWithAgent(view: TicketView): Promise<void> {
+  function answerWithAgent(): Promise<void> {
     return act(async () => {
-      const id = view.ticket.id;
-      let agentId = agents.agentFor(id, await runningAgents(grillo));
+      if (phase.name !== 'form') return;
+      const { ticket } = phase.form.view();
+      let agentId = agents.agentFor(ticket.id, await runningAgents(grillo));
       if (agentId === undefined) {
-        agentId = await startAnsweringAgent(grillo, agents, await projectFolder(store, id.project), view.ticket);
+        agentId = await startAnsweringAgent(grillo, agents, await projectFolder(store, ticket.id.project), ticket);
       }
       if (!disposed) navigate(AGENT_SCREEN, { agentId });
     });
   }
 
-  function done(id: TicketId): Promise<void> {
+  /** An agent this page started still answers the ticket: it closes or releases it, so the press goes to it. */
+  async function sentToAgent(ticket: TicketId): Promise<boolean> {
+    const agentId = agents.agentFor(ticket, await runningAgents(grillo));
+    if (agentId === undefined) return false;
+    await sendDone(grillo, agentId);
+    agents.markDone(agentId);
+    doneSentToAgent = true;
+    return true;
+  }
+
+  function handBack(): Promise<void> {
     return act(async () => {
-      // An agent this screen started is still answering the ticket: it closes or releases it, so Done goes to it
-      // (the map-done rule: one path per close, never both).
-      const agentId = agents.agentFor(id, await runningAgents(grillo));
-      if (agentId !== undefined) {
-        await sendDone(grillo, agentId);
-        agents.markDone(agentId);
-        doneSentToAgent = true;
-        return;
-      }
-      const result = await finishTicket(store, id);
+      if (phase.name !== 'form') return;
+      const { form } = phase;
+      // Every answer typed is saved first; once all are answered, the footer offers Finish ticket instead.
+      if (!(await form.settle()) || form.allAnswered()) return;
+      const ticket = form.view().ticket.id;
+      if (await sentToAgent(ticket)) return;
+      await store.releaseTicket(ticket);
+      const view = await readTicketView(store, ticket).catch(() => form.view());
+      set({ name: 'done', result: { outcome: 'released', view }, prdWriter: null, prdError: null });
+    });
+  }
+
+  function finish(): Promise<void> {
+    return act(async () => {
+      if (phase.name !== 'form') return;
+      const { form } = phase;
+      if (!(await form.settle()) || !form.allAnswered()) return;
+      const ticket = form.view().ticket.id;
+      if (await sentToAgent(ticket)) return;
+      const result = await finishTicket(store, ticket);
       let prdWriter: AgentId | null = null;
       let prdError: string | null = null;
       if (result.outcome === 'closed' && result.mapDone) {
         try {
-          prdWriter = await startPrdWriter(grillo, await projectFolder(store, id.project));
+          prdWriter = await startPrdWriter(grillo, await projectFolder(store, ticket.project));
         } catch (error) {
           prdError = messageOf(error);
         }
@@ -194,72 +309,80 @@ export function mountOwnTime(container: HTMLElement, params: ScreenParams, deps:
     });
   }
 
-  function drawForm(view: TicketView): HTMLElement[] {
-    const choose = (choice: AnswerWith) => {
-      if (choice === 'agent') void answerWithAgent(view);
-    };
-    const doneButton = button('Done', {
-      variant: 'primary',
-      disabled: busy || doneSentToAgent,
-      onClick: () => void done(view.ticket.id),
-    });
-    return [
-      headingRow(view, 'form', choose),
-      ...(doneSentToAgent ? [note(DONE_SENT)] : []),
-      ...(actionError ? [note(actionError, 'err')] : []),
-      ...view.questions.map((question) => questionCard(view, question)),
-      el('div', 'row', [el('span', 'spacer'), el('span', 'small muted', [DONE_HINT]), doneButton]),
-    ];
+  function unavailable(view: TicketView): Phase | null {
+    if (view.ticket.state === 'closed') return { name: 'closed', view };
+    const holder = view.ticket.assignee;
+    if (holder !== null && holder.toLowerCase() !== view.member.login.toLowerCase()) return { name: 'with-other', view };
+    return null;
   }
 
-  function drawDone(result: DoneResult, prdWriter: AgentId | null, prdError: string | null): HTMLElement[] {
-    if (result.outcome === 'released') return releasedOutcome(result.view);
-    const parts: HTMLElement[] = [closedOutcome(result.view)];
-    if (prdWriter !== null) {
-      const open = button('Open the PRD writer', { small: true, onClick: () => navigate(AGENT_SCREEN, { agentId: prdWriter }) });
-      parts.push(el('div', 'row', [badge('Map done', 'info'), el('span', 'small', ['A grilling agent is writing the next PRD version.']), el('span', 'spacer'), open]));
-    }
-    if (prdError !== null) parts.push(note(`The map is done, but Grillo could not start the PRD writer: ${prdError}`, 'err'));
-    return parts;
-  }
-
-  function draw(): void {
-    switch (phase.name) {
-      case 'loading':
-        root.replaceChildren(el('p', 'muted', ['Loading the ticket…']));
-        return;
-      case 'failed':
-        root.replaceChildren(note(phase.message, 'err'));
-        return;
-      case 'unavailable':
-        root.replaceChildren(note(phase.message, 'warn'));
-        return;
-      case 'form':
-        root.replaceChildren(...drawForm(phase.view));
-        return;
-      case 'done':
-        root.replaceChildren(...drawDone(phase.result, phase.prdWriter, phase.prdError));
-    }
-  }
-
-  async function load(id: TicketId): Promise<void> {
+  async function take(view: TicketView): Promise<TicketView> {
     try {
-      const view = await readTicketView(store, id);
-      const reason = unavailableReason(view);
-      // Taking the ticket back from the pool starts a fresh answer: an agent that already finished it no longer counts.
-      if (reason === null && view.ticket.assignee === null) agents.retireFinished(id);
-      set(reason === null ? { name: 'form', view: await takeTicket(store, view) } : { name: 'unavailable', message: reason });
+      return await takeTicket(store, view);
     } catch (error) {
-      set({ name: 'failed', message: messageOf(error) });
+      // Somebody took it in the same moment: the fresh read shows who has it now.
+      if (isConflict(error)) return readTicketView(store, view.ticket.id);
+      throw error;
     }
   }
 
-  draw();
-  const id = ticketIdFrom(params);
-  if (id === null) set({ name: 'failed', message: NO_TICKET });
-  else void load(id);
+  async function load(ticket: TicketId): Promise<void> {
+    try {
+      // A save this ticket's last page started may still be running: its answer is read, never written again.
+      await savesUnderway(ticket);
+      const first = await readTicketView(store, ticket);
+      // Taking the ticket back from the pool starts a fresh answer: an agent that already finished it no longer counts.
+      if (unavailable(first) === null && first.ticket.assignee === null) agents.retireFinished(ticket);
+      const view = unavailable(first) === null ? await take(first) : first;
+      const elsewhere = unavailable(view);
+      if (elsewhere !== null) {
+        set(elsewhere);
+        return;
+      }
+      const [blockers, unsaved] = await Promise.all([
+        readBlockers(store, view),
+        readUnsavedAnswers(grillo, ticket).catch((error: unknown) => {
+          console.warn('Grillo could not read the answers kept on this laptop.', error);
+          return new Map<string, string>();
+        }),
+      ]);
+      if (disposed) return;
+      const form = createAnswerForm(view, unsaved, {
+        store,
+        grillo,
+        now,
+        members: () => members,
+        onContinueLater: ways.myTickets,
+        onHandBack: () => void handBack(),
+        onFinish: () => void finish(),
+      });
+      set({ name: 'form', view, form, blockers });
+      form.focusFirstOpen();
+    } catch (error) {
+      set({ name: 'failed', error });
+    }
+  }
+
+  async function start(): Promise<void> {
+    set({ name: 'loading' });
+    if (id === null) set({ name: 'no-ticket' });
+    else await load(id);
+  }
+
+  async function readReaders(of: string): Promise<void> {
+    const [open, list] = await Promise.allSettled([store.isPublicRepository(of), store.listMembers(of)]);
+    if (disposed) return;
+    members = list.status === 'fulfilled' ? (readableMembers(list.value) ?? []) : [];
+    if (open.status === 'rejected' || typeof open.value !== 'boolean') readers = { state: 'unchecked' };
+    else readers = open.value ? { state: 'public' } : { state: 'private', members: list.status === 'fulfilled' ? readableMembers(list.value) : null };
+    readersKnown();
+  }
+
+  if (project !== null) void readReaders(project);
+  void start();
 
   return () => {
+    if (phase.name === 'form') phase.form.dispose();
     disposed = true;
   };
 }
