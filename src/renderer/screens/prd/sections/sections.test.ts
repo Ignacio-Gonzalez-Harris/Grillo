@@ -288,6 +288,22 @@ describe('PRD sections: saving', () => {
     expect(starts).toEqual([expect.objectContaining({ firstMessage: `${SECTIONS_CHANGED} renamed: [["Assumptions","Assumptions and risks"]]` })]);
   });
 
+  it('says once that a section must stay however often Save is pressed, and Undo takes the line away', async () => {
+    const { content, openSections } = await app();
+    await openSections();
+    const reasons = () => [...content().querySelectorAll('.prd-sections [role="alert"]')].map(text);
+    while (rows(content()).length > 0) rows(content())[0].querySelector<HTMLButtonElement>('[aria-label^="Remove section"]')?.click();
+
+    press(content(), 'Save and write the PRD again');
+    press(content(), 'Save and write the PRD again');
+    expect(reasons()).toEqual(['Keep at least one section.']);
+    expect(describedBy(buttonNamed(content(), 'Add a section') as HTMLButtonElement)).toBe('Keep at least one section.');
+
+    press(content().querySelector('.undo-strip') as HTMLElement, 'Undo');
+    expect(names(content())).toHaveLength(1);
+    expect(reasons()).toEqual([]);
+  });
+
   it('keeps an unsaveable list on screen with the reason on its row, saves nothing, and Cancel goes back unsaved', async () => {
     const context = await app();
     const { store, starts, content } = context;

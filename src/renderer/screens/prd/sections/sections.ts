@@ -160,6 +160,7 @@ export function mountPrdSections(container: HTMLElement, project: ProjectId, dep
 
     /** Shows why the list cannot be saved, on the row to blame or under the list, and puts the keyboard there. */
     function stop(problem: SectionsProblem): void {
+      dropReason(card);
       draft.problem = problem;
       rows.draw();
       if (problem.row === null) {
