@@ -537,6 +537,9 @@ describe('the map screen: closing and reopening the project', () => {
     expect(text(card(content(), 'Tickets')?.querySelector('.reason'))).toBe('Archived: reopen the project to change anything.');
     expect(rowOf(content(), 'Sample ticket 1').querySelectorAll('button')).toHaveLength(0);
     expect(card(content(), 'Sources')).toBeDefined();
+    // The header and the closed-project banner read the project again: the pill never says "Private" for a closed project.
+    await vi.waitFor(() => expect(text(document.querySelector('.app-header .project-switcher .badge'))).toBe('Closed · read-only'));
+    expect(text(document.querySelector('.closed-banner .banner strong'))).toBe('This project is closed.');
 
     await click(content().querySelector('.note.warn') as HTMLElement, 'Reopen');
 
@@ -544,6 +547,8 @@ describe('the map screen: closing and reopening the project', () => {
     expect(content().querySelector('.note.warn')).toBeNull();
     expect(buttonNamed(content(), 'Add ticket')?.disabled).toBe(false);
     expect(buttonNamed(content(), 'Start meeting')).toBeUndefined();
+    await vi.waitFor(() => expect(text(document.querySelector('.app-header .project-switcher .badge'))).toBe('Private'));
+    expect(document.querySelector('.closed-banner .banner')).toBeNull();
   });
 
   it('greys out Close project with the reason when the member is not a repository admin', async () => {

@@ -26,11 +26,8 @@ export const onlyAnAdmin = (name: string): string => `Only an admin of ${name} c
 
 const messageOf = (error: unknown): string => (error instanceof Error && error.message !== '' ? ` ${error.message}` : '');
 
-/**
- * `grillo` must be the one whose store calls the shell watches: a project reopened here is read again, so the header,
- * this banner and the agents row follow it.
- */
-export function createClosedBanner(grillo: GrilloApi): ClosedBanner {
+/** `reopened` gets a project once it was reopened here, so the header, this banner and the agents row read it again. */
+export function createClosedBanner(grillo: GrilloApi, reopened: (project: string) => void): ClosedBanner {
   const store = createStoreClient(grillo);
   const root = element('div', ['closed-banner']);
   /** The closed project shown now, `<owner>/<repo>`, and its name; null while no banner shows. */
@@ -44,10 +41,13 @@ export function createClosedBanner(grillo: GrilloApi): ClosedBanner {
       onClick: () => {
         reopen.disabled = true;
         failure.textContent = '';
-        store.unarchiveProject(project).catch((error: unknown) => {
-          reopen.disabled = false;
-          failure.textContent = `Grillo could not reopen the project.${messageOf(error)}`;
-        });
+        store.unarchiveProject(project).then(
+          () => reopened(project),
+          (error: unknown) => {
+            reopen.disabled = false;
+            failure.textContent = `Grillo could not reopen the project.${messageOf(error)}`;
+          },
+        );
       },
     });
     return reopen;

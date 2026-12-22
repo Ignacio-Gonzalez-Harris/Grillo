@@ -335,36 +335,31 @@ describe('the closed-project banner', () => {
     expect(visibilityPill(root)).toBe('Closed · read-only');
   });
 
-  it('makes the header read the project again after a page closes or reopens it, so the pill never says Private for a closed project', async () => {
+  it('reads the project again when a page says it closed or reopened it, so the pill never says Private for a closed project', async () => {
     let archived = false;
     let context: ShellContext | undefined;
     const map = screen('map', { mount: vi.fn<ScreenModule['mount']>((_slot, _params, given) => void (context = given)) });
-    const fake = fakeGrillo({
-      'store:getProject': (payload) => stored({ id: idOf(payload), name: 'Sample project 1', archived }),
-      'store:archiveProject': () => {
-        archived = true;
-        return stored(undefined);
-      },
-      'store:unarchiveProject': () => {
-        archived = false;
-        return stored(undefined);
-      },
-    });
+    const fake = fakeGrillo({ 'store:getProject': (payload) => stored({ id: idOf(payload), name: 'Sample project 1', archived }) });
     const root = await start(fake.grillo, registry(map, screen('home'), screen('projects')));
     shell?.navigate('map', { project: PROJECT_A });
     await flush();
     expect(visibilityPill(root)).toBe('Private');
-    const invoke = (context as ShellContext).grillo.invoke as unknown as (channel: string, payload: unknown) => Promise<unknown>;
 
-    await invoke('store:archiveProject', [PROJECT_A]);
+    archived = true;
+    context?.projectChanged?.(PROJECT_A);
     await flush();
     expect(visibilityPill(root)).toBe('Closed · read-only');
     expect(words(closedBanner(root))).toContain('This project is closed.');
 
-    await invoke('store:unarchiveProject', [PROJECT_A]);
+    archived = false;
+    context?.projectChanged?.(PROJECT_A);
     await flush();
     expect(visibilityPill(root)).toBe('Private');
     expect(closedBanner(root)).toBeNull();
+    // Anything but a project asks nothing.
+    const reads = fake.calls('store:getProject').length;
+    context?.projectChanged?.('not a project');
+    expect(fake.calls('store:getProject')).toHaveLength(reads);
   });
 });
 

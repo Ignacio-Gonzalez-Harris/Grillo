@@ -3,7 +3,7 @@ import type { AgentId, AgentInfo } from '../../shared/agents';
 import type { GrilloApi } from '../../shared/ipc';
 import { glassPanel, pageTitle } from '../theme/components';
 import { createHeader, limitText } from './header';
-import { createProjectFactsReader, readAgainAfterClosing, readMember, type MemberFacts } from './header-facts';
+import { createProjectFactsReader, readMember, type MemberFacts } from './header-facts';
 import { createApprovalBanners } from './approval-banner';
 import { createClosedBanner } from './closed-banner';
 import { createRecordingBand } from './recording-band';
@@ -151,10 +151,10 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   const projectFacts = createProjectFactsReader(grillo, (answered) => {
     if (!disposed && answered === project) drawHeader();
   });
-  // Screens and banners reach main through this: a project closed or reopened anywhere is read again.
-  const watchedGrillo = readAgainAfterClosing(grillo, (changed) => {
-    if (!disposed) projectFacts.read(changed);
-  });
+  /** A project was closed or reopened: the header, the closed banner and the agents row read it again. */
+  const projectChanged = (changed: string): void => {
+    if (!disposed && PROJECT_ID.test(changed)) projectFacts.read(changed);
+  };
 
   const navigateOnProject = (screenId: string): void => navigate(screenId, project === null ? {} : { project });
   // The recording band above the header, on every page but the meeting's own: the Meeting page, or the page of an agent that hears it.
@@ -198,7 +198,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   pageArea.className = 'page-area';
   pageArea.append(sessionNotices.root, pageHead, content);
   // The closed-project and approval banners under the header.
-  const closedBanner = createClosedBanner(watchedGrillo);
+  const closedBanner = createClosedBanner(grillo, projectChanged);
   const approvalBanners = createApprovalBanners(grillo);
   const shellBanners = document.createElement('div');
   shellBanners.className = 'shell-banners';
@@ -236,7 +236,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   }
 
   const shellContext: ShellContext = {
-    grillo: watchedGrillo,
+    grillo,
     navigate: (screenId, params) => navigate(screenId, params),
     hasScreen: (screenId) => screens.has(screenId),
     agentTabHeader: (agentId) => agentsRow.agentTabHeader(agentId),
@@ -252,6 +252,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
       screenNamedProject = project === shown;
       drawHeader();
     },
+    projectChanged,
   };
 
   /** The context a screen starts with: the shell's, plus the pill of its own navigation item. */
