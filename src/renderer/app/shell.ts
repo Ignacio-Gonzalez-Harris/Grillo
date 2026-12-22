@@ -243,7 +243,10 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
       openHelp: () => help.open('how-it-works'),
       showTicket(ticket) {
         if (opened !== openedScreens || disposed) return;
-        if (ticket === null || (Number.isInteger(ticket) && ticket > 0)) ticketShown = ticket;
+        if (ticket === ticketShown || !(ticket === null || (Number.isInteger(ticket) && ticket > 0))) return;
+        ticketShown = ticket;
+        // Help stays open beside the page: it follows the ticket the page opens.
+        help.placeChanged();
       },
       setHeader(request) {
         if (opened !== openedScreens || disposed) return;

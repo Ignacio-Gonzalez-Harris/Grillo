@@ -125,6 +125,16 @@ async function app(setup: Setup = {}) {
     },
   };
 
+  const supportOpens: ScreenParams[] = [];
+  const support: ScreenModule = {
+    id: 'support-agent',
+    title: 'Support',
+    mount: (el, params) => {
+      supportOpens.push(params);
+      el.textContent = 'Support stand-in';
+    },
+  };
+
   const root = document.createElement('div');
   document.body.append(root);
   shell = createShell(root, {
@@ -134,6 +144,7 @@ async function app(setup: Setup = {}) {
       '/src/renderer/screens/own-time/index.ts': ownTime,
       '/src/renderer/screens/map/index.ts': map,
       '/src/renderer/screens/people/index.ts': people,
+      '/src/renderer/screens/support-agent/index.ts': support,
     }),
   });
 
@@ -147,6 +158,7 @@ async function app(setup: Setup = {}) {
     ownTimeOpens,
     mapOpens,
     peopleOpens,
+    supportOpens,
     content,
     async open(params: Record<string, string> = { project }) {
       shell?.navigate('tickets', params);
@@ -471,6 +483,45 @@ describe('the tickets screen: the own list', () => {
     const other = first === 'Sample ticket 4' ? 'Sample ticket 5' : 'Sample ticket 4';
     await openTicket(content(), other);
     expect(await helpSays()).toBe(`It will know you are on Tickets, looking at “${other}”.`);
+  });
+
+  describe('with Help open beside the page', () => {
+    const helpButton = () => [...document.querySelectorAll<HTMLButtonElement>('header button')].find((candidate) => text(candidate) === 'Help');
+    const helpLine = () => text(document.querySelectorAll('.help-panel .help-entry.ask p')[1]);
+    const askQuestion = () => buttonNamed(document.querySelector('.help-panel') as HTMLElement, 'Ask a question')?.click();
+
+    it('follows a ticket picked in the list: Help names it and "Ask a question" hands it to Support', async () => {
+      const { store, project, content, open, supportOpens } = await app();
+      const tickets = await ownList(store, project);
+      await open({ project });
+      helpButton()?.click();
+      await settle();
+      const first = heading(content())[0];
+      expect(helpLine()).toBe(`It will know you are on Tickets, looking at “${first}”.`);
+
+      const other = first === 'Sample ticket 4' ? tickets.held : tickets.product;
+      await openTicket(content(), other.title);
+
+      expect(heading(content())[0]).toBe(other.title);
+      expect(helpLine()).toBe(`It will know you are on Tickets, looking at “${other.title}”.`);
+      askQuestion();
+      expect(supportOpens).toEqual([{ project, page: 'Tickets', ticket: String(other.id.number) }]);
+    });
+
+    it('follows the ticket the page opens by itself when Help was opened while the list was still being read', async () => {
+      const { store, project, content, supportOpens } = await app();
+      await ownList(store, project);
+      shell?.navigate('tickets', { project });
+      helpButton()?.click();
+      expect(helpLine()).toBe('It will know you are on Tickets.');
+
+      await vi.waitFor(() => expect(heading(content())[0]).toMatch(/^Sample ticket \d$/));
+      const first = heading(content())[0];
+      const number = (await store.listTickets(project)).find((ticket) => ticket.title === first)?.id.number;
+      await vi.waitFor(() => expect(helpLine()).toBe(`It will know you are on Tickets, looking at “${first}”.`));
+      askQuestion();
+      expect(supportOpens).toEqual([{ project, page: 'Tickets', ticket: String(number) }]);
+    });
   });
 
   it('flags a ticket the store could not read in the list and on its card, with the reason and nothing to act on', async () => {

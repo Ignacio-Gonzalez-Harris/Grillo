@@ -71,6 +71,8 @@ export interface HelpOptions {
 export interface Help {
   /** Opens Help on one of its pages; on the four entries when left out. */
   open(page?: HelpPage): void;
+  /** Reads where the person is again while Help is open, as when the page beside it opens another ticket. */
+  placeChanged(): void;
   /** Opens Help when it is closed, and closes it when it is open. */
   toggle(): void;
   /** Closes Help; nothing when it is closed. */
@@ -130,7 +132,8 @@ export function createHelp(options: HelpOptions): Help {
   }
 
   function askSupport(): void {
-    const { project, page, ticket } = place;
+    // Where the person is now, not when Help opened: the page beside Help may have opened another ticket since.
+    const { project, page, ticket } = options.place();
     close();
     options.openSupport({ ...(project === null ? {} : { project }), page, ...(ticket === null ? {} : { ticket: String(ticket) }) });
   }
@@ -246,6 +249,19 @@ export function createHelp(options: HelpOptions): Help {
     panel = handle;
   }
 
+  function placeChanged(): void {
+    if (!isOpen()) return;
+    const next = options.place();
+    const otherProject = next.project !== place.project;
+    place = next;
+    if (otherProject) {
+      openings += 1;
+      facts = { ...NOTHING_KNOWN, closed: place.closed };
+      readFacts();
+    }
+    refreshers.forEach((refresh) => refresh());
+  }
+
   function isOpen(): boolean {
     return panel?.isOpen() ?? false;
   }
@@ -270,6 +286,7 @@ export function createHelp(options: HelpOptions): Help {
 
   return {
     open,
+    placeChanged,
     toggle: () => (isOpen() ? close() : open()),
     close,
     isOpen,
