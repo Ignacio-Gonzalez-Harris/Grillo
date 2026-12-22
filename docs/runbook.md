@@ -743,7 +743,9 @@ Each agent shows in its own tab: click the agent's name in the row of agent tabs
     Grillo cannot see what Claude Code has queued. A choice the agent asks in between changes nothing: answering it
     leaves your follow-up queued, so the next quiet at its plain prompt still reads "Needs you". A message you start typing while the agent is quiet, or send once
     it has gone quiet, starts new work as usual, and that work may end "Finished". Pressing Enter in its terminal
-    while it works counts as writing to it.
+    while it works counts as writing to it; picking an option on a numbered list, or answering a question before its
+    prompt first shows (trust this folder), does not. In the chat view, a message sent while a question is open
+    counts too: the turn is still running.
   - **Anything else at that path says nothing:** a folder, a link or a file with something in it reads "Needs you",
     and Grillo never reads or shows what such a file holds.
   - **New output takes the agent back to Working** and Grillo deletes the file, so the agent has to say "finished"

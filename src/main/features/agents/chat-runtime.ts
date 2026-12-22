@@ -2,7 +2,7 @@ import type { AgentId, AgentInfo, StartAgentRequest } from '../../../shared/agen
 import type { ChatMessage } from '../../../shared/agent-chat';
 import type { Unsubscribe } from '../../../shared/ipc';
 import type { ChatDriver, ChatDriverEvents } from '../agent-chat/driver';
-import { goQuiet, isWorking, resumeWork, startedAgent } from './agent-state';
+import { goQuiet, resumeWork, startedAgent } from './agent-state';
 import { assertSendableMessage, assertValidStartRequest, type AgentRuntime, type AgentRuntimeEvents } from './runtime';
 
 /** The exit code reported for a chat agent whose Claude Code could not start or was killed by a signal. */
@@ -13,9 +13,9 @@ const LINE_END = '\r\n';
 /** The chat messages that open a request for the member, and those that settle one. */
 const REQUEST_MESSAGES: ReadonlySet<string> = new Set(['question', 'permission']);
 const SETTLED_MESSAGES: ReadonlySet<string> = new Set(['answered', 'cancelled']);
-/** The agent talks again, so every request it left open has gone by and its turn goes on. */
 /** A message the member sent the agent. */
 const MEMBER_MESSAGE = 'user';
+/** The agent talks again, so every request it left open has gone by and its turn goes on. */
 const TALKING_MESSAGES: ReadonlySet<string> = new Set(['init', 'assistant', MEMBER_MESSAGE]);
 
 /**
@@ -90,7 +90,8 @@ export function createChatAgentRuntime(deps: ChatAgentRuntimeDeps): AgentRuntime
     const type = messageType(message);
     if (!info || !status || type === undefined) return;
     // The driver says every message the member sends, from the tab or the chat view, as a user message.
-    if (type === MEMBER_MESSAGE && isWorking(info)) status.owesAnswer = true;
+    // A turn still running, a question open in it included, queues the message behind its work.
+    if (type === MEMBER_MESSAGE && !status.turnOver) status.owesAnswer = true;
     advance(status, type, message);
     const choiceOpen = status.open.size > 0;
     if (changedBy(info, status, choiceOpen)) announce();

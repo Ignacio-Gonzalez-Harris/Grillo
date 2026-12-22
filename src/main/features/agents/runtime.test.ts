@@ -477,6 +477,41 @@ describe('agent runtime', () => {
         expect(existsSync(finishedFile)).toBe(false);
       });
 
+      it('finishes as usual after the member picks a menu option with an arrow and Enter right after the menu redrew', async () => {
+        const { pty, says, sayFinished, goQuiet, runtime, id } = await agentIn();
+        pty.print(READY_PROMPT + NUMBERED_LIST);
+        goQuiet();
+        expect(says()).toEqual({ state: 'needs-you', asks: 'choice', waiting: true });
+
+        runtime.keystrokes(id, '\x1b[B');
+        // Claude Code redraws the menu with the highlight moved, so the agent prints again.
+        pty.print(`${RULE}\r\n Which colour should the sample app use?\r\n   1. Red\r\n ❯ 2. Blue\r\n Enter to select · Esc to cancel`);
+        vi.advanceTimersByTime(300);
+        runtime.keystrokes(id, '\r');
+        pty.print(`${READY_PROMPT}Sample work on Blue.`);
+        sayFinished();
+        goQuiet();
+
+        expect(says()).toEqual({ state: 'finished', asks: undefined, waiting: true });
+      });
+
+      it('finishes as usual when the member answered the folder-trust question before its prompt first appeared', async () => {
+        const { pty, says, sayFinished, goQuiet, runtime, id } = await agentIn({ firstMessage: 'Sample first message' });
+        pty.print(TRUST_DIALOG);
+        vi.advanceTimersByTime(1000);
+        runtime.keystrokes(id, '\r');
+        pty.echoTyping = true;
+
+        pty.print(READY_PROMPT);
+        await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+        expect(pty.written.slice(-2)).toEqual(['Sample first message', '\r']);
+        pty.print('Sample answer.');
+        sayFinished();
+        goQuiet();
+
+        expect(says()).toEqual({ state: 'finished', asks: undefined, waiting: true });
+      });
+
       it('finishes as usual after its first message, which Grillo types and sends while it starts up', async () => {
         const { pty, says, sayFinished, goQuiet } = await agentIn({ firstMessage: 'Sample first message' });
         pty.echoTyping = true;

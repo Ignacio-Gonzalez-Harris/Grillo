@@ -426,14 +426,16 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
   }
 
   /**
-   * The member's input reaches the agent. Only text that lands in the input box begins a message: a key a choice menu
-   * takes (an option's number) or one that types nothing (a focus report, an arrow) never does, so it never decides
-   * whether a later message began while the agent worked. Each Enter sends the message.
+   * The member's input reaches the agent. Only text that lands in the input box begins a message: a key that types
+   * nothing (a focus report, an arrow) never does, so it never decides whether a later message began while the agent
+   * worked. Each Enter sends the message. Input a choice menu takes (an option's number, the Enter that picks one), or
+   * that comes before Claude Code's prompt has first appeared, answers a question and is no message at all.
    */
   function noteMemberInput(agent: RunningAgent, text: string): void {
+    if (agent.awaitingPrompt || menuOnScreen(agent.screen, agent)) return;
     text.split(ENTER).forEach((piece, at) => {
       if (at > 0) sendMessage(agent);
-      if (typesText(piece) && !menuOnScreen(agent.screen, agent)) beginMessage(agent);
+      if (typesText(piece)) beginMessage(agent);
     });
   }
 
