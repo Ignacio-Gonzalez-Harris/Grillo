@@ -1,6 +1,6 @@
 ---
 name: grillo-tagging
-description: 'Grillo''s tagging round. Gives every open ticket on the project''s GitHub Issues one or more domain labels (domain:<name>) chosen from the domains the members declared in .grillo/members.json, or the visible domain:none tag when the ticket fits nobody, creating any missing label. Never touches the domain labels a member set by hand, which a <!-- grillo:tags-by-hand --> marker comment protects. Run again as members join. Started by Grillo, which types /grillo-tagging when a member presses "Run tagging round" on the map screen.'
+description: 'Grillo''s tagging round. Gives every open ticket on the project''s GitHub Issues one or more domain labels (domain:<name>) chosen from the domains the members declared in .grillo/members.json, or the visible domain:none tag when the ticket fits nobody, creating any missing label. Never touches the domain labels a member set by hand, which a <!-- grillo:tags-by-hand --> marker comment protects. Records when it ran, who ran it and the members then in .grillo/sorting.json. Run again as members join. Started by Grillo, which types /grillo-tagging when a member asks it to sort the tickets by subject.'
 disable-model-invocation: true
 ---
 
@@ -34,9 +34,10 @@ looks at every open ticket afresh against the domains declared at that moment.
 
 ## Ground rules
 
-1. **Only domain labels change.** A round adds and removes `domain:*` labels on open tickets and creates missing
-   `domain:*` labels. It never edits a title, a body, a kind label, an assignee, a state, a comment or a file, and
-   never touches a closed ticket.
+1. **Only domain labels change, and one record of the round.** A round adds and removes `domain:*` labels on open
+   tickets and creates missing `domain:*` labels. It never edits a title, a body, a kind label, an assignee, a state or
+   a comment, and never touches a closed ticket. It edits one file only: at its end it replaces `.grillo/sorting.json`
+   ([Step 5](#step-5-record-the-round)). Every other file stays as it is.
 2. **Hand-set tags are the member's.** A hand-tagged ticket keeps exactly the domain labels it has.
 3. **Only declared domains.** Every `domain:<name>` you set names a domain some member declares now. A ticket that
    fits none of them gets `domain:none`; every open ticket that is not hand-tagged ends the round with at least one
@@ -128,6 +129,46 @@ ticket that fitted nobody, and a ticket whose domain nobody declares any more mu
 3. **Read back** every ticket you changed (`gh issue view <N> --json labels`). A label missing or left over is written
    again once; if it still disagrees, say so in your report.
 
+## Step 5: record the round
+
+Once Step 4 is done, record the round, even when it changed no label: every member's Tickets page then says when the
+tickets were last sorted and by whom, and offers to sort again when people joined since. **The tagging is done
+before this step starts:** if the record cannot be saved, the round still counts as done, and you never tag again
+because of it.
+
+1. `git fetch origin`, then `git merge --ff-only '@{upstream}'`. If either command fails, wait a second and run both
+   once more; only then treat the folder as not up to date. A folder not up to date goes to step 6.
+2. Write `.grillo/sorting.json` in the project folder, without a byte-order mark, replacing any file already there:
+
+   ```json
+   {
+     "sortedAt": "2026-10-22T09:15:00.000Z",
+     "sortedBy": "ada-example",
+     "members": ["ada-example", "ben-example"]
+   }
+   ```
+
+   - `sortedAt`: now, in ISO 8601 UTC: `date -u +%Y-%m-%dT%H:%M:%S.000Z`.
+   - `sortedBy`: your login (`gh api user --jq .login`).
+   - `members`: the `login` of every entry of `.grillo/members.json` as Step 1 read it, in its order: the members this
+     round sorted for. Never a login from anywhere else.
+3. `git add .grillo/sorting.json` (that file only, never `git add -A`), `git commit -m "chore(grillo): record the
+   sorting by subject"` and `git push origin HEAD:main`.
+4. **Push rejected because someone pushed first** (`fetch first` or `non-fast-forward`): undo your commit and file.
+   Run `git reset --soft HEAD~1`; then, when `main` already had the file, `git restore --staged --worktree
+   .grillo/sorting.json`, and when it did not, `git rm --cached -q .grillo/sorting.json` and delete the file. Start
+   again at step 1 of this list, three times at most; a fourth rejection goes to step 6.
+5. **Push refused because `main` is protected:** push the commit to a branch of its own,
+   `grillo/save-<milliseconds since 1970>` (`git push origin HEAD:refs/heads/grillo/save-<ms>`), then undo the local
+   commit and file exactly as in step 4, so your local `main` never drifts from GitHub's. Open a pull request with a
+   title and a body (`gh pr create --base main --head grillo/save-<ms> --title "chore(grillo): record the sorting by
+   subject" --body "Grillo could not save the record of this sorting straight to main, which is protected. Merge this
+   pull request so every member's Tickets page shows when the tickets were last sorted."`) and say in your report that
+   the record waits for that pull request, with its address.
+6. **Anything else fails** (the push is refused for another reason, or a step above fails twice): undo the local
+   commit and file as in step 4, and say in your report, in one line, that the tickets are sorted but the record of the
+   round could not be saved, and why.
+
 ## Tags set by hand
 
 A member may set a ticket's tags by hand at any time, on Grillo's ticket screen, in GitHub, or by asking you in this
@@ -177,6 +218,8 @@ Short, one fact per line:
 3. The hand-tagged tickets it left alone, by title.
 4. The tickets that got `domain:none`, by title: nobody declared a domain that fits them, so anyone may answer them.
 5. Any domain left out in Step 1, and anything that could not be written.
+6. Where the record of the round went ([Step 5](#step-5-record-the-round)): saved on `main`, waiting in a pull request
+   (with its address), or not saved (with why). The tagging is done in all three cases: say so.
 
 ## Mistakes to avoid
 
@@ -189,3 +232,6 @@ Short, one fact per line:
 | Removing a label that does not start with `domain:` | The ticket loses its kind and Grillo no longer sees it. |
 | Tagging a closed ticket | Settled history changes for nothing. |
 | Writing from labels read at the start of the round | A member's change made meanwhile is overwritten. |
+| Committing any file but `.grillo/sorting.json`, or `git add -A` | A member's unsaved work in the folder lands on `main`. |
+| Calling the round failed because its record could not be saved | Members tag again for nothing; the labels are already right. |
+| Listing in `members` someone who was not in the members file the round read | Tickets never offers "Sort again" for a person the round did not sort for. |
