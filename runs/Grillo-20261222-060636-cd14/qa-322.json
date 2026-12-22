@@ -1,0 +1,56 @@
+{
+  "run_id": "Grillo-20261222-060636-cd14",
+  "issue": 322,
+  "title": "The new PRD page: the document first, versions in a menu, every code one press away",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 411,
+  "merged_at": "2026-12-22T06:43:10Z",
+  "merge_commit": "ec7ee0e91b78d91dfb09893783efc61b19abee4a",
+  "seam": "src/renderer/screens/prd/",
+  "story": "The PRD tab is now a page with the document first. A Contents column stays in view and shows each section's mark in words. There are three views (Document, Score, Sources), the versions are in a menu that says when, why and by whom each was written, and an older version shows a bar back to the latest. Every code such as S4, Q1.2 or 'no source' is a button that opens a card under its sentence. Export now saves straight to Downloads with a 'Show in folder' note instead of asking where to save. Regenerate, Edit structure and Talk to an agent became More → Write a new version…, More → Change the sections… and Suggest a change, and Rerun became Score again. A closed project greys these out in place, with one reason.",
+  "checks": [
+    {
+      "key": "src/renderer/screens/prd/code-cards",
+      "criterion": "Pressing a code opens its card under the sentence; Esc or a second press closes it and focus returns to the code; hidden grillo lines never show",
+      "steps": "Start the app with GRILLO_STORE=memory. Make a made-up project with one source whose text begins with the line '[//]: # (grillo:answer-from: ada-example)', one answered question and a PRD version citing [S1, Q1.2] and [no source]. Open the project, then PRD. Press S1, then press Esc. Press Q1.2, then press Q1.2 again. Press 'no source'.",
+      "expected": "The S1 card shows the kind of source, who, where, the date and the exact words, with no 'grillo:' line. The Q1.2 card shows the question, its ticket, who answered and when, and 'Open the question'. The no-source card says 'No answer supports this statement'. After Esc or the second press the card is gone and the focus is on the code."
+    },
+    {
+      "key": "src/renderer/screens/prd/version-menu",
+      "criterion": "The version menu lists every version with its date, why and by whom, and its score; an older version shows a bar back to the latest",
+      "steps": "With a made-up project holding version 1 (written when every question was answered) and version 2 (asked for by a member after a suggested change), open PRD. Open the version menu. Choose Version 1, then press 'Go to the latest'.",
+      "expected": "The menu shows 'Version 2 · latest' with '<name> asked for it after a suggested change' and 'Version 1' with 'written by Grillo when every question was answered'. Version 1 shows 'You are reading version 1. The latest is version 2, …' and Suggest a change is greyed. 'Go to the latest' brings back version 2 with no bar."
+    },
+    {
+      "key": "src/renderer/screens/prd/export",
+      "criterion": "Export saves the version on show to Downloads in either format, names the file, and Show in folder opens the folder",
+      "steps": "On a made-up project with a PRD, open Export and choose 'A page to read or send (HTML)'. Then choose 'Text for developers and other tools (Markdown)', then HTML again. Press 'Show in folder' once.",
+      "expected": "The menu explains both formats and that the file includes the sources. The Downloads folder gets '<repo>-prd-v<n>.html', '<repo>-prd-v<n>.md' and '<repo>-prd-v<n> (1).html', and nothing is overwritten. A note says 'Saved <name> to Downloads.' and Show in folder opens that folder."
+    },
+    {
+      "key": "src/renderer/screens/prd/closed-project",
+      "criterion": "A closed project keeps reading, the version menu, the three views and Export working, and greys out the controls that change the PRD, each pointing to one reason",
+      "steps": "Close (archive) a made-up project that has a PRD, then open its PRD tab. Look at Suggest a change and More, open the Score view, choose an older version, open Sources, and export Markdown.",
+      "expected": "Suggest a change, More and Score again stay in place, greyed out, with 'Closed project. Reopen it to make changes.' under the title row. The version menu, the three views and Export all work."
+    },
+    {
+      "key": "src/renderer/screens/prd/contents",
+      "criterion": "The Contents column stays in view, shows each section's mark in words, marks the section being read and jumps on press",
+      "steps": "On a made-up project with a scored PRD of three sections, open PRD. Press the third section in Contents, then scroll the text up and down.",
+      "expected": "Each section shows its mark, e.g. '8 of 10, Strong'. A press jumps to the section and marks it. The column stays at the top of the window while the text scrolls, and the mark follows the section being read."
+    },
+    {
+      "key": "src/renderer/screens/prd/no-version",
+      "criterion": "With no PRD yet, the page shows how many tickets are settled as a bar, what is left, and 'Answer my tickets (N)'",
+      "steps": "On a made-up project with a map, two fog points and six tickets (two claimed by you, one closed) and no PRD, open PRD. Press 'Answer my tickets (2)', go back to PRD, then press 'See what is left'.",
+      "expected": "The page reads 'No PRD yet', '1 of 6 tickets are settled' with the bar, and 'Still to do: 5 tickets, and 2 points …'. 'Answer my tickets (2)' opens your tickets and 'See what is left' opens the Map."
+    },
+    {
+      "key": "src/renderer/screens/prd/new-mark",
+      "criterion": "Opening the latest version clears the navigation's 'New' mark on PRD, and 'Version N is ready' stays dismissed after Got it",
+      "steps": "Make a new PRD version on a made-up project and open its Home: the PRD item shows 'New'. Open PRD, press 'Got it' on the 'Version 2 is ready' note, go to Home and back to PRD.",
+      "expected": "The 'New' mark is gone once the page opens. The ready note does not come back."
+    }
+  ],
+  "no_qa_reason": null
+}

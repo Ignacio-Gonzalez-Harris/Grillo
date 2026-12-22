@@ -1,0 +1,46 @@
+{
+  "run_id": "Grillo-20261222-060636-cd14",
+  "issue": 322,
+  "title": "The new PRD page: the document first, versions in a menu, every code one press away",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T06:06:36Z",
+  "finished_at": "2026-12-22T06:43:17Z",
+  "outcome": "merged",
+  "pr": 411,
+  "summary": "The PRD tab is a page with the document first: a Contents column with each section's mark in words, three views (Document, Score, Sources), versions in a menu saying when, why and by whom, every code one press from its card, and Export straight to Downloads.",
+  "agents": [
+    {
+      "name": "dev-322",
+      "model": "opus",
+      "tokens_total": 218580,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-322-r1",
+      "model": "opus",
+      "tokens_total": 225553,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1779,
+    "review_seconds": 363,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/ (app shell)",
+      "what": "The window body has overflow: auto but never scrolls, because the window grows and the document scrolls instead, so position: sticky cannot stick on other screens, such as the side card in src/renderer/screens/own-time/own-time.css (checked on the PRD page only).",
+      "why": "A side card or column meant to stay in view scrolls away on long pages.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
