@@ -11,19 +11,21 @@ import { createMemorySettings } from '../../../main/store/memory/settings';
 import type { NewTicket, Store } from '../../../main/store/store';
 import type { Ticket } from '../../../main/store/types';
 import { createGrilloApi } from '../../../preload/bridge';
-import type { StartAgentRequest } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
 import { StoreError } from '../../../shared/store';
-import { registerScreens, type ScreenModule } from '../../app/screens';
+import { registerScreens, type ScreenModule, type ScreenParams } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
-import { PRD_COMMAND, PRD_WRITER_TITLE, TAGGING_COMMAND, TAGGING_TITLE } from './agents';
 import * as mapScreen from './index';
-import { readMapView } from './map-data';
+import { closeAsOutOfScope, readMapView } from './map-data';
 
 // Made-up projects, members, tickets and sources only.
 const NOW = new Date('2026-10-22T10:00:00.000Z');
+const DAY_MS = 24 * 60 * 60 * 1000;
+const daysBefore = (days: number) => new Date(NOW.getTime() - days * DAY_MS);
 const PROJECT = 'example-org/sample-project-1';
 const FOLDER = '/memory/Grillo/example-org/sample-project-1';
+/** Every word the redesign took off the screens (decision record for the UX redesign, section 1). */
+const OLD_WORDS = ['destination', 'domain', 'grilling session', 'tagging round'];
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 async function settle(): Promise<void> {
@@ -44,17 +46,29 @@ function ticketInput(title: string, extra: Partial<NewTicket> = {}): NewTicket {
 }
 
 interface Setup {
-  /** No map yet: the engine is still building it. */
+  /** No map yet: the agent is still building it. */
   noMap?: boolean;
-  /** Connect a repository with write access, instead of creating one (where every member is admin). */
-  writeOnly?: boolean;
   /** No fog line on the map. */
   noFog?: boolean;
+  /** Nothing left out of scope on the map. */
+  noOutOfScope?: boolean;
+}
+
+/** A page the Map opens, standing in for the real one: it keeps what it was opened with. */
+function standIn(id: string, title: string, opens: ScreenParams[]): ScreenModule {
+  return {
+    id,
+    title,
+    mount: (el, params) => {
+      opens.push(params);
+      el.textContent = `${title} stand-in`;
+    },
+  };
 }
 
 /**
  * The app as it runs, in process: the real agent channels (Claude Code played by fake terminals) and the in-memory
- * store behind the real store IPC, the shell and this screen.
+ * store behind the real store IPC, the shell, this page, and stand-ins for the pages it opens.
  */
 async function app(setup: Setup = {}) {
   const fake = createFakeIpc();
@@ -70,48 +84,51 @@ async function app(setup: Setup = {}) {
     },
     env: {},
   });
-  const store: MemoryStore = createMemoryStore({ now: () => NOW });
+  // The store's clock can be moved back, so a claim or a close happens on an earlier day than the page reads it.
+  const clock = { now: NOW };
+  const store: MemoryStore = createMemoryStore({ now: () => clock.now });
   registerStoreIpc(ipc, store, createMemorySettings());
+  const grillo: GrilloApi = createGrilloApi(fake.renderer);
 
-  const bridge = createGrilloApi(fake.renderer);
-  const starts: StartAgentRequest[] = [];
-  const grillo: GrilloApi = {
-    invoke: ((channel: string, payload: unknown) => {
-      if (channel === 'agents:start') starts.push(payload as StartAgentRequest);
-      return (bridge.invoke as (c: string, p: unknown) => Promise<unknown>)(channel, payload);
-    }) as GrilloApi['invoke'],
-    on: bridge.on,
-  };
-
-  const created = setup.writeOnly
-    ? await store.createProject({ connectRepository: { owner: 'example-org', name: 'team-code' } })
-    : await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-1' } });
-  const project = created.id;
+  const project = (await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-1' } })).id;
   await store.updateMember(project, 'ada-example', { role: 'developer', domains: ['developer'] });
-  if (!setup.writeOnly) await store.addMember(project, { login: 'ben-example', role: 'product', domains: ['product', 'platform'] });
+  await store.addMember(project, { login: 'ben-example', role: 'product', domains: ['product', 'platform'] });
   if (!setup.noMap) {
     await store.createMap(project, {
       destination: 'A PRD for Sample project 1.',
       notes: '',
       fog: setup.noFog ? [] : ['Problem: sample fog item 1, cannot be asked precisely yet.'],
-      outOfScope: ['Sample out-of-scope item 1'],
+      outOfScope: setup.noOutOfScope ? [] : ['Sample out-of-scope item 1'],
     });
   }
 
+  const ticketsOpens: ScreenParams[] = [];
+  const prdOpens: ScreenParams[] = [];
+  const peopleOpens: ScreenParams[] = [];
   const root = document.createElement('div');
   document.body.append(root);
-  const screens: Record<string, ScreenModule> = { '/src/renderer/screens/map/index.ts': mapScreen as ScreenModule };
-  shell = createShell(root, { grillo, screens: registerScreens(screens) });
+  shell = createShell(root, {
+    grillo,
+    screens: registerScreens({
+      '/src/renderer/screens/map/index.ts': mapScreen as ScreenModule,
+      '/src/renderer/screens/tickets/index.ts': standIn('tickets', 'Tickets', ticketsOpens),
+      '/src/renderer/screens/prd/index.ts': standIn('prd', 'PRD', prdOpens),
+      '/src/renderer/screens/people/index.ts': standIn('people', 'People', peopleOpens),
+    }),
+  });
 
-  const content = () => root.querySelector('main') as HTMLElement;
+  const page = () => root.querySelector('.map-screen') as HTMLElement;
   return {
     store,
     project,
     grillo,
-    starts,
     ptys,
-    content,
-    async open(params: Record<string, string> = { project }) {
+    clock,
+    page,
+    ticketsOpens,
+    prdOpens,
+    peopleOpens,
+    async open(params: ScreenParams = { project }) {
       shell?.navigate('map', params);
       await settle();
     },
@@ -127,7 +144,20 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const text = (el: Element | null | undefined) => el?.textContent?.trim() ?? '';
+/** The page reads "today" and "2 days" against NOW; only the date is faked, so the screen's timers run as usual. */
+function pageReadsAtNow(): void {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+}
+
+/** The words of an element as a person reads them: each piece of text, space-separated. */
+function text(el: Element | null | undefined): string {
+  if (!el) return '';
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const pieces: string[] = [];
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) pieces.push(node.textContent ?? '');
+  return pieces.map((piece) => piece.trim()).filter((piece) => piece !== '').join(' ').replace(/\s+/g, ' ');
+}
 const texts = (els: Iterable<Element>) => [...els].map(text);
 const buttonNamed = (scope: Element, label: string) =>
   [...scope.querySelectorAll<HTMLButtonElement>('button')].find((candidate) => text(candidate) === label);
@@ -138,417 +168,397 @@ async function click(scope: Element, label: string): Promise<void> {
   target.click();
   await settle();
 }
-function fill(scope: Element, label: string, value: string): void {
-  const field = [...scope.querySelectorAll('label.field')].find((candidate) => candidate.firstChild?.textContent === label);
-  const input = field?.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input, textarea, select');
-  if (!input) throw new Error(`No field '${label}'`);
-  input.value = value;
-}
-const card = (content: HTMLElement, heading: string) =>
-  [...content.querySelectorAll<HTMLElement>('.map-screen .card')].find(
-    (candidate) => text(candidate.querySelector('h3, h4')) === heading,
-  );
-const listed = (content: HTMLElement, heading: string) => texts(card(content, heading)?.querySelectorAll('li') ?? []);
-const ticketRows = (content: HTMLElement) => [...content.querySelectorAll<HTMLTableRowElement>('table.tickets tr')].slice(1);
-const ticketTitles = (content: HTMLElement) => ticketRows(content).map((row) => text(row.cells[0]));
-const rowOf = (content: HTMLElement, title: string) =>
-  ticketRows(content).find((row) => text(row.cells[0]) === title) as HTMLTableRowElement;
-const theDialog = (content: HTMLElement) => content.querySelector('[role="dialog"]') as HTMLElement;
+const card = (page: HTMLElement, heading: string) =>
+  [...page.querySelectorAll<HTMLElement>('.card')].find((candidate) => text(candidate.querySelector('h3')).startsWith(heading));
+const lines = (page: HTMLElement, heading: string) => texts(card(page, heading)?.querySelectorAll('ul.rows > li') ?? []);
+const legend = (page: HTMLElement) => texts(page.querySelectorAll('.seg-legend li'));
+const whoRows = (page: HTMLElement) => [...page.querySelectorAll<HTMLTableRowElement>('table.who-has-what tr')].slice(1);
+const rowOf = (page: HTMLElement, who: string) => whoRows(page).find((row) => text(row.cells[0]).startsWith(who)) as HTMLTableRowElement;
 
-async function sampleTickets(store: Store, project: string): Promise<Ticket[]> {
-  const one = await store.createTicket(project, ticketInput('Sample ticket 1'));
-  const two = await store.createTicket(project, ticketInput('Sample ticket 2'));
-  const three = await store.createTicket(project, ticketInput('Sample ticket 3', { blockers: [one.id.number] }));
-  const four = await store.createTicket(project, ticketInput('Sample ticket 4', { kind: 'research' }));
-  return [one, two, three, four];
+/**
+ * One ticket in every state that counts, and two that do not: 1 settled, 2 with someone (Ada took hers two days ago,
+ * Ada sent Ben his yesterday), 1 free, 1 waiting on the free one, 2 left out of scope (the reasons typed with spaces
+ * around them, one of nothing but spaces, as the Tickets box passes them) and 1 merged.
+ */
+async function everyKind(store: MemoryStore, project: string, clock: { now: Date }) {
+  const settled = await store.createTicket(project, ticketInput('Sample ticket 1'));
+  const mine = await store.createTicket(project, ticketInput('Sample ticket 2'));
+  const bens = await store.createTicket(project, ticketInput('Sample ticket 3'));
+  const free = await store.createTicket(project, ticketInput('Sample ticket 4'));
+  const waiting = await store.createTicket(project, ticketInput('Sample ticket 5', { blockers: [free.id.number] }));
+  const leftOut = await store.createTicket(project, ticketInput('Sample ticket 6'));
+  const merged = await store.createTicket(project, ticketInput('Sample ticket 7'));
+  const leftOutWithoutWhy = await store.createTicket(project, ticketInput('Sample ticket 8'));
+  await store.createDecision(settled.id, { text: 'Sample decision.', gist: 'sample decision gist, one line.', sources: [], via: null });
+  await store.closeTicket(settled.id);
+  clock.now = daysBefore(2);
+  await store.claimTicket(mine.id);
+  clock.now = daysBefore(1);
+  await store.sendTicket(bens.id, 'ben-example');
+  clock.now = NOW;
+  await closeAsOutOfScope(store, leftOut, '  a made-up reason  ');
+  await closeAsOutOfScope(store, leftOutWithoutWhy, '   ');
+  await store.mergeTicket(merged.id, free.id);
+  return { settled, mine, bens, free, waiting, leftOut, leftOutWithoutWhy };
 }
 
-/** Lets a running agent print, then go quiet: the tab's waiting dot. */
-async function agentGoesQuiet(pty: FakePty): Promise<void> {
-  pty.print('Sample agent output.\r\n');
-  await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS);
-  await vi.advanceTimersByTimeAsync(0);
-  vi.useRealTimers();
-  await settle();
-}
-
-describe('the map screen: engine building the map', () => {
-  it('shows the empty map cards and says the engine is building while there is no map yet', async () => {
-    const { content, open } = await app({ noMap: true });
+describe('the Map: where the project stands', () => {
+  it('shows the title row with Overview and Sources and the goal line, no banner on a usual day, and no ticket work, sorting, meeting or closing', async () => {
+    const { store, project, clock, page, open } = await app();
+    await everyKind(store, project, clock);
     await open();
 
-    expect(texts(content().querySelectorAll('.grid-2 .card h4'))).toEqual(['Destination', 'Settled', 'Fog', 'Out of scope']);
-    expect(text(card(content(), 'Destination')?.querySelector('p'))).toBe('Not written yet.');
-    expect(text(card(content(), 'Tickets')?.querySelector('.note'))).toContain('building the map and tickets from your idea');
-    expect(buttonNamed(content(), 'Run tagging round')).toBeUndefined();
-    expect(card(content(), 'Sources')).toBeUndefined();
-    expect(card(content(), 'Project')).toBeUndefined();
+    expect(text(page().querySelector('.page-title h3'))).toBe('Map');
+    expect(texts(page().querySelectorAll('.page-title .seg button'))).toEqual(['Overview', 'Sources (0)']);
+    expect(page().querySelector('.seg [aria-pressed="true"]')?.textContent).toBe('Overview');
+    expect(text(page().querySelector('.page-title .sub'))).toBe(
+      'Where the project stands. Goal: A PRD for Sample project 1 (a PRD is the product requirements document: the written plan).',
+    );
+    expect(page().querySelector('.banner')).toBeNull();
+    // Every control is a segment or a link to another page: nothing here changes a ticket or the project.
+    const controls = [...page().querySelectorAll('button, input, select, textarea')];
+    expect(controls.every((control) => control.matches('.seg button, button.text-link'))).toBe(true);
+    for (const gone of ['Add ticket', 'Edit', 'Merge', 'Close as out of scope', 'Run tagging round', 'Sort tickets by subject', 'Start meeting', 'Close project', 'Reopen', 'Reopen project']) {
+      expect(buttonNamed(document.body, gone)).toBeUndefined();
+    }
+    expect(page().querySelector('table.tickets')).toBeNull();
   });
 
-  it('reads the store again when an agent goes quiet, so the first tickets appear as the engine creates them', async () => {
-    const { store, project, grillo, ptys, content, open } = await app();
+  it('the four parts of the bar add up to the tickets that count: left-out and merged tickets are not counted', async () => {
+    const { store, project, clock, page, open } = await app();
+    const { leftOut, leftOutWithoutWhy } = await everyKind(store, project, clock);
+    pageReadsAtNow();
+    await open();
+
+    const progress = card(page(), 'Progress to the PRD') as HTMLElement;
+    expect(text(progress.querySelector('.row .muted'))).toBe('1 of 5 tickets settled');
+    expect(legend(page())).toEqual(['1 settled', '2 with someone', '1 free', '1 waiting on another ticket']);
+    const bar = progress.querySelector('.seg-bar') as HTMLElement;
+    expect(bar.getAttribute('aria-label')).toBe('Of 5 tickets: 1 settled, 2 with someone, 1 free, 1 waiting on another ticket');
+    const shares = [...bar.children].map((part) => `${part.className}:${(part as HTMLElement).style.flex}`);
+    expect(shares.map((share) => share.split(' ')[0])).toEqual(['settled:1', 'with:2', 'free:1', 'waiting:1']);
+    expect(text(progress.querySelector('.fog-line'))).toBe('Fog: 1 topic is still too unclear to ask about.');
+    expect(texts(progress.querySelectorAll('p.muted'))).toEqual([
+      'A ticket is a group of questions on one topic. Grillo writes the PRD by itself when every ticket is settled and no fog is left. What is left out of scope does not count.',
+    ]);
+    // A merge writes a line on the map pointing at the other ticket: it is no decision, so Settled leaves it out too.
+    expect(text(card(page(), 'Settled')?.querySelector('h3'))).toBe('Settled (1)');
+    expect(lines(page(), 'Settled')).toEqual(['Sample ticket 1 sample decision gist, one line. today']);
+    // Each left-out ticket has its line under Out of scope, the reason trimmed and a reason of only spaces left off. The
+    // stored lines are checked exactly: the screen's words squeeze runs of spaces, so only the map shows a stray one.
+    const outOfScope = [
+      'Sample out-of-scope item 1',
+      `Sample ticket 6: a made-up reason (#${leftOut.id.number})`,
+      `Sample ticket 8 (#${leftOutWithoutWhy.id.number})`,
+    ];
+    expect((await store.getMap(project)).outOfScope).toEqual(outOfScope);
+    expect(lines(page(), 'Out of scope')).toEqual(outOfScope);
+  });
+
+  it('each part of the legend opens Tickets with the matching filter', async () => {
+    const { store, project, clock, page, ticketsOpens, open } = await app();
+    await everyKind(store, project, clock);
+
+    for (const part of ['1 settled', '2 with someone', '1 free', '1 waiting on another ticket']) {
+      await open();
+      await click(page().querySelector('.seg-legend') as HTMLElement, part);
+    }
+
+    expect(ticketsOpens).toEqual([
+      { project, settled: '1' },
+      { project, who: 'me,ben-example' },
+      { project, who: 'nobody' },
+      { project, who: 'nobody', waiting: '1' },
+    ]);
+  });
+
+  it('"Who has what" has one row per person with their subjects, tickets and longest wait, and a row for the tickets nobody has', async () => {
+    const { store, project, clock, page, open } = await app();
+    await everyKind(store, project, clock);
+    pageReadsAtNow();
+    await open();
+
+    expect(texts(card(page(), 'Who has what')?.querySelectorAll('th') ?? [])).toEqual(['Who', 'Their subjects', 'Tickets', 'Longest wait']);
+    expect(whoRows(page()).map((row) => texts(row.cells))).toEqual([
+      ['Ada Example You', 'developer', '1 ticket', '2 days'],
+      ['ben-example Invited, not joined yet', 'product platform', '1 ticket', '1 day · sent by you'],
+      ['Nobody yet', '—', '1 free ticket 1 waiting on another ticket', 'Anyone can take a free one'],
+    ]);
+    const tags = [...rowOf(page(), 'ben-example').cells[1].querySelectorAll('.tag')].map((tag) => tag.className);
+    expect(tags).toEqual(['tag d2', 'tag d3']);
+    expect(rowOf(page(), 'Ada Example').cells[0].querySelector('[title]')?.getAttribute('title')).toBe('GitHub name ada-example');
+  });
+
+  it('each count in "Who has what" opens Tickets with that person or nobody, and "See everyone on People" opens People', async () => {
+    const { store, project, clock, page, ticketsOpens, peopleOpens, open } = await app();
+    await everyKind(store, project, clock);
+
+    for (const [who, count] of [['Ada Example', '1 ticket'], ['ben-example', '1 ticket'], ['Nobody yet', '1 free ticket'], ['Nobody yet', '1 waiting on another ticket']]) {
+      await open();
+      await click(rowOf(page(), who), count);
+    }
+    await open();
+    await click(card(page(), 'Who has what') as HTMLElement, 'See everyone on People');
+
+    expect(ticketsOpens).toEqual([
+      { project, who: 'me' },
+      { project, who: 'ben-example' },
+      { project, who: 'nobody' },
+      { project, who: 'nobody', waiting: '1' },
+    ]);
+    expect(peopleOpens).toEqual([{ project }]);
+  });
+
+  it('Settled shows the five newest lines, each with its day, opening its ticket on Tickets, and "Show all" opens every settled one', async () => {
+    const { store, project, clock, page, ticketsOpens, open } = await app();
+    const settled: Ticket[] = [];
+    for (let number = 1; number <= 6; number += 1) {
+      const ticket = await store.createTicket(project, ticketInput(`Sample ticket ${number}`));
+      await store.createDecision(ticket.id, { text: 'Sample decision.', gist: `sample gist ${number}.`, sources: [], via: null });
+      clock.now = daysBefore(6 - number);
+      await store.closeTicket(ticket.id);
+      settled.push(ticket);
+    }
+    clock.now = NOW;
+    pageReadsAtNow();
+    await open();
+
+    const settledCard = card(page(), 'Settled') as HTMLElement;
+    expect(text(settledCard.querySelector('h3'))).toBe('Settled (6)');
+    expect(text(settledCard.querySelector('p.muted'))).toBe(
+      'Decisions already made. Each line is one settled ticket; open it to read the answers and where they came from.',
+    );
+    expect(lines(page(), 'Settled')).toEqual([
+      'Sample ticket 6 sample gist 6. today',
+      'Sample ticket 5 sample gist 5. yesterday',
+      'Sample ticket 4 sample gist 4. 2 days ago',
+      'Sample ticket 3 sample gist 3. 3 days ago',
+      'Sample ticket 2 sample gist 2. 4 days ago',
+    ]);
+    expect(settledCard.querySelector<HTMLElement>('ul.rows .nowrap')?.title).toBe('22 Oct 2026');
+    expect(text(settledCard.querySelector('ul.rows + p'))).toBe('Show all 6 · the 5 newest are shown');
+
+    await click(settledCard.querySelector('ul.rows li') as HTMLElement, 'Sample ticket 6');
+    await open();
+    await click(card(page(), 'Settled') as HTMLElement, 'Show all 6');
+    expect(ticketsOpens).toEqual([{ project, ticket: String(settled[5].id.number) }, { project, settled: '1' }]);
+  });
+
+  it('Fog and Out of scope each have a count, a line that says what they hold, and a text when they are empty', async () => {
+    const full = await app();
+    await full.open();
+    expect(text(card(full.page(), 'Fog')?.querySelector('h3'))).toBe('Fog (1)');
+    expect(text(card(full.page(), 'Fog')?.querySelector('p.muted'))).toBe('Topics too unclear to ask about yet. The PRD waits until none are left.');
+    expect(lines(full.page(), 'Fog')).toEqual(['Problem: sample fog item 1, cannot be asked precisely yet.']);
+    expect(text(card(full.page(), 'Out of scope')?.querySelector('h3'))).toBe('Out of scope (1)');
+    expect(text(card(full.page(), 'Out of scope')?.querySelector('p.muted'))).toBe('Left out of this PRD on purpose.');
+    expect(lines(full.page(), 'Out of scope')).toEqual(['Sample out-of-scope item 1']);
+    shell?.dispose();
+
+    const empty = await app({ noFog: true, noOutOfScope: true });
+    await empty.open();
+    expect(texts(empty.page().querySelectorAll('.map-cards h3'))).toEqual(['Settled (0)', 'Fog (0)', 'Out of scope (0)']);
+    expect(texts(empty.page().querySelectorAll('.map-cards .card > p:not(.muted)'))).toEqual([
+      'Nothing is settled yet.',
+      'No fog: everything can be asked.',
+      'Nothing is left out of scope.',
+    ]);
+    expect(text(card(empty.page(), 'Progress to the PRD')?.querySelector('.fog-line'))).toBe('Fog: none left. Everything can be asked.');
+    expect(text(card(empty.page(), 'Who has what')?.querySelector('p'))).toBe('Nobody has a ticket yet.');
+  });
+});
+
+describe('the Map: the banner for the whole project', () => {
+  it('with every ticket settled and fog left, the banner says the PRD waits for the fog, and nothing is primary', async () => {
+    const { store, project, page, open } = await app();
+    const one = await store.createTicket(project, ticketInput('Sample ticket 1'));
+    await store.createDecision(one.id, { text: 'Sample decision.', gist: 'sample gist.', sources: [], via: null });
+    await store.closeTicket(one.id);
+    await open();
+
+    expect(text(page().querySelector('.banner.warn'))).toBe(
+      'Every ticket is settled, but 1 fog topic is still unclear, so the PRD is not written yet. The PRD waits until none are left.',
+    );
+    expect(texts(card(page(), 'Fog')?.querySelectorAll('.badge') ?? [])).toEqual(['Holds up the PRD']);
+    expect(page().querySelector('.btn.primary')).toBeNull();
+    expect(text(card(page(), 'Who has what')?.querySelector('p'))).toBe('Nobody has a ticket right now: the only one is settled.');
+  });
+
+  it('with no ticket open and no fog left the map is done: "Open the PRD" is the one primary button, and it opens the PRD', async () => {
+    const { store, project, page, prdOpens, open } = await app({ noFog: true });
+    for (const title of ['Sample ticket 1', 'Sample ticket 2']) {
+      const ticket = await store.createTicket(project, ticketInput(title));
+      await store.createDecision(ticket.id, { text: 'Sample decision.', gist: `gist of ${title}.`, sources: [], via: null });
+      await store.closeTicket(ticket.id);
+    }
+    await open();
+
+    expect(text(page().querySelector('.banner.ok'))).toBe('The map is done: all 2 tickets are settled and no fog is left. Open the PRD');
+    expect(texts(page().querySelectorAll('.btn.primary'))).toEqual(['Open the PRD']);
+    expect(page().querySelectorAll('.banner')).toHaveLength(1);
+    await click(page().querySelector('.banner.ok') as HTMLElement, 'Open the PRD');
+    expect(prdOpens).toEqual([{ project }]);
+  });
+
+  it('a closed project shows how it stood and changes nothing, and only the shell’s banner says it is closed', async () => {
+    const { store, project, page, prdOpens, open } = await app({ noFog: true });
+    const one = await store.createTicket(project, ticketInput('Sample ticket 1'));
+    await store.createDecision(one.id, { text: 'Sample decision.', gist: 'sample gist.', sources: [], via: null });
+    await store.closeTicket(one.id);
+    await store.archiveProject(project);
+    pageReadsAtNow();
+    await open();
+
+    await vi.waitFor(() => expect(text(document.querySelector('.closed-banner .banner strong'))).toBe('This project is closed.'));
+    expect(page().querySelector('.banner')).toBeNull();
+    expect(page().querySelector('.reason')).toBeNull();
+    expect(page().textContent).not.toMatch(/this project is closed|reopen/i);
+    expect(text(page().querySelector('.page-title .sub'))).toMatch(/^How the project stood when it was closed\. Goal: /);
+    expect(lines(page(), 'Settled')).toEqual(['Sample ticket 1 sample gist. 22 Oct 2026']);
+    expect(text(card(page(), 'Fog')?.querySelector('p:not(.muted)'))).toBe('No fog was left when the project was closed.');
+    expect(text(card(page(), 'Who has what')?.querySelector('p'))).toBe('Nobody had a ticket when the project was closed: the only one was settled.');
+    // Nothing that changes anything: the segments, the links and the one way to the PRD, which is not primary.
+    const controls = [...page().querySelectorAll('button, input, select, textarea')];
+    expect(controls.filter((control) => !control.matches('.seg button, button.text-link')).map(text)).toEqual(['Open the PRD']);
+    expect(page().querySelector('.btn.primary')).toBeNull();
+    await click(page().querySelector('.page-title') as HTMLElement, 'Open the PRD');
+    expect(prdOpens).toEqual([{ project }]);
+  });
+});
+
+describe('the Map: words', () => {
+  it('uses none of the words destination, domain, grilling session or tagging round, on the Overview or under Sources', async () => {
+    const { store, project, clock, page, open } = await app();
+    await everyKind(store, project, clock);
+    await store.createSource(project, { kind: 'meeting', who: 'ada-example (host)', when: '2026-10-21T10:00:00.000Z', where: 'Meeting 1', text: 'Sample line.' });
+    await open();
+
+    const words = () =>
+      [page().textContent ?? '', ...[...page().querySelectorAll('[title], [aria-label]')].flatMap((el) => [el.getAttribute('title') ?? '', el.getAttribute('aria-label') ?? ''])]
+        .join(' ')
+        .toLowerCase();
+    for (const word of OLD_WORDS) expect(words()).not.toContain(word);
+    await click(page().querySelector('.seg') as HTMLElement, 'Sources (1)');
+    for (const word of OLD_WORDS) expect(words()).not.toContain(word);
+  });
+});
+
+describe('the Map: while the first tickets are written', () => {
+  it('says an agent is writing the first tickets while there is no map yet', async () => {
+    const { page, open } = await app({ noMap: true });
+    await open();
+
+    expect(text(page().querySelector('.note'))).toBe(
+      'An agent (an AI assistant) is writing the first tickets from your idea. The numbers here fill in as it writes them.',
+    );
+    expect(text(page().querySelector('.page-title .sub strong'))).toBe('Goal: not written yet');
+    expect(text(card(page(), 'Progress to the PRD')?.querySelector('p'))).toBe('No tickets yet.');
+  });
+
+  it('reads the store again when an agent goes quiet, so the numbers follow the tickets as they are written', async () => {
+    const { store, project, grillo, ptys, page, open } = await app();
     await grillo.invoke('agents:start', { kind: 'grilling', folder: FOLDER, firstMessage: '', title: 'Interview · Map' });
     await open();
-    expect(text(card(content(), 'Destination')?.querySelector('p'))).toBe('A PRD for Sample project 1.');
-    expect(text(card(content(), 'Tickets')?.querySelector('.note'))).toContain('building the map');
+    expect(text(page().querySelector('.note'))).toContain('writing the first tickets');
 
     vi.useFakeTimers();
     await store.createTicket(project, ticketInput('Sample ticket 1'));
-    await agentGoesQuiet(ptys[0]);
+    ptys[0].print('Sample agent output.\r\n');
+    await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS);
+    await vi.advanceTimersByTimeAsync(0);
+    vi.useRealTimers();
+    await settle();
 
-    expect(ticketTitles(content())).toEqual(['Sample ticket 1']);
-    expect(text(card(content(), 'Tickets')?.querySelector('.note'))).toBe('');
+    expect(legend(page())).toEqual(['1 free']);
+    expect(page().querySelector('.note')).toBeNull();
   });
 });
 
-describe('the map screen: tickets untagged', () => {
-  it('shows the map, every open ticket with its kind, untagged domains, assignee and blockers, and the tagging hint', async () => {
-    const { store, project, content, open } = await app();
-    await sampleTickets(store, project);
-    await open();
-
-    expect(listed(content(), 'Fog')).toEqual(['Problem: sample fog item 1, cannot be asked precisely yet.']);
-    expect(listed(content(), 'Out of scope')).toEqual(['Sample out-of-scope item 1']);
-    expect(text(card(content(), 'Settled')?.querySelector('p'))).toBe('Nothing settled yet.');
-    expect(ticketTitles(content())).toEqual(['Sample ticket 1', 'Sample ticket 2', 'Sample ticket 3', 'Sample ticket 4']);
-    const three = rowOf(content(), 'Sample ticket 3');
-    expect([...three.cells].slice(1, 5).map(text)).toEqual(['grilling', 'untagged', '—', 'Sample ticket 1']);
-    expect(text(rowOf(content(), 'Sample ticket 4').cells[1])).toBe('research');
-    expect(text(card(content(), 'Tickets')?.querySelector('p.small'))).toBe(
-      'An agent gives every open ticket one or more domains from the members’ domains: developer, product, platform.',
-    );
-    expect(buttonNamed(content(), 'Run tagging round')?.classList.contains('primary')).toBe(true);
-    expect(content().querySelector('.seg')).toBeNull();
-  });
-
-  it('"Run tagging round" starts a grilling agent with /grillo-tagging in the project folder, then offers its tab', async () => {
-    const { store, project, starts, content, open } = await app();
-    await sampleTickets(store, project);
-    await open();
-
-    await click(content(), 'Run tagging round');
-
-    expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: TAGGING_COMMAND, title: TAGGING_TITLE }]);
-    expect(TAGGING_TITLE).toBe('Sorting tickets by subject');
-    expect(text(card(content(), 'Tickets')?.querySelector('.note'))).toContain('The tagging round runs in its own tab.');
-    await click(content(), 'Open the tagging round');
-    expect(document.querySelector('.agent-chip.active')?.textContent).toContain(TAGGING_TITLE);
-  });
-});
-
-describe('the map screen: meetings start elsewhere', () => {
-  const ticketsHead = (content: HTMLElement) => card(content, 'Tickets')?.querySelector('.row') as HTMLElement;
-
-  // Starting a meeting, opening the running one and another project's meeting are the Meeting page's own
-  // (../meeting/meeting.test.ts, "the Meeting page").
-  it('has no "Start meeting": the Tickets card offers Add ticket and Run tagging round only, and no note about another meeting', async () => {
-    const { store, project, content, open } = await app();
-    await sampleTickets(store, project);
-    await open();
-
-    expect(texts(ticketsHead(content()).querySelectorAll('button'))).toEqual(['Add ticket', 'Run tagging round']);
-    expect(buttonNamed(content(), 'Start meeting')).toBeUndefined();
-    expect(buttonNamed(content(), 'Open that session')).toBeUndefined();
-  });
-});
-
-
-describe('the map screen: tagged and assigned, with sources', () => {
-  async function tagged() {
+describe('the Map: Sources', () => {
+  async function withSources() {
     const setup = await app();
-    const [one, two, three, four] = await sampleTickets(setup.store, setup.project);
-    await setup.store.updateTicket(one.id, { domains: ['product'] });
-    await setup.store.updateTicket(two.id, { domains: ['platform'] });
-    await setup.store.updateTicket(three.id, { domains: ['developer', 'product'] });
-    await setup.store.updateTicket(four.id, { noDomain: true });
-    await setup.store.sendTicket(two.id, 'ben-example');
-    return { ...setup, tickets: [one, two, three, four] };
-  }
-
-  it('shows the domain tags in the declared order of colours, the locks, and the actions each row allows', async () => {
-    const { content, open } = await tagged();
-    await open();
-
-    const tags = (title: string) => [...rowOf(content(), title).cells[2].querySelectorAll('.tag')].map((tag) => `${tag.className}:${text(tag)}`);
-    expect(tags('Sample ticket 3')).toEqual(['tag d1:developer', 'tag d2:product']);
-    expect(tags('Sample ticket 2')).toEqual(['tag d3:platform']);
-    expect(tags('Sample ticket 4')).toEqual(['tag none:no domain']);
-    const locked = rowOf(content(), 'Sample ticket 2');
-    expect(text(locked.cells[3])).toBe('ben-exampleLocked');
-    expect(texts(locked.cells[5].querySelectorAll('button'))).toEqual(['Edit']);
-    expect(texts(rowOf(content(), 'Sample ticket 1').cells[5].querySelectorAll('button'))).toEqual([
-      'Edit',
-      'Merge',
-      'Close as out of scope',
-    ]);
-    expect(buttonNamed(content(), 'Run tagging round')?.classList.contains('primary')).toBe(false);
-    expect(text(card(content(), 'Tickets')?.querySelector('p.small'))).toBe('Rerun the tagging round when members join.');
-  });
-
-  it('flags a ticket the store could not read with the reason and no actions, and shows every other ticket as usual', async () => {
-    const { content, open, store, project } = await tagged();
-    const reason = 'Issue #3 carries 2 kind labels; a ticket has exactly one';
-    const listed = await store.listTickets(project);
-    vi.spyOn(store, 'listTickets').mockResolvedValue(listed.map((ticket) => (ticket.title === 'Sample ticket 2' ? { ...ticket, damaged: reason } : ticket)));
-    await open();
-
-    const damaged = ticketRows(content()).find((row) => text(row.cells[0]).startsWith('Sample ticket 2')) as HTMLTableRowElement;
-    expect(texts(damaged.cells[0].querySelectorAll('.badge'))).toEqual(['Damaged']);
-    expect(text(damaged.cells[0].querySelector('.reason'))).toBe(`${reason}. Fix the issue on GitHub; the other tickets work as usual.`);
-    expect(damaged.cells[5].querySelectorAll('button')).toHaveLength(0);
-    expect(ticketRows(content())).toHaveLength(4);
-    expect(texts(rowOf(content(), 'Sample ticket 1').cells[5].querySelectorAll('button'))).toEqual(['Edit', 'Merge', 'Close as out of scope']);
-  });
-
-  it('puts the tickets of my domains first, and All keeps them in number order', async () => {
-    const { content, open } = await tagged();
-    await open();
-
-    expect(text(content().querySelector('.seg [aria-pressed="true"]'))).toBe('My domains first');
-    expect(ticketTitles(content())).toEqual(['Sample ticket 3', 'Sample ticket 4', 'Sample ticket 1', 'Sample ticket 2']);
-    await click(content().querySelector('.seg') as HTMLElement, 'All');
-    expect(ticketTitles(content())).toEqual(['Sample ticket 1', 'Sample ticket 2', 'Sample ticket 3', 'Sample ticket 4']);
-  });
-
-  it('lists every source with its code, kind, who, when and where, and opens one in a glass panel with its full text', async () => {
-    const { store, project, content, open } = await tagged();
-    await store.createSource(project, {
+    await setup.store.createSource(setup.project, {
       kind: 'document',
       who: 'Ada Example, developer',
       when: '2026-10-20T09:00:00.000Z',
       where: 'Kick-off notes, uploaded at project start',
       text: 'Sample idea line one.',
     });
-    await store.createSource(project, {
+    await setup.store.createSource(setup.project, {
       kind: 'meeting',
       who: 'ada-example (host), ben-example',
       when: '2026-10-21T10:00:00.000Z',
-      where: 'Grilling session 1',
+      where: 'Meeting 1',
       text: 'Sample transcript line: a made-up remark.\nSample transcript line: a made-up reply.',
     });
+    return setup;
+  }
+  const sourceRows = (page: HTMLElement) => [...page.querySelectorAll('table.sources tr')].slice(1);
+
+  it('lists every source with its code, kind, who, when and where, and opens one in a glass panel with its full text', async () => {
+    const { page, open } = await withSources();
     await open();
+    await click(page().querySelector('.seg') as HTMLElement, 'Sources (2)');
 
-    const rows = [...(card(content(), 'Sources')?.querySelectorAll('table.sources tr') ?? [])].slice(1);
-    expect(rows.map((row) => texts(row.querySelectorAll('td')).slice(0, 5))).toEqual([
+    expect(text(page().querySelector('.page-title .sub'))).toBe(
+      'Sources: everything a decision came from, a meeting, an answer, an email or a document. The PRD names them by their code.',
+    );
+    expect(sourceRows(page()).map((row) => texts(row.querySelectorAll('td')).slice(0, 5))).toEqual([
       ['S1', 'Document', 'Ada Example, developer', '2026-10-20', 'Kick-off notes, uploaded at project start'],
-      ['S2', 'Meeting', 'ada-example (host), ben-example', '2026-10-21', 'Grilling session 1'],
+      ['S2', 'Meeting', 'ada-example (host), ben-example', '2026-10-21', 'Meeting 1'],
     ]);
+    expect(card(page(), 'Progress to the PRD')).toBeUndefined();
 
-    await click(rows[1], 'Open');
-    const panel = theDialog(content());
+    await click(sourceRows(page())[1], 'Open');
+    const panel = page().querySelector('[role="dialog"]') as HTMLElement;
     expect(panel.classList.contains('glass-strong')).toBe(true);
     expect(panel.getAttribute('aria-label')).toBe('Source S2');
-    expect(text(panel.querySelector('h3'))).toBe('Grilling session 1');
-    expect(texts(panel.querySelectorAll('tr td'))).toEqual(['Meeting', 'ada-example (host), ben-example', '2026-10-21, 10:00 UTC', 'Grilling session 1']);
+    expect(text(panel.querySelector('h3'))).toBe('Meeting 1');
+    expect(texts(panel.querySelectorAll('tr td'))).toEqual(['Meeting', 'ada-example (host), ben-example', '2026-10-21, 10:00 UTC', 'Meeting 1']);
     expect(texts(panel.querySelectorAll('.transcript p'))).toEqual([
       'Sample transcript line: a made-up remark.',
       'Sample transcript line: a made-up reply.',
     ]);
-    expect(card(content(), 'Tickets')).toBeUndefined();
 
     await click(panel, 'Close');
-    expect(theDialog(content())).toBeNull();
-    expect(card(content(), 'Sources')).toBeDefined();
+    expect(page().querySelector('[role="dialog"]')).toBeNull();
+    expect(card(page(), 'Sources')).toBeDefined();
+    await click(page().querySelector('.seg') as HTMLElement, 'Overview');
+    expect(card(page(), 'Progress to the PRD')).toBeDefined();
   });
 
-  it('shows each settled line with its ticket title', async () => {
-    const { store, project, tickets, content, open } = await tagged();
-    await store.createDecision(tickets[0].id, { text: 'Sample decision.', gist: 'sample decision gist, one line.', sources: [], via: null });
-    await store.closeTicket(tickets[0].id);
-    await open();
+  it('opened with a source, as an answer’s source code on Tickets does, it shows that source', async () => {
+    const { project, page, open } = await withSources();
+    await open({ project, source: 'S1' });
 
-    expect(listed(content(), 'Settled')).toEqual(['Sample ticket 1: sample decision gist, one line.']);
-    expect(ticketTitles(content())).not.toContain('Sample ticket 1');
-    void project;
-  });
-});
-
-describe('the map screen: ticket actions', () => {
-  it('Add ticket creates a ticket with its questions, one per line', async () => {
-    const { store, project, content, open } = await app();
-    await sampleTickets(store, project);
-    await open();
-
-    await click(content(), 'Add ticket');
-    const form = theDialog(content());
-    fill(form, 'Title', '  Sample ticket 5 ');
-    fill(form, 'Kind', 'task');
-    fill(form, 'Question', 'A made-up question?');
-    fill(form, 'Questions, one per line (none: the question above is the only one)', 'Sample question A\n\n Sample question B ');
-    await click(form, 'Add ticket');
-
-    const added = (await store.listTickets(project)).find((ticket) => ticket.title === 'Sample ticket 5');
-    expect(added).toMatchObject({ kind: 'task', question: 'A made-up question?', state: 'open' });
-    expect(added?.questions.map(({ text: words }) => words)).toEqual(['Sample question A', 'Sample question B']);
-    expect(theDialog(content())).toBeNull();
-    expect(ticketTitles(content())).toContain('Sample ticket 5');
-  });
-
-  it('Add ticket refuses a ticket with no title and keeps the dialog open', async () => {
-    const { store, project, content, open } = await app();
-    await sampleTickets(store, project);
-    await open();
-
-    await click(content(), 'Add ticket');
-    fill(theDialog(content()), 'Question', 'A made-up question?');
-    await click(theDialog(content()), 'Add ticket');
-
-    expect(text(content().querySelector('.note.err'))).toBe('Give the ticket a title and a question.');
-    expect(theDialog(content())).not.toBeNull();
-    expect(await store.listTickets(project)).toHaveLength(4);
-  });
-
-  it('Edit changes the title, kind, question and why it matters', async () => {
-    const { store, project, content, open } = await app();
-    const [one] = await sampleTickets(store, project);
-    await open();
-
-    await click(rowOf(content(), 'Sample ticket 1'), 'Edit');
-    fill(theDialog(content()), 'Title', 'Sample ticket 1, renamed');
-    fill(theDialog(content()), 'Kind', 'prototype');
-    await click(theDialog(content()), 'Save');
-
-    expect(await store.getTicket(one.id)).toMatchObject({ title: 'Sample ticket 1, renamed', kind: 'prototype', question: one.question });
-    expect(text(rowOf(content(), 'Sample ticket 1, renamed').cells[1])).toBe('prototype');
-  });
-
-  it('Merge closes the ticket as a duplicate of the one picked, and starts no PRD writer while tickets stay open', async () => {
-    const { store, project, starts, content, open } = await app();
-    const [one, two] = await sampleTickets(store, project);
-    await open();
-
-    await click(rowOf(content(), 'Sample ticket 1'), 'Merge');
-    fill(theDialog(content()), 'Merge into', String(two.id.number));
-    await click(theDialog(content()), 'Merge');
-
-    expect(await store.getTicket(one.id)).toMatchObject({ state: 'closed', duplicateOf: two.id.number });
-    expect(ticketTitles(content())).not.toContain('Sample ticket 1');
-    expect(starts).toEqual([]);
-  });
-
-  it('Close as out of scope writes a line naming the ticket under Out of scope and closes it with no decision', async () => {
-    const { store, project, content, open } = await app();
-    const [one] = await sampleTickets(store, project);
-    await open();
-
-    await click(rowOf(content(), 'Sample ticket 1'), 'Close as out of scope');
-    fill(theDialog(content()), 'Why it is out of scope (optional)', ' beyond this PRD ');
-    await click(theDialog(content()), 'Close as out of scope');
-
-    expect((await store.getMap(project)).outOfScope).toEqual([
-      'Sample out-of-scope item 1',
-      `Sample ticket 1: beyond this PRD (#${one.id.number})`,
-    ]);
-    expect(await store.getTicket(one.id)).toMatchObject({ state: 'closed' });
-    expect(await store.listDecisions(one.id)).toEqual([]);
-    expect(listed(content(), 'Out of scope')).toContain(`Sample ticket 1: beyond this PRD (#${one.id.number})`);
-  });
-
-  it('Close as out of scope on the last open ticket with no fog left is map done: the PRD writer starts with /grillo-prd', async () => {
-    const { store, project, starts, content, open } = await app({ noFog: true });
-    const one = await store.createTicket(project, ticketInput('Sample ticket 1'));
-    await store.createTicket(project, ticketInput('Sample ticket 2'));
-    await store.closeTicket(one.id);
-    await open();
-
-    await click(rowOf(content(), 'Sample ticket 2'), 'Close as out of scope');
-    await click(theDialog(content()), 'Close as out of scope');
-
-    expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: PRD_COMMAND, title: PRD_WRITER_TITLE }]);
-    expect(text(content().querySelector('.note.ok span'))).toBe(
-      'The map is done: no open tickets and no fog. Grillo is writing the PRD now.',
-    );
-    expect(text(card(content(), 'Fog')?.querySelector('p'))).toBe('No fog left.');
-    expect(text(card(content(), 'Tickets')?.querySelector('p'))).toBe('All 2 tickets are closed.');
-    await click(content().querySelector('.note.ok') as HTMLElement, 'Open the PRD writer');
-    expect(document.querySelector('.agent-chip.active')?.textContent).toContain(PRD_WRITER_TITLE);
+    expect(page().querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('Source S1');
+    await click(page().querySelector('[role="dialog"]') as HTMLElement, 'Close');
+    expect(page().querySelector('.seg [aria-pressed="true"]')?.textContent).toBe('Sources (2)');
   });
 });
 
-describe('the map screen: map done', () => {
-  it('a map already done shows the done note with Open the PRD, and starts nothing itself', async () => {
-    const { store, project, starts, content, open } = await app({ noFog: true });
-    const one = await store.createTicket(project, ticketInput('Sample ticket 1'));
-    await store.closeTicket(one.id);
-    await open();
-
-    expect(text(content().querySelector('.note.ok span'))).toBe('The map is done: no open tickets and no fog.');
-    expect(text(card(content(), 'Tickets')?.querySelector('p'))).toBe('The only ticket is closed.');
-    expect(buttonNamed(content(), 'Run tagging round')).toBeUndefined();
-    expect(starts).toEqual([]);
-    await click(content().querySelector('.note.ok') as HTMLElement, 'Open the PRD');
-    expect(text(content().querySelector('.empty-screen'))).toBe('PRD is not built yet.');
-  });
-
-  it('a closed project does not say that its map is done; the shell banner says it is closed', async () => {
-    const { store, project, content, open } = await app({ noFog: true });
-    const one = await store.createTicket(project, ticketInput('Sample ticket 1'));
-    await store.closeTicket(one.id);
-    await store.archiveProject(project);
-    await open();
-
-    expect(content().querySelector('.note.ok')).toBeNull();
-    expect(content().querySelector('.note.warn')).toBeNull();
-    await vi.waitFor(() => expect(text(document.querySelector('.closed-banner .banner strong'))).toBe('This project is closed.'));
-  });
-});
-
-describe('the map screen: closing and reopening live on People', () => {
-  it.each([
-    ['an admin', {}],
-    ['a member with write access only', { writeOnly: true }],
-  ])('shows %s no Close or Reopen control on an open project', async (_who, setup: Setup) => {
-    const { store, project, content, open } = await app(setup);
-    await sampleTickets(store, project);
-    await open();
-
-    expect(ticketTitles(content())).toHaveLength(4);
-    expect(card(content(), 'Project')).toBeUndefined();
-    expect(buttonNamed(content(), 'Close project')).toBeUndefined();
-    expect(buttonNamed(content(), 'Reopen')).toBeUndefined();
-  });
-
-  it('keeps a closed map readable with every change greyed out, and offers no Reopen on it', async () => {
-    const { store, project, content, open } = await app();
-    await sampleTickets(store, project);
-    await store.archiveProject(project);
-    await open();
-
-    expect(ticketTitles(content())).toHaveLength(4);
-    expect(card(content(), 'Project')).toBeUndefined();
-    expect(buttonNamed(content(), 'Reopen')).toBeUndefined();
-    expect(buttonNamed(content(), 'Close project')).toBeUndefined();
-    expect(buttonNamed(content(), 'Add ticket')?.disabled).toBe(true);
-    expect(buttonNamed(content(), 'Run tagging round')?.disabled).toBe(true);
-    expect(buttonNamed(content(), 'Start meeting')).toBeUndefined();
-    expect(text(card(content(), 'Tickets')?.querySelector('.reason'))).toBe('Archived: reopen the project to change anything.');
-    expect(rowOf(content(), 'Sample ticket 1').querySelectorAll('button')).toHaveLength(0);
-    expect(card(content(), 'Sources')).toBeDefined();
-  });
-});
-
-describe('the map screen: which project, and what it cannot read', () => {
+describe('the Map: which project, and what it cannot read', () => {
   it('opens the project opened last on this laptop when it is opened with no project', async () => {
-    const { store, project, content, open } = await app();
-    await sampleTickets(store, project);
+    const { store, project, page, open } = await app();
+    await store.createTicket(project, ticketInput('Sample ticket 1'));
     await store.openProjectFolder(project);
     await open({});
 
-    expect(ticketTitles(content())).toHaveLength(4);
+    expect(legend(page())).toEqual(['1 free']);
   });
 
   it('says to open a project when there is none to show', async () => {
-    const { content, open } = await app();
+    const { page, open } = await app();
     await open({});
 
-    expect(text(content().querySelector('.note.err'))).toBe('No project is open. Choose one under Projects to see its map.');
+    expect(text(page().querySelector('.note.err'))).toBe('No project is open. Choose one under Projects to see its map.');
   });
 
   it('shows a store refusal in place of the map', async () => {
-    const { content, open } = await app();
+    const { page, open } = await app();
     await open({ project: 'example-org/no-such-project' });
 
-    expect(text(content().querySelector('.note.err'))).toBe('No project example-org/no-such-project');
+    expect(text(page().querySelector('.note.err'))).toBe('No project example-org/no-such-project');
   });
 });
 

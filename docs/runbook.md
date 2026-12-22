@@ -541,7 +541,7 @@ long an invitation lasts.
   project from before Grillo kept these dates says only "Joined" or "Invited, not joined yet".
 - **About you → Edit my role and subjects** changes your own row. It offers the subjects this project uses already and a
   few common ones; a subject you typed but did not add is saved too. **Cancel** changes nothing. When GitHub refuses the
-  save, what you typed stays, with **Try again**. After new subjects, sort the tickets again from the Map.
+  save, what you typed stays, with **Try again**. After new subjects, sort the tickets again from Tickets.
 - **Invite a teammate** takes GitHub names, with commas between several. The names are checked first: when one belongs to
   nobody, nobody is invited and the reason stands beside the field. Someone who is in the project already is only
   reported. When GitHub stops halfway, those who were invited stay invited and the others stay in the field.
@@ -612,26 +612,35 @@ The Map tab shows where the project stands. It opens the current project (see Ap
 project you opened last on this laptop; with neither it says "No project is open. Choose one under Projects to see
 its map."
 
-- **The four map cards:** the destination, settled (one line per closed ticket: its title and the decision's gist),
-  fog and out of scope.
-- **While the engine builds the map** (no map yet, or a map with no ticket yet) the screen says so, and the tickets
-  appear as they are created. The screen reads GitHub again whenever an agent goes quiet (its tab's dot) or stops.
-- **The ticket list** shows every open ticket with its kind, domain tags (or "untagged", or "no domain"), who holds
-  it ("Locked") and the tickets it waits for. "My domains first" puts your own tickets, those of your domains and the
-  "no domain" ones first; "All" keeps issue order.
-- **Run tagging round** opens a grilling agent in its own tab that types `/grillo-tagging`; the tags appear when it
-  goes quiet. It is the main action until the first round has tagged a ticket.
-- **Add ticket** asks for a title, a kind, the question, why it matters and the questions, one per line (none: the
-  question itself is the only one). **Edit** changes the title, kind, question and why it matters.
-- **Merge** and **Close as out of scope** show only on tickets nobody holds. Merge closes the ticket as a duplicate
-  of the open ticket you pick. Close as out of scope writes a line under Out of scope, `<title>: <why> (#<number>)`,
-  then closes the ticket with no decision.
-- **Map done:** when a close or merge from this screen leaves no open ticket and no fog, Grillo starts the PRD writer
-  (a grilling agent typing `/grillo-prd`) and says so, with buttons to open it and the PRD tab.
-- **Sources** lists every source with its code, kind, who, the day and where; **Open** shows its full text.
-- **Closing and reopening** the project are on People, under Project settings; the map has no Close or Reopen
-  control. A closed project's map stays readable and greys out every change; the banner under the header says it is
-  closed.
+The Map changes nothing: tickets are added, sorted, edited, merged and left out on **Tickets**, a meeting starts on
+**Meeting**, and the project is closed and reopened on **People**. Its title row reads "Map" with two segments,
+**Overview** and **Sources (n)**, and one goal line taken from the map ("Goal: A PRD for …").
+
+- **Progress to the PRD:** "12 of 30 tickets settled", a bar in four parts (settled, with someone, free, waiting on
+  another ticket) and the same parts in words under it. A ticket left out of scope or merged into another is not
+  counted, so the four parts always add up to the total. Each part opens Tickets already filtered: settled unfolds the
+  Settled group, "with someone" picks the people who hold them, "free" picks Nobody, and "waiting" picks Nobody and
+  the tickets that wait for another. Under it: the fog count and the rule "Grillo writes the PRD by itself when every ticket is settled and
+  no fog is left".
+- **Settled, Fog and Out of scope** each show a count, one line saying what they hold, and a line of their own when
+  empty. Settled shows the five newest lines, each with the day it was settled ("today", "3 days ago", the day itself
+  after a week); a ticket's title opens it on Tickets, and **Show all** opens Tickets with Settled unfolded. A merge's
+  line ("Merged into #…") is no decision and is not shown.
+- **Who has what:** one row per member (you marked "You", someone invited and not joined yet marked so) with their
+  subjects, how many open tickets they have and how long the oldest has been with them ("· sent by you" when somebody
+  else gave it to them), then "Nobody yet" with the free tickets and those waiting on another. Every count opens
+  Tickets filtered on that person, on Nobody, or on Nobody and waiting. An agent works under its owner's name, so it has no row.
+  With nothing open the card says "Nobody has a ticket right now: all 30 are settled."
+- **A banner only when the whole project needs saying:** every ticket settled with fog left ("… so the PRD is not
+  written yet", and Fog is marked "Holds up the PRD"), or the map done, whose banner has **Open the PRD** as the one
+  primary button. On a usual day there is no banner.
+- **While the first tickets are written** (no map yet, or no ticket yet) a note says an agent is writing them; the
+  numbers fill in as it goes. The page reads GitHub again whenever an agent goes quiet (its tab's dot) or stops.
+- **Sources** lists every source with its code, kind, who, the day and where; **Open** shows its full text. A source
+  code pressed on Tickets opens the Map on Sources with that source open.
+- **A closed project:** the banner under the header is the only place that says so. The Map shows how the project
+  stood when it was closed, with days as dates, and an **Open the PRD** button in the title row; it has nothing that
+  would change anything.
 
 ### The tickets screen
 
@@ -859,7 +868,7 @@ says the interview agent has not built the map.
   no discussion recorded." A discussion of a question merged away shows at the end, under "What was said about
   questions no longer on this ticket".
 - **Questions that cannot be read** show why in the ticket's card; the list and the other tickets work as usual.
-- **Merge** and **Leave out of scope** (from the ⋯ menu) work as on the map, on tickets nobody else holds. When a
+- **Merge** and **Leave out of scope** (from the ⋯ menu) work on tickets nobody else holds. When a
   merge or leaving out leaves no open ticket and no fog, Grillo starts the PRD writer (`/grillo-prd`) and says so.
 - **Start research**, **Start prototype** or **Start task** (release 3) is the main button of a free research,
   prototype or task ticket, beside **Answer it myself**, with a line saying what the agent does; the command it runs
@@ -1425,9 +1434,8 @@ The screen that starts it arrives with the project creation story; until then a 
 
 ## Tagging round
 
-The tagging round is the skill `grillo-tagging`, shipped into the project folder with the other Grillo skills. The
-"Run tagging round" button on the map screen arrives with that screen's story; until then a developer can run it by
-hand.
+The tagging round is the skill `grillo-tagging`, shipped into the project folder with the other Grillo skills. Tickets
+starts it as **Sort tickets by subject**; a developer can also run it by hand.
 
 - **What it does:** `/grillo-tagging` reads the domains every member declared in `.grillo/members.json` and gives
   every open ticket one or more of them as `domain:<name>` labels, creating any label that is missing. A ticket that
@@ -1539,7 +1547,7 @@ check, then the source file pushed to `main`, then the answer comment.
   It works on tickets someone else holds and never changes who holds them. A comment that answers no question is left
   as it is. A ticket left with every question answered is closed as Done does.
 - **Undo a picked-up answer:** delete its answer comment; the plain comment waits for the next pickup. When that
-  pickup also closed the ticket, reopen the ticket too (on the map screen), which takes its line off Settled: the
+  pickup also closed the ticket, reopen the ticket too (**Reopen ticket** on Tickets), which takes its line off Settled: the
   pickup leaves closed tickets out, so the comment waits again only once the ticket is open. The next pickup reads
   the comment afresh, so an edit made to it in GitHub since is what the new answer records.
 - **Run it by hand (developers):** in a clone of a made-up test project with a map, tickets and `.grillo/` on `main`,
@@ -2090,9 +2098,8 @@ whole list it belongs to:
 - **Projects page:** the project shows **Needs repair**, with the reason under Technical details (also when its project
   folder cannot be brought up to date with GitHub), and cannot be opened. Fix the file on GitHub, or the folder, then
   open the Projects page again: Open works once Grillo can read the project.
-- **Map screen:** the ticket shows **Damaged** with the reason, and offers no action. Fix the issue on GitHub (one
-  kind label, the sections as Grillo writes them, the comment header). Closing or merging another ticket still
-  reports success.
+- **Map:** the ticket still counts in Progress to the PRD, in the part its state and holder put it (settled, with
+  someone, free or waiting), so the four parts still add up.
 - **Tickets screen:** the ticket sits in **Needs repair** on top of the list, its row saying only "Can’t be read" (its
   subjects and what it needs could not be read). Its card says "Grillo cannot read this ticket. Someone changed it
   outside Grillo." and that your other tickets are fine; they all work as usual.

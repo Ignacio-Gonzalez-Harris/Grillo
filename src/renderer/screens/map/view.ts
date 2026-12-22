@@ -1,10 +1,9 @@
 /**
- * The map screen's building blocks, with the prototype's class names (styled by map.css): notes, the map cards, domain
- * tags, the ticket and source tables, the source panel and the form fields of its dialogs.
+ * The Map's building blocks, with the prototype's class names (styled by map.css), several of them shared with other
+ * pages: notes, subject tags, tables, the source table's parts and the source panel.
  */
-import type { Source, SourceKind, Ticket, TicketKind } from '../../../main/store/types';
+import type { Source, SourceKind, Ticket } from '../../../main/store/types';
 import { badge } from '../../theme/components';
-import { TICKET_KINDS } from './map-data';
 
 export type Content = Node | string;
 
@@ -33,27 +32,13 @@ export function messageOf(error: unknown): string {
   return error instanceof Error && error.message !== '' ? error.message : String(error);
 }
 
-/** One of the four map cards: a heading, then its lines or a muted line saying there are none. */
-export function mapCard(heading: string, lines: readonly string[] | string, empty: string): HTMLElement {
-  if (typeof lines === 'string') return el('div', 'card', [el('h4', '', [heading]), el('p', '', [lines])]);
-  const body =
-    lines.length === 0
-      ? el('p', 'muted small', [empty])
-      : el(
-          'ul',
-          'small',
-          lines.map((line) => el('li', '', [line])),
-        );
-  return el('div', 'card', [el('h4', '', [heading]), body]);
-}
-
 const TAG_COLOURS = 4;
 
 /**
- * One tag for each domain. Each declared domain gets the tag colour of its place in the declared order, cycled over the
- * four (tokens.css, Subject tag chips); a domain nobody declares takes the next places after them.
+ * One tag for each subject. Each declared subject gets the tag colour of its place in the declared order, cycled over
+ * the four (tokens.css, Subject tag chips); a subject nobody declares takes the next places after them.
  */
-function colouredTags(domains: readonly string[], declared: readonly string[]): HTMLElement[] {
+export function colouredTags(domains: readonly string[], declared: readonly string[]): HTMLElement[] {
   const order = [...declared];
   return domains.map((domain) => {
     if (!order.includes(domain)) order.push(domain);
@@ -80,19 +65,19 @@ export function subjectTags(ticket: Ticket, declared: readonly string[]): HTMLEl
   return ticket.state === 'open' ? [badge('Not sorted yet')] : [];
 }
 
-/** What a member does about a ticket the store could not read (prototype state `damaged-ticket`). */
-export const DAMAGED_TICKET_HINT = 'Fix the issue on GitHub; the other tickets work as usual.';
-
-export function kindBadge(kind: TicketKind): HTMLElement {
-  return badge(kind);
-}
-
-/** A table with a header row, inside the prototype's horizontally scrolling wrapper. */
-export function table(headings: readonly string[], rows: readonly Content[][], className = ''): HTMLElement {
+/**
+ * A table with a header row, inside the prototype's horizontally scrolling wrapper. A caption, when given, tells a
+ * screen reader what the table holds.
+ */
+export function table(headings: readonly string[], rows: readonly Content[][], className = '', caption?: string): HTMLElement {
   const head = el(
     'tr',
     '',
-    headings.map((heading) => el('th', '', [heading])),
+    headings.map((heading) => {
+      const cell = el('th', '', [heading]);
+      cell.scope = 'col';
+      return cell;
+    }),
   );
   const body = rows.map((cells) =>
     el(
@@ -101,7 +86,8 @@ export function table(headings: readonly string[], rows: readonly Content[][], c
       cells.map((cell) => el('td', '', [cell])),
     ),
   );
-  return el('div', 'table-wrap', [el('table', className, [el('tbody', '', [head, ...body])])]);
+  const captionEl = caption === undefined ? [] : [el('caption', 'visually-hidden', [caption])];
+  return el('div', 'table-wrap', [el('table', className, [...captionEl, el('tbody', '', [head, ...body])])]);
 }
 
 export const SOURCE_KIND_LABELS: Readonly<Record<SourceKind, string>> = {
@@ -147,46 +133,4 @@ export function sourcePanel(source: Source, close: HTMLElement): HTMLElement {
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-label', `Source ${source.code}`);
   return panel;
-}
-
-/** A labelled one-line text field. */
-export function textField(label: string, value = ''): { root: HTMLLabelElement; input: HTMLInputElement } {
-  const input = el('input', '');
-  input.type = 'text';
-  input.value = value;
-  return { root: el('label', 'field', [label, input]), input };
-}
-
-/** A labelled multi-line text field. */
-export function textArea(label: string, value = ''): { root: HTMLLabelElement; input: HTMLTextAreaElement } {
-  const input = el('textarea', '');
-  input.value = value;
-  return { root: el('label', 'field', [label, input]), input };
-}
-
-/** A labelled choice from a list of `[value, label]` options. */
-export function choice(
-  label: string,
-  options: ReadonlyArray<readonly [string, string]>,
-  value?: string,
-): { root: HTMLLabelElement; input: HTMLSelectElement } {
-  const input = el(
-    'select',
-    '',
-    options.map(([optionValue, optionLabel]) => {
-      const option = el('option', '', [optionLabel]);
-      option.value = optionValue;
-      return option;
-    }),
-  );
-  if (value !== undefined) input.value = value;
-  return { root: el('label', 'field', [label, input]), input };
-}
-
-export function kindChoice(value?: TicketKind): { root: HTMLLabelElement; input: HTMLSelectElement } {
-  return choice(
-    'Kind',
-    TICKET_KINDS.map((kind) => [kind, kind] as const),
-    value,
-  );
 }

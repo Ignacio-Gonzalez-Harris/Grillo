@@ -740,7 +740,6 @@ describe('the shared building blocks of every screen', () => {
 describe('the look of the shared building blocks: every block takes it from glass.css, under the class names of the prototype kit', () => {
   /** The screens that still draw their own, older reason line, each with the stylesheet that draws it. */
   const SCREENS_WITH_THEIR_OWN_REASON: Array<[root: string, stylesheet: string]> = [
-    ['map-screen', 'screens/map/map.css'],
     ['meeting', 'screens/meeting/meeting.css'],
   ];
 
