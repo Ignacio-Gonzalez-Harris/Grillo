@@ -162,8 +162,8 @@ async function refusal(promise: Promise<unknown>): Promise<SessionErrorKind> {
   return (error as SessionError).kind;
 }
 
-async function recordingRig(): Promise<Rig> {
-  const setup = await rig();
+async function recordingRig(overrides: Parameters<typeof rig>[0] = {}): Promise<Rig> {
+  const setup = await rig(overrides);
   await setup.host.startSession(PROJECT);
   await setup.host.setPresent([HOST, OTHER]);
   await setup.host.tickConsent(HOST);
@@ -1195,12 +1195,25 @@ describe('grilling session: per-agent channels', () => {
     expect(agents.typed.get('a1')).toEqual([]);
   });
 
-  it('tries again with the same words and whose answer it was, as corrected since, and lines heard meanwhile stay held', async () => {
-    const { host, agents, bus } = await hearingRig('a1');
+  /** An agent that hears the meeting and holds ticket 5, whose outcomes file the test writes as the agent would. */
+  async function outcomeRig(): Promise<Rig & { say: (outcome: string) => void }> {
+    let outcomes = '';
+    const setup = await recordingRig({ holds: async () => [{ ticket: 5, agentId: 'a1', heldAt: 1 }], outcomes: async () => outcomes });
+    setup.agents.add('a1');
+    await setup.host.setChannel('a1', true);
+    await settle();
+    setup.agents.typed.set('a1', []);
+    return { ...setup, say: (outcome) => (outcomes += `${outcome}\n`) };
+  }
+
+  it('tries again with the same words and whose answer it was, as corrected since, and the next record after "not recorded" sends them with the lines heard since', async () => {
+    const { host, agents, bus, say } = await outcomeRig();
     bus.publish(slice(0));
     bus.publish(slice(1));
     await settle();
     await done(host.recordAnswer('a1', [OTHER]));
+    say('not recorded: The talk gives two different answers.');
+    await host.lastOutcome('a1');
     bus.publish(slice(2));
     await settle();
 
@@ -1211,6 +1224,47 @@ describe('grilling session: per-agent channels', () => {
     expect(agents.typed.get('a1')).toEqual([
       `Words 0.${LINE_BREAK}Words 1.${LINE_BREAK}record: ${OTHER}`, ENTER,
       `Words 0.${LINE_BREAK}Words one, as corrected.${LINE_BREAK}record: ${OTHER}`, ENTER,
+      `Words 0.${LINE_BREAK}Words one, as corrected.${LINE_BREAK}Words 2.${LINE_BREAK}record:`, ENTER,
+    ]);
+  });
+
+  it('sends everything said about the question at the record after "not recorded", even one the screen has not read yet, and tries all of it again', async () => {
+    const { host, agents, bus, say } = await outcomeRig();
+    bus.publish(slice(0));
+    bus.publish(slice(1));
+    await settle();
+    await done(host.recordAnswer('a1', []));
+    // The agent cannot record it; the room settles it in one more line. Nothing on screen has read the outcome yet.
+    say('not recorded: The talk gives two different answers.');
+    bus.publish(slice(2));
+    await settle();
+
+    await done(host.recordAnswer('a1', []));
+    await done(host.retryRecord('a1'));
+
+    const all = `Words 0.${LINE_BREAK}Words 1.${LINE_BREAK}Words 2.${LINE_BREAK}record:`;
+    expect(agents.typed.get('a1')).toEqual([`Words 0.${LINE_BREAK}Words 1.${LINE_BREAK}record:`, ENTER, all, ENTER, all, ENTER]);
+    expect((await host.heardForQuestion('a1')).map(({ text }) => text)).toEqual(['Words 0.', 'Words 1.', 'Words 2.']);
+  });
+
+  it('never sends the lines of an answer already recorded, or one still being recorded, with the next record', async () => {
+    const { host, agents, bus, say } = await outcomeRig();
+    bus.publish(slice(0));
+    await settle();
+    await done(host.recordAnswer('a1', []));
+    bus.publish(slice(1));
+    await settle();
+    // No outcome yet: the agent may still be recording the first answer.
+    await done(host.recordAnswer('a1', []));
+    // Recorded, then the next question: the outcome is written but nothing on screen has read it.
+    say('recorded Q5.1');
+    bus.publish(slice(2));
+    await settle();
+    await done(host.recordAnswer('a1', []));
+
+    expect(agents.typed.get('a1')).toEqual([
+      `Words 0.${LINE_BREAK}record:`, ENTER,
+      `Words 1.${LINE_BREAK}record:`, ENTER,
       `Words 2.${LINE_BREAK}record:`, ENTER,
     ]);
   });

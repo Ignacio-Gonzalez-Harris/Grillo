@@ -247,8 +247,12 @@ interface AgentBox {
   held: SpokenLine[];
   /** A chat agent's message box as the member last edited it, standing for the first `covers` lines of `held`. */
   edited: { text: string; covers: number } | undefined;
-  /** The last answer recorded from what was said, for "try again with the same words", until its question is over. */
-  lastRecord: { lines: AnswerLine[]; from: string[] } | undefined;
+  /**
+   * The last answer recorded from what was said, for "try again with the same words", until its question is over;
+   * `notRecorded` once the agent said it could not record it, so the question is still at hand and the next record
+   * sends these lines again before the ones heard since.
+   */
+  lastRecord: { lines: AnswerLine[]; from: string[]; notRecorded: boolean } | undefined;
   /** The session file this agent has been told about. */
   toldSession: string | undefined;
   /** Writes to this agent, one after another, so a control line is never overtaken by a slice. */
@@ -466,6 +470,7 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     for (const outcome of handOver.newOutcomes) {
       // The question is over: there is no answer left to try again.
       if (outcome.kind === 'recorded' || outcome.kind === 'skipped') forgetLastRecord(agentId);
+      if (outcome.kind === 'not-recorded') markNotRecorded(agentId);
       deps.outcomeSeen?.(agentId, outcome);
     }
     return handOver;
@@ -474,6 +479,23 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
   function forgetLastRecord(agentId: AgentId): void {
     const box = boxes.get(agentId);
     if (box) box.lastRecord = undefined;
+  }
+
+  function markNotRecorded(agentId: AgentId): void {
+    const last = boxes.get(agentId)?.lastRecord;
+    if (last) last.notRecorded = true;
+  }
+
+  /**
+   * Reads what the agent said happened to its last answer, so a record knows whether that question is still at hand.
+   * A file that cannot be read says nothing new: the record goes on with what is known.
+   */
+  async function catchUpOnOutcomes(agentId: AgentId): Promise<void> {
+    try {
+      await handOverOf(agentId);
+    } catch {
+      // Nothing new is known; the record still goes.
+    }
   }
 
   function knownBox(agentId: AgentId): AgentBox {
@@ -990,8 +1012,12 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
         const box = knownBox(agentId);
         const from = checkedAnswerFrom(answerFrom);
         return inBox(box, async () => {
-          const lines = takeHeld(box);
-          box.lastRecord = { lines, from };
+          // Read first, so the lines of an answer already recorded never go with the next question.
+          await catchUpOnOutcomes(agentId);
+          const last = box.lastRecord;
+          // Not recorded: the question is still at hand, and the record carries everything said about it.
+          const lines = [...(last?.notRecorded ? last.lines : []), ...takeHeld(box)];
+          box.lastRecord = { lines, from, notRecorded: false };
           await sendMessage(box, messageWith(textsOf(lines), recordLine(from)));
         });
       });
