@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261222-210401-1daf",
+  "issue": 308,
+  "title": "A ticket Grillo cannot read gets plain words, its own group and one repair",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T21:04:01Z",
+  "finished_at": "2026-12-22T21:30:13Z",
+  "outcome": "merged",
+  "pr": 430,
+  "summary": "A ticket someone changed outside Grillo so that it cannot be read sits in its own 'Needs repair' group with plain words; when it carries two kinds, 'Repair the ticket' (new store call repairTicketKind on both backends) lets the member choose one; any other damage offers 'Open on GitHub' and Technical details with Copy; the other tickets stay usable.",
+  "agents": [
+    {
+      "name": "dev-308",
+      "model": "opus",
+      "tokens_total": 331656,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-308-r1",
+      "model": "opus",
+      "tokens_total": 175226,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1261,
+    "review_seconds": 259,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}

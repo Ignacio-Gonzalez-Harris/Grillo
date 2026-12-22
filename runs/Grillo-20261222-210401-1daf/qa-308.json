@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261222-210401-1daf",
+  "issue": 308,
+  "title": "A ticket Grillo cannot read gets plain words, its own group and one repair",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 430,
+  "merged_at": "2026-12-22T21:30:06Z",
+  "merge_commit": "0961d4b68e208da78ff6664ead70f9e9cbbb925c",
+  "seam": "src/renderer/screens/tickets/",
+  "story": "A ticket someone changed outside Grillo so that Grillo cannot read it now sits in its own 'Needs repair' group at the top of the Tickets list. Its row says only 'Can’t be read', and its card says in plain words that Grillo cannot read it and that the other tickets are fine. When the ticket carries two kinds, the card asks 'What does this ticket need?' and 'Repair the ticket' puts it back in its usual group. Any other damage offers 'Open on GitHub' and Technical details with 'Copy'. This replaces the old 'Damaged' badge and warning note on the Tickets page, which offered no action. The Map page is unchanged.",
+  "checks": [
+    {
+      "key": "tickets/needs-repair-two-kinds",
+      "criterion": "A ticket with two kind labels shows the choice; after 'Repair the ticket' it is read normally and sits in its usual group.",
+      "steps": "Start the app on the in-memory store with a throwaway data folder. Make a made-up project with a map and four tickets. Give one ticket a second kind label on the app's own store (memory store addKindLabel, or a second wayfinder:<kind> label on a made-up test repository). Open Tickets and that ticket. Press 'Repair the ticket' with nothing chosen. Choose 'Research', then press 'Repair the ticket' again.",
+      "expected": "'Needs repair (1)' is the first group and the row says only 'Can’t be read'. The card reads 'Grillo cannot read this ticket. Someone changed it outside Grillo.' and 'Your other tickets are fine…', with the four choices and none picked. Pressing with nothing chosen shows 'Choose what the ticket needs first.' After the repair, the ticket shows 'Research' and its questions, sits in its usual group, and 'Needs repair' is gone."
+    },
+    {
+      "key": "tickets/needs-repair-broken-section",
+      "criterion": "A ticket with a broken Questions section shows no repair button and no offer to restore a version, only 'Open on GitHub' and the technical details with 'Copy'.",
+      "steps": "On a made-up test repository, hand-edit one ticket issue's Questions section so that a line does not start with '- '. Open Tickets in Grillo and open that ticket. Unfold Technical details and press Copy once.",
+      "expected": "The ticket sits in 'Needs repair'. The card offers 'Open on GitHub' (to the issue's page) and Technical details naming the project and the Questions section, with 'Copy' that says 'Copied.'. There is no choice, no 'Repair the ticket' and no restore offer."
+    },
+    {
+      "key": "tickets/needs-repair-others-usable",
+      "criterion": "The other tickets stay usable while one needs repair.",
+      "steps": "With one ticket in 'Needs repair', open another free ticket and press 'Take for later'.",
+      "expected": "The other ticket moves to 'With you' as usual; the damaged one stays in 'Needs repair'."
+    },
+    {
+      "key": "tickets/needs-repair-closed-project",
+      "criterion": "The repair is refused in a closed project.",
+      "steps": "Close (archive) a made-up project that has a ticket carrying two kinds, open Tickets and that ticket.",
+      "expected": "The four choices and 'Repair the ticket' are greyed with 'Closed project. Reopen it to make changes.'; Copy still works."
+    }
+  ],
+  "no_qa_reason": null
+}
