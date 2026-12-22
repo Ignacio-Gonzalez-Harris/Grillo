@@ -523,7 +523,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     for (const index of [0, 1]) view.bus.publish({ source: 'microphone', index, pcm: Int16Array.of(index) });
     await flush();
     const whileHeld = { value: view.box().value, sendable: !view.box().readOnly && !view.sendButton().disabled, hint: view.hint() };
-    await view.host.useIt(id);
+    await view.host.recordAnswer(id, []);
     await flush();
 
     expect(whileHeld.value).toBe('Words 0. Words 1.');
@@ -531,7 +531,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(whileHeld.hint).toBe(USE_IT_SENDS_THE_BOX);
     expect(view.writtenAfterStart(process).filter((event) => (event as { type: string }).type === 'user').at(-1)).toEqual({
       type: 'user',
-      message: { role: 'user', content: 'Words 0.\nWords 1.\nuse it' },
+      message: { role: 'user', content: 'Words 0.\nWords 1.\nrecord:' },
     });
     expect(view.box().value).toBe('');
     expect(view.box().readOnly).toBe(false);
@@ -587,18 +587,18 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     await flush();
     await hear(2);
     const shownBeforeUseIt = view.box().value;
-    await view.host.useIt(id);
+    await view.host.recordAnswer(id, []);
     await flush();
     const afterUseIt = sent();
     view.sendButton().click();
     await flush();
     await hear(3);
-    await view.host.useIt(id);
+    await view.host.recordAnswer(id, []);
     await flush();
 
     expect(shownBeforeUseIt).toBe('Words 0, as the member corrected them. Words 2.');
-    expect(afterUseIt.at(-1)).toBe('Words 0, as the member corrected them.\nWords 2.\nuse it');
-    expect(sent().slice(-2)).toEqual(['Words 0, as the member corrected them.\nWords 2.\nuse it', 'Words 3.\nuse it']);
+    expect(afterUseIt.at(-1)).toBe('Words 0, as the member corrected them.\nWords 2.\nrecord:');
+    expect(sent().slice(-2)).toEqual(['Words 0, as the member corrected them.\nWords 2.\nrecord:', 'Words 3.\nrecord:']);
     expect(view.box().value).toBe('');
   });
 
@@ -658,7 +658,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     view.buttonNamed('Something else').click();
     view.sendButton().click();
     await flush();
-    await view.host.useIt(id);
+    await view.host.recordAnswer(id, []);
     await flush();
 
     const written = view.writtenAfterStart(process);
@@ -668,7 +668,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(answer.response.response.updatedInput.answers).toEqual({ 'Which colour?': 'Words 0.' });
     expect(written.filter((event) => (event as { type: string }).type === 'user').at(-1)).toEqual({
       type: 'user',
-      message: { role: 'user', content: 'use it' },
+      message: { role: 'user', content: 'record:' },
     });
     expect(view.box().value).toBe('');
   });
@@ -690,7 +690,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     view.buttonNamed('Something else').click();
     view.sendButton().click();
     await flush();
-    await view.host.useIt(id);
+    await view.host.recordAnswer(id, []);
     await flush();
 
     const written = view.writtenAfterStart(process);
@@ -700,7 +700,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(answer.response.response.updatedInput.answers).toEqual({ 'Which colour?': 'A sample corrected answer' });
     expect(written.filter((event) => (event as { type: string }).type === 'user').at(-1)).toEqual({
       type: 'user',
-      message: { role: 'user', content: 'use it' },
+      message: { role: 'user', content: 'record:' },
     });
   });
 
@@ -724,13 +724,13 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     view.sendButton().click();
     await flush();
     const refilled = view.box().value;
-    await view.host.useIt(id);
+    await view.host.recordAnswer(id, []);
     await flush();
 
     expect(refilled).toBe('A sample typed answer');
     expect(view.writtenAfterStart(process).filter((event) => (event as { type: string }).type === 'user').at(-1)).toEqual({
       type: 'user',
-      message: { role: 'user', content: 'A sample typed answer\nuse it' },
+      message: { role: 'user', content: 'A sample typed answer\nrecord:' },
     });
     expect(view.box().value).toBe('');
   });

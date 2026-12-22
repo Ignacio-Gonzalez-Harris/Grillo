@@ -1,22 +1,22 @@
 /**
  * The meeting screen (prototype `screen-meeting`) on a meeting agent's tab: who is present, the consent tick with the
  * read-aloud script, the recording source (room microphone or call audio, locked while recording), the one Record
- * switch with the red Recording banner (on starts or resumes the recording, off pauses it and keeps Listen or Type and
- * the words in the agent's box), the speech model being prepared before the first recording, Listen or Type,
- * the ticket and question at hand, "Use it", skip and jump, an imported transcript and the running transcript strip (PRD 4.5, 4.6 item 4), and the
- * session's grilling agents with "Open another grilling agent" (PRD 4.5 item 9). A capture that stops by itself (the
- * microphone unplugged) is reported to the session with its reason, turns Record off and says why; slices queuing for
- * the speech model show as "behind".
+ * switch with the red Recording banner (on starts or resumes the recording, off pauses it and keeps the words held for
+ * the agent), the speech model being prepared before the first recording, the ticket and question at hand, "Use it"
+ * (records the answer from what was said, for the whole room), skip and jump, an imported transcript and the running
+ * transcript strip (PRD 4.5, 4.6 item 4), and the session's grilling agents with "Open another grilling agent" (PRD 4.5
+ * item 9). A capture that stops by itself (the microphone unplugged) is reported to the session with its reason, turns
+ * Record off and says why; slices queuing for the speech model show as "behind".
  *
- * The controls call the live session in main (`session:*`); the session types the protocol messages
- * (`resources/skills/README.md`, Screen-to-agent protocol) into the agent and writes the transcript file. On any
- * other grilling agent the panel stays hidden.
+ * The controls call the live session in main (`session:*`); the session holds what the agent hears, sends the protocol
+ * messages (`resources/skills/README.md`, Screen-to-agent protocol) to it, tells it to listen or type as the meeting
+ * records or not, and writes the transcript file. On any other grilling agent the panel stays hidden.
  */
 import './meeting.css';
 import type { Member, Ticket } from '../../../main/store/types';
 import { agentTitle, type AgentInfo } from '../../../shared/agents';
 import { type CaptureSource, SLICE_SECONDS } from '../../../shared/audio';
-import type { AgentMode, QuestionAtHand, SessionState, SliceCounts } from '../../../shared/session';
+import type { QuestionAtHand, SessionState, SliceCounts } from '../../../shared/session';
 import { createSessionClient } from '../../../shared/session-ipc';
 import { createStoreClient } from '../../../shared/store';
 import { AGENT_SCREEN } from '../../app/navigation';
@@ -35,7 +35,6 @@ export const CONSENT_LABEL = 'Everyone here agreed';
 
 export const REASON_MODEL = 'Record unlocks once the speech model is ready.';
 export const REASON_CONSENT = 'Read the line above aloud and tick "Everyone here agreed" first.';
-export const REASON_LISTEN = 'Listen needs the recording on.';
 export const USE_IT_HINT = "Use it: the agent distils the answer from the talk and keeps the whole talk as the question's discussion.";
 export const NOT_RECORDING = 'Not recording. The session transcript appears here once Record is on.';
 export const LISTENING = 'Recording. The session transcript appears here as it is spoken.';
@@ -140,7 +139,6 @@ export function meetingPanels({ agents, capture, now = () => new Date() }: Meeti
       let state: SessionState | null = null;
       let model: Model = { status: 'preparing', percent: null };
       let ticked = new Set<string>();
-      let mode: AgentMode = 'type';
       let greeted = false;
       let waiting = agent.waiting;
       let tabs: readonly AgentInfo[] = [];
@@ -235,19 +233,8 @@ export function meetingPanels({ agents, capture, now = () => new Date() }: Meeti
       ]);
       modelCard.setAttribute('role', 'status');
 
-      const listen = el('button', '', ['Listen']);
-      const type = el('button', '', ['Type']);
-      for (const [choice, picks] of [
-        [listen, 'listen'],
-        [type, 'type'],
-      ] as const) {
-        choice.type = 'button';
-        choice.addEventListener('click', () => void pickMode(picks));
-      }
-      const seg = el('div', 'seg', [listen, type]);
-      seg.setAttribute('role', 'group');
-      seg.setAttribute('aria-label', 'Answer mode');
-      const useIt = button('Use it', { variant: 'primary', onClick: () => void act(() => session.useIt(agent.id)) });
+      // Records the answer from what was said, for the whole room: "Answer from" comes with the live Meeting page.
+      const useIt = button('Use it', { variant: 'primary', onClick: () => void act(() => session.recordAnswer(agent.id, [])) });
       const skip = button('Skip question', { onClick: () => void act(() => session.skip(agent.id)) });
       const jump = el('select', 'w-auto');
       jump.setAttribute('aria-label', 'Jump to ticket');
@@ -256,10 +243,10 @@ export function meetingPanels({ agents, capture, now = () => new Date() }: Meeti
         jump.value = '';
         if (Number.isInteger(ticket) && ticket > 0) void act(() => session.jump(agent.id, ticket));
       });
-      const questionHint = el('p', '');
+      const questionHint = el('p', 'small muted', [USE_IT_HINT]);
       const atHand = el('div', 'row question-at-hand');
       atHand.hidden = true;
-      const questionCard = el('div', 'card stack', [atHand, el('div', 'row', [seg, useIt, skip, jump]), questionHint]);
+      const questionCard = el('div', 'card stack', [atHand, el('div', 'row', [useIt, skip, jump]), questionHint]);
       const messages = el('div', 'stack');
       const head = above.of(agent.id);
       head.append(modelCard, messages, questionCard);
@@ -433,16 +420,10 @@ export function meetingPanels({ agents, capture, now = () => new Date() }: Meeti
 
         drawModel();
 
-        listen.setAttribute('aria-pressed', String(mode === 'listen'));
-        type.setAttribute('aria-pressed', String(mode === 'type'));
-        listen.disabled = busy || !recording;
-        type.disabled = busy;
-        useIt.disabled = busy || mode !== 'listen' || !recording;
+        // Words held over a pause or a stop by itself are recorded all the same.
+        useIt.disabled = busy || state === null;
         skip.disabled = busy;
         jump.disabled = busy;
-        questionHint.className = recording ? 'small muted' : 'reason';
-        questionHint.textContent = recording ? (mode === 'listen' ? USE_IT_HINT : '') : REASON_LISTEN;
-        questionHint.hidden = questionHint.textContent === '';
 
         messages.replaceChildren(...(message ? [note(message.text, message.error ? 'err' : 'ok')] : []));
         const waiting = recording && state ? slicesWaiting(state.slices) : 0;
@@ -509,17 +490,14 @@ export function meetingPanels({ agents, capture, now = () => new Date() }: Meeti
         return microphone.audio;
       }
 
-      /** Record went off by itself: this tab says why, and Listen falls back to Type (a pause by hand keeps Listen). */
+      /**
+       * Record went off by itself: this tab says why. The session tells the agent to type itself, once the words still
+       * with the speech model are held for it.
+       */
       function captureEnded(why: string): void {
         message = { text: why, error: true };
         stopTimer();
         draw();
-        if (mode !== 'listen') return;
-        mode = 'type';
-        session.typeMode(agent.id, 'type').catch((error: unknown) => {
-          message = { text: messageOf(error), error: true };
-          draw();
-        });
       }
 
       function stopTimer(): void {
@@ -532,7 +510,7 @@ export function meetingPanels({ agents, capture, now = () => new Date() }: Meeti
         return state?.source ?? SOURCE_CHOICES[0].source;
       }
 
-      /** Record on starts or resumes the recording; off pauses it. Listen or Type stays as it is either way. */
+      /** Record on starts or resumes the recording; off pauses it. The words held for the agent stay either way. */
       function setRecording(on: boolean): Promise<void> {
         return act(async () => {
           if (!on) {
@@ -567,16 +545,6 @@ export function meetingPanels({ agents, capture, now = () => new Date() }: Meeti
       function pickSource(picked: CaptureSource): void {
         if (busy || state === null || state.recording || microphone.capturing !== null || picked === state.source) return;
         void act(() => session.setSource(picked));
-      }
-
-      function pickMode(picked: AgentMode): Promise<void> {
-        if (picked === mode) return Promise.resolve();
-        return act(async () => {
-          // Listen needs the transcript in this agent's box, so its channel opens with it.
-          if (picked === 'listen') await session.setChannel(agent.id, true);
-          await session.typeMode(agent.id, picked);
-          mode = picked;
-        });
       }
 
       function showImport(open: boolean): void {
@@ -648,7 +616,7 @@ export function meetingPanels({ agents, capture, now = () => new Date() }: Meeti
 
       /**
        * Once the agent has said it is ready, it hears the session file (every meeting agent, channel open or not:
-       * `resources/skills/README.md`, Session row), who is present and the mode the screen shows.
+       * `resources/skills/README.md`, Session row) and who is present; the session tells it the mode itself.
        */
       async function greet(): Promise<void> {
         if (greeted || !waiting || state === null || host === null) return;
@@ -656,7 +624,6 @@ export function meetingPanels({ agents, capture, now = () => new Date() }: Meeti
         try {
           await session.tellSession(agent.id);
           await session.typePresent(agent.id, presentLogins());
-          await session.typeMode(agent.id, mode);
         } catch (error) {
           message = { text: messageOf(error), error: true };
           draw();

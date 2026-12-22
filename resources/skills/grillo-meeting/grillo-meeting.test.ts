@@ -10,6 +10,7 @@ import { parseMembers, parseSession, parseSource } from '../../../src/main/store
 import { sameLogin } from '../../../src/main/store/github/repo/names';
 import { MEETING_HOLDS_FOLDER, outcomeFrom, OUTCOMES_FOLDER, QUESTION_FILE, readOutcomes, readTicketHolds, TAB_FILE } from '../../../src/main/features/session/holds';
 import { AGENT_ID_VARIABLE } from '../../../src/shared/agents';
+import { recordLine, typedAnswerLine } from '../../../src/shared/session';
 import { readCommandCatalogue } from '../catalogue';
 import { checkProjectFixture, type CheckedTicket, readFixtureFolder } from '../fixture-check';
 import { runInProject } from '../project-shell';
@@ -296,8 +297,53 @@ describe('the grillo-meeting skill', () => {
     const expected = await catalogueControlLines();
     const rows = tableRows(sectionOf(await read('SKILL.md'), 'Messages from the meeting screen'));
 
-    expect(expected).toEqual(['present: <logins>', 'session: <path to session file>', 'mode: listen', 'mode: type', 'use it', 'skip', 'jump <ticket number>', 'done']);
-    expect(rows.map((row) => codeSpans(row[0]))).toEqual(expected.map((line) => [line]));
+    expect(expected).toEqual([
+      'present: <logins>',
+      'session: <path to session file>',
+      'mode: listen',
+      'mode: type',
+      'record: <logins>',
+      'record:',
+      'typed answer: <logins>',
+      'typed answer:',
+      'use it',
+      'skip',
+      'jump <ticket number>',
+      'done',
+    ]);
+    expect(rows.map((row) => codeSpans(row[0]))).toEqual(
+      expected.filter((line) => line !== 'record:' && line !== 'typed answer:').map((line) => [line]),
+    );
+  });
+
+  it('records whose answer it is from both new control lines, as the session types them, into an answer-from line the store reads back', async () => {
+    const skill = await read('SKILL.md');
+    const messages = Object.fromEntries(tableRows(sectionOf(skill, 'Messages from the meeting screen')).map(([control, does]) => [control, does]));
+    const recording = sectionOf(skill, 'Recording an answer').replace(/\s+/g, ' ');
+    const [answerBlock] = codeBlocksOf(skill).filter((block) => block.startsWith('<!-- grillo:answer -->'));
+    const answer = parseComment({ id: '2', author: 'ada-example', createdAt: '2026-10-26T14:12:00.000Z', body: answerBlock });
+    const reference = (await readFile(join(SKILLS_ROOT, 'grillo-wayfinder', 'references', 'record-answer.md'), 'utf8')).replace(/\s+/g, ' ');
+
+    // The session types exactly the lines the catalogue names: logins separated by ", ", nothing after the keyword for the room.
+    expect([recordLine(['ben-example', 'cy-example']), recordLine([]), typedAnswerLine(['ben-example']), typedAnswerLine([])]).toEqual([
+      'record: ben-example, cy-example',
+      'record:',
+      'typed answer: ben-example',
+      'typed answer:',
+    ]);
+    expect(messages['`record: <logins>`']).toMatch(/whose answer it is/);
+    expect(messages['`record: <logins>`']).toMatch(/`record:` alone, the whole room's/);
+    expect(messages['`typed answer: <logins>`']).toMatch(/as it is, with no discussion, whatever the mode/);
+    // Step 4 copies the logins of either line into the answer-from line, empty for the whole room.
+    expect(recording).toContain('copy the logins of the `record:` or `typed answer:` line');
+    expect(recording).toContain('`[//]: # (grillo:answer-from:)`');
+    expect(answer.kind === 'answer' && [answer.answerFrom, answer.question, answer.text.trim()]).toEqual([
+      ['ben-example'],
+      'Q3.2',
+      'The member who lent it, after telling the shed keeper.',
+    ]);
+    // The answer reference lets this skill, and no other, write the line.
+    expect(reference).toContain('The one exception is `/grillo-meeting`, which copies it from the meeting screen\'s `record:` or `typed answer:` line');
   });
 
   it('teaches the four ticket kind labels and the no-domain tag it picks tickets by', async () => {
@@ -311,11 +357,11 @@ describe('the grillo-meeting skill', () => {
   it('shows a meeting source and a discussion naming one session, in shapes the store reads back, with the same talk', async () => {
     const blocks = codeBlocksOf(await read('SKILL.md'));
     const [sourceBlock] = blocks.filter((block) => block.startsWith('kind: '));
-    const [discussionBlock] = blocks.filter((block) => block.startsWith('<!-- grillo:'));
+    const [discussionBlock] = blocks.filter((block) => block.startsWith('<!-- grillo:discussion'));
     const source = parseSource(sourceBlock, 'S6', 'the source example');
     const discussion = parseComment({ id: '1', author: 'ada-example', createdAt: '2026-10-26T14:12:30.000Z', body: discussionBlock });
 
-    expect(blocks.filter((block) => block.startsWith('kind: ') || block.startsWith('<!-- grillo:'))).toHaveLength(2);
+    expect(blocks.filter((block) => block.startsWith('kind: ') || block.startsWith('<!-- grillo:discussion'))).toHaveLength(2);
     expect(source.kind).toBe('meeting');
     expect(source.where).toMatch(SESSION_FILE);
     expect(source.who.split(', ').length).toBeGreaterThan(1);
@@ -704,7 +750,7 @@ describe('holding a ticket in a live session', () => {
     // After recording, and when the talk holds no answer or nothing was heard.
     expect(stepWith('Recording an answer', '`recorded`')).toContain(OUTCOME_LINK);
     expect(stepWith('Recording an answer', 'The talk does not answer it')).toContain(OUTCOME_LINK);
-    expect(messages['`use it`']).toContain(OUTCOME_LINK);
+    expect(messages['`record: <logins>`']).toContain(OUTCOME_LINK);
     expect(outcomes['`recorded Q<ticket number>.<k>`']).toMatch(/answer comment .* is on the ticket/);
     // After a skip.
     expect(messages['`skip`']).toContain(OUTCOME_LINK);

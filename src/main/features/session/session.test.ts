@@ -42,8 +42,10 @@ class FakeTranscriber implements Transcriber {
 }
 
 /**
- * Terminal agents: what was typed into each of them, write by write. The terminal path types; it never sends. A test
- * opens a choice menu on an agent's screen; Esc closes it, after a quiet moment.
+ * Terminal agents: what was typed into each of them, write by write. A control line alone is typed; a message with
+ * lines above its control line is sent, which types it, then Enter after a quiet moment, as the runtime does once the
+ * echo is in (the runtime's own tests, and the real runtime below, prove the wait for the echo). A test opens a choice
+ * menu on an agent's screen; Esc closes it, after a quiet moment.
  */
 class FakeAgents {
   readonly choice = 'terminal';
@@ -71,8 +73,10 @@ class FakeAgents {
     this.typed.get(id)?.push(text);
   }
 
-  send(): Promise<void> {
-    return Promise.reject(new Error('A terminal agent is typed into, never sent to'));
+  async send(id: string, text: string): Promise<void> {
+    this.write(id, text);
+    await new Promise((resolve) => setTimeout(resolve, ENTER_AFTER_QUIET_MS));
+    this.write(id, ENTER);
   }
 
   ready(): Promise<void> {
@@ -996,111 +1000,189 @@ describe('grilling session: per-agent channels', () => {
     expect(host.state()?.channels).toEqual(['a1']);
   });
 
-  it('writes each slice into the open agent\'s input box without Enter, one line per slice', async () => {
-    const { host, agents, bus } = await channelRig('a1');
-    await host.setChannel('a1', true);
+  /** Runs a call to the end, letting the typing and the Enter it waits for happen meanwhile. */
+  async function done(call: Promise<unknown>): Promise<void> {
     await settle();
-    agents.typed.set('a1', []);
+    await call;
+  }
+
+  /** An agent that hears the meeting, with what was typed when its channel opened forgotten. */
+  async function hearingRig(...ids: string[]): Promise<Rig> {
+    const setup = await channelRig(...ids);
+    for (const id of ids) await setup.host.setChannel(id, true);
+    await settle();
+    for (const id of ids) setup.agents.typed.set(id, []);
+    return setup;
+  }
+
+  it('types nothing into the input box while people talk, and records the answer with every line held and record: as one message', async () => {
+    const { host, agents, bus } = await hearingRig('a1');
 
     bus.publish(slice(0));
     bus.publish(slice(1));
     await settle();
+    expect(agents.typed.get('a1')).toEqual([]);
+    await done(host.recordAnswer('a1', []));
 
-    expect(agents.typed.get('a1')).toEqual(['Words 0.', `${LINE_BREAK}Words 1.`]);
-    expect(agents.text('a1')).not.toContain(ENTER);
+    expect(agents.typed.get('a1')).toEqual([`Words 0.${LINE_BREAK}Words 1.${LINE_BREAK}record:`, ENTER]);
   });
 
-  it('submits the box with "use it" on a line of its own, then starts a fresh box', async () => {
-    const { host, agents, bus } = await channelRig('a1');
-    await host.setChannel('a1', true);
+  it('holds afresh after a recorded answer, and sends record: alone when nothing is held', async () => {
+    const { host, agents, bus } = await hearingRig('a1');
+
+    await done(host.recordAnswer('a1', []));
+    bus.publish(slice(0));
     await settle();
-    agents.typed.set('a1', []);
+    await done(host.recordAnswer('a1', []));
+
+    expect(agents.typed.get('a1')).toEqual(['record:', ENTER, `Words 0.${LINE_BREAK}record:`, ENTER]);
+  });
+
+  it('keeps a line heard while the answer is on its way for the next one, so the control line stays last', async () => {
+    const { host, agents, bus } = await hearingRig('a1');
+
+    const recording = host.recordAnswer('a1', []);
+    bus.publish(slice(0));
+    await done(recording);
+    await done(host.recordAnswer('a1', []));
+
+    expect(agents.typed.get('a1')).toEqual(['record:', ENTER, `Words 0.${LINE_BREAK}record:`, ENTER]);
+  });
+
+  it("says whose answer it is on the record: line, each login once, and refuses anything that is not a list of logins", async () => {
+    const { host, agents, bus } = await hearingRig('a1');
     bus.publish(slice(0));
     await settle();
 
-    const using = host.useIt('a1');
+    for (const from of [['not a login'], [`${HOST}, ${OTHER}`], [`${HOST}\n${OTHER}`], 'ben-example', null, [42]]) {
+      expect(await refusal(host.recordAnswer('a1', from as string[]))).toBe('invalid');
+    }
+    await done(host.recordAnswer('a1', [OTHER, 'Ben-Example', HOST]));
+
+    expect(agents.typed.get('a1')).toEqual([`Words 0.${LINE_BREAK}record: ${OTHER}, ${HOST}`, ENTER]);
+  });
+
+  it('records a typed answer or a pressed option as a message of its own, dropping the held lines, which stay in the transcript', async () => {
+    const { host, agents, bus, store } = await hearingRig('a1');
+    const { id } = host.state()!;
+    bus.publish(slice(0));
     await settle();
-    await using;
+
+    await done(host.saveTypedAnswer('a1', 'Yes, up to 2 hours before', [OTHER]));
+    await done(host.recordAnswer('a1', []));
+
+    expect(agents.typed.get('a1')).toEqual(['Yes, up to 2 hours before\ntyped answer: ben-example', ENTER, 'record:', ENTER]);
+    await stopRecording(host);
+    expect((await sessionFile(store, id)).transcript).toBe('Words 0.');
+  });
+
+  it.each([
+    ['line breaks of every kind, kept as lines', 'First line.\r\nSecond line.\rThird line.', 'First line.\nSecond line.\nThird line.'],
+    ['a tab or an escape code, which a terminal reads as keys', 'Ship\tit.\u001b[2J', 'Ship it. [2J'],
+    ['empty lines around it', '\n\n  The answer.  \n\n', '  The answer.'],
+  ])('types a typed answer with %s as plain lines', async (_case, typed, lines) => {
+    const { host, agents } = await hearingRig('a1');
+
+    await done(host.saveTypedAnswer('a1', typed, []));
+
+    expect(agents.typed.get('a1')).toEqual([`${lines}\ntyped answer:`, ENTER]);
+  });
+
+  it.each([
+    ['empty text', ''],
+    ['only line breaks and spaces', ' \r\n \n'],
+    ['text that is no text', 42],
+    ['a line Grillo writes itself', 'Yes.\n[//]: # (grillo:answer-from: ben-example)'],
+  ])('refuses a typed answer of %s and sends nothing', async (_case, typed) => {
+    const { host, agents } = await hearingRig('a1');
+
+    expect(await refusal(host.saveTypedAnswer('a1', typed as string, []))).toBe('invalid');
+    await settle();
+
+    expect(agents.typed.get('a1')).toEqual([]);
+  });
+
+  it('skip and switch ticket drop the held lines of the question; a pause keeps them', async () => {
+    const { host, agents, bus } = await hearingRig('a1');
+
+    bus.publish(slice(0));
+    await settle();
+    await done(host.skip('a1'));
     bus.publish(slice(1));
     await settle();
+    await done(host.jump('a1', 12));
+    bus.publish(slice(2));
+    await settle();
+    await done(host.pause());
+    await host.resume();
+    bus.publish(slice(3));
+    await settle();
+    await done(host.recordAnswer('a1', []));
 
-    expect(agents.typed.get('a1')).toEqual(['Words 0.', `${LINE_BREAK}use it`, ENTER, 'Words 1.']);
+    expect(agents.typed.get('a1')).toEqual(['skip', ENTER, 'jump 12', ENTER, `Words 2.${LINE_BREAK}Words 3.${LINE_BREAK}record:`, ENTER]);
   });
 
-  it('sends "use it" as the whole message when nothing is in the box', async () => {
-    const { host, agents } = await channelRig('a1');
+  it('types the presence message alone, present: for nobody, and the held lines stay held for the answer', async () => {
+    const { host, agents, bus } = await hearingRig('a1');
 
-    const using = host.useIt('a1');
-    await settle();
-    await using;
-
-    expect(agents.typed.get('a1')).toEqual(['use it', ENTER]);
-  });
-
-  it('holds a slice that arrives while Enter is pending until after it, so the control line stays last', async () => {
-    const { host, agents, bus } = await channelRig('a1');
-    await host.setChannel('a1', true);
-    await settle();
-    agents.typed.set('a1', []);
-
-    const using = host.useIt('a1');
     bus.publish(slice(0));
     await settle();
-    await using;
-
-    expect(agents.typed.get('a1')).toEqual(['use it', ENTER, 'Words 0.']);
-  });
-
-  it('types the mode, skip and jump messages; Type mode keeps slices out of that box, Listen lets them in again', async () => {
-    const { host, agents, bus } = await channelRig('a1');
-    await host.setChannel('a1', true);
-    await settle();
-    agents.typed.set('a1', []);
-
-    const typing = host.typeMode('a1', 'type');
-    await settle();
-    await typing;
-    bus.publish(slice(0));
-    await settle();
-    const listening = host.typeMode('a1', 'listen');
-    await settle();
-    await listening;
-    bus.publish(slice(1));
-    await settle();
-    const skipping = host.skip('a1');
-    await settle();
-    await skipping;
-    const jumping = host.jump('a1', 12);
-    await settle();
-    await jumping;
+    await done(host.typePresent('a1', [HOST, OTHER]));
+    await done(host.typePresent('a1', []));
+    await done(host.recordAnswer('a1', []));
 
     expect(agents.typed.get('a1')).toEqual([
+      `present: ${HOST}, ${OTHER}`, ENTER,
+      'present:', ENTER,
+      `Words 0.${LINE_BREAK}record:`, ENTER,
+    ]);
+  });
+
+  it('tells a meeting agent to listen while the meeting records and to type otherwise, by itself, each change once', async () => {
+    const { host, agents } = await rig();
+    agents.add('a1', 'a2');
+    const { file } = await host.startSession(PROJECT);
+    await host.tickConsent(HOST);
+
+    await done(host.tellSession('a1'));
+    await host.resume();
+    await settle();
+    await done(host.pause());
+    await done(host.pause());
+    await host.resume();
+    await settle();
+    await done(host.captureStopped('microphone'));
+
+    expect(agents.typed.get('a1')).toEqual([
+      `session: ${file}`, ENTER,
+      'mode: listen', ENTER,
       'mode: type', ENTER,
       'mode: listen', ENTER,
-      'Words 1.', `${LINE_BREAK}skip`, ENTER,
-      'jump 12', ENTER,
+      'mode: type', ENTER,
     ]);
+    // An agent that was never told the session as a meeting agent hears no mode.
+    expect(agents.typed.get('a2')).toEqual([]);
   });
 
-  it('types the presence message after any transcript in the box, and present: alone for nobody', async () => {
-    const { host, agents, bus } = await channelRig('a1');
-    await host.setChannel('a1', true);
-    await settle();
+  it('waits, when the recording stops by itself, for the words still with the speech model before it says type, and they go with the next answer', async () => {
+    const { host, agents, bus, transcriber } = await rig();
+    agents.add('a1');
+    await host.startSession(PROJECT);
+    await host.tickConsent(HOST);
+    await host.resume();
+    await done(host.tellSession('a1'));
+    await done(host.setChannel('a1', true));
     agents.typed.set('a1', []);
+    transcriber.answers.set(0, () => new Promise((resolve) => setTimeout(() => resolve('Last words.'), 4 * ENTER_AFTER_QUIET_MS)));
 
     bus.publish(slice(0));
-    await settle();
-    const ticking = host.typePresent('a1', [HOST, OTHER]);
-    await settle();
-    await ticking;
-    const nobody = host.typePresent('a1', []);
-    await settle();
-    await nobody;
+    const stopping = host.captureStopped('microphone');
+    await vi.advanceTimersByTimeAsync(3 * ENTER_AFTER_QUIET_MS);
+    expect(agents.typed.get('a1')).toEqual([]);
+    await done(stopping);
+    await done(host.recordAnswer('a1', []));
 
-    expect(agents.typed.get('a1')).toEqual([
-      'Words 0.', `${LINE_BREAK}present: ${HOST}, ${OTHER}`, ENTER,
-      'present:', ENTER,
-    ]);
+    expect(agents.typed.get('a1')).toEqual(['mode: type', ENTER, `Last words.${LINE_BREAK}record:`, ENTER]);
   });
 
   it.each([
@@ -1113,25 +1195,157 @@ describe('grilling session: per-agent channels', () => {
     expect(agents.typed.get('a1')).toEqual([]);
   });
 
-  it('feeds several open channels at once, and none once closed', async () => {
-    const { host, agents, bus } = await channelRig('a1', 'a2', 'a3');
-    for (const id of ['a1', 'a2']) await host.setChannel(id, true);
+  it('tries again with the same words and whose answer it was, as corrected since, and lines heard meanwhile stay held', async () => {
+    const { host, agents, bus } = await hearingRig('a1');
+    bus.publish(slice(0));
+    bus.publish(slice(1));
     await settle();
-    for (const id of ['a1', 'a2']) agents.typed.set(id, []);
+    await done(host.recordAnswer('a1', [OTHER]));
+    bus.publish(slice(2));
+    await settle();
+
+    await host.correctLine(1, 'Words one, as corrected.');
+    await done(host.retryRecord('a1'));
+    await done(host.recordAnswer('a1', []));
+
+    expect(agents.typed.get('a1')).toEqual([
+      `Words 0.${LINE_BREAK}Words 1.${LINE_BREAK}record: ${OTHER}`, ENTER,
+      `Words 0.${LINE_BREAK}Words one, as corrected.${LINE_BREAK}record: ${OTHER}`, ENTER,
+      `Words 2.${LINE_BREAK}record:`, ENTER,
+    ]);
+  });
+
+  it('has no words to try again once the question is over: after a skip, a typed answer, or the agent saying it recorded or skipped it', async () => {
+    const holds: TicketHold[] = [{ ticket: 5, agentId: 'a1', heldAt: 1 }];
+    let outcomes = '';
+    const setup = await rig({ holds: async () => holds, outcomes: async () => outcomes });
+    const { host, agents } = setup;
+    agents.add('a1');
+    await host.startSession(PROJECT);
+    const recordThen = async (end: () => Promise<unknown>) => {
+      await done(host.recordAnswer('a1', []));
+      await done(end());
+      return refusal(host.retryRecord('a1'));
+    };
+
+    expect(await recordThen(() => host.skip('a1'))).toBe('invalid');
+    expect(await recordThen(() => host.saveTypedAnswer('a1', 'Sample typed answer.', []))).toBe('invalid');
+    expect(
+      await recordThen(async () => {
+        outcomes += 'recorded Q5.1\n';
+        await host.lastOutcome('a1');
+      }),
+    ).toBe('invalid');
+    expect(
+      await recordThen(async () => {
+        outcomes += 'skipped Q5.2\n';
+        await host.ticketAtHand('a1');
+      }),
+    ).toBe('invalid');
+    // An answer the agent could not record can be tried again.
+    await done(host.recordAnswer('a1', []));
+    outcomes += 'not recorded: The talk did not say who decides.\n';
+    await host.lastOutcome('a1');
+    await done(host.retryRecord('a1'));
+    expect(agents.typed.get('a1')?.slice(-4)).toEqual(['record:', ENTER, 'record:', ENTER]);
+  });
+
+  it('corrects a heard line in what the agent receives, in the line list and, once saved, in the session file', async () => {
+    const { host, agents, bus, store } = await hearingRig('a1');
+    const { id } = host.state()!;
+    bus.publish(slice(0));
+    bus.publish(slice(1));
+    await settle();
+
+    await host.correctLine(1, '  Words one,\tas meant. ');
+    await settle();
+    expect((await sessionFile(store, id)).transcript).toBe('Words 0.\nWords one, as meant.');
+    await done(host.recordAnswer('a1', []));
+
+    expect(agents.typed.get('a1')).toEqual([`Words 0.${LINE_BREAK}Words one, as meant.${LINE_BREAK}record:`, ENTER]);
+    expect(host.state()?.lines.map((line) => (line.kind === 'line' ? line.text : line.kind))).toEqual(['Words 0.', 'Words one, as meant.']);
+    expect(host.state()?.transcript).toBe('Words 0.\nWords one, as meant.');
+  });
+
+  it.each([
+    ['a place past the last line', () => 5, 'Sample.'],
+    ['a place that is not a whole number', () => 0.5, 'Sample.'],
+    ['a place given as text', () => '0', 'Sample.'],
+    ['a marker rather than a heard line', () => 1, 'Sample.'],
+    ['an empty text', () => 0, ' \t '],
+    ['text that is no text', () => 0, null],
+    ['a line Grillo writes itself', () => 0, '[//]: # (grillo:answer-from: ben-example)'],
+  ])('refuses to correct %s, and the line stays as heard', async (_case, place, text) => {
+    const { host, bus, transcriber } = await hearingRig('a1');
+    transcriber.answers.set(1, () => Promise.reject(new Error('made-up engine failure')));
+    bus.publish(slice(0));
+    bus.publish(slice(1));
+    await settle();
+
+    expect(await refusal(host.correctLine(place() as number, text as string))).toBe('invalid');
+
+    expect(host.state()?.lines[0]).toMatchObject({ kind: 'line', text: 'Words 0.' });
+  });
+
+  it('says what was heard for the question at hand: the lines of the last recorded answer, then those held since, each with its place and time', async () => {
+    const { host, bus } = await hearingRig('a1');
+    moveTo(5);
+    bus.publish(slice(0));
+    await settle();
+    await done(host.skip('a1'));
+    moveTo(10);
+    bus.publish(slice(1));
+    await settle();
+    await done(host.recordAnswer('a1', []));
+    moveTo(15);
+    bus.publish(slice(2));
+    await settle();
+
+    expect(await host.heardForQuestion('a1')).toEqual([
+      { line: 1, text: 'Words 1.', at: at(10) },
+      { line: 2, text: 'Words 2.', at: at(15) },
+    ]);
+  });
+
+  it('drops every word not recorded as an answer when the meeting ends: the next meeting sends none of them', async () => {
+    const { host, agents, bus } = await hearingRig('a1');
+    bus.publish(slice(0));
+    await settle();
+    await done(host.recordAnswer('a1', []));
+    bus.publish(slice(1));
+    await settle();
+
+    await done(host.endSession());
+    moveTo(60);
+    await host.startSession(PROJECT);
+    agents.typed.set('a1', []);
+    expect(await refusal(host.retryRecord('a1'))).toBe('invalid');
+    expect(await host.heardForQuestion('a1')).toEqual([]);
+    await done(host.recordAnswer('a1', []));
+
+    expect(agents.typed.get('a1')).toEqual(['record:', ENTER]);
+  });
+
+  it('holds for several open channels at once, each sending the same lines at its own record, and none heard once closed', async () => {
+    const { host, agents, bus } = await hearingRig('a1', 'a2');
+    agents.add('a3');
 
     bus.publish(slice(0));
     await settle();
     await host.setChannel('a2', false);
     bus.publish(slice(1));
     await settle();
+    await done(host.recordAnswer('a1', []));
+    await done(host.recordAnswer('a2', [OTHER]));
+    await done(host.recordAnswer('a3', []));
 
-    expect(agents.typed.get('a1')).toEqual(['Words 0.', `${LINE_BREAK}Words 1.`]);
-    expect(agents.typed.get('a2')).toEqual(['Words 0.']);
-    expect(agents.typed.get('a3')).toEqual([]);
+    expect(agents.typed.get('a1')).toEqual([`Words 0.${LINE_BREAK}Words 1.${LINE_BREAK}record:`, ENTER]);
+    expect(agents.typed.get('a2')).toEqual([`Words 0.${LINE_BREAK}record: ${OTHER}`, ENTER]);
+    expect(agents.typed.get('a3')).toEqual(['record:', ENTER]);
     expect(host.state()?.channels).toEqual(['a1']);
   });
 
-  it('tells a meeting agent the session file once, even with its channel closed, and not again when it opens', async () => {
+  it('tells a meeting agent the session file and the mode once, even with its channel closed, and not again when it opens', async () => {
     const { host, agents } = await channelRig('a1');
     const { file } = host.state()!;
 
@@ -1143,7 +1357,8 @@ describe('grilling session: per-agent channels', () => {
     await host.setChannel('a1', true);
     await settle();
 
-    expect(agents.typed.get('a1')).toEqual([`session: ${file}`, ENTER]);
+    // The meeting records, so the agent listens.
+    expect(agents.typed.get('a1')).toEqual([`session: ${file}`, ENTER, 'mode: listen', ENTER]);
   });
 
   it('refuses to tell an agent the session file when no session runs', async () => {
@@ -1333,6 +1548,8 @@ describe('grilling session: per-agent channels', () => {
     agents.exit('a1');
     bus.publish(slice(0));
     await settle();
+    expect(await refusal(host.recordAnswer('a1', []))).toBe('unknown-agent');
+    await done(host.recordAnswer('a2', []));
 
     expect(host.state()?.channels).toEqual(['a2']);
     expect(agents.text('a2')).toContain('Words 0.');
@@ -1340,8 +1557,10 @@ describe('grilling session: per-agent channels', () => {
 
   it.each([
     ['open a channel', (host: SessionHost) => host.setChannel('ghost', true)],
-    ['use it', (host: SessionHost) => host.useIt('ghost')],
-    ['type a mode', (host: SessionHost) => host.typeMode('ghost', 'listen')],
+    ['record the answer', (host: SessionHost) => host.recordAnswer('ghost', [])],
+    ['save a typed answer', (host: SessionHost) => host.saveTypedAnswer('ghost', 'Sample answer.', [])],
+    ['try again with the same words', (host: SessionHost) => host.retryRecord('ghost')],
+    ['say what was heard for its question', (host: SessionHost) => host.heardForQuestion('ghost')],
     ['type the presence', (host: SessionHost) => host.typePresent('ghost', [HOST])],
     ['skip', (host: SessionHost) => host.skip('ghost')],
     ['jump', (host: SessionHost) => host.jump('ghost', 3)],
@@ -1366,7 +1585,7 @@ describe('grilling session: per-agent channels', () => {
   });
 
   it.each([
-    ['a mode other than listen or type', () => host => host.typeMode('a1', 'dictate' as 'listen')],
+    ['to try again when no answer was recorded from what was said', () => host => host.retryRecord('a1')],
     ['a channel switch that is not on or off', () => host => host.setChannel('a1', 'open' as unknown as boolean)],
   ] as [string, () => (host: SessionHost) => Promise<void>][])('refuses %s', async (_case, call) => {
     const { host, agents } = await channelRig('a1');
@@ -1376,16 +1595,18 @@ describe('grilling session: per-agent channels', () => {
   });
 
   describe('a choice menu on the agent\'s screen', () => {
-    const CONTROLS: [string, (host: SessionHost) => Promise<void>, string][] = [
-      ['use it', (host) => host.useIt('a1'), 'use it'],
-      ['skip', (host) => host.skip('a1'), 'skip'],
-      ['jump', (host) => host.jump('a1', 6), 'jump 6'],
-      ['the mode', (host) => host.typeMode('a1', 'listen'), 'mode: listen'],
-      ['the presence', (host) => host.typePresent('a1', [HOST]), `present: ${HOST}`],
-      ['the session file', (host) => host.tellSession('a1'), 'session: .grillo/sessions/2026-10-24-091500.md'],
+    /** Each control, and what it types once any menu has gone: its message and Enter, one after another. */
+    const CONTROLS: [string, (host: SessionHost) => Promise<void>, string[]][] = [
+      ['the recorded answer', (host) => host.recordAnswer('a1', []), ['record:', ENTER]],
+      ['a typed answer', (host) => host.saveTypedAnswer('a1', 'Sample typed answer.', []), [`Sample typed answer.${LINE_BREAK}typed answer:`, ENTER]],
+      ['skip', (host) => host.skip('a1'), ['skip', ENTER]],
+      ['jump', (host) => host.jump('a1', 6), ['jump 6', ENTER]],
+      ['the presence', (host) => host.typePresent('a1', [HOST]), [`present: ${HOST}`, ENTER]],
+      // The meeting records, so a meeting agent told the session hears that it listens, too.
+      ['the session file and the mode', (host) => host.tellSession('a1'), ['session: .grillo/sessions/2026-10-24-091500.md', ENTER, 'mode: listen', ENTER]],
     ];
 
-    it.each(CONTROLS)('is dismissed with Esc before %s is typed, after a quiet moment; with none, no Esc is sent', async (_case, press, line) => {
+    it.each(CONTROLS)('is dismissed with Esc before %s is typed, after a quiet moment; with none, no Esc is sent', async (_case, press, typed) => {
       const withMenu = await channelRig('a1');
       withMenu.agents.openMenu('a1');
 
@@ -1399,15 +1620,26 @@ describe('grilling session: per-agent channels', () => {
       await settle();
       await pressingAgain;
 
-      expect(withMenu.agents.typed.get('a1')).toEqual([ESCAPE, line, ENTER]);
-      expect(withoutMenu.agents.typed.get('a1')).toEqual([line, ENTER]);
+      expect(withMenu.agents.typed.get('a1')).toEqual([ESCAPE, ...typed]);
+      expect(withoutMenu.agents.typed.get('a1')).toEqual(typed);
     });
 
-    it('holds the transcript lines heard while it shows, and types them in order once it has gone, none lost', async () => {
-      const { host, agents, bus } = await channelRig('a1');
-      await host.setChannel('a1', true);
-      await settle();
+    it('is dismissed with Esc, after a quiet moment, before the mode the session sends as the recording pauses', async () => {
+      const { host, agents } = await channelRig('a1');
+      await done(host.tellSession('a1'));
       agents.typed.set('a1', []);
+      agents.openMenu('a1');
+
+      const pausing = host.pause();
+      await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS - 1);
+      expect(agents.typed.get('a1')).toEqual([ESCAPE]);
+      await done(pausing);
+
+      expect(agents.typed.get('a1')).toEqual([ESCAPE, 'mode: type', ENTER]);
+    });
+
+    it('never gets a heard line typed into it: the lines heard while it shows are held with the others and sent in order at record, none lost', async () => {
+      const { host, agents, bus } = await hearingRig('a1');
       bus.publish(slice(0));
       await settle();
 
@@ -1415,19 +1647,18 @@ describe('grilling session: per-agent channels', () => {
       bus.publish(slice(1));
       bus.publish(slice(2));
       await settle();
-      expect(agents.typed.get('a1')).toEqual(['Words 0.']);
+      expect(agents.typed.get('a1')).toEqual([]);
       agents.closeMenu('a1');
       bus.publish(slice(3));
       await settle();
+      expect(agents.typed.get('a1')).toEqual([]);
+      await done(host.recordAnswer('a1', []));
 
-      expect(agents.typed.get('a1')).toEqual(['Words 0.', `${LINE_BREAK}Words 1.`, `${LINE_BREAK}Words 2.`, `${LINE_BREAK}Words 3.`]);
+      expect(agents.typed.get('a1')).toEqual([`Words 0.${LINE_BREAK}Words 1.${LINE_BREAK}Words 2.${LINE_BREAK}Words 3.${LINE_BREAK}record:`, ENTER]);
     });
 
-    it('still types the lines it held once it has gone, even after the channel was closed meanwhile: none is lost', async () => {
-      const { host, agents, bus } = await channelRig('a1');
-      await host.setChannel('a1', true);
-      await settle();
-      agents.typed.set('a1', []);
+    it('still sends the lines heard while it showed, even after the channel was closed meanwhile: none is lost', async () => {
+      const { host, agents, bus } = await hearingRig('a1');
       agents.openMenu('a1');
       bus.publish(slice(0));
       await settle();
@@ -1437,27 +1668,24 @@ describe('grilling session: per-agent channels', () => {
       await settle();
       agents.closeMenu('a1');
       await settle();
+      expect(agents.typed.get('a1')).toEqual([]);
+      await done(host.recordAnswer('a1', []));
 
-      expect(agents.typed.get('a1')).toEqual(['Words 0.']);
+      expect(agents.typed.get('a1')).toEqual([`Words 0.${LINE_BREAK}record:`, ENTER]);
     });
 
-    it('types the lines it held after Esc and before a control pressed while it shows, so they go with that control', async () => {
-      const { host, agents, bus } = await channelRig('a1');
-      await host.setChannel('a1', true);
-      await settle();
-      agents.typed.set('a1', []);
+    it('sends the lines held while it shows after Esc, with the answer recorded while it shows, as one message', async () => {
+      const { host, agents, bus } = await hearingRig('a1');
       agents.openMenu('a1');
       bus.publish(slice(0));
       bus.publish(slice(1));
       await settle();
 
-      const using = host.useIt('a1');
-      await settle();
-      await using;
+      await done(host.recordAnswer('a1', []));
       bus.publish(slice(2));
       await settle();
 
-      expect(agents.typed.get('a1')).toEqual([ESCAPE, 'Words 0.', `${LINE_BREAK}Words 1.`, `${LINE_BREAK}use it`, ENTER, 'Words 2.']);
+      expect(agents.typed.get('a1')).toEqual([ESCAPE, `Words 0.${LINE_BREAK}Words 1.${LINE_BREAK}record:`, ENTER]);
     });
   });
 
@@ -1483,7 +1711,7 @@ describe('grilling session: per-agent channels', () => {
     ['two numbers on one line', ['2. Ground floor, then 3. top floor.']],
     ['two numbered lines one after the other', ['1. The first floor.', '2. The ground floor.']],
     ['a version-like start', ['1.2.3 is the version we ship.']],
-  ])('types the transcript while the agent works with no Esc, and holds back no later line: %s', async (_case, lines) => {
+  ])('sends the held transcript at record while the agent works with no Esc, and holds back no line, then or after: %s', async (_case, lines) => {
     const setup = await rig();
     const { runtime, ptys } = terminalRuntime();
     lines.forEach((line, at) => setup.transcriber.answers.set(at, () => Promise.resolve(line)));
@@ -1499,25 +1727,65 @@ describe('grilling session: per-agent channels', () => {
     pty.print('──────\r\n❯ \r\n✻ Thinking…');
     const typedBefore = pty.written.length;
 
-    for (let at = 0; at < lines.length; at += 1) {
+    for (let at = 0; at <= lines.length; at += 1) {
       setup.bus.publish(slice(at));
       await settle();
-      // Claude Code redraws its input box without the rule above it, the typed lines beside the prompt glyph.
-      pty.print(`\x1b[2K❯ ${lines.slice(0, at + 1).join('\r\n  ')}`);
     }
-    setup.bus.publish(slice(lines.length));
+    expect(pty.written.slice(typedBefore)).toEqual([]);
+    const message = [...lines, `Words ${lines.length}.`, 'record:'].join(LINE_BREAK);
+    const recording = host.recordAnswer(agentId, []);
+    await vi.advanceTimersByTimeAsync(0);
+    // Claude Code redraws its input box without the rule above it, the typed lines beside the prompt glyph.
+    pty.print(`\x1b[2K❯ ${message.split(LINE_BREAK).join('\r\n  ')}\r\n${'✻ Thinking…'}`);
     await settle();
-    const using = host.useIt(agentId);
+    await recording;
+    // The next control comes while the screen still shows the numbered lines just sent.
+    const skipping = host.skip(agentId);
     await settle();
-    await using;
+    await skipping;
 
-    expect(pty.written.slice(typedBefore)).toEqual([
-      lines[0],
-      ...lines.slice(1).map((line) => `${LINE_BREAK}${line}`),
-      `${LINE_BREAK}Words ${lines.length}.`,
-      `${LINE_BREAK}use it`,
-      ENTER,
-    ]);
+    expect(pty.written.slice(typedBefore)).toEqual([message, ENTER, 'skip', ENTER]);
+  });
+
+  it('presses Enter only once a whole long talk has echoed, however slowly, so it is never swallowed', async () => {
+    const setup = await rig();
+    const { runtime, ptys } = terminalRuntime();
+    const LINES = 40;
+    for (let at = 0; at < LINES; at += 1) {
+      setup.transcriber.answers.set(at, () => Promise.resolve(`Sample line ${at} of a long talk about which floor of the made-up office goes first.`));
+    }
+    const host = createSessionHost({ store: setup.store, slices: setup.bus, transcriber: setup.transcriber, agents: runtime });
+    await host.startSession(PROJECT);
+    await host.tickConsent(HOST);
+    await host.setRecording(true);
+    const agentId = await runtime.startAgent({ kind: 'grilling', folder: '/memory/Grillo', title: 'Grilling', firstMessage: '' });
+    const pty = ptys[0];
+    pty.print('──────\r\n❯ ');
+    await host.setChannel(agentId, true);
+    await settle();
+    for (let at = 0; at < LINES; at += 1) setup.bus.publish(slice(at));
+    await settle();
+    const typedBefore = pty.written.length;
+
+    const recording = host.recordAnswer(agentId, [OTHER]);
+    await vi.advanceTimersByTimeAsync(0);
+    const message = pty.written[typedBefore];
+    const echo = `\x1b[2K❯ ${message.split(LINE_BREAK).join('\r\n  ')}`;
+    // Claude Code echoes the long piece slowly, in small parts, each well within the quiet moment of the one before.
+    const PART = 120;
+    const enteredWhileEchoing: boolean[] = [];
+    for (let from = 0; from < echo.length; from += PART) {
+      pty.print(echo.slice(from, from + PART));
+      await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS - 100);
+      enteredWhileEchoing.push(pty.written.includes(ENTER, typedBefore));
+    }
+    await settle();
+    await recording;
+
+    expect(enteredWhileEchoing.every((entered) => !entered)).toBe(true);
+    expect(message.split(LINE_BREAK)).toHaveLength(LINES + 1);
+    expect(message.endsWith(`${LINE_BREAK}record: ${OTHER}`)).toBe(true);
+    expect(pty.written.slice(typedBefore)).toEqual([message, ENTER]);
   });
 
   it('types nothing into a terminal agent before its runtime reports it ready, so a start-up question is never answered', async () => {
@@ -1591,12 +1859,12 @@ describe('grilling session: recording, paused or stopped, and since when', () =>
     expect(host.state()).toMatchObject({ recording: true, recordingState: 'recording', recordingSince: at(3), startedAt: at(3) });
   });
 
-  it('pauses with the moment and resumes with the answer mode and the words in the box kept; the paused marker stays out of the file', async () => {
+  it('pauses with the moment and resumes with the words held for the agent kept; the paused marker stays out of the file', async () => {
     const { host, store, bus, agents } = await recordingRig();
     const { id } = host.state()!;
     agents.add('a1');
     await host.setChannel('a1', true);
-    await done(host.typeMode('a1', 'listen'));
+    await done(host.tellSession('a1'));
     bus.publish(slice(0));
     await settle();
     const typedBeforePause = [...(agents.typed.get('a1') ?? [])];
@@ -1606,11 +1874,13 @@ describe('grilling session: recording, paused or stopped, and since when', () =>
     expect(host.state()).toMatchObject({ recording: false, recordingState: 'paused', recordingSince: at(60), stopReason: null });
     moveTo(90);
     await host.resume();
-    expect(agents.typed.get('a1')).toEqual(typedBeforePause);
+    await settle();
+    expect(agents.typed.get('a1')).toEqual([...typedBeforePause, 'mode: type', ENTER, 'mode: listen', ENTER]);
     bus.publish(slice(0));
     await settle();
+    await done(host.recordAnswer('a1', []));
 
-    expect(agents.text('a1').endsWith(`Words 0.${LINE_BREAK}Words 0.`)).toBe(true);
+    expect(agents.text('a1').endsWith(`mode: listen${ENTER}Words 0.${LINE_BREAK}Words 0.${LINE_BREAK}record:${ENTER}`)).toBe(true);
     expect(host.state()).toMatchObject({ recording: true, recordingState: 'recording', recordingSince: at(90), startedAt: at(0) });
     expect(host.state()?.lines).toEqual([
       { kind: 'line', text: 'Words 0.', at: at(0) },

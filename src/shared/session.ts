@@ -6,7 +6,7 @@
 import type { AgentId } from './agents';
 import type { CaptureSource } from './audio';
 
-/** How the room answers the question at hand (PRD 4.5 item 7). */
+/** How the room answers the question at hand (PRD 4.5 item 7): the session says listen while it records, type otherwise. */
 export const AGENT_MODES = ['listen', 'type'] as const;
 export type AgentMode = (typeof AGENT_MODES)[number];
 
@@ -15,7 +15,6 @@ export function isAgentMode(value: unknown): value is AgentMode {
 }
 
 /** The control lines that take no value. */
-export const USE_IT = 'use it';
 export const SKIP = 'skip';
 
 export function sessionLine(sessionFile: string): string {
@@ -32,7 +31,29 @@ export function jumpLine(ticket: number): string {
 
 /** Every member ticked present, the host included; an empty list is `present:` alone. */
 export function presentLine(logins: readonly string[]): string {
-  return logins.length === 0 ? 'present:' : `present: ${logins.join(', ')}`;
+  return withLogins('present:', logins);
+}
+
+/** "Record what was said": the lines above it are the talk; `from` is whose answer it is, none for the whole room. */
+export function recordLine(from: readonly string[]): string {
+  return withLogins('record:', from);
+}
+
+/** "This typed text is the answer": the lines above it are the answer; `from` is whose answer it is, none for the whole room. */
+export function typedAnswerLine(from: readonly string[]): string {
+  return withLogins('typed answer:', from);
+}
+
+function withLogins(keyword: string, logins: readonly string[]): string {
+  return logins.length === 0 ? keyword : `${keyword} ${logins.join(', ')}`;
+}
+
+/** A line heard for the question at hand: `line` is its place in the session's line list (`SessionState.lines`). */
+export interface HeardLine {
+  line: number;
+  text: string;
+  /** The ISO moment its piece of sound arrived. */
+  at: string;
 }
 
 /** Why a session call was refused. Every refusal is a `SessionError`, so callers handle one error type. */

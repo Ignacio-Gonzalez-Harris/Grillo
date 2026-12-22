@@ -1,6 +1,6 @@
 ---
 name: grillo-meeting
-description: 'Grillo''s live grilling session. Driven by the meeting controls on the host''s screen, which type protocol messages into this agent (present, session, mode, use it, skip, jump, done): picks the next unblocked ticket whose domains match someone present (domain:none counts as everyone''s), walks its questions one at a time, records a typed answer in Type mode, and in Listen mode distils the answer from the transcript chunk at "use it" and keeps the whole talk word for word as the question''s discussion, linked to the session file. Every answer cites a meeting source naming the session, its moment and the members present. Drift becomes new questions or tickets, as wayfinder does; every close ends with the map-done rule. Started by Grillo, which types /grillo-meeting when the host starts a live session.'
+description: 'Grillo''s live grilling session. Driven by the meeting controls on the host''s screen, which type protocol messages into this agent (present, session, mode, record, typed answer, use it, skip, jump, done): picks the next unblocked ticket whose domains match someone present (domain:none counts as everyone''s), walks its questions one at a time, records a typed answer as it is, and at "record:" distils the answer from everything said about the question, sent in one piece, keeping that talk word for word as the question''s discussion, linked to the session file and naming whose answer it is. Every answer cites a meeting source naming the session, its moment and the members present. Drift becomes new questions or tickets, as wayfinder does; every close ends with the map-done rule. Started by Grillo, which types /grillo-meeting when the host starts a live session.'
 disable-model-invocation: true
 ---
 
@@ -30,11 +30,14 @@ tickets, ask the questions one at a time, and record what the room answers.
   the meeting has ended, six lines saying how it ended sit between the header's empty line and the transcript, each
   starting `[//]: # (grillo:` (`ended-at`, `recorded-seconds`, `answered`, `skipped`, `finished`, `left-open`), then one
   empty line; they are not talk. You read it; you never write it.
-- **Mode**: how the room answers the question at hand, `listen` or `type`. It holds until the next `mode:` message.
+- **Mode**: whether the room is being recorded, `listen` or `type`. It holds until the next `mode:` message; with
+  none yet, it is `type`.
 - **Ticket at hand** and **question at hand**: the ticket you claimed and are walking, and its open question you
   asked last.
-- **Talk**: transcript lines that reached your input box about the question at hand. The **chunk** is the talk in
-  the `use it` message itself; the **kept talk** is talk that arrived earlier above another control line.
+- **Talk**: the transcript lines above a `record:` line: everything said about the question at hand since it was
+  asked, sent in one piece when the host records the answer. Nothing reaches your input box while people talk, and
+  you keep no talk across messages.
+- **Whose answer it is**: the logins on a `record:` or `typed answer:` line; none means the whole room.
 - **Domain label**: `domain:<name>` for a domain some member declares in `.grillo/members.json`, or `domain:none`,
   the visible "no domain" tag: the ticket fits nobody and is open to anyone.
 - **Frontier**: the tickets you may take now: open, every blocker closed, and assigned to nobody or to the member
@@ -74,15 +77,16 @@ tickets, ask the questions one at a time, and record what the room answers.
 1. Run grillo-wayfinder's Step 0 (`grillo-wayfinder`, "Step 0: check GitHub and the project folder"), then its
    structure-section step (`grillo-wayfinder`, "The structure-section step").
 2. Read `.grillo/members.json`: each member's `login`, `role` and `domains`.
-3. Say in one line that you are ready, and wait. Grillo types a `present:` and a `mode:` message next; until a
-   presence message names someone, pick nothing.
+3. Say in one line that you are ready, and wait. Grillo types a `session:` and a `present:` message next, and
+   `mode: listen` when the meeting is being recorded; until a presence message names someone, pick nothing.
 
 ## Messages from the meeting screen
 
 **How a message is built.** A protocol message is one message whose **last line** is the control line: exactly one of
 the texts below, alone on its line (spaces around it are ignored). Keywords and mode words are lowercase. Compare a
-login with `members.json` without regard to case. Any lines above the control line are transcript that was already in
-the input box. A message whose last line is no control line is a member talking to you, as always.
+login with `members.json` without regard to case. Only `record:`, `typed answer:` and `use it` carry lines above the
+control line; every other message is its control line alone. A message whose last line is no control line is a member
+talking to you, as always.
 
 **A value you cannot use** (a login that is not a member, a ticket that is not open, a mode other than `listen` or
 `type`, a session path not shaped `.grillo/sessions/<date>-<time>.md`) changes nothing: say what was wrong in one
@@ -92,19 +96,18 @@ line and carry on.
 |---|---|
 | `present: <logins>` | The present members are now exactly these logins, separated by `, `; the list replaces the last one. The change applies from the next ticket you pick: the question at hand goes on. With no ticket at hand, [pick the next ticket](#picking-the-next-ticket). With an empty list (`present:`), pick nothing and wait for the next presence message. |
 | `session: <path to session file>` | Remember the path. From now on every answer cites a meeting source naming this session, and every discussion names this file in its `session:` line ([Recording an answer](#recording-an-answer)). |
-| `mode: listen` | From the question at hand on, wait for `use it`: the room talks, and the host presses "Use it" when the talk holds the answer. |
-| `mode: type` | From the question at hand on, the member's next plain message is the answer to the question at hand, recorded with no discussion. |
-| `use it` | The lines above it are the chunk. With the kept talk before it, it is the talk about the question at hand: [record it from the talk](#recording-an-answer). An empty chunk records nothing: [tell the screen](#telling-the-screen-what-happened) it is not recorded, and say nothing was heard. |
+| `mode: listen` | The room is being recorded: ask aloud and wait for `record:`, which brings what was said. |
+| `mode: type` | The room is not being recorded: the member's next plain message is the answer to the question at hand, recorded with no discussion. |
+| `record: <logins>` | The lines above it are the talk about the question at hand, the whole of it: [record the answer from the talk](#recording-an-answer), whatever the mode. `<logins>` (separated by `, `) say whose answer it is; `record:` alone, the whole room's. No lines above it records nothing: [tell the screen](#telling-the-screen-what-happened) it is not recorded, and say nothing was heard. The same message can come again after a `not recorded`: the host is trying again with the same words. |
+| `typed answer: <logins>` | The lines above it are the answer to the question at hand, as the host typed it or the option they pressed: [record it](#recording-an-answer) as it is, with no discussion, whatever the mode. `<logins>` as for `record:`. |
+| `use it` | The lines above it are a pasted or imported transcript: handle it as `record:` for the whole room. |
 | `skip` | Leave the question at hand unanswered, [tell the screen](#telling-the-screen-what-happened) it was skipped, and ask the ticket's next open question. After its last one, [leave the ticket](#leaving-a-ticket) and pick the next ticket. |
 | `jump <ticket number>` | Re-read that ticket. Closed, not a Grillo ticket (no `wayfinder:grilling`, `wayfinder:research`, `wayfinder:prototype` or `wayfinder:task` label), or assigned to another login: refuse in one line, saying who holds it, and the ticket at hand goes on. Otherwise [hold it in this session](#holding-a-ticket-in-this-session) (held by another grilling agent of this session: refuse the same way), [leave the ticket at hand](#leaving-a-ticket), claim that one and walk its open questions, whatever its domains; an open blocker is named in one line and does not stop the jump. |
 | `done` | [Leave the ticket at hand](#leaving-a-ticket), then pick the next ticket. |
 
-- **Transcript above `present:`, `session:` or `mode:`** is talk about the question at hand: keep it for that
-  question's next `use it`.
-- **Transcript above `skip`, `jump` or `done`** is never recorded: it stays in the session transcript only. Drop the
-  kept talk too.
-- **Kept talk belongs to one question.** When the question at hand changes, drop it.
-- In Type mode the screen writes no transcript into your box. A `use it` that still arrives is handled as above.
+- **Keep no talk across messages.** Each `record:` brings everything said about the question since it was asked;
+  talk from an earlier message is never added to it.
+- **Lines above any other control line** are not talk and are never recorded.
 
 ## Picking the next ticket
 
@@ -232,18 +235,18 @@ passes each line on once. A line that is not exactly one of the five tells it no
 
 Every answer follows `.claude/skills/grillo-wayfinder/references/record-answer.md`, one question at a time:
 
-1. **Distil.** In Listen mode, read the talk (the kept talk, then the chunk) and write the answer to the question at
-   hand in one or two plain sentences, using only what was said. The talk does not answer it: say so in one line,
-   record nothing, [tell the screen](#telling-the-screen-what-happened) it is not recorded and why, and keep the
-   talk for the next `use it`. In Type mode the member's message is the answer.
+1. **Distil.** For `record:`, read the talk above it and write the answer to the question at hand in one or two plain
+   sentences, using only what was said. The talk does not answer it: say so in one line, record nothing, and
+   [tell the screen](#telling-the-screen-what-happened) it is not recorded and why; the host may try again with the
+   same words. For `typed answer:`, or a plain message in Type mode, the message is the answer.
 2. **The contradiction check** (record-answer.md, Step 1). On a clash, ask the room one question at a time; their
-   reply arrives as a plain message or a `use it` chunk, and it joins the same talk and the same answer.
+   reply arrives as a plain message, a `typed answer:` or a `record:`, and it joins the same answer.
 3. **The source file** (record-answer.md, Step 2), a **meeting** source:
    - `kind:` `meeting`
    - `who:` the present members' logins, separated by `, `, as the latest presence message gave them
-   - `when:` the moment of `use it`, or of the typed answer, in ISO 8601 UTC (`date -u +%Y-%m-%dT%H:%M:%S.000Z`)
+   - `when:` the moment of `record:`, or of the typed answer, in ISO 8601 UTC (`date -u +%Y-%m-%dT%H:%M:%S.000Z`)
    - `where:` the session file's path, from the `session:` message
-   - the text: in Listen mode the whole talk, word for word, line breaks kept; in Type mode the typed message
+   - the text: for `record:` the whole talk, word for word, line breaks kept; for a typed answer the typed message
 
    ```
    kind: meeting
@@ -258,8 +261,27 @@ Every answer follows `.claude/skills/grillo-wayfinder/references/record-answer.m
 
 4. **The answer comment** (record-answer.md, Step 3): `via:` and `from:` empty, `sources:` the meeting source's code.
    Its `answer-from` line, after `from:` and the header's empty line, says whose answer it is apart from you, who
-   record it; leave it out, since no message tells you whose answer it is.
-5. **Listen mode only: the discussion comment**, right after the answer: the same `question:` and `sources:`, the
+   record it: copy the logins of the `record:` or `typed answer:` line, each once, in their order, then one empty
+   line, then the answer. With no logins (the whole room) the line is empty. A plain message in Type mode and a
+   `use it` are the whole room's too.
+
+   ```
+   <!-- grillo:answer -->
+   who: ada-example
+   when: 2026-10-26T14:12:00.000Z
+   sources: S6
+   via:
+   question: Q3.2
+   from:
+
+   [//]: # (grillo:answer-from: ben-example)
+
+   The member who lent it, after telling the shed keeper.
+   ```
+
+   For the whole room the line is `[//]: # (grillo:answer-from:)`. Only logins of members go in it; any other word
+   on the control line is a value you cannot use.
+5. **`record:` only: the discussion comment**, right after the answer: the same `question:` and `sources:`, the
    session file in `session:`, and the same talk as the source, word for word.
 
    ```
@@ -321,7 +343,7 @@ Then report in one line: the ticket's title, the decision (or how many questions
 - **Write only what these steps write**: tickets, the map and comments through `gh`, and sources through
   record-answer.md. Never write the session file, never commit any other file, never `git add -A`, never
   force-push, never `--no-verify`.
-- **Nothing is recorded without "Use it" or a typed answer.** Talk you merely heard is never an answer.
+- **Nothing is recorded without `record:` or a typed answer.** Talk you merely heard is never an answer.
 - **Sensitive data.** Every member can read every issue and file. Never put a password, token or absolute machine
   path on them; personal details only as the room said them as part of an answer.
 - **Scope does not grow quietly.** When the meeting turns into building the product, say so.
@@ -331,7 +353,8 @@ Then report in one line: the ticket's title, the decision (or how many questions
 | Mistake | What goes wrong |
 |---|---|
 | Picking a ticket whose domains nobody present declares | The room is asked what only an absent member knows. |
-| Recording the talk above `skip`, `jump` or `done` | Words the host chose not to use become an answer. |
+| Adding talk from an earlier message to a `record:` | Words the host chose not to use become an answer. |
+| An `answer-from` line naming someone the control line did not | The answer is credited to the wrong member. |
 | A discussion that tidies or shortens the talk | The PRD's trace no longer shows what was really said. |
 | A meeting source without the session file or the present members | Nobody can tell which meeting an answer came from. |
 | Answering a question the talk did not settle | The room's decision is replaced by your guess. |

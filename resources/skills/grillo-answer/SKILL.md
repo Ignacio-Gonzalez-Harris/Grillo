@@ -115,7 +115,7 @@ nothing else on it. Lines above it are text that was already in the input box.
 | `done` | [Done](#done-finishing-the-ticket). The lines above it are not recorded. |
 | `use it` | The lines above are a transcript chunk (a pasted or uploaded transcript for this ticket). Take from it the answer to the question at hand, and to any other open question of this ticket it answers, and record each through record-answer.md, with the whole chunk word for word as each answer's discussion. With no session message before it, the chunk is a `pasted-text` source written once and cited by every answer it gives: ask the runner, in one question, who spoke, when and where it was recorded, unless the chunk says so, and write the discussion with `session:` empty. An empty chunk records nothing: say nothing was heard. |
 | `session: <path to session file>` | A live session is running. Every answer you record from a later `use it` cites a `meeting` source pointing at that session file, and its discussion names the file in `session:` (record-answer.md, "Step 2: the source file"). |
-| `present:`, `mode:`, `skip`, `jump` | These belong to a live meeting, never to an own-time chat: say so in one line and carry on. |
+| `present:`, `mode:`, `record:`, `typed answer: <logins>`, `skip`, `jump` | These belong to a live meeting, never to an own-time chat: say so in one line and carry on. |
 
 A message whose last line is none of these is the runner talking to you, as always.
 
