@@ -1,0 +1,62 @@
+{
+  "run_id": "Grillo-20261222-071718-afec",
+  "issue": 324,
+  "title": "Sources as a view: who said what, when and where, and where the PRD uses it",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 413,
+  "merged_at": "2026-12-22T07:47:15Z",
+  "merge_commit": "4aa10b89e2684e69adb264f4d5f76132517133c4",
+  "seam": "src/renderer/screens/prd/sources/",
+  "story": "The Sources view of the PRD page used to show the audit appendix as one long text. It now shows one card per source with its kind in words, who, when, where, the exact words and how many statements use it, and the sources of one meeting share one card. Filters pick one kind and say how many they show. Under the sources, the cited questions show four at first and the rest on 'Show all'. 'Show where it is used' jumps to the statement in the Document view. The exported file is unchanged.",
+  "checks": [
+    {
+      "key": "prd/sources/meeting-card",
+      "criterion": "Meeting sources naming the same session file show as one card listing each of their codes; a lone meeting source is still a meeting card.",
+      "steps": "Start Grillo on a made-up project whose PRD cites three sources recorded in one meeting and one from another meeting. Open PRD, then press 'Sources (N)'.",
+      "expected": "One card titled 'A meeting · <date>' shows the three codes, each with its words, and names the people who were there. The other meeting has its own meeting card. Each card says 'Used by N statements'."
+    },
+    {
+      "key": "prd/sources/tab-count",
+      "criterion": "The count on the 'Sources (N)' tab equals the source codes the shown version cites.",
+      "steps": "Open PRD on a made-up version citing S1, S2 and S3, with S2 cited twice.",
+      "expected": "The tab reads 'Sources (3)', not the number of cards."
+    },
+    {
+      "key": "prd/sources/show-where-used",
+      "criterion": "'Show where it is used' goes to the Document view at the first statement citing that code.",
+      "steps": "In the Sources view, press 'Show where it is used' on a source card.",
+      "expected": "The Document view opens and the focus sits on that code in the first statement citing it."
+    },
+    {
+      "key": "prd/sources/filters",
+      "criterion": "Each filter shows only its kind and says how many are shown.",
+      "steps": "In the Sources view, press All, Meetings, Own-time answers, Emails and documents and Questions in turn.",
+      "expected": "Each shows only cards of its kind, its chip carries the count, and the line at the right says e.g. 'Showing 3 sources' or 'Showing 4 of 6 questions'."
+    },
+    {
+      "key": "prd/sources/missing-source",
+      "criterion": "A code the version cites but the store cannot find shows as a card that says so, not as an error page.",
+      "steps": "Open the Sources view of a made-up version citing S99, which the project does not have.",
+      "expected": "A card 'S99 · Source not found' says 'The PRD cites S99, but Grillo cannot find this source in the project.' and the rest of the view works."
+    },
+    {
+      "key": "prd/sources/older-version",
+      "criterion": "An older version shows its own sources.",
+      "steps": "Choose version 1 in the version menu, then open Sources.",
+      "expected": "The tab and the cards show only the codes version 1 cites."
+    },
+    {
+      "key": "prd/sources/questions-show-all",
+      "criterion": "The cited questions load when 'Show all' is pressed, not all at once.",
+      "steps": "On a version citing six questions, open Sources, then press 'Show all 6 questions'.",
+      "expected": "Four question cards show first, each with its ticket, the question and who answered it. After the press all six show and the button is gone."
+    },
+    {
+      "key": "prd/sources/open-whole-and-ticket",
+      "criterion": "'Open the whole source' or 'Open the ticket'.",
+      "steps": "On a source with words over 280 characters, press 'Open the whole source'. On an own-time answer, press 'Open the ticket'.",
+      "expected": "The first shows the whole words in place. The second opens the Tickets page on that ticket."
+    }
+  ],
+  "no_qa_reason": null
+}

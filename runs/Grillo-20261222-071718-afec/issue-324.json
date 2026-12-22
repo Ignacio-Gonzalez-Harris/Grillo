@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261222-071718-afec",
+  "issue": 324,
+  "title": "Sources as a view: who said what, when and where, and where the PRD uses it",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T07:17:18Z",
+  "finished_at": "2026-12-22T07:47:23Z",
+  "outcome": "merged",
+  "pr": 413,
+  "summary": "The PRD page's Sources view shows one card per source (kind in words, who, when, where, exact words, how many statements use it), one card per meeting, filters by kind, the cited questions four at a time, and 'Show where it is used' jumping to the statement.",
+  "agents": [
+    {
+      "name": "dev-324",
+      "model": "opus",
+      "tokens_total": 292973,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-324-r1",
+      "model": "opus",
+      "tokens_total": 184937,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-324-r2",
+      "model": "opus",
+      "tokens_total": 151541,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1141,
+    "review_seconds": 600,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}
