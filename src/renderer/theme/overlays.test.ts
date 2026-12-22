@@ -103,6 +103,27 @@ describe('the confirm box', () => {
     expect(modal.querySelector('p')).toBeNull();
   });
 
+  it('asks for a field between its words and its buttons, keeps focus on Cancel and Tab inside the box, and the verb reads what was typed', () => {
+    const { opener } = page();
+    const reason = document.createElement('textarea');
+    const typed: string[] = [];
+    const box = confirmFrom(opener, { field: reason, onConfirm: () => typed.push(reason.value) });
+    const modal = box.root.querySelector('.modal') as HTMLElement;
+    const [cancel, verb] = buttonsOf(modal);
+
+    expect([...modal.children].map((part) => part.tagName)).toEqual(['H3', 'P', 'TEXTAREA', 'DIV']);
+    expect(focused()).toBe(cancel);
+    press('Tab');
+    expect(focused()).toBe(verb);
+    press('Tab');
+    expect(focused()).toBe(reason);
+    reason.value = 'A made-up reason.';
+    verb.click();
+
+    expect(typed).toEqual(['A made-up reason.']);
+    expect(box.isOpen()).toBe(false);
+  });
+
   it('moves focus into the box, onto Cancel, and Tab and Shift+Tab never leave it', () => {
     const { opener } = page();
     const box = confirmFrom(opener);

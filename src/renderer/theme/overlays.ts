@@ -189,6 +189,8 @@ export interface ConfirmBoxOptions {
   cancelLabel?: string;
   /** Draws the verb as a danger button, for something hard to take back. */
   danger?: boolean;
+  /** A field the box asks for under its words, such as an optional reason; `onConfirm` reads it before the box goes. */
+  field?: HTMLElement;
   onConfirm: () => void;
   /** Cancel or Escape. */
   onCancel?: () => void;
@@ -220,7 +222,8 @@ export function openConfirmBox(options: ConfirmBoxOptions): OverlayHandle<HTMLDi
       handle.close();
     },
   });
-  const box = element('div', ['modal', 'card'], [title, text, element('div', ['actions'], [cancel, verb])]);
+  const field = options.field === undefined ? [] : [options.field];
+  const box = element('div', ['modal', 'card'], [title, text, ...field, element('div', ['actions'], [cancel, verb])]);
   box.setAttribute('role', 'dialog');
   box.setAttribute('aria-modal', 'true');
   box.setAttribute('aria-labelledby', titleId);

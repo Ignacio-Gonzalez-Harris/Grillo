@@ -687,8 +687,9 @@ says the interview agent has not built the map.
 - **A closed project** shows neither banner (the shell's own closed-project banner offers **Reopen project**); every
   control that would change a ticket keeps its place, greyed, with the one reason "Closed project. Reopen it to make
   changes.", which a screen reader reads with it: **Add ticket**, **Sort tickets by subject**, and every button of an
-  open ticket (⋯, Send, Take, Give back, Answer now, Change, Undo, the research or prototype start). Reading,
-  searching and filtering still work.
+  open ticket (⋯, Send, Take, Give back, Answer now, Change, the ⋯ of an answer, Reopen ticket, Bring back, the
+  research or prototype start) and **Bring back** in the strip above the list. Reading, searching and filtering still
+  work.
 
 - **The summary line** above the list says "3 with you · 3 you could take · 12 of 30 settled". The total leaves out
   tickets left out of scope and merged ones; these numbers are the same as on Home and on the Tickets pill. Each part
@@ -782,22 +783,43 @@ says the interview agent has not built the map.
   - **Copy a link for answering on a phone** copies the address of the ticket's page on GitHub
     (`https://github.com/<owner>/<repo>/issues/<number>`) and says so on the card. Whoever opens it writes the answer
     as a GitHub comment; it then waits here, in the banner with **Record them**, to be recorded.
-  - **Merge with another ticket…** and **Leave out of scope…** open the same boxes as before (Merge, and Close as out of
-    scope).
+  - **Merge with another ticket…** opens the same box as before.
+  - **Leave out of scope…** asks first: "Leave “<title>” out of this PRD?", "Its 2 questions will not be asked, and the
+    PRD lists it under “Out of scope”. You can bring it back at any time." (only the open questions are counted once
+    some are answered), with **Why? (optional)**. **Cancel** changes nothing. **Leave out of scope** writes the line
+    under the map's Out of scope, `<title>: <why> (#<number>)` (or `<title> (#<number>)` with no reason), then closes the
+    ticket. Right after, a strip above the list says "“<title>” is left out of scope." with **Bring back** and × to hide
+    it; it stays for the rest of your visit to the page, and is gone when you open Tickets again.
 - **Questions** show "To answer" or "Answered", with how many are answered beside the heading. An answer is shown as
   normal text, then one small line: who recorded it, how (in a meeting, in your or their own time, from added
   material) and when, as in "You, in a meeting, 2 days ago (20 Oct 2026)", then its source codes. An answer made from
   a GitHub comment says "<name>, on GitHub, yesterday (21 Oct 2026) · recorded by you today"; when GitHub names
   neither, "A member" and "an unknown member". The line names who recorded the answer, never who was in the room.
-  **Click a source code** to open the Map on that source. **Undo** deletes a recorded answer, so the question is open
-  again (and a GitHub comment waits to be recorded again).
+  **Click a source code** to open the Map on that source. The **⋯** at the end of that line holds **Remove answer…**,
+  which asks first: "Remove the answer to “<question>”?", "The question goes back to “To answer”. What was typed stays
+  in the sources as S3." (said, written on GitHub, or what it came from, by the answer's source); on a settled ticket
+  it adds that the ticket is no longer settled and returns to the list as Free. **Keep the answer** changes nothing.
+  **Remove answer** deletes the answer comment (a GitHub comment then waits to be recorded again); the source stays.
+  On a settled ticket it then reopens the ticket and gives it back, so it is Free. On an open ticket the ticket stays
+  with whoever has it.
+- **A way back for a closed ticket.** A settled ticket has one button, **Reopen ticket**, with "Settled means every
+  question is answered, so its decisions go into the PRD. Reopening puts the ticket back in the list as Free; its
+  answers stay." A left-out ticket has **Bring back** ("puts the ticket in the list as Free again, with its
+  questions."). Both reopen the ticket, which takes its line off the map's Settled or Out of scope list, then give it
+  back, so it is Free and not with whoever held it last. A merged ticket has no button here.
+  - Finishing a reopened ticket again writes a new decision only when an answer was recorded after its latest
+    decision, so the map's Settled line shows the new decision; with no newer answer the decision it had is kept.
+  - **A way back that failed halfway** (GitHub refused the second or third write) shows GitHub's words, then
+    "“Reopen ticket” did not finish. Press it again to finish it." with that same button (Reopen ticket, Bring back or
+    Remove answer) for the rest of the visit. Pressing it does only the steps still missing: no second map line, no
+    second decision.
 - **What was said (word for word)** opens under the question it belongs to, with who recorded it and when; it stays
   open while you work on the ticket. An answer with none says "Typed, no discussion recorded." or "Written on GitHub,
   no discussion recorded." A discussion of a question merged away shows at the end, under "What was said about
   questions no longer on this ticket".
 - **Questions that cannot be read** show why in the ticket's card; the list and the other tickets work as usual.
-- **Merge** and **Close as out of scope** (from the ⋯ menu) work as on the map, on tickets nobody else holds. When a
-  merge or close leaves no open ticket and no fog, Grillo starts the PRD writer (`/grillo-prd`) and says so.
+- **Merge** and **Leave out of scope** (from the ⋯ menu) work as on the map, on tickets nobody else holds. When a
+  merge or leaving out leaves no open ticket and no fog, Grillo starts the PRD writer (`/grillo-prd`) and says so.
 - **Start research**, **Start prototype** or **Start task** (release 3) is the main button of a free research,
   prototype or task ticket, beside **Answer it myself**, with a line saying what the agent does; the command it runs
   is folded under **Technical details**. It opens an agent of that kind in a tab named "<Kind> · <ticket title>" that

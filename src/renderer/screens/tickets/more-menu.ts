@@ -1,7 +1,7 @@
 /**
  * The "⋯" menu at the start of an open ticket's action row (prototype `screen-ticket-management`, state more-menu): the
  * rare actions, out of the way of the next step. What cannot be done stays in the menu, greyed, with its reason.
- * Merging and leaving out open today's boxes until their own stories replace them.
+ * Merging opens today's box until its own story replaces it; leaving out asks first in a confirm box (tickets-screen.ts).
  */
 import type { Ticket } from '../../../main/store/types';
 import { iconButton } from '../../theme/components';

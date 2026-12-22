@@ -20,7 +20,7 @@ export type TicketGroups = Readonly<Record<GroupId, Ticket[]>>;
 export type ListFacts = Pick<MapView, 'tickets' | 'member' | 'map'>;
 
 /** `#<number>` as a word of its own: the store's own rule for a left-out line (src/main/store/map-lines.ts). */
-const namesTicket = (line: string, ticket: number): boolean => new RegExp(`(?<![\\w#])#${ticket}(?!\\w)`).test(line);
+export const namesTicket = (line: string, ticket: number): boolean => new RegExp(`(?<![\\w#])#${ticket}(?!\\w)`).test(line);
 
 export const isMerged = (ticket: Ticket): boolean => ticket.state === 'closed' && Number.isInteger(ticket.duplicateOf);
 

@@ -1,0 +1,1 @@
+Every ticket action on Tickets now has a way back: "Reopen ticket", "Bring back" (also in a strip right after leaving one out) and "Remove answer…" behind a warning, so a mistake is never final and a half-failed undo is finished by the same button.
