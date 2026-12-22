@@ -1039,7 +1039,7 @@ describe('PRD page: Score', () => {
         kind: 'grilling',
         folder: FOLDER,
         firstMessage:
-          '/grillo-prd feedback The score of version 2 marks “Sample section 1” (how much is really decided) 5 of 10. What is weak: Sample section comment. Suggestion: add an outcome.',
+          '/grillo-prd feedback The score of version 2 marks “Sample section 1” (how much is really decided) 5 of 10. What is weak: Sample section comment. Suggestion: Add an outcome.',
         title: 'Interview · PRD feedback',
       },
     ]);

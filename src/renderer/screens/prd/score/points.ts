@@ -70,7 +70,8 @@ export function splitComment(comment: string): { weak: string; suggestion: strin
   const at = comment.indexOf(SUGGESTION_WORD);
   const suggestion = at === -1 ? '' : comment.slice(at + SUGGESTION_WORD.length).trim();
   if (suggestion === '') return { weak: comment.trim(), suggestion: null };
-  return { weak: comment.slice(0, at).trim(), suggestion };
+  // The suggestion stands on its own line, and alone in "Start here": it starts as a sentence does.
+  return { weak: comment.slice(0, at).trim(), suggestion: suggestion.charAt(0).toUpperCase() + suggestion.slice(1) };
 }
 
 /** The overall mark of the nearest earlier version whose score can be read; null when there is none. */

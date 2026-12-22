@@ -9,7 +9,7 @@ const SCORE: Score = {
   criteria: [
     { name: 'Clear', mark: 8, comment: 'Sample comment one. Suggestion: define the made-up term.' },
     { name: 'Complete', mark: 6, comment: 'Sample comment two. Suggestion: say how the flow ends.' },
-    { name: 'Scope and priorities', mark: 4, comment: 'Sample comment three. Suggestion: say what is out.' },
+    { name: 'Scope and priorities', mark: 4, comment: 'Sample comment three. Suggestion: Say what is out.' },
   ],
   sections: [
     { name: 'Sample section 1', mark: 9, comment: 'Sample comment four. Suggestion: none.' },
@@ -106,9 +106,9 @@ describe('PRD score view: the weakest points first', () => {
     const start = regionNamed(element, 'Start here');
     expect(text(start.querySelector('h4'))).toBe('Start here: the three weakest points');
     expect([...start.querySelectorAll('li')].map((card) => texts(card.children))).toEqual([
-      ['Sample section 2 3 · Needs work', 'How much is decided', 'confirm it with a member.', 'Work on this'],
-      ['Scope and priorities 4 · Needs work', 'How well it is written', 'say what is out.', 'Work on this'],
-      ['Complete 6 · Fair', 'How well it is written', 'say how the flow ends.'],
+      ['Sample section 2 3 · Needs work', 'How much is decided', 'Confirm it with a member.', 'Work on this'],
+      ['Scope and priorities 4 · Needs work', 'How well it is written', 'Say what is out.', 'Work on this'],
+      ['Complete 6 · Fair', 'How well it is written', 'Say how the flow ends.'],
     ]);
   });
 
@@ -121,9 +121,9 @@ describe('PRD score view: the weakest points first', () => {
     expect(text(quality.querySelector('p'))).toBe('Three checks, weakest first. Under each name is the question it asks of the PRD.');
     expect(rowsOf(quality.querySelector('table') as HTMLElement)).toEqual([
       ['Check', 'Mark', 'What is weak, and a suggestion', 'What you can do'],
-      ['Scope and priorities does it say what comes first and what is left out?', '4 · Needs work', 'Sample comment three. Suggestion: say what is out.', 'Work on this'],
-      ['Complete is anything a builder needs missing?', '6 · Fair', 'Sample comment two. Suggestion: say how the flow ends.', ''],
-      ['Clear would two readers understand the same thing?', '8 · Strong', 'Sample comment one. Suggestion: define the made-up term.', ''],
+      ['Scope and priorities does it say what comes first and what is left out?', '4 · Needs work', 'Sample comment three. Suggestion: Say what is out.', 'Work on this'],
+      ['Complete is anything a builder needs missing?', '6 · Fair', 'Sample comment two. Suggestion: Say how the flow ends.', ''],
+      ['Clear would two readers understand the same thing?', '8 · Strong', 'Sample comment one. Suggestion: Define the made-up term.', ''],
     ]);
     const coverage = regionNamed(element, 'How much is really decided');
     expect(text(coverage.querySelector('h4'))).toBe('How much is really decided · 6.3 of 10');

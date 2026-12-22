@@ -38,10 +38,10 @@ describe('PRD score points: weakest first', () => {
 
 describe('PRD score points: the comment in two parts', () => {
   it.each([
-    ['what is weak, then the suggestion', 'The week has no limit. Suggestion: say how long.', { weak: 'The week has no limit.', suggestion: 'say how long.' }],
+    ['what is weak, then the suggestion', 'The week has no limit. Suggestion: say how long.', { weak: 'The week has no limit.', suggestion: 'Say how long.' }],
     ['no suggestion: all of it is what is weak', 'The week has no limit.', { weak: 'The week has no limit.', suggestion: null }],
     ['nothing after the word: all of it is what is weak', 'The week has no limit. Suggestion:  ', { weak: 'The week has no limit. Suggestion:', suggestion: null }],
-    ['only a suggestion', 'Suggestion: none.', { weak: '', suggestion: 'none.' }],
+    ['only a suggestion', 'Suggestion: none.', { weak: '', suggestion: 'None.' }],
   ])('splits %s', (_case, comment, parts) => {
     expect(splitComment(comment)).toEqual(parts);
   });
@@ -78,8 +78,8 @@ describe('PRD score points: what Work on this writes for the feedback agent', ()
     const point = { ...item('Design system', 3, 'One sentence on the look.\nThe three clinics differ. Suggestion: ask who decides the look.'), half: 'decided' as const };
 
     expect(workOnWords(2, point)).toBe(
-      'The score of version 2 marks “Design system” (how much is really decided) 3 of 10. What is weak: One sentence on the look. The three clinics differ. Suggestion: ask who decides the look.',
+      'The score of version 2 marks “Design system” (how much is really decided) 3 of 10. What is weak: One sentence on the look. The three clinics differ. Suggestion: Ask who decides the look.',
     );
-    expect(workOnWords(2, { ...item('Clear', 5, 'Suggestion: define it.'), half: 'written' })).toBe('The score of version 2 marks “Clear” (how well it is written) 5 of 10. Suggestion: define it.');
+    expect(workOnWords(2, { ...item('Clear', 5, 'Suggestion: define it.'), half: 'written' })).toBe('The score of version 2 marks “Clear” (how well it is written) 5 of 10. Suggestion: Define it.');
   });
 });
