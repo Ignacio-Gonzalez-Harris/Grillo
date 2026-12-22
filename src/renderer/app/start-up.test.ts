@@ -526,6 +526,36 @@ describe('a later start that is not ready, where Settings exists', () => {
     expect(modules.map.mount).toHaveBeenCalledTimes(1);
   });
 
+  it('forgets the remembered place when the member opens Projects from that Settings', async () => {
+    const modules = screensWithSettings();
+    const stored: Record<string, unknown> = { [SETUP_FINISHED]: true, [LAST_PLACE]: { project: PROJECT_1, page: 'map' } };
+    startGrillo(modules.registry, fakeGrillo(stored, { 'tools:details': () => laptop({ ...ALL_GREEN, claude: signedOut }) }).grillo);
+    await flush();
+    expect(modules.settings.mount).toHaveBeenCalledTimes(1);
+
+    shells[0].navigate('projects');
+    await flush();
+
+    expect(stored[LAST_PLACE]).toBeNull();
+  });
+
+  it('forgets the remembered place when the member skips to Settings and then opens Projects', async () => {
+    vi.useFakeTimers();
+    const check = deferred<LaptopDetails>();
+    const modules = screensWithSettings();
+    const stored: Record<string, unknown> = { [SETUP_FINISHED]: true, [LAST_PLACE]: { project: PROJECT_1, page: 'map' } };
+    const root = startGrillo(modules.registry, fakeGrillo(stored, { 'tools:details': () => check.promise }).grillo);
+    await vi.advanceTimersByTimeAsync(SLOW_START_MS);
+    root.querySelector<HTMLElement>('main .start-slow button')?.click();
+    expect(modules.settings.mount).toHaveBeenCalledTimes(1);
+
+    shells[0].navigate('projects');
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(stored[LAST_PLACE]).toBeNull();
+  });
+
   it('keeps a page the member opened from that Settings before Grillo went on', async () => {
     const lookup = deferred<unknown>();
     const modules = screensWithSettings();

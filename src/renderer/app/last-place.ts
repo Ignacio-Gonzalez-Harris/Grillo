@@ -42,8 +42,34 @@ export interface PlaceMemory {
 }
 
 export function createPlaceMemory(grillo: GrilloApi): PlaceMemory {
-  /** What the settings file holds as far as this window knows; nothing until a read or a write says otherwise. */
-  let stored = JSON.stringify(NOTHING_REMEMBERED);
+  /** What the settings file holds as far as this window knows (as JSON); undefined until a read or a write says. */
+  let stored: string | undefined;
+  /** Each change waits for the one before, so a late answer never overtakes a newer place. */
+  let changes: Promise<void> = Promise.resolve();
+
+  /** True when nothing at all is stored, so forgetting writes nothing; a value that cannot be read counts as something. */
+  async function nothingStored(): Promise<boolean> {
+    try {
+      return (await grillo.invoke('settings:get', { key: LAST_PLACE_KEY, defaultValue: NOTHING_REMEMBERED })) === NOTHING_REMEMBERED;
+    } catch {
+      return false;
+    }
+  }
+
+  async function store(place: Place | null): Promise<void> {
+    const wanted = JSON.stringify(place);
+    if (wanted === stored) return;
+    if (stored === undefined && place === NOTHING_REMEMBERED && (await nothingStored())) {
+      stored = wanted;
+      return;
+    }
+    stored = wanted;
+    try {
+      await grillo.invoke('settings:set', { key: LAST_PLACE_KEY, value: place });
+    } catch (error) {
+      console.warn('Grillo could not store where you are; the next start may open elsewhere.', error);
+    }
+  }
 
   return {
     async read() {
@@ -57,12 +83,7 @@ export function createPlaceMemory(grillo: GrilloApi): PlaceMemory {
       }
     },
     remember(place) {
-      const wanted = JSON.stringify(place);
-      if (wanted === stored) return;
-      stored = wanted;
-      grillo.invoke('settings:set', { key: LAST_PLACE_KEY, value: place }).catch((error: unknown) => {
-        console.warn('Grillo could not store where you are; the next start may open elsewhere.', error);
-      });
+      changes = changes.then(() => store(place));
     },
   };
 }
