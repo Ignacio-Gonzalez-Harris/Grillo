@@ -86,9 +86,10 @@ export function mountSetupCheck(container: HTMLElement, shell: ShellContext): ()
   }
 
   function follow(view: LaptopView): void {
-    const ready = isReady(view);
     const words = rowWords(view, true);
     const reached = view.phase === 'done' && words.claude !== 'Not checked';
+    // A check that ran out of time leaves every row unticked, even when the shared rule alone would pass.
+    const ready = isReady(view) && reached;
     // The page's main action gives way to "Try again" while an error card stands.
     const problem = view.phase === 'failed' || (view.phase === 'done' && !reached);
     open.disabled = !ready;

@@ -203,13 +203,29 @@ describe('Set up Grillo: the three rows', () => {
     expect(reason(el)).toBeNull();
   });
 
-  it.each<[string, IdentityResult | null, string]>([
-    ['with no name on GitHub', { ok: true, identity: { login: 'ana-r', name: null, email: null } }, 'You are set up, ana-r.'],
-    ['when GitHub does not say who the member is', null, 'You are set up.'],
-  ])('says the member is set up %s', async (_case, identity, words) => {
-    const el = await open(fakeGrillo({ 'tools:identity': () => identity ?? Promise.reject(new Error('made-up failure')) }).grillo);
+  it('names the member by login when GitHub has no name for them', async () => {
+    const noName: IdentityResult = { ok: true, identity: { login: 'ana-r', name: null, email: null } };
+    const el = await open(fakeGrillo({ 'tools:identity': () => noName }).grillo);
 
-    expect(statusLine(el)).toBe(`✓ ${words} Next: accept your invitation or start a project.`);
+    expect(rows(el)[1]).toEqual(['GitHub', '✓Connected', 'Connected as ana-r.']);
+    expect(statusLine(el)).toBe('✓ You are set up, ana-r. Next: accept your invitation or start a project.');
+  });
+
+  it.each<[string, Handler]>([
+    ['a refused identity call', () => Promise.reject(new Error('made-up failure'))],
+    ['no answer', () => null],
+    ['ok with no identity', () => ({ ok: true })],
+    ['ok with a null identity', () => ({ ok: true, identity: null })],
+    ['ok with an empty login', () => ({ ok: true, identity: { login: '', name: null, email: null } })],
+    ['a failure reason', () => ({ ok: false, reason: 'failed' })],
+    ['an unknown failure reason', () => ({ ok: false, reason: 'gremlins' })],
+    ['gh signed out between the two calls', () => ({ ok: false, reason: 'signed-out' })],
+  ])('keeps GitHub connected and names nobody when the account cannot be read: %s', async (_case, identity) => {
+    const el = await open(fakeGrillo({ 'tools:identity': identity }).grillo);
+
+    expect(rows(el)[1]).toEqual(['GitHub', '✓Connected', 'Signed in to GitHub.']);
+    expect(statusLine(el)).toBe('✓ You are set up. Next: accept your invitation or start a project.');
+    expect(openGrillo(el).disabled).toBe(false);
   });
 
   it.each<[string, Partial<LaptopReport>, number, string, string]>([
@@ -266,6 +282,7 @@ describe('Set up Grillo: the three rows', () => {
     expect([...el.querySelectorAll('code')].map((code) => [code.textContent, helpLine?.contains(code)])).toEqual([['gh auth login', true]]);
     expect(buttons(el).map((each) => each.textContent)).toEqual(['Check again', 'Open Grillo']);
     expect(visibleText(el)).not.toMatch(/e-?mail|one-time code|sign-in code/i);
+    expect(visibleText(el)).not.toMatch(/company/i);
   });
 });
 
@@ -306,6 +323,33 @@ describe('Set up Grillo: a check that cannot answer', () => {
       () => details({ ...FINE, gh: signedOut('gh auth login'), failures: [{ check: 'gh', command: 'gh --version' }] }),
       'The check of the GitHub command-line tool (gh --version) did not answer in time.',
     ],
+    // A version check that ran out of time while everything else passes: the shared ready rule alone would say ready.
+    ...(
+      [
+        ['claude', 'claude --version', 'Claude Code'],
+        ['gh', 'gh --version', 'the GitHub command-line tool'],
+        ['git', 'git --version', 'Git'],
+      ] as const
+    ).map(([check, command, name]): [string, Handler, string] => [
+      `${command} out of time on an otherwise ready laptop`,
+      () => details({ ...FINE, failures: [{ check, command }] }),
+      `The check of ${name} (${command}) did not answer in time.`,
+    ]),
+    // Answers that cannot be trusted fail closed, so no row and no install link is drawn from them.
+    ...(
+      [
+        ['a null tool', { claude: null }],
+        ['a missing tool with no install guidance', { claude: { ...missing(CLAUDE_URL), guidance: null } }],
+        ['a signed-out tool with an empty command', { gh: signedOut('') }],
+        ['an install guide that is not a web address', { claude: missing('file:///c:/sample') }],
+        ['an unknown guidance action', { claude: { ...fine, signedIn: false, guidance: { action: 'pray' } } }],
+        ['a status flag that is not a boolean', { claude: { ...fine, installed: 'yes' } }],
+      ] as const
+    ).map(([name, change]): [string, Handler, string] => [
+      name,
+      () => details({ ...FINE, ...change } as unknown as LaptopReport),
+      'The check of this laptop failed: Grillo got an answer it cannot use',
+    ]),
   ])('shows exactly one error card naming what failed, with every row "Not checked", for %s', async (_case, answer, named) => {
     const fake = fakeGrillo({ 'tools:details': answer });
     const el = await open(fake.grillo);
@@ -316,7 +360,11 @@ describe('Set up Grillo: a check that cannot answer', () => {
     expect(visibleText(card)).toContain('Try again. If it fails a second time, close Grillo and open it again.');
     expect(card.querySelector('pre')?.textContent).toContain(named);
     expect(words(el)).toEqual(['Not checked', 'Not checked', 'Not checked']);
+    expect(el.querySelectorAll('a')).toHaveLength(0);
+    expect(statusLine(el)).toBe('');
     expect(openGrillo(el).disabled).toBe(true);
+    expect(reason(el)).toBe(NEEDS_TICKS);
+    expect(fake.calls('transcription:ensure-model')).toEqual([]);
 
     fake.answer('tools:details', () => details());
     buttonNamed(card, 'Try again').click();
