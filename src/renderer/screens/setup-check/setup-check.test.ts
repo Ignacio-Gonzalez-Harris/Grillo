@@ -50,6 +50,7 @@ function fakeGrillo(overrides: Record<string, Handler> = {}) {
     'tools:identity': () => ANA,
     'transcription:ensure-model': () => undefined,
     'updates:get-state': () => OFFER,
+    'settings:get': (payload) => (payload as { defaultValue: unknown }).defaultValue,
     'settings:set': () => undefined,
     ...overrides,
   };
@@ -92,11 +93,11 @@ const flush = async () => {
 let unmount: (() => void) | undefined;
 let navigate: Mock<ShellContext['navigate']>;
 
-async function open(grillo: GrilloApi): Promise<HTMLElement> {
+async function open(grillo: GrilloApi, extra: Partial<ShellContext> = {}): Promise<HTMLElement> {
   const el = document.createElement('main');
   document.body.append(el);
   navigate = vi.fn<ShellContext['navigate']>();
-  const shell: ShellContext = { grillo, navigate, agentTabHeader: () => undefined, onAgentTabs: () => () => undefined, showProject: () => undefined };
+  const shell: ShellContext = { grillo, navigate, agentTabHeader: () => undefined, onAgentTabs: () => () => undefined, showProject: () => undefined, ...extra };
   unmount = setupCheck.mount(el, {}, shell) ?? undefined;
   await flush();
   return el;
@@ -145,6 +146,26 @@ describe('Set up Grillo: registration', () => {
     const registry = registerScreens({ '/src/renderer/screens/setup-check/index.ts': setupCheck });
 
     expect(registry.get(START_SCREEN)?.title).toBe('Set up Grillo');
+  });
+});
+
+describe('Set up Grillo: the title row', () => {
+  const back = { label: '← Projects', onClick: vi.fn() };
+
+  it.each<[string, Record<string, Handler>, string | null]>([
+    ['before set-up is finished, with no way back', {}, null],
+    ['when the setting cannot be read, with no way back', { 'settings:get': () => Promise.reject(new Error('made-up read failure')) }, null],
+    ['once set-up was finished before, with the way back', { 'settings:get': () => true }, '← Projects'],
+  ])('names the page and says what it is for %s', async (_case, overrides, way) => {
+    const el = await open(fakeGrillo(overrides).grillo, { back });
+    const title = el.querySelector('.page-title') as HTMLElement;
+
+    expect(title.querySelector('h3')?.textContent).toBe('Set up Grillo');
+    expect(title.querySelector('.sub')?.textContent).toBe(INTRO);
+    expect(title.querySelector('.back')?.textContent ?? null).toBe(way);
+    (el.querySelector('.page-title .back') as HTMLElement | null)?.click();
+    expect(back.onClick).toHaveBeenCalledTimes(way === null ? 0 : 1);
+    back.onClick.mockClear();
   });
 });
 

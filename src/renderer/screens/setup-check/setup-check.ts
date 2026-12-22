@@ -9,15 +9,16 @@ import './setup-check.css';
 import type { CheckName } from '../../../shared/tools';
 import { PROJECT_SCREEN } from '../../app/navigation';
 import type { ShellContext } from '../../app/screens';
-import { button, element, loadingLine, TICK } from '../../theme/components';
+import { button, element, loadingLine, pageTitle, TICK } from '../../theme/components';
 import { isReady, type LaptopView } from '../settings/laptop-check';
 import { CHECKS, createStatusList, NAMES, rowWords, type RowWord } from '../settings/status-list';
-import { storeSetupFinished } from './setup-finished';
+import { readSetupFinished, storeSetupFinished } from './setup-finished';
 import { createSpeechLine } from './speech-line';
 
 /** Where "Open Grillo" goes. */
 export const NEXT_SCREEN = PROJECT_SCREEN;
 
+export const SETUP_TITLE = 'Set up Grillo';
 const INTRO = 'Grillo needs these three things on this laptop. You install them and sign in yourself; Grillo only checks.';
 const STILL_CHECKING = 'Grillo is still checking.';
 const NEEDS_TICKS = 'Open Grillo works when all three rows have a tick.';
@@ -63,8 +64,9 @@ export function mountSetupCheck(container: HTMLElement, shell: ShellContext): ()
 
   const statusList = createStatusList(grillo, { foldProblems: true, problemSlot, onChange: follow });
   const rowsCard = element('div', ['card', 'stack'], [statusList.root]);
+  const titleRow = pageTitle({ title: SETUP_TITLE, sub: INTRO });
   const root = element('div', ['setup-check'], [
-    element('p', ['sub'], [INTRO]),
+    titleRow,
     statusLine,
     problemSlot,
     rowsCard,
@@ -73,6 +75,10 @@ export function mountSetupCheck(container: HTMLElement, shell: ShellContext): ()
     reason,
   ]);
   container.replaceChildren(root);
+  // Before set-up is finished there is nowhere to go back to; afterwards, as on any page, the way back shows.
+  void readSetupFinished(grillo).then((finished) => {
+    if (finished && shell.back && root.isConnected) titleRow.replaceWith(pageTitle({ title: SETUP_TITLE, sub: INTRO, back: shell.back }));
+  });
 
   function finishSetup(): void {
     void storeSetupFinished(grillo);

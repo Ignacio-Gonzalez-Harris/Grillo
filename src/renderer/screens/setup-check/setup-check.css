@@ -4,8 +4,8 @@
  * the shared one. Every colour, spacing and size comes from theme/tokens.css.
  */
 .setup-check { display: grid; gap: var(--space-4); align-content: start; width: 100%; max-width: var(--size-doc-measure); margin: 0 auto; }
-.setup-check > .sub { margin: 0; color: var(--color-text-muted); }
-.setup-check .note { margin: 0; }
+.setup-check .note { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); border: var(--border-width) solid transparent; background: var(--color-accent-soft); }
+.setup-check .note.ok { background: var(--color-success-soft); }
 /* An empty status line or error slot leaves no gap: their words, when there are some, stand in the column themselves. */
 .setup-check .status-line, .setup-check .problem-slot { display: contents; }
 .setup-check .progress-line { display: grid; gap: var(--space-1); font-weight: var(--font-weight-strong); }

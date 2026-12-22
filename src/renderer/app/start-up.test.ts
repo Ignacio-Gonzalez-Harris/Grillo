@@ -322,6 +322,8 @@ describe('from a first launch to later starts, through the real setup check', ()
 
     expect(headerButton(root, 'Settings').getAttribute('aria-current')).toBe('page');
     expect(root.querySelector('main .setup-check')).not.toBeNull();
+    // Set-up was finished before: the way back to the page the member came from shows, as on any page.
+    expect(root.querySelector('main .page-title .back')?.textContent).toBe('← Projects');
     openGrillo(root).click();
     await flush();
     expect(headerButton(root, 'Settings').hasAttribute('aria-current')).toBe(false);
@@ -338,9 +340,10 @@ describe('from a first launch to later starts, through the real setup check', ()
 
     expect([visible('.app-header .app-name'), visible('.app-header .person'), headerButton(root, 'Settings').hidden]).toEqual([true, false, true]);
     expect(root.querySelector<HTMLElement>('nav.agents-row')?.hidden).toBe(true);
-    // The page title row names the page, with no way back: there is nowhere to go before set-up is finished.
-    expect(openScreen(root)).toBe('Set up Grillo');
-    expect(root.querySelector('.page-head .back')).toBeNull();
+    // The page names itself in its own title row, with no way back: there is nowhere to go before set-up is finished.
+    expect(root.querySelector('main .page-title h3')?.textContent).toBe('Set up Grillo');
+    expect(root.querySelector('main .page-title .back')).toBeNull();
+    expect(root.querySelector('.page-head h3')).toBeNull();
 
     openGrillo(root).click();
     await flush();
