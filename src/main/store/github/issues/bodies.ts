@@ -4,9 +4,10 @@
  * error naming the issue or comment, so a hand-edited body reaches callers as the one error type they handle.
  */
 import { StoreError } from '../../store';
+import { answerFromIn } from '../../answer-from';
 import type { IsoDateTime, Login, QuestionCode, SettledLine, SourceCode, TicketKind, Via } from '../../types';
-import { formatHeader, parseHeader, splitList } from '../repo/records';
-import { isLogin, isSessionId, sameLogin, sourceNumberOf } from '../repo/names';
+import { formatHeader, parseHeader, splitLinesAfterHeader, splitList, withLinesAfterHeader } from '../repo/records';
+import { isLogin, isSessionId, parseQuestionCode, sameLogin, sourceNumberOf } from '../repo/names';
 
 export const MAP_TITLE = 'Map';
 export const MAP_LABEL = 'wayfinder:map';
@@ -26,15 +27,10 @@ export const isDomainLabel = (label: string): boolean => label.startsWith(DOMAIN
 export const domainOf = (label: string): string => label.slice(DOMAIN_PREFIX.length);
 export const questionCode = (ticket: number, k: number): QuestionCode => `Q${ticket}.${k}`;
 
-const QUESTION_CODE = /^Q([1-9]\d*)\.([1-9]\d*)$/;
 const COMMENT_ID = /^[1-9]\d*$/;
 const SESSION_FILE = /^\.grillo\/sessions\/([^/]+)\.md$/;
 
-/** The ticket number and question number of a `Q<n>.<k>` code; null for anything else. */
-export function parseQuestionCode(code: unknown): { ticket: number; k: number } | null {
-  const match = typeof code === 'string' ? QUESTION_CODE.exec(code) : null;
-  return match ? { ticket: Number(match[1]), k: Number(match[2]) } : null;
-}
+export { parseQuestionCode };
 
 export const isCommentId = (value: unknown): value is string => typeof value === 'string' && COMMENT_ID.test(value);
 
@@ -216,6 +212,8 @@ export interface AnswerComment extends MarkedHeader {
   question: QuestionCode;
   /** The plain member comment it was turned from; null when typed. */
   from: string | null;
+  /** Whose answer it is, the `answer-from` line: empty for the whole room or not said; left out when not recorded. */
+  answerFrom?: Login[];
   text: string;
 }
 
@@ -263,6 +261,25 @@ export interface RawComment {
   association?: string | null;
 }
 
+/**
+ * Whose answer it is sits on the `answer-from` line, the one line after an answer's header (docs/store-layout.md,
+ * "Lines after the header"), left out when not recorded. As a header line it would make a Grillo from before it
+ * refuse the answer and show its ticket as damaged.
+ */
+const ANSWER_FROM_LINE = 'answer-from';
+const LINES_AFTER_ANSWER_HEADER = [ANSWER_FROM_LINE] as const;
+
+function answerLongText({ answerFrom, text }: Pick<AnswerComment, 'answerFrom' | 'text'>): string {
+  return answerFrom === undefined ? text : withLinesAfterHeader([[ANSWER_FROM_LINE, answerFrom.join(LIST_SEPARATOR)]], text);
+}
+
+/** The answer text and whose answer it is: only a well-formed line counts; anything else stays text, "not recorded". */
+function splitAnswerFrom(longText: string): Pick<AnswerComment, 'answerFrom' | 'text'> {
+  const split = splitLinesAfterHeader(longText, LINES_AFTER_ANSWER_HEADER);
+  const answerFrom = split === null ? null : answerFromIn(splitList(split.values[ANSWER_FROM_LINE]));
+  return split === null || answerFrom === null ? { text: longText } : { answerFrom, text: split.rest };
+}
+
 const HEADERS = {
   answer: ['who', 'when', 'sources', 'via', 'question', 'from'],
   discussion: ['who', 'when', 'sources', 'via', 'question', 'session'],
@@ -278,7 +295,7 @@ export function formatComment(record: OmitEach<MarkedComment, 'id'>): string {
   ];
   switch (record.kind) {
     case 'answer':
-      return `${marker('answer')}\n${formatHeader([...common, ['question', record.question], ['from', record.from ?? '']], record.text)}`;
+      return `${marker('answer')}\n${formatHeader([...common, ['question', record.question], ['from', record.from ?? '']], answerLongText(record))}`;
     case 'discussion':
       return `${marker('discussion')}\n${formatHeader([...common, ['question', record.question], ['session', record.session ?? '']], record.transcript)}`;
     case 'decision':
@@ -315,7 +332,7 @@ export function parseComment(raw: RawComment): IssueComment {
     }
     const question = checked(values.question, (value) => parseQuestionCode(value) !== null, 'question');
     if (kind === 'answer') {
-      return { kind, ...header, question, from: orNull(checked(values.from, (value) => value === '' || isCommentId(value), 'from')), text: body };
+      return { kind, ...header, question, from: orNull(checked(values.from, (value) => value === '' || isCommentId(value), 'from')), ...splitAnswerFrom(body) };
     }
     return { kind, ...header, question, session: orNull(checked(values.session, (value) => value === '' || isSessionFile(value), 'session')), transcript: body };
   });

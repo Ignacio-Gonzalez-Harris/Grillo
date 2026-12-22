@@ -26,8 +26,10 @@ tickets, ask the questions one at a time, and record what the room answers.
   host or a present member who opened another grilling agent: their login is `gh api user --jq .login`.
 - **Present members**: the logins of the latest `present:` message. Presence is used only to pick tickets.
 - **Session file**: `.grillo/sessions/<date>-<time>.md`, named by the moment the session started, written by Grillo.
-  Its header lines are `date:`, `present:`, `consent-by:` and `consent-at:`, then the whole transcript as spoken. You
-  read it; you never write it.
+  Its header lines are `date:`, `present:`, `consent-by:` and `consent-at:`, then the whole transcript as spoken. Once
+  the meeting has ended, six lines saying how it ended sit between the header's empty line and the transcript, each
+  starting `[//]: # (grillo:` (`ended-at`, `recorded-seconds`, `answered`, `skipped`, `finished`, `left-open`), then one
+  empty line; they are not talk. You read it; you never write it.
 - **Mode**: how the room answers the question at hand, `listen` or `type`. It holds until the next `mode:` message.
 - **Ticket at hand** and **question at hand**: the ticket you claimed and are walking, and its open question you
   asked last.
@@ -255,6 +257,8 @@ Every answer follows `.claude/skills/grillo-wayfinder/references/record-answer.m
    ```
 
 4. **The answer comment** (record-answer.md, Step 3): `via:` and `from:` empty, `sources:` the meeting source's code.
+   Its `answer-from` line, after `from:` and the header's empty line, says whose answer it is apart from you, who
+   record it; leave it out, since no message tells you whose answer it is.
 5. **Listen mode only: the discussion comment**, right after the answer: the same `question:` and `sources:`, the
    session file in `session:`, and the same talk as the source, word for word.
 

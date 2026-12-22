@@ -7,7 +7,8 @@ import type { MemberDates } from '../../member-dates';
 import { PROJECT_NAME_RULE, projectNameIn } from '../../project-name';
 import { StoreError } from '../../store';
 import { prdVersionWhyOf } from '../../prd-version-why';
-import type { GrillingSession, PrdStructure, PrdVersion, PrdVersionWhy, Score, ScoreItem, Source, SourceKind } from '../../types';
+import { isUtcMoment, sessionEndIn } from '../../session-end';
+import type { GrillingSession, PrdStructure, PrdVersion, PrdVersionWhy, Score, ScoreItem, SessionEnd, Source, SourceKind } from '../../types';
 import { isLogin } from './names';
 
 /** One line of the members file; name and email come from GitHub. A date not recorded is null here and left out of the file. */
@@ -20,7 +21,6 @@ export interface MemberLine extends MemberDates {
 export const SOURCE_KINDS: readonly SourceKind[] = ['meeting', 'own-time-answer', 'pasted-text', 'document'];
 export const APPENDIX_MARKER = '<!-- grillo:appendix -->';
 const LIST_SEPARATOR = ', ';
-const ISO_UTC_MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 
 class MalformedFile extends Error {}
 
@@ -59,8 +59,7 @@ function optional<T>(value: unknown, read: (value: unknown) => T): T | null {
 
 /** A moment as docs/store-layout.md writes it: ISO 8601 in UTC, such as `2026-10-24T09:15:00.000Z`. */
 function moment(value: unknown, field: string): string {
-  const isMoment = typeof value === 'string' && ISO_UTC_MOMENT.test(value) && !Number.isNaN(Date.parse(value));
-  return isMoment ? value : malformed(`'${field}' must be a moment in ISO 8601, in UTC`);
+  return isUtcMoment(value) ? value : malformed(`'${field}' must be a moment in ISO 8601, in UTC`);
 }
 
 function loginText(value: unknown, field: string): string {
@@ -109,6 +108,54 @@ export function parseHeader(content: string, names: readonly string[]): { values
 }
 
 export const splitList = (value: string): string[] => (value === '' ? [] : value.split(',').map((item) => item.trim()));
+
+// Lines after the header (docs/store-layout.md): facts a Grillo from before them must read past. Each is a Markdown
+// comment (a link definition nothing links to), `[//]: # (grillo:<name>: <value>)`, at the start of the long text, and
+// one empty line ends them. That Grillo reads them as part of the long text; as header lines they would make it refuse
+// the whole file or comment.
+
+/** How every line after the header begins: a line that starts like this tries to be one. */
+export const GRILLO_LINE_START = '[//]: # (grillo:';
+const GRILLO_LINE = /^\[\/\/\]: # \(grillo:([a-z-]+):(?: ([^()\s](?:[^()]*[^()\s])?))?\)$/;
+
+function grilloLine(name: string, value: string): string {
+  return value === '' ? `${GRILLO_LINE_START}${name}:)` : `${GRILLO_LINE_START}${name}: ${headerValue(value)})`;
+}
+
+const triesToBeAGrilloLine = (line: string): boolean => line.trimStart().startsWith(GRILLO_LINE_START);
+
+/** True when the text holds a line that starts like a line after the header, which a long text Grillo writes may not. */
+export function holdsGrilloLine(text: string): boolean {
+  return unixLines(text).split('\n').some(triesToBeAGrilloLine);
+}
+
+/** The long text with these lines before it, in this order, and one empty line after them. */
+export function withLinesAfterHeader(fields: [name: string, value: string][], text: string): string {
+  return `${fields.map(([name, value]) => grilloLine(name, value)).join('\n')}\n\n${text}`;
+}
+
+/**
+ * The values of the lines after the header and the long text after them, when the text starts with exactly these
+ * lines in this order, then an empty line, at least one line after it (as Grillo writes them, even before an empty
+ * text), and no other line in it starts like one. Null for anything else: the lines are not recorded, and the whole
+ * text stays long text, every byte kept.
+ */
+export function splitLinesAfterHeader(longText: string, names: readonly string[]): { values: Record<string, string>; rest: string } | null {
+  const lines = longText.split('\n');
+  const rest = lines.slice(names.length + 1);
+  if (rest.length === 0 || lines[names.length] !== '' || rest.some(triesToBeAGrilloLine)) {
+    return null;
+  }
+  const values: Record<string, string> = {};
+  for (const [index, name] of names.entries()) {
+    const match = GRILLO_LINE.exec(lines[index]);
+    if (match === null || match[1] !== name) {
+      return null;
+    }
+    values[name] = match[2] ?? '';
+  }
+  return { values, rest: rest.join('\n') };
+}
 
 // members.json
 
@@ -214,11 +261,41 @@ export function parseSource(content: string, code: string, file: string): Source
 // sessions/<date>-<time>.md
 
 const SESSION_HEADER = ['date', 'present', 'consent-by', 'consent-at'] as const;
+/** How the meeting ended: lines after the header, written once it ended, so a Grillo from before them still reads the file. */
+const SESSION_END_LINES = ['ended-at', 'recorded-seconds', 'answered', 'skipped', 'finished', 'left-open'] as const;
+const WHOLE_NUMBER = /^(?:0|[1-9]\d*)$/;
 
-export function formatSession({ date, present, consent, transcript }: GrillingSession): string {
+function sessionEndLines({ endedAt, recordedSeconds, answered, skipped, finished, leftOpen }: SessionEnd): [string, string][] {
+  const values = [endedAt, String(recordedSeconds), answered.join(LIST_SEPARATOR), skipped.join(LIST_SEPARATOR), finished.join(LIST_SEPARATOR), leftOpen.join(LIST_SEPARATOR)];
+  return SESSION_END_LINES.map((name, index) => [name, values[index]]);
+}
+
+/** A whole number as the file writes it, or the text itself, which the check after it refuses. */
+const wholeNumber = (value: string): number | string => (WHOLE_NUMBER.test(value) ? Number(value) : value);
+
+/** How the meeting ended, when the lines hold values Grillo writes; null ("not recorded") for anything else. */
+function sessionEndOf(values: Record<(typeof SESSION_END_LINES)[number], string>): SessionEnd | null {
+  return sessionEndIn({
+    endedAt: values['ended-at'],
+    recordedSeconds: wholeNumber(values['recorded-seconds']),
+    answered: splitList(values.answered),
+    skipped: splitList(values.skipped),
+    finished: splitList(values.finished).map(wholeNumber),
+    leftOpen: splitList(values['left-open']).map(wholeNumber),
+  });
+}
+
+/** The transcript and how the meeting ended: only well-formed lines count; anything else stays transcript, "not recorded". */
+function splitSessionEnd(longText: string): Pick<GrillingSession, 'end' | 'transcript'> {
+  const split = splitLinesAfterHeader(longText, SESSION_END_LINES);
+  const end = split === null ? null : sessionEndOf(split.values);
+  return split === null || end === null ? { transcript: longText } : { end, transcript: split.rest };
+}
+
+export function formatSession({ date, present, consent, transcript, end }: GrillingSession): string {
   return formatHeader(
     [['date', date], ['present', present.join(LIST_SEPARATOR)], ['consent-by', consent?.by ?? ''], ['consent-at', consent?.at ?? '']],
-    transcript,
+    end === undefined ? transcript : withLinesAfterHeader(sessionEndLines(end), transcript),
   );
 }
 
@@ -230,7 +307,7 @@ export function parseSession(content: string, id: string, file: string): Grillin
     if ((by === '') !== (at === '')) {
       malformed("'consent-by' and 'consent-at' are set together or not at all");
     }
-    return { id, date: values.date, present: splitList(values.present), consent: by === '' ? null : { by, at }, transcript: body };
+    return { id, date: values.date, present: splitList(values.present), consent: by === '' ? null : { by, at }, ...splitSessionEnd(body) };
   });
 }
 
@@ -244,7 +321,7 @@ const VERSION_HEADER = ['version', 'date'] as const;
 // version (`v3`): an editor that knows nothing of the lines copies them with the body, and a copied pair must not
 // speak for the version it was copied into.
 /** How each of the two lines begins: a line that starts like this tries to be one of them. */
-export const WHY_LINE_START = '[//]: # (grillo:';
+export const WHY_LINE_START = GRILLO_LINE_START;
 const ASKED_BY_LINE = /^\[\/\/\]: # \(grillo:v([1-9]\d*):asked-by:(?: (\S+))?\)$/;
 const REASON_LINE = /^\[\/\/\]: # \(grillo:v([1-9]\d*):reason: (\S+)\)$/;
 const WHY_LINE_COUNT = 2;
@@ -258,12 +335,8 @@ function formatWhy(version: number, why: PrdVersionWhy | undefined): string {
   return why === undefined ? '' : `${whyLine(version, 'asked-by', why.askedBy ?? '')}\n${whyLine(version, 'reason', why.reason)}\n\n`;
 }
 
-const triesToBeAWhyLine = (line: string): boolean => line.trimStart().startsWith(WHY_LINE_START);
-
 /** True when the text holds a line that tries to be one of the two lines saying why a version was written. */
-export function holdsWhyLine(text: string): boolean {
-  return unixLines(text).split('\n').some(triesToBeAWhyLine);
-}
+export const holdsWhyLine = holdsGrilloLine;
 
 /**
  * The pair at the start of a version's long text and the text after it. The writer is an agent, so only the exact two
@@ -280,7 +353,7 @@ function splitWhy(text: string, version: number): { why?: PrdVersionWhy; rest: s
   const isThePair =
     askedBy !== null && reason !== null && lines[WHY_LINE_COUNT] === '' &&
     askedBy[1] === String(version) && reason[1] === String(version) &&
-    after.length > 0 && after[0] !== APPENDIX_MARKER && !after.some(triesToBeAWhyLine);
+    after.length > 0 && after[0] !== APPENDIX_MARKER && !after.some(triesToBeAGrilloLine);
   const why = isThePair ? prdVersionWhyOf(reason[2], askedBy[2] ?? null) : null;
   return why === null ? { rest: text } : { why, rest: after.join('\n') };
 }

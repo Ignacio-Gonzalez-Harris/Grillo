@@ -2,7 +2,8 @@
  * Grillo's records (PRD section 6.1), as every screen and backend sees them. Where each one lives in
  * GitHub is pinned in docs/store-layout.md. A field that may have no value is typed `| null`; nothing is
  * optional by omission, except `damaged`, which only a list item that could not be read carries, a PRD version's
- * `why`, left out when its file does not say, and a ticket's history (`claim`, `closedAt`, `closedBy`), which only a
+ * `why`, an answer's `answerFrom` and a session's `end`, each left out when its file or comment does not say, and a
+ * ticket's history (`claim`, `closedAt`, `closedBy`), which only a
  * ticket that was read carries. Every record survives a structured clone, so it crosses IPC unchanged.
  */
 
@@ -191,6 +192,11 @@ export interface CommentHeader {
 export interface Answer extends CommentHeader {
   question: QuestionCode;
   text: string;
+  /**
+   * Whose answer it is, apart from `who`, who recorded it: the members named, or empty for the whole room or not said.
+   * Left out when not recorded, as on an answer written before Grillo kept it.
+   */
+  answerFrom?: Login[];
 }
 
 export interface Discussion extends CommentHeader {
@@ -231,6 +237,23 @@ export interface GrillingSession {
   /** Null until the host ticks consent; recording stays off until then. */
   consent: Consent | null;
   transcript: string;
+  /** How the meeting ended. Left out until it ends, and when not recorded, as in a session file written before Grillo kept it. */
+  end?: SessionEnd;
+}
+
+/** How a meeting ended, all six facts written together when it ends. */
+export interface SessionEnd {
+  endedAt: IsoDateTime;
+  /** The whole seconds recording was on. */
+  recordedSeconds: number;
+  /** The codes of the questions answered in the meeting. */
+  answered: QuestionCode[];
+  /** The codes of the questions skipped in the meeting. */
+  skipped: QuestionCode[];
+  /** The issue numbers of the tickets finished in the meeting. */
+  finished: number[];
+  /** The issue numbers of the tickets left open at its end. */
+  leftOpen: number[];
 }
 
 export type SourceKind = 'meeting' | 'own-time-answer' | 'pasted-text' | 'document';
