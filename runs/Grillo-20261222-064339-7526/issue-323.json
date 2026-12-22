@@ -1,0 +1,56 @@
+{
+  "run_id": "Grillo-20261222-064339-7526",
+  "issue": 323,
+  "title": "A score people can act on: a word for the number, its two halves, the weakest points first",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T06:43:39Z",
+  "finished_at": "2026-12-22T07:16:57Z",
+  "outcome": "merged",
+  "pr": 412,
+  "summary": "The PRD page's Score view says the mark in words (Strong, Fair, Needs work) with the change since the last scored version, shows its two halves, the three weakest points first and both tables weakest first, with 'Work on this' opening the feedback agent on that point; an unreadable score is an error card.",
+  "agents": [
+    {
+      "name": "dev-323",
+      "model": "opus",
+      "tokens_total": 320599,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-323-r1",
+      "model": "opus",
+      "tokens_total": 196523,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-323-r2",
+      "model": "opus",
+      "tokens_total": 161389,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1390,
+    "review_seconds": 543,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 2
+  },
+  "friction": [
+    "An Export test that came in with issue #322 waited with zero-ms timers instead of for the real file write; it failed on develop's own push run and then on this pull request's Windows check, costing one review round. Fixed here by waiting for Export to be enabled again."
+  ],
+  "lessons_learned": [
+    "A test that presses a control backed by real file writes waits for the control's state (enabled again, a note shown), never for a fixed number of timer ticks."
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/prd/score/",
+      "what": "The store's damaged flag also covers a damaged version file (.grillo/prd/v<n>.md gives an empty body); such a version now shows 'Score Can't be read' and an error card saying 'The PRD itself is fine: you can read it and export it', while its document is empty.",
+      "why": "Tells the member the PRD is fine when it is not; telling the two cases apart needs a store or page-data change outside this story's folder.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

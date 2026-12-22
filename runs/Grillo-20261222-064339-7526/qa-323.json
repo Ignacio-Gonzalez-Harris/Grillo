@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261222-064339-7526",
+  "issue": 323,
+  "title": "A score people can act on: a word for the number, its two halves, the weakest points first",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 412,
+  "merged_at": "2026-12-22T07:16:49Z",
+  "merge_commit": "6473b87051ddec9fbc963bb8a38a77bd69d0f521",
+  "seam": "src/renderer/screens/prd/score/",
+  "story": "The PRD page's Score view now says the mark in words (Strong, Fair, Needs work) with the change since the last scored version, shows the two halves 'How well it is written' and 'How much is really decided', then 'Start here: the three weakest points' and both tables weakest first. A mark of 5 or lower has 'Work on this', which opens the feedback agent with that point already written. 'Score again' says what it does and keeps the old marks readable but greyed while it runs. A score that cannot be read is now an error card saying the PRD itself is fine; it replaces the old 'Damaged' badge, the warning-coloured reason line and the plain red note.",
+  "checks": [
+    {
+      "key": "prd-score/band-words-and-halves",
+      "criterion": "Marks 8, 6 and 5 read Strong, Fair and Needs work, never by colour alone; the two halves are the averages of the two lists; with no earlier scored version the change line is left out",
+      "steps": "Open a made-up project with PRD version 1 scored 5.8 and version 2 scored 6.3. Open PRD, press Score. Read the top card and the table badges. Open the version menu, pick Version 1, press Score.",
+      "expected": "Version 2 reads '6.3 of 10 · Fair · up 0.5 from version 1', two halves each with a mark and a band word, and a legend: Strong 8 and up, Fair above 5 and below 8, Needs work 5 and below. Every badge reads like '4 · Needs work'. Version 1 has no 'up/down … from version' line."
+    },
+    {
+      "key": "prd-score/weakest-first",
+      "criterion": "Both tables are sorted weakest first, and a section's name jumps to that section in the document; a comment with 'Suggestion:' shows its two parts apart, one without shows whole",
+      "steps": "In the Score view of the latest version, read 'Start here' and both tables, then press a section name in the 'How much is really decided' table.",
+      "expected": "Start here lists the three lowest marks. Each table runs from lowest to highest mark, each check shows its plain question, and each comment shows what is weak, then 'Suggestion:' on the next line. Pressing a section name opens the Document view with that section heading at the top."
+    },
+    {
+      "key": "prd-score/work-on-this",
+      "criterion": "'Work on this' opens the feedback agent with the comment and the suggestion already written",
+      "steps": "In the Score view of the latest version, press 'Work on this' on a mark of 5 or lower.",
+      "expected": "A 'PRD feedback' agent tab opens. Its first message is '/grillo-prd feedback The score of version N marks “<name>” (…) <mark> of 10. What is weak: … Suggestion: …'. On an older version the button is greyed and points to 'Go to the latest version to suggest a change.'"
+    },
+    {
+      "key": "prd-score/score-again",
+      "criterion": "'Score again' says what it does; while it runs the old marks stay readable, greyed; an older version shows no 'Score again' and says only the latest can be scored again",
+      "steps": "In the Score view of the latest version, read the line under 'Score again', press it, then open Version 1 and press Score.",
+      "expected": "The line reads '“Score again” reads version N again and replaces its score. It uses your own Claude subscription.' After pressing it: a banner 'Grillo is scoring version N again…' with 'See the agent at work', a 'Scoring…' badge, the button greyed with 'Scoring is already running.', and the cards greyed but readable. Version 1 shows no button and 'Only the latest version can be scored again.'"
+    },
+    {
+      "key": "prd-score/unreadable",
+      "criterion": "An unreadable score leaves the title row and Export exactly as they are",
+      "steps": "Damage a made-up project's .grillo/prd/v2.score.json by hand (for example, make it not JSON), open PRD, press 'Score Can’t be read', open Technical details, then open Export.",
+      "expected": "The view is named 'Score' with a red 'Can’t be read' badge. An error card says 'The saved score of version 2 cannot be read.' and 'The PRD itself is fine…', with 'Score again' and the file reason under Technical details. The title row buttons and Export look and work as usual."
+    }
+  ],
+  "no_qa_reason": null
+}
