@@ -144,8 +144,10 @@ export function mountOwnTime(container: HTMLElement, params: ScreenParams, deps:
           const holder = personNamed(phase.view.ticket.assignee ?? '', phase.view.member.login, members);
           return { title: phase.view.ticket.title, back, sub: sub(phase.view, badge(`With ${holder}`, 'info'), []) };
         }
-        case 'closed':
-          return { title: phase.view.ticket.title, back, sub: sub(phase.view, badge('Settled', 'ok'), []) };
+        case 'closed': {
+          const settled = phase.view.ticket.duplicateOf === null && phase.view.questions.every((question) => question.answered);
+          return { title: phase.view.ticket.title, back, sub: sub(phase.view, settled ? badge('Settled', 'ok') : badge('Closed'), []) };
+        }
         case 'done':
           return { title: phase.result.view.ticket.title, back };
         default:

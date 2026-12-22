@@ -648,9 +648,10 @@ describe('own-time answering: in a form', () => {
       (s: Store, id: TicketId) => s.sendTicket(id, 'ben-example'),
       'ben-example is answering this ticket now',
       ['Read the ticket', 'Back to my tickets'],
+      'With ben-example',
     ],
-    ['closed with questions open', (s: Store, id: TicketId) => s.closeTicket(id), 'This ticket is closed', ['Back to my tickets']],
-  ])('leaves a ticket %s untouched: its plain state, a way on, and no box to type in', async (_case, stage, heading, ways) => {
+    ['closed with questions open', (s: Store, id: TicketId) => s.closeTicket(id), 'This ticket is closed', ['Back to my tickets'], 'Closed'],
+  ])('leaves a ticket %s untouched: its plain state, a way on, and no box to type in', async (_case, stage, heading, ways, pill) => {
     const { store, ticket, content, open } = await app();
     await stage(store, ticket.id);
     const before = await store.getTicket(ticket.id);
@@ -659,6 +660,7 @@ describe('own-time answering: in a form', () => {
     await idle();
 
     expect(text(content().querySelector('.outcome h3'))).toBe(heading);
+    expect(text(content().querySelector('.page-title .badge'))).toBe(pill);
     expect(texts(content().querySelectorAll('.outcome .actions button'))).toEqual(ways);
     expect(content().querySelector('textarea')).toBeNull();
     expect(content().querySelector('.finish')).toBeNull();
