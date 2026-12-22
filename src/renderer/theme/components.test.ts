@@ -743,7 +743,6 @@ describe('the look of the shared building blocks: every block takes it from glas
     ['map-screen', 'screens/map/map.css'],
     ['tickets-screen', 'screens/tickets/tickets.css'],
     ['meeting', 'screens/meeting/meeting.css'],
-    ['setup-check', 'screens/setup-check/setup-check.css'],
   ];
 
   beforeAll(() => {
@@ -997,10 +996,10 @@ describe('the look of the shared building blocks: every block takes it from glas
   });
 
   it("leaves a screen's own status dot as that screen draws it", () => {
-    const dot = withClass('span', 'sdot warn', inside('setup-check'));
+    const dot = withClass('span', 'sdot warn', inside('meeting'));
 
-    // The set-up check has no rule for a warning dot, so its plain dot colour must still win over the shared one.
-    expect(styleOf(dot).backgroundColor).toBe(token('--color-text-disabled'));
+    // The meeting page has no rule for a warning dot, so its plain dot colour must still win over the shared one.
+    expect(styleOf(dot).backgroundColor).toBe(token('--color-text-on-danger'));
     expect(styleOf(withClass('span', 'sdot warn')).backgroundColor).toBe(token('--color-attention-dot'));
   });
 });

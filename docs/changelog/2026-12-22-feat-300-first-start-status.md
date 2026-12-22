@@ -1,0 +1,1 @@
+The first start is a plain list, "Set up Grillo": Claude Code, GitHub and Git with one help line each, "Open Grillo" once all three are fine (Git now counts at every start), and speech-to-text downloading in the background right away.

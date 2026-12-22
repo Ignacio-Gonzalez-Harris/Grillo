@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { AgentInfo } from '../../shared/agents';
 import type { GrilloApi } from '../../shared/ipc';
-import type { IdentityResult, ToolStatus, ToolsReport } from '../../shared/tools';
+import type { GitStatus, IdentityResult, LaptopDetails, LaptopReport, ToolStatus } from '../../shared/tools';
 import * as setupCheck from '../screens/setup-check/index';
 import { MAX_SHOWN_CHIPS } from './agents-row';
 import { registerScreens, type ScreenModule, type ScreenRegistry } from './screens';
@@ -25,7 +25,11 @@ const signedOut: ToolStatus = {
   version: '1.0.0',
   guidance: { action: 'sign-in', command: 'sample sign-in' },
 };
-const ALL_GREEN: ToolsReport = { claude: ready, gh: ready };
+const GIT: GitStatus = { installed: true, version: '2.47.0', guidance: null };
+const NO_GIT: GitStatus = { installed: false, version: null, guidance: { action: 'install', url: 'https://example.com/install-git' } };
+const ALL_GREEN: LaptopReport = { claude: ready, gh: ready, git: GIT, githubReach: 'reached', failures: [] };
+/** What `tools:details` answers for a made-up laptop with this report. */
+const laptop = (report: LaptopReport): LaptopDetails => ({ system: 'Sample OS 11 (x64)', grilloVersion: '1.0.0', report, text: 'Grillo 1.0.0' });
 const MEMBER: IdentityResult = { ok: true, identity: { login: 'member-a', name: 'Ana Example', email: 'member-a@example.com' } };
 
 type Handler = (payload: unknown) => unknown;
@@ -43,6 +47,8 @@ function fakeGrillo(stored: Record<string, unknown>, overrides: Record<string, H
       stored[key] = value;
     },
     'tools:check': () => ALL_GREEN,
+    'tools:details': () => laptop(ALL_GREEN),
+    'transcription:ensure-model': () => undefined,
     'tools:identity': () => MEMBER,
     'updates:get-state': () => ({ currentVersion: '1.0.0', phase: 'none', version: null, percent: null, autoUpdate: false, choice: 'ask', manualInstall: false, lastCheckedAt: null, lastCheckFailed: false }),
     ...overrides,
@@ -126,6 +132,7 @@ describe('which screen Grillo opens on', () => {
     expect(openScreen(root)).toBe('setup-check');
     expect(checkingNote(root)).toBeNull();
     expect(fake.calls('tools:check')).toEqual([]);
+    expect(fake.calls('tools:details')).toEqual([]);
   });
 
   it('shows no screen and no checking note while the setting is being read', async () => {
@@ -140,9 +147,9 @@ describe('which screen Grillo opens on', () => {
   });
 
   it('opens Projects on a later start when every check passes, showing a checking note and never Setup meanwhile', async () => {
-    const check = deferred<ToolsReport>();
+    const check = deferred<LaptopDetails>();
     const modules = screens();
-    const fake = fakeGrillo({ [SETUP_FINISHED]: true }, { 'tools:check': () => check.promise });
+    const fake = fakeGrillo({ [SETUP_FINISHED]: true }, { 'tools:details': () => check.promise });
     const root = startGrillo(modules.registry, fake.grillo);
     await flush();
 
@@ -153,39 +160,47 @@ describe('which screen Grillo opens on', () => {
     expect(modules.setup.mount).not.toHaveBeenCalled();
     expect(modules.project.mount).not.toHaveBeenCalled();
 
-    check.resolve(ALL_GREEN);
+    check.resolve(laptop(ALL_GREEN));
     await flush();
 
     expect(modules.project.mount).toHaveBeenCalledTimes(1);
     expect(modules.setup.mount).not.toHaveBeenCalled();
     expect(openScreen(root)).toBe('projects');
     expect(checkingNote(root)).toBeNull();
-    expect(fake.calls('tools:check').map(([, payload]) => payload)).toEqual([{ force: false }]);
+    // The laptop check of the set-up page, from the tools feature's short cache: nothing forces a fresh one.
+    expect(fake.calls('tools:details')).toHaveLength(1);
+    expect(fake.calls('tools:check')).toEqual([]);
     // Once for the check, once for the member's name in the header.
     expect(fake.calls('tools:identity')).toHaveLength(2);
   });
 
-  it('opens Projects when GitHub shares no email, as Continue does not ask for one either', async () => {
+  it.each<[string, Handler]>([
+    ['GitHub shares no email', () => ({ ok: true, identity: { login: 'member-b', name: null, email: null } })],
+    ['the identity is signed out', () => ({ ok: false, reason: 'signed-out' })],
+    ['the identity call is refused', () => Promise.reject(new Error('made-up failure'))],
+    ['the identity gives no answer', () => null],
+    ['the identity has an empty login', () => ({ ok: true, identity: { login: '', name: null, email: null } })],
+  ])('opens Projects when %s, as the shared ready rule asks only for the three rows', async (_case, identity) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const modules = screens();
-    const noEmail: IdentityResult = { ok: true, identity: { login: 'member-b', name: null, email: null } };
-    startGrillo(modules.registry, fakeGrillo({ [SETUP_FINISHED]: true }, { 'tools:identity': () => noEmail }).grillo);
+    startGrillo(modules.registry, fakeGrillo({ [SETUP_FINISHED]: true }, { 'tools:identity': identity }).grillo);
     await flush();
 
     expect(modules.project.mount).toHaveBeenCalledTimes(1);
+    expect(modules.setup.mount).not.toHaveBeenCalled();
   });
 
   it.each<[string, Record<string, Handler>]>([
-    ['Claude Code is missing', { 'tools:check': () => ({ claude: missing, gh: ready }) }],
-    ['gh is missing', { 'tools:check': () => ({ claude: ready, gh: missing }) }],
-    ['Claude Code is signed out', { 'tools:check': () => ({ claude: signedOut, gh: ready }) }],
-    ['gh is signed out', { 'tools:check': () => ({ claude: ready, gh: signedOut }) }],
-    ['the identity is signed out', { 'tools:identity': () => ({ ok: false, reason: 'signed-out' }) }],
-    ['the check is refused', { 'tools:check': () => Promise.reject(new Error('made-up failure')) }],
-    ['the check gives no answer', { 'tools:check': () => null }],
-    ['the check answers in the wrong shape', { 'tools:check': () => ({ claude: ready }) }],
-    ['the identity call is refused', { 'tools:identity': () => Promise.reject(new Error('made-up failure')) }],
-    ['the identity gives no answer', { 'tools:identity': () => null }],
-    ['the identity has an empty login', { 'tools:identity': () => ({ ok: true, identity: { login: '', name: null, email: null } }) }],
+    ['Claude Code is missing', { 'tools:details': () => laptop({ ...ALL_GREEN, claude: missing }) }],
+    ['gh is missing', { 'tools:details': () => laptop({ ...ALL_GREEN, gh: missing, githubReach: 'not-checked' }) }],
+    ['Claude Code is signed out', { 'tools:details': () => laptop({ ...ALL_GREEN, claude: signedOut }) }],
+    ['gh is signed out', { 'tools:details': () => laptop({ ...ALL_GREEN, gh: signedOut, githubReach: 'not-checked' }) }],
+    // A laptop that passed before Git was checked: the shared ready rule now holds it back until Git is installed.
+    ['Git is missing, all else passing', { 'tools:details': () => laptop({ ...ALL_GREEN, git: NO_GIT }) }],
+    ['GitHub cannot be reached', { 'tools:details': () => laptop({ ...ALL_GREEN, githubReach: 'unreachable' }) }],
+    ['the check is refused', { 'tools:details': () => Promise.reject(new Error('made-up failure')) }],
+    ['the check gives no answer', { 'tools:details': () => null }],
+    ['the check answers in the wrong shape', { 'tools:details': () => laptop({ claude: ready } as LaptopReport) }],
   ])('opens Setup on a later start when %s, and keeps the setting', async (_case, overrides) => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const modules = screens();
@@ -201,17 +216,17 @@ describe('which screen Grillo opens on', () => {
     expect(stored[SETUP_FINISHED]).toBe(true);
   });
 
-  it.each<[string, ToolsReport]>([
+  it.each<[string, LaptopReport]>([
     ['passes', ALL_GREEN],
-    ['fails', { claude: missing, gh: ready }],
+    ['fails', { ...ALL_GREEN, claude: missing }],
   ])('keeps a page the member opened while the check runs, when it then %s', async (_case, report) => {
-    const check = deferred<ToolsReport>();
+    const check = deferred<LaptopDetails>();
     const modules = screens();
-    const root = startGrillo(modules.registry, fakeGrillo({ [SETUP_FINISHED]: true }, { 'tools:check': () => check.promise }).grillo);
+    const root = startGrillo(modules.registry, fakeGrillo({ [SETUP_FINISHED]: true }, { 'tools:details': () => check.promise }).grillo);
     await flush();
 
     shells[0].navigate('map', { project: 'example-org/sample-project-1' });
-    check.resolve(report);
+    check.resolve(laptop(report));
     await flush();
 
     expect(modules.map.mount).toHaveBeenCalledTimes(1);
@@ -237,13 +252,13 @@ describe('which screen Grillo opens on', () => {
   });
 
   it('opens nothing once the shell is closed while the check runs', async () => {
-    const check = deferred<ToolsReport>();
+    const check = deferred<LaptopDetails>();
     const modules = screens();
-    startGrillo(modules.registry, fakeGrillo({ [SETUP_FINISHED]: true }, { 'tools:check': () => check.promise }).grillo);
+    startGrillo(modules.registry, fakeGrillo({ [SETUP_FINISHED]: true }, { 'tools:details': () => check.promise }).grillo);
     await flush();
 
     shells.splice(0).forEach((shell) => shell.dispose());
-    check.resolve(ALL_GREEN);
+    check.resolve(laptop(ALL_GREEN));
     await flush();
 
     expect(modules.project.mount).not.toHaveBeenCalled();
@@ -257,19 +272,19 @@ describe('from a first launch to later starts, through the real setup check', ()
     const setup = { ...setupCheck, mount: vi.fn(setupCheck.mount) };
     return { project, setup, registry: registry(setup, project) };
   };
-  const continueButton = (root: HTMLElement) =>
-    [...root.querySelectorAll<HTMLButtonElement>('main button')].find((button) => button.textContent === 'Continue') as HTMLButtonElement;
+  const openGrillo = (root: HTMLElement) =>
+    [...root.querySelectorAll<HTMLButtonElement>('main button')].find((button) => button.textContent === 'Open Grillo') as HTMLButtonElement;
 
-  it('stores the setting on Continue, opens Projects on the next start, Setup on a failing one, and Projects again after that', async () => {
+  it('stores the setting on Open Grillo, opens Projects on the next start, Setup on a failing one, and Projects again after that', async () => {
     const stored: Record<string, unknown> = {};
-    let report: ToolsReport = ALL_GREEN;
-    const fake = fakeGrillo(stored, { 'tools:check': () => report });
+    let report: LaptopReport = ALL_GREEN;
+    const fake = fakeGrillo(stored, { 'tools:details': () => laptop(report) });
 
     const first = realScreens();
     const firstRoot = startGrillo(first.registry, fake.grillo);
     await flush();
     expect(first.setup.mount).toHaveBeenCalledTimes(1);
-    continueButton(firstRoot).click();
+    openGrillo(firstRoot).click();
     await flush();
     expect(stored).toEqual({ [SETUP_FINISHED]: true });
     expect(first.project.mount).toHaveBeenCalledTimes(1);
@@ -280,12 +295,12 @@ describe('from a first launch to later starts, through the real setup check', ()
     expect(passing.project.mount).toHaveBeenCalledTimes(1);
     expect(passing.setup.mount).not.toHaveBeenCalled();
 
-    report = { claude: signedOut, gh: ready };
+    report = { ...ALL_GREEN, claude: signedOut };
     const failing = realScreens();
     const failingRoot = startGrillo(failing.registry, fake.grillo);
     await flush();
     expect(failing.setup.mount).toHaveBeenCalledTimes(1);
-    expect(continueButton(failingRoot).disabled).toBe(true);
+    expect(openGrillo(failingRoot).disabled).toBe(true);
     expect(stored).toEqual({ [SETUP_FINISHED]: true });
 
     report = ALL_GREEN;
@@ -296,7 +311,7 @@ describe('from a first launch to later starts, through the real setup check', ()
     expect(again.setup.mount).not.toHaveBeenCalled();
   });
 
-  it('lets a member open the setup check from Settings after a passing start, and Continue there goes to Project', async () => {
+  it('lets a member open the setup check from Settings after a passing start, and Open Grillo there goes to Project', async () => {
     const stored = { [SETUP_FINISHED]: true };
     const modules = realScreens();
     const root = startGrillo(modules.registry, fakeGrillo(stored).grillo);
@@ -307,7 +322,9 @@ describe('from a first launch to later starts, through the real setup check', ()
 
     expect(headerButton(root, 'Settings').getAttribute('aria-current')).toBe('page');
     expect(root.querySelector('main .setup-check')).not.toBeNull();
-    continueButton(root).click();
+    // Set-up was finished before: the way back to the page the member came from shows, as on any page.
+    expect(root.querySelector('main .page-title .back')?.textContent).toBe('← Projects');
+    openGrillo(root).click();
     await flush();
     expect(headerButton(root, 'Settings').hasAttribute('aria-current')).toBe(false);
     expect(openScreen(root)).toBe('projects');
@@ -323,8 +340,12 @@ describe('from a first launch to later starts, through the real setup check', ()
 
     expect([visible('.app-header .app-name'), visible('.app-header .person'), headerButton(root, 'Settings').hidden]).toEqual([true, false, true]);
     expect(root.querySelector<HTMLElement>('nav.agents-row')?.hidden).toBe(true);
+    // The page names itself in its own title row, with no way back: there is nowhere to go before set-up is finished.
+    expect(root.querySelector('main .page-title h3')?.textContent).toBe('Set up Grillo');
+    expect(root.querySelector('main .page-title .back')).toBeNull();
+    expect(root.querySelector('.page-head h3')).toBeNull();
 
-    continueButton(root).click();
+    openGrillo(root).click();
     await flush();
 
     expect(headerButton(root, 'Settings').hidden).toBe(false);

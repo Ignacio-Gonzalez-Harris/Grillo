@@ -149,43 +149,57 @@ and the screen below it.
   split buttons. The reason line (`.reason`, with its lock), the field hint (`.hint`), the field error
   (`.field-error`) and the plain progress bar (`.progress`) are one class each and have no builder. The spinner
   turns only when the system allows motion and is three still dots otherwise. No screen uses the new blocks yet:
-  each screen's redesign story switches to them. Until then the Map, Tickets, Meeting, PRD, PRD score, project
-  creation and Setup screens keep their own reason line: the shared one stops at those screens' roots (the list in
+  each screen's redesign story switches to them. Until then the Map, Tickets, Meeting, PRD, PRD score and project
+  creation screens keep their own reason line: the shared one stops at those screens' roots (the list in
   the `@scope` rule of `glass.css`), and a screen's story takes its root off that list when it moves over.
 
 ## Setup
 
-The first time, Grillo opens on the setup check. It checks the two tools every member needs and reads who the member
-is on GitHub. It holds no credentials: it only asks each tool about its own sign-in.
+The first time, Grillo opens on "Set up Grillo": a plain list of the three things it needs on this laptop (Claude
+Code, GitHub and Git) and whether each one is there. It holds no credentials and only checks: it asks each tool about
+its own sign-in, and runs no sign-in and no installer.
 
 ### Where Grillo opens
 
-- **First launch:** the setup check. Pressing Continue with everything green stores `setupFinished` in the app data
-  folder's `settings.json`. A setting that cannot be read, or holds anything but `true`, counts as a first launch, and
-  so does the first start of a member who used Grillo before this setting existed.
-- **Every later start** runs the same checks while the screen says "Checking your setup…". Everything passing opens
-  Projects. Anything failing opens the setup check, which shows what is wrong; that includes a check that itself fails.
-  The setting stays stored, so the next passing start opens Projects again.
+- **First launch:** "Set up Grillo", under the first-run header (the logo and the name only) and with no navigation
+  row. Pressing **Open Grillo** stores `setupFinished` in the app data folder's `settings.json` and opens Projects. A
+  setting that cannot be read, or holds anything but `true`, counts as a first launch, and so does the first start of
+  a member who used Grillo before this setting existed.
+- **Every later start** runs the same laptop check while the screen says "Checking your setup…". A ready laptop (see
+  How Grillo checks this laptop: both tools connected, Git installed, GitHub reached) opens Projects. Anything else
+  opens "Set up Grillo", which shows what is wrong; that includes a check that itself fails and no internet. **A laptop
+  that passed before Git was checked, and has no Git, now opens on "Set up Grillo"**: its Git row says where to get
+  Git. The setting stays stored, so the next passing start opens Projects again.
 - **A tab you press while the check runs** stays open: the check's answer does not move you.
-- **To see the setup check again**, start over as a first launch; what it checks is also on the Settings page.
+- **To see "Set up Grillo" again**, start over as a first launch; the same rows are also on the Settings page.
 - **To start over as a first launch**, close Grillo and delete `setupFinished` from `settings.json`.
 
-### The setup check screen
+### The "Set up Grillo" page
 
-- **Three rows:** Claude Code, the GitHub command-line tool (gh) and your GitHub account. Each shows "Checking…"
-  first, then green when it is ready.
-- **A tool not found** shows the install steps and "Open install guide", which opens the guide in your browser.
-- **A tool signed out** shows the exact sign-in command to run in a terminal, such as `gh auth login --web`.
-- **No internet** is no longer shown as "Signed out". The gh row stays "Installed" and "Signed in", because nothing
-  says you are signed out, and the GitHub account row reads "Could not read": connect this laptop to the internet,
-  then press "Check again". Running `gh auth login` does not help here.
-- **"Check again"** asks the tools afresh (it skips the 10-second cache) once you have installed or signed in.
-- **Your GitHub account** shows your login, name and email once gh is signed in. No email means gh may not read it
-  yet: the row shows `gh auth refresh -h github.com -s user:email`; run it once in a terminal, approve it in your
-  browser, then press "Check again" and Grillo reads your email again. Sign-in itself stays `gh auth login --web`.
-- **Continue** opens Projects and remembers that setup is finished (see Where Grillo opens). It unlocks when
-  every row is green; a missing email does not lock it.
-- **No update card.** The setup check never offers a newer Grillo: the update pill in the header does (see Updates).
+- **Three rows**, each with a spinner and "Checking…" until its answer is in. Then Claude Code and GitHub read
+  "Connected", "Not connected" or "Not installed", and Git reads "Installed" or "Not installed". The GitHub row names
+  you: "Connected as Ana Reyes (ana-r)."
+- **A row that is not fine** has exactly one help line saying what you do yourself, such as "Open a terminal and run
+  `gh auth login --web`, then press Check again.", "Open a terminal, run `claude` and sign in with your own Claude
+  subscription, then press Check again." or "Install Git yourself from git-scm.com, then press Check again." The links
+  open in your browser. Commands show only there and in Technical details.
+- **"Check again"** asks the tools afresh (it skips the 10-second cache). What changed since the check before is said
+  once in the status line at the top, such as "Changed: GitHub, Connected." Grillo never checks again by itself.
+- **No internet** is one error card, "No internet connection. Grillo needs it to check GitHub.", with **Try again**
+  and folded Technical details with Copy; every row reads "Not checked", because none is shown as wrong.
+- **A check that itself failed** (the check refused, an answer Grillo cannot use, or a command stopped at the time
+  limit) is one error card, "Grillo could not check this laptop.", with **Try again**; Technical details name the
+  failed check, such as "The check of the GitHub command-line tool (gh --version) did not answer in time." Every row
+  reads "Not checked". If it fails a second time, close Grillo and open it again.
+- **Open Grillo** keeps its place. It works when all three rows have a tick; until then it is greyed out with its
+  reason under it ("Grillo is still checking." or "Open Grillo works when all three rows have a tick."). When all is
+  fine the page says "You are set up, Ana. Next: accept your invitation or start a project."
+- **Speech-to-text** starts downloading by itself, in the background, as soon as all three rows are fine: one small line
+  "Getting speech-to-text ready · 62 of 148 MB" with its progress. A failed download shows its error card with **Try
+  again** in place of the line. Nobody waits for it: Open Grillo works all along, and the download goes on.
+- **No e-mail step.** The page no longer asks gh for your e-mail address. Reading it works as before once gh may: run
+  `gh auth refresh -h github.com -s user:email` once in a terminal and approve it in your browser.
+- **No update card.** The page never offers a newer Grillo, and the first-run header has no update pill.
 
 ### The Settings page
 
@@ -220,12 +234,11 @@ Grillo only checks. It runs no sign-in and no installer, and every command below
 
 | Tool | Installed when | Signed in when | What Grillo tells the member when it is missing |
 |---|---|---|---|
-| Claude Code | `claude --version` runs | `claude auth status --json` prints `"loggedIn": true` | Install: <https://code.claude.com/docs/en/setup>. Sign in: `claude auth login` |
+| Claude Code | `claude --version` runs | `claude auth status --json` prints `"loggedIn": true` | Install: <https://code.claude.com/docs/en/setup>. Sign in: open a terminal, run `claude` and sign in with your own Claude subscription |
 | GitHub command-line tool | `gh --version` runs | `gh auth status --hostname github.com --active` exits with 0 (only the account Grillo uses); a gh older than 2.57.0, which lacks `--active`, is asked `gh auth status --hostname github.com` | Install: <https://cli.github.com/>. Sign in: `gh auth login --web` |
 | Git | `git --version` runs and answers without an error | Not checked: Git has no sign-in that Grillo reads, and whether it can save to GitHub is not checked | Get it yourself: <https://git-scm.com/downloads> |
 
-- **Git is checked too**, with its version. The Settings page shows it; the setup check keeps its three rows and its
-  own rule until its redesign story.
+- **Git is checked too**, with its version. The Settings page and "Set up Grillo" show it in their Git row.
 - **Git on a Mac:** a Mac without Apple's developer tools has a `git` command that only opens Apple's installer.
   Grillo never runs it: it first asks `xcode-select -p`, which only prints where the developer tools are, and
   reports Git as not installed when they are missing. A Git that answers `git --version` with an error, as on a Mac
@@ -245,7 +258,7 @@ Grillo only checks. It runs no sign-in and no installer, and every command below
   A `gh auth status` that never answers counts as "could not be reached" too: with no stored sign-in gh answers at
   once, so it was waiting for GitHub. Claude Code's status is read from the laptop alone and does not need the internet.
 - **This laptop is ready** when both tools are installed and signed in, Git is installed and GitHub was reached. This
-  one rule decides "Ready" on the Settings page; the setup check of today does not use it yet.
+  one rule decides "Ready" on the Settings page, "Open Grillo" on "Set up Grillo", and where a later start opens.
 - **A check that runs out of time is named.** A command stopped at the 15-second limit is listed with its check and
   its exact command line, such as gh and `gh auth status --hostname github.com --active`, for Technical details.
 - **Details to copy for help.** Grillo can hand over a short text: the Grillo version, the operating system with its
@@ -939,7 +952,8 @@ The meeting screen arrives with its own story. What already works underneath it:
 
 - Speech turns into text on the host's laptop with whisper.cpp and its `base.en` model; no audio or text leaves the
   machine for transcription.
-- The model (about 148 MB) is downloaded once, on first use, from its public home on Hugging Face into the app data
+- The model (about 148 MB) is downloaded once, right after set-up (or at the first recording when it is still
+  missing), from its public home on Hugging Face into the app data
   folder: `%APPDATA%\Grillo\models\ggml-base.en.bin` on Windows, `~/Library/Application Support/Grillo/models/` on
   a Mac. Its size and SHA-256 checksum are checked; a damaged or cut-short file is downloaded again.
 - Model updates follow the one Updates choice (see Updates): Off makes no check at all, not even a network call; Auto
