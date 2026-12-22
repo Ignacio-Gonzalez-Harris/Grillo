@@ -1,0 +1,62 @@
+{
+  "run_id": "Grillo-20261222-220111-bec8",
+  "issue": 315,
+  "title": "The Map shows where the project stands and no longer does ticket work",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T22:01:11Z",
+  "finished_at": "2026-12-22T22:51:23Z",
+  "outcome": "merged",
+  "pr": 432,
+  "summary": "The Map now shows only where the project stands: an Overview with progress to the PRD in four parts, Settled, Fog, Out of scope and Who has what, each opening Tickets already filtered, plus the unchanged Sources segment; the ticket table, ticket edits, sorting, meeting start and project close/reopen are gone (Tickets, Meeting and People offer them).",
+  "agents": [
+    {
+      "name": "dev-315",
+      "model": "opus",
+      "tokens_total": 365705,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-315-r1",
+      "model": "opus",
+      "tokens_total": 222381,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-315-r2",
+      "model": "opus",
+      "tokens_total": 162554,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-315-r3",
+      "model": "opus",
+      "tokens_total": 94721,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 2398,
+    "review_seconds": 998,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 3,
+    "ci": 1
+  },
+  "friction": [
+    "Moving tests off a rewritten screen lost an input variation (a padded reason) and a replacement checked text through a helper that squeezes spaces; two extra review rounds caught it."
+  ],
+  "lessons_learned": [
+    "When a removed test is mapped to a replacement, compare inputs and the exact assertion, not just the behaviour name: a helper that normalises text can hide the very thing the old test checked."
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/tickets/ticket-filters.ts (Map links)",
+      "what": "The Map's 'free' link opens Tickets with who=nobody, which also keeps settled tickets nobody holds ('Showing 8 of 10' under '1 free'); likewise the per-person and 'with someone' links show that person's settled tickets, because a ticket keeps its holder when it closes.",
+      "why": "The Map's numbers and the filtered Tickets page disagree on the usual path; it needs an open-only value on Tickets.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

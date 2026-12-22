@@ -1,0 +1,62 @@
+{
+  "run_id": "Grillo-20261222-220111-bec8",
+  "issue": 315,
+  "title": "The Map shows where the project stands and no longer does ticket work",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 432,
+  "merged_at": "2026-12-22T22:51:16Z",
+  "merge_commit": "bb83bce6c7f30d8a7eb18d089b5219bfc927cbc4",
+  "seam": "src/renderer/screens/map/",
+  "story": "The Map now shows only where the project stands. It has an Overview with progress to the PRD in four parts, Settled, Fog, Out of scope and Who has what, and a Sources segment with the same list of sources as before. Each number and settled line opens Tickets already filtered. The ticket table, Add ticket, Edit, Merge, Close as out of scope, Run tagging round and the closed-project greyed controls are gone from the Map; Tickets, Meeting and People offer that work. A banner shows only when every ticket is settled but fog is left, or when the map is done, and then Open the PRD is the one primary button.",
+  "checks": [
+    {
+      "key": "map/progress-adds-up",
+      "criterion": "The four bar parts add up to the tickets that count; left-out and merged tickets are not counted.",
+      "steps": "Open a made-up project that has one settled ticket, one ticket you took, one sent to a teammate, one free ticket, one ticket waiting on the free one, one ticket left out of scope and one merged into another. Open Map.",
+      "expected": "Progress to the PRD says '1 of 5 tickets settled' and the legend reads '1 settled', '2 with someone', '1 free', '1 waiting on another ticket'. Settled shows (1) and does not show the merge's line."
+    },
+    {
+      "key": "map/legend-opens-tickets",
+      "criterion": "Each legend part and each 'Who has what' count opens Tickets with the matching filter.",
+      "steps": "On that project's Map, press each legend part in turn, coming back to Map each time. Then press each count in 'Who has what' (your row, the teammate's row, and under 'Nobody yet' the free and the waiting link).",
+      "expected": "Settled opens Tickets with Settled unfolded. 'with someone' filters Who on the holders. 'free' filters Who: Nobody. 'waiting' turns on Waiting on another ticket. Your count opens Who: Me, the teammate's opens Who: their name, and the Nobody links open Who: Nobody and Waiting."
+    },
+    {
+      "key": "map/settled-line",
+      "criterion": "A settled line shows its day and opens its ticket on Tickets; 'Show all' appears beyond the five newest.",
+      "steps": "Use a made-up project with six settled tickets. Open Map, read the Settled card, press the first ticket title, come back and press 'Show all 6'.",
+      "expected": "The five newest lines are shown, each with a day such as 'today'. The title opens that ticket on Tickets, and Show all opens Tickets with Settled unfolded."
+    },
+    {
+      "key": "map/fog-left-banner",
+      "criterion": "With every ticket settled and fog left, the banner says the PRD waits for the fog.",
+      "steps": "Use a made-up project whose only ticket is settled and whose map has two fog topics. Open Map.",
+      "expected": "A warning banner says 'Every ticket is settled, but 2 fog topics are still unclear, so the PRD is not written yet.' Fog is marked 'Holds up the PRD' and no button is primary."
+    },
+    {
+      "key": "map/done-open-prd",
+      "criterion": "With no fog left and every ticket settled, 'Open the PRD' is the one primary button.",
+      "steps": "Use a made-up project whose two tickets are settled and whose map has no fog. Open Map and press Open the PRD.",
+      "expected": "A green banner says 'The map is done: all 2 tickets are settled and no fog is left.' with Open the PRD as the only primary button, and the PRD page opens."
+    },
+    {
+      "key": "map/no-ticket-work",
+      "criterion": "The page offers no ticket edit, no sorting, no meeting start and no project close or reopen.",
+      "steps": "Open Map on any made-up project with open tickets and look at every control on the page.",
+      "expected": "There is no Add ticket, Edit, Merge, Close as out of scope, Run tagging round or Sort tickets by subject, no Start meeting, and no Close project or Reopen. Only the Overview and Sources segments and links to other pages are there."
+    },
+    {
+      "key": "map/closed-project",
+      "criterion": "In a closed project nothing can be changed, and the shell's banner is the only place that says so.",
+      "steps": "Close a made-up project from People, then open its Map.",
+      "expected": "The banner under the header says 'This project is closed.' The Map has no banner and no reason line of its own, says 'How the project stood when it was closed.', shows days as dates, and offers only the segments, links and a plain Open the PRD."
+    },
+    {
+      "key": "map/sources-segment",
+      "criterion": "The Sources segment holds today's list of sources unchanged.",
+      "steps": "Open Map on a made-up project with one source, press 'Sources (1)', press Open on the source, then Close.",
+      "expected": "The table lists code, kind, who, day and where. Open shows the source's full text in a glass panel, and Close returns to Sources."
+    }
+  ],
+  "no_qa_reason": null
+}
