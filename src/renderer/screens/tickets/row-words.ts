@@ -6,6 +6,7 @@ import type { IsoDateTime, Member, Ticket, TicketKind } from '../../../main/stor
 import { NOT_RECORDED, shortDate, wordedDays } from '../../project-summary/dates';
 import type { MapView } from '../map/map-data';
 import { personWords } from './person-words';
+import type { SummaryPart } from './ticket-filters';
 import { inScopeCount, openBlockersOf, progressOf, type GroupId, type TicketGroups } from './ticket-groups';
 import { sameLogin } from './tickets-data';
 
@@ -20,10 +21,14 @@ export type RowFacts = Pick<MapView, 'tickets' | 'member' | 'project'>;
 
 // ---------- Above the rows ----------
 
-/** "3 with you · 3 you could take · 12 of 30 settled". */
-export function summaryLine(groups: TicketGroups): string {
+/** The parts of the summary line, each with the group it counts: "3 with you", "3 you could take", "12 of 30 settled". */
+export function summaryParts(groups: TicketGroups): Array<readonly [SummaryPart, string]> {
   const { mine, freeFits, settled } = groups;
-  return `${mine.length} with you · ${freeFits.length} you could take · ${settled.length} of ${inScopeCount(groups)} settled`;
+  return [
+    ['mine', `${mine.length} with you`],
+    ['freeFits', `${freeFits.length} you could take`],
+    ['settled', `${settled.length} of ${inScopeCount(groups)} settled`],
+  ];
 }
 
 export const GROUP_HEADINGS: Readonly<Record<GroupId, string>> = {

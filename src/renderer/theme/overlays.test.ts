@@ -297,6 +297,39 @@ describe('the menu', () => {
     expect(focused()).toBe(items[1]);
   });
 
+  it('ticks any number of values when it is a multiple choice: each press flips its tick, runs it, and the menu stays open', () => {
+    const picks: string[] = [];
+    const menu = openMenu(hostedOpener(), {
+      name: 'Show only these subjects',
+      multiple: true,
+      items: [
+        { label: 'legal', checked: false, onSelect: () => picks.push('legal') },
+        { label: 'privacy', checked: true, onSelect: () => picks.push('privacy') },
+        { label: 'product', onSelect: () => picks.push('product') },
+      ],
+    });
+    const items = buttonsOf(menu.root);
+    const state = () => items.map((item) => [item.getAttribute('role'), item.getAttribute('aria-checked'), item.textContent]);
+
+    expect(state()).toEqual([
+      ['menuitemcheckbox', 'false', 'legal'],
+      ['menuitemcheckbox', 'true', '✓ privacy'],
+      ['menuitemcheckbox', 'false', 'product'],
+    ]);
+    expect(focused()).toBe(items[1]);
+
+    items[0].click();
+    items[1].click();
+
+    expect(picks).toEqual(['legal', 'privacy']);
+    expect(state()).toEqual([
+      ['menuitemcheckbox', 'true', '✓ legal'],
+      ['menuitemcheckbox', 'false', 'privacy'],
+      ['menuitemcheckbox', 'false', 'product'],
+    ]);
+    expect(menu.isOpen()).toBe(true);
+  });
+
   it('moves with the arrow keys, round the ends and past a choice that is off, and jumps with Home and End', () => {
     const menu = menuFrom(hostedOpener(), sampleItems());
     const [rename, , send, close] = buttonsOf(menu.root);

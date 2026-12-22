@@ -5,17 +5,24 @@
  */
 import type { Ticket } from '../../../main/store/types';
 import { badge, button, emptyState } from '../../theme/components';
+import type { HangingKeeper } from './action-row';
 import { declaredDomains } from '../map/map-data';
 import { el, subjectTags } from '../map/view';
-import { fitsNote, GROUP_HEADINGS, needOf, rowFacts, summaryLine } from './row-words';
-import { GROUP_IDS, groupTickets, type GroupId } from './ticket-groups';
+import { filterChips, showingLine, type FiltersChange } from './filter-bar';
+import { markPlace, PLACE, placed } from './place';
+import { fitsNote, GROUP_HEADINGS, needOf, rowFacts, summaryParts } from './row-words';
+import { isFiltered, narrowGroups, showingWords, type TicketFilters } from './ticket-filters';
+import { GROUP_IDS, groupTickets, type GroupId, type TicketGroups } from './ticket-groups';
 import type { TicketsView } from './tickets-data';
 
 // ---------- Which groups are folded ----------
 
 const FOLDED_AT_FIRST: ReadonlySet<GroupId> = new Set(['settled', 'leftOut']);
 
-/** Which groups the person folded or unfolded. A search starts with every group open, so no hit hides in a folded one. */
+/**
+ * Which groups the person folded or unfolded. A search or a filter starts with every group open, so nothing it finds
+ * hides in a folded one.
+ */
 export interface Folding {
   isOpen(group: GroupId, searching: boolean): boolean;
   set(group: GroupId, searching: boolean, open: boolean): void;
@@ -32,11 +39,7 @@ export function createFolding(): Folding {
 
 // ---------- Keeping the person's place ----------
 
-/** Marks a control of the list that `keepPlace` finds again after a redraw. */
-const PLACE = 'data-place';
 const SEARCH_PLACE = 'search';
-
-const placed = (root: HTMLElement, place: string): HTMLElement | null => root.querySelector(`[${PLACE}="${place}"]`);
 
 /** Redraws, then puts back how far the list was scrolled and which of its controls had the focus. */
 export function keepPlace(root: HTMLElement, redraw: () => void): void {
@@ -53,7 +56,12 @@ export function keepPlace(root: HTMLElement, redraw: () => void): void {
 }
 
 export function focusSearch(root: HTMLElement): void {
-  placed(root, SEARCH_PLACE)?.focus();
+  focusPlace(root, SEARCH_PLACE);
+}
+
+/** Puts the focus on the control of the list marked `place`. */
+export function focusPlace(root: HTMLElement, place: string): void {
+  placed(root, place)?.focus();
 }
 
 // ---------- The list ----------
@@ -61,12 +69,27 @@ export function focusSearch(root: HTMLElement): void {
 export interface TicketListOptions {
   view: TicketsView;
   search: string;
+  filters: TicketFilters;
+  /** The filters as they are now, for a filter's menu opened or ticked after a later change. */
+  currentFilters(): TicketFilters;
   /** The number of the ticket that is open beside the list. */
   selected: number | null;
   folding: Folding;
+  /** Keeps a filter's menu open while the page draws again. */
+  keeper: HangingKeeper;
   onSearch(search: string): void;
   onClearSearch(): void;
+  onFilters(change: FiltersChange): void;
+  onClearFilters(): void;
   onSelect(ticket: Ticket): void;
+}
+
+/** Whether the list shows less than every ticket: a search or a filter is on. */
+const isNarrowed = ({ search, filters }: TicketListOptions): boolean => search.trim() !== '' || isFiltered(filters);
+
+/** The tickets the list shows: those matching the search and the filters, each in its group. */
+export function shownGroups(view: TicketsView, search: string, filters: TicketFilters): TicketGroups {
+  return narrowGroups(groupTickets(view, search), filters, view);
 }
 
 function searchField({ search, onSearch }: TicketListOptions): HTMLInputElement {
@@ -75,9 +98,22 @@ function searchField({ search, onSearch }: TicketListOptions): HTMLInputElement 
   field.placeholder = 'Search tickets';
   field.value = search;
   field.setAttribute('aria-label', 'Search tickets');
-  field.setAttribute(PLACE, SEARCH_PLACE);
+  markPlace(field, SEARCH_PLACE);
   field.addEventListener('input', () => onSearch(field.value));
   return field;
+}
+
+/** "3 with you · 3 you could take · 12 of 30 settled", each part a button that narrows the list to what it counts. */
+function summary(all: TicketGroups, { filters, onFilters }: TicketListOptions): HTMLElement {
+  const parts = summaryParts(all).flatMap(([part, words], index) => {
+    const narrow = el('button', 'tk-link', [words]);
+    narrow.type = 'button';
+    narrow.setAttribute('aria-pressed', String(filters.part === part));
+    markPlace(narrow, `summary-${part}`);
+    narrow.addEventListener('click', () => onFilters((now) => ({ ...now, part: now.part === part ? null : part })));
+    return index === 0 ? [narrow] : [' · ', narrow];
+  });
+  return el('p', 'tk-summary', parts);
 }
 
 /** The small facts of a row, then its subjects. A ticket Grillo cannot read says only that. */
@@ -106,17 +142,17 @@ function ticketRow(ticket: Ticket, group: GroupId, declared: readonly string[], 
   const row = el('button', 'tk-row', [el('span', 'tk-line', [title, ...need]), secondLine(ticket, group, view, declared)]);
   row.type = 'button';
   row.title = ticket.title;
-  row.setAttribute(PLACE, `ticket-${ticket.id.number}`);
+  markPlace(row, `ticket-${ticket.id.number}`);
   if (ticket.id.number === selected) row.setAttribute('aria-current', 'true');
   row.addEventListener('click', () => onSelect(ticket));
   return el('li', '', [row]);
 }
 
 function groupSection(group: GroupId, tickets: readonly Ticket[], declared: readonly string[], options: TicketListOptions): HTMLElement {
-  const { view, search, folding } = options;
-  const searching = search.trim() !== '';
+  const { view, folding } = options;
+  const searching = isNarrowed(options);
   const heading = el('summary', '', [`${GROUP_HEADINGS[group]} `, el('span', 'muted', [`(${tickets.length})`])]);
-  heading.setAttribute(PLACE, `group-${group}`);
+  markPlace(heading, `group-${group}`);
   const rows = el('ul', 'tk-rows', tickets.map((ticket) => ticketRow(ticket, group, declared, options)));
   const note = group === 'freeFits' ? [el('p', 'tk-group-note', [fitsNote(view.member)])] : [];
   const section = el('details', 'tk-group', [heading, ...note, rows]);
@@ -126,26 +162,35 @@ function groupSection(group: GroupId, tickets: readonly Ticket[], declared: read
   return section;
 }
 
+/** Why the list is empty: the search, else the filters ("Clear filters" is right above). */
 function nothingFound({ search, onClearSearch }: TicketListOptions): HTMLElement {
-  const empty = emptyState({
-    title: `No ticket matches “${search.trim()}”`,
-    text: 'The search looks at the titles and the questions of every ticket, settled ones too.',
-    action: button('Clear search', { onClick: onClearSearch }),
-  });
+  const words = search.trim();
+  const empty =
+    words === ''
+      ? emptyState({ title: 'No ticket matches the filters', text: '“Clear filters” above shows every ticket again.' })
+      : emptyState({
+          title: `No ticket matches “${words}”`,
+          text: 'The search looks at the titles and the questions of every ticket, settled ones too.',
+          action: button('Clear search', { onClick: onClearSearch }),
+        });
   empty.setAttribute('role', 'status');
   return empty;
 }
 
+/** The summary, the search and the filters, then "Showing 11 of 80 tickets" while a filter is on. */
+function tools(all: TicketGroups, shown: TicketGroups, options: TicketListOptions): HTMLElement {
+  const showing = isFiltered(options.filters) ? [showingLine(showingWords(shown, all), options.onClearFilters)] : [];
+  return el('div', 'tk-tools', [summary(all, options), searchField(options), filterChips(options), ...showing]);
+}
+
 export function ticketList(options: TicketListOptions): HTMLElement {
-  const { view, search } = options;
+  const { view, search, filters } = options;
   const declared = declaredDomains(view);
-  const found = groupTickets(view, search);
-  const sections = GROUP_IDS.filter((group) => found[group].length > 0).map((group) => groupSection(group, found[group], declared, options));
-  const nothing = sections.length === 0 && search.trim() !== '' ? [nothingFound(options)] : [];
-  const card = el('div', 'card tk-list', [
-    el('div', 'tk-tools', [el('p', 'tk-summary', [summaryLine(groupTickets(view))]), searchField(options)]),
-    el('div', 'tk-groups', [...sections, ...nothing]),
-  ]);
+  const all = groupTickets(view);
+  const shown = shownGroups(view, search, filters);
+  const sections = GROUP_IDS.filter((group) => shown[group].length > 0).map((group) => groupSection(group, shown[group], declared, options));
+  const nothing = sections.length === 0 && isNarrowed(options) ? [nothingFound(options)] : [];
+  const card = el('div', 'card tk-list', [tools(all, shown, options), el('div', 'tk-groups', [...sections, ...nothing])]);
   card.setAttribute('role', 'region');
   card.setAttribute('aria-label', 'Ticket list');
   return card;

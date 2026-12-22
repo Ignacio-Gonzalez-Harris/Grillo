@@ -1,6 +1,7 @@
 /**
  * Ticket-and-question management (PRD sections 4.3 items 2-6, 4.4 items 1-3 and 5; section 5 screen 4; prototype
- * `screen-ticket-management`): the list of counted groups (ticket-list.ts), then per ticket its questions with their
+ * `screen-ticket-management`): the list of counted groups (ticket-list.ts) with its filters (filter-bar.ts; the page can
+ * be opened already filtered, ticket-filters.ts), then per ticket its questions with their
  * answered state and source, its subjects with "Change" (subjects.ts), one action row (action-row.ts: Answer now, Take
  * for later, Give back, Send to someone, Take it over, under the store's claim rule) that starts with the "⋯" menu of
  * the rare actions (more-menu.ts), and Undo on a recorded answer. A refused action is explained right under the buttons.
@@ -61,7 +62,9 @@ import { sentNote, type SendCandidate } from './send-to';
 import { subjectChoices, subjectsPicker, type SubjectChoice } from './subjects';
 import { ticketForm, type TicketForm } from './ticket-form';
 import { addFromForm, formProblem, phoneLink, saveFromForm, setSubjects, ticksOf } from './ticket-form-data';
-import { createFolding, focusSearch, keepPlace, needBadge, ticketList } from './ticket-list';
+import { FIRST_FILTER_PLACE } from './filter-bar';
+import { filtersFrom, NO_FILTERS, opensSettled } from './ticket-filters';
+import { createFolding, focusPlace, focusSearch, keepPlace, needBadge, shownGroups, ticketList } from './ticket-list';
 import { firstTicket, groupTickets, isLeftOut, openBlockersOf } from './ticket-groups';
 import { answerFacts, holderWords, leftOutReason, lostRace, noDiscussionWords, recordedFact, statusLine, waitingCount, waitingOn, type LostRace } from './ticket-words';
 import {
@@ -205,7 +208,10 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   let answerWay: AnswerWay | null = null;
   const keeper = createHangingKeeper();
   let search = '';
+  /** What the list is narrowed to: what the page was opened with, then the chips; kept for this visit only. */
+  let filters = filtersFrom(params);
   const folding = createFolding();
+  if (opensSettled(params)) folding.set('settled', false, true);
   let selected: number | null = /^[1-9][0-9]*$/.test(params['ticket'] ?? '') ? Number(params['ticket']) : null;
   let detail: TicketDetail | null = null;
   let detailError: string | null = null;
@@ -249,11 +255,14 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     return view.tickets.find((ticket) => ticket.id.number === selected);
   }
 
-  /** Keeps the open ticket when it is still in the list, else opens the list's first. */
+  /**
+   * Keeps the open ticket when it is still read, even when a filter hides it in the list; else opens the first ticket the
+   * list shows, or the first of all when it shows none.
+   */
   function pickSelected(view: TicketsView): Ticket | undefined {
     const kept = currentTicket(view);
     if (kept) return kept;
-    const first = firstTicket(groupTickets(view));
+    const first = firstTicket(shownGroups(view, search, filters)) ?? firstTicket(groupTickets(view));
     selected = first?.id.number ?? null;
     return first;
   }
@@ -666,11 +675,12 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     );
   }
 
-  /** "See the ones that fit me": the free tickets on the person's subjects, unfolded, the first one open. */
+  /** "See the ones that fit me": the free tickets on the person's subjects, unfolded, the first one open; no filter hides them. */
   function seeFits(view: TicketsView): void {
     const first = groupTickets(view).freeFits[0];
     if (first === undefined) return;
     search = '';
+    filters = NO_FILTERS;
     folding.set('freeFits', false, true);
     if (first.id.number === selected && form === null) draw();
     else select(first);
@@ -1079,8 +1089,11 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     return ticketList({
       view,
       search,
+      filters,
+      currentFilters: () => filters,
       selected,
       folding,
+      keeper,
       onSearch(typed) {
         search = typed;
         draw();
@@ -1089,6 +1102,15 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
         search = '';
         draw();
         focusSearch(root);
+      },
+      onFilters(change) {
+        filters = change(filters);
+        draw();
+      },
+      onClearFilters() {
+        filters = NO_FILTERS;
+        draw();
+        focusPlace(root, FIRST_FILTER_PLACE);
       },
       onSelect: select,
     });

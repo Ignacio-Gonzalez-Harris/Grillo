@@ -18,7 +18,11 @@
 /* The summary and the search stay put; the groups scroll under them inside the card. */
 .tickets-screen .tk-list { display: flex; flex-direction: column; padding: 0; max-height: calc(var(--size-terminal-min) * 4.5); }
 .tickets-screen .tk-tools { display: grid; gap: var(--space-2); padding: var(--space-4); border-bottom: var(--border-width) solid var(--color-divider); }
-.tickets-screen .tk-summary { margin: 0; }
+.tickets-screen .tk-summary, .tickets-screen .tk-showing { margin: 0; }
+/* A part of the summary line narrows the list to what it counts; pressed, it reads bold. */
+.tickets-screen .tk-summary .tk-link[aria-pressed="true"] { font-weight: var(--font-weight-strong); }
+/* "Showing 11 of 80 tickets · Clear filters" under the filter chips. */
+.tickets-screen .tk-showing { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--color-text-muted); }
 .tickets-screen .tk-groups { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: var(--space-1); align-content: start; padding: var(--space-2) var(--space-2) var(--space-4); }
 
 /* A group of tickets: a heading that folds, with its count. */

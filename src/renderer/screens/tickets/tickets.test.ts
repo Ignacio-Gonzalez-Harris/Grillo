@@ -1584,6 +1584,33 @@ describe('the tickets screen: sorting the tickets by subject', () => {
     expect(document.activeElement).toBe(item);
   });
 
+  it('keeps a filter menu open with its ticks, the focus and the narrowed list while the list is read again during a sorting', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { store, project, content, open } = await app();
+    const [product] = await threeUnsorted(store, project);
+    await open();
+    await click(content(), 'Sort tickets by subject');
+    await openFilter(content(), 'Subject');
+    const item = filterChoices(content()).find((choice) => text(choice) === 'Not sorted yet') as HTMLButtonElement;
+    // A press with the pointer or the keyboard leaves the focus on the value pressed.
+    item.focus();
+    item.click();
+    await settle();
+    expect(document.activeElement).toBe(item);
+    expect(text(item)).toBe('✓ Not sorted yet');
+    expect(groups(content())).toEqual(['Free, other subjects (3): Sample ticket 1, Sample ticket 2, Sample ticket 3', 'Settled (1): Sample ticket 4']);
+
+    await store.updateTicket(product.id, { domains: ['product'] });
+    await vi.advanceTimersByTimeAsync(SORTING_READ_EVERY_MS);
+    await settle();
+
+    expect(document.activeElement).toBe(item);
+    expect(item?.getAttribute('aria-checked')).toBe('true');
+    expect(text(filterChip(content(), 'Subject'))).toBe('Subject: not sorted yet ▾');
+    expect(groups(content())).toEqual(['Free, other subjects (2): Sample ticket 2, Sample ticket 3', 'Settled (1): Sample ticket 4']);
+    expect(showing(content())).toBe('Showing 3 of 4 tickets');
+  });
+
   it('keeps the ticket form, what was typed and the focused field with its caret while the list is read again during a sorting', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const { store, project, content, open } = await app();
@@ -1795,15 +1822,15 @@ describe('the tickets screen: archived project and what it cannot read', () => {
 });
 
 /** The app on the project of the prototype's everyday view: Ada has three tickets, Ben and Carla six. */
-async function sampleApp() {
+async function sampleApp(params: Record<string, string> = {}, tickets: (list: Ticket[]) => Ticket[] = (list) => list) {
   const setup = await app();
   const sample = sampleView(NOW);
   vi.spyOn(setup.store, 'getProject').mockResolvedValue(sample.project);
   vi.spyOn(setup.store, 'currentMember').mockResolvedValue(ME);
   vi.spyOn(setup.store, 'getMap').mockResolvedValue(sample.map!);
-  vi.spyOn(setup.store, 'listTickets').mockResolvedValue(sample.tickets);
+  vi.spyOn(setup.store, 'listTickets').mockResolvedValue(tickets(sample.tickets));
   vi.useFakeTimers({ toFake: ['Date'], now: NOW });
-  await setup.open();
+  await setup.open({ project: setup.project, ...params });
   return setup;
 }
 
@@ -2211,6 +2238,239 @@ describe('the tickets screen: a list built for 80 tickets', () => {
     await search(content(), '');
     expect(heading(content())[0]).toBe('Sample ticket 13');
     expect(folds(content()).map(([, open]) => open)).toEqual([false, true, true, true, true, true, false]);
+  });
+});
+
+/** The filter chips above the list, as they read. */
+const filterChips = (content: HTMLElement) => [...listCard(content).querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Filters"] button.chip')];
+const filterChip = (content: HTMLElement, name: string) => {
+  const chip = filterChips(content).find((candidate) => text(candidate).startsWith(name));
+  if (!chip) throw new Error(`No filter '${name}' in: ${texts(filterChips(content)).join(' | ')}`);
+  return chip;
+};
+/** The values of the filter menu open now, without the tick. */
+const filterChoices = (content: HTMLElement) => [...listCard(content).querySelectorAll<HTMLButtonElement>('.menu [role="menuitemcheckbox"]')];
+const choiceWords = (content: HTMLElement) => filterChoices(content).map((item) => text(item).replace(/^✓ /, ''));
+async function openFilter(content: HTMLElement, name: string): Promise<void> {
+  filterChip(content, name).click();
+  await settle();
+}
+/** Opens a filter's menu, ticks or unticks each value named, then closes it with its chip. */
+async function tickFilter(content: HTMLElement, name: string, labels: string[]): Promise<void> {
+  await openFilter(content, name);
+  for (const label of labels) {
+    const item = filterChoices(content).find((choice) => text(choice).replace(/^✓ /, '') === label);
+    if (!item) throw new Error(`No '${label}' in the ${name} menu: ${choiceWords(content).join(' | ')}`);
+    item.click();
+    await settle();
+  }
+  await openFilter(content, name);
+}
+/** "Showing 4 of 30 tickets", or '' while no filter is on. */
+const showing = (content: HTMLElement) => text(listCard(content).querySelector('.tk-showing > span'));
+const ALL_GROUPS = [
+  'With you (3)',
+  'Free, fits your subjects (3)',
+  'With other people (6)',
+  'Free, other subjects (3)',
+  'Waiting on another ticket (3)',
+  'Settled (12)',
+  'Left out of scope (4)',
+];
+const groupHeadings = (content: HTMLElement) => groupsOf(content).map((group) => text(group.querySelector('summary')));
+
+describe('the tickets screen: filtering the list', () => {
+  it('offers Subject, Who, Needs and Waiting on another ticket: Subject lists each subject with whose it is, Who lists Me, each person by name and Nobody, Needs the four needs', async () => {
+    const { content } = await sampleApp();
+
+    expect(texts(filterChips(content()))).toEqual(['Subject ▾', 'Who ▾', 'Needs ▾', 'Waiting on another ticket']);
+    expect(filterChip(content(), 'Waiting').getAttribute('aria-pressed')).toBe('false');
+    expect(filterChip(content(), 'Needs').title).toBe('What the ticket needs: answers from people, research, a prototype or a task');
+    expect(showing(content())).toBe('');
+
+    await openFilter(content(), 'Subject');
+    expect(filterChip(content(), 'Subject').getAttribute('aria-expanded')).toBe('true');
+    expect(listCard(content()).querySelector('.menu')?.getAttribute('aria-label')).toBe('Show only these subjects');
+    expect(choiceWords(content())).toEqual([
+      'product · you',
+      'pricing · you',
+      'engineering · Ben Example',
+      'operations · Ben Example',
+      'legal · Carla Example',
+      'privacy · Carla Example',
+      'Open to anyone',
+      'Not sorted yet',
+    ]);
+    // A second press of a chip closes its menu.
+    await openFilter(content(), 'Subject');
+    expect(filterChoices(content())).toEqual([]);
+    await openFilter(content(), 'Who');
+    expect(choiceWords(content())).toEqual(['Me', 'Ben Example', 'Carla Example', 'Nobody']);
+    await openFilter(content(), 'Who');
+    await openFilter(content(), 'Needs');
+    expect(choiceWords(content())).toEqual(['Answers from people', 'Research', 'A prototype', 'A task done']);
+  });
+
+  it('two subjects ticked show the tickets with either; a person added shows only those matching both; the line says how many of all, and "Clear filters" brings the whole list back', async () => {
+    const { content } = await sampleApp();
+
+    await tickFilter(content(), 'Subject', ['legal · Carla Example', 'privacy · Carla Example']);
+    expect(text(filterChip(content(), 'Subject'))).toBe('Subject: legal, privacy ▾');
+    expect(filterChip(content(), 'Subject').getAttribute('aria-pressed')).toBe('true');
+    expect(groups(content())).toEqual([
+      'With other people (2): Sample ticket 7, Sample ticket 8',
+      'Free, other subjects (1): Sample ticket 15',
+      'Waiting on another ticket (1): Sample ticket 17',
+    ]);
+    expect(showing(content())).toBe('Showing 4 of 30 tickets');
+
+    await tickFilter(content(), 'Who', ['Carla Example']);
+    expect(text(filterChip(content(), 'Who'))).toBe('Who: Carla Example ▾');
+    expect(groups(content())).toEqual(['With other people (2): Sample ticket 7, Sample ticket 8']);
+    expect(showing(content())).toBe('Showing 2 of 30 tickets');
+
+    await click(listCard(content()), 'Clear filters');
+    expect(groupHeadings(content())).toEqual(ALL_GROUPS);
+    expect(showing(content())).toBe('');
+    expect(texts(filterChips(content()))).toEqual(['Subject ▾', 'Who ▾', 'Needs ▾', 'Waiting on another ticket']);
+    expect(document.activeElement).toBe(filterChip(content(), 'Subject'));
+  });
+
+  it('says so when the filters leave nothing, and unticking a value shows its tickets again', async () => {
+    const { content } = await sampleApp();
+
+    await tickFilter(content(), 'Needs', ['A prototype']);
+    expect(groups(content())).toEqual([]);
+    expect(text(listCard(content()).querySelector('.tk-groups [role="status"]'))).toContain('No ticket matches the filters');
+    expect(showing(content())).toBe('Showing 0 of 30 tickets');
+
+    await tickFilter(content(), 'Needs', ['A prototype', 'Research']);
+    expect(text(filterChip(content(), 'Needs'))).toBe('Needs: research ▾');
+    expect(groups(content())).toEqual(['Free, other subjects (1): Sample ticket 14']);
+  });
+
+  it('opened with "waiting" it shows only the tickets that wait for an open one, whoever has them, the first of them open', async () => {
+    const { content } = await sampleApp({ waiting: '1' }, (list) => list.map((ticket) => (ticket.id.number === 9 ? { ...ticket, blockers: [7] } : ticket)));
+
+    expect(filterChip(content(), 'Waiting').getAttribute('aria-pressed')).toBe('true');
+    expect(groups(content())).toEqual([
+      'With other people (1): Sample ticket 9',
+      'Waiting on another ticket (3): Sample ticket 16, Sample ticket 17, Sample ticket 18',
+    ]);
+    expect(showing(content())).toBe('Showing 4 of 30 tickets');
+    expect(heading(content())[0]).toBe('Sample ticket 9');
+
+    filterChip(content(), 'Waiting').click();
+    await settle();
+    expect(groupHeadings(content())).toEqual(ALL_GROUPS);
+  });
+
+  it.each<[string, Record<string, string>, string, string, string[]]>([
+    ['me', { who: 'me' }, 'Who: Me ▾', 'Showing 3 of 30 tickets', ['With you (3)']],
+    ['a login', { who: 'Carla-Example' }, 'Who: Carla Example ▾', 'Showing 2 of 30 tickets', ['With other people (2)']],
+    [
+      'nobody',
+      { who: 'nobody' },
+      'Who: Nobody ▾',
+      'Showing 21 of 30 tickets',
+      ['Free, fits your subjects (3)', 'Free, other subjects (3)', 'Waiting on another ticket (3)', 'Settled (12)', 'Left out of scope (4)'],
+    ],
+    ['two subjects', { subject: 'legal, privacy' }, 'Subject: legal, privacy ▾', 'Showing 4 of 30 tickets', ['With other people (2)', 'Free, other subjects (1)', 'Waiting on another ticket (1)']],
+    ['open to anyone', { subject: NO_DOMAIN }, 'Subject: open to anyone ▾', 'Showing 1 of 30 tickets', ['Free, fits your subjects (1)']],
+    ['two needs, one unknown', { needs: 'research,task,made-up' }, 'Needs: research, a task done ▾', 'Showing 1 of 30 tickets', ['Free, other subjects (1)']],
+  ])('opens already filtered by %s', async (_name, params, chip, line, headings) => {
+    const { content } = await sampleApp(params);
+
+    expect(texts(filterChips(content()))).toContain(chip);
+    expect(showing(content())).toBe(line);
+    expect(groupHeadings(content())).toEqual(headings);
+    expect(groupsOf(content()).every((group) => group.open)).toBe(true);
+  });
+
+  it('opened with "settled" it shows every ticket with Settled unfolded, and no filter on', async () => {
+    const { content } = await sampleApp({ settled: '1' });
+
+    expect(groupsOf(content()).map((group) => [text(group.querySelector('summary')), group.open])).toEqual(
+      ALL_GROUPS.map((group) => [group, group !== 'Left out of scope (4)']),
+    );
+    expect(showing(content())).toBe('');
+  });
+
+  it('each part of the summary line narrows the list to the tickets it counts, and a second press shows them all again', async () => {
+    const { content } = await sampleApp();
+    const parts = () => [...listCard(content()).querySelectorAll<HTMLButtonElement>('.tk-summary button')];
+    const press = async (words: string) => {
+      parts()
+        .find((part) => text(part) === words)
+        ?.click();
+      await settle();
+    };
+
+    expect(parts().map((part) => [text(part), part.getAttribute('aria-pressed')])).toEqual([
+      ['3 with you', 'false'],
+      ['3 you could take', 'false'],
+      ['12 of 30 settled', 'false'],
+    ]);
+
+    await press('3 with you');
+    expect(groups(content())).toEqual(['With you (3): Sample ticket 1, Sample ticket 2, Sample ticket 3']);
+    expect(parts().map((part) => part.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false']);
+    expect(showing(content())).toBe('Showing 3 of 30 tickets');
+
+    await press('3 you could take');
+    expect(groups(content())).toEqual(['Free, fits your subjects (3): Sample ticket 4, Sample ticket 5, Sample ticket 6']);
+
+    await press('12 of 30 settled');
+    expect(groupHeadings(content())).toEqual(['Settled (12)']);
+    expect(groupsOf(content())[0].open).toBe(true);
+    expect(showing(content())).toBe('Showing 12 of 30 tickets');
+    expect(text(listCard(content()).querySelector('.tk-summary'))).toBe('3 with you · 3 you could take · 12 of 30 settled');
+
+    await press('12 of 30 settled');
+    expect(groupHeadings(content())).toEqual(ALL_GROUPS);
+    expect(showing(content())).toBe('');
+  });
+
+  it('a filter that hides the open ticket keeps that ticket open beside the list', async () => {
+    const { content } = await sampleApp();
+    await openTicket(content(), 'Sample ticket 13');
+
+    await tickFilter(content(), 'Needs', ['Research']);
+
+    expect(groups(content())).toEqual(['Free, other subjects (1): Sample ticket 14']);
+    expect(heading(content())[0]).toBe('Sample ticket 13');
+    expect(actionButtons(content())).toContain('Answer now');
+  });
+
+  it('keeps the filters and the open ticket through a refused list, a signed-out read and the read once connected again', async () => {
+    const { store, content } = await sampleApp({ subject: 'operations' });
+    await tickFilter(content(), 'Who', ['Nobody', 'Me']);
+    const free = sampleView(NOW).tickets.find(({ id }) => id.number === 13) as Ticket;
+    vi.spyOn(store, 'claimTicket').mockResolvedValue({ ...free, assignee: ME.login, claim: { since: NOW.toISOString(), by: ME.login } });
+    vi.spyOn(store, 'releaseTicket').mockResolvedValue(free);
+    const lists = vi.spyOn(store, 'listTickets');
+    const kept = (group: string) => {
+      expect(texts(filterChips(content()))).toEqual(['Subject: operations ▾', 'Who: Nobody, Me ▾', 'Needs ▾', 'Waiting on another ticket']);
+      expect(groups(content())).toEqual([`${group}: Sample ticket 13`]);
+      expect(showing(content())).toBe('Showing 1 of 30 tickets');
+      expect(heading(content())[0]).toBe('Sample ticket 13');
+    };
+    kept('Free, other subjects (1)');
+
+    lists.mockRejectedValueOnce(new StoreError('forbidden', 'GitHub refused the list.'));
+    await click(detailCard(content()), 'Take for later');
+    expect(text(content().querySelector('.note.err'))).toContain('GitHub refused the list.');
+    kept('With you (1)');
+
+    lists.mockRejectedValueOnce(new StoreError('backend', 'You are signed out of GitHub.'));
+    await click(detailCard(content()), 'Give back');
+    expect(text(content().querySelector('.note.err'))).toContain('You are signed out of GitHub.');
+    kept('Free, other subjects (1)');
+
+    await click(detailCard(content()), 'Take for later');
+    // Taken, then read again: the made-up list GitHub answers with has it free.
+    expect(texts(content().querySelectorAll('.note.err'))).toEqual(['No ticket 13 in example-org/sample-project-1']);
+    kept('Free, other subjects (1)');
   });
 });
 
