@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { AgentInfo } from '../../shared/agents';
 import type { GrilloApi } from '../../shared/ipc';
@@ -213,6 +215,23 @@ describe('the recording band', () => {
     expect(band(root)).toBeNull();
   });
 
+  it('is the window\'s title bar above the header: dragging it moves the window, and its button still takes a click', async () => {
+    for (const sheet of ['../theme/tokens.css', '../theme/glass.css', 'shell.css']) {
+      const style = document.createElement('style');
+      style.textContent = readFileSync(resolve(__dirname, sheet), 'utf8');
+      document.head.append(style);
+    }
+    const fake = fakeGrillo();
+    const root = await start(fake.grillo);
+    shell?.navigate('map', { project: PROJECT_A });
+    fake.emit('session:changed', session('recording'));
+    const region = (el: Element) => getComputedStyle(el).getPropertyValue('app-region');
+
+    expect(region(band(root) as HTMLElement)).toBe('drag');
+    expect(region(buttonIn(band(root), 'Back to the meeting') as HTMLButtonElement)).toBe('no-drag');
+    document.head.replaceChildren();
+  });
+
   it('reads a meeting that already records when a project opens', async () => {
     const fake = fakeGrillo({ 'session:state': () => stored(session('paused')) });
     const root = await start(fake.grillo);
@@ -307,7 +326,7 @@ describe('the closed-project banner', () => {
     buttonIn(closedBanner(root), 'Reopen project')?.click();
     await flush();
 
-    const failure = closedBanner(root)?.querySelector('.reason');
+    const failure = closedBanner(root)?.querySelector('.reopen-failed');
     expect([failure?.textContent, failure?.getAttribute('role')]).toEqual([
       'Grillo could not reopen the project. HTTP 403: Must have admin rights to Repository.',
       'alert',

@@ -59,7 +59,7 @@ export function createClosedBanner(grillo: GrilloApi): ClosedBanner {
     // Filled once the store says who may reopen; it is not read out again, as the banner was just heard.
     const who = element('span', ['reopen-place']);
     who.setAttribute('aria-live', 'off');
-    const failure = element('p', ['reason']);
+    const failure = element('p', ['reopen-failed']);
     failure.setAttribute('role', 'alert');
     const band = banner({ message: [element('strong', [], [CLOSED_LEAD]), CLOSED_REST], actions: [who] });
     band.querySelector('.fill')?.append(failure);
