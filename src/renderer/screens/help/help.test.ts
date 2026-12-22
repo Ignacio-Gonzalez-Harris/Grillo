@@ -152,6 +152,12 @@ describe('Help: the panel over the page', () => {
     expect(panelTitle()).toBe('How Grillo works');
     expect(helpButton(root).getAttribute('aria-expanded')).toBe('true');
     expect(settings.mount).toHaveBeenCalledTimes(1);
+
+    context?.openHelp?.('words');
+    expect(panelTitle()).toBe('Words Grillo uses');
+    // A button handed `openHelp` as it stands gives it its click.
+    (context?.openHelp as ((given: unknown) => void) | undefined)?.(new MouseEvent('click'));
+    expect(panelTitle()).toBe('How Grillo works');
   });
 
   it('stays in view as the whole window scrolls: from the top of the page down, never above the window', () => {

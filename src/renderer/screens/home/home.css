@@ -19,6 +19,10 @@
 .home-page .next-step p { margin: 0; max-width: var(--size-doc-measure); }
 .home-page .next-step .headline { font-size: var(--font-size-xl); font-weight: var(--font-weight-strong); line-height: 1.25; }
 
+/* ---------- New here? ---------- */
+.home-page ol.steps { margin: var(--space-2) 0; padding-left: var(--space-5); }
+.home-page ol.steps li { margin-bottom: var(--space-1); }
+
 /* ---------- Rows and subject tags ---------- */
 .home-page .rows .grow { flex: 1; min-width: 0; display: grid; gap: var(--space-0); }
 .home-page .tag { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-0) var(--space-2); border-radius: var(--radius-pill); border: var(--border-width) solid transparent; font-size: var(--font-size-s); color: var(--color-text); overflow-wrap: anywhere; }

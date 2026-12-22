@@ -6,6 +6,7 @@
  *
  * Plain functions: nothing here reads the store, starts an agent or writes anything.
  */
+import type { PullRequestNotice } from '../../main/store/store';
 import type { IsoDateTime, Login, Member, PrdVersion, ProjectId, Ticket } from '../../main/store/types';
 import type { AgentInfo } from '../../shared/agents';
 import { engineBuilding, isTagged, type MapView } from '../screens/map/map-data';
@@ -62,6 +63,8 @@ export type WaitingItem =
   | { kind: 'prd-version'; version: number; date: IsoDateTime }
   | { kind: 'your-tickets'; tickets: HeldTicket[] }
   | { kind: 'agent'; agent: AgentInfo }
+  /** A save that waits for someone to approve it on GitHub, one item each. */
+  | { kind: 'approval'; save: PullRequestNotice }
   | { kind: 'free-tickets'; tickets: FreeTicket[] };
 
 /** What Home shows beside the stage and the numbers. */
@@ -103,6 +106,8 @@ export interface ProjectFacts {
   prdVersionOpened: number | null;
   /** The members the person has seen on this laptop; null before the laptop's first look at the project. */
   membersSeen: readonly Login[] | null;
+  /** The project's saves that wait for approval on GitHub, oldest first. */
+  waitingSaves: readonly PullRequestNotice[];
 }
 
 function countsOf(view: MapView, groups: TicketGroups): Counts {
@@ -160,7 +165,8 @@ function withLastInterviewer(agents: ProjectAgents, stage: Stage, inFolder: read
 
 const heldTicket = (ticket: Ticket): HeldTicket => ({ number: ticket.id.number, title: ticket.title, ...progressOf(ticket) });
 
-function waitingOf(view: MapView, groups: TicketGroups, inFolder: readonly AgentInfo[], prd: LatestPrd | null): WaitingItem[] {
+function waitingOf(facts: ProjectFacts, groups: TicketGroups, inFolder: readonly AgentInfo[], prd: LatestPrd | null): WaitingItem[] {
+  const { view, waitingSaves } = facts;
   // A closed project asks nothing of anyone.
   if (view.project.archived) return [];
   const { mine, freeFits } = groups;
@@ -168,6 +174,7 @@ function waitingOf(view: MapView, groups: TicketGroups, inFolder: readonly Agent
     ...(prd?.isNew ? [{ kind: 'prd-version' as const, version: prd.number, date: prd.date }] : []),
     ...(mine.length > 0 ? [{ kind: 'your-tickets' as const, tickets: mine.map(heldTicket) }] : []),
     ...inFolder.filter(needsPerson).map((agent) => ({ kind: 'agent' as const, agent })),
+    ...waitingSaves.filter((save) => save.project === view.project.id).map((save) => ({ kind: 'approval' as const, save: { ...save } })),
     ...(freeFits.length > 0
       ? [{ kind: 'free-tickets' as const, tickets: freeFits.map(({ id, title }) => ({ number: id.number, title })) }]
       : []),
@@ -208,7 +215,7 @@ export function readingOf(facts: ProjectFacts): ProjectReading {
     stage,
     counts: countsOf(view, groups),
     prd,
-    waiting: waitingOf(view, groups, inFolder, prd),
+    waiting: waitingOf(facts, groups, inFolder, prd),
     newMembers: newMembersOf(view, facts.membersSeen),
     agents: withLastInterviewer(agents, stage, inFolder, prd),
   };

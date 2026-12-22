@@ -96,15 +96,16 @@ export function createSummaryLoader(deps: SummaryLoaderDeps, open: OpenProject):
   }
 
   async function readFresh(): Promise<LoadedReading> {
-    const [view, versions, agents, folder, prdVersionOpened, membersSeen] = await Promise.all([
+    const [view, versions, agents, folder, prdVersionOpened, membersSeen, waitingSaves] = await Promise.all([
       readMapView(store, project),
       readVersions(store, project),
       runningAgents(grillo),
       folderOrNone(),
       readPrdVersionOpened(grillo, project),
       readMembersSeen(grillo, project),
+      store.listWaitingSaves(project),
     ]);
-    const reading = readingOf({ view, versions, agents, folder, prdVersionOpened, membersSeen });
+    const reading = readingOf({ view, versions, agents, folder, prdVersionOpened, membersSeen, waitingSaves });
     const at = now().toISOString();
     // Keeping the first look and the last reading never fails a reading that was read.
     if (membersSeen === null) {

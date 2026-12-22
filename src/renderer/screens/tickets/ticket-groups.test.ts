@@ -36,7 +36,7 @@ describe('the groups of the ticket list', () => {
 
   it('agrees with the numbers of Home and the Tickets pill, and with what waits for the person', () => {
     const groups = groupTickets(view);
-    const { counts, waiting } = readingOf({ view, versions: [], agents: [], folder: null, prdVersionOpened: null, membersSeen: null });
+    const { counts, waiting } = readingOf({ view, versions: [], agents: [], folder: null, prdVersionOpened: null, membersSeen: null, waitingSaves: [] });
     expect(counts).toMatchObject({
       tickets: inScopeCount(groups),
       settled: groups.settled.length,

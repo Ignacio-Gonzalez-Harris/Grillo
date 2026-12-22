@@ -19,7 +19,11 @@ export interface MeetingFacts {
   recordedMs: number;
   /** The agents that hear the meeting. */
   channels: AgentId[];
+  /** The GitHub names of everyone ticked present, the host included. */
+  present: string[];
 }
+
+const textsIn = (value: unknown): string[] => (Array.isArray(value) ? value.filter((one): one is string => typeof one === 'string') : []);
 
 function recordingOf(recordingState: unknown, recording: unknown): RecordingState {
   if ((RECORDING_STATES as readonly unknown[]).includes(recordingState)) return recordingState as RecordingState;
@@ -31,12 +35,13 @@ function recordingOf(recordingState: unknown, recording: unknown): RecordingStat
 export function readMeeting(state: unknown): MeetingFacts | null {
   if (typeof state !== 'object' || state === null || Array.isArray(state)) return null;
   const fields = state as Record<string, unknown>;
-  const { project, recordingState, recording, recordingSince, recordedMs, channels } = fields;
+  const { project, recordingState, recording, recordingSince, recordedMs, channels, present } = fields;
   return {
     project: typeof project === 'string' ? project : null,
     recording: recordingOf(recordingState, recording),
     since: typeof recordingSince === 'string' ? recordingSince : null,
     recordedMs: typeof recordedMs === 'number' && Number.isFinite(recordedMs) && recordedMs > 0 ? recordedMs : 0,
-    channels: Array.isArray(channels) ? channels.filter((id): id is AgentId => typeof id === 'string') : [],
+    channels: textsIn(channels),
+    present: textsIn(present),
   };
 }

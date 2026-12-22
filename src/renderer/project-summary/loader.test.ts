@@ -254,6 +254,17 @@ describe('what is new since the person last looked', () => {
     await markMembersSeen(fake.grillo, PROJECT, ['ada-example', 'ben-example', 'carla-example']);
     expect((await loader.refresh()).reading.newMembers).toEqual([]);
   });
+
+  it('lists a save that waits for approval on GitHub, and leaves it out at the next read once it is merged', async () => {
+    const { loader, memory } = await laptop();
+    const save = { project: PROJECT, url: 'https://github.com/example-org/sample-project-1/pull/1', title: 'Add a made-up member' };
+    let waiting = [save];
+    memory.listWaitingSaves = async () => waiting;
+
+    expect((await loader.refresh()).reading.waiting).toContainEqual({ kind: 'approval', save });
+    waiting = [];
+    expect((await loader.refresh()).reading.waiting.some(({ kind }) => kind === 'approval')).toBe(false);
+  });
 });
 
 describe('when GitHub cannot be reached', () => {

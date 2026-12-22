@@ -5,13 +5,17 @@
  * It draws the project's shared reading, the one the Tickets pill of the navigation row follows, and reads nothing
  * else from the store. The shell starts a read whenever this page is opened or refreshed and Home joins it; Home asks
  * for a fresh one itself when an agent goes quiet or stops, since agents write tickets and the PRD as they work.
+ * Beside it, it follows the meeting on this laptop (`session:state`, then `session:changed`): while one of this project
+ * runs, going back to it is the next step.
  */
 import './home.css';
 import type { ProjectId } from '../../../main/store/types';
 import type { AgentId, AgentInfo } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
+import { createSessionClient } from '../../../shared/session-ipc';
+import { readMeeting } from '../../app/meeting-state';
 import { AGENT_SCREEN } from '../../app/navigation';
-import type { ScreenParams } from '../../app/screens';
+import type { HelpTopic, ScreenParams } from '../../app/screens';
 import type { LoadedReading, SummaryLoader } from '../../project-summary/loader';
 import { markPrdVersionOpened } from '../../project-summary/markers';
 import type { ProjectDetails, ProjectReading } from '../../project-summary/reading';
@@ -19,8 +23,8 @@ import { startTaggingRound } from '../map/agents';
 import { messageOf } from '../map/view';
 import { OWN_TIME_SCREEN } from '../own-time/agent-panel';
 import type { OwnTimeAgents } from '../own-time/agents';
-import { homePage, loadingPage, unreadablePage } from './page';
-import type { Destination } from './words';
+import { homePage, loadingPage, oldReadingPage, unreadablePage } from './page';
+import type { Destination, LandingNote, RunningMeeting } from './words';
 
 export interface HomeDeps {
   project: ProjectId;
@@ -33,11 +37,17 @@ export interface HomeDeps {
   navigate(screenId: string, params?: ScreenParams): void;
   hasScreen(screenId: string): boolean;
   onAgentTabs(listener: (agents: readonly AgentInfo[]) => void): Unsubscribe;
+  /** The note Home was opened with, shown until the person hides it; null for none. */
+  note: LandingNote | null;
+  /** Opens Help beside the page; left out where there is no Help, and "New here?" then has no buttons. */
+  openHelp?(topic: HelpTopic): void;
 }
 
 type View =
   | { name: 'loading' }
   | { name: 'unreadable'; problem: string }
+  /** GitHub could not be read: what this laptop saw last, with its time. */
+  | { name: 'old'; loaded: LoadedReading; problem: string }
   | { name: 'ready'; reading: ProjectReading; details: ProjectDetails };
 
 /** What an old reading says when the store gave no reason. */
@@ -55,6 +65,10 @@ export function mountHome(container: HTMLElement, deps: HomeDeps): () => void {
   let startProblem: string | null = null;
   /** The running agents, each with whether it has gone quiet. */
   let agents = new Map<AgentId, boolean>();
+  /** The meeting of this project that runs on this laptop; null when none does. */
+  let meeting: RunningMeeting | null = null;
+  /** The landing note's line, until the person hides it; the "New here?" card stays for the visit. */
+  let noteLineShown = deps.note !== null;
 
   function ticketOf(agentId: AgentId): number | undefined {
     const ticket = answering.ticketOf(agentId);
@@ -111,6 +125,9 @@ export function mountHome(container: HTMLElement, deps: HomeDeps): () => void {
       case 'sort':
         void sort();
         return;
+      case 'help':
+        deps.openHelp?.(to.topic);
+        return;
       default:
         navigate(to.page, { project });
     }
@@ -121,8 +138,16 @@ export function mountHome(container: HTMLElement, deps: HomeDeps): () => void {
   function pageOf(): HTMLElement[] {
     if (view.name === 'loading') return loadingPage();
     if (view.name === 'unreadable') return unreadablePage(view.problem, tryAgain);
+    if (view.name === 'old') return oldReadingPage(view.loaded, view.problem, tryAgain, go);
     const { reading, details } = view;
-    return homePage({ reading, details, ticketOf, hasScreen, starting, startProblem }, go);
+    const note = noteLineShown ? deps.note : null;
+    const newHere = deps.note?.kind === 'first-visit' ? { help: deps.openHelp !== undefined } : null;
+    return homePage({ reading, details, ticketOf, hasScreen, meeting, starting, startProblem, note, newHere, hideNote }, go);
+  }
+
+  function hideNote(): void {
+    noteLineShown = false;
+    draw();
   }
 
   /** Draws the page afresh; the keyboard stays on the button it was on while that button is still there. */
@@ -139,11 +164,23 @@ export function mountHome(container: HTMLElement, deps: HomeDeps): () => void {
   }
 
   /** A reading kept from earlier could be wrong by now, so the page says why it could not read instead. */
-  function showReading({ reading, old, problem }: LoadedReading): void {
+  function showReading(loaded: LoadedReading): void {
+    const { reading, old, problem } = loaded;
     const { details, stage } = reading;
     if (stage !== 'not-sorted') startProblem = null;
-    if (old || details === null) show({ name: 'unreadable', problem: problem ?? NO_REASON });
+    if (old) show({ name: 'old', loaded, problem: problem ?? NO_REASON });
+    else if (details === null) show({ name: 'unreadable', problem: problem ?? NO_REASON });
     else show({ name: 'ready', reading, details });
+  }
+
+  /** A session that is not this project's, has not begun or cannot be read is no meeting to go back to. */
+  function showMeeting(state: unknown): void {
+    const facts = readMeeting(state);
+    const runs = facts !== null && facts.project === project && facts.recording !== 'not-started';
+    const next = runs ? { present: facts.present } : null;
+    if (JSON.stringify(next) === JSON.stringify(meeting)) return;
+    meeting = next;
+    draw();
   }
 
   function tryAgain(): void {
@@ -159,6 +196,21 @@ export function mountHome(container: HTMLElement, deps: HomeDeps): () => void {
     if (quieted) void readAgain();
   });
 
+  // The meeting as the session last told it; a reply to the first question that comes after news is old by then.
+  let sessionNews = 0;
+  const stopMeeting = grillo.on('session:changed', (state) => {
+    sessionNews += 1;
+    showMeeting(state);
+  });
+  createSessionClient(grillo)
+    .state()
+    .then(
+      (state) => {
+        if (sessionNews === 0) showMeeting(state);
+      },
+      () => undefined,
+    );
+
   draw();
   loader.refresh().catch(() => undefined);
 
@@ -166,5 +218,6 @@ export function mountHome(container: HTMLElement, deps: HomeDeps): () => void {
     disposed = true;
     stopReading();
     stopAgents();
+    stopMeeting();
   };
 }
