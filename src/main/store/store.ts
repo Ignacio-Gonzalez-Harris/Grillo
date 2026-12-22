@@ -7,6 +7,7 @@ import type {
   GrillingSession,
   Invitation,
   IsoDateTime,
+  LastSorting,
   Login,
   Member,
   Organisation,
@@ -331,6 +332,13 @@ export interface Store {
   createPrdVersion(project: ProjectId, version: NewPrdVersion): Promise<PrdVersion>;
   getPrdVersion(project: ProjectId, version: number): Promise<PrdVersion>;
   listPrdVersions(project: ProjectId): Promise<PrdVersion[]>;
+
+  /**
+   * The last sorting of the tickets by subject, which the sorting agent records: when, by whom and the members then.
+   * Null when it is not recorded: no file (a project sorted before it was kept, or never sorted), a file that cannot
+   * be read, or one that says it ran in the future. Grillo never writes it.
+   */
+  getLastSorting(project: ProjectId): Promise<LastSorting | null>;
 
   // Scores: stored with their PRD version; a rerun replaces the score, and null clears it.
   getScore(project: ProjectId, version: number): Promise<Score | null>;

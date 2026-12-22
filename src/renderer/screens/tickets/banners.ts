@@ -1,6 +1,6 @@
 /**
  * The two banners above the ticket list (prototype `screen-ticket-management`, states not-sorted, sorting,
- * sorted-result, comments-waiting and from-github): sorting the tickets by subject, and recording the answers
+ * sorted-result, sort-again, comments-waiting and from-github): sorting the tickets by subject, and recording the answers
  * colleagues wrote on GitHub. Each says what is happening and what came of it; the words are in banner-words.ts.
  */
 import type { Ticket } from '../../../main/store/types';
@@ -12,6 +12,7 @@ import {
   notSortedWords,
   recordedWords,
   recordingWords,
+  sortAgainWords,
   sortedWords,
   sortingWords,
   waitingWords,
@@ -21,17 +22,25 @@ import {
 import type { TicketsView, WaitingComment } from './tickets-data';
 
 export const SORT_LABEL = 'Sort tickets by subject';
+const SORT_AGAIN_LABEL = 'Sort again';
 const WATCH_LABEL = 'Watch it work';
 
-/** Where sorting stands: nothing to say, tickets not sorted yet, the agent at work, or its result. */
-export type SortStage = 'none' | 'not-sorted' | 'sorting' | 'sorted';
+/**
+ * Where sorting stands: nothing to say, tickets not sorted yet, the agent at work, its result, or every ticket sorted
+ * while people joined since the last sorting.
+ */
+export type SortStage = 'none' | 'not-sorted' | 'sorting' | 'sorted' | 'sort-again';
 
 /** A closed project and a project with no open ticket show no sorting banner. */
-export function sortStage({ open, sorted }: SortCounts, how: { archived: boolean; working: boolean; resultShown: boolean }): SortStage {
+export function sortStage(
+  { open, sorted }: SortCounts,
+  how: { archived: boolean; working: boolean; resultShown: boolean; joinedSince: number },
+): SortStage {
   if (how.archived || open === 0) return 'none';
   if (how.working) return 'sorting';
   if (how.resultShown) return 'sorted';
-  return sorted < open ? 'not-sorted' : 'none';
+  if (sorted < open) return 'not-sorted';
+  return how.joinedSince > 0 ? 'sort-again' : 'none';
 }
 
 /**
@@ -81,6 +90,8 @@ export interface SortBannerOptions {
   lockedBy: string | null;
   /** Whether a free ticket fits the person's subjects, so "See the ones that fit me" has something to show. */
   fitsMe: boolean;
+  /** How many members joined since the last sorting, which "Sort again" names. */
+  joinedSince: number;
   onSort(): void;
   onSetSubjects(): void;
   onWatch(): void;
@@ -107,6 +118,10 @@ export function sortBanner(options: SortBannerOptions): HTMLElement | null {
     case 'sorted': {
       const see = options.fitsMe ? [button('See the ones that fit me', { small: true, onClick: options.onSeeFits })] : [];
       return banner({ tone: 'ok', message: said(sortedWords(counts, options.mySubjects)), actions: [...see, hideButton(options.onHide)] });
+    }
+    case 'sort-again': {
+      const again = lockable(button(SORT_AGAIN_LABEL, { small: true, disabled: options.busy, onClick: options.onSort }), options.lockedBy);
+      return banner({ tone: 'warn', message: said(sortAgainWords(options.joinedSince)), actions: [again] });
     }
   }
 }

@@ -110,6 +110,7 @@ export const GRILLO_FILES = {
   project: '.grillo/project.json',
   members: '.grillo/members.json',
   structure: '.grillo/structure.json',
+  sorting: '.grillo/sorting.json',
   sources: '.grillo/sources',
   sessions: '.grillo/sessions',
   prd: '.grillo/prd',

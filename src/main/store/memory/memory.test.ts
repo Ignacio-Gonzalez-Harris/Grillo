@@ -6,7 +6,8 @@ import type { Score, TicketId } from '../types';
 import { createMemoryStore, type MemoryStore } from '.';
 import { createMemorySettings } from './settings';
 
-// Every test drives the store through the Store interface; only `addMemberComment` and `addKindLabel` stage GitHub's side.
+// Every test drives the store through the Store interface; only `addMemberComment`, `addKindLabel` and `writeSortingFile`
+// stage GitHub's side.
 const PROJECT = 'example-org/grilling-demo';
 const OTHER = 'ben-example';
 const START = new Date('2026-10-24T09:15:00.000Z');
@@ -763,6 +764,27 @@ describe('in-memory store: a ticket that carries two kinds', () => {
     expect(await refusal(store.repairTicketKind(ticket, 'research'))).toBe('read-only');
     await store.unarchiveProject(PROJECT);
     expect((await store.listTickets(PROJECT))[0].repair).toBe('kind');
+  });
+});
+
+describe('in-memory store: the last sorting', () => {
+  const SORTED = { sortedAt: '2026-10-22T09:15:00.000Z', sortedBy: 'ada-example', members: ['ada-example'] };
+
+  it('reads nothing recorded until the sorting agent saves its file, then the file as the GitHub backend reads it, a closed project too', async () => {
+    const { store } = await projectWithTicket();
+
+    await expect(store.getLastSorting(PROJECT)).resolves.toBeNull();
+    store.writeSortingFile(PROJECT, JSON.stringify(SORTED));
+    await store.archiveProject(PROJECT);
+    await expect(store.getLastSorting(PROJECT)).resolves.toEqual(SORTED);
+    expect(await refusal(store.getLastSorting('example-org/missing'))).toBe('not-found');
+  });
+
+  it('reads a damaged file as not recorded', async () => {
+    const { store } = await projectWithTicket();
+    store.writeSortingFile(PROJECT, '{ "sortedAt": ');
+
+    await expect(store.getLastSorting(PROJECT)).resolves.toBeNull();
   });
 });
 

@@ -26,16 +26,16 @@ import {
   parseTagsByHand,
   type TagsByHand,
 } from '../../src/main/store/github/issues/bodies';
-import { parseMembers, parseSession, parseSource, parseStructure } from '../../src/main/store/github/repo/records';
+import { parseMembers, parseSession, parseSorting, parseSource, parseStructure } from '../../src/main/store/github/repo/records';
 import { isLogin, isSessionId, sameLogin, sourceNumberOf } from '../../src/main/store/github/repo/names';
-import type { Source, TicketKind, TicketState } from '../../src/main/store/types';
+import type { LastSorting, Source, TicketKind, TicketState } from '../../src/main/store/types';
 
 /**
  * Checks a skill's fixture, a made-up snapshot of a Grillo project as a skill leaves it, against
  * `docs/store-layout.md` and the engine rules every Grillo skill follows. Bodies, comments and Grillo-folder files
  * are read with the store's own parsers, so a fixture passes only if the app could read it; the rules a parser does
  * not check (labels, sub-issue and blocker links, question numbering, sources, settled lines, structure coverage,
- * hand-set tags) are checked here.
+ * hand-set tags, the record of the last sorting) are checked here.
  *
  * A fixture folder holds `issues.json` (the issues: number, title, labels, state, assignee, parent, native blockers,
  * and the paths of their bodies and comments), those body and comment files, and a `.grillo/` folder. What an agent
@@ -120,11 +120,14 @@ export interface CheckedFixture {
   sources: Source[];
   /** No open ticket and no fog line: the moment the map-done rule starts the PRD writer. */
   mapDone: boolean;
+  /** What `.grillo/sorting.json` records of the last tagging round; null when the fixture holds no such file. */
+  sorting: LastSorting | null;
 }
 
 const MANIFEST = 'issues.json';
 const MEMBERS_FILE = '.grillo/members.json';
 const STRUCTURE_FILE = '.grillo/structure.json';
+const SORTING_FILE = '.grillo/sorting.json';
 const SOURCES_FOLDER = '.grillo/sources/';
 const SOURCE_FILE = /^\.grillo\/sources\/([^/]+)\.md$/;
 const SESSION_FILE = /^\.grillo\/sessions\/([^/]+)\.md$/;
@@ -293,6 +296,23 @@ function readSources(files: Record<string, string>): Map<string, Source> {
   return sources;
 }
 
+/**
+ * The last tagging round's record, read strictly: Grillo would read a damaged file as "not recorded", so a fixture
+ * holding one shows an agent that wrote it wrong.
+ */
+function readSorting(files: Record<string, string>): LastSorting | null {
+  const text = files[SORTING_FILE];
+  if (text === undefined) {
+    return null;
+  }
+  const sorting = parsing(() => parseSorting(text, SORTING_FILE));
+  momentOf(sorting.sortedAt, `${SORTING_FILE} sortedAt`);
+  if (new Set(sorting.members.map((login) => login.toLowerCase())).size !== sorting.members.length) {
+    fail(`${SORTING_FILE} lists a member twice`);
+  }
+  return sorting;
+}
+
 /** A section name exactly as `structure.json` spells it, a colon and a space: the PRD section a text feeds. */
 function sectionNamed(text: string, sections: string[]): string | null {
   return sections.find((name) => text.startsWith(`${name}: `)) ?? null;
@@ -312,6 +332,7 @@ export function checkProjectFixture(input: Record<string, string>): CheckedFixtu
   const members = parsing(() => parseMembers(fileOf(files, MEMBERS_FILE), MEMBERS_FILE));
   const sections = parsing(() => parseStructure(fileOf(files, STRUCTURE_FILE), STRUCTURE_FILE)).sections.map((section) => section.name);
   const sources = readSources(files);
+  const sorting = readSorting(files);
   const declaredDomains = new Set(members.flatMap((member) => member.domains));
   const isMember = (login: string): boolean => members.some((member) => sameLogin(member.login, login));
 
@@ -540,6 +561,7 @@ export function checkProjectFixture(input: Record<string, string>): CheckedFixtu
     tickets,
     sources: [...sources.values()].sort((a, b) => (sourceNumberOf(a.code) as number) - (sourceNumberOf(b.code) as number)),
     mapDone: map.fog.length === 0 && tickets.every((ticket) => ticket.state === 'closed'),
+    sorting,
   };
 }
 

@@ -96,6 +96,7 @@ Everything long lives as files in `.grillo/` on `main` of the project repository
 | `.grillo/sessions/<date>-<time>.md` | One grilling session. |
 | `.grillo/prd/v<n>.md` | One PRD version: why it was written and who asked, its body, then its audit appendix. |
 | `.grillo/prd/v<n>.score.json` | The score of PRD version `n`; no file until the version is scored. |
+| `.grillo/sorting.json` | The last sorting of the tickets by subject: when, by whom, and the members then. No file until a sorting agent records one. |
 
 **`project.json`**, one object holding the name:
 
@@ -231,6 +232,28 @@ version's body and appendix may not hold a line that starts like one of the two.
   "sections": [{ "name": "Problem", "mark": 6, "comment": "Outcomes are vague" }]
 }
 ```
+
+**`sorting.json`**, written by the sorting agent (`/grillo-tagging`) at the end of every round and replaced whole at the
+next one. Grillo itself only reads it.
+
+```json
+{
+  "sortedAt": "2026-10-22T09:15:00.000Z",
+  "sortedBy": "ada-example",
+  "members": ["ada-example", "ben-example"]
+}
+```
+
+- `sortedAt`: the moment the round ended, in ISO 8601 UTC.
+- `sortedBy`: the GitHub login of the member who ran the round.
+- `members`: the login of every member in `members.json` at that moment, in members-file order.
+
+The agent saves it like any other Grillo file; when `main` is protected it waits in its own pull request (see
+[Saves to a protected main](#saves-to-a-protected-main)), and the Tickets page shows it once that is merged. A member
+counts as **joined since** the last sorting when they are in `members.json` now with at least one subject and are not
+in `members`; logins compare without regard to case. A project with no file (sorted before the file was kept, or
+never sorted), a file that is not this shape, or one whose `sortedAt` is later than now reads as **not recorded**:
+Tickets then shows no "Last sorted" line and offers no "Sort again". The format is final.
 
 ## Labels
 
