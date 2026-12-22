@@ -1153,17 +1153,19 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   }
 
   /**
-   * A field that outlives a redraw (the ticket form's, a dialog's) loses the focus when it is moved; this puts the focus
-   * and the caret back, so typing goes on while the list is read again, as it is every few seconds during a sorting.
+   * A control that outlives a redraw (a field of the ticket form, an item of a kept pop-over) loses the focus when it is
+   * moved; this puts the focus back, and a text field's caret too, so typing and the menu keys go on while the list is
+   * read again, as it is every few seconds during a sorting.
    */
   function keepFocusOnKeptField(): () => void {
     const active = document.activeElement;
-    if (!(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) || !root.contains(active)) return () => undefined;
-    const caret = [active.selectionStart, active.selectionEnd] as const;
+    if (!(active instanceof HTMLElement) || !root.contains(active)) return () => undefined;
+    const text = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ? active : null;
+    const caret = text === null ? null : ([text.selectionStart, text.selectionEnd] as const);
     return () => {
       if (!root.contains(active) || document.activeElement === active) return;
       active.focus({ preventScroll: true });
-      if (caret[0] !== null && caret[1] !== null) active.setSelectionRange(caret[0], caret[1]);
+      if (text !== null && caret !== null && caret[0] !== null && caret[1] !== null) text.setSelectionRange(caret[0], caret[1]);
     };
   }
 

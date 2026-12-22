@@ -1567,6 +1567,23 @@ describe('the tickets screen: sorting the tickets by subject', () => {
     expect(sortButtons(content())).toHaveLength(1);
   });
 
+  it('keeps the focus on an item of the open "⋯" menu while the list is read again during a sorting', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { store, project, content, open } = await app();
+    await threeUnsorted(store, project);
+    await open();
+    await click(content(), 'Sort tickets by subject');
+    await click(detailCard(content()), '⋯');
+    const item = document.activeElement;
+    expect(item?.getAttribute('role')).toBe('menuitem');
+
+    await vi.advanceTimersByTimeAsync(SORTING_READ_EVERY_MS);
+    await settle();
+
+    expect(menuItems(content()).length).toBeGreaterThan(0);
+    expect(document.activeElement).toBe(item);
+  });
+
   it('keeps the ticket form, what was typed and the focused field with its caret while the list is read again during a sorting', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const { store, project, content, open } = await app();
