@@ -1,0 +1,50 @@
+{
+  "run_id": "Grillo-20261222-140535-b69e",
+  "issue": 265,
+  "title": "An agents row: each agent as a chip with its state in words, Close and '+ Add material'",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 420,
+  "merged_at": "2026-12-22T15:11:52Z",
+  "merge_commit": "08dfd1143fd7a3eac4f804ff70ae055d1541f9f2",
+  "seam": "src/renderer/app (agents-row.ts, needs-you.ts, header.ts, shell.ts, nav-pills.ts, shell.css), src/renderer/screens/support-agent/support-tab.ts, src/main/features/agents/runtime.ts",
+  "story": "The tab bar is now an agents row. Each agent on the laptop is a chip that shows its state in words: Working, Needs you, Finished, or Hears the meeting. Each chip has a × that asks first unless the agent is finished. '+N more' appears past six chips, and '+ Add material' sits on the right, greyed in a closed project. The header shows 'N need you' with a menu, and Ctrl+Shift+N goes to the next waiting agent. A redraw (an agent's page opened for the first time, or the window resized) no longer turns a finished agent into Needs you.",
+  "checks": [
+    {
+      "key": "row-states",
+      "criterion": "Each chip shows the name and exactly one state in words; with no agent the row reads 'Agents: none running'",
+      "steps": "Open a project with no agent running and read the row. Start an interview agent and a task agent, and let the task agent finish.",
+      "expected": "'Agents: none running' at first. Then chips 'Interview · <ticket>' with an amber 'Needs you' and the task chip with a tick and 'Finished'."
+    },
+    {
+      "key": "redraw-keeps-finished",
+      "criterion": "A redraw alone never turns a finished agent into Needs you",
+      "steps": "Let an agent finish. Open its page for the first time, then resize the window twice and wait 5 seconds.",
+      "expected": "Its chip still reads 'Finished', and 'N need you' does not count it."
+    },
+    {
+      "key": "close-rules",
+      "criterion": "A finished agent closes at once; a working or waiting agent asks first; the meeting agent's × says the meeting loses its agent",
+      "steps": "Press × on a finished chip. Press × on a waiting chip and pick 'Keep it open', then press × again and pick 'Close agent'. With a meeting recording, press × on the agent that hears the meeting.",
+      "expected": "The finished chip goes with no question. The waiting chip asks in a confirm box, stays on 'Keep it open' and goes on 'Close agent'. The meeting agent's box says the meeting loses its agent."
+    },
+    {
+      "key": "add-material",
+      "criterion": "'+ Add material' opens the add-material screen on the current project; in a closed project it is greyed with 'Closed project'",
+      "steps": "Press '+ Add material' in an open project. Then open a closed project.",
+      "expected": "The add-material screen opens for the open project. In the closed project the button is greyed, with a lock and 'Closed project' under it."
+    },
+    {
+      "key": "need-you",
+      "criterion": "The header's 'N need you' lists the waiting agents with one sentence per kind and jumps to the chosen one; Ctrl+Shift+N goes to the next; it is hidden at zero",
+      "steps": "With two agents waiting, press 'N need you' and pick one. Press Ctrl+Shift+N twice. Then close both agents.",
+      "expected": "The list shows e.g. 'Interview agent: waits for your answer.' and picking one opens that agent. Ctrl+Shift+N cycles through the waiting agents. The button is hidden at zero."
+    },
+    {
+      "key": "more-and-other-project",
+      "criterion": "'+N more' appears with too many chips and turns amber when a hidden one needs you; an agent of another project names it on hover",
+      "steps": "Run seven or more agents, the last one waiting, one of them in another project. Point at the other project's chip.",
+      "expected": "Six chips show, then an amber '+1 more · 1 needs you' that lists the hidden one. Hovering shows 'Agent of the project <owner/repo>'."
+    }
+  ],
+  "no_qa_reason": null
+}

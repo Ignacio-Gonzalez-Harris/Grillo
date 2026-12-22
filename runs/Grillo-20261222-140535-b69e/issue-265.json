@@ -1,0 +1,60 @@
+{
+  "run_id": "Grillo-20261222-140535-b69e",
+  "issue": 265,
+  "title": "An agents row: each agent as a chip with its state in words, Close and '+ Add material'",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T14:05:35Z",
+  "finished_at": "2026-12-22T15:12:00Z",
+  "outcome": "merged",
+  "pr": 420,
+  "summary": "The tab bar is now an agents row: each agent on the laptop is a chip with its state in words (Working, Needs you, Finished, Hears the meeting) and a × that asks first unless it is finished; '+N more' past six chips, '+ Add material', 'N need you' with Ctrl+Shift+N; a redraw no longer turns a finished agent into Needs you.",
+  "agents": [
+    {
+      "name": "dev-265",
+      "model": "opus",
+      "tokens_total": 226445,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-265-r1",
+      "model": "opus",
+      "tokens_total": 225642,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-265-r2",
+      "model": "opus",
+      "tokens_total": 159653,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-265-r3",
+      "model": "opus",
+      "tokens_total": 191795,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-265-r4",
+      "model": "opus",
+      "tokens_total": 162004,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 2372,
+    "review_seconds": 1516,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 4,
+    "ci": 1
+  },
+  "friction": [
+    "Rounds 1 and 2 each found another path where a resize 'redraw' hid real work and gave a wrong Finished (input before the first output, Grillo's own delayed Enter); the fix finally routed every key through one write function."
+  ],
+  "lessons_learned": [
+    "A rule that ignores output after a resize must be keyed to 'no input reached the agent since it last went quiet', with every key Grillo or the member sends going through one function that records it."
+  ],
+  "deferred": []
+}
