@@ -10,6 +10,12 @@
  * result, and "Record them" starts the agent that turns members' GitHub comments into answers and says what came of it.
  * Release 3: a research, prototype or task ticket can start an agent tab running its catalogue command (`launch/`).
  *
+ * The page never goes blank or dead (page-states.ts): it keeps its frame while loading, offers "Try again" when a read
+ * fails (a later failure keeps the list read before, saying when), says when the first tickets are still being written,
+ * and opens nobody else's ticket by itself. In a closed project and while the list cannot be read, every control that
+ * would change something stays in place, greyed, with the one reason (locks.ts). The list is one tab stop for the arrow
+ * keys, and "/" jumps to its search.
+ *
  * A merge or close from here involves no agent, so a `mapDone` result starts the PRD writer (the map-done rule). The
  * screen reads the store afresh whenever an agent goes quiet, since agents answer, tag and close tickets as they work,
  * and every few seconds while the sorting agent works, so the list fills in as it goes.
@@ -63,9 +69,13 @@ import { subjectChoices, subjectsPicker, type SubjectChoice } from './subjects';
 import { ticketForm, type TicketForm } from './ticket-form';
 import { addFromForm, formProblem, phoneLink, saveFromForm, setSubjects, ticksOf } from './ticket-form-data';
 import { FIRST_FILTER_PLACE } from './filter-bar';
-import { filtersFrom, NO_FILTERS, opensSettled } from './ticket-filters';
+import { changesNothing, CLOSED_PROJECT, lockAll, lockControl, NEEDS_CONNECTION, reasonLine } from './locks';
+import { buildingCard, firstReadFailed, laterReadFailed, loadingFrame, nothingMineCard } from './page-states';
+import { filtersFrom, isFiltered, NO_FILTERS, opensSettled } from './ticket-filters';
 import { createFolding, focusPlace, focusSearch, keepPlace, needBadge, shownGroups, ticketList } from './ticket-list';
-import { firstTicket, groupTickets, isLeftOut, openBlockersOf } from './ticket-groups';
+import { firstTicket, groupTickets, isLeftOut, openBlockersOf, type GroupId } from './ticket-groups';
+import { agentsIn, projectAgents } from '../../project-summary/agents';
+import { ticketsBuilt } from '../../project-summary/reading';
 import { answerFacts, holderWords, leftOutReason, lostRace, noDiscussionWords, recordedFact, statusLine, waitingCount, waitingOn, type LostRace } from './ticket-words';
 import {
   answerLine,
@@ -126,7 +136,6 @@ interface ActOptions {
 const NO_PROJECT = noProjectLine('to see its tickets');
 const PURPOSE = 'A ticket is a group of questions on one topic.';
 const NO_TICKETS = 'No tickets yet. They appear here once the interview agent has built the map.';
-const ARCHIVED = 'The repository is archived: everything stays readable and nothing can change.';
 const ANSWER_ANYWAY = 'You can answer it now; the answer may need a second look once the other ticket is settled.';
 const GIVEN_BACK_FIRST = 'It was given back first, so it is free now.';
 const MAP_DONE = 'The map is done: no open tickets and no fog.';
@@ -138,20 +147,24 @@ const ELSEWHERE_KEY = ' elsewhere';
 /** The Map's screen id; the source code of an answer opens it on that source. */
 const MAP_SCREEN = 'map';
 const WRITING_PRD = 'Grillo is writing the PRD now.';
-const CLOSED_PROJECT = 'Closed project. Reopen it to add or sort tickets.';
+const WRITING_TICKETS = 'Grillo is writing them from your idea now.';
 const NOT_SORTED_YET = 'They are not sorted by subject yet.';
 const SORTING_RUNS = 'Sorting by subject is running.';
 /** The People page, where a member names their subjects. */
 const PEOPLE_SCREEN = 'people';
 /** How often the list is read again while the sorting agent works (the issue's decision: every five seconds). */
 export const SORTING_READ_EVERY_MS = 5000;
+/** The reason line under the title row's buttons, which the greyed banner and form buttons name too. */
 const ADD_REASON_ID = 'tk-add-reason';
+/** The reason line under the open ticket's buttons. */
+const CARD_REASON_ID = 'tk-card-reason';
 const PHONE_LINK_COPIED = 'Link copied. Whoever opens it on a phone writes the answer as a comment on GitHub; it then waits on this page to be recorded.';
 const PHONE_LINK_FAILED = 'Grillo could not copy the link. Try again.';
 
 type Phase =
   | { name: 'loading' }
-  | { name: 'failed'; message: string }
+  /** `readFailed`: reading GitHub failed, so "Try again" may help; else there was nothing to read, such as no project. */
+  | { name: 'failed'; message: string; readFailed: boolean }
   | { name: 'ready'; project: ProjectId; view: TicketsView };
 
 /** A dialog that stays in place across redraws, so what the member typed survives a busy state. */
@@ -190,6 +203,13 @@ function dot(): HTMLElement {
 }
 
 const withDots = (facts: HTMLElement[]): HTMLElement[] => facts.flatMap((fact, index) => (index === 0 ? [fact] : [dot(), fact]));
+
+/** Whether a key pressed here goes into a field the person types in: a text field, a text area, a list box or editable text. */
+function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
+  return target instanceof HTMLInputElement && !['button', 'checkbox', 'radio', 'submit', 'reset'].includes(target.type);
+}
 
 /** Whether the store refused because the ticket is somebody else's or already answered, not because it failed. */
 const isConflict = (error: unknown): boolean => (error as { kind?: unknown } | null)?.kind === 'conflict';
@@ -248,6 +268,28 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   let listRead = 0;
   /** The open ticket the shell was last told of; undefined before the first draw. */
   let toldTicket: number | null | undefined;
+  /** When the list shown was read, for the words of a later read that failed; kept in memory for this visit only. */
+  let readAt: string | null = null;
+  /** Why the last read of the list failed, while the list shown is the one read earlier; null once a read lands. */
+  let unreadable: string | null = null;
+
+  /** Why nothing on the page can change a ticket now: a closed project, or a list GitHub would not give; null when things can. */
+  function lockOf(view: TicketsView): string | null {
+    if (view.project.archived) return CLOSED_PROJECT;
+    return unreadable === null ? null : NEEDS_CONNECTION;
+  }
+
+  /** A later read of the list failed: the list read earlier stays, with when it was read, and nothing can change it. */
+  function readFailed(error: unknown): void {
+    unreadable = messageOf(error);
+  }
+
+  /** The agent writing the project's first tickets, while it does; null once they are written or when none runs. */
+  function builder(): AgentInfo | null {
+    if (phase.name !== 'ready' || folder === null) return null;
+    const { view } = phase;
+    return projectAgents(agentsIn(agents, folder), view.project, ticketsBuilt(view)).building;
+  }
 
   function set(next: Phase): void {
     if (disposed) return;
@@ -266,9 +308,16 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   function pickSelected(view: TicketsView): Ticket | undefined {
     const kept = currentTicket(view);
     if (kept) return kept;
-    const first = firstTicket(shownGroups(view, search, filters)) ?? firstTicket(groupTickets(view));
+    const shown = shownGroups(view, search, filters);
+    // The whole list opens only a ticket of the person's own: with none, the side offers the next step instead.
+    const first = isNarrowed() ? (firstTicket(shown) ?? firstTicket(groupTickets(view))) : shown.mine[0];
     selected = first?.id.number ?? null;
     return first;
+  }
+
+  /** Whether a search or a filter narrows the list. */
+  function isNarrowed(): boolean {
+    return search.trim() !== '' || isFiltered(filters);
   }
 
   async function loadDetail(ticket: Ticket | undefined): Promise<void> {
@@ -302,6 +351,8 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
       throw error;
     }
     if (read !== listRead) return;
+    readAt = new Date().toISOString();
+    unreadable = null;
     await loadDetail(pickSelected(view));
     if (read !== listRead) return;
     showEnds(read);
@@ -327,9 +378,13 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     });
   }
 
-  /** Reads the list every few seconds while the sorting agent works, or while a run's end waits for its read. */
+  /**
+   * Reads the list every few seconds while the sorting agent works or the first tickets are being written, so the list
+   * fills in as they go, or while a run's end waits for its read.
+   */
   function keepReading(): void {
-    const wanted = sorting.working || awaitsRead(sortEnd) || (pickup !== null && awaitsRead(pickup.end));
+    const writing = builder()?.waiting === false;
+    const wanted = sorting.working || writing || awaitsRead(sortEnd) || (pickup !== null && awaitsRead(pickup.end));
     if (wanted && poll === null && !disposed) poll = setInterval(readOnTick, SORTING_READ_EVERY_MS);
     if (!wanted && poll !== null) {
       clearInterval(poll);
@@ -350,7 +405,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
    * screen reads the store again, so a ticket taken elsewhere already shows who has it.
    */
   async function act(work: (project: ProjectId) => Promise<void>, how: ActOptions = {}): Promise<void> {
-    if (busy || phase.name !== 'ready') return;
+    if (busy || phase.name !== 'ready' || lockOf(phase.view) !== null) return;
     const { project } = phase;
     const ticket = selected;
     busy = true;
@@ -367,8 +422,9 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
       else refusal = { ticket, message, race: isConflict(error) ? (how.race ?? null) : null, gaveBack: how.gaveBack?.() ?? false };
       try {
         await reload(project);
-      } catch {
-        // The refusal above is what the member needs to see; the list stays as it was.
+      } catch (readError) {
+        // The refusal above says why the action failed; the list stays as it was read last, and says when that was.
+        readFailed(readError);
       }
     } finally {
       busy = false;
@@ -516,7 +572,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
 
   function editorActions(confirmLabel: string, onConfirm: () => void, danger = false): HTMLButtonElement[] {
     return [
-      button('Cancel', { small: true, onClick: closeEditor }),
+      changesNothing(button('Cancel', { small: true, onClick: closeEditor })),
       button(confirmLabel, { small: true, variant: danger ? 'danger' : 'primary', onClick: onConfirm }),
     ];
   }
@@ -528,9 +584,9 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     return subjectChoices(declaredDomains(view), view.project.members, view.member.login, ticket === null ? [] : ticksOf(ticket));
   }
 
-  /** Opens the form in place of the ticket card: empty to add a ticket, filled in to edit one. A closed project opens none. */
+  /** Opens the form in place of the ticket card: empty to add a ticket, filled in to edit one. A locked page opens none. */
   function openForm(ticket: Ticket | null): void {
-    if (busy || phase.name !== 'ready' || phase.view.project.archived) return;
+    if (busy || phase.name !== 'ready' || lockOf(phase.view) !== null) return;
     actionError = null;
     refusal = null;
     sent = null;
@@ -553,7 +609,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
    */
   async function saveForm(): Promise<void> {
     const current = form;
-    if (current === null || busy || phase.name !== 'ready') return;
+    if (current === null || busy || phase.name !== 'ready' || lockOf(phase.view) !== null) return;
     const { project } = phase;
     const values = current.values();
     const problem = formProblem(values);
@@ -563,7 +619,6 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     actionError = null;
     refusal = null;
     draw();
-    let saved = false;
     try {
       if (current.ticket === null) {
         const added = await addFromForm(store, project, values);
@@ -575,7 +630,6 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
       } else {
         await saveFromForm(store, { project, number: current.ticket }, values);
       }
-      saved = true;
       if (form === current) form = null;
     } catch (error) {
       current.showProblem(messageOf(error));
@@ -583,8 +637,8 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     try {
       await reload(project);
     } catch (error) {
-      // A refused save already says why in the form; the list stays as it was.
-      if (saved) actionError = messageOf(error);
+      // A refused save already says why in the form; the list stays as it was read last, and says when that was.
+      readFailed(error);
     } finally {
       busy = false;
       if (!disposed) draw();
@@ -679,13 +733,18 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     );
   }
 
-  /** "See the ones that fit me": the free tickets on the person's subjects, unfolded, the first one open; no filter hides them. */
-  function seeFits(view: TicketsView): void {
-    const first = groupTickets(view).freeFits[0];
-    if (first === undefined) return;
+  /**
+   * "See the ones that fit me" and "See the free tickets": the first group of `from` with a ticket, unfolded, its first
+   * ticket open; no search or filter hides them.
+   */
+  function seeFirstOf(view: TicketsView, from: readonly GroupId[]): void {
+    const groups = groupTickets(view);
+    const group = from.find((id) => groups[id].length > 0);
+    if (group === undefined) return;
+    const first = groups[group][0];
     search = '';
     filters = NO_FILTERS;
-    folding.set('freeFits', false, true);
+    folding.set(group, false, true);
     if (first.id.number === selected && form === null) draw();
     else select(first);
   }
@@ -851,12 +910,13 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
 
   /**
    * The action row, why its last action did not go through right under its buttons, then the lines saying what the
-   * buttons do. A lost race replaces those lines, as in the prototype's "just-taken" state: it already says who has it.
+   * buttons do. A lost race replaces those lines, as in the prototype's "just-taken" state: it already says who has it;
+   * so does a locked page, whose one reason line says why none of the buttons works now.
    */
   function actionsWithRefusal(ticket: Ticket, view: TicketsView, kind: RowKind, answered: boolean): HTMLElement[] {
     const actions = actionsOf(ticket, view, kind, answered);
     const underRow = actions.findIndex((part) => part.classList.contains('actions')) + 1;
-    const lines = lostRaceOf(ticket, view) === null ? actions.slice(underRow) : [];
+    const lines = lostRaceOf(ticket, view) === null && lockOf(view) === null ? actions.slice(underRow) : [];
     return [...actions.slice(0, underRow), ...refusalNote(ticket, view), ...lines];
   }
 
@@ -886,6 +946,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     const { name } = done.to;
     const undo = button('Undo', { small: true, disabled: busy, onClick: () => void undoSend(done, view.member.login) });
     const copy = copyButton(`Copy a note for ${name}`, () => done.note);
+    changesNothing(copy.button);
     const words = el('p', '', [el('strong', '', [`Sent to ${name}.`]), ' It is at the top of their list the next time they open Grillo. Grillo sends no message itself.']);
     const shown = note([words, el('p', 'muted', [`The note reads: “${done.note}”`]), el('div', 'actions', [undo, copy.root])], 'ok');
     shown.setAttribute('role', 'status');
@@ -929,7 +990,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     return details;
   }
 
-  function questionItem(ticket: Ticket, question: QuestionView, discussions: Discussion[], view: TicketsView, canChange: boolean): HTMLElement {
+  function questionItem(ticket: Ticket, question: QuestionView, discussions: Discussion[], view: TicketsView): HTMLElement {
     const head = el('div', 'tk-q', [el('p', 'tk-q-text', [question.text]), question.answered ? badge('Answered', 'ok') : badge('To answer')]);
     const parts: HTMLElement[] = [head];
     let line: AnswerLine | null = null;
@@ -938,7 +999,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
       line = answer.line;
       parts.push(...answer.parts);
       const answerId = question.answer?.id;
-      if (canChange && answerId !== undefined) {
+      if (answerId !== undefined) {
         head.append(button('Undo', { small: true, disabled: busy, onClick: () => void write(() => store.deleteAnswer(ticket.id, answerId)) }));
       }
     }
@@ -949,7 +1010,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   }
 
   /** Prototype `.tk-questions`: each question with its answer, and what was said about it under it. */
-  function questionList(ticket: Ticket, view: TicketsView, detailNow: TicketDetail, canChange: boolean): HTMLElement[] {
+  function questionList(ticket: Ticket, view: TicketsView, detailNow: TicketDetail): HTMLElement[] {
     const { questions, discussions } = detailNow;
     const codes = new Set(questions.map(({ code }) => code));
     // A question merged away leaves its discussion behind: it stays readable, apart from the questions on the ticket.
@@ -957,7 +1018,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     const parts: HTMLElement[] = [
       questions.length === 0
         ? el('p', 'small muted', ['This ticket has no questions.'])
-        : el('ol', 'tk-questions', questions.map((question) => questionItem(ticket, question, discussions, view, canChange))),
+        : el('ol', 'tk-questions', questions.map((question) => questionItem(ticket, question, discussions, view))),
     ];
     if (elsewhere.length > 0) parts.push(saidDetails(ELSEWHERE_KEY, SAID_ELSEWHERE, elsewhere, view));
     return parts;
@@ -1004,15 +1065,14 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     if (ticket.damaged !== undefined) return damagedCard(ticket, ticket.damaged);
     const ready = detail !== null && detail.ticket.number === ticket.id.number ? detail : null;
     const questions = ready?.questions ?? null;
-    const archived = view.project.archived;
     const open = ticket.state === 'open';
-    const kind = open && !archived ? rowKind(ticket, view.member, agents, interviewOf(ticket)) : null;
+    const kind = open ? rowKind(ticket, view.member, agents, interviewOf(ticket)) : null;
     // Until its answers are read, the ticket's own questions say whether any is answered.
     const answered = (questions ?? (Array.isArray(ticket.questions) ? ticket.questions : [])).some((question) => question.answered);
     // What the ticket is about comes first: the status line, why it matters and what it waits for, then the buttons.
     const parts: HTMLElement[] = [
       el('div', 'tk-head', [el('h3', '', [ticket.title]), ...needBadge(ticket), ...waitingLabel(ticket, view)]),
-      statusRow(ticket, view, declared, open && !archived, kind),
+      statusRow(ticket, view, declared, open, kind),
       ...whySection(ticket),
       ...leftOutNote(ticket, view),
       ...waitsNote(ticket, view),
@@ -1025,12 +1085,23 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     parts.push(questionsHead(questions));
     if (ready === null) {
       parts.push(detailError === null ? el('p', 'small muted', ['Loading the questions…']) : note(detailError, 'err'));
-      return card(ticket, parts);
+    } else {
+      parts.push(...questionList(ticket, view, ready));
+      const fromGithub = githubNote(ready.questions, view);
+      if (fromGithub) parts.push(fromGithub);
     }
-    parts.push(...questionList(ticket, view, ready, !archived));
-    const fromGithub = githubNote(ready.questions, view);
-    if (fromGithub) parts.push(fromGithub);
-    return card(ticket, parts);
+    return card(ticket, locked(parts, lockOf(view)));
+  }
+
+  /**
+   * In a closed project or while GitHub cannot be read, every control of the card that would change something stays in
+   * its place, greyed, and the one reason line sits under the action row (under the status line when there is none).
+   */
+  function locked(parts: HTMLElement[], lock: string | null): HTMLElement[] {
+    if (lock === null || lockAll(parts, CARD_REASON_ID) === 0) return parts;
+    const row = parts.findIndex((part) => part.classList.contains('actions'));
+    const at = row === -1 ? parts.findIndex((part) => part.classList.contains('tk-status')) : row;
+    return [...parts.slice(0, at + 1), reasonLine(lock, CARD_REASON_ID), ...parts.slice(at + 1)];
   }
 
   // ---------- Notes above the list ----------
@@ -1040,7 +1111,12 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     return sortStage(counts, { archived: view.project.archived, working: sorting.working || awaitsRead(sortEnd), resultShown: sortEnd === 'shown' });
   }
 
+  /** The id of the reason line every greyed control above the list names; null while things can change. */
+  const lockedBy = (view: TicketsView): string | null => (lockOf(view) === null ? null : ADD_REASON_ID);
+
   function sortingBanner(project: ProjectId, view: TicketsView): HTMLElement | null {
+    // Tickets still being written are not sorted yet: that is no news.
+    if (builder() !== null) return null;
     const counts = sortCounts(view.tickets, view.member);
     return sortBanner({
       stage: sortStageOf(view, counts),
@@ -1048,11 +1124,12 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
       subjects: declaredDomains(view),
       mySubjects: view.member.domains,
       busy,
+      lockedBy: lockedBy(view),
       fitsMe: groupTickets(view).freeFits.length > 0,
       onSort: () => void sortTickets(),
       onSetSubjects: () => navigate(PEOPLE_SCREEN, { project }),
       onWatch: () => watch(sorting.agent),
-      onSeeFits: () => seeFits(view),
+      onSeeFits: () => seeFirstOf(view, ['freeFits']),
       onHide: () => {
         sortEnd = null;
         draw();
@@ -1069,6 +1146,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
       recording: recording.working || (pickup !== null && awaitsRead(pickup.end)),
       resultShown: pickup?.end === 'shown',
       busy,
+      lockedBy: lockedBy(view),
       onRecord: () => void recordAnswers(),
       onWatch: tabOpen ? () => watch(agentId) : null,
       onOpenTicket: select,
@@ -1117,12 +1195,29 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
         focusPlace(root, FIRST_FILTER_PLACE);
       },
       onSelect: select,
+      onEnter: answerFromList,
+      building: builder() !== null,
     });
+  }
+
+  /** Enter on a row of the list: the ticket opens beside it, and "Answer now" goes on when its card offers it. */
+  function answerFromList(ticket: Ticket): void {
+    if (phase.name !== 'ready') return;
+    const { view } = phase;
+    if (ticket.id.number !== selected || form !== null) select(ticket);
+    if (busy || lockOf(view) !== null || ticket.state !== 'open' || ticket.damaged !== undefined) return;
+    const kind = rowKind(ticket, view.member, agents, interviewOf(ticket));
+    if (kind.name === 'free' || kind.name === 'mine') void answer(latest(ticket), answerWay);
+  }
+
+  /** "Try again" after a later read failed: the list read afresh; another failure says so again, the list kept. */
+  function tryAgain(): void {
+    void refresh();
   }
 
   function drawReady(project: ProjectId, view: TicketsView): HTMLElement[] {
     const parts: HTMLElement[] = [];
-    if (view.project.archived) parts.push(note(ARCHIVED, 'warn'));
+    if (unreadable !== null && readAt !== null) parts.push(laterReadFailed(unreadable, readAt, tryAgain));
     if (prdWriter !== null) parts.push(doneNote(project));
     if (prdError !== null) parts.push(note(`The map is done, but Grillo could not start the PRD writer: ${prdError}`, 'err'));
     if (actionError !== null) parts.push(note(actionError, 'err'));
@@ -1131,43 +1226,61 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     if (sortNote) parts.push(sortNote);
     // A project closed meanwhile takes no new ticket and no edit.
     if (view.project.archived) form = null;
-    if (form !== null) form.controls.forEach((control) => (control.disabled = busy));
-    if (view.tickets.length === 0) {
+    if (form !== null) {
+      form.controls.forEach((control) => (control.disabled = busy));
+      // What was typed stays editable while GitHub cannot be read; only saving waits for it.
+      if (lockOf(view) !== null) lockControl(form.save, ADD_REASON_ID);
+    }
+    const building = builder();
+    if (view.tickets.length === 0 && building === null) {
       parts.push(form?.el ?? el('div', 'card', [el('p', 'muted', [NO_TICKETS])]));
       return parts;
     }
-    parts.push(el('div', 'split', [listColumn(view), form?.el ?? ticketSide(view)]));
+    parts.push(el('div', 'split', [listColumn(view), form?.el ?? ticketSide(view, building)]));
     return parts;
   }
 
-  function ticketSide(view: TicketsView): HTMLElement {
+  /**
+   * The open ticket. While the first tickets are being written, where that stands; with no ticket open and none with the
+   * person, the next step (prototype state nothing-mine) rather than somebody else's ticket.
+   */
+  function ticketSide(view: TicketsView, building: AgentInfo | null): HTMLElement {
+    if (building !== null) return buildingCard(view.tickets.length, () => navigate(AGENT_SCREEN, { agentId: building.id }));
     const ticket = currentTicket(view);
-    return ticket ? ticketCard(ticket, view, declaredDomains(view)) : el('div', 'card', [el('p', 'muted', ['Pick a ticket from the list.'])]);
+    if (ticket) return ticketCard(ticket, view, declaredDomains(view));
+    const groups = groupTickets(view);
+    if (groups.mine.length > 0) return el('div', 'card', [el('p', 'muted', ['Pick a ticket from the list.'])]);
+    const free = { fits: groups.freeFits.length, other: groups.freeOther.length, subjects: view.member.domains };
+    return nothingMineCard(free, () => seeFirstOf(view, ['freeFits', 'freeOther']));
   }
 
   /**
    * "Add ticket" in the title row, pressed while the form adds one, then "Sort tickets by subject" unless the banner
-   * offers it or the agent is at it; both greyed with why in a closed project.
+   * offers it, the agent is at it or the first tickets are still being written; both greyed with the one reason in a
+   * closed project and while GitHub cannot be read.
    */
   function titleRow(): HTMLElement[] {
     const view = phase.name === 'ready' ? phase.view : null;
+    const lock = view === null ? null : lockOf(view);
     const closed = view?.project.archived ?? false;
-    const add = button('Add ticket', { disabled: busy || view === null || closed, onClick: () => openForm(null) });
+    const add = button('Add ticket', { disabled: busy || view === null, onClick: () => openForm(null) });
     add.setAttribute('aria-pressed', String(form !== null && form.ticket === null));
     const actions = [add];
     let sub = PURPOSE;
-    if (view !== null) {
+    if (view !== null && builder() !== null) sub = `${PURPOSE} ${WRITING_TICKETS}`;
+    else if (view !== null) {
       const counts = sortCounts(view.tickets, view.member);
       const stage = sortStageOf(view, counts);
-      if (sortInTitle(stage, counts, { archived: closed, subjectsNamed: declaredDomains(view).length > 0 })) actions.push(button(SORT_LABEL, { disabled: busy || closed, onClick: () => void sortTickets() }));
+      if (sortInTitle(stage, counts, { archived: closed, subjectsNamed: declaredDomains(view).length > 0 })) actions.push(button(SORT_LABEL, { disabled: busy, onClick: () => void sortTickets() }));
       if (stage === 'not-sorted') sub = `${PURPOSE} ${NOT_SORTED_YET}`;
       if (stage === 'sorting') sub = `${PURPOSE} ${SORTING_RUNS}`;
     }
-    if (!closed) return [pageTitle({ title: 'Tickets', sub, actions })];
-    actions.forEach((action) => action.setAttribute('aria-describedby', ADD_REASON_ID));
-    const reason = el('p', 'reason', [CLOSED_PROJECT]);
-    reason.id = ADD_REASON_ID;
-    return [pageTitle({ title: 'Tickets', sub, actions }), reason];
+    const title = pageTitle({ title: 'Tickets', sub, actions });
+    if (lock === null) return [title];
+    for (const action of actions) lockControl(action, ADD_REASON_ID);
+    // Under the buttons it explains, before the line that says what the page is for.
+    title.insertBefore(reasonLine(lock, ADD_REASON_ID, 'tk-title-reason'), title.querySelector(':scope > .sub'));
+    return [title];
   }
 
   function draw(): void {
@@ -1206,22 +1319,22 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   function drawPhase(now: Phase): HTMLElement[] {
     switch (now.name) {
       case 'loading':
-        return [el('p', 'muted', ['Loading the tickets…'])];
+        return [loadingFrame()];
       case 'failed':
-        return [note(now.message, 'err')];
+        return [now.readFailed ? firstReadFailed(now.message, readAgain) : note(now.message, 'err')];
       case 'ready':
         return drawReady(now.project, now.view);
     }
   }
 
-  /** Reads the store again without leaving the screen; a failure shows above the list it had. */
+  /** Reads the store again without leaving the screen; a failure keeps the list it had, saying when it was read. */
   async function refresh(): Promise<void> {
     if (phase.name !== 'ready' || busy) return;
     const { project } = phase;
     try {
       await reload(project);
     } catch (error) {
-      actionError = messageOf(error);
+      readFailed(error);
       draw();
     }
   }
@@ -1285,18 +1398,34 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   async function load(): Promise<void> {
     try {
       const [project] = await Promise.all([projectFrom(store, params), loadAnswerWay()]);
-      if (project === null) set({ name: 'failed', message: NO_PROJECT });
+      if (project === null) set({ name: 'failed', message: NO_PROJECT, readFailed: false });
       else await Promise.all([reload(project), loadFolder(project)]);
     } catch (error) {
-      set({ name: 'failed', message: messageOf(error) });
+      set({ name: 'failed', message: messageOf(error), readFailed: true });
     }
   }
+
+  /** "Try again" after the first read failed: the page loads afresh. */
+  function readAgain(): void {
+    set({ name: 'loading' });
+    void load();
+  }
+
+  /** "/" anywhere on the page jumps to the search field, unless the person is typing in a field. */
+  function jumpToSearch(event: KeyboardEvent): void {
+    if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || !root.isConnected || isTyping(event.target)) return;
+    if (root.querySelector('input[type="search"]:not(:disabled)') === null) return;
+    event.preventDefault();
+    focusSearch(root);
+  }
+  document.addEventListener('keydown', jumpToSearch);
 
   draw();
   void load();
 
   return () => {
     disposed = true;
+    document.removeEventListener('keydown', jumpToSearch);
     if (poll !== null) clearInterval(poll);
     stopTabs();
     stopAnswering();

@@ -9,6 +9,7 @@ import type { HangingKeeper } from './action-row';
 import { declaredDomains } from '../map/map-data';
 import { el, subjectTags } from '../map/view';
 import { filterChips, showingLine, type FiltersChange } from './filter-bar';
+import { SEARCH_PLACEHOLDER, writtenSoFar } from './page-states';
 import { markPlace, PLACE, placed } from './place';
 import { fitsNote, GROUP_HEADINGS, needOf, rowFacts, summaryParts } from './row-words';
 import { isFiltered, narrowGroups, showingWords, type TicketFilters } from './ticket-filters';
@@ -18,6 +19,7 @@ import type { TicketsView } from './tickets-data';
 // ---------- Which groups are folded ----------
 
 const FOLDED_AT_FIRST: ReadonlySet<GroupId> = new Set(['settled', 'leftOut']);
+const NOTHING_WITH_YOU = 'Nothing is waiting for you.';
 
 /**
  * Which groups the person folded or unfolded. A search or a filter starts with every group open, so nothing it finds
@@ -82,6 +84,10 @@ export interface TicketListOptions {
   onFilters(change: FiltersChange): void;
   onClearFilters(): void;
   onSelect(ticket: Ticket): void;
+  /** Enter on a row: the ticket's next step, "Answer now". */
+  onEnter(ticket: Ticket): void;
+  /** While the first tickets are being written: they are listed as written, and none can be opened yet. */
+  building: boolean;
 }
 
 /** Whether the list shows less than every ticket: a search or a filter is on. */
@@ -95,9 +101,10 @@ export function shownGroups(view: TicketsView, search: string, filters: TicketFi
 function searchField({ search, onSearch }: TicketListOptions): HTMLInputElement {
   const field = el('input', '');
   field.type = 'search';
-  field.placeholder = 'Search tickets';
+  field.placeholder = SEARCH_PLACEHOLDER;
   field.value = search;
   field.setAttribute('aria-label', 'Search tickets');
+  field.setAttribute('aria-keyshortcuts', '/');
   markPlace(field, SEARCH_PLACE);
   field.addEventListener('input', () => onSearch(field.value));
   return field;
@@ -148,14 +155,20 @@ function ticketRow(ticket: Ticket, group: GroupId, declared: readonly string[], 
   return el('li', '', [row]);
 }
 
+/** Why a ticket is under "Free, fits your subjects", and that nothing is with the person when "With you" is empty. */
+function groupNote(group: GroupId, tickets: readonly Ticket[], view: TicketsView): HTMLElement[] {
+  if (group === 'freeFits') return [el('p', 'tk-group-note', [fitsNote(view.member)])];
+  if (group === 'mine' && tickets.length === 0) return [el('p', 'tk-group-note', [NOTHING_WITH_YOU])];
+  return [];
+}
+
 function groupSection(group: GroupId, tickets: readonly Ticket[], declared: readonly string[], options: TicketListOptions): HTMLElement {
   const { view, folding } = options;
   const searching = isNarrowed(options);
   const heading = el('summary', '', [`${GROUP_HEADINGS[group]} `, el('span', 'muted', [`(${tickets.length})`])]);
   markPlace(heading, `group-${group}`);
-  const rows = el('ul', 'tk-rows', tickets.map((ticket) => ticketRow(ticket, group, declared, options)));
-  const note = group === 'freeFits' ? [el('p', 'tk-group-note', [fitsNote(view.member)])] : [];
-  const section = el('details', 'tk-group', [heading, ...note, rows]);
+  const rows = tickets.length === 0 ? [] : [el('ul', 'tk-rows', tickets.map((ticket) => ticketRow(ticket, group, declared, options)))];
+  const section = el('details', 'tk-group', [heading, ...groupNote(group, tickets, view), ...rows]);
   section.open = folding.isOpen(group, searching);
   // The click comes before the browser folds or unfolds, so what it finds open is about to close.
   heading.addEventListener('click', () => folding.set(group, searching, !section.open));
@@ -180,18 +193,89 @@ function nothingFound({ search, onClearSearch }: TicketListOptions): HTMLElement
 /** The summary, the search and the filters, then "Showing 11 of 80 tickets" while a filter is on. */
 function tools(all: TicketGroups, shown: TicketGroups, options: TicketListOptions): HTMLElement {
   const showing = isFiltered(options.filters) ? [showingLine(showingWords(shown, all), options.onClearFilters)] : [];
-  return el('div', 'tk-tools', [summary(all, options), searchField(options), filterChips(options), ...showing]);
+  const count = options.building ? el('p', 'tk-summary', [writtenSoFar(options.view.tickets.length)]) : summary(all, options);
+  return el('div', 'tk-tools', [count, searchField(options), filterChips(options), ...showing]);
+}
+
+/**
+ * The groups that have a ticket. "With you" stays while the whole list shows, so it says when nothing is with the
+ * person; a search or a filter shows only where it found something.
+ */
+function groupSections(shown: TicketGroups, options: TicketListOptions): HTMLElement[] {
+  const declared = declaredDomains(options.view);
+  const whole = !isNarrowed(options);
+  return GROUP_IDS.filter((group) => shown[group].length > 0 || (group === 'mine' && whole)).map((group) => groupSection(group, shown[group], declared, options));
+}
+
+/** Prototype state `empty-building`: the titles written so far, in the order written; none opens until the writing is done. */
+function writtenSection(shown: TicketGroups, { view }: TicketListOptions): HTMLElement[] {
+  const listed = new Set(GROUP_IDS.flatMap((group) => shown[group]));
+  const written = view.tickets.filter((ticket) => listed.has(ticket));
+  if (written.length === 0) return [];
+  const rows = written.map((ticket) => el('li', '', [el('span', 'tk-row', [el('span', 'tk-line', [el('span', 'tk-title', [ticket.title]), ...needBadge(ticket)])])]));
+  const heading = el('summary', '', ['Written so far ', el('span', 'muted', [`(${written.length})`])]);
+  const section = el('details', 'tk-group', [heading, el('ul', 'tk-rows', rows)]);
+  section.open = true;
+  return [section];
 }
 
 export function ticketList(options: TicketListOptions): HTMLElement {
   const { view, search, filters } = options;
-  const declared = declaredDomains(view);
   const all = groupTickets(view);
   const shown = shownGroups(view, search, filters);
-  const sections = GROUP_IDS.filter((group) => shown[group].length > 0).map((group) => groupSection(group, shown[group], declared, options));
+  const sections = options.building ? writtenSection(shown, options) : groupSections(shown, options);
   const nothing = sections.length === 0 && isNarrowed(options) ? [nothingFound(options)] : [];
-  const card = el('div', 'card tk-list', [tools(all, shown, options), el('div', 'tk-groups', [...sections, ...nothing])]);
+  const groups = el('div', 'tk-groups', [...sections, ...nothing]);
+  rovingRows(groups, options);
+  const card = el('div', 'card tk-list', [tools(all, shown, options), groups]);
   card.setAttribute('role', 'region');
   card.setAttribute('aria-label', 'Ticket list');
   return card;
+}
+
+// ---------- The keyboard: the list is one tab stop ----------
+
+const STEPS: Readonly<Record<string, (at: number, last: number) => number>> = {
+  ArrowDown: (at, last) => Math.min(at + 1, last),
+  ArrowUp: (at) => Math.max(at - 1, 0),
+  Home: () => 0,
+  End: (_at, last) => last,
+};
+
+/**
+ * One row of the list takes the Tab key: the open ticket's, else the first one shown. The arrow keys (and Home, End)
+ * move through the rows of the unfolded groups and open each ticket beside the list; Enter on a row is its next step.
+ */
+function rovingRows(groups: HTMLElement, { view, selected, onSelect, onEnter }: TicketListOptions): void {
+  const rows = [...groups.querySelectorAll<HTMLButtonElement>('button.tk-row')];
+  const shown = (): HTMLButtonElement[] => rows.filter((row) => row.closest('details')?.open ?? true);
+  const ticketOf = (row: HTMLElement): Ticket | undefined => view.tickets.find((ticket) => row.getAttribute(PLACE) === `ticket-${ticket.id.number}`);
+  const takeTab = (): void => {
+    const visible = shown();
+    const stop = visible.find((row) => row.getAttribute(PLACE) === `ticket-${selected}`) ?? visible[0];
+    for (const row of rows) row.tabIndex = row === stop ? 0 : -1;
+  };
+  takeTab();
+  // A group folded or unfolded may hide or show the row that takes the Tab key; `toggle` does not bubble, so it is caught on the way down.
+  groups.addEventListener('toggle', takeTab, true);
+  groups.addEventListener('keydown', (event) => {
+    const row = event.target instanceof HTMLElement ? event.target.closest<HTMLButtonElement>('button.tk-row') : null;
+    const ticket = row === null ? undefined : ticketOf(row);
+    if (row === null || ticket === undefined || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      onEnter(ticket);
+      return;
+    }
+    const step = STEPS[event.key];
+    if (step === undefined) return;
+    event.preventDefault();
+    const visible = shown();
+    const next = visible[step(visible.indexOf(row), visible.length - 1)];
+    const nextTicket = next === undefined ? undefined : ticketOf(next);
+    if (next === undefined || nextTicket === undefined || next === row) return;
+    for (const other of rows) other.tabIndex = other === next ? 0 : -1;
+    next.focus();
+    onSelect(nextTicket);
+  });
 }

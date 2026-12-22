@@ -16,6 +16,8 @@ export interface TicketForm {
   ticket: number | null;
   /** Every control, off while a save runs. */
   controls: Array<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>;
+  /** The button that writes the ticket: the one control greyed while nothing can change, so what was typed stays editable. */
+  save: HTMLButtonElement;
   values(): TicketFormValues;
   /** Says why the form was not saved, right above its buttons; null clears it. */
   showProblem(text: string | null): void;
@@ -117,6 +119,7 @@ export function ticketForm(options: TicketFormOptions): TicketForm {
     el: card,
     ticket: ticket?.id.number ?? null,
     controls: [title, why, questions, ...need.inputs, ...checks.inputs, cancel, save],
+    save,
     values: () => ({
       title: title.value,
       whyItMatters: why.value,

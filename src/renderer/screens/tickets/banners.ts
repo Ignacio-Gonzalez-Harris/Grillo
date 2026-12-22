@@ -6,6 +6,7 @@
 import type { Ticket } from '../../../main/store/types';
 import { banner, button, type Content } from '../../theme/components';
 import { el } from '../map/view';
+import { lockControl } from './locks';
 import {
   noneRecordedWords,
   notSortedWords,
@@ -60,6 +61,12 @@ function hideButton(onHide: () => void): HTMLButtonElement {
   return hide;
 }
 
+/** A button that would change something, greyed with its reason while nothing can change. */
+function lockable(control: HTMLButtonElement, lockedBy: string | null): HTMLButtonElement {
+  if (lockedBy !== null) lockControl(control, lockedBy);
+  return control;
+}
+
 // ---------- Sorting by subject ----------
 
 export interface SortBannerOptions {
@@ -70,6 +77,8 @@ export interface SortBannerOptions {
   /** The person's own subjects. */
   mySubjects: readonly string[];
   busy: boolean;
+  /** The id of the line that says why nothing can change now; null while things can. */
+  lockedBy: string | null;
   /** Whether a free ticket fits the person's subjects, so "See the ones that fit me" has something to show. */
   fitsMe: boolean;
   onSort(): void;
@@ -88,7 +97,7 @@ export function sortBanner(options: SortBannerOptions): HTMLElement | null {
       const nobody = options.subjects.length === 0;
       const action = nobody
         ? button('Set my subjects', { small: true, onClick: options.onSetSubjects })
-        : button(SORT_LABEL, { small: true, disabled: options.busy, onClick: options.onSort });
+        : lockable(button(SORT_LABEL, { small: true, disabled: options.busy, onClick: options.onSort }), options.lockedBy);
       return banner({ tone: 'warn', message: said(notSortedWords(counts.open - counts.sorted, options.subjects)), actions: [action] });
     }
     case 'sorting':
@@ -113,6 +122,8 @@ export interface GithubBannerOptions {
   /** Whether its result is read and still shown. */
   resultShown: boolean;
   busy: boolean;
+  /** The id of the line that says why nothing can change now; null while things can. */
+  lockedBy: string | null;
   onRecord(): void;
   /** Opens the recording agent; null when its tab is gone. */
   onWatch: (() => void) | null;
@@ -151,7 +162,7 @@ export function githubBanners(options: GithubBannerOptions): HTMLElement[] {
   }
   const parts = given !== null && options.resultShown ? [resultBanner(options, given)] : [];
   if (view.waiting.length > 0) {
-    const record = button('Record them', { small: true, disabled: options.busy, onClick: options.onRecord });
+    const record = lockable(button('Record them', { small: true, disabled: options.busy, onClick: options.onRecord }), options.lockedBy);
     parts.push(banner({ tone: 'warn', message: said(waitingWords(view.waiting, view.project.members)), actions: [record] }));
   }
   return parts;

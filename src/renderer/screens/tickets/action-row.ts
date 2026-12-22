@@ -14,6 +14,7 @@ import { openConfirmBox, openMenu, openPopover, popoverHost, type OverlayHandle 
 import { el, note } from '../map/view';
 import { ANSWER_WAYS, type AnswerWay } from './answer-way';
 import { launchDetails, launchHint, launchState, runningHint, type Launch } from './launch/launch';
+import { changesNothing } from './locks';
 import { personWords } from './person-words';
 import { peopleToSendTo, sendPicker, type SendCandidate, type SendFacts } from './send-to';
 import { isMine } from './tickets-data';
@@ -195,7 +196,7 @@ function launchRow(options: ActionRowOptions, launch: Launch): HTMLElement[] {
 }
 
 function agentRow(options: ActionRowOptions, agent: AgentInfo, launch: Launch | null): HTMLElement[] {
-  const open = button(launch === null ? 'Open the interview' : 'Open its tab', { variant: 'primary', onClick: () => options.onOpenAgent(agent) });
+  const open = changesNothing(button(launch === null ? 'Open the interview' : 'Open its tab', { variant: 'primary', onClick: () => options.onOpenAgent(agent) }));
   const parts = [row(options.manage, [open])];
   if (launch !== null) return [...parts, runningHint(launch)];
   if (!agent.waiting) return parts;
