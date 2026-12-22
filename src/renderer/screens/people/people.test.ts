@@ -537,6 +537,20 @@ describe('closing and reopening the project', () => {
     expect(await runningTitles(grillo)).toEqual(['Task · Sample ticket']);
   });
 
+  it('opens no box when the person left the page while the numbers were read', async () => {
+    const { root, navigate, open } = await openWindow();
+    await open();
+    const control = named(settingsCard(root), 'Close project…');
+    await vi.waitFor(() => expect(control.disabled).toBe(false));
+
+    control.click();
+    navigate('home');
+
+    await vi.waitFor(() => expect(root.querySelector('.people-page')).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(theBox()).toBeNull();
+  });
+
   it('counts the open tickets with who holds them, and only the agents running in this project', async () => {
     const { id, root, store, grillo, open } = await openWindow();
     const made = [];

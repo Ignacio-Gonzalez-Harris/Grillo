@@ -105,7 +105,8 @@ export function closeRow({ project, store, grillo, changed }: CloseRowDeps): Clo
     working('Counting the open tickets and the running agents…');
     const read = await readClosingFacts(store, grillo, project);
     working(null);
-    if (facts.archived) return;
+    // The person left the page, or the project was closed meanwhile: no box over a page that no longer asked for it.
+    if (facts.archived || !el.isConnected) return;
     close.focus();
     openConfirmBox({
       title: `Close ${facts.name}?`,
