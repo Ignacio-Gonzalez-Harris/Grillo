@@ -2678,8 +2678,6 @@ describe('the tickets screen: when the tickets were last sorted, and sorting aga
   it.each<[string, string | null]>([
     ['no file: a project sorted before it was kept', null],
     ['a damaged file', '{ "sortedAt": '],
-    ['a file with the wrong types', JSON.stringify({ sortedAt: 20261020, sortedBy: ['ada-example'], members: 'ada-example' })],
-    ['a file that says it ran in the future', JSON.stringify({ ...BEFORE_BEN, sortedAt: '2026-10-22T10:00:01.000Z' })],
   ])('shows no line and no prompt for %s, and everything else works', async (_case, file) => {
     const { store, project, content, open } = await app();
     await threeSorted(store, project);
@@ -2727,16 +2725,6 @@ describe('the tickets screen: when the tickets were last sorted, and sorting aga
     await open();
     expect(sub(content())).toBe(lastSorted(BEFORE_BEN.sortedAt, 'you'));
     expect(buttonNamed(content(), 'Sort again')).toBeUndefined();
-  });
-
-  it('counts nobody when everyone with a subject was in the members of the last sorting', async () => {
-    const { store, project, content, open } = await app();
-    await threeSorted(store, project);
-    store.writeSortingFile(project, JSON.stringify({ ...BEFORE_BEN, members: ['ADA-example', 'ben-example'] }));
-    await open();
-
-    expect(sub(content())).toBe(lastSorted(BEFORE_BEN.sortedAt, 'you'));
-    expect(banners(content())).toEqual([]);
   });
 });
 

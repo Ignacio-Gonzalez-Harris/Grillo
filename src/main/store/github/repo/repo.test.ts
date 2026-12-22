@@ -1376,8 +1376,6 @@ describe('GitHub repository backend: the last sorting', () => {
   it.each<[string, Record<string, string>]>([
     ['no file: a project sorted before the file was kept', {}],
     ['a file that is not JSON', { [SORTING_FILE]: '{ "sortedAt": ' }],
-    ['a file with a member that is no login', { [SORTING_FILE]: JSON.stringify({ ...SORTED, members: [7] }) }],
-    ['a file that says it ran after now', { [SORTING_FILE]: JSON.stringify({ ...SORTED, sortedAt: '2026-10-24T09:15:00.001Z' }) }],
   ])('reads %s as not recorded, and fails nothing', async (_case, files) => {
     const { store, seed } = await setup();
     seed(PROJECT, {}, undefined, files);

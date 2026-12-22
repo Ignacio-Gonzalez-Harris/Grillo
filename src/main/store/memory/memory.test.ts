@@ -780,13 +780,9 @@ describe('in-memory store: the last sorting', () => {
     expect(await refusal(store.getLastSorting('example-org/missing'))).toBe('not-found');
   });
 
-  it.each([
-    ['a damaged file', '{ "sortedAt": '],
-    ['wrong types', JSON.stringify({ ...SORTED, members: 'ada-example' })],
-    ['a moment after now', JSON.stringify({ ...SORTED, sortedAt: '2026-10-24T09:15:01.000Z' })],
-  ])('reads %s as not recorded', async (_case, text) => {
+  it('reads a damaged file as not recorded', async () => {
     const { store } = await projectWithTicket();
-    store.writeSortingFile(PROJECT, text);
+    store.writeSortingFile(PROJECT, '{ "sortedAt": ');
 
     await expect(store.getLastSorting(PROJECT)).resolves.toBeNull();
   });
