@@ -4,6 +4,8 @@
  * Every colour, spacing, radius and size comes from theme/tokens.css.
  */
 .own-time { display: grid; gap: var(--space-5); align-content: start; }
+/* A slot with nothing in it now (the public warning, the notes) takes no gap. */
+.own-time > :empty { display: none; }
 .own-time .strong { font-weight: var(--font-weight-strong); }
 .own-time .m0 { margin: 0; }
 .own-time .fill { flex: 1; min-width: 0; }
@@ -29,6 +31,7 @@
 
 /* ---------- Answer fields ---------- */
 .own-time textarea { font: inherit; color: var(--color-text); background: var(--color-input-fill); border: var(--border-width) solid var(--color-input-border); border-radius: var(--radius-s); padding: var(--space-2) var(--space-3); min-height: var(--size-textarea-min); width: 100%; resize: vertical; }
+.own-time textarea[aria-invalid="true"] { border-color: var(--color-danger); }
 .own-time textarea:disabled { background: var(--color-disabled-fill); color: var(--color-text-disabled); }
 .own-time .file-input, .own-time [hidden] { display: none; }
 
@@ -37,6 +40,45 @@
 .own-time .note.warn { background: var(--color-warning-soft); }
 .own-time .note.err { background: var(--color-danger-soft); }
 .own-time .note.ok { background: var(--color-success-soft); }
+
+/* ---------- The form page: the question list and its footer on the left, the answers on the right ---------- */
+.own-time .split { display: grid; grid-template-columns: var(--size-list-column) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+.own-time .split > .card { position: sticky; top: var(--space-4); }
+.own-time .rows .grow { flex: 1; min-width: 0; }
+.own-time .q-list > li { align-items: center; }
+.own-time .q-list details { flex: 1; min-width: 0; }
+.own-time .q-list summary { font-weight: var(--font-weight-regular); }
+.own-time .q-list .recorded { display: grid; gap: var(--space-2); justify-items: start; padding-left: var(--space-4); }
+
+/* The footer that names the outcome before the press: each button with its consequence under it. */
+.own-time .finish { display: grid; gap: var(--space-1); padding-top: var(--space-3); border-top: var(--border-width) solid var(--color-divider); }
+.own-time .finish p { margin: 0; }
+.own-time .finish .btn { width: 100%; margin-top: var(--space-2); }
+
+/* The answers: one card per question; the answered ones are drawn smaller. */
+.own-time .answer-form { display: grid; gap: var(--space-4); }
+.own-time .question-card.later { padding: var(--space-4); }
+.own-time .question-card.later .question { font-size: var(--font-size-l); }
+.own-time .field { display: grid; gap: var(--space-1); font-weight: var(--font-weight-strong); color: var(--color-text); }
+.own-time .field[hidden] { display: none; }
+/* "Saving…", "Saved 10:42", "Not saved": always words, colour only supports them. */
+.own-time .save-status { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--color-text-muted); }
+.own-time .save-status.ok { color: var(--color-success-text); }
+.own-time .save-status.err { color: var(--color-danger-text); }
+
+/* A ticket that cannot be answered here: what it is, its answers to read, the ways on. */
+.own-time .outcome > p, .own-time .outcome > .answer-list { max-width: var(--size-doc-measure); }
+.own-time .answer-list { display: grid; gap: var(--space-1); margin: 0; }
+.own-time .answer-list dt { color: var(--color-text-muted); margin-top: var(--space-2); }
+.own-time .answer-list dt:first-child { margin-top: 0; }
+.own-time .answer-list dd { margin: 0; }
+
+/* ---------- Phone width (breakpoint-narrow in tokens.css) ---------- */
+@media (max-width: 760px) {
+  .own-time .split { grid-template-columns: minmax(0, 1fr); }
+  .own-time .split > .card { position: static; }
+  .own-time .rows .grow { flex-basis: 100%; }
+}
 
 /*
  * On the agent tab of an agent this screen started (the prototype's `.split.rev`): the ticket's heading row sits in the

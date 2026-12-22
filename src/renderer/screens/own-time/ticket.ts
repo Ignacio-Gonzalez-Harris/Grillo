@@ -5,7 +5,7 @@
  * Store results are checked before they are drawn. Anything Grillo cannot read is refused with one `StoreError`
  * (`backend`), the only error the screen handles; it shows that error's message.
  */
-import type { Answer, Member, ProjectId, Ticket, TicketId } from '../../../main/store/types';
+import type { Answer, Member, ProjectId, Source, Ticket, TicketId } from '../../../main/store/types';
 import type { NewDecision, Store } from '../../../main/store/store';
 import { StoreError } from '../../../shared/store';
 
@@ -136,7 +136,45 @@ export async function saveAnswer(
   view: TicketView,
   code: string,
   text: string,
-  { now = () => new Date() }: SaveAnswerOptions = {},
+  options: SaveAnswerOptions = {},
+): Promise<void> {
+  await recordAnswer(store, view, code, text, false, options);
+}
+
+/** Where the own-time form says an answer typed on this ticket came from. */
+const formOn = (id: TicketId): string => `Grillo, own-time form on ticket #${id.number}`;
+
+/**
+ * The own-time source an earlier, failed save on this ticket already wrote with these words, by this member, that no
+ * answer cites: the save stopped between its source and its answer. Null when there is none.
+ */
+async function sourceLeftBehind(store: Store, view: TicketView, words: string): Promise<string | null> {
+  const { id } = view.ticket;
+  const [sources, answers]: unknown[] = await Promise.all([store.listSources(id.project), store.listAnswers(id)]);
+  if (!Array.isArray(sources)) unreadable(`the sources of ${id.project}`);
+  if (!Array.isArray(answers)) unreadable(`the answers of ticket ${id.number}`);
+  const cited = new Set(answers.filter(isAnswer).flatMap((answer) => (Array.isArray(answer.sources) ? answer.sources : [])));
+  const left = sources.find(
+    (source: Partial<Source> | null) =>
+      typeof source === 'object' &&
+      source !== null &&
+      isText(source.code) &&
+      source.kind === 'own-time-answer' &&
+      source.who === speaker(view.member) &&
+      source.where === formOn(id) &&
+      source.text === words &&
+      !cited.has(source.code),
+  ) as Source | undefined;
+  return left?.code ?? null;
+}
+
+async function recordAnswer(
+  store: Store,
+  view: TicketView,
+  code: string,
+  text: string,
+  reuseLeftBehind: boolean,
+  { now = () => new Date() }: SaveAnswerOptions,
 ): Promise<void> {
   const words = text.trim();
   const question = view.questions.find((candidate) => candidate.code === code);
@@ -144,15 +182,47 @@ export async function saveAnswer(
   if (words === '') throw new StoreError('invalid', 'Write an answer before saving it.');
 
   const { id } = view.ticket;
-  const source = await store.createSource(id.project, {
-    kind: 'own-time-answer',
-    who: speaker(view.member),
-    when: now().toISOString(),
-    where: `Grillo, own-time form on ticket #${id.number}`,
-    text: words,
-  });
-  await store.createAnswer(id, { question: code, text: words, sources: [source.code], via: null, fromComment: null });
+  const leftBehind = reuseLeftBehind ? await sourceLeftBehind(store, view, words) : null;
+  const sourceCode =
+    leftBehind ??
+    (
+      await store.createSource(id.project, {
+        kind: 'own-time-answer',
+        who: speaker(view.member),
+        when: now().toISOString(),
+        where: formOn(id),
+        text: words,
+      })
+    ).code;
+  await store.createAnswer(id, { question: code, text: words, sources: [sourceCode], via: null, fromComment: null });
   if (question.answer) await store.deleteAnswer(id, question.answer.id);
+}
+
+/**
+ * Saves an answer again after a save that failed, or whose outcome was not read back. It reads the store first: when
+ * the latest answer to the question already has these words, the earlier try got through, so nothing is written a
+ * second time; only the answer it was to replace (`replaced`) is deleted, if it is still there. Otherwise it saves as
+ * `saveAnswer` does, over the answer on record now, citing the source an earlier try left behind with these words
+ * instead of writing a second one.
+ */
+export async function saveAnswerAgain(
+  store: Store,
+  id: TicketId,
+  code: string,
+  text: string,
+  replaced: string | null,
+  options: SaveAnswerOptions = {},
+): Promise<void> {
+  const view = await readTicketView(store, id);
+  const onRecord = view.questions.find((question) => question.code === code)?.answer ?? null;
+  if (onRecord === null || onRecord.text.trim() !== text.trim()) {
+    await recordAnswer(store, view, code, text, true, options);
+    return;
+  }
+  if (replaced === null || replaced === onRecord.id) return;
+  const answers: unknown = await store.listAnswers(id);
+  if (!Array.isArray(answers)) unreadable(`the answers of ticket ${id.number}`);
+  if (answers.some((answer) => isAnswer(answer) && answer.id === replaced)) await store.deleteAnswer(id, replaced);
 }
 
 export type DoneResult =

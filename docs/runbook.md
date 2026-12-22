@@ -1232,33 +1232,59 @@ hand.
 
 ## Own-time answering
 
-Answer a ticket on your own, with a grilling agent or in a form, then press **Done**. The screen opens on one ticket
-(the Tickets screen's "Answer now" opens it when that screen lands); a ticket in the pool is taken for you as it
-opens. A closed ticket, or one someone else holds, is shown with the reason and is left as it is.
+Answer a ticket on your own, in a form or in an interview with a grilling agent, then leave it one of three named
+ways. The page opens on one ticket (the Tickets screen's "Answer now" opens it); a ticket in the pool is taken for you
+as it opens, also when it waits for another ticket. It sits under Tickets in the navigation row and starts with
+**← My tickets**, the ticket's title, the switch **Interview | Form**, and one line on who can read the answers
+("Ben Example and you can read each answer as soon as it is saved", from the members list). On a project anyone can
+read, a warning ("Anyone on the internet can read your answers…") stays on the page in every state instead; when
+Grillo cannot check, a warning says to write as if anyone could.
 
-- **In a form:** type under a question and press **Save answer**. Your words are saved word for word as an
-  own-time source (`S<n>`, "Grillo, own-time form on ticket #<n>"), then as the answer citing it, and the question
-  turns "Answered". **Edit** changes an answer the same way: the new answer is saved first, then the old one is
-  deleted. The earlier source stays as a record of what was said: sources are only ever added, never changed or
-  deleted. A save that fails says why and keeps what you typed.
-- **With a grilling agent:** starts `/grillo-answer <ticket>` in the project folder and opens its tab: the ticket's
-  heading above the terminal, the questions with their answered state in the column on its right. They refresh when the agent goes
+- **About this ticket** (folded card): why it matters, how it came to you (taken by you or sent by someone, and
+  when, from GitHub's record), and what it waits for (each ticket by title, still open or settled). A ticket that
+  waits can be answered like any other.
+- **The form has no Save button.** Type under a question and leave its box: "Saving…", then "Saved 10:42", and the
+  question turns "Answered"; the cursor moves to the next question still to answer. **Ctrl+Enter** saves and moves on
+  at once. Your words are saved word for word as an own-time source (`S<n>`, "Grillo, own-time form on ticket
+  #<n>"), then as the answer citing it. **Change this answer** opens the box again; the answer on record stays until
+  the new one is saved when you leave the box (new answer first, then the old one deleted); **Cancel the change**
+  keeps it and writes nothing. Leaving a box without changing its words, or leaving it empty, writes nothing:
+  every save adds a source, and sources are only ever added, never changed or deleted.
+- **Words not yet saved are kept on this laptop** (`unsavedAnswers` in the settings file, by project, ticket and
+  question; never shared with another laptop) and shown again when you come back; they are cleared once saved.
+- **A failed save** keeps the words in the box and on this laptop, marks the question "Not saved", and shows an
+  error card that says why (offline, signed out of GitHub, no write access, archived project) with **Try again** and
+  the tool's own words under Technical details. Until it is saved, **Finish ticket** and **Hand back** are blocked
+  with "Save question 2 first"; **Continue later** still works. Try again reads the store first, so an answer whose
+  first try got through is never written twice. A page opened while a save of its ticket is still running waits
+  for it.
+- **The footer names the outcome.** With questions open: **Continue later** (back to your tickets; the ticket stays
+  with you and nothing is written) and **Hand back with N open questions** (the ticket is free again for anyone; your
+  answers stay). With every question answered: **Finish ticket**, which writes the ticket's decision, then closes it,
+  so its line shows under Settled on the map ("All questions answered… its decision is on the map"). The decision has
+  one line per question (`<question code>: <answer>`, in question order), a gist of each answer's first line joined
+  with `; ` (cut to 160 characters, ending in `…`), and the answers' sources, each once. A ticket that already has a
+  decision gets no second one. When closing it leaves no open ticket and no fog, Grillo starts the PRD writer
+  (`/grillo-prd`) in a new tab. Both buttons first save any box still being typed in; when that answers every
+  question, Hand back does nothing and the footer offers Finish ticket instead.
+- **Plain states:** "Loading the questions of this ticket…"; no ticket chosen ("No ticket is open here", with **Go
+  to my tickets**); a ticket with someone else ("… is answering this ticket now", its answers, **Read the ticket**,
+  **Back to my tickets**); a settled ticket, closed with every question answered ("This ticket is settled", its
+  answers, **Back to my tickets**, **See the decision on the map**); a ticket closed with questions still open or as a
+  duplicate ("This ticket is closed", its answers, **Back to my tickets** only). None of them has a box to type in, and none changes the ticket.
+- **Interview** starts `/grillo-answer <ticket>` in the project folder and opens its tab: the ticket's heading above
+  the terminal, the questions with their answered state in the column on its right. They refresh when the agent goes
   quiet and when you come back to the tab. Pressing it again opens the agent already answering that ticket.
   **In a form** goes back to the form; the agent keeps running.
 - **A transcript for the ticket** (Granola, Teams, a file): in the agent's tab press **Import a transcript (paste or
   upload)**, paste it or press **Upload transcript file**, then **Use it**. Grillo types the transcript into the
   agent with `use it` on its last line, then Enter; the agent takes the answers from it (treated as Listen without
   the recording).
-- **Done:** in the form, every question answered first writes the ticket's decision, then closes the ticket, so its
-  line shows under Settled on the map ("All questions answered… its decision is on the map"). The decision has one
-  line per question (`<question code>: <answer>`, in question order), a gist of each answer's first line joined
-  with `; ` (cut to 160 characters, ending in `…`), and the answers' sources, each once. A ticket that already has a
-  decision gets no second one. Questions still open return it to the pool, unlocked, with the open ones listed. When closing it leaves no open ticket and no fog,
-  Grillo starts the PRD writer (`/grillo-prd`) in a new tab. With an agent, Done only types `done`: the agent
-  closes or releases the ticket and starts the PRD writer itself, and the panel shows the outcome once it has.
-  The form's Done does the same while the agent it started for that ticket is still answering it, so the ticket
-  is never closed twice. An agent that was sent `done` stops counting once its outcome shows or once you take the
-  ticket back: the form's Done then closes or releases it, and "With a grilling agent" starts a new agent.
+- **Done with an agent:** in the agent's tab, Done only types `done`: the agent closes or releases the ticket and
+  starts the PRD writer itself, and the panel shows the outcome once it has. The form's Finish ticket and Hand back
+  do the same while the agent it started for that ticket is still answering it, so the ticket is never closed
+  twice. An agent that was sent `done` stops counting once its outcome shows or once you take the ticket back: the
+  form then closes or releases it itself, and Interview starts a new agent.
 - **Developers:** the screen's id is `own-time`, opened with `{ project: '<owner>/<repo>', ticket: '<number>' }`.
   `npx vitest run src/renderer/screens/own-time` runs its tests against the in-memory store and fake terminals.
 

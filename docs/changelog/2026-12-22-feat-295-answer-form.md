@@ -1,0 +1,1 @@
+Answering a ticket in a form now saves each answer by itself, keeps unsaved words on the laptop, and ends with Finish ticket, Continue later or Hand back, so nothing typed is lost and nothing is written twice.
