@@ -1,0 +1,48 @@
+{
+  "run_id": "Grillo-20261222-121430-5d0f",
+  "issue": 342,
+  "title": "Grillo keeps a list of what each agent changed",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T12:14:30Z",
+  "finished_at": "2026-12-22T12:34:52Z",
+  "outcome": "merged",
+  "pr": 417,
+  "summary": "Grillo keeps, on this laptop only, a list of what each agent reported it changed: the skill adds one JSON line per change under .git/grillo-agents/<agent id>/changes, main reads and checks it when the agent goes quiet, offers it as agent-changes:list and :changed, and deletes it when the agent leaves the agent list.",
+  "agents": [
+    {
+      "name": "dev-342",
+      "model": "opus",
+      "tokens_total": 258190,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-342-r1",
+      "model": "opus",
+      "tokens_total": 168073,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 822,
+    "review_seconds": 342,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [
+    "Two backslashes in a row lose one on the way from Node to Git Bash on Windows: a skill writing JSON through printf escapes backslash as \\u005c and the single quote as \\u0027."
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "resources/skills/grillo-answer/",
+      "what": "The interview skill now writes change lines through record-answer.md, but its own fixtures show no changes file, so nothing proves that step for it.",
+      "why": "A later story's change card or undo could miss answers recorded in interviews without a failing test.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "run_id": "Grillo-20261222-121430-5d0f",
+  "issue": 342,
+  "title": "Grillo keeps a list of what each agent changed",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 417,
+  "merged_at": "2026-12-22T12:34:44Z",
+  "merge_commit": "6da39c8a4899893c6f21ddf4020651d9689084e4",
+  "seam": "src/main/features/agent-changes/",
+  "story": "Grillo now keeps, on this laptop only, a list of what each agent reported it changed: saved sources, opened tickets, recorded or changed answers, added questions and fog lines. The agent's skill adds one line per change to a file inside the project's .git folder; Grillo reads it when the agent goes quiet and deletes it when the agent is closed. Nothing on screen shows the list yet; the change card and undo stories will.",
+  "checks": [],
+  "no_qa_reason": "No screen or command a person can drive: the list is only offered to the window over IPC, and the card that shows it is another story."
+}
