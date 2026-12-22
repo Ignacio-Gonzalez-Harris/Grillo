@@ -588,7 +588,22 @@ your list. With no ticket yet it says the interview agent has not built the map.
   project. Reopen it to add or sort tickets."
 
 - **The summary line** above the list says "3 with you · 3 you could take · 12 of 30 settled". The total leaves out
-  tickets left out of scope and merged ones; these numbers are the same as on Home and on the Tickets pill.
+  tickets left out of scope and merged ones; these numbers are the same as on Home and on the Tickets pill. Each part
+  is a button: pressing it shows only the tickets it counts (pressing "12 of 30 settled" also unfolds Settled), and
+  pressing it again shows every ticket. The line keeps counting the whole list while it narrows.
+- **Filters** sit under the search: **Subject**, **Who** and **Needs** each open a list to tick any number of values
+  in, and **Waiting on another ticket** is on or off. Subject lists each subject with whose it is, then "Open to
+  anyone" and "Not sorted yet"; Who lists Me, each person by name, and Nobody (who has the ticket now); Needs lists
+  Answers from people, Research, A prototype and A task done. A chip with values reads "Subject: legal, privacy".
+  Values of one filter add up (legal or privacy); filters together narrow (Carla's tickets on legal). Waiting shows
+  every open ticket whose blocker is still open, whoever has it. While a filter is on, a line under the chips says
+  "Showing 11 of 80 tickets" (tickets in scope, as the summary counts them) with **Clear filters**; groups with
+  nothing to show are left out and the rest are unfolded. A filter that hides the open ticket leaves it open on the
+  right. Filters last while you stay on the page, through every re-read of the list, and are never stored.
+- **Opening Tickets already filtered** (developers: what a link from another page passes): `who` (`me`, a login or
+  `nobody`), `subject` (names separated by commas), `needs` (`grilling`, `research`, `prototype`, `task`, separated
+  by commas), `waiting=1`, and `settled=1`, which unfolds Settled without filtering. Unknown values are ignored. With a
+  filter on and no ticket asked for, the first ticket the filtered list shows opens.
 - **Your list** comes in counted groups, in this order: **With you**, **Free, fits your subjects** (nobody has it, and
   it carries one of your subjects or is open to anyone; a line under the heading names your subjects), **With other
   people**, **Free, other subjects** (an open ticket not sorted yet sits here, marked "Not sorted yet"), **Waiting on

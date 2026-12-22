@@ -350,6 +350,11 @@ export interface MenuOptions extends HangingOptions {
   /** What the menu is, read out by a screen reader: "More actions". */
   name: string;
   items: MenuItem[];
+  /**
+   * Any number of choices can be ticked, as a filter's values: a press flips the choice's tick and runs it, and the menu
+   * stays open for the next one. Without it the menu closes on a pick.
+   */
+  multiple?: boolean;
 }
 
 /** Where each key moves focus from choice `at`; `at` is -1 when focus is on the menu itself, not on a choice. */
@@ -371,16 +376,23 @@ function menuWords({ label, text, checked }: MenuItem): Content {
 /**
  * Opens a menu under its control, with focus on the value chosen now, else on the first choice (on the menu when every choice is off). The arrow keys move round the choices, Home and End
  * jump to the ends; Escape closes it and Tab closes it and goes on. Picking a choice closes the menu and gives focus back
- * to the opener before the choice runs, so a confirm box the choice opens returns there too.
+ * to the opener before the choice runs, so a confirm box the choice opens returns there too; a `multiple` menu stays open.
  */
 export function openMenu(opener: HTMLElement, options: MenuOptions): OverlayHandle<HTMLUListElement> {
+  const { multiple = false } = options;
   const items = options.items.map((choice) => {
-    const { danger, disabled, onSelect, checked } = choice;
+    const { danger, disabled, onSelect } = choice;
+    let checked = multiple ? (choice.checked ?? false) : choice.checked;
     const item = plainButton([danger && 'danger'], menuWords(choice), () => {
-      handle.close();
+      if (multiple) {
+        checked = !checked;
+        item.setAttribute('aria-checked', String(checked));
+        item.replaceChildren(...menuWords({ ...choice, checked }));
+      } else handle.close();
       onSelect();
     });
-    item.setAttribute('role', checked === undefined ? 'menuitem' : 'menuitemradio');
+    const oneOf = checked === undefined ? 'menuitem' : 'menuitemradio';
+    item.setAttribute('role', multiple ? 'menuitemcheckbox' : oneOf);
     if (checked !== undefined) item.setAttribute('aria-checked', String(checked));
     item.tabIndex = -1;
     item.disabled = disabled ?? false;

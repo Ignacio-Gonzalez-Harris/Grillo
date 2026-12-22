@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Ticket } from '../../../main/store/types';
 import { personOr, personWords } from './person-words';
-import { fitsNote, rowFacts, summaryLine } from './row-words';
+import { fitsNote, rowFacts, summaryParts } from './row-words';
 import { BEN, CARLA, daysBefore, ME, sampleMember, sampleTicket, sampleView } from './sample-list';
 import { groupTickets, type GroupId } from './ticket-groups';
 
@@ -19,7 +19,11 @@ function factsOf(group: GroupId, extra: Partial<Ticket>): string[] {
 
 describe('the summary line', () => {
   it('says how many are with you, how many you could take and how many are settled', () => {
-    expect(summaryLine(groupTickets(sample))).toBe('3 with you · 3 you could take · 12 of 30 settled');
+    expect(summaryParts(groupTickets(sample))).toEqual([
+      ['mine', '3 with you'],
+      ['freeFits', '3 you could take'],
+      ['settled', '12 of 30 settled'],
+    ]);
   });
 });
 
