@@ -6,6 +6,7 @@ import type { Login, Member, Person, ProjectId } from '../../../main/store/types
 import { MINUTE_MS } from '../../app/ago';
 import { calendarDate, NOT_RECORDED, wordedDate } from '../../project-summary/dates';
 import { sameLogin } from '../tickets/tickets-data';
+import type { ClosingFacts, ClosingFailure, TicketCount } from './closing';
 import type { PeopleFacts, PlaceFacts } from './read';
 
 const allOf = new Intl.ListFormat('en-GB', { type: 'conjunction' });
@@ -106,6 +107,113 @@ export function alreadyLines(already: readonly Member[], me: Login): string[] {
     ...(joined.length > 0 ? [`${namesOf(joined)} ${isOrAre(joined.length)} already in this project.`] : []),
     ...(invited.length > 0 ? [`${namesOf(invited)} ${isOrAre(invited.length)} already invited, but not joined yet.`] : []),
   ];
+}
+
+// ---------- Closing and reopening ----------
+
+type Verb = 'close' | 'reopen';
+
+/**
+ * Who can close and reopen (decision record for the UX redesign, section 9): the owner of a personal-account project,
+ * named; the admins of an organisation project, named only when GitHub returns them; otherwise "an admin of (project)".
+ */
+interface Deciders {
+  /** Why someone else may not: "Only Raj Example can close it." */
+  only(verb: Verb): string;
+  /** "Raj Example can reopen it at any time." */
+  reopeners: string;
+  /** The label of the button that copies a message for them. */
+  ask: string;
+}
+
+function decidersOf({ name, me }: PeopleFacts, place: PlaceFacts | null): Deciders {
+  const managers = place?.managers ?? [];
+  const [first] = managers;
+  if (place?.personal === true && managers.length === 1 && first) {
+    const owner = nameOf(first);
+    return {
+      only: (verb) => `Only ${owner} can ${verb} it.`,
+      reopeners: `${sameLogin(first.login, me.login) ? 'You' : owner} can reopen it at any time.`,
+      ask: `Copy a message for ${owner}`,
+    };
+  }
+  const anAdmin = `an admin of ${name}`;
+  const named = place?.personal === false && managers.length > 0 ? `: ${namesOf(managers)}` : '';
+  return {
+    only: (verb) => `Only ${anAdmin} can ${verb} it${named}.`,
+    reopeners: `An admin of ${name} can reopen it at any time${named}.`,
+    ask: named !== '' && managers.length === 1 && first ? `Copy a message for ${nameOf(first)}` : 'Copy a message for an admin',
+  };
+}
+
+export type CloseAccess =
+  | { state: 'allowed' }
+  /** `ask` is the label of the button that copies `message`, which names no person. */
+  | { state: 'blocked'; reason: string; ask: string; message: string }
+  /** GitHub did not say whether the person may. */
+  | { state: 'unknown'; reason: string };
+
+/** Whether the person may close the project, or reopen it once it is closed; closing and reopening need admin access. */
+export function closeAccessOf(facts: PeopleFacts, place: PlaceFacts | null): CloseAccess {
+  const verb: Verb = facts.archived ? 'reopen' : 'close';
+  if (typeof facts.permission === 'object') return { state: 'unknown', reason: `Grillo could not check on GitHub whether you may ${verb} this project.` };
+  if (facts.permission === 'admin') return { state: 'allowed' };
+  const { only, ask } = decidersOf(facts, place);
+  return { state: 'blocked', reason: only(verb), ask, message: `Please ${verb} our Grillo project, ${facts.name}.` };
+}
+
+/** What the row of Project settings says about closing, or about reopening once closed. No name and no date: neither is stored. */
+export function closeRowWords(facts: PeopleFacts, place: PlaceFacts | null): string {
+  const { reopeners } = decidersOf(facts, place);
+  if (!facts.archived) return `For when the PRD is finished. Everyone can still read everything; nobody can answer or change anything. ${reopeners}`;
+  const access = closeAccessOf(facts, place);
+  const message = access.state === 'blocked' ? ` The message reads: “${access.message}”` : '';
+  return `Closed. Reopening lets everyone answer and change things again; nothing was lost while it was closed. ${reopeners}${message}`;
+}
+
+const ticketsOf = (count: number): string => (count === 1 ? '1 ticket' : `${count} tickets`);
+
+/** "6 tickets are still open: 2 with Ben Example and 4 not taken yet." A count that could not be read gives no number. */
+export function ticketsLine(tickets: TicketCount | null, members: readonly Member[]): string {
+  if (tickets === null) return 'Grillo could not count the open tickets.';
+  const { total, open, held } = tickets;
+  if (total === 0) return 'There are no tickets yet.';
+  if (open === 0) return total === 1 ? 'The only ticket is settled.' : `All ${total} tickets are settled.`;
+  const still = `${ticketsOf(open)} ${isOrAre(open)} still open`;
+  if (held.length === 0) return `${still}.`;
+  const holderName = (login: Login): string => nameOf(members.find((member) => sameLogin(member.login, login)) ?? { login, name: null });
+  const free = open - held.reduce((sum, { count }) => sum + count, 0);
+  const parts = [...held.map(({ login, count }) => `${count} with ${holderName(login)}`), ...(free > 0 ? [`${free} not taken yet`] : [])];
+  return `${still}: ${allOf.format(parts)}.`;
+}
+
+export function agentsLine(running: number | null): string {
+  if (running === null) return 'Grillo could not read which agents are running in this project.';
+  if (running === 0) return 'No agent is running.';
+  return running === 1 ? '1 agent is running in this project. Closing stops it first.' : `${running} agents are running in this project. Closing stops them first.`;
+}
+
+/** The points of the confirm box, from what was read when it opened. */
+export function closePoints(facts: PeopleFacts, place: PlaceFacts | null, read: ClosingFacts): string[] {
+  return [
+    'Nobody can answer, change or add anything until it is reopened.',
+    ticketsLine(read.tickets, facts.members),
+    agentsLine(read.agents?.length ?? null),
+    'Everything stays readable.',
+    decidersOf(facts, place).reopeners,
+  ];
+}
+
+const agentsOf = (count: number): string => (count === 1 ? 'agent' : 'agents');
+
+/** What the error card says after a close that did not go through: the project is still open, and what became of its agents. */
+export function closingFailedWords({ stage, stopped, running }: ClosingFailure): string {
+  if (stage === 'close') {
+    if (stopped === 0) return 'Grillo could not close the project. It is still open.';
+    return `Grillo could not close the project. It is still open, and ${stopped === 1 ? 'its agent was' : `its ${stopped} agents were`} stopped.`;
+  }
+  if (running === null) return 'Grillo could not read which agents are running in this project, so it did not close it. The project is still open, and no agent was stopped.';
+  return `Grillo could not stop every agent running in this project, so it did not close it. The project is still open; ${stopped} of its ${running} ${agentsOf(running)} ${stopped === 1 ? 'was' : 'were'} stopped.`;
 }
 
 // ---------- Project settings ----------

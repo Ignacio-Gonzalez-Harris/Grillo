@@ -26,6 +26,7 @@ export function mount(el: HTMLElement, params: ScreenParams, shell: ShellContext
     loader: summaryLoaderFor(grillo, project),
     navigate: shell.navigate,
     clearPill: () => shell.setNavPill?.(project, null),
+    projectChanged: shell.projectChanged,
   });
 }
 

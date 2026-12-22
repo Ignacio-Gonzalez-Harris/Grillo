@@ -92,6 +92,17 @@ describe('the confirm box', () => {
     ]);
   });
 
+  it('lists several consequences one item each, and the list describes the box', () => {
+    page();
+    const box = openConfirmBox(confirmOptions({ text: { points: ['Nobody can change anything.', 'No agent is running.'] } }));
+
+    const modal = box.root.querySelector('.modal') as HTMLElement;
+    const described = document.getElementById(modal.getAttribute('aria-describedby') ?? '');
+    expect(described?.tagName).toBe('UL');
+    expect([...(described?.querySelectorAll('li') ?? [])].map((item) => item.textContent)).toEqual(['Nobody can change anything.', 'No agent is running.']);
+    expect(modal.querySelector('p')).toBeNull();
+  });
+
   it('moves focus into the box, onto Cancel, and Tab and Shift+Tab never leave it', () => {
     const { opener } = page();
     const box = confirmFrom(opener);

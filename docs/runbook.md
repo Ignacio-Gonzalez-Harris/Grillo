@@ -60,7 +60,7 @@ and the screen below it.
 - **A closed project** shows one banner under the header on every page: "This project is closed. Everyone in it can
   still read everything. Nothing can be changed until it is reopened." A member with admin rights gets **Reopen
   project**, which reopens it at once and loads the open page again; everyone else reads "Only an admin of <project> can reopen it." A refused
-  reopen says why in the banner. After a project is closed or reopened (here or on the Map), the header's pill reads
+  reopen says why in the banner. After a project is closed or reopened (here or on People), the header's pill reads
   it again, so it never says "Private" for a closed project.
 - **A change waiting for approval** shows an amber banner under the header (see Saves to a protected main, below).
   Each banner is read out once by a screen reader; the recording band's clock is never read out.
@@ -533,7 +533,8 @@ the project stands. It reads GitHub when it opens, on **Refresh**, and when an a
 ## People
 
 The last page of a project's navigation row: who is in the project, your own role and subjects, inviting someone later,
-and the project's settings to read. Nobody can be removed here, and nothing says how long an invitation lasts.
+the project's settings to read, and closing or reopening the project. Nobody can be removed here, and nothing says how
+long an invitation lasts.
 
 - **People in this project** lists everyone with their real name (point at it for the GitHub name), what they do and
   their subjects. The last column says "Created it on 20 Oct 2026", "Joined 21 Oct 2026" or "Invited 3 days ago". A
@@ -548,7 +549,23 @@ and the project's settings to read. Nobody can be removed here, and nothing says
   when GitHub gives them. When GitHub cannot say, the button is off until **Check again** works.
 - **Project settings** says who can see the project and where it is kept. The address on GitHub, with **Copy**, is under
   Technical details. **Change the sections…** opens the PRD sections editor.
-- **A closed project** can be read; editing, inviting and the sections are off, each with its reason.
+- **Close project…** (the last row of Project settings) asks first, in one box over the page: "Close (project)?" with
+  what really happens, read when the box opens: nobody can change anything until it is reopened, how many tickets are
+  still open and with whom ("6 tickets are still open: 2 with Ada Example and 4 not taken yet", or "All 30 tickets
+  are settled"), how many agents run in this project and that closing stops them first ("No agent is running"
+  otherwise), that everything stays readable, and who can reopen it. A count Grillo could not read says so, never a
+  number. **Keep it open** has the focus; it and Escape only close the box. The red **Close project** first stops
+  every agent running in this project's folder, a meeting's agent included (never another project's), then closes
+  the project. When the close fails after that, one error card says the project is still open and its agents were
+  stopped, with **Try again**.
+- **A closed project** can be read; editing, inviting and the sections are off, each with its reason. The last row
+  reads "Reopen the project" (no name and no date: neither is stored) and **Reopen project** reopens it at once, with
+  no question. The page never says "archive".
+- **Who can close and reopen:** an admin of the repository on GitHub. For anyone else the button is off with who can:
+  "Only (owner) can close it." in a personal-account project, the admins' names in an organisation project when GitHub
+  gives them, otherwise "Only an admin of (project) can close it." Beside it, **Copy a message for (name)** (or "for an
+  admin") copies "Please close our Grillo project, (project)." When GitHub did not answer whether you may, the button
+  is off with "Grillo could not check on GitHub whether you may close this project."
 - **Opening the page counts as seeing who joined:** the pill of the People item clears, and Home's reading no longer
   counts them as new. This is kept per laptop, in `settings.json` under `membersSeen`.
 
@@ -612,10 +629,9 @@ its map."
 - **Map done:** when a close or merge from this screen leaves no open ticket and no fog, Grillo starts the PRD writer
   (a grilling agent typing `/grillo-prd`) and says so, with buttons to open it and the PRD tab.
 - **Sources** lists every source with its code, kind, who, the day and where; **Open** shows its full text.
-- **Close project** asks first, in a card inside the Project card: "Close this project? It becomes read-only; you
-  can reopen it." **Close project** there archives the repository; **Cancel** changes nothing. The map then shows
-  "archived", greys out every change, and **Reopen** unarchives it in one click. Both need repository admin rights;
-  without them the button is greyed out with the reason.
+- **Closing and reopening** the project are on People, under Project settings; the map has no Close or Reopen
+  control. A closed project's map stays readable and greys out every change; the banner under the header says it is
+  closed.
 
 ### The tickets screen
 

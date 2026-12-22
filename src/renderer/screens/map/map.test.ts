@@ -480,85 +480,50 @@ describe('the map screen: map done', () => {
     expect(text(content().querySelector('.empty-screen'))).toBe('PRD is not built yet.');
   });
 
-  it('an archived project shows that it is archived, not that its map is done', async () => {
+  it('a closed project does not say that its map is done; the shell banner says it is closed', async () => {
     const { store, project, content, open } = await app({ noFog: true });
     const one = await store.createTicket(project, ticketInput('Sample ticket 1'));
     await store.closeTicket(one.id);
     await store.archiveProject(project);
     await open();
 
-    expect(text(content().querySelector('.note.warn span'))).toBe(
-      'The repository is archived: everything stays readable and nothing can change.',
-    );
     expect(content().querySelector('.note.ok')).toBeNull();
+    expect(content().querySelector('.note.warn')).toBeNull();
+    await vi.waitFor(() => expect(text(document.querySelector('.closed-banner .banner strong'))).toBe('This project is closed.'));
   });
 });
 
-describe('the map screen: closing and reopening the project', () => {
-  it('Close project asks first, and Cancel leaves the project open', async () => {
-    const { store, project, content, open } = await app();
+describe('the map screen: closing and reopening live on People', () => {
+  it.each([
+    ['an admin', {}],
+    ['a member with write access only', { writeOnly: true }],
+  ])('shows %s no Close or Reopen control on an open project', async (_who, setup: Setup) => {
+    const { store, project, content, open } = await app(setup);
     await sampleTickets(store, project);
     await open();
 
-    await click(card(content(), 'Project') as HTMLElement, 'Close project');
-
-    const confirmation = theDialog(content());
-    expect(confirmation.closest('.card:not([role="dialog"])')).toBe(card(content(), 'Project'));
-    expect(text(confirmation.querySelector('h4'))).toBe('Close this project?');
-    expect(text(confirmation.querySelector('p'))).toBe('It becomes read-only; you can reopen it.');
-    expect(buttonNamed(confirmation, 'Close project')?.classList.contains('danger')).toBe(true);
-    expect((await store.getProject(project)).archived).toBe(false);
-
-    await click(confirmation, 'Cancel');
-
-    expect(theDialog(content())).toBeNull();
-    expect((await store.getProject(project)).archived).toBe(false);
-    expect(content().querySelector('.note.warn')).toBeNull();
+    expect(ticketTitles(content())).toHaveLength(4);
+    expect(card(content(), 'Project')).toBeUndefined();
+    expect(buttonNamed(content(), 'Close project')).toBeUndefined();
+    expect(buttonNamed(content(), 'Reopen')).toBeUndefined();
   });
 
-  it('Close project archives the repository once confirmed; the archived map is readable, nothing changes, and Reopen unarchives it', async () => {
+  it('keeps a closed map readable with every change greyed out, and offers no Reopen on it', async () => {
     const { store, project, content, open } = await app();
     await sampleTickets(store, project);
+    await store.archiveProject(project);
     await open();
 
-    expect(text(card(content(), 'Project')?.querySelector('.small.muted'))).toBe(
-      'Closing archives the repository: everything stays readable and nothing can change. A repository admin can reopen it.',
-    );
-    await click(card(content(), 'Project') as HTMLElement, 'Close project');
-    await click(theDialog(content()), 'Close project');
-
-    expect((await store.getProject(project)).archived).toBe(true);
-    expect(theDialog(content())).toBeNull();
-    expect(text(content().querySelector('.note.warn'))).toContain('The repository is archived');
+    expect(ticketTitles(content())).toHaveLength(4);
     expect(card(content(), 'Project')).toBeUndefined();
+    expect(buttonNamed(content(), 'Reopen')).toBeUndefined();
+    expect(buttonNamed(content(), 'Close project')).toBeUndefined();
     expect(buttonNamed(content(), 'Add ticket')?.disabled).toBe(true);
     expect(buttonNamed(content(), 'Run tagging round')?.disabled).toBe(true);
     expect(buttonNamed(content(), 'Start meeting')).toBeUndefined();
     expect(text(card(content(), 'Tickets')?.querySelector('.reason'))).toBe('Archived: reopen the project to change anything.');
     expect(rowOf(content(), 'Sample ticket 1').querySelectorAll('button')).toHaveLength(0);
     expect(card(content(), 'Sources')).toBeDefined();
-    // The header and the closed-project banner read the project again: the pill never says "Private" for a closed project.
-    await vi.waitFor(() => expect(text(document.querySelector('.app-header .project-switcher .badge'))).toBe('Closed · read-only'));
-    expect(text(document.querySelector('.closed-banner .banner strong'))).toBe('This project is closed.');
-
-    await click(content().querySelector('.note.warn') as HTMLElement, 'Reopen');
-
-    expect((await store.getProject(project)).archived).toBe(false);
-    expect(content().querySelector('.note.warn')).toBeNull();
-    expect(buttonNamed(content(), 'Add ticket')?.disabled).toBe(false);
-    expect(buttonNamed(content(), 'Start meeting')).toBeUndefined();
-    await vi.waitFor(() => expect(text(document.querySelector('.app-header .project-switcher .badge'))).toBe('Private'));
-    expect(document.querySelector('.closed-banner .banner')).toBeNull();
-  });
-
-  it('greys out Close project with the reason when the member is not a repository admin', async () => {
-    const { store, project, content, open } = await app({ writeOnly: true });
-    await store.createTicket(project, ticketInput('Sample ticket 1'));
-    await open();
-
-    const projectCard = card(content(), 'Project') as HTMLElement;
-    expect(buttonNamed(projectCard, 'Close project')?.disabled).toBe(true);
-    expect(text(projectCard.querySelector('.reason'))).toBe('Only a repository admin can close the project; you have write access.');
   });
 });
 
