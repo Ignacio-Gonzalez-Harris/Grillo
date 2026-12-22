@@ -1,0 +1,60 @@
+{
+  "run_id": "Grillo-20261222-041640-6f03",
+  "issue": 314,
+  "title": "Meeting gets its own page: what a meeting is, one button to start, why it cannot start",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T04:16:40Z",
+  "finished_at": "2026-12-22T05:04:37Z",
+  "outcome": "merged",
+  "pr": 409,
+  "summary": "Meeting is its own page: what a meeting is, a recording bar, one Start a meeting button, the reason whenever a meeting cannot start, and earlier meetings by date and people; the capture, clocks and meeting agents live in a window-long controller.",
+  "agents": [
+    {
+      "name": "dev-314",
+      "model": "opus",
+      "tokens_total": 92550,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-314-r1",
+      "model": "opus",
+      "tokens_total": 192451,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-314-r2",
+      "model": "opus",
+      "tokens_total": 167801,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-314-r3",
+      "model": "opus",
+      "tokens_total": 167361,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-314-r4",
+      "model": "opus",
+      "tokens_total": 129260,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1734,
+    "review_seconds": 1061,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 4,
+    "ci": 1
+  },
+  "friction": [
+    "two review rounds each found a Map test moved to the new Meeting page that proved less than before (the agent's folder and kind; a tagging agent not counting as the running meeting): moving a test to another screen needs an assertion-by-assertion comparison before the first review"
+  ],
+  "lessons_learned": [
+    "When a control moves from one page to another, carry each of its tests over assertion by assertion, setup included (other agents running, the folder), and check each new test fails on the bug the old one guarded."
+  ],
+  "deferred": []
+}

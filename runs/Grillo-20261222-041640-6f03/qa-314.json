@@ -1,0 +1,62 @@
+{
+  "run_id": "Grillo-20261222-041640-6f03",
+  "issue": 314,
+  "title": "Meeting gets its own page: what a meeting is, one button to start, why it cannot start",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 409,
+  "merged_at": "2026-12-22T05:04:29Z",
+  "merge_commit": "270f90434aa3c1856c4eca1b3cdf7f377ee32a07",
+  "seam": "src/renderer/screens/meeting/",
+  "story": "Meeting is now its own page in the project's navigation row. With no meeting running it says what a meeting is, shows a grey 'Not recording' bar and offers one button, Start a meeting. That button opens the meeting agent's tab for now. The page always says why a meeting cannot start: the tickets are still being built, a meeting runs in another project (which it can open or end), or the project is closed. It lists earlier meetings by date and the people who were there. The Map lost its Start meeting button and its typed-command note about another project's meeting.",
+  "checks": [
+    {
+      "key": "meeting/start-page",
+      "criterion": "The Meeting page opens from the navigation and shows the start page when no meeting runs in the project.",
+      "steps": "Start Grillo with made-up data (GRILLO_STORE=memory). Open a made-up project that has a map and an open ticket marked open to anyone. Press Meeting in the navigation row.",
+      "expected": "Meeting is the current item. The page reads 'Meeting', then a grey bar 'Not recording · no meeting is running in this project', then the card 'Answer together' with four numbered lines and the line about sound staying on this laptop, then one enabled button 'Start a meeting'. 'Earlier meetings' says 'None yet. After a meeting, it is listed here with its date and the people who were there.'"
+    },
+    {
+      "key": "meeting/start-not-sorted",
+      "criterion": "With an open ticket that has no subject, pressing Start a meeting shows the advice and both buttons; Sort first starts the sorting agent and Start anyway goes on.",
+      "steps": "In a made-up project with one open ticket that has no subject, open Meeting and press Start a meeting.",
+      "expected": "An amber box says 'The tickets are not sorted by subject yet.' with 'Start anyway' and 'Sort tickets by subject first'. Start anyway tries to start the meeting agent. Sort first tries to start the sorting agent and then opens Tickets. With made-up data both agent starts are refused, and the refusal shows in red on the page."
+    },
+    {
+      "key": "meeting/start-building",
+      "criterion": "While the first tickets are still being built, the start button is disabled with its reason.",
+      "steps": "Join the made-up invitation 'Kick-off notes', which has no map yet. Open it from Projects, then press Meeting.",
+      "expected": "Start a meeting is greyed out. Under it, with a lock: 'Grillo is still building the tickets from your idea. A meeting can start when they are ready.' A screen reader reads that line with the button."
+    },
+    {
+      "key": "meeting/closed-project",
+      "criterion": "On a closed project the start button is disabled and its reason is tied to it for screen readers.",
+      "steps": "Close a made-up project you administer (Map, Close project, confirm), then open Meeting.",
+      "expected": "Start a meeting is greyed out with 'Closed project. Reopen it to hold a meeting.' under it, and a screen reader reads that line with the button. After Reopen, the button works again."
+    },
+    {
+      "key": "meeting/earlier-meetings",
+      "criterion": "A project with stored meetings lists them by date and people; one with none shows the empty text.",
+      "steps": "In a made-up project that has stored meetings, open Meeting.",
+      "expected": "One row per meeting, newest first, such as 'Meeting 2 · 22 Dec 2026' with the people who were there, or 'Nobody was marked as present'. A meeting that is running now is not listed."
+    },
+    {
+      "key": "meeting/other-project-meeting",
+      "criterion": "With another project's meeting running, the page names that project before any click; End that meeting… ends it only after the confirm box is accepted.",
+      "steps": "Start a meeting in made-up project A. Open made-up project B, which has its tickets built, and press Meeting. Press End that meeting…, then Cancel. Press End that meeting… again, then End that meeting.",
+      "expected": "Before any click, the bar and the reason name project A ('A meeting is running in A. Grillo runs one meeting at a time on this laptop.') and Start a meeting is greyed out. 'Go to that meeting' appears when A's meeting agent tab is open. The confirm box 'End the meeting in A?' starts with focus on Cancel, and Cancel changes nothing. Confirming ends A's meeting and stops its agents. The bar then reads 'Not recording · no meeting is running in this project' and Start a meeting works."
+    },
+    {
+      "key": "meeting/survives-navigation",
+      "criterion": "A recording keeps running, with its clock, while the member opens Tickets and comes back.",
+      "steps": "Record a made-up meeting in this project, open Meeting, note the clock on the red bar, open Tickets for ten seconds, then press Meeting again.",
+      "expected": "The red bar shows 'Recording · People in this room' and a clock that kept counting while you were on Tickets. The navigation shows 'Meeting · Live'. The recording, the transcript and the meeting agent go on."
+    },
+    {
+      "key": "map/no-start-meeting",
+      "criterion": "The Map no longer shows Start meeting.",
+      "steps": "Open the Map of a made-up project with open tickets.",
+      "expected": "The Tickets card's header offers Add ticket and Run tagging round only, with no Start meeting and no note about another meeting."
+    }
+  ],
+  "no_qa_reason": null
+}
