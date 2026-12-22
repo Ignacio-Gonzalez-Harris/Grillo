@@ -6,7 +6,14 @@
 .prd-view .prd-document { grid-template-columns: var(--size-side-column) minmax(0, 1fr); }
 
 /* ---------- Contents ---------- */
-.prd-view .prd-contents { display: grid; gap: var(--space-2); position: sticky; top: var(--space-4); max-height: calc(100vh - var(--space-6)); overflow-y: auto; }
+/*
+ * The window grows with the page and the whole document scrolls, so the window body's `overflow: auto` never scrolls
+ * but still holds a sticky column in place. On the PRD page it lets the column stick to the window instead; the
+ * window still clips its rounded corners (`clip` makes no scroll box).
+ */
+.window-body:has(.prd-view .prd-contents) { overflow: visible; }
+.window:has(.prd-view .prd-contents) { overflow: clip; }
+.prd-view .prd-contents { display: grid; align-content: start; align-self: start; gap: var(--space-2); position: sticky; top: var(--space-4); max-height: calc(100vh - var(--space-6)); overflow-y: auto; }
 .prd-view .prd-contents ol, .prd-view .prd-contents ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-0); }
 .prd-view .prd-contents .prd-contents-more { padding-top: var(--space-2); border-top: var(--border-width) solid var(--color-divider); }
 .prd-view .prd-contents button { font: inherit; text-align: left; width: 100%; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: var(--size-control-height-s); padding: var(--space-1) var(--space-2); border-radius: var(--radius-s); border: var(--border-width) solid transparent; background: none; color: var(--color-text); cursor: pointer; }

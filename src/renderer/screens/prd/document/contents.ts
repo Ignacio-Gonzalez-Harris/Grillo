@@ -60,6 +60,8 @@ export function contentsColumn(options: ContentsOptions): Contents {
   const headings = sectionHeadings(article);
   const marks = new Map((score?.sections ?? []).map(({ name, mark }) => [plainName(name), mark]));
   let current = 0;
+  /** The section the member jumped to: it stays marked while its heading is near the top, even if the next is close. */
+  let jumpedTo: number | null = null;
 
   const links = headings.map((heading, index) => {
     heading.id = `prd-sec-${index + 1}`;
@@ -68,6 +70,7 @@ export function contentsColumn(options: ContentsOptions): Contents {
     return line(heading.textContent ?? '', mark === undefined ? null : markBadge(mark), () => {
       heading.scrollIntoView({ block: 'start' });
       heading.focus({ preventScroll: true });
+      jumpedTo = index;
       markReading(index);
     }).link;
   });
@@ -80,10 +83,18 @@ export function contentsColumn(options: ContentsOptions): Contents {
     });
   }
 
-  /** The section being read: the last one whose heading has reached the reading line. */
+  /**
+   * The section being read: the one jumped to while its heading stays between the top of the window and the reading
+   * line, else the last one whose heading has reached the reading line.
+   */
   function follow(): void {
     if (!article.isConnected || headings.length === 0) return;
     const readingLine = window.innerHeight * READING_LINE_SHARE;
+    if (jumpedTo !== null) {
+      const { top } = headings[jumpedTo].getBoundingClientRect();
+      if (top >= 0 && top <= readingLine) return;
+      jumpedTo = null;
+    }
     let reading = 0;
     headings.forEach((heading, index) => {
       if (heading.getBoundingClientRect().top <= readingLine) reading = index;

@@ -590,6 +590,16 @@ describe('PRD page: Contents', () => {
     headings.forEach((heading, index) => (heading.getBoundingClientRect = () => ({ top: tops[index] }) as DOMRect));
     content().dispatchEvent(new Event('scroll'));
     expect(current()).toBe(1);
+
+    // A section jumped to stays marked while its heading is on screen, even when the next one is just below it.
+    (sections()[0] as HTMLButtonElement).click();
+    const placeAt = (at: number[]) => headings.forEach((heading, index) => (heading.getBoundingClientRect = () => ({ top: at[index] }) as DOMRect));
+    placeAt([16, 60, 120]);
+    content().dispatchEvent(new Event('scroll'));
+    expect(current()).toBe(0);
+    placeAt([-600, -300, 40]);
+    content().dispatchEvent(new Event('scroll'));
+    expect(current()).toBe(2);
   });
 
   it('opens the Sources view from Contents', async () => {
