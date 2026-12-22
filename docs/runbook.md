@@ -676,6 +676,20 @@ says the interview agent has not built the map.
     subject. 15 fit your subjects (product, pricing) or are open to anyone. 15 belong to other people’s subjects.",
     with **See the ones that fit me** (unfolds **Free, fits your subjects** and opens its first ticket) and × to hide
     it. Sorting again keeps subjects a member set by hand.
+  - At the end of every round the agent records when it ran, who ran it and the members then in
+    `.grillo/sorting.json` (docs/store-layout.md) and saves it to `main`; on a protected `main` it opens a pull request
+    for it and says so in its tab, and the line below appears once that is merged. A round that cannot save the record
+    still says the tickets are sorted.
+  - Under the page title, on every member's laptop: "Last sorted by subject on 22 Oct, by you." ("today", "3 days
+    ago", or the person's name). While a ticket is not sorted yet, or the agent is at work, the title says that
+    instead.
+  - Only when it is true: "2 people joined since the tickets were last sorted. Sort again so they see their own
+    questions first. Subjects that someone set by hand are kept." with **Sort again**, which starts the same sorting
+    agent. A person counts when they are in the members file now with at least one subject and were not a member at
+    the last sorting; someone who only changed their subjects does not. It shows only while every open ticket is
+    sorted and no sorting runs, and never in a closed project.
+  - A project sorted before the record was kept, a record that cannot be read, or one dated in the future shows no
+    line and no prompt; nothing else on the page changes.
 - **Answers written on GitHub** (a colleague away from their laptop answers as a GitHub comment) wait in a banner:
   "3 answers were written on GitHub and are not recorded yet (2 by Carla Example, 1 by Ben Example). Recording them
   takes about a minute." with **Record them**. It shows only while such comments wait. **Record them** starts an
