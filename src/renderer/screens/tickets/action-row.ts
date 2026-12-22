@@ -90,7 +90,7 @@ export interface ActionRowOptions {
   /** Whether it waits for another open ticket. */
   waiting: boolean;
   answerWay: AnswerWay | null;
-  /** Edit, Merge and Close as out of scope: the start of the row, until the "⋯" menu takes them. */
+  /** The "⋯" menu of the rare actions (more-menu.ts), at the start of the row; none in a row that offers none. */
   manage: HTMLElement[];
   keeper: HangingKeeper;
   onAnswer(way: AnswerWay | null): void;
@@ -207,12 +207,15 @@ function agentRow(options: ActionRowOptions, agent: AgentInfo, launch: Launch | 
 function otherRow(options: ActionRowOptions, holder: Login): HTMLElement[] {
   const name = personWords(holder, options.facts.project.members).text;
   const hasIt = `${name} has this ticket, so it is on nobody else’s list. You can still read it.`;
-  if (options.answered) return [el('p', 'hint', [hasIt]), el('p', 'reason', [ANSWERED_ELSEWHERE])];
+  if (options.answered) {
+    const menu = options.manage.length === 0 ? [] : [row(options.manage, [])];
+    return [...menu, el('p', 'hint', [hasIt]), el('p', 'reason', [ANSWERED_ELSEWHERE])];
+  }
   const give = sendControl(options, 'Give it to someone else…', 'Give it', [options.facts.member.login, holder], options.onGive);
   const takeOver = button('Take it over…', { disabled: options.busy, onClick: () => confirmTakeOver(options, name) });
   takeOver.setAttribute('aria-haspopup', 'dialog');
   const words: Content = [`${hasIt} While nothing is answered, anyone may take it over or give it to someone else.`];
-  return [row([], [give, takeOver]), el('p', 'hint', words)];
+  return [row(options.manage, [give, takeOver]), el('p', 'hint', words)];
 }
 
 /** Taking over asks first, and says the other person is not told. */
