@@ -92,7 +92,7 @@ describe('agent tab', () => {
     const { id, pty } = await startAgent('grilling', 'Grilling · Sample ticket 3');
     pty.print('Sample question 3.1\r\n');
 
-    agentTab(root, id)?.querySelector<HTMLElement>('.tab-name')?.click();
+    agentTab(root, id)?.querySelector<HTMLElement>('.agent-name')?.click();
     views[0].type('2');
     await flush();
 
@@ -172,7 +172,7 @@ describe('agent tab', () => {
     // The tab in the tab bar holds its name and waiting dot only: no panel is mounted inside it.
     expect(agentTab(root, grilling.id)?.querySelector('.tab-header')?.textContent).toBe('');
     expect(agentTab(root, generic.id)?.querySelector('.tab-header')?.textContent).toBe('');
-    expect(agentTab(root, grilling.id)?.querySelector('.tab-name')?.textContent).toBe('Grilling · Sample ticket 3');
+    expect(agentTab(root, grilling.id)?.querySelector('.agent-name')?.textContent).toBe('Interview · Sample ticket 3');
 
     shell?.navigate('agent-tab', { agentId: grilling.id });
     const grillingTab = content(root).querySelector('.agent-tab');
@@ -369,7 +369,7 @@ describe('agent tab', () => {
     const { id, pty } = await startAgent('grilling', 'Grilling · Sample ticket 3');
     pty.print('Sample output');
 
-    agentTab(root, id)?.querySelector<HTMLElement>('.tab-name')?.click();
+    agentTab(root, id)?.querySelector<HTMLElement>('.agent-name')?.click();
 
     expect(content(root).querySelector('.agent-tab-body .agent-terminal-screen .xterm')).not.toBeNull();
     expect(typeBoxInput(root)).not.toBeNull();

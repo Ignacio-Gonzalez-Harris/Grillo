@@ -20,6 +20,8 @@ const PROJECT = 'example-org/sample-project-1';
 const folderOf = (project: string) => `/memory/Grillo/${project}`;
 const MEMBER = 'member-example';
 const TARGET = 'Grilling · Sample ticket 3';
+/** How the agents row names that grilling agent: "Interview" where its stored title says "Grilling". */
+const TARGET_CHIP = 'Interview · Sample ticket 3';
 
 const flush = async () => {
   for (let i = 0; i < 6; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
@@ -137,10 +139,10 @@ async function app(options: AppOptions = {}) {
 }
 
 const text = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
-/** The tab bar's tabs after the separators: the agent tabs, then "+". */
+/** The names of the chips in the agents row, the Support chip included. */
 const agentTabLabels = (root: HTMLElement) =>
-  [...root.querySelectorAll('nav .agent-tabs > .tab')].map((tab) => text(tab.querySelector('.tab-name') ?? tab));
-const supportTab = (root: HTMLElement) => root.querySelector<HTMLButtonElement>('nav .support-tab .tab-name');
+  [...root.querySelectorAll('nav .agent-chips > .agent-chip')].map((tab) => text(tab.querySelector('.agent-name') ?? tab));
+const supportTab = (root: HTMLElement) => root.querySelector<HTMLButtonElement>('nav .support-tab .agent-name');
 const screenContent = (root: HTMLElement) => root.querySelector('main') as HTMLElement;
 async function openSupport(root: HTMLElement): Promise<void> {
   supportTab(root)?.click();
@@ -163,10 +165,9 @@ describe('support agent tab: on the tab bar', () => {
 
     run('grilling-1', 'grilling', TARGET);
     await flush();
-    expect(agentTabLabels(root)).toEqual(['Support', TARGET]);
-    expect([...root.querySelectorAll('nav .tab-strip .tab')].map((tab) => text(tab.querySelector('.tab-name') ?? tab)).at(-1)).toBe(
-      '+',
-    );
+    expect(agentTabLabels(root)).toEqual(['Support', TARGET_CHIP]);
+    const controls = [...root.querySelectorAll<HTMLElement>('nav.agents-row button')].filter((control) => control.closest('nav.agents-row [hidden]') === null);
+    expect(text(controls.at(-1))).toBe('+ Add material');
   });
 
   it('marks Support as the open tab while its screen shows, and not after leaving it', async () => {
@@ -174,13 +175,13 @@ describe('support agent tab: on the tab bar', () => {
     await openSupport(root);
     const tab = root.querySelector('nav .support-tab') as HTMLElement;
     expect(tab.classList.contains('active')).toBe(true);
-    expect(tab.getAttribute('aria-current')).toBe('page');
+    expect(tab.querySelector('.agent-name')?.getAttribute('aria-current')).toBe('page');
 
     run('grilling-1', 'grilling', TARGET);
     shell?.navigate('map');
     await flush();
     expect(tab.classList.contains('active')).toBe(false);
-    expect(tab.hasAttribute('aria-current')).toBe(false);
+    expect(tab.querySelector('.agent-name')?.hasAttribute('aria-current')).toBe(false);
   });
 
   it('becomes the running support agent\'s own tab, kept first, and comes back when that agent stops', async () => {
@@ -188,18 +189,18 @@ describe('support agent tab: on the tab bar', () => {
     run('grilling-1', 'grilling', TARGET);
     await openSupport(root);
 
-    expect(agentTabLabels(root)).toEqual([SUPPORT_TITLE, TARGET]);
+    expect(agentTabLabels(root)).toEqual([SUPPORT_TITLE, TARGET_CHIP]);
     expect(root.querySelector('nav .support-tab')).toBeNull();
-    const first = root.querySelector('nav .agent-tabs > .tab') as HTMLElement;
+    const first = root.querySelector('nav .agent-chips > .agent-chip') as HTMLElement;
     expect(first.dataset['agentId']).toBe('agent-1');
 
     run('grilling-2', 'grilling', 'Grilling · Sample ticket 4');
     await flush();
-    expect(agentTabLabels(root)).toEqual([SUPPORT_TITLE, TARGET, 'Grilling · Sample ticket 4']);
+    expect(agentTabLabels(root)).toEqual([SUPPORT_TITLE, TARGET_CHIP, 'Interview · Sample ticket 4']);
 
     stop('agent-1');
     await flush();
-    expect(agentTabLabels(root)).toEqual(['Support', TARGET, 'Grilling · Sample ticket 4']);
+    expect(agentTabLabels(root)).toEqual(['Support', TARGET_CHIP, 'Interview · Sample ticket 4']);
     expect(root.querySelector('nav .support-tab')).not.toBeNull();
   });
 
@@ -366,7 +367,7 @@ describe('support agent tab: keyboard focus', () => {
     const { root, run, stop } = await app();
     run('grilling-1', 'grilling', TARGET);
     await openSupport(root);
-    const support = root.querySelector<HTMLElement>('nav [data-agent-id="agent-1"] .tab-name') as HTMLElement;
+    const support = root.querySelector<HTMLElement>('nav [data-agent-id="agent-1"] .agent-name') as HTMLElement;
     support.focus();
 
     run('task-1', 'task', 'Task · Sample ticket 7');
@@ -375,7 +376,7 @@ describe('support agent tab: keyboard focus', () => {
     await flush();
 
     expect(document.activeElement).toBe(support);
-    expect(agentTabLabels(root)).toEqual(['Support', TARGET]);
+    expect(agentTabLabels(root)).toEqual(['Support', TARGET_CHIP]);
   });
 });
 

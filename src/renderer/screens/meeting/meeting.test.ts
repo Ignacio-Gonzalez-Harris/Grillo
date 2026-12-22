@@ -301,8 +301,8 @@ describe('meeting screen: where the panels show', () => {
 
     expect(meetingPanelOf(panel()).hidden).toBe(false);
     expect(visible(panel().querySelector('.agent-tab-above .meeting-head'))).toBe(true);
-    const tabs = [...document.querySelectorAll<HTMLElement>('nav .tab[data-agent-id]')];
-    expect(tabs.map((tab) => text(tab.querySelector('.tab-name')))).toEqual(['Interview · Tagging round', 'Interview · Live session']);
+    const tabs = [...document.querySelectorAll<HTMLElement>('nav .agent-chip[data-agent-id]')];
+    expect(tabs.map((tab) => text(tab.querySelector('.agent-name')))).toEqual(['Interview · Tagging round', 'Interview · Live session']);
     // Each tab holds its name and waiting dot only; the switch that sat there is on the agent's page, and only
     // while a meeting is recorded.
     for (const tab of tabs) expect(tab.querySelector('.tab-header input')).toBeNull();
@@ -671,7 +671,7 @@ describe('meeting screen: another grilling agent', () => {
 
     expect(ptys).toHaveLength(2);
     expect(second.written.slice(0, 2)).toEqual([MEETING_COMMAND, ENTER]);
-    const tabs = [...document.querySelectorAll<HTMLElement>('nav .tab[data-agent-id]')];
+    const tabs = [...document.querySelectorAll<HTMLElement>('nav .agent-chip[data-agent-id]')];
     expect(tabs).toHaveLength(2);
     const secondId = tabs[1].dataset['agentId'] ?? '';
     expect(secondId).not.toBe(first.id);
@@ -724,7 +724,7 @@ describe('meeting screen: another grilling agent', () => {
     first.pty.echoTyping = true;
     second.echoTyping = true;
     await click(buttonNamed(questionControls(panel()), 'Use it'));
-    shell?.navigate('agent-tab', { agentId: [...document.querySelectorAll<HTMLElement>('nav .tab[data-agent-id]')][1].dataset['agentId'] ?? '' });
+    shell?.navigate('agent-tab', { agentId: [...document.querySelectorAll<HTMLElement>('nav .agent-chip[data-agent-id]')][1].dataset['agentId'] ?? '' });
     await settle();
     await click(buttonNamed(questionControls(panel()), 'Use it'));
 
@@ -810,13 +810,13 @@ describe('meeting screen: another grilling agent', () => {
     await click(buttonNamed(cardNamed(panel(), 'Grilling agents'), OPEN_ANOTHER));
 
     expect(text(panel().querySelector('.note.err'))).toBe('Claude Code could not start');
-    expect(document.querySelectorAll('nav .tab[data-agent-id]')).toHaveLength(1);
-    expect(document.querySelector('nav .tab.active')?.getAttribute('data-agent-id')).toBe(first.id);
+    expect(document.querySelectorAll('nav .agent-chip[data-agent-id]')).toHaveLength(1);
+    expect(document.querySelector('nav .agent-chip.active')?.getAttribute('data-agent-id')).toBe(first.id);
   });
 });
 
 describe("meeting screen: each meeting agent's tab names its ticket", () => {
-  const tabNames = () => [...document.querySelectorAll('nav .tab[data-agent-id] .tab-name')].map(text);
+  const tabNames = () => [...document.querySelectorAll('nav .agent-chip[data-agent-id] .agent-name')].map(text);
   /** The agent says something, then goes quiet: the tab's dot comes on. */
   async function talkThenWait(pty: FakePty): Promise<void> {
     pty.print('A made-up question for the room.\r\n');
@@ -834,7 +834,7 @@ describe("meeting screen: each meeting agent's tab names its ticket", () => {
     showPromptAndTakeCommand(second);
     await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS + ENTER_AFTER_QUIET_MS);
     await settle();
-    const secondId = [...document.querySelectorAll<HTMLElement>('nav .tab[data-agent-id]')][1].dataset['agentId'] ?? '';
+    const secondId = [...document.querySelectorAll<HTMLElement>('nav .agent-chip[data-agent-id]')][1].dataset['agentId'] ?? '';
     expect(tabNames()).toEqual(['Interview · Live session', 'Interview · Live session']);
 
     held.push({ ticket: one.id.number, agentId: first.id, heldAt: 1 }, { ticket: five.id.number, agentId: secondId, heldAt: 1 });
@@ -1116,7 +1116,7 @@ describe('the Meeting page', () => {
   const navItem = (label: string) =>
     [...document.querySelectorAll<HTMLButtonElement>('.app-nav .nav-item')].find((item) => text(item).startsWith(label)) as HTMLButtonElement;
   const currentPage = () => text(document.querySelector('.app-nav [aria-current="page"]'));
-  const activeTab = () => text(document.querySelector('.tab.active'));
+  const activeTab = () => text(document.querySelector('.agent-chip.active'));
   const agentTitles = async (grillo: ReturnType<typeof createGrilloApi>) => (await grillo.invoke('agents:list', undefined)).map(({ title }) => title);
   /** The recording clock on the bar, in seconds. */
   const barSeconds = () => {

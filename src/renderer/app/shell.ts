@@ -32,7 +32,8 @@ import {
   type ScreenRegistry,
   type ShellContext,
 } from './screens';
-import { createTabBar, type ActiveTab } from './tab-bar';
+import { createAgentsRow, meetingView, type ActiveTab } from './agents-row';
+import { createNeedsYou, isNextWaitingKey } from './needs-you';
 import { createSaveNotice } from './save-notice';
 import { chooseStartScreen } from './start-up';
 import { createUpdatePopup } from './update-popup';
@@ -56,8 +57,8 @@ function unbuiltName(screenId: string): string {
 /** What the shell has open before the first screen: nothing, and no tab is the active one. */
 const NO_SCREEN = '';
 
-/** The headers under which the agent tabs stay out of sight: the first run and the New project steps. */
-const WITHOUT_TAB_BAR: ReadonlySet<HeaderVariant> = new Set(['first-run', 'wizard']);
+/** The headers under which the agents row stays out of sight: the first run and the New project steps. */
+const WITHOUT_AGENTS_ROW: ReadonlySet<HeaderVariant> = new Set(['first-run', 'wizard']);
 
 /** A ticket a page is opened with: `{ ticket: '<issue number>' }`. */
 const TICKET_NUMBER = /^[1-9]\d*$/;
@@ -87,17 +88,18 @@ function emptyState(title: string): HTMLElement {
 }
 
 /**
- * The frame every screen sits in: the app window with its header, the navigation row of the open project, the agent
- * tabs, the page title row and the content area. Screens come from the registry; agent tabs come from the agent
- * runtime's list (`agents:list`, then `agents:list-changed`). The update pop-up covers the whole window when a newer
- * version is found.
+ * The frame every screen sits in: the app window with its header ("N need you" included), the navigation row of the
+ * open project, the agents row, the page title row and the content area. Screens come from the registry; the agents
+ * row shows every agent on this laptop, from the agent runtime's list (`agents:list`, then `agents:list-changed`), the
+ * ones that ended by themselves (`agents:exited`) and who hears the meeting (`session:changed`). The update pop-up
+ * covers the whole window when a newer version is found.
  *
  * The first screen is chosen by `chooseStartScreen`. Any screen opened before that answer, such as a tab the member
  * pressed while the check runs, wins over it, so nobody is pulled off a screen they chose.
  *
  * The current project is the one the member opened last in this window: the last screen opened with
  * `{ project }`, or the one a screen says it shows (`showProject`). The header's project button names it, and the
- * navigation row and "+" open on it, so with two projects open each screen shows the project the member is working in.
+ * navigation row and "+ Add material" open on it, so with two projects open each screen shows the project the member is working in.
  * An agent's page names a project only when its panel says which one (a meeting agent's does): any other agent may
  * work in a project other than the current one.
  */
@@ -131,24 +133,38 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   let disposed = false;
 
   const openSettings = (): void => navigate(screens.has(SETTINGS_SCREEN) ? SETTINGS_SCREEN : SETUP_CHECK_SCREEN);
-  const header = createHeader({
-    openProjects: () => navigate(PROJECT_SCREEN),
-    openHelp: () => help.toggle(),
-    openSettings,
-  });
+  const openAgent = (agentId: string): void => navigate(AGENT_SCREEN, { agentId });
+  const needsYou = createNeedsYou(openAgent);
+  const header = createHeader(
+    {
+      openProjects: () => navigate(PROJECT_SCREEN),
+      openHelp: () => help.toggle(),
+      openSettings,
+    },
+    needsYou,
+  );
   const projectFacts = createProjectFactsReader(grillo, (answered) => {
     if (!disposed && answered === project) drawHeader();
   });
 
   const navigateOnProject = (screenId: string): void => navigate(screenId, project === null ? {} : { project });
-  const navPills = createNavPills(grillo, () => drawNavRow());
+  // The pills read the running meeting; the agents row learns from the same reads who hears it.
+  const navPills = createNavPills(
+    grillo,
+    () => drawNavRow(),
+    (state) => agentsRow.setMeeting(meetingView(state)),
+  );
   const navRow = createNavRow(
     [...PROJECT_PAGES.keys()].filter((page) => screens.has(page)),
     { open: navigateOnProject, refresh: () => refresh() },
   );
-  const tabBar = createTabBar({
-    openAgent: (agentId) => navigate(AGENT_SCREEN, { agentId }),
-    openGenericAgent: () => navigateOnProject(GENERIC_AGENT_SCREEN),
+  const agentsRow = createAgentsRow({
+    openAgent,
+    addMaterial: () => navigateOnProject(GENERIC_AGENT_SCREEN),
+    stopAgent: (id) => {
+      grillo.invoke('agents:stop', { id }).catch((error: unknown) => console.warn('Grillo could not stop the agent.', error));
+    },
+    onChange: (waiting) => needsYou.update(waiting),
   });
 
   const pageHead = document.createElement('div');
@@ -173,10 +189,10 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   const updatePopup = createUpdatePopup({
     grillo,
     screenShowsOffer: () => current.screenId === SETUP_CHECK_SCREEN,
-    behind: [header.el, navRow.el, tabBar.el, saveNotice.root, pageHead, content, pageArea],
+    behind: [header.el, navRow.el, agentsRow.el, saveNotice.root, pageHead, content, pageArea],
   });
 
-  const appWindow = glassPanel([header.el, navRow.el, tabBar.el, pageArea, updatePopup.root]);
+  const appWindow = glassPanel([header.el, navRow.el, agentsRow.el, pageArea, updatePopup.root]);
   appWindow.classList.add('window', 'overlay-host');
   const frame = document.createElement('div');
   frame.className = 'shell';
@@ -196,7 +212,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     grillo,
     navigate: (screenId, params) => navigate(screenId, params),
     hasScreen: (screenId) => screens.has(screenId),
-    agentTabHeader: (agentId) => tabBar.agentTabHeader(agentId),
+    agentTabHeader: (agentId) => agentsRow.agentTabHeader(agentId),
     onAgentTabs(listener) {
       agentTabListeners.add(listener);
       tellAgentTabListeners(listener);
@@ -305,7 +321,8 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
       current: navItemOf(current.screenId, screens.get(current.screenId)),
       wizard: variant === 'wizard' ? wizardWords() : null,
     });
-    tabBar.el.hidden = WITHOUT_TAB_BAR.has(variant);
+    agentsRow.el.hidden = WITHOUT_AGENTS_ROW.has(variant);
+    agentsRow.setProject(project, facts?.visibility === 'closed');
     if (project !== null && pillsRead !== project && insideProject()) {
       pillsRead = project;
       navPills.read(project);
@@ -401,7 +418,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     screenNamedProject = false;
     followProject(params['project']);
     content.replaceChildren();
-    tabBar.setActive(activeTabFor(screenId, params));
+    agentsRow.setActive(activeTabFor(screenId, params));
     navRow.pageOpened();
     if (isProjectPage(navItemOf(screenId, screens.get(screenId)))) pillsRead = null;
     drawHeader();
@@ -421,7 +438,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   let heardFromRuntime = false;
   function showAgents(list: readonly AgentInfo[]): void {
     agents = list;
-    tabBar.setAgents(list);
+    agentsRow.setAgents(list);
     [...agentTabListeners].forEach(tellAgentTabListeners);
     // An agent renames its tab as it moves on; the page title follows when its page is open.
     if (current.screenId === AGENT_SCREEN) drawPageTitle();
@@ -430,6 +447,19 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     heardFromRuntime = true;
     showAgents(list);
   });
+  // Only a clean end (exit code 0) is "Finished"; a failed start or a stop from elsewhere takes the chip away as before.
+  const stopHearingEnds = grillo.on('agents:exited', (ended) => {
+    const { id, exitCode } = (ended ?? {}) as { id?: unknown; exitCode?: unknown };
+    if (exitCode === 0) agentsRow.agentEnded(id);
+  });
+
+  /** Ctrl+Shift+N: the next agent that needs the member, from anywhere in the window. */
+  const nextWaiting = (event: KeyboardEvent): void => {
+    if (!isNextWaitingKey(event)) return;
+    event.preventDefault();
+    needsYou.next(current.screenId === AGENT_SCREEN ? current.params['agentId'] : undefined);
+  };
+  document.addEventListener('keydown', nextWaiting);
   grillo.invoke('agents:list', undefined).then(
     (list) => {
       // An `agents:list-changed` that arrived first is newer than this answer.
@@ -451,11 +481,13 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
 
   return {
     navigate,
-    agentTabHeader: (agentId) => tabBar.agentTabHeader(agentId),
+    agentTabHeader: (agentId) => agentsRow.agentTabHeader(agentId),
     dispose() {
       disposed = true;
       awaitingFirstScreen = false;
       stopListening();
+      stopHearingEnds();
+      document.removeEventListener('keydown', nextWaiting);
       navRow.dispose();
       navPills.dispose();
       updatePopup.dispose();

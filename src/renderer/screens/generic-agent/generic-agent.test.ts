@@ -80,7 +80,7 @@ async function app(options: { opened?: boolean; startFails?: string } = {}) {
     visited,
     dialog: () => root.querySelector('main [role="dialog"]') as HTMLElement,
     async pressPlus() {
-      (root.querySelector('nav .add') as HTMLButtonElement).click();
+      (root.querySelector('nav .add-material') as HTMLButtonElement).click();
       await flush();
     },
   };

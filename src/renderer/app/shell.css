@@ -76,22 +76,29 @@
 .save-notices .grow { flex: 1; min-width: 0; }
 .empty-screen p { margin: 0; }
 
-/* ---------- The agent tabs in their own row, until the agents row story ---------- */
-.tabbar { display: flex; align-items: flex-start; gap: var(--space-1); padding-right: var(--space-4); border-bottom: var(--border-width) solid var(--color-divider); }
+/* ---------- Agents row (prototype screen-shell-kit, state shell-project; screen-generic-agent-tab) ---------- */
+/* Chips wrap inside the row and never scroll sideways; "+ Add material" keeps its place at the top right. */
+.agents-row { position: relative; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: calc(var(--size-control-height-s) + var(--space-4) + var(--border-width)); padding: var(--space-2) calc(var(--size-side-column) / 2 + var(--space-5)) var(--space-2) var(--space-4); border-bottom: var(--border-width) solid var(--color-divider); }
 /* Out of sight on the first run and in the New project steps. */
-.tabbar[hidden] { display: none; }
-/* The tabs scroll in the strip however many agent tabs are open. */
-.tab-strip { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); overflow-x: auto; }
-.agent-tabs { display: contents; }
-.tab { font: inherit; display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--size-control-height); padding: 0 var(--space-3); border-radius: var(--radius-pill); color: var(--color-text-muted); white-space: nowrap; border: var(--border-width) solid transparent; background: none; cursor: pointer; }
-.tab.active { background: var(--color-glass-fill-strong); color: var(--color-text); border-color: var(--color-glass-border); box-shadow: 0 var(--border-width) var(--space-2) var(--color-glass-shadow); font-weight: var(--font-weight-strong); }
-.tab .tab-name { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
-.tab .tab-header:empty { display: none; }
-.tab .dot { width: var(--size-dot); height: var(--size-dot); border-radius: var(--radius-pill); background: var(--color-attention-dot); flex: none; }
-.tab .dot[hidden] { display: none; }
-.tab .switch { font-size: var(--font-size-s); font-weight: var(--font-weight-regular); color: var(--color-text-muted); }
-.tab.add { color: var(--color-accent); font-weight: var(--font-weight-strong); font-size: var(--font-size-l); }
-.tab.add[aria-pressed="true"] { background: var(--color-accent-soft); }
+.agents-row[hidden] { display: none; }
+.agents-label { font-size: var(--font-size-s); font-weight: var(--font-weight-strong); color: var(--color-text-muted); }
+.agents-none { color: var(--color-text-muted); }
+.agent-chips { display: contents; }
+.agent-chip { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--size-control-height-s); max-width: 100%; padding: 0 0 0 var(--space-3); border-radius: var(--radius-pill); border: var(--border-width) solid var(--color-divider); background: var(--color-glass-fill-strong); }
+.agent-chip.support-tab { padding-right: var(--space-3); }
+.agent-chip.active { border-color: var(--color-accent); background: var(--color-accent-soft); }
+.agent-chip .agent-name { font: inherit; padding: 0; border: 0; background: none; cursor: pointer; color: var(--color-text); text-decoration: none; max-width: var(--size-side-column); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-chip .agent-name:hover { text-decoration: underline; }
+.agent-chip.active .agent-name { font-weight: var(--font-weight-strong); }
+.agent-chip-state { display: inline-flex; }
+.agent-state { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--font-size-s); color: var(--color-text-muted); white-space: nowrap; }
+.agent-chip .tab-header:empty { display: none; }
+.agent-chip .switch { font-size: var(--font-size-s); font-weight: var(--font-weight-regular); color: var(--color-text-muted); }
+.agents-row .add-material { position: absolute; top: var(--space-2); right: var(--space-4); }
+.agents-row .add-material[aria-pressed="true"] { background: var(--color-accent-soft); border-color: var(--color-accent); }
+.btn.agent-more.warn, .btn.needs-you { background: var(--color-warning-soft); border-color: var(--color-warning); color: var(--color-warning-text); font-weight: var(--font-weight-strong); }
+/* Last, so a part of the row that is not shown stays hidden whatever its own display. */
+.agents-row [hidden], .agent-chip .sdot[hidden] { display: none; }
 
 /* ---------- Update pop-up over any screen ---------- */
 .overlay-host { position: relative; }
@@ -110,10 +117,12 @@ body.no-glass .overlay { -webkit-backdrop-filter: none; backdrop-filter: none; }
 body.no-glass :is(.app-header, .app-nav) { background-color: var(--color-glass-fill-strong-fallback); }
 @media (prefers-contrast: more) {
   .app-header, .app-nav { background-color: var(--color-glass-fill-strong-fallback); border-bottom: calc(var(--border-width) * 2) solid var(--color-glass-border-fallback); }
-  .project-switcher { border-color: var(--color-text); }
+  .project-switcher, .agent-chip { border-color: var(--color-text); }
+  .agents-row { border-bottom: calc(var(--border-width) * 2) solid var(--color-glass-border-fallback); }
 }
 @media (forced-colors: active) {
-  .project-switcher { border-color: CanvasText; }
+  .project-switcher, .agent-chip { border-color: CanvasText; }
+  .agent-chip.active { border-color: Highlight; }
   .nav-item.active { border-color: Highlight; outline: var(--border-width) solid Highlight; }
 }
 
@@ -121,4 +130,6 @@ body.no-glass :is(.app-header, .app-nav) { background-color: var(--color-glass-f
 @media (max-width: 760px) {
   .overlay { padding: var(--space-4); }
   .app-header .person, .app-nav .nav-updated { display: none; }
+  .agents-row { padding-right: var(--space-4); }
+  .agents-row .add-material { position: static; }
 }
