@@ -1,0 +1,81 @@
+{
+  "run_id": "Grillo-20261222-032403-e4a5",
+  "issue": 312,
+  "title": "One press records the answer: what was said is held until then and sent as one piece",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T03:24:04Z",
+  "finished_at": "2026-12-22T04:16:22Z",
+  "outcome": "merged",
+  "pr": 408,
+  "summary": "In a meeting nothing is typed into an agent while people talk: Use it sends everything said about the question plus 'record:' as one message, the session tells agents listen or type, and the meeting skill writes whose answer it is.",
+  "agents": [
+    {
+      "name": "dev-312",
+      "model": "opus",
+      "tokens_total": 255259,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-312-r1",
+      "model": "opus",
+      "tokens_total": 301597,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-312-r2",
+      "model": "opus",
+      "tokens_total": 210981,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-312-r3",
+      "model": "opus",
+      "tokens_total": 140303,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1700,
+    "review_seconds": 1344,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 3,
+    "ci": 1
+  },
+  "friction": [
+    "no real meeting could be run: it needs a Grillo project on github.com, a microphone and a real Claude agent; the riskiest story of the redesign was proven only with the made-up runner and fake speech"
+  ],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "high",
+      "area": "resources/skills/grillo-meeting/",
+      "what": "Every meeting answer now carries '[//]: # (grillo:answer-from:)'. The released Grillo (main 9dc2964) does not know this line: its own-time form shows it as the answer's first line, and finishing a ticket there makes it the decision's gist, so in a team where one member has not updated, the map's Settled list shows '[//]: # (grillo:answer-from:)' as a decision.",
+      "why": "The acceptance criteria require the empty line for the whole room and the store format is final; it needs the owner's decision before the next release (leave the line out for the whole room until the 'Answer from' picker lands, or require the new version).",
+      "owner": "owner — before the next release"
+    },
+    {
+      "severity": "medium",
+      "area": "src/main/features/session/",
+      "what": "Pause, resume and a stop by itself send 'mode:' to every meeting agent through the control path, which presses Esc on any menu; Esc on a Claude Code permission prompt refuses the step, so an answer comment the agent was about to post (gh issue comment) is never posted, also on tabs the host cannot see.",
+      "why": "Waiting for the menu to close instead of dismissing it is a design choice on the rule of issue #240.",
+      "owner": "unowned — next harvest"
+    },
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/meeting/",
+      "what": "Use it is enabled whenever a session runs, but 'Hears the meeting' starts off, so talk before it is turned on is never held and Use it sends 'record:' alone.",
+      "why": "Which agent hears by default belongs to the live Meeting page story.",
+      "owner": "the live Meeting page story"
+    },
+    {
+      "severity": "medium",
+      "area": "src/main/features/session/",
+      "what": "A research, task, support or generic agent with 'Hears the meeting' on now gets nothing: its lines are held, no control sends them, they are dropped when the meeting ends, and the switch's hint still says the agent gets what is said.",
+      "why": "Which control sends another agent's held words, and how its skill takes them, is a design decision for the agents and Meeting page stories.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261222-032403-e4a5",
+  "issue": 312,
+  "title": "One press records the answer: what was said is held until then and sent as one piece",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 408,
+  "merged_at": "2026-12-22T04:16:15Z",
+  "merge_commit": "9ad8ece29b438784b7369a324c772e52b0235e6f",
+  "seam": "src/main/features/session/",
+  "story": "In a meeting, nothing is typed into an agent while people talk; Use it sends everything said about the question plus `record:` as one message, the session itself tells agents listen or type, and the meeting skill writes whose answer it is into the answer-from line.",
+  "checks": [
+    {
+      "key": "312-held-until-record",
+      "criterion": "With recording on, heard lines reach no agent's input box before the answer is recorded; Use it sends all held lines plus the control line as one message",
+      "steps": "Start a meeting, tick consent, turn Record on, turn 'Hears the meeting' on for the grilling agent, speak two sentences, watch the agent's input box, then press Use it",
+      "expected": "The input box stays empty while talking; Use it puts both sentences and a last line 'record:' in the box at once and sends them with one Enter"
+    },
+    {
+      "key": "312-mode-by-session",
+      "criterion": "The session tells meeting agents listen while recording and type otherwise; there is no Listen/Type choice on the panel",
+      "steps": "On the meeting tab, look for Listen/Type buttons; turn Record on, then off, watching the agent's terminal",
+      "expected": "No Listen/Type buttons; 'mode: listen' is typed when Record goes on and 'mode: type' when it goes off"
+    },
+    {
+      "key": "312-stop-by-itself-waits",
+      "criterion": "When the capture stops by itself, mode: type is sent only after the last words are transcribed, and they go with the next record",
+      "steps": "While recording with the agent hearing, say a sentence and unplug the microphone at once; then press Use it",
+      "expected": "'mode: type' appears only after the last sentence shows in the transcript strip; Use it then sends that sentence with 'record:'"
+    },
+    {
+      "key": "312-skip-drops-pause-keeps",
+      "criterion": "Skip and switch ticket drop the held lines; pause and resume keep them",
+      "steps": "With the agent hearing, speak, press Skip question, speak again, turn Record off and on, speak once more, press Use it",
+      "expected": "Use it sends only the lines spoken after Skip (both sides of the pause), not the first one; every line is still in the session transcript"
+    },
+    {
+      "key": "312-menu-esc-first",
+      "criterion": "With a choice menu on the agent's screen, Use it presses Esc first, waits, then sends",
+      "steps": "Make the agent show a numbered choice menu, speak with the agent hearing, then press Use it",
+      "expected": "The menu closes without an option picked, then the held lines and 'record:' arrive as one message; nothing was typed into the menu"
+    }
+  ],
+  "no_qa_reason": null
+}
