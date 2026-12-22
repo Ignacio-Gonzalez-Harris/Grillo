@@ -41,11 +41,20 @@ async function enterPressed(): Promise<void> {
   await flush();
 }
 
+/** A stand-in for another page: it shows its id and the parameters it was opened with. */
+const pageOpened = (id: string): ScreenModule => ({
+  id,
+  title: id,
+  mount: (el, params) => {
+    el.textContent = `Opened ${id} ${JSON.stringify(params)}`;
+  },
+});
+
 /**
  * The app as it runs, in process: the real agent channels (Claude Code played by fake terminals) and the in-memory
  * store behind the real store IPC, the shell with the agent tab (its own-time panel included) and this screen.
  */
-async function app(options: { claudeMissing?: boolean } = {}) {
+async function app(options: { claudeMissing?: boolean; now?: () => Date } = {}) {
   const fake = createFakeIpc();
   const ipc = createMainIpc(fake.main, () => [fake.window]);
   const ptys: FakePty[] = [];
@@ -63,7 +72,7 @@ async function app(options: { claudeMissing?: boolean } = {}) {
     },
     env: {},
   });
-  const store: MemoryStore = createMemoryStore({ now: () => NOW });
+  const store: MemoryStore = createMemoryStore({ now: options.now ?? (() => NOW) });
   const settings = createMemorySettings();
   registerStoreIpc(ipc, store, settings);
 
@@ -116,6 +125,8 @@ async function app(options: { claudeMissing?: boolean } = {}) {
     screens: registerScreens({
       '/src/renderer/screens/agent-tab/index.ts': agentTabScreen,
       '/src/renderer/screens/own-time/index.ts': ownTimeScreen,
+      // The pages the outcome card leads to, each saying how it was opened.
+      ...Object.fromEntries(['tickets', 'map', 'prd'].map((id) => [`/src/renderer/screens/${id}/index.ts`, pageOpened(id)])),
     }),
   });
 
@@ -191,6 +202,9 @@ const cardBadges = (content: HTMLElement) => [...content.querySelectorAll('.ques
 const OFFLINE_GIT = "git fetch failed in /made-up/sample-project-1: fatal: unable to access 'https://github.com/example-org/sample-project-1.git/': Could not resolve host: github.com";
 const OFFLINE_GH = 'gh issue comment 4 --repo example-org/sample-project-1 failed: error connecting to api.github.com';
 const unsavedOnLaptop = (settings: { get: <T>(key: string, fallback: T) => T }) => settings.get<unknown>('unsavedAnswers', null);
+/** The one outcome card after Finish ticket or Hand back. */
+const outcome = (content: HTMLElement) => content.querySelector<HTMLElement>('.outcome[role="status"]') as HTMLElement;
+const FINISHED_LINE = 'All 3 questions are answered. “Sample ticket 4” is settled and its decision is on the map.';
 
 describe('own-time answering: in a form', () => {
   it('takes a ticket in the pool and shows its title, the switch, its questions with their state, and its answers', async () => {
@@ -543,10 +557,15 @@ describe('own-time answering: in a form', () => {
     const after = await store.getTicket(ticket.id);
     expect({ state: after.state, assignee: after.assignee }).toEqual({ state: 'open', assignee: null });
     expect((await store.listAnswers(ticket.id)).map(({ text: words }) => words)).toEqual(['Sample answer.', 'Sample second answer.']);
-    expect(text(content().querySelector('.note.warn'))).toBe(
-      'Sample ticket 4 is back in the pool, unlocked. 1 question is still open and visible to everyone.',
+    expect(text(outcome(content()).querySelector('h3'))).toBe('Ticket handed back');
+    expect(text(outcome(content()).querySelector('p'))).toBe(
+      'Saved: 2 of 3 questions answered. “Sample ticket 4” is free again: anyone can take it. 1 question is still to answer, and the answers saved stay.',
     );
-    expect(texts(content().querySelectorAll('.rows .badge'))).toEqual(['Answered', 'Answered', 'Open']);
+    expect(texts(outcome(content()).querySelectorAll('.answer-list dd'))).toEqual([
+      expect.stringMatching(/^“Sample answer\.” · Recorded by you/),
+      expect.stringMatching(/^“Sample second answer\.” · Recorded by you/),
+      'To answer',
+    ]);
   });
 
   it('Hand back saves a box being typed in first, and offers Finish ticket instead once that answers every question', async () => {
@@ -581,14 +600,12 @@ describe('own-time answering: in a form', () => {
       await click(content(), 'Finish ticket');
 
       expect((await store.getTicket(ticket.id)).state).toBe('closed');
-      expect(text(content().querySelector('.note.ok'))).toBe(
-        'All questions answered. Sample ticket 4 is closed, and its decision is on the map.',
-      );
+      expect(text(outcome(content()).querySelector('p'))).toBe(FINISHED_LINE);
       const folder = await store.openProjectFolder(PROJECT);
       expect(starts).toEqual(
         prdWriterStarted ? [{ kind: 'grilling', folder, firstMessage: '/grillo-prd', title: 'Interview · PRD' }] : [],
       );
-      expect(buttonNamed(content(), 'Open the PRD writer') !== undefined).toBe(prdWriterStarted);
+      expect(buttonNamed(content(), 'Open the PRD') !== undefined).toBe(prdWriterStarted);
     },
   );
 
@@ -617,9 +634,7 @@ describe('own-time answering: in a form', () => {
     ]);
     expect((await store.getTicket(ticket.id)).state).toBe('closed');
     expect((await store.getMap(PROJECT)).settled).toEqual([{ ticket: ticket.id.number, gist }]);
-    expect(text(content().querySelector('.note.ok'))).toBe(
-      'All questions answered. Sample ticket 4 is closed, and its decision is on the map.',
-    );
+    expect(text(outcome(content()).querySelector('p'))).toBe(FINISHED_LINE);
   });
 
   it('writes no second decision when the ticket closes with one already', async () => {
@@ -630,9 +645,7 @@ describe('own-time answering: in a form', () => {
 
     await click(content(), 'Finish ticket');
 
-    expect(text(content().querySelector('.note.ok'))).toBe(
-      'All questions answered. Sample ticket 4 is closed, and its decision is on the map.',
-    );
+    expect(text(outcome(content()).querySelector('p'))).toBe(FINISHED_LINE);
     expect((await store.listDecisions(ticket.id)).map(({ text: words }) => words)).toEqual(['Sample decision.']);
     expect((await store.getMap(PROJECT)).settled).toEqual([{ ticket: ticket.id.number, gist: 'Sample gist.' }]);
   });
@@ -774,6 +787,254 @@ describe('own-time answering: in a form', () => {
     expect(text(content().querySelector('.own-time .note.warn[role="note"]'))).toBe(
       'Grillo could not check whether this project can be read by anyone, so write each answer as if it could.',
     );
+  });
+});
+
+describe('own-time answering: the outcome card', () => {
+  const opened = (content: HTMLElement, page: string, params: Record<string, string>) => text(content) === `Opened ${page} ${JSON.stringify(params)}`;
+  /** The line under the answers that says why there is no next ticket. */
+  const endingLine = (card: HTMLElement) => text([...card.querySelectorAll(':scope > p')].at(-1));
+  const actionsOf = (card: HTMLElement) =>
+    [...card.querySelectorAll<HTMLButtonElement>('.actions button')].map((control) => `${text(control)}${control.classList.contains('primary') ? ' (main)' : ''}`);
+  async function answerAll(store: Store, ticket: TicketId, code: (k: number) => string): Promise<void> {
+    for (const k of [1, 2, 3]) await store.createAnswer(ticket, answerFrom(code(k), `Sample answer ${k}.`));
+  }
+  const addTicket = (store: Store, title: string, questions = ['Sample question.']) => store.createTicket(PROJECT, { ...ticketInput(title), questions });
+  /** Ben has joined, so he can be picked: the memory store keeps an added member invited. */
+  function benJoins(store: MemoryStore): void {
+    const read = store.getProject.bind(store);
+    vi.spyOn(store, 'getProject').mockImplementation(async (id) => {
+      const project = await read(id);
+      return { ...project, members: project.members.map((member) => (member.login === 'ben-example' ? { ...member, status: 'joined' as const } : member)) };
+    });
+  }
+  /** Hands ticket 4 back from the form with question 1 answered. */
+  async function handedBack({ store, ticket, content, code, open }: Awaited<ReturnType<typeof app>>) {
+    await open();
+    await answer(content(), code(1), 'Sample answer.');
+    await click(footer(content()), 'Hand back with 2 open questions');
+    return { answers: await store.listAnswers(ticket.id), sources: await store.listSources(PROJECT) };
+  }
+
+  it('after finishing, takes the keyboard focus, is announced, and its main button opens the next ticket of my own list', async () => {
+    const { store, ticket, content, code, open } = await app();
+    await addTicket(store, 'Sample ticket 5');
+    await store.sendTicket((await addTicket(store, 'Sample ticket 6')).id, 'ben-example');
+    const first = await addTicket(store, 'Sample ticket 7', ['Sample question one.', 'Sample question two.']);
+    const later = await addTicket(store, 'Sample ticket 8');
+    // Taken in the other order: the list's order decides, not the order they came to me.
+    await store.claimTicket(later.id);
+    await store.claimTicket(first.id);
+    await answerAll(store, ticket.id, code);
+    await open();
+
+    await click(content(), 'Finish ticket');
+
+    const card = outcome(content());
+    expect(document.activeElement).toBe(card);
+    expect(card.getAttribute('aria-labelledby')).toBe(card.querySelector('h3')?.id);
+    expect(text(card.querySelector('h3'))).toBe('Ticket finished');
+    expect(text(card.querySelector('p'))).toBe(FINISHED_LINE);
+    expect(text(content().querySelector('.page-title .sub .badge'))).toBe('Settled');
+    expect(text(content().querySelector('.page-title .sub'))).toContain('Every question of this ticket is answered and its decision is on the map.');
+    expect(texts(card.querySelectorAll('.answer-list dd'))).toEqual([1, 2, 3].map((k) => expect.stringMatching(new RegExp(`^“Sample answer ${k}\\.” · `))));
+    expect(texts(card.querySelectorAll('.next-ticket p'))).toEqual(['Next in your list', 'Sample ticket 7 With you 0 of 2 questions answered']);
+    expect(actionsOf(card)).toEqual(['Next ticket: Sample ticket 7 (main)']);
+
+    await click(card, 'Next ticket: Sample ticket 7');
+
+    expect(text(content().querySelector('.page-title h3'))).toBe('Sample ticket 7');
+    expect(content().querySelectorAll('.question-card textarea')).toHaveLength(2);
+  });
+
+  it('See the decision on the map opens the map of the project', async () => {
+    const { store, ticket, content, code, open } = await app();
+    await answerAll(store, ticket.id, code);
+    await open();
+    await click(content(), 'Finish ticket');
+
+    await click(outcome(content()), 'See the decision on the map');
+
+    expect(opened(content(), 'map', { project: PROJECT })).toBe(true);
+  });
+
+  it('after handing back, Take it back returns the ticket to me and opens the form again, writing no answer or source', async () => {
+    const setup = await app();
+    const { store, ticket, content, code } = setup;
+    const before = await handedBack(setup);
+
+    const card = outcome(content());
+    expect(document.activeElement).toBe(card);
+    expect(text(card.querySelector('h3'))).toBe('Ticket handed back');
+    expect(text(content().querySelector('.page-title .sub .badge'))).toBe('Free');
+    expect(text(content().querySelector('.page-title .sub'))).toContain('Anyone in the project can take this ticket now.');
+    expect(actionsOf(card)).toEqual(['Take it back', 'Send to someone…', 'See the free tickets', 'Back to my tickets (main)']);
+
+    await click(card, 'Take it back');
+
+    expect((await store.getTicket(ticket.id)).assignee).toBe('ada-example');
+    expect(shownField(content(), code(2))).not.toBeNull();
+    expect(content().querySelector('.outcome[role="status"]')).toBeNull();
+    expect(await store.listAnswers(ticket.id)).toEqual(before.answers);
+    expect(await store.listSources(PROJECT)).toEqual(before.sources);
+  });
+
+  it('Take it back says so when a colleague took the ticket first, and leaves it with its answers to them', async () => {
+    const setup = await app();
+    const { store, ticket, content } = setup;
+    const before = await handedBack(setup);
+    await store.sendTicket(ticket.id, 'ben-example');
+
+    await click(outcome(content()), 'Take it back');
+
+    const card = outcome(content());
+    expect((await store.getTicket(ticket.id)).assignee).toBe('ben-example');
+    expect(text(card.querySelector('.note.warn'))).toBe('ben-example took this ticket in the meantime, so it is with ben-example now and Grillo did not take it back.');
+    expect(document.activeElement).toBe(card);
+    expect(text(content().querySelector('.page-title .sub .badge'))).toBe('With ben-example');
+    expect(actionsOf(card)).toEqual(['See the free tickets', 'Back to my tickets (main)']);
+    expect(await store.listAnswers(ticket.id)).toEqual(before.answers);
+    expect(await store.listSources(PROJECT)).toEqual(before.sources);
+  });
+
+  it.each([
+    {
+      case: 'GitHub refuses the assignment (gh api, HTTP 403)',
+      claim: new StoreError('backend', `gh api repos/${PROJECT}/issues/4/assignees failed: Resource not accessible by integration (HTTP 403)`),
+      rereadFails: false,
+    },
+    { case: 'a colleague was faster, but the ticket cannot be read again', claim: new StoreError('conflict', 'Ticket 4 is already taken by ben-example'), rereadFails: true },
+  ])('Take it back shows the store’s own words and stays offered when $case', async ({ claim, rereadFails }) => {
+    const setup = await app();
+    const { store, ticket, content } = setup;
+    await handedBack(setup);
+    vi.spyOn(store, 'claimTicket').mockRejectedValueOnce(claim);
+    if (rereadFails) vi.spyOn(store, 'getTicket').mockRejectedValueOnce(new StoreError('backend', OFFLINE_GH));
+
+    await click(outcome(content()), 'Take it back');
+
+    expect(text(content().querySelector('.own-time .note.err[role="alert"]'))).toBe(claim.message);
+    expect(text(outcome(content()))).not.toContain('took this ticket');
+    expect(buttonNamed(outcome(content()), 'Take it back')?.disabled).toBe(false);
+    expect((await store.getTicket(ticket.id)).assignee).toBeNull();
+  });
+
+  it('Send to someone… on the handed-back card puts the ticket on that person’s list, and says Grillo sends no message', async () => {
+    const setup = await app();
+    const { store, ticket, content } = setup;
+    await store.updateTicket(ticket.id, { domains: ['product'] });
+    benJoins(store);
+    await handedBack(setup);
+
+    await click(outcome(content()), 'Send to someone…');
+    const popover = outcome(content()).querySelector('.popover[role="dialog"]') as HTMLElement;
+    expect(text(popover.querySelector('strong'))).toBe('Send this ticket to…');
+    await click(popover, 'Send to ben-example');
+
+    expect((await store.getTicket(ticket.id)).assignee).toBe('ben-example');
+    const card = outcome(content());
+    expect(text(card.querySelector('.note.ok'))).toBe(
+      'Sent to ben-example. Grillo sends no message itself: ben-example sees the ticket at the top of their list the next time they open Grillo.',
+    );
+    expect(buttonNamed(card, 'Take it back')).toBeUndefined();
+    expect(text(content().querySelector('.page-title .sub .badge'))).toBe('With ben-example');
+  });
+
+  it('Change an answer reopens the finished ticket, takes it for me and opens the form on that question; finishing again writes the changed decision once', async () => {
+    let tick = 0;
+    const { store, ticket, content, code, open } = await app({ now: () => new Date(NOW.getTime() + 1000 * tick++) });
+    await answerAll(store, ticket.id, code);
+    await open();
+    await click(content(), 'Finish ticket');
+    const sourcesBefore = await store.listSources(PROJECT);
+
+    await click(outcome(content()), 'Change an answer');
+    const choices = [...outcome(content()).querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+    expect(texts(choices)).toEqual(QUESTIONS.map((question, at) => `${at + 1}. ${question}`));
+    choices[1].click();
+    await idle();
+
+    expect(await store.getTicket(ticket.id)).toMatchObject({ state: 'open', assignee: 'ada-example' });
+    expect(cardBadges(content())).toEqual(['Answered', 'Answered', 'Answered']);
+    expect(text(cardFor(content(), code(2)).querySelector('.q-meta'))).toContain('Changing');
+    expect(document.activeElement).toBe(answerField(content(), code(2)));
+
+    const box = answerField(content(), code(2)) as HTMLTextAreaElement;
+    typeInto(box, 'Sample changed answer.');
+    box.blur();
+    await idle();
+    await click(content(), 'Finish ticket');
+
+    expect((await store.listAnswers(ticket.id)).map(({ question, text: words }) => [question, words])).toEqual([
+      [code(1), 'Sample answer 1.'],
+      [code(3), 'Sample answer 3.'],
+      [code(2), 'Sample changed answer.'],
+    ]);
+    expect(await store.listSources(PROJECT)).toHaveLength(sourcesBefore.length + 1);
+    expect((await store.listDecisions(ticket.id)).map(({ gist }) => gist)).toEqual([
+      'Sample answer 1.; Sample answer 2.; Sample answer 3.',
+      'Sample answer 1.; Sample changed answer.; Sample answer 3.',
+    ]);
+    expect((await store.getMap(PROJECT)).settled).toEqual([{ ticket: ticket.id.number, gist: 'Sample answer 1.; Sample changed answer.; Sample answer 3.' }]);
+    expect(text(outcome(content()).querySelector('h3'))).toBe('Ticket finished');
+  });
+
+  it('finishing the last open ticket with no fog left shows the PRD ending, with the PRD writer started once', async () => {
+    const { store, ticket, starts, content, code, open } = await app();
+    await answerAll(store, ticket.id, code);
+    await open();
+
+    await click(content(), 'Finish ticket');
+
+    const card = outcome(content());
+    const { name } = await store.getProject(PROJECT);
+    expect(text(card.querySelector('.banner.ok'))).toBe(
+      `That was the last ticket of ${name}. Grillo is now writing the PRD (product requirements document: the written plan). This takes a few minutes; you can leave this page.`,
+    );
+    expect(starts.filter(({ firstMessage }) => firstMessage === '/grillo-prd')).toHaveLength(1);
+    expect(actionsOf(card)).toEqual(['Back to my tickets', 'Open the PRD (main)']);
+
+    await click(card, 'Open the PRD');
+
+    expect(opened(content(), 'prd', { project: PROJECT })).toBe(true);
+  });
+
+  it('with my own list empty, offers the free tickets and my tickets, saying what is still open', async () => {
+    const { store, ticket, content, code, open } = await app();
+    await addTicket(store, 'Sample ticket 5');
+    await store.sendTicket((await addTicket(store, 'Sample ticket 6')).id, 'ben-example');
+    await answerAll(store, ticket.id, code);
+    await open();
+
+    await click(content(), 'Finish ticket');
+
+    const card = outcome(content());
+    expect(card.querySelector('.banner')).toBeNull();
+    expect(endingLine(card)).toBe('You have nothing else waiting. Your colleagues are still answering their tickets, and 1 ticket is free: anyone can take one.');
+    expect(actionsOf(card)).toEqual(['See the free tickets', 'Back to my tickets (main)']);
+
+    await click(card, 'See the free tickets');
+
+    expect(opened(content(), 'tickets', { project: PROJECT, who: 'nobody' })).toBe(true);
+  });
+
+  it('when the list of tickets cannot be read, says so and still offers both ways on', async () => {
+    const { store, ticket, content, code, open } = await app();
+    await addTicket(store, 'Sample ticket 5');
+    await answerAll(store, ticket.id, code);
+    await open();
+    vi.spyOn(store, 'listTickets').mockRejectedValue(new StoreError('backend', OFFLINE_GH));
+
+    await click(content(), 'Finish ticket');
+
+    const card = outcome(content());
+    expect((await store.getTicket(ticket.id)).state).toBe('closed');
+    expect(endingLine(card)).toBe('Grillo could not read your list of tickets, so it cannot show your next one.');
+    expect(actionsOf(card)).toEqual(['See the free tickets', 'Back to my tickets (main)']);
+
+    await click(card, 'Back to my tickets');
+
+    expect(opened(content(), 'tickets', { project: PROJECT, who: 'me' })).toBe(true);
   });
 });
 
@@ -976,9 +1237,7 @@ describe('own-time answering: with a grilling agent', () => {
 
     expect(ptys[0].written).toEqual(['done', '\r']);
     expect((await store.getTicket(ticket.id)).state).toBe('closed');
-    expect(text(content().querySelector('.note.ok'))).toBe(
-      'All questions answered. Sample ticket 4 is closed, and its decision is on the map.',
-    );
+    expect(text(outcome(content()).querySelector('p'))).toBe(FINISHED_LINE);
   });
 
   it('refreshes the answered states when the agent goes quiet after recording an answer', async () => {

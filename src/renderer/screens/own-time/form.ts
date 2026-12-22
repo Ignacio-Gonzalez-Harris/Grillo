@@ -64,6 +64,8 @@ export interface AnswerForm {
   /** Blocks the footer and the boxes while the ticket is being finished or handed back, or after Done went to an agent. */
   setBlocked(blocked: boolean): void;
   focusFirstOpen(): void;
+  /** Opens question `code` to change its answer, the cursor in its box; a question still open just gets the cursor. */
+  changeAnswer(code: string): void;
   dispose(): void;
 }
 
@@ -553,6 +555,12 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
     },
     focusFirstOpen() {
       nextOpen(null)?.box.focus();
+    },
+    changeAnswer(code) {
+      const q = questions.find((candidate) => candidate.code === code);
+      if (q === undefined) return;
+      if (q.answered) startChange(q);
+      else q.box.focus();
     },
     dispose() {
       // The page closes: words not yet kept are kept now; nothing is saved to the store for it.
