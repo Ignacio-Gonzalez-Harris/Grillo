@@ -1,0 +1,1 @@
+Right after a project is created the Map says Grillo is writing the first tickets and lists them as they appear, asks for you when the agent has a question, and offers "Try again" when no agent is writing them, so a new project never shows three empty cards.
