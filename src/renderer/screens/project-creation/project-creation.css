@@ -13,7 +13,7 @@
 
 /* ---------- Fields ---------- */
 .project-creation input[type="text"], .project-creation input[type="search"], .project-creation select, .project-creation textarea { font: inherit; font-weight: var(--font-weight-regular); color: var(--color-text); background: var(--color-input-fill); border: var(--border-width) solid var(--color-input-border); border-radius: var(--radius-s); padding: var(--space-2) var(--space-3); min-height: var(--size-control-height); width: 100%; }
-.project-creation :is(.field, .section-rows) [aria-invalid="true"] { border-color: var(--color-danger); }
+.project-creation .field [aria-invalid="true"] { border-color: var(--color-danger); }
 .project-creation textarea { min-height: var(--size-textarea-min); resize: vertical; }
 .project-creation input:disabled, .project-creation select:disabled, .project-creation textarea:disabled { background: var(--color-disabled-fill); color: var(--color-text-disabled); }
 .project-creation .field { display: grid; gap: var(--space-1); font-size: var(--font-size-s); font-weight: var(--font-weight-strong); color: var(--color-text-muted); }
@@ -101,15 +101,6 @@
 /* A label with a field and a button beside it: the button lines up with the field, not the label. */
 .project-creation .field-row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: flex-end; }
 .project-creation .field-row > .field { flex: 1; min-width: 0; }
-/* Move handle, name, what it covers, remove. */
-.project-creation .section-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
-.project-creation .section-rows > li { display: grid; grid-template-columns: var(--size-control-height) minmax(0, 1fr) minmax(0, 1.6fr) var(--size-control-height-s); gap: var(--space-2); align-items: center; }
-.project-creation .section-rows > li.cols { font-size: var(--font-size-s); font-weight: var(--font-weight-strong); color: var(--color-text-muted); }
-.project-creation .section-rows > li > .undo-strip { grid-column: 1 / -1; box-shadow: none; }
-.project-creation .section-rows > li > .field-error { grid-column: 2 / -1; }
-.project-creation .section-rows .handle { cursor: grab; }
-/* Where the section that is being dragged would land. */
-.project-creation .section-rows > li.drop-here { outline: var(--focus-ring-width) solid var(--color-accent); border-radius: var(--radius-s); }
 
 /* Forced colours (Windows contrast themes) drop every fill, so the steps get an edge to stay visible. */
 @media (forced-colors: active) {
@@ -120,7 +111,4 @@
 @media (max-width: 760px) {
   .project-creation .grid-2 { grid-template-columns: minmax(0, 1fr); }
   .project-creation .rows .grow { flex-basis: 100%; }
-  .project-creation .section-rows > li { grid-template-columns: var(--size-control-height) minmax(0, 1fr) var(--size-control-height-s); }
-  .project-creation .section-rows > li > input + input { grid-column: 2 / 3; }
-  .project-creation .section-rows > li.cols { display: none; }
 }

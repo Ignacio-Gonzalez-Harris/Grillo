@@ -1,0 +1,21 @@
+/*
+ * The rows of the PRD sections editor (section-rows.ts), on the New project review and on the PRD page alike, ported
+ * from the UX prototype (docs/ux/prototypes/grillo/index.html). Every value comes from theme/tokens.css.
+ */
+/* Move handle, name, what it covers, remove. */
+.section-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.section-rows > li { display: grid; grid-template-columns: var(--size-control-height) minmax(0, 1fr) minmax(0, 1.6fr) var(--size-control-height-s); gap: var(--space-2); align-items: center; }
+.section-rows > li.cols { font-size: var(--font-size-s); font-weight: var(--font-weight-strong); color: var(--color-text-muted); }
+.section-rows > li > .undo-strip { grid-column: 1 / -1; box-shadow: none; }
+.section-rows > li > .field-error { grid-column: 2 / -1; }
+.section-rows [aria-invalid="true"] { border-color: var(--color-danger); }
+.section-rows .handle { cursor: grab; }
+/* Where the section that is being dragged would land. */
+.section-rows > li.drop-here { outline: var(--focus-ring-width) solid var(--color-accent); border-radius: var(--radius-s); }
+
+/* ---------- Phone width (breakpoint-narrow in tokens.css) ---------- */
+@media (max-width: 760px) {
+  .section-rows > li { grid-template-columns: var(--size-control-height) minmax(0, 1fr) var(--size-control-height-s); }
+  .section-rows > li > input + input { grid-column: 2 / 3; }
+  .section-rows > li.cols { display: none; }
+}

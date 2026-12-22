@@ -9,7 +9,8 @@
  *
  * Before the first version the page shows how far the tickets are and the one next step; while a PRD writer of the
  * project works, it says so above whatever is kept, with the step the writer reports, and a writing that stopped can be
- * started again (`writing/`). "Write a new version…" asks first. On a closed (archived) project reading, the version menu, the
+ * started again (`writing/`). "Write a new version…" asks first; "Change the sections…" opens the page again with
+ * `view: 'sections'`, which shows the PRD sections page instead (`sections/`). On a closed (archived) project reading, the version menu, the
  * three views and Export keep working, and every control that would change the PRD keeps its place, greyed, pointing
  * to one reason.
  */
@@ -20,7 +21,7 @@ import type { PrdVersion, ProjectId } from '../../../main/store/types';
 import type { AgentId, AgentInfo } from '../../../shared/agents';
 import type { SavedExport } from '../../../shared/export';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
-import { AGENT_SCREEN, noProjectLine } from '../../app/navigation';
+import { AGENT_SCREEN, noProjectLine, PROJECT_ID } from '../../app/navigation';
 import type { ScreenParams } from '../../app/screens';
 import { calendarDate } from '../../project-summary/dates';
 import type { SummaryLoader } from '../../project-summary/loader';
@@ -39,6 +40,7 @@ import { noVersionPart } from './no-version';
 import { earlierScore, workOnWords, type ScorePoint } from './score/points';
 import { markTone, readScoreOf, startScore, weakAreaCount, workingScorers } from './score/score';
 import { scoreView } from './score/score-view';
+import { mountPrdSections, SECTIONS_VIEW } from './sections/sections';
 import { showFirstStatementCiting } from './sources/citations';
 import { sourceCount, sourcesView, type SourcesView } from './sources/sources';
 import { keepFinishUp, NOTHING_TICKED, readFinishUp, type FinishUpTicks } from './suggest/finish-kept';
@@ -55,8 +57,8 @@ import { followWriting, NO_PROGRESS } from './writing/progress';
 import { firstWritingCard, stoppedCard, writingBar } from './writing/writing';
 import { ALREADY_WRITING, whyNotWriteNow } from './writing/words';
 
-/** The screen and parameters "Change the sections…" opens: the structure editor on the New project screen. */
-export const STRUCTURE_EDITOR = { screenId: 'project-creation', view: 'structure' } as const;
+/** The screen and parameters "Change the sections…" opens: the PRD sections page, which keeps PRD marked in the navigation. */
+export const STRUCTURE_EDITOR = { screenId: 'prd', view: SECTIONS_VIEW } as const;
 /** The map screen "See what is left" opens. */
 export const MAP_SCREEN = 'map';
 const TICKETS_SCREEN = 'tickets';
@@ -138,6 +140,8 @@ function menuNote(menu: HTMLElement, words: string): void {
 }
 
 export function mountPrdView(container: HTMLElement, params: ScreenParams, deps: PrdViewDeps): () => void {
+  const sectionsOf = params['project'];
+  if (params['view'] === SECTIONS_VIEW && sectionsOf !== undefined && PROJECT_ID.test(sectionsOf)) return mountPrdSections(container, sectionsOf, deps);
   const { store, grillo, navigate } = deps;
   const root = el('div', 'prd-view');
   container.replaceChildren(root);

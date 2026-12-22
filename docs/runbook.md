@@ -337,7 +337,8 @@ The first page once set-up is done, and the one shown whenever no project is ope
 ### The New project steps
 
 **New project** on the Projects page opens the first of four steps, one topic per page: Idea, People, Where it is kept,
-Review. The PRD tab opens this screen too, to edit the sections of a project.
+Review. The sections of a project already running are changed on the PRD page (PRD sections, under The PRD page);
+opened with a project, this screen just starts the steps.
 
 - **Moving around.** The strip at the top shows the four steps; a finished one is a link back to it. Back and Next keep
   everything typed. Next is stopped only by that step's own problem, said beside the field that caused it, with the
@@ -409,21 +410,6 @@ Review. The PRD tab opens this screen too, to edit the sections of a project.
 - **A repository that already holds a Grillo project** is not connected twice: "Open it" opens that project. One
   that cannot be connected (issues turned off, read access only) says why, with "Check again". Both offer "Pick
   another repository", which goes back to "Where it is kept" with every answer kept.
-- **Editing the structure later.** The PRD page's **More → Change the sections…** opens this screen with the
-  project (`{ project: '<owner>/<repo>' }`): edit the sections, then "Save and regenerate" saves
-  `.grillo/structure.json` and starts a grilling agent with `/grillo-prd regenerate sections-changed`; Cancel goes
-  back unsaved. The word `sections-changed` tells the writer why the version is written (see PRD, below).
-  When sections were renamed (each row is followed, so moving rows does not count), the first message names them:
-  `/grillo-prd regenerate sections-changed renamed: [["Assumptions","Assumptions and risks"]]`, JSON
-  `[old name, new name]` pairs.
-  The writer then moves the old name's tickets to the new name, keeps the section's text from the latest version,
-  opens no ticket for it and writes a new version. A section added and named is not a rename: it gets its ticket.
-- **A rename whose writer could not be started** (Claude Code missing, say) is not lost: from the save until a writer
-  has started with it, the pairs are kept in the app data folder's `settings.json` under `keptSectionRenames`, per
-  project. The next "Save and regenerate" or the PRD page's **More → Write a new version…** sends them; a further rename of the same
-  section is joined into one pair (`A` to `B`, then `B` to `C`, is sent as `A` to `C`), a name changed back or a
-  section removed since is dropped. They live on this laptop only. Once a writer has started with them they
-  are forgotten, so if that writer stops before it finishes, the rename is not sent again by any later regenerate.
 - **Your last role and subjects** are kept in the app data folder's `settings.json` under `lastMembership`.
   Joining or creating a project and "Save my role and subjects" on the People page all write them; the next project
   you join or create starts from them.
@@ -1640,8 +1626,35 @@ this laptop). A screen may open it on another project. The document comes first;
   leaves that line out when the count cannot be read. **Cancel** changes nothing. **Write version 3** starts
   `/grillo-prd regenerate` (a member asked for the version) in a new "Interview · PRD" tab and shows the bar, unless
   a writer started meanwhile, which it says. The choice is greyed while a writer is working. Section renames kept after a
-  refused writer start are sent with it, once (see the structure editor under The New project steps). **Change the
-  sections…** opens the structure editor.
+  refused writer start are sent with it, once (see PRD sections, below). **Change the sections…** opens PRD sections.
+- **PRD sections** (More → **Change the sections…**, or **Change the sections…** in People's Project settings) is a
+  page of its own, while PRD stays the marked page in the navigation; **← PRD** and **Cancel** go back unsaved. The
+  rows are the New project sections editor: drag a row by its ↕ handle, or open the handle for **Move up** and
+  **Move down** (the keyboard alone does it); × removes a section quietly and leaves "“Design system” is removed. It
+  leaves the next PRD version. Earlier versions keep it." with **Undo** in its place. **Add a section** and **Reset to
+  Grillo default** (which asks first when you changed something) sit under the rows. "Your changes:" counts at once
+  what differs from the list as it was loaded: "1 section added (Waiting list) · 1 removed (Design system) · 0
+  renamed · 0 moved", plus the descriptions changed; "moved" is the fewest sections that changed place. A line says
+  what saving does: "Saving writes version 3 in the new sections; version 2 is kept.", and that a new section may
+  need more answers first. Nothing is saved before **Save and write the PRD again**, which stays greyed with "No
+  changes yet." until the list differs; when a name is missing or used twice it says so on that row instead. Saving
+  writes `.grillo/structure.json`, starts one grilling agent with `/grillo-prd regenerate sections-changed` (so the
+  version menu says "… after the sections changed") and goes back to the PRD page, where the writing bar shows.
+  When the sections cannot be read, an error card says your PRD is not affected, with **Try again** and the
+  technical details; **← PRD** still works.
+- **Renamed sections** (each row is followed, so moving rows does not count) are named in the writer's first message:
+  `/grillo-prd regenerate sections-changed renamed: [["Assumptions","Assumptions and risks"]]`, JSON
+  `[old name, new name]` pairs. The writer then moves the old name's tickets to the new name, keeps the section's text
+  from the latest version, opens no ticket for it and writes a new version. A section added and named is not a
+  rename: it gets its ticket.
+- **A rename whose writer could not be started** (Claude Code missing, say) is not lost: the sections stay saved, the
+  refusal shows under the summary, and **Save and write the PRD again** stays on to start the writer again. From the
+  save until a writer has started with it, the pairs are kept in the app data folder's `settings.json` under
+  `keptSectionRenames`, per project. The next save on PRD sections or **More → Write a new version…** sends them; a
+  further rename of the same section is joined into one pair (`A` to `B`, then `B` to `C`, is sent as `A` to `C`), a
+  name changed back or a section removed since is dropped. They live on this laptop only. Once a writer has started
+  with them they are forgotten, so if that writer stops before it finishes, the rename is not sent again by any later
+  regenerate.
 - **Suggest a change** opens a panel beside the document, which stays readable (Contents moves above the text to make
   room), with an empty box. Selecting words of the text shows **Suggest a change to this** under their statement: the
   panel then quotes them with their section, with **Remove the quote**. **Confirm it…** and **Remove it…** (on a

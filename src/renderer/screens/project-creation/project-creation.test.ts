@@ -37,7 +37,6 @@ import {
 } from './fake-app';
 import * as screen from './index';
 import { LAST_MEMBERSHIP_KEY } from './membership';
-import { KEPT_RENAMES_KEY } from './renames';
 
 const PUBLIC_WARNING = 'Public means anyone on the internet can read this project: its transcripts, answers and PRD. Comments from people who are not collaborators are never treated as answers.';
 const WHERE = 'Where it is kept';
@@ -563,113 +562,17 @@ describe('project creation: the demo path in the in-memory store', () => {
   });
 });
 
-describe('project creation: editing the structure of an existing project', () => {
-  it('opens on the project\'s structure, saves the edits to structure.json and starts /grillo-prd regenerate sections-changed', async () => {
-    const { store, starts, root, navigate, open } = app();
+describe('project creation: an existing project', () => {
+  it('opens the guided steps, never a sections editor, when it is opened with an existing project (that editor is on the PRD page)', async () => {
+    const { store, root, starts, open } = app();
     const project = 'example-org/sample-project-1';
     await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-1' } });
 
-    // Exactly what the PRD view's "Edit structure and regenerate" navigates with.
-    await open({ project, view: 'structure' });
-    expect(sectionNames(root)).toEqual(DEFAULT_PRD_STRUCTURE.sections.map((section) => section.name));
-    click(root, 'Add section');
-    const names = root.querySelectorAll<HTMLInputElement>('input[aria-label="Section name"]');
-    type(names[names.length - 1].parentElement as HTMLElement, 'input[aria-label="Section name"]', 'Sample added section');
-    click(root, 'Save and regenerate');
-    await until(() => navigate.mock.calls.length > 0, 'the PRD view');
-
-    expect((await store.getStructure(project)).sections.at(-1)).toEqual({ name: 'Sample added section', note: '' });
-    expect(starts).toEqual([
-      { kind: 'grilling', folder: '/memory/Grillo/example-org/sample-project-1', firstMessage: '/grillo-prd regenerate sections-changed', title: 'Interview · PRD' },
-    ]);
-    expect(navigate).toHaveBeenCalledWith('prd', { project });
-  });
-
-  it('starts the writer with only the renamed section named, when one was renamed, moved and another added', async () => {
-    const { store, starts, root, navigate, open } = app();
-    const project = 'example-org/sample-project-1';
-    await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-1' } });
     await open({ project, view: 'structure' });
 
-    const rows = () => root.querySelectorAll<HTMLElement>('.rows.structure > li');
-    const last = rows().length - 1;
-    type(rows()[last], 'input[aria-label="Section name"]', 'Assumptions and risks');
-    type(rows()[last], 'input[aria-label="Section note"]', 'What is still unverified, and what could go wrong');
-    click(rows()[last], '↑');
-    click(root, 'Add section');
-    type(rows()[rows().length - 1], 'input[aria-label="Section name"]', 'Sample added section');
-    click(root, 'Save and regenerate');
-    await until(() => navigate.mock.calls.length > 0, 'the PRD view');
-
-    expect((await store.getStructure(project)).sections.map((section) => section.name).slice(-3)).toEqual([
-      'Assumptions and risks',
-      'Release order',
-      'Sample added section',
-    ]);
-    expect(starts).toEqual([
-      expect.objectContaining({ firstMessage: '/grillo-prd regenerate sections-changed renamed: [["Assumptions","Assumptions and risks"]]' }),
-    ]);
-  });
-
-  describe('a rename whose writer could not be started', () => {
-    const project = 'example-org/sample-project-1';
-    const rows = (root: HTMLElement) => root.querySelectorAll<HTMLElement>('.rows.structure > li');
-    const lastRow = (root: HTMLElement) => rows(root)[rows(root).length - 1];
-
-    /** Renames the last section ("Assumptions") and saves while the writer's start is refused. */
-    async function renamedWhileRefused() {
-      const context = app({ failAgentStarts: 1 });
-      const { store, root } = context;
-      await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-1' } });
-      await context.open({ project, view: 'structure' });
-      type(lastRow(root), 'input[aria-label="Section name"]', 'Open risks');
-      click(root, 'Save and regenerate');
-      await until(() => root.querySelector('.note.err') !== null, 'the refusal');
-      return context;
-    }
-
-    it('keeps the pairs for the project after a refused start, and none once a start succeeds', async () => {
-      const { root, settings, starts, navigate } = await renamedWhileRefused();
-      expect(settings.get(KEPT_RENAMES_KEY, [])).toEqual([{ project, renames: [['Assumptions', 'Open risks']] }]);
-
-      click(root, 'Save and regenerate');
-      await until(() => navigate.mock.calls.length > 0, 'the PRD view');
-
-      expect(starts).toEqual([expect.objectContaining({ firstMessage: '/grillo-prd regenerate sections-changed renamed: [["Assumptions","Open risks"]]' })]);
-      expect(settings.get(KEPT_RENAMES_KEY, [])).toEqual([]);
-    });
-
-    it.each([
-      ['no further rename sends the kept pair', null, '/grillo-prd regenerate sections-changed renamed: [["Assumptions","Open risks"]]'],
-      ['a further rename of the same section sends one joined pair', 'Known risks', '/grillo-prd regenerate sections-changed renamed: [["Assumptions","Known risks"]]'],
-      ['a rename back to the first name sends the command with no pair', 'Assumptions', '/grillo-prd regenerate sections-changed'],
-    ])('reopened and saved again: %s', async (_case, renamedAgain, firstMessage) => {
-      const context = await renamedWhileRefused();
-      const { root, starts, navigate } = context;
-
-      root.replaceChildren();
-      await context.open({ project, view: 'structure' });
-      if (renamedAgain !== null) type(lastRow(root), 'input[aria-label="Section name"]', renamedAgain);
-      click(root, 'Save and regenerate');
-      await until(() => navigate.mock.calls.length > 0, 'the PRD view');
-
-      expect(starts).toEqual([expect.objectContaining({ firstMessage })]);
-    });
-  });
-
-  it('keeps an unsaveable structure on screen with the reason, and Cancel goes back to the PRD view unsaved', async () => {
-    const { store, starts, root, navigate, open } = app();
-    const project = 'example-org/sample-project-1';
-    await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-1' } });
-    await open({ project });
-
-    type(root.querySelectorAll('.rows.structure > li')[0], 'input[aria-label="Section name"]', ' ');
-    click(root, 'Save and regenerate');
-    await flush();
-    expect(text(root.querySelector('.note.err'))).toBe('Every section needs a name.');
-
-    click(root, 'Cancel');
-    expect(navigate).toHaveBeenCalledWith('prd', { project });
+    expect(onFirstStep(root)).toBe(true);
+    expect(sectionNames(root)).toEqual([]);
+    expect(buttonNamed(root, 'Save and regenerate')).toBeUndefined();
     expect(await store.getStructure(project)).toEqual(DEFAULT_PRD_STRUCTURE);
     expect(starts).toEqual([]);
   });
@@ -1170,9 +1073,9 @@ describe('project creation: the guided steps', () => {
     }
   });
 
-  it('shows only the reason of a refused agent, not the wrapping Electron adds, after creating, on coming back and in the editor', async () => {
+  it('shows only the reason of a refused agent, not the wrapping Electron adds, after creating and on coming back', async () => {
     const reason = 'Claude Code is not installed on this laptop';
-    const context = app({ failAgentStarts: 3, agentRefusal: `Error invoking remote method 'agents:start': Error: ${reason}` });
+    const context = app({ failAgentStarts: 2, agentRefusal: `Error invoking remote method 'agents:start': Error: ${reason}` });
     const { root } = context;
     await context.open();
     await fillNewProject(root);
@@ -1183,12 +1086,6 @@ describe('project creation: the guided steps', () => {
     await context.openProjects();
     click(root, 'Finish set-up');
     await until(() => buttonNamed(root, 'Try again') !== undefined, 'the failed step again');
-    expect(text(root.querySelector('.note.err'))).toBe(reason);
-
-    root.replaceChildren();
-    await context.open({ project: 'example-org/sample-project-1' });
-    click(root, 'Save and regenerate');
-    await until(() => root.querySelector('.note.err') !== null, 'the refusal');
     expect(text(root.querySelector('.note.err'))).toBe(reason);
   });
 

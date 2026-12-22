@@ -586,12 +586,13 @@ describe('PRD page: the document and the version menu', () => {
     expect([visited.length, doc(content()).isConnected]).toEqual([before, true]);
   });
 
-  it('Change the sections… opens the structure editor on the New project screen', async () => {
+  it('Change the sections… opens the PRD sections page, on the PRD screen', async () => {
     const { content, visited } = await withTwoVersions();
 
     await choose(content(), 'More', 'Change the sections…');
 
-    expect(visited.at(-1)).toEqual({ screenId: 'project-creation', params: { project: PROJECT, view: 'structure' } });
+    expect(text(content().querySelector('.prd-sections .page-title h3'))).toBe('PRD sections');
+    expect(visited.filter(({ screenId }) => screenId === 'project-creation')).toEqual([]);
   });
 
   it('shows "Version 2 is ready" until Got it, and keeps that on this laptop', async () => {

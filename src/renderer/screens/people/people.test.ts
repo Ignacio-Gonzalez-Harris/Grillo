@@ -66,14 +66,14 @@ async function openWindow({ seed = {}, connect }: { seed?: Partial<MemorySeed>; 
   const root = document.createElement('div');
   document.body.append(root);
   const tickets = placeholder('tickets');
-  const sections = placeholder('project-creation');
+  const sections = placeholder('prd');
   const opened = createShell(root, {
     grillo,
     screens: registerScreens({
       '/src/renderer/screens/home/index.ts': homeScreen,
       '/src/renderer/screens/people/index.ts': peopleScreen,
       '/src/renderer/screens/tickets/index.ts': tickets,
-      '/src/renderer/screens/project-creation/index.ts': sections,
+      '/src/renderer/screens/prd/index.ts': sections,
     }),
   });
   shell = opened;
@@ -415,7 +415,7 @@ describe('project settings', () => {
     expect([textOf(link), link?.getAttribute('href'), link?.target]).toEqual(['Open on GitHub', `https://github.com/${id}`, '_blank']);
 
     press(settings, 'Change the sections…');
-    expect(sections.mount.mock.calls[0][1]).toEqual({ project: id, view: 'structure' });
+    expect(sections.mount.mock.calls[0][1]).toEqual({ project: id, view: 'sections' });
   });
 
   it('says so when GitHub does not tell who can see it or where it is kept, and still shows the people', async () => {
