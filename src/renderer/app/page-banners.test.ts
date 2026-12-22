@@ -288,7 +288,7 @@ describe('the closed-project banner', () => {
     }
   });
 
-  it('lets an admin reopen it: the banner goes, the header says Private and "+ Add material" works again', async () => {
+  it('lets an admin reopen it: the banner goes, the header says Private, the open page loads again and "+ Add material" works again', async () => {
     let archived = true;
     const fake = fakeGrillo({
       'store:getProject': (payload) => stored({ id: idOf(payload), name: 'Sample project 1', archived }),
@@ -298,11 +298,13 @@ describe('the closed-project banner', () => {
         return stored(undefined);
       },
     });
-    const root = await start(fake.grillo);
+    const home = screen('home');
+    const root = await start(fake.grillo, registry(home, screen('projects')));
     shell?.navigate('home', { project: PROJECT_A });
     await flush();
     expect(visibilityPill(root)).toBe('Closed · read-only');
     expect(root.querySelector<HTMLButtonElement>('.add-material')?.disabled).toBe(true);
+    expect(home.mount).toHaveBeenCalledTimes(1);
 
     buttonIn(closedBanner(root), 'Reopen project')?.click();
     await flush();
@@ -311,6 +313,9 @@ describe('the closed-project banner', () => {
     expect(closedBanner(root)).toBeNull();
     expect(visibilityPill(root)).toBe('Private');
     expect(root.querySelector<HTMLButtonElement>('.add-material')?.disabled).toBe(false);
+    // The page drew itself for a closed project: it is opened again as it was, so it offers its changes again.
+    expect(home.mount).toHaveBeenCalledTimes(2);
+    expect(home.mount.mock.calls[1][1]).toEqual({ project: PROJECT_A });
   });
 
   it('says so when reopening was refused, and keeps the banner and its button', async () => {

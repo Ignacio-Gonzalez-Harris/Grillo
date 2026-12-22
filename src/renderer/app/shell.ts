@@ -198,7 +198,11 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   pageArea.className = 'page-area';
   pageArea.append(sessionNotices.root, pageHead, content);
   // The closed-project and approval banners under the header.
-  const closedBanner = createClosedBanner(grillo, projectChanged);
+  // A project reopened from the banner is read again, and the open page, drawn for a closed project, loads again.
+  const closedBanner = createClosedBanner(grillo, (reopened) => {
+    projectChanged(reopened);
+    if (!disposed) refresh();
+  });
   const approvalBanners = createApprovalBanners(grillo);
   const shellBanners = document.createElement('div');
   shellBanners.className = 'shell-banners';

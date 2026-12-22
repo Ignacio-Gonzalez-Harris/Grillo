@@ -59,7 +59,7 @@ and the screen below it.
   project learns of a running meeting at its next change, or once a project opens.
 - **A closed project** shows one banner under the header on every page: "This project is closed. Everyone in it can
   still read everything. Nothing can be changed until it is reopened." A member with admin rights gets **Reopen
-  project**, which reopens it at once; everyone else reads "Only an admin of <project> can reopen it." A refused
+  project**, which reopens it at once and loads the open page again; everyone else reads "Only an admin of <project> can reopen it." A refused
   reopen says why in the banner. After a project is closed or reopened (here or on the Map), the header's pill reads
   it again, so it never says "Private" for a closed project.
 - **A change waiting for approval** shows an amber banner under the header (see Saves to a protected main, below).
