@@ -280,6 +280,62 @@ describe('chat agent runtime', () => {
       expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
     });
 
+    it.each([
+      ['the tab', 'runtime'],
+      ['the chat view', 'driver'],
+    ] as const)(
+      'needs the person, never finished, after a turn the member wrote to from %s while it ran; the next turn may finish',
+      async (_from, sender) => {
+        const started = await agentIn();
+        const { claude, says, sayFinished, finishedFile, id } = started;
+        const send = (text: string) => (sender === 'runtime' ? started.runtime.send(id, text) : started.driver.send(id, text));
+        claude.emit(recorded.init, recorded.assistantText('Sample reply'));
+
+        await send('Sample follow-up');
+        sayFinished();
+        claude.emit(recorded.result('Sample closing words.'));
+
+        expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+        expect(existsSync(finishedFile)).toBe(false);
+        await send('Sample answer');
+        claude.emit(recorded.assistantText('Sample answer reply'));
+        sayFinished();
+        claude.emit(recorded.result('Sample answer reply'));
+        expect(says()).toEqual({ state: 'finished', asks: undefined, waiting: true });
+      },
+    );
+
+    it('still owes a message sent during a turn after a question it asked in between: answering leaves the message queued', async () => {
+      const { claude, says, sayFinished, finishedFile, runtime, driver, id } = await agentIn();
+      claude.emit(recorded.init, recorded.assistantText('Sample reply'));
+      await runtime.send(id, 'Sample follow-up');
+      claude.emit(recorded.questionRequest);
+      expect(says()).toEqual({ state: 'needs-you', asks: 'choice', waiting: true });
+
+      driver.answer(QUESTION_REQUEST_ID, 'Blue');
+      claude.emit(recorded.assistantText('Sample work on the answer'));
+      sayFinished();
+      claude.emit(recorded.result('Sample question about the follow-up?'));
+
+      expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+      expect(existsSync(finishedFile)).toBe(false);
+    });
+
+    it('owes a message the member sent instead of answering an open question, which Claude Code queues behind the turn', async () => {
+      const { claude, says, sayFinished, finishedFile, driver, id } = await agentIn();
+      claude.emit(recorded.init, recorded.assistantText('Sample reply'), recorded.questionRequest);
+      expect(says()).toEqual({ state: 'needs-you', asks: 'choice', waiting: true });
+
+      driver.send(id, 'Sample message instead of an answer');
+      driver.answer(QUESTION_REQUEST_ID, 'Blue');
+      claude.emit(recorded.assistantText('Sample work on Blue'));
+      sayFinished();
+      claude.emit(recorded.result('Sample work on Blue'));
+
+      expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+      expect(existsSync(finishedFile)).toBe(false);
+    });
+
     it("repeats a generic agent's purpose in its record, and refuses one that is unknown or on another kind of agent", async () => {
       const { runtime, processes } = await agentIn({ kind: 'generic', title: 'Sample customer email', purpose: 'open' });
 

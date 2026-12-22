@@ -737,6 +737,15 @@ Each agent shows in its own tab: click the agent's name in the row of agent tabs
     (`/grillo-generic`), engine (`/grillo-wayfinder`) and interview (`/grillo-answer`) skills do this, as their last
     step; an agent of any other skill reads "Needs you" when it goes quiet. A choice still open always reads "Needs
     you", whatever the agent said.
+  - **Writing to an agent while it works means it owes you an answer:** a follow-up you send, type into its terminal
+    (Enter) or that Grillo types for you while the agent is still working makes it read "Needs you" (text) when it
+    next goes quiet, never "Finished", and Grillo deletes its finished file, even one written before your message:
+    Grillo cannot see what Claude Code has queued. A choice the agent asks in between changes nothing: answering it
+    leaves your follow-up queued, so the next quiet at its plain prompt still reads "Needs you". A message you start typing while the agent is quiet, or send once
+    it has gone quiet, starts new work as usual, and that work may end "Finished". Pressing Enter in its terminal
+    while it works counts as writing to it; picking an option on a numbered list, or answering a question before its
+    prompt first shows (trust this folder), does not. In the chat view, a message sent while a question is open
+    counts too: the turn is still running.
   - **Anything else at that path says nothing:** a folder, a link or a file with something in it reads "Needs you",
     and Grillo never reads or shows what such a file holds.
   - **New output takes the agent back to Working** and Grillo deletes the file, so the agent has to say "finished"

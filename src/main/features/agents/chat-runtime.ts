@@ -13,8 +13,10 @@ const LINE_END = '\r\n';
 /** The chat messages that open a request for the member, and those that settle one. */
 const REQUEST_MESSAGES: ReadonlySet<string> = new Set(['question', 'permission']);
 const SETTLED_MESSAGES: ReadonlySet<string> = new Set(['answered', 'cancelled']);
+/** A message the member sent the agent. */
+const MEMBER_MESSAGE = 'user';
 /** The agent talks again, so every request it left open has gone by and its turn goes on. */
-const TALKING_MESSAGES: ReadonlySet<string> = new Set(['init', 'assistant', 'user']);
+const TALKING_MESSAGES: ReadonlySet<string> = new Set(['init', 'assistant', MEMBER_MESSAGE]);
 
 /**
  * What the agent's state follows: the questions and permissions still waiting for the member, and whether the
@@ -24,6 +26,11 @@ const TALKING_MESSAGES: ReadonlySet<string> = new Set(['init', 'assistant', 'use
 interface ChatStatus {
   open: Set<string>;
   turnOver: boolean;
+  /**
+   * The member sent a message during a turn: the agent owes them an answer until a turn ends with nothing open. A
+   * question in between settles nothing, since answering it leaves the message queued.
+   */
+  owesAnswer: boolean;
 }
 
 export interface ChatAgentRuntimeDeps {
@@ -82,10 +89,21 @@ export function createChatAgentRuntime(deps: ChatAgentRuntimeDeps): AgentRuntime
     const status = statuses.get(id);
     const type = messageType(message);
     if (!info || !status || type === undefined) return;
+    // The driver says every message the member sends, from the tab or the chat view, as a user message.
+    // A turn still running, a question open in it included, queues the message behind its work.
+    if (type === MEMBER_MESSAGE && !status.turnOver) status.owesAnswer = true;
     advance(status, type, message);
     const choiceOpen = status.open.size > 0;
-    const changed = status.turnOver || choiceOpen ? goQuiet(info, choiceOpen) : resumeWork(info);
-    if (changed) announce();
+    if (changedBy(info, status, choiceOpen)) announce();
+  }
+
+  /** Quiet with a request open or the turn over, the agent needs the member or has finished; otherwise it works. */
+  function changedBy(info: AgentInfo, status: ChatStatus, choiceOpen: boolean): boolean {
+    if (!status.turnOver && !choiceOpen) return resumeWork(info);
+    const owesAnswer = status.owesAnswer;
+    // Answering a question leaves a queued message queued: only a turn's end with nothing open settles what is owed.
+    if (!choiceOpen) status.owesAnswer = false;
+    return goQuiet(info, choiceOpen, owesAnswer);
   }
 
   deps.observe({
@@ -121,7 +139,7 @@ export function createChatAgentRuntime(deps: ChatAgentRuntimeDeps): AgentRuntime
       const { kind, folder, firstMessage } = request;
       const id = await deps.driver.startChatAgent({ kind, folder, firstMessage });
       agents.set(id, { ...startedAgent(id, request), runtime: 'chat' });
-      statuses.set(id, { open: new Set(), turnOver: false });
+      statuses.set(id, { open: new Set(), turnOver: false, owesAnswer: false });
       announce();
       return id;
     },
