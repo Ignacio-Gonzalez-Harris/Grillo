@@ -295,10 +295,14 @@ export function mountOwnTime(container: HTMLElement, params: ScreenParams, deps:
     for (const control of body.querySelectorAll<HTMLButtonElement>('.outcome button')) control.disabled = blocked;
   }
 
-  /** The undo of a hand-back has an answer: the card says it, and takes the focus again so it is read out. */
-  function undone(undo: Undo): void {
+  /**
+   * The undo of a hand-back has an answer: the card says it, with what comes next read again (the ticket moved), and
+   * takes the focus again so it is read out.
+   */
+  async function undone(undo: Undo): Promise<void> {
     if (phase.name !== 'done') return;
-    set({ ...phase, undo });
+    const upcoming = await readUpcoming(store, phase.result.view.ticket.id).catch(() => null);
+    if (phase.name === 'done') set({ ...phase, undo, upcoming });
   }
 
   /**
@@ -323,7 +327,7 @@ export function mountOwnTime(container: HTMLElement, params: ScreenParams, deps:
       try {
         await store.claimTicket(ticket.id);
       } catch (error) {
-        undone({ state: 'taken', by: await colleagueWhoHasIt(error, ticket.id, member.login) });
+        await undone({ state: 'taken', by: await colleagueWhoHasIt(error, ticket.id, member.login) });
         return;
       }
       await load(ticket.id);
@@ -338,10 +342,10 @@ export function mountOwnTime(container: HTMLElement, params: ScreenParams, deps:
       try {
         await store.sendTicket(ticket.id, person.login);
       } catch (error) {
-        undone({ state: 'taken', by: await colleagueWhoHasIt(error, ticket.id, member.login) });
+        await undone({ state: 'taken', by: await colleagueWhoHasIt(error, ticket.id, member.login) });
         return;
       }
-      undone({ state: 'sent', to: person });
+      await undone({ state: 'sent', to: person });
     });
   }
 

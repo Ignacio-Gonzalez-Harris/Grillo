@@ -893,6 +893,8 @@ describe('own-time answering: the outcome card', () => {
     expect(document.activeElement).toBe(card);
     expect(text(content().querySelector('.page-title .sub .badge'))).toBe('With ben-example');
     expect(actionsOf(card)).toEqual(['See the free tickets', 'Back to my tickets (main)']);
+    // Read again after the ticket moved: it is no longer counted free.
+    expect(endingLine(card)).toBe('You have nothing else waiting. Your colleagues are still answering their tickets.');
     expect(await store.listAnswers(ticket.id)).toEqual(before.answers);
     expect(await store.listSources(PROJECT)).toEqual(before.sources);
   });
