@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261222-010849-f015",
+  "issue": 294,
+  "title": "Filter the ticket list by subject, person, need and waiting, and open it already filtered",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 404,
+  "merged_at": "2026-12-22T01:37:42Z",
+  "merge_commit": "f1aee5480a77af67e66029d77f98fe6581fb247d",
+  "seam": "src/renderer/screens/tickets/",
+  "story": "The Tickets list now has filter chips under the search: Subject, Who and Needs open a list where you tick any number of values, and 'Waiting on another ticket' is on or off. While a filter is on, a line says 'Showing N of M tickets' with 'Clear filters', and groups with nothing to show disappear. The three parts of the summary line ('3 with you', '3 you could take', '12 of 30 settled') are now buttons that narrow the list to what they count. The page can also be opened already filtered by another page, which replaces the old behaviour where it always showed every ticket.",
+  "checks": [
+    {
+      "key": "tickets/filter-two-subjects-and-person",
+      "criterion": "Two subjects ticked show tickets with either; a person and a subject together show tickets matching both; the count line states shown and total; Clear filters restores the full list.",
+      "steps": "Open a made-up project with tickets on the subjects legal and privacy, one of them with a second member. Go to Tickets. Press 'Subject', tick legal and privacy, press Escape. Press 'Who', tick that member, click outside the menu. Press 'Clear filters'.",
+      "expected": "After the subjects: the chip reads 'Subject: legal, privacy' and only tickets with either subject show, with 'Showing N of M tickets'. After the person: only that member's legal or privacy tickets show and N drops. After Clear filters: every group is back, the line is gone, the chips read 'Subject', 'Who', 'Needs'."
+    },
+    {
+      "key": "tickets/filter-menus-values",
+      "criterion": "'Who' offers Me, each person by name and Nobody; 'Needs' offers Answers from people, Research, A prototype, A task done.",
+      "steps": "On Tickets, press 'Who' and read the list, press it again to close it, then press 'Needs' and read the list.",
+      "expected": "Who lists Me, each other member by name, then Nobody (no Agents entry). Needs lists Answers from people, Research, A prototype, A task done."
+    },
+    {
+      "key": "tickets/filter-summary-parts",
+      "criterion": "Each part of the summary line narrows the list to the tickets it counts.",
+      "steps": "On Tickets, press '… with you', then '… you could take', then '… settled', then press '… settled' again.",
+      "expected": "Each press shows only that group (With you; Free, fits your subjects; Settled, unfolded) with a 'Showing' line. The second press shows every ticket again. The summary keeps its full counts throughout."
+    },
+    {
+      "key": "tickets/filter-hides-open-ticket",
+      "criterion": "A filter that hides the open ticket keeps that ticket open on the right.",
+      "steps": "On Tickets, open a ticket that needs answers from people. Press 'Needs' and tick only 'Research'.",
+      "expected": "The list shows only research tickets, and the ticket you opened stays open on the right with its buttons."
+    },
+    {
+      "key": "tickets/filter-waiting-chip",
+      "criterion": "The waiting filter shows only tickets with an open blocker, whoever has them.",
+      "steps": "In a made-up project where a free ticket and a ticket held by another member both wait for an open ticket, press 'Waiting on another ticket' on Tickets, then press it again.",
+      "expected": "On: both waiting tickets show (the held one under With other people), with 'Showing 2 of M tickets'. Off: every ticket shows again."
+    }
+  ],
+  "no_qa_reason": null
+}

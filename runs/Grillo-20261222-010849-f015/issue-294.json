@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261222-010849-f015",
+  "issue": 294,
+  "title": "Filter the ticket list by subject, person, need and waiting, and open it already filtered",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T01:08:49Z",
+  "finished_at": "2026-12-22T01:37:49Z",
+  "outcome": "merged",
+  "pr": 404,
+  "summary": "The Tickets list has filter chips for subject, person, need and waiting, a 'Showing N of M' line with Clear filters, clickable summary parts, and can be opened already filtered by another page.",
+  "agents": [
+    {
+      "name": "dev-294",
+      "model": "opus",
+      "tokens_total": 317766,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-294-r1",
+      "model": "opus",
+      "tokens_total": 148611,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-294-r2",
+      "model": "opus",
+      "tokens_total": 119087,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1185,
+    "review_seconds": 507,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}
