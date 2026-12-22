@@ -802,8 +802,14 @@ says the interview agent has not built the map.
     on the picked ticket, and the strip then says "The merge is undone. “<question>” was answered meanwhile, so it
     stays on “<picked>”." A merge refused halfway says "“Merge the tickets” did not finish. Press it again to finish
     it." under the ticket's buttons; an undo refused halfway keeps the strip, with GitHub's words above the list.
-    Pressing either again finishes it, without copying a question twice or writing a second close or decision. In a
-    closed project, or while the list cannot be read from GitHub, **Undo the merge** is greyed with the reason.
+    Pressing either again finishes it, without copying a question twice or writing a second close or decision; the
+    unfinished merge stays, with its note and the greyed menu item, even when another way back (such as
+    **Remove answer**) runs on the ticket in between. A merge one of whose two tickets was closed on another laptop
+    meanwhile is refused under the ticket's buttons before anything is written ("“<picked>” is no longer open, so
+    “<title>” was not merged into it." or "“<title>” was closed meanwhile, so it was not merged."); a retry after a
+    halfway failure first takes back the questions it had copied, and adds "The question it had already copied there
+    was taken back." The other laptop's close is kept, and the menu item is offered again. In a closed project, or
+    while the list cannot be read from GitHub, **Undo the merge** is greyed with the reason.
   - **Leave out of scope…** asks first: "Leave “<title>” out of this PRD?", "Its 2 questions will not be asked, and the
     PRD lists it under “Out of scope”. You can bring it back at any time." (only the open questions are counted once
     some are answered), with **Why? (optional)**. **Cancel** changes nothing. **Leave out of scope** writes the line

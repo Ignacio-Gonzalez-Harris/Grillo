@@ -12,6 +12,7 @@ import type { Store } from '../../../main/store/store';
 import type { Question, QuestionCode, Ticket, TicketId } from '../../../main/store/types';
 import { StoreError } from '../../../shared/store';
 import { checkedTicket, mergeTicket, type CloseOutcome } from '../map/map-data';
+import { chosenClosedWords, mergedClosedWords, notMergedWords } from './merge-words';
 import { matchesSearch } from './ticket-groups';
 import { reopenOnce } from './way-back';
 
@@ -71,12 +72,45 @@ export function mergeCandidates(tickets: readonly Ticket[], ticket: Ticket, sear
   );
 }
 
-/** "Merge the tickets": each open question copied unless the chosen ticket already has it open, then the close as a duplicate. */
+/**
+ * A merge that cannot be done any more, because another laptop closed one of the two tickets after the page read them.
+ * Whatever it had copied is taken back first; nothing is left to finish, so the page forgets it.
+ */
+export class MergeNotPossible extends StoreError {
+  constructor(message: string) {
+    super('conflict', message);
+    this.name = 'MergeNotPossible';
+  }
+}
+
+/** Removes the copies still to answer from the chosen ticket; returns the words of those answered meanwhile, which stay. */
+async function takeBackCopies(store: Store, merge: Merge, target: Ticket): Promise<string[]> {
+  const copies = questionsOf(target).filter(({ code }) => merge.copied.has(code));
+  for (const copy of copies.filter(isOpenQuestion)) await store.removeQuestion(merge.into, copy.code);
+  return copies.filter((copy) => !isOpenQuestion(copy)).map(({ text }) => text);
+}
+
+/** Why the two tickets cannot be merged as they are now, or null when they can. */
+function whyNot(ticket: Ticket, target: Ticket): string | null {
+  if (ticket.state !== 'open') return mergedClosedWords(ticket.title);
+  return target.state === 'open' ? null : chosenClosedWords(ticket.title, target.title);
+}
+
+/**
+ * "Merge the tickets": each open question copied unless the chosen ticket already has it, then the close as a
+ * duplicate. Refused with `MergeNotPossible` before any copy when either ticket was closed meanwhile (the merged one other
+ * than as this duplicate); copies an earlier press made are then taken back.
+ */
 export async function mergeInto(store: Store, merge: Merge): Promise<CloseOutcome> {
   const [ticket, target] = await Promise.all([readTicket(store, merge.ticket), readTicket(store, merge.into)]);
   // Already closed as its duplicate: a retry after GitHub closed it but the answer was lost. The chosen ticket is still
   // open, so the map cannot be done.
   if (ticket.state === 'closed' && ticket.duplicateOf === merge.into.number) return { mapDone: false };
+  const why = whyNot(ticket, target);
+  if (why !== null) {
+    const keptAnswered = await takeBackCopies(store, merge, target);
+    throw new MergeNotPossible(notMergedWords(why, merge.copied.size - keptAnswered.length, keptAnswered, target.title));
+  }
   let questions = questionsOf(target);
   merge.before ??= new Set(questions.map(({ code }) => code));
   for (const question of questionsOf(ticket).filter(isOpenQuestion)) {
@@ -104,9 +138,7 @@ export interface UndoneMerge {
  * its "Merged into" decision deleted. It keeps whoever had it, as before the merge.
  */
 export async function undoMerge(store: Store, merge: Merge): Promise<UndoneMerge> {
-  const copies = questionsOf(await readTicket(store, merge.into)).filter(({ code }) => merge.copied.has(code));
-  const keptAnswered = copies.filter((copy) => !isOpenQuestion(copy)).map(({ text }) => text);
-  for (const copy of copies.filter(isOpenQuestion)) await store.removeQuestion(merge.into, copy.code);
+  const keptAnswered = await takeBackCopies(store, merge, await readTicket(store, merge.into));
   await reopenOnce(store, merge.ticket);
   const decisions: unknown = await store.listDecisions(merge.ticket);
   if (!Array.isArray(decisions)) unreadable(`the decisions of ticket ${merge.ticket.number}`);

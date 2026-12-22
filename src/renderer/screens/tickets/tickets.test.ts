@@ -1712,6 +1712,65 @@ describe('the tickets screen: a way back for every ticket action', () => {
       expect((await store.getTicket(ticket.id)).state).toBe('open');
     });
 
+    it('an unfinished merge survives an answer removed in between: its note and the greyed menu item stay, and finished, its undo restores the chosen ticket', async () => {
+      const { store, content, ticket, into } = await mergeSetup();
+      const add = store.addQuestion.bind(store);
+      vi.spyOn(store, 'addQuestion').mockImplementationOnce(add).mockRejectedValueOnce(refused());
+      await mergeFromMenu(content(), INTO);
+      await vi.waitFor(() => expect(unfinishedOf(content())).not.toBeNull());
+
+      await askToRemoveAnswer(questionRows(content())[1]);
+      await click(confirmBox() as HTMLElement, 'Remove answer');
+      await vi.waitFor(() => expect(texts(detailCard(content()).querySelectorAll('.tk-q .badge'))).toEqual(['To answer', 'To answer', 'To answer']));
+
+      expect(text(unfinishedOf(content())?.querySelector('p'))).toBe('“Merge the tickets” did not finish. Press it again to finish it.');
+      await click(detailCard(content()), '⋯');
+      expect(menuItems(content()).find(({ label }) => label === 'Merge with another ticket…')?.disabled).toBe(true);
+      await click(detailCard(content()), '⋯');
+      await click(unfinishedOf(content()) as HTMLElement, 'Merge the tickets');
+      await vi.waitFor(() => expect(stripOf(content())).not.toBeNull());
+      await click(stripOf(content()) as HTMLElement, 'Undo the merge');
+
+      await vi.waitFor(() => expect(heading(content())).toEqual([TICKET, 'With you']));
+      expect(await questionsOn(store, into.id)).toEqual(['Sample question D.']);
+      expect((await store.getTicket(ticket.id)).state).toBe('open');
+    });
+
+    it('a chosen ticket settled on another laptop after the page read the list: refused on the card before any write, and the menu is not locked', async () => {
+      const { store, content, ticket, into } = await mergeSetup();
+      await store.createDecision(into.id, { text: 'Sample decision.', gist: 'Sample gist.', sources: [], via: null });
+      await store.closeTicket(into.id);
+
+      await mergeFromMenu(content(), INTO);
+
+      await vi.waitFor(() => expect(refusalOf(content())).toBe(`“${INTO}” is no longer open, so “${TICKET}” was not merged into it.`));
+      expect(await questionsOn(store, into.id)).toEqual(['Sample question D.']);
+      expect((await store.getTicket(ticket.id)).state).toBe('open');
+      expect([stripOf(content()), unfinishedOf(content())]).toEqual([null, null]);
+      await click(detailCard(content()), '⋯');
+      expect(menuItems(content()).find(({ label }) => label === 'Merge with another ticket…')).toMatchObject({ disabled: false, line: '' });
+    });
+
+    it('a merged ticket settled on another laptop after a halfway failure: the next press takes back the copy, keeps the settle and unlocks the menu', async () => {
+      const { store, content, ticket, into } = await mergeSetup();
+      const add = store.addQuestion.bind(store);
+      vi.spyOn(store, 'addQuestion').mockImplementationOnce(add).mockRejectedValueOnce(refused());
+      await mergeFromMenu(content(), INTO);
+      await vi.waitFor(() => expect(unfinishedOf(content())).not.toBeNull());
+      await store.createDecision(ticket.id, { text: 'Sample decision.', gist: 'Sample gist.', sources: [], via: null });
+      await store.closeTicket(ticket.id);
+
+      await click(unfinishedOf(content()) as HTMLElement, 'Merge the tickets');
+
+      await vi.waitFor(() =>
+        expect(refusalOf(content())).toBe(`“${TICKET}” was closed meanwhile, so it was not merged. The question it had already copied there was taken back.`),
+      );
+      expect(await questionsOn(store, into.id)).toEqual(['Sample question D.']);
+      expect((await store.listDecisions(ticket.id)).map(({ text: words }) => words)).toEqual(['Sample decision.']);
+      expect(heading(content())).toEqual([TICKET, 'Settled']);
+      expect([stripOf(content()), unfinishedOf(content())]).toEqual([null, null]);
+    });
+
     it('an undo refused halfway leaves the strip, says why, and "Undo the merge" again finishes it', async () => {
       const { store, content, ticket, into } = await mergeSetup();
       await mergeFromMenu(content(), INTO);

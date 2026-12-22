@@ -77,7 +77,7 @@ import { filtersFrom, isFiltered, NO_FILTERS, opensSettled } from './ticket-filt
 import { createFolding, focusPlace, focusSearch, keepPlace, needBadge, shownGroups, ticketList } from './ticket-list';
 import { firstTicket, groupTickets, isLeftOut, isMerged, openBlockersOf, type GroupId } from './ticket-groups';
 import { reopenAsFree, removeAnswer } from './way-back';
-import { mergeCandidates, mergeInto, newMerge, undoMerge, type Merge } from './merge';
+import { MergeNotPossible, mergeCandidates, mergeInto, newMerge, undoMerge, type Merge } from './merge';
 import { openMergeBox } from './merge-box';
 import { MERGE_LABEL, MERGE_UNFINISHED, mergedStrip, UNDO_MERGE_LABEL, undoneWords } from './merge-words';
 import {
@@ -142,17 +142,20 @@ interface Sent {
   note: string;
 }
 
-/** A way back or a merge that failed halfway: the button it was, and its writes, which finish it when run again. */
+/** A way back that failed halfway: the button it was, and its writes, which finish it when run again. */
 interface Unfinished {
   label: string;
-  run: (project: ProjectId) => Promise<void>;
+  run: () => Promise<void>;
+}
+
+/** A merge being made: its record, filled in as its writes go through, and the title of the ticket it goes into. */
+interface PendingMerge {
+  merge: Merge;
+  into: string;
 }
 
 /** The merge done last on this visit, which the strip above the list offers to undo; kept in the page's memory only. */
-interface Merged {
-  merge: Merge;
-  /** The title of the ticket it was merged into. */
-  into: string;
+interface Merged extends PendingMerge {
   /** Set once undone: the copies answered meanwhile, which stay on the chosen ticket and which the strip names. */
   keptAnswered: string[] | null;
 }
@@ -268,6 +271,8 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   let merged: Merged | null = null;
   /** The ways back that failed halfway on this visit, by ticket number: the same button finishes each. */
   const unfinished = new Map<number, Unfinished>();
+  /** The merges that failed halfway on this visit, by the merged ticket's number, kept apart from its ways back: "Merge the tickets" finishes each. */
+  const unfinishedMerges = new Map<number, PendingMerge>();
   /** The way answered last on this laptop; null until the person picks one. */
   let answerWay: AnswerWay | null = null;
   const keeper = createHangingKeeper();
@@ -577,15 +582,15 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   // ---------- The ways back, and merging ----------
 
   /**
-   * A way back (Reopen ticket, Bring back, Remove answer) or a merge: its writes, then a fresh read. Until every write
-   * went through the ticket keeps it as unfinished, so pressing the same button again finishes it; a ticket brought back
-   * takes the strip that offered it away.
+   * A way back (Reopen ticket, Bring back, Remove answer): its writes, then a fresh read. Until every write went through
+   * the ticket keeps it as unfinished, so pressing the same button again finishes it; a ticket brought back takes the
+   * strip that offered it away.
    */
   function inSteps(ticket: Ticket, label: string, run: Unfinished['run']): Promise<void> {
     const { number } = ticket.id;
     return act(async (project) => {
       unfinished.set(number, { label, run });
-      await run(project);
+      await run();
       unfinished.delete(number);
       if (label === BRING_BACK_LABEL && leftOut?.ticket === number) leftOut = null;
       await reload(project);
@@ -594,16 +599,37 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
 
   /** "Merge with another ticket…" asks first, with a search over the open tickets to merge it into. */
   function confirmMerge(ticket: Ticket, view: TicketsView): void {
-    openMergeBox({ ticket, tickets: view.tickets, member: view.member, members: view.project.members, onMerge: (into) => void merge(ticket, into) });
+    openMergeBox({ ticket, tickets: view.tickets, member: view.member, members: view.project.members, onMerge: (into) => void merge(ticket, pendingMergeOf(ticket, into)) });
   }
 
-  /** "Merge the tickets": its open questions copied, then the close; the strip then offers "Undo the merge" for the rest of the visit. */
-  function merge(ticket: Ticket, into: Ticket): Promise<void> {
-    const record = newMerge(ticket.id, into.id);
-    return inSteps(ticket, MERGE_LABEL, async (project) => {
-      const outcome = await mergeInto(store, record);
-      merged = { merge: record, into: into.title, keptAnswered: null };
+  /** The ticket's unfinished merge into the same ticket, whose record knows every copy made so far; else a new merge. */
+  function pendingMergeOf(ticket: Ticket, into: Ticket): PendingMerge {
+    const pending = unfinishedMerges.get(ticket.id.number);
+    if (pending !== undefined && pending.merge.into.number === into.id.number) return pending;
+    return { merge: newMerge(ticket.id, into.id), into: into.title };
+  }
+
+  /**
+   * "Merge the tickets": its open questions copied, then the close; the strip then offers "Undo the merge" for the rest
+   * of the visit. Until it went through, the ticket keeps it as unfinished, apart from its ways back, and the same
+   * button finishes it. One that can no longer be done (a ticket closed on another laptop) took back its copies and
+   * is forgotten; its refusal says so on the card.
+   */
+  function merge(ticket: Ticket, pending: PendingMerge): Promise<void> {
+    const { number } = ticket.id;
+    return act(async (project) => {
+      unfinishedMerges.set(number, pending);
+      let outcome: CloseOutcome;
+      try {
+        outcome = await mergeInto(store, pending.merge);
+      } catch (error) {
+        if (error instanceof MergeNotPossible) unfinishedMerges.delete(number);
+        throw error;
+      }
+      unfinishedMerges.delete(number);
+      merged = { ...pending, keptAnswered: null };
       await startPrdIfDone(project, outcome);
+      await reload(project);
     });
   }
 
@@ -936,7 +962,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
    * record and leave the first one's copies out of its undo, so only "Merge the tickets" under the buttons finishes it.
    */
   function mergeRefusedFor(ticket: Ticket, others: boolean): string | null {
-    if (unfinished.get(ticket.id.number)?.label === MERGE_LABEL) return MERGE_UNFINISHED;
+    if (unfinishedMerges.has(ticket.id.number)) return MERGE_UNFINISHED;
     return others ? null : NO_OTHER_TICKET;
   }
 
@@ -997,7 +1023,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     const actions = actionsOf(ticket, view, kind, answered);
     const underRow = actions.findIndex((part) => part.classList.contains('actions')) + 1;
     const lines = lostRaceOf(ticket, view) === null && lockOf(view) === null ? actions.slice(underRow) : [];
-    return [...actions.slice(0, underRow), ...refusalNote(ticket, view), ...unfinishedNote(ticket, null), ...lines];
+    return [...actions.slice(0, underRow), ...refusalNote(ticket, view), ...unfinishedNote(ticket, null), ...unfinishedMergeNote(ticket), ...lines];
   }
 
   /**
@@ -1005,12 +1031,12 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
    * line saying what it does; a merged ticket has no row (undoing a merge is not offered here).
    */
   function closedActions(ticket: Ticket, view: TicketsView): HTMLElement[] {
-    if (isMerged(ticket)) return [...refusalNote(ticket, view), ...unfinishedNote(ticket, null)];
+    if (isMerged(ticket)) return [...refusalNote(ticket, view), ...unfinishedNote(ticket, null), ...unfinishedMergeNote(ticket)];
     const leftOutNow = isLeftOut(ticket, view.map);
     const label = leftOutNow ? BRING_BACK_LABEL : REOPEN_LABEL;
     const press = button(label, { disabled: busy, onClick: () => void reopen(ticket, label) });
     const lines = lockOf(view) === null ? [el('p', 'hint', [leftOutNow ? BRING_BACK_HINT : REOPEN_HINT])] : [];
-    return [el('div', 'actions', [press]), ...refusalNote(ticket, view), ...unfinishedNote(ticket, label), ...lines];
+    return [el('div', 'actions', [press]), ...refusalNote(ticket, view), ...unfinishedNote(ticket, label), ...unfinishedMergeNote(ticket), ...lines];
   }
 
   /**
@@ -1022,6 +1048,14 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     if (left === undefined || left.label === own) return [];
     const again = button(left.label, { small: true, disabled: busy, onClick: () => void inSteps(ticket, left.label, left.run) });
     return [note([el('p', '', [unfinishedWords(left.label)]), el('div', 'actions', [again])], 'warn')];
+  }
+
+  /** A merge of this ticket that failed halfway: it says so, with "Merge the tickets" to finish it, whatever ran since. */
+  function unfinishedMergeNote(ticket: Ticket): HTMLElement[] {
+    const pending = unfinishedMerges.get(ticket.id.number);
+    if (pending === undefined) return [];
+    const again = button(MERGE_LABEL, { small: true, disabled: busy, onClick: () => void merge(ticket, pending) });
+    return [note([el('p', '', [unfinishedWords(MERGE_LABEL)]), el('div', 'actions', [again])], 'warn')];
   }
 
   /** The words of the last refusal on this ticket when it lost a race, or null. */

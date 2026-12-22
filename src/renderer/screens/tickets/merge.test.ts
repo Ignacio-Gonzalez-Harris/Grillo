@@ -4,7 +4,7 @@ import type { NewTicket, Store } from '../../../main/store/store';
 import type { Ticket, TicketId } from '../../../main/store/types';
 import { StoreError } from '../../../shared/store';
 import { readMapView } from '../map/map-data';
-import { mergeCandidates, mergeInto, newMerge, undoMerge } from './merge';
+import { MergeNotPossible, mergeCandidates, mergeInto, newMerge, undoMerge } from './merge';
 import { groupTickets } from './ticket-groups';
 
 // Made-up projects, members, tickets and answers only.
@@ -157,6 +157,76 @@ describe('merging a ticket into another', () => {
     await mergeInto(store, merge);
     expect((await shape(store, two)).questions).toEqual([`Q${two.number}.1 Sample question D.`, `Q${two.number}.2 Sample question A.`, `Q${two.number}.3 Sample question C.`]);
     expect([...merge.copied].sort()).toEqual([`Q${two.number}.2`, `Q${two.number}.3`]);
+  });
+});
+
+describe('a merge that can no longer be done, because another laptop closed a ticket', () => {
+  /** Settles a ticket as another laptop would: a decision, then the close. */
+  async function settleElsewhere(store: MemoryStore, id: TicketId): Promise<void> {
+    await store.createDecision(id, { text: 'Sample decision.', gist: 'Sample gist.', sources: [], via: null });
+    await store.closeTicket(id);
+  }
+  const writes = (store: MemoryStore) => (['addQuestion', 'removeQuestion', 'mergeTicket'] as const).map((name) => vi.spyOn(store, name));
+
+  it('the chosen ticket settled before the press: refused before any write, saying so', async () => {
+    const { store, one, two, merge } = await setup();
+    await settleElsewhere(store, two);
+    const spies = writes(store);
+
+    await expect(mergeInto(store, merge)).rejects.toSatisfy(
+      (error: unknown) => error instanceof MergeNotPossible && error.message === '“Sample ticket 2” is no longer open, so “Sample ticket 1” was not merged into it.',
+    );
+
+    expect(spies.map((spy) => spy.mock.calls.length)).toEqual([0, 0, 0]);
+    expect((await shape(store, two)).questions).toEqual([`Q${two.number}.1 Sample question D.`]);
+    expect((await shape(store, one)).state).toBe('open');
+  });
+
+  it('the merged ticket settled before the press: refused before any write, its settle kept', async () => {
+    const { store, one, merge } = await setup();
+    await settleElsewhere(store, one);
+    const spies = writes(store);
+
+    await expect(mergeInto(store, merge)).rejects.toSatisfy(
+      (error: unknown) => error instanceof MergeNotPossible && error.message === '“Sample ticket 1” was closed meanwhile, so it was not merged.',
+    );
+
+    expect(spies.map((spy) => spy.mock.calls.length)).toEqual([0, 0, 0]);
+    expect(await decisionTexts(store, one)).toEqual(['Sample decision.']);
+  });
+
+  it.each([
+    ['the chosen ticket', 'two', '“Sample ticket 2” is no longer open, so “Sample ticket 1” was not merged into it.'],
+    ['the merged ticket', 'one', '“Sample ticket 1” was closed meanwhile, so it was not merged.'],
+  ] as const)('%s settled between a halfway failure and the retry: the copies made are taken back and it says so; the settle is kept', async (_, which, why) => {
+    const context = await setup();
+    const { store, one, two, merge } = context;
+    refusedSecond(store, 'addQuestion');
+    await expect(mergeInto(store, merge)).rejects.toThrow('HTTP 403');
+    vi.restoreAllMocks();
+    await settleElsewhere(store, context[which]);
+
+    await expect(mergeInto(store, merge)).rejects.toSatisfy(
+      (error: unknown) => error instanceof MergeNotPossible && error.message === `${why} The question it had already copied there was taken back.`,
+    );
+
+    expect((await shape(store, two)).questions).toEqual([`Q${two.number}.1 Sample question D.`]);
+    expect(await decisionTexts(store, one)).toEqual(which === 'one' ? ['Sample decision.'] : []);
+    expect((await shape(store, context[which])).state).toBe('closed');
+  });
+
+  it('a copy answered meanwhile is not taken back, and the refusal names it', async () => {
+    const { store, one, two, merge } = await setup();
+    refusedSecond(store, 'addQuestion');
+    await expect(mergeInto(store, merge)).rejects.toThrow('HTTP 403');
+    vi.restoreAllMocks();
+    await store.createAnswer(two, { question: `Q${two.number}.2`, text: 'Sample answer A.', sources: [], via: null, fromComment: null });
+    await settleElsewhere(store, one);
+
+    await expect(mergeInto(store, merge)).rejects.toThrow(
+      '“Sample ticket 1” was closed meanwhile, so it was not merged. “Sample question A.” was answered meanwhile and stays on “Sample ticket 2”.',
+    );
+    expect((await shape(store, two)).questions).toEqual([`Q${two.number}.1 Sample question D.`, `Q${two.number}.2 Sample question A. (answered)`]);
   });
 });
 

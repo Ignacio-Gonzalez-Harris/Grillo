@@ -59,6 +59,30 @@ export function offeredLine(ticket: Ticket, member: Member, members: readonly Me
 /** The strip above the list right after a merge. */
 export const mergedStrip = (into: string): string => `Merged into “${into}”.`;
 
+/** Why a merge was refused: the merged ticket was closed on another laptop meanwhile. */
+export const mergedClosedWords = (title: string): string => `“${title}” was closed meanwhile, so it was not merged.`;
+
+/** Why a merge was refused: the chosen ticket was closed on another laptop meanwhile. */
+export const chosenClosedWords = (title: string, into: string): string => `“${into}” is no longer open, so “${title}” was not merged into it.`;
+
+const quotedList = (questions: readonly string[]): string => {
+  const quoted = questions.map((question) => `“${question}”`);
+  return quoted.length === 1 ? quoted[0] : `${quoted.slice(0, -1).join(', ')} and ${quoted.at(-1)}`;
+};
+
+/** A refused merge: why, then what became of the questions an earlier press had copied onto the chosen ticket. */
+export function notMergedWords(why: string, takenBack: number, keptAnswered: readonly string[], into: string): string {
+  const back =
+    takenBack === 0
+      ? ''
+      : takenBack === 1
+        ? ' The question it had already copied there was taken back.'
+        : ` The ${takenBack} questions it had already copied there were taken back.`;
+  const verb = keptAnswered.length === 1 ? 'was answered meanwhile and stays' : 'were answered meanwhile and stay';
+  const kept = keptAnswered.length === 0 ? '' : ` ${quotedList(keptAnswered)} ${verb} on “${into}”.`;
+  return `${why}${back}${kept}`;
+}
+
 /** The strip after "Undo the merge" when copies were answered meanwhile: they stay on the chosen ticket. */
 export function undoneWords(into: string, keptAnswered: readonly string[]): string {
   if (keptAnswered.length === 1) return `The merge is undone. “${keptAnswered[0]}” was answered meanwhile, so it stays on “${into}”.`;
