@@ -931,8 +931,8 @@ The meeting screen's record button arrives with its own story; the capture under
   measure that level. Nothing heard in a sound check is kept or sent anywhere: no sound leaves the window, only the
   level number. Stopping it frees the microphone, so a recording can start right after; picking another microphone
   while it runs restarts it on that one, and says why if that one cannot be opened. A recording and a sound check
-  never run together. On a Mac the call-audio sound check waits for the first sound frame, as a recording does. The
-  "Say something to test" step that shows it arrives with the get-ready checklist.
+  never run together. On a Mac the call-audio sound check waits for the first sound frame, as a recording does. It
+  shows as "Say something to test" in step 2 of Getting ready for a meeting (below).
 - **Developers:** `npx vitest run src/renderer/audio src/main/features/audio` proves the level and the sound check
   on a made-up tone; no test opens a real microphone.
 
@@ -1069,9 +1069,11 @@ meeting button any more). With no meeting running in the project the page is the
   meeting runs, **Go to the meeting** on the bar opens its meeting agent's tab.
 - **Answer together** says what a meeting is in four lines, that sound is turned into text on this laptop and not
   kept while the text is saved in the project, and offers one button: **Start a meeting**.
-- **Pressing it** (for now, until the get-ready checklist arrives) starts a grilling agent in the project folder that
-  types `/grillo-meeting`, named "Interview · Live session", and opens its tab, where the meeting panel shows (below).
-  While this project's meeting agent runs, it opens that agent's tab instead of starting a second one.
+- **Pressing it** fills the page with the four get-ready steps (see Getting ready for a meeting, below) and, behind
+  them, starts the meeting (the host ticked present) and a grilling agent in the project folder that types
+  `/grillo-meeting`, named "Interview · Live session". While this project's meeting agent runs and the steps are
+  done, it opens that agent's tab instead of starting a second one; while the steps are under way, it shows them again
+  where they were left.
 - **Tickets not sorted by subject** (an open ticket with no subject that is not marked open to anyone, the rule of the
   Tickets page's banner): pressing Start a meeting first says "The tickets are not sorted by subject yet." with
   **Start anyway** (goes on as above) and **Sort tickets by subject first** (starts the sorting agent and opens
@@ -1095,6 +1097,42 @@ meeting button any more). With no meeting running in the project the page is the
 - **Developers:** `npx vitest run src/renderer/screens/meeting/meeting.test.ts -t "the Meeting page"` runs the page
   against the real agent runtime, meeting and meeting panel, with fake terminals, a fake microphone and the in-memory
   store; `meeting-controller.test.ts` and `start-data.test.ts` beside it cover the controller and the page's rules.
+
+### Getting ready for a meeting
+
+"Get ready for the meeting" replaces the start page after **Start a meeting**: four numbered steps, one open at a
+time, each opening only once the one before is done. Nothing is recorded before step 4. A done step shows what was
+chosen and **Change**, which reopens it and keeps the others; **Back** opens the step before. **Not now** (step 1)
+and **← Meeting** end the meeting and its agent and go back to the start page. Leaving for another page keeps the
+steps where they were.
+
+1. **Who is here:** one tick per member, the host already ticked with a Host badge; the name shows, the GitHub name
+   on hover. A member who was invited but has not joined is greyed out with "Invited" and why; a member with
+   neither fact (an older project) can be ticked. Under the list: how many open tickets fit the people here (a
+   subject of someone ticked, no subject, or open to anyone; ones waiting for another ticket counted apart), the
+   same count the meeting agent uses. Each tick is saved in the meeting and typed into the agent as `present:`.
+2. **Sound:** People in this room (with a microphone picker) or People on a call. The sound check of the chosen
+   source runs while the step is open, with an eight-bar level meter; nothing heard is kept, and it stops when the
+   step closes or the page goes. The speech model download starts (or is joined) when the step opens, with its
+   real size ("62 of 148 MB"); the host can go on while it downloads. A failed download says why, with **Try again**
+   and the technical details. **Begin without recording (typed answers only)** is there while the model is not ready.
+3. **Read aloud:** the consent sentence, word for word: "This meeting is recorded and turned into text by Grillo. The
+   text is saved in the project, where its members can read it, and Claude, an AI assistant, reads it to write down
+   our answers." On a public project a warning comes first, the sentence adds "This project is public, so anyone on
+   the internet can read the transcript.", and the bar shows a Public project badge. Only the signed-in host ticks
+   "Everyone here agreed"; it is saved with who and when and cannot be withdrawn. **Continue to Start** stays off,
+   with the reason, until the tick. **Someone does not agree** offers **Begin without recording**.
+4. **Start:** **Start recording and begin** (off until the tick and the speech model are both there) records the chosen
+   source; **Begin without recording (typed answers only)** records nothing.
+
+After either begin button, "Starting the meeting" says the agent is getting ready, shows what is heard so far and the
+tickets up next, and opens the agent's tab as soon as it is ready. Recording cannot start before the tick in any way:
+there is no start button, the meeting panel's Record stays off, and the app's main part refuses it.
+A sound check and a recording never run together: both use the meeting's one capture, and recording takes it over.
+
+- **Developers:** `npx vitest run src/renderer/screens/meeting/meeting.test.ts -t "four steps"` runs the steps
+  against the real meeting, agent runtime and panel with a fake microphone, a fake speech-model download and the
+  in-memory store; `get-ready/*.test.ts` cover the ticket-fit rule and the step order.
 
 ### The meeting panel
 
