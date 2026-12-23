@@ -4,7 +4,7 @@ import { dirname, join, normalize, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
-import { type AnswerComment, type MarkedComment, parseComment } from '../../../src/main/store/github/issues/bodies';
+import { type AnswerComment, formatNote, type MarkedComment, parseComment } from '../../../src/main/store/github/issues/bodies';
 import { parseSource } from '../../../src/main/store/github/repo/records';
 import { sameLogin } from '../../../src/main/store/github/repo/names';
 import { readCommandCatalogue } from '../catalogue';
@@ -347,6 +347,22 @@ describe('the grillo-answer skill', () => {
     expect(blocks.filter((block) => block.startsWith('kind: ') || block.startsWith('<!-- grillo:'))).toHaveLength(2);
     expect(answer).toMatchObject({ kind: 'answer', who: RUNNER, sources: ['S4'], via: 'github', from: '3001' });
     expect(source).toMatchObject({ kind: 'own-time-answer', who: 'cleo-example', where: 'GitHub comment 3001 on ticket #3' });
+  });
+
+  it("reads a can't-answer note as the store writes it, and deletes the notes of each question it answers, in both runs", async () => {
+    const skill = await read('SKILL.md');
+    const oneLine = (text: string): string => text.replace(/\s+/g, ' ');
+    const rule = oneLine(sectionOf(skill, 'Ground rules'));
+    const [marker, ...headerLines] = formatNote({ who: RUNNER, when: '2026-10-25T10:44:00.000Z', question: 'Q3.1', text: 'Ask Cleo.' }).split('\n');
+    const headerNames = headerLines.slice(0, 3).map((line) => `\`${line.split(':')[0]}:\``);
+    const placeOf = (name: string): number => rule.indexOf(name);
+
+    expect(rule).toContain(`first line is \`${marker}\`, then the lines`);
+    expect(headerNames.map(placeOf).every((place, index, places) => place > (places[index - 1] ?? 0))).toBe(true);
+    expect(rule).toContain('`gh api -X DELETE repos/{owner}/{repo}/issues/comments/<id>`');
+    for (const run of ['The own-time chat: `/grillo-answer <ticket number>`', 'The comment pickup: `/grillo-answer pickup`']) {
+      expect(oneLine(sectionOf(skill, run)), run).toContain("Then delete the question's can't-answer notes, if it has any (Ground rules, rule 8).");
+    }
   });
 });
 

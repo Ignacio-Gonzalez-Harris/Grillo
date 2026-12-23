@@ -14,17 +14,18 @@ others. The records themselves are PRD section 6.1; the interface over them is `
 6. [Ticket issues](#ticket-issues)
 7. [Comment markers](#comment-markers)
 8. [Tags set by hand](#tags-set-by-hand)
-9. [Codes: S, Q and v](#codes-s-q-and-v)
-10. [The claim rule](#the-claim-rule)
-11. [Ticket history](#ticket-history)
-12. [Saves to a protected main](#saves-to-a-protected-main)
-13. [Merging and reopening tickets](#merging-and-reopening-tickets)
-14. [Recent projects](#recent-projects)
-15. [Invitations](#invitations)
-16. [Find my projects](#find-my-projects)
-17. [Describing a place](#describing-a-place)
-18. [People look-ups](#people-look-ups)
-19. [The PRD writer's progress file](#the-prd-writers-progress-file)
+9. [Can't-answer notes](#cant-answer-notes)
+10. [Codes: S, Q and v](#codes-s-q-and-v)
+11. [The claim rule](#the-claim-rule)
+12. [Ticket history](#ticket-history)
+13. [Saves to a protected main](#saves-to-a-protected-main)
+14. [Merging and reopening tickets](#merging-and-reopening-tickets)
+15. [Recent projects](#recent-projects)
+16. [Invitations](#invitations)
+17. [Find my projects](#find-my-projects)
+18. [Describing a place](#describing-a-place)
+19. [People look-ups](#people-look-ups)
+20. [The PRD writer's progress file](#the-prd-writers-progress-file)
 
 ## One project, one repository
 
@@ -419,7 +420,7 @@ main alone, never with this laptop's waiting saves over it (see "Saves to a prot
 not passed the repository's own rules and neither agents nor other laptops can see it. So while main holds no members
 file, or a waiting save holds a new member's line, those organisation members do not count; the owner and collaborators
 do. A damaged members file refuses the read rather than counting nobody. Any other value, or none, means the comment
-does not exist for the store: no answer, discussion, decision, tags-by-hand marker or plain comment, and it cannot damage a
+does not exist for the store: no answer, discussion, decision, tags-by-hand marker, can't-answer note or plain comment, and it cannot damage a
 ticket. The value is read afresh every time, so **once GitHub stops calling someone a collaborator after they leave,
 their comments stop counting** (GitHub's documentation does not say when the value changes, and this was not tried
 against real GitHub): their answers read as unanswered again and their decisions as gone, though the map's settled
@@ -459,6 +460,39 @@ domains: product, platform
 - **Undo:** deleting every tags-by-hand marker on the ticket hands its tags back to the next tagging round.
 - The app's comment list ignores this marker, as it does every Grillo marker that is not an answer, a
   discussion or a decision.
+
+## Can't-answer notes
+
+A member who cannot answer a question leaves a short note on it for the colleague who can ("I can't answer this",
+PRD section 4.4). The note is a comment on the ticket whose first line is `<!-- grillo:cant-answer -->`, followed by
+these header lines (see [Header lines](#header-lines)), an empty line, and the note in the member's own words:
+
+- `who:` the login who wrote the note; the comment's author.
+- `when:` the moment it was written.
+- `question:` the code of the question it is about (`Q12.3`).
+
+```
+<!-- grillo:cant-answer -->
+who: ada-example
+when: 2026-10-25T10:44:00.000Z
+question: Q12.3
+
+Carla knows what the law asks us to keep.
+```
+
+- **One note per question:** saving a new note writes the new comment first, then deletes the older notes on that
+  question. Should two be left (a save that stopped halfway), the latest one counts.
+- **A note counts only while its question has no answer.** Recording an answer through the store deletes the
+  question's notes, after the answer is written; a note left behind (an agent answering through GitHub's own tools
+  forgot it, or the deletion failed) is never shown, because the question is answered.
+- **Withdrawing:** "I can answer it after all" deletes the question's notes. Any member may delete a note.
+- **Never damage:** a note that cannot be read (a missing or extra header line, a `who:` that is no login, a `when:`
+  that is no moment, a question the ticket does not hold, no words) is passed over, so its ticket reads as it did
+  before notes existed and is never flagged for repair. A note in a public repository counts only from a collaborator
+  (see [Comments in a public repository](#comments-in-a-public-repository)).
+- A Grillo older than notes passes the comment over, as it does every Grillo marker it does not know, and a note's
+  words may not hold a line that starts like a line after the header (`[//]: # (grillo:`), so later facts can be added
+  the same way as on the other records. Grillo sends no message to anyone a note names.
 
 ## Codes: S, Q and v
 
