@@ -22,7 +22,7 @@ export const STATE_WORDS: Record<AgentState, { words: string; tone?: BadgeTone; 
   'needs-you': {
     words: 'Needs you',
     tone: 'warn',
-    sentence: 'It waits for your answer: write it below, or press a number when it shows a numbered list.',
+    sentence: 'It waits for you: press a number to answer a numbered list, or write your answer below.',
   },
   finished: { words: 'Finished', tone: 'ok', sentence: 'It says it is done. Close it, or write to it to go on.' },
   stopped: { words: 'Stopped', sentence: 'It no longer runs.' },

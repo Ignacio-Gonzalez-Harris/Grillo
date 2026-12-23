@@ -1053,9 +1053,12 @@ Each agent has its own page: click its name on its chip in the agents row (see A
   grows with its lines, **Enter** sends, **Shift+Enter** starts a new line, pasted text keeps its lines, and Enter
   while an input method is still composing a word sends nothing. The whole text goes as **one message**: Grillo
   types it, waits until it shows in the agent's input box (or Claude Code's "[Pasted text …]" for a long paste, at
-  most 10 seconds), presses Enter once, and the box is one empty line again. A numbered list on the screen is put
-  away first (Esc), so a message is never taken as its answer. Messages go one after the other, never one inside
-  another. Send on an empty box presses Enter alone. Text another screen puts into the box (the live transcript)
+  most 10 seconds), presses Enter once, and the box is one empty line again. With a numbered list on the screen
+  (Claude Code's folder question, a permission prompt, a question the agent asks) nothing is typed or pressed: the
+  message comes back into the box and "A numbered list is on the screen, so nothing was sent: press a number to answer
+  it first." shows under it. Putting such a list away would take Esc, which exits Claude Code at its folder question
+  and turns a permission prompt down. Messages go one after the other, never one inside another. Send on an empty box
+  presses Enter alone. Text another screen puts into the box (the live transcript)
   stays there until you send it.
 - **Stop.** While the agent works the Send button reads **Stop**, and the line under the box says "Stop ends what the
   agent is doing now. It keeps what it already recorded." Stop presses Esc in the agent's terminal; with a numbered
@@ -1067,16 +1070,17 @@ Each agent has its own page: click its name on its chip in the agents row (see A
   reopened. Claude Code's own folder question gets no sentence of its own: the agent reads Needs you, and the
   first-use card explains that question.
 - **Quick reply** under the terminal: **1**, **2**, **3** and **4** press that number in the agent's terminal and work
-  only while it shows a numbered list; **Yes** and **No** go as one message whenever the agent waits for you (Needs
-  you or Finished). While it works all six are greyed out with "The agent is working. These buttons work when it asks
-  you something."; while it waits with no list the numbers say "The numbers work when the agent shows a numbered
-  list."
+  only while it shows a numbered list; **Yes** and **No** go as one message whenever the agent waits for you at its
+  prompt (Needs you or Finished). While a numbered list shows, Yes and No are greyed out with "Press a number to
+  answer this list." (answering with a word would first need Esc). While it works all six are greyed out with "The
+  agent is working. These buttons work when it asks you something."; while it waits with no list the numbers say "The
+  numbers work when the agent shows a numbered list."
 - **Text size.** A− and A+ at the end of the status line step the terminal's text through 13, 15 and 17 pixels (the
   size tokens), and the terminal fits its columns and rows again. A− is off at the smallest, A+ at the largest. The
   choice holds for every agent and is remembered on this laptop (`terminalTextSize` in Grillo's settings file: `s`,
   `m` or `l`; anything else reads as `s`).
 - **How to talk to an agent.** The first time an agent page opens on this laptop a card above it explains the box,
-  the numbers and Claude Code's folder question. **Got it** hides it on every agent page, now and after a restart
+  the numbers and Claude Code's folder question (press 1, Yes, proceed). **Got it** hides it on every agent page, now and after a restart
   (`agentHelpDismissed: true` in the settings file; anything else shows the card again).
 - **Nothing is lost when you switch tabs.** An agent keeps its chat or terminal from the moment its tab appears:
   what it says while you are on another tab, and any half-typed text in the box, are still there when you come back.

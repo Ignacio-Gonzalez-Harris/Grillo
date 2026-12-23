@@ -2,10 +2,10 @@ import { button, element } from '../../theme/components';
 
 export const HELP_TITLE = 'How to talk to an agent';
 export const HELP_TEXT = [
-  'Type in the box at the bottom and press Enter. When the agent shows a numbered list, press the number, or use the ' +
-    'Quick reply buttons. It always asks before it changes anything.',
+  'Type in the box at the bottom and press Enter. When the agent shows a numbered list, answer it by pressing a ' +
+    'number, on the keyboard or with the Quick reply buttons. It always asks before it changes anything.',
   'The first time, Claude Code (the program the agent runs in) asks whether it may work in this project’s folder: ' +
-    'choose Yes.',
+    'press 1 (Yes, proceed).',
 ];
 export const GOT_IT = 'Got it';
 

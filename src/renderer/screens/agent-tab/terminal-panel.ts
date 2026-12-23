@@ -83,10 +83,16 @@ function buildTerminalPanels(createView: () => TerminalView): TabPanel[] {
       const status = createStatusLine(agent, (step) => prefs.setTextSize(stepTextSize(prefs.textSize, step)));
       const quickReply = createQuickReplyRow({
         onKey: (key) => inTurn(() => pressKey(grillo, agent.id, key)),
-        onMessage: (text) => inTurn(() => sendMessage(grillo, agent.id, text)),
+        onMessage: (text) => inTurn(async () => typeBox.say((await sendMessage(grillo, agent.id, text)) ?? '')),
       });
+      // A message is sent only at the prompt: with a numbered list on the screen it comes back with the reason.
       const typeBox = createTypeBox({
-        onSend: (text) => inTurn(() => sendMessage(grillo, agent.id, text)),
+        onSend: (text) =>
+          inTurn(async () => {
+            const refused = await sendMessage(grillo, agent.id, text);
+            if (refused === undefined) typeBox.say('');
+            else typeBox.giveBack(text, refused);
+          }),
         onStop: () => void interruptAgent(grillo, agent.id).then((reason) => typeBox.say(reason ?? '')),
       });
       const helpers = document.createElement('div');

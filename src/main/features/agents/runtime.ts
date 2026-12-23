@@ -410,6 +410,10 @@ export function restartRefusal(id: AgentId, running: boolean, restarting: boolea
 export const MENU_ON_SCREEN_REASON =
   'A numbered list is on the screen: Esc would dismiss its question, so nothing was pressed. Answer it first.';
 
+/** Why a message for the prompt was not sent: putting the list away takes Esc, which exits or turns the step down. */
+export const MENU_ON_SCREEN_SEND_REASON =
+  'A numbered list is on the screen, so nothing was sent: press a number to answer it first.';
+
 export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
   const agents = new Map<AgentId, ListedAgent>();
 

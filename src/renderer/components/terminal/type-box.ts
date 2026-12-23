@@ -13,8 +13,10 @@ export interface TypeBox {
   setValue(text: string): void;
   /** While the agent works the button reads Stop and stops it; otherwise it reads Send. Enter sends either way. */
   setWorking(working: boolean): void;
-  /** Says why the last Stop did nothing, under the box; an empty text takes it away. */
+  /** Says why the last Stop or message did nothing, under the box; an empty text takes it away. */
   say(text: string): void;
+  /** Puts a message that was not sent back in the box and says why, unless the person has started another one. */
+  giveBack(text: string, reason: string): void;
 }
 
 export interface TypeBoxOptions {
@@ -82,5 +84,9 @@ export function createTypeBox(options: TypeBoxOptions): TypeBox {
       say('');
     },
     say,
+    giveBack(text, reason) {
+      if (input.value === '') input.value = text;
+      say(reason);
+    },
   };
 }

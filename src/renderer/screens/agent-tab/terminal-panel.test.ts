@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { registerAgentChannels } from '../../../main/features/agents/channels';
 import { FakePty } from '../../../main/features/agents/fake-pty';
-import { ENTER_AFTER_QUIET_MS, MENU_ON_SCREEN_REASON, WAITING_AFTER_MS } from '../../../main/features/agents/runtime';
+import { ENTER_AFTER_QUIET_MS, MENU_ON_SCREEN_REASON, MENU_ON_SCREEN_SEND_REASON, WAITING_AFTER_MS } from '../../../main/features/agents/runtime';
 import { createMainIpc } from '../../../main/ipc/bridge';
 import { createFakeIpc } from '../../../main/ipc/fake-ipc';
 import { createGrilloApi } from '../../../preload/bridge';
@@ -12,7 +12,7 @@ import { registerScreens, type ScreenModule } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
 import { FakeTerminalView } from '../../components/terminal/fake-terminal-view';
 import { GOT_IT, HELP_TITLE } from '../../components/terminal/first-use-card';
-import { NO_LIST_REASON, WORKING_REASON } from '../../components/terminal/quick-reply';
+import { LIST_REASON, NO_LIST_REASON, WORKING_REASON } from '../../components/terminal/quick-reply';
 import { HELP_DISMISSED_KEY, TEXT_SIZE_KEY } from '../../components/terminal/terminal-preferences';
 import { SEND_HINT, STOP_HINT } from '../../components/terminal/type-box';
 import { chatViewPanel } from '../chat-view/chat-panel';
@@ -158,30 +158,20 @@ describe('Quick reply under the terminal', () => {
     expect(app.quickReply().getAttribute('aria-describedby')).toBe(app.reason().id);
   });
 
-  it("with a numbered list on the screen: a number presses that key alone, and Yes goes as one message once the list is put away", async () => {
+  it('with a numbered list on the screen: a number presses that key alone, and Yes and No are off with their reason', async () => {
     const app = grilloOn();
     const { pty } = await app.startAgent();
     await quietWith(pty, NUMBERED_LIST);
 
-    expect(enabled(app)).toEqual(['1', '2', '3', '4', 'Yes', 'No']);
-    expect(app.reason().hidden).toBe(true);
-    expect(app.quickReply().hasAttribute('aria-describedby')).toBe(false);
+    expect(enabled(app)).toEqual(['1', '2', '3', '4', 'Yes off', 'No off']);
+    expect(app.reason().textContent).toBe(LIST_REASON);
+    expect(app.reason().hidden).toBe(false);
+    expect(app.quickReply().getAttribute('aria-describedby')).toBe(app.reason().id);
     typedSince(pty);
 
     app.buttonNamed('2').click();
     await vi.advanceTimersByTimeAsync(0);
     expect(typedSince(pty)).toEqual(['2']);
-
-    const other = await app.startAgent();
-    await quietWith(other.pty, NUMBERED_LIST);
-    typedSince(other.pty);
-    app.buttonNamed('Yes').click();
-    // The list is put away first (Esc), so the word is never taken as its answer, then typed and sent with one Enter.
-    await vi.advanceTimersByTimeAsync(0);
-    other.pty.print(PROMPT);
-    await sent();
-    await sent();
-    expect(typedSince(other.pty)).toEqual([ESC, 'Yes', '\r']);
   });
 
   it('at a plain prompt: Yes and No answer as one message each, and the numbers stay off with their reason', async () => {
@@ -196,6 +186,77 @@ describe('Quick reply under the terminal', () => {
     await sent();
 
     expect(typedSince(pty)).toEqual(['No', '\r']);
+  });
+});
+
+describe("Claude Code's own numbered lists: nothing under the terminal answers them with Esc", () => {
+  /** The folder question Claude Code asks the first time: Esc here exits Claude Code. */
+  const FOLDER_QUESTION =
+    `${RULE}\r\n Do you trust the files in this folder?\r\n /projects/sample-1\r\n` +
+    ' ❯ 1. Yes, proceed\r\n   2. No, exit\r\n Enter to confirm · Esc to exit';
+  /** Claude Code asking leave to run a command: Esc here turns the step down. */
+  const PERMISSION_PROMPT =
+    `${PROMPT}${RULE}\r\n Bash command\r\n   npm test\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n` +
+    "   2. Yes, and don't ask again for npm test commands in /projects/sample-1\r\n" +
+    '   3. No, and tell Claude what to do differently (esc)';
+  const said = (app: App) => app.page().querySelector('.terminal-box [role="status"]') as HTMLElement;
+
+  it.each([
+    ['the folder question', FOLDER_QUESTION],
+    ['a permission prompt', PERMISSION_PROMPT],
+  ])('%s: Yes and No are off, a message is kept in the box with the reason, and only a number reaches the list', async (_case, list) => {
+    const app = grilloOn();
+    const { pty } = await app.startAgent();
+    await quietWith(pty, list);
+    typedSince(pty);
+
+    expect(enabled(app)).toEqual(['1', '2', '3', '4', 'Yes off', 'No off']);
+    expect(app.reason().textContent).toBe(LIST_REASON);
+    app.buttonNamed('Yes').click();
+    app.buttonNamed('No').click();
+    app.box().value = 'Sample answer';
+    pressEnter(app.box());
+    await sent();
+    expect(typedSince(pty)).toEqual([]);
+    expect(app.box().value).toBe('Sample answer');
+    expect(said(app).textContent).toBe(MENU_ON_SCREEN_SEND_REASON);
+    expect(said(app).hidden).toBe(false);
+
+    app.box().value = 'Sample first line\nSample second line';
+    app.action().click();
+    await sent();
+    expect(typedSince(pty)).toEqual([]);
+    expect(app.box().value).toBe('Sample first line\nSample second line');
+
+    app.buttonNamed('1').click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(typedSince(pty)).toEqual(['1']);
+  });
+
+  it('refuses a message sent while a list has just appeared and the agent still counts as working, pressing nothing', async () => {
+    const app = grilloOn();
+    const { pty } = await app.startAgent();
+    typedSince(pty);
+
+    pty.print(FOLDER_QUESTION);
+    app.box().value = 'Sample answer';
+    pressEnter(app.box());
+    await sent();
+
+    expect(typedSince(pty)).toEqual([]);
+    expect(app.box().value).toBe('Sample answer');
+    expect(said(app).textContent).toBe(MENU_ON_SCREEN_SEND_REASON);
+  });
+
+  it('tells the person to press a number for a list, in the status line and in "How to talk to an agent"', async () => {
+    const app = grilloOn();
+    const { pty } = await app.startAgent();
+    await quietWith(pty, FOLDER_QUESTION);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(app.status().textContent).toContain('press a number');
+    expect(app.card()?.textContent).toContain('press 1');
+    expect(app.card()?.textContent).not.toContain('choose Yes');
   });
 });
 
@@ -311,7 +372,7 @@ describe('The status line above the terminal', () => {
     expect(words()).toEqual([
       'Filing agent',
       'Needs you',
-      'It waits for your answer: write it below, or press a number when it shows a numbered list.',
+      'It waits for you: press a number to answer a numbered list, or write your answer below.',
     ]);
     expect(app.status().querySelector('.badge.warn')).not.toBeNull();
 

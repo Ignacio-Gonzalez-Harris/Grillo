@@ -42,15 +42,22 @@ export async function sendLine(grillo: GrilloApi, agentId: AgentId, text: string
 }
 
 /**
- * Sends one whole message (`agents:send`): the runtime types it, lines and all, and presses Enter once, after its echo
- * has settled. A message with no words presses Enter alone, as an empty line always has.
+ * Sends one whole message at the agent's prompt (`agents:send-at-prompt`): the runtime types it, lines and all, and
+ * presses Enter once, after its echo has settled. With a numbered list on the screen nothing is sent and the reason is
+ * answered: putting the list away would take Esc. A message with no words presses Enter alone, as an empty line always
+ * has.
  */
-export async function sendMessage(grillo: GrilloApi, agentId: AgentId, text: string): Promise<void> {
-  if (text.trim() === '') return sendLine(grillo, agentId, '');
+export async function sendMessage(grillo: GrilloApi, agentId: AgentId, text: string): Promise<string | undefined> {
+  if (text.trim() === '') {
+    await sendLine(grillo, agentId, '');
+    return undefined;
+  }
   try {
-    await grillo.invoke('agents:send', { id: agentId, text });
+    const result = await grillo.invoke('agents:send-at-prompt', { id: agentId, text });
+    return result.ok ? undefined : result.reason;
   } catch (error) {
     warnUnreachable(agentId)(error);
+    return undefined;
   }
 }
 

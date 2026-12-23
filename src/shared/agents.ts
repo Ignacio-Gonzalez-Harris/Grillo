@@ -119,6 +119,11 @@ declare module './ipc' {
     'agents:write': { request: { id: AgentId; text: string }; response: void };
     /** One whole message to the agent: a chat message, or typed text followed by Enter on a terminal agent. */
     'agents:send': { request: { id: AgentId; text: string }; response: void };
+    /**
+     * The same message, sent only at the agent's prompt: while a numbered list is on its screen it presses and types
+     * nothing and answers the reason, because putting Claude Code's own lists away (Esc) exits it or turns a step down.
+     */
+    'agents:send-at-prompt': { request: { id: AgentId; text: string }; response: AgentActionResult };
     'agents:resize': { request: { id: AgentId; cols: number; rows: number }; response: void };
     /** Ends a running agent's Claude Code, and takes a running, stopped or failed agent off the list. */
     'agents:stop': { request: { id: AgentId }; response: void };
