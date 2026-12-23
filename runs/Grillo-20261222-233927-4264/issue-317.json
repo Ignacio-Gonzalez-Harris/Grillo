@@ -1,0 +1,54 @@
+{
+  "run_id": "Grillo-20261222-233927-4264",
+  "issue": 317,
+  "title": "The Map says when Grillo writes the first tickets, when it needs you, and when it failed",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T23:39:27Z",
+  "finished_at": "2026-12-23T00:15:55Z",
+  "outcome": "merged",
+  "pr": 434,
+  "summary": "Right after a project is created, the Map shows one card while Grillo writes the first tickets (listing them as they appear), a banner with 'Answer it' when the agent asks something, and an error card with 'Try again' (the same first message as creation, from the saved idea) when no agent is writing them and no ticket exists; the moment comes only from the shared project summary, and Try again starts at most one agent.",
+  "agents": [
+    {
+      "name": "dev-317",
+      "model": "opus",
+      "tokens_total": 345885,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-317-r1",
+      "model": "opus",
+      "tokens_total": 181441,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-317-r2",
+      "model": "opus",
+      "tokens_total": 128456,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1422,
+    "review_seconds": 696,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [
+    "Mark a start as under way before any await that decides whether to start; a mark set after the read leaves a window for a second visit."
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/map/building.ts",
+      "what": "On a laptop that joined someone else's new project, the creator's agent does not run locally, so the Map shows the error card; pressing Try again there starts a second agent writing tickets beside the creator's.",
+      "why": "Duplicate first tickets in a new project; the issue asked for this behaviour, so changing it is a product decision.",
+      "owner": "project owner — decision needed"
+    }
+  ]
+}
