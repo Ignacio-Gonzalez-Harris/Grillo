@@ -1027,6 +1027,35 @@ describe('the Map: while the first tickets are written', () => {
     expect(starts).toHaveLength(1);
   });
 
+  it('a second visit pressing "Try again" while the first press still reads the project starts no second agent', async () => {
+    const { grillo, project, page, starts, open } = await justCreated();
+    await open();
+    const answering = grillo.invoke.bind(grillo) as (c: string, p: unknown) => Promise<unknown>;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let holdNext = true;
+    // The first press's read of the running agents is answered, but its answer is held back.
+    vi.spyOn(grillo, 'invoke').mockImplementation((async (channel: string, payload: unknown) => {
+      const answer = await answering(channel, payload);
+      if (channel === 'agents:list' && holdNext) {
+        holdNext = false;
+        await held;
+      }
+      return answer;
+    }) as GrilloApi['invoke']);
+
+    buttonNamed(errorCardOf(page()) as HTMLElement, 'Try again')?.click();
+    await vi.waitFor(() => expect(holdNext).toBe(false));
+    shell?.navigate('tickets', { project });
+    await open();
+    await click(errorCardOf(page()) as HTMLElement, 'Try again');
+    release();
+    await vi.waitFor(() => expect(buildingCardOf(page())).not.toBeNull());
+    await settle();
+
+    expect(starts).toHaveLength(1);
+  });
+
   it('once the first tickets exist and the agent is quiet, the Overview shows', async () => {
     const { store, project, page, ptys, open, startBuilder, summaryStage } = await justCreated();
     await startBuilder();

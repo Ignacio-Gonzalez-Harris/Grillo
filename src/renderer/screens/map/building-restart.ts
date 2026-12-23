@@ -86,6 +86,17 @@ async function agentRuns(loader: SummaryLoader): Promise<boolean> {
   return agentBuilds(buildingMoment(loaded));
 }
 
+/** Starts the agent; a refusal whose agent runs all the same (the answer was lost) counts as started. */
+async function startOnce(deps: RestartDeps, project: ProjectId, idea: string, projectName: string, loader: SummaryLoader): Promise<RestartOutcome> {
+  try {
+    await startBuildingAgent(deps, project, idea, projectName);
+  } catch (error) {
+    if (!(await agentRuns(loader))) throw error;
+    await forgetUnstartedAgent(deps.grillo, project).catch(() => undefined);
+  }
+  return 'started';
+}
+
 /**
  * "Try again": starts the agent that builds the tickets once more, unless a start is under way or the summary, read
  * afresh, finds no reason to. A refusal is thrown as it came; one whose agent runs all the same (the answer was lost)
@@ -97,22 +108,18 @@ export async function tryBuildingAgain(deps: RestartDeps, view: MapView, loader:
   const now = (deps.now ?? (() => new Date()))();
   // Not being able to read what is under way never stops the recovery; the summary below still guards it.
   if (await startUnderWay(grillo, project, now).catch(() => false)) return 'under-way';
-  const loaded = await loader.readAgain();
-  if (loaded.old) throw new Error(`Grillo could not read the project now, so it did not start the agent: ${asSentence(loaded.problem ?? 'GitHub did not answer')}`);
-  if (buildingMoment(loaded)?.kind !== 'failed') {
-    await forgetUnstartedAgent(grillo, project).catch(() => undefined);
-    return 'not-needed';
-  }
-  const idea = ideaSourceCode(view.sources);
-  if (idea === null) throw new Error('Grillo cannot find your idea among the sources of this project, so it cannot start from it again.');
+  // Kept under way before the summary is read, so a press elsewhere during that read waits for this one.
   await keepUnderWay(grillo, project, now).catch(() => undefined);
   try {
-    await startBuildingAgent(deps, project, idea, view.project.name);
-    return 'started';
-  } catch (error) {
-    if (!(await agentRuns(loader))) throw error;
-    await forgetUnstartedAgent(grillo, project).catch(() => undefined);
-    return 'started';
+    const loaded = await loader.readAgain();
+    if (loaded.old) throw new Error(`Grillo could not read the project now, so it did not start the agent: ${asSentence(loaded.problem ?? 'GitHub did not answer')}`);
+    if (buildingMoment(loaded)?.kind !== 'failed') {
+      await forgetUnstartedAgent(grillo, project).catch(() => undefined);
+      return 'not-needed';
+    }
+    const idea = ideaSourceCode(view.sources);
+    if (idea === null) throw new Error('Grillo cannot find your idea among the sources of this project, so it cannot start from it again.');
+    return await startOnce(deps, project, idea, view.project.name, loader);
   } finally {
     await endUnderWay(grillo, project).catch(() => undefined);
   }
