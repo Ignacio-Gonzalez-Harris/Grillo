@@ -1641,20 +1641,43 @@ Grillo cannot check, a warning says to write as if anyone could.
   **Back to my tickets**); a settled ticket, closed with every question answered ("This ticket is settled", its
   answers, **Back to my tickets**, **See the decision on the map**); a ticket closed with questions still open or as a
   duplicate ("This ticket is closed", its answers, **Back to my tickets** only). None of them has a box to type in, and none changes the ticket.
-- **Interview** starts `/grillo-answer <ticket>` in the project folder and opens its tab: the ticket's heading above
-  the terminal, the questions with their answered state in the column on its right. They refresh when the agent goes
-  quiet and when you come back to the tab. Pressing it again opens the agent already answering that ticket.
-  **In a form** goes back to the form; the agent keeps running.
-- **A transcript for the ticket** (Granola, Teams, a file): in the agent's tab press **Import a transcript (paste or
-  upload)**, paste it or press **Upload transcript file**, then **Use it**. Grillo types the transcript into the
-  agent with `use it` on its last line, then Enter; the agent takes the answers from it (treated as Listen without
-  the recording).
-- **Done with an agent:** in the agent's tab, Done only types `done`: the agent closes or releases the ticket and
-  starts the PRD writer itself, and the panel shows the outcome once it has. The form's Finish ticket and Hand back
-  do the same while the agent it started for that ticket is still answering it, so the ticket is never closed
-  twice. An agent that was sent `done` stops counting once its outcome shows or once you take the ticket back: the
-  form then closes or releases it itself, and Interview starts a new agent.
-- **Developers:** the screen's id is `own-time`, opened with `{ project: '<owner>/<repo>', ticket: '<number>' }`.
+- **The first time, Grillo asks how you want to answer.** With no way kept on this laptop (`answerWay` in the
+  settings file: `interview` or `form`; any other value counts as none), "Answer now" opens a card **How do you want
+  to answer?** beside the question list: **Interview** (recommended) or **Form**, and one button that follows the pick
+  (**Start the interview** / **Open the form**). The pick is kept, so the next ticket opens straight in that way.
+  The switch **Interview | Form** changes the way for this ticket only and loses no answer: a box still being typed
+  in is saved first.
+- **Interview** starts `/grillo-answer <ticket>` in the project folder and opens the interview agent's own page.
+  **Tickets** stays the marked item of the navigation row; the title row has **← My tickets**, the switch and
+  **Close agent**. Above the terminal: About this ticket. On its left: **Questions · X of Y answered**, each answered
+  one folded with its answer and **Change this answer** (opens the form on that question), the first open one marked
+  **Now**. The list refreshes when the agent goes quiet and when you come back to the page. Pressing Interview again
+  opens the agent already answering that ticket. **Form** opens the form; the agent keeps running, and a banner over
+  the form says so with **Stop the agent** and **Go back to the interview**.
+- **An interview that cannot start** shows "The interview could not start." with **Try again**, a link to answer in
+  the form, **Open Settings** and the reason under Technical details.
+- **A transcript for the ticket** (Granola, Teams, a file): on the interview page press **Answer from a pasted
+  transcript…**, paste it or press **Upload a text file…**, then **Answer from this transcript**. Grillo sends the
+  transcript to the agent as one message with `use it` on its last line; the box closes and "Transcript sent." shows.
+  The agent takes the answers from it (treated as Listen without the recording). While the agent shows a numbered
+  list, nothing is sent and the reason shows: answer the list first.
+- **Leaving an interview:** the footer under the questions offers **Continue later** and **Hand back with N open
+  questions** while questions are open, and **Finish ticket** once every one is answered; never Hand back and Finish
+  together. **Continue later** types nothing: the agent keeps waiting and you are back on your tickets. **Finish
+  ticket** and **Hand back** type `done` (refused with the reason while a numbered list shows; Grillo never presses
+  Esc for you): the agent closes or releases the ticket and starts the PRD writer itself, the page shows
+  "Finishing…", and the outcome card as soon as the ticket is closed or released (Grillo reads it every ten seconds,
+  even while the agent keeps working). After a minute with the ticket still open, "This is taking longer than usual."
+  offers **Keep waiting** and **Finish without the agent**. That reads the ticket first: one the agent has already
+  closed or released only shows its outcome and leaves the agent running (it may be writing the PRD). Otherwise it
+  stops the agent, then settles the ticket as the form does; a ticket the agent closed while it was being stopped is
+  not closed again. Once the outcome has shown, the agent's page shows the agent again (its terminal and **Close
+  agent**) for as long as it runs, with the footer blocked. The form's Finish ticket and Hand back
+  also only type `done` while the agent it started for that ticket is still answering it, so the ticket is never
+  closed twice. An agent that was sent `done` stops counting once its outcome shows or once you take the ticket back:
+  the form then closes or releases it itself, and Interview starts a new agent.
+- **Developers:** the screen's id is `own-time`, opened with `{ project: '<owner>/<repo>', ticket: '<number>' }`, plus
+  `way: 'form'` to open the form whatever way is kept, or `change: '<question code>'` to open it on that question.
   `npx vitest run src/renderer/screens/own-time` runs its tests against the in-memory store and fake terminals.
 
 ## Answer skill

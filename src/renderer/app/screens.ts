@@ -85,6 +85,12 @@ export interface ShellContext {
    * until it is called again or the member leaves the screen; a call after that is ignored. Optional as `setHeader` is.
    */
   setPageTitle?(parts: PageTitleParts): void;
+  /**
+   * Marks this item of the navigation row as the place the open page belongs to, or with null the screen's own item
+   * again, until the member leaves the screen; a call after that is ignored. An agent's page answering a ticket marks
+   * Tickets. Optional as `setHeader` is.
+   */
+  markNavItem?(item: ProjectNavItem | null): void;
 }
 
 /** What a screen adds to the page title row the shell draws above it. */
@@ -93,6 +99,8 @@ export interface PageTitleParts {
   sub?: string;
   /** The page's own buttons, on the right of the title. */
   actions?: HTMLElement[];
+  /** The page's own way back, such as "← My tickets", in place of the shell's. */
+  back?: BackLink;
 }
 
 /** A link back to an earlier page: its words, such as "← Map", and what it does. */

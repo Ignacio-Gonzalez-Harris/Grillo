@@ -6,7 +6,7 @@ import { copyButton } from '../../theme/copy-button';
 import { meetingAgents } from '../meeting/meeting-agents';
 import { agentCaption } from './caption';
 import { belongsToMeeting, CLOSE_AGENT } from './close-agent';
-import type { MountedPanel, PanelSlot, TabPanel, TabPanelContext, TabPanels } from './tab-panels';
+import type { AgentPageParts, MountedPanel, PanelSlot, TabPanel, TabPanelContext, TabPanels } from './tab-panels';
 
 export { CLOSE_AGENT } from './close-agent';
 
@@ -126,6 +126,18 @@ export function createAgentTabs(shell: ShellContext, panels: TabPanels): AgentTa
   const seen = new Set<AgentId>();
   /** Why each agent listed as stopped or failed ended, as its panels said when they went. */
   const endNotes = new Map<AgentId, string[]>();
+  /** What a panel added to each agent's page (`setPageParts`), kept while the agent is listed; counted so a change draws it again. */
+  const pageParts = new Map<AgentId, AgentPageParts>();
+  let pagePartsSet = 0;
+
+  function setPageParts(agentId: AgentId, parts: AgentPageParts | null): void {
+    if (parts === null) pageParts.delete(agentId);
+    else pageParts.set(agentId, parts);
+    pagePartsSet += 1;
+    pages.forEach((page) => {
+      if (page.agentId === agentId) drawTitle(page);
+    });
+  }
 
   function mountPanel(agent: AgentInfo, panel: TabPanel, el: HTMLElement, context: TabPanelContext): MountedPanel {
     return asMounted(safely(agent.id, 'mount', () => panel.mount(el, context)));
@@ -138,6 +150,7 @@ export function createAgentTabs(shell: ShellContext, panels: TabPanels): AgentTa
       grillo: shell.grillo,
       shell,
       setInput: (text) => safely(agent.id, 'take text', () => body.setInput?.(text)),
+      setPageParts: (parts) => setPageParts(agent.id, parts),
     };
 
     const root = block('div', 'agent-tab');
@@ -196,15 +209,20 @@ export function createAgentTabs(shell: ShellContext, panels: TabPanels): AgentTa
   /**
    * Gives the shell's title row (which names the agent as its chip does) the line saying what kind of agent it is, and
    * "Close agent", left out on an agent of the running meeting, which is ended with the meeting on the Meeting page.
+   * What a panel added to the page (`setPageParts`) goes with them: its way back, its buttons before "Close agent", and
+   * the navigation item the page belongs to.
    */
   function drawTitle(page: Page): void {
     const agent = listed.get(page.agentId);
     const caption = agent === undefined ? undefined : agentCaption(agent);
     const closes = agent !== undefined && shell.closeAgent !== undefined && !(isRunning(agent) && belongsToMeeting(agent.id));
-    const titled = JSON.stringify([caption, closes]);
+    const parts = pageParts.get(page.agentId);
+    const titled = JSON.stringify([caption, closes, parts === undefined ? null : pagePartsSet]);
     if (page.titled === titled) return;
     page.titled = titled;
-    page.shell?.setPageTitle?.({ sub: caption, actions: closes ? [closeButtonOf(page)] : [] });
+    const own = parts?.actions ?? [];
+    page.shell?.setPageTitle?.({ sub: caption, back: parts?.back, actions: closes ? [...own, closeButtonOf(page)] : own });
+    page.shell?.markNavItem?.(parts?.navItem ?? null);
   }
 
   /** The error card of an agent listed stopped or failed: what happened, "Start it again", and the technical details. */
@@ -299,6 +317,9 @@ export function createAgentTabs(shell: ShellContext, panels: TabPanels): AgentTa
     }
     for (const id of endNotes.keys()) {
       if (!listed.has(id)) endNotes.delete(id);
+    }
+    for (const id of pageParts.keys()) {
+      if (!listed.has(id)) pageParts.delete(id);
     }
     pages.forEach((page) => draw(page));
   });

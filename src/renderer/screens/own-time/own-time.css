@@ -86,6 +86,10 @@
 }
 
 /*
- * On the agent tab of an agent this screen started (the prototype's `.split.rev`): the ticket's heading row sits in the
- * tab's slot above the terminal, the questions card and Done in its column on the right (agent-tab.css lays them out).
+ * On the page of an interview agent (the prototype's interview states): "About this ticket" and Finishing sit in the
+ * page's slot above the terminal, the question list with its footer in the column on its left (agent-tab.css lays them
+ * out), and "Interview | Form" in the title row.
  */
+.own-time-switch { display: inline-grid; }
+/* The first-time choice: the two ways as the prototype's radio cards, with no frame around the group. */
+.own-time .own-time-choose fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
