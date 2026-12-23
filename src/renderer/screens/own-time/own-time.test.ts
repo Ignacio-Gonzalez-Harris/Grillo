@@ -1711,3 +1711,190 @@ describe('own-time answering: the first time, Interview or Form', () => {
     expect(text(chooser(content()).querySelector('h3'))).toBe('How do you want to answer?');
   });
 });
+
+describe("own-time answering: I can't answer this", () => {
+  const NOTE = 'Sample note: ben-example knows this one.';
+  const noteField = (content: HTMLElement, code: string) => {
+    const field = [...cardFor(content, code).querySelectorAll<HTMLLabelElement>('label.field')].find((label) => text(label).startsWith('Why, or who might know?'));
+    return field?.querySelector('textarea') ?? null;
+  };
+  const noteShown = (content: HTMLElement, code: string) => text(cardFor(content, code).querySelector('p.note'));
+  /** Ben has joined, so he can be picked: the memory store keeps an added member invited. */
+  function benJoins(store: MemoryStore): void {
+    const read = store.getProject.bind(store);
+    vi.spyOn(store, 'getProject').mockImplementation(async (id) => {
+      const project = await read(id);
+      return { ...project, members: project.members.map((member) => (member.login === 'ben-example' ? { ...member, status: 'joined' as const } : member)) };
+    });
+  }
+  async function writeNote(content: HTMLElement, code: string, words: string): Promise<void> {
+    await click(cardFor(content, code), 'I can’t answer this');
+    typeInto(noteField(content, code), words);
+    await click(cardFor(content, code), 'Save note');
+  }
+
+  it('saves a note under the question, shows who wrote it and when, changes it, and takes it away with "I can answer it after all"', async () => {
+    const { store, ticket, content, code, open } = await app();
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+    await open();
+
+    await click(cardFor(content(), code(3)), 'I can’t answer this');
+    const field = noteField(content(), code(3)) as HTMLTextAreaElement;
+    expect(document.activeElement).toBe(field);
+    expect(text(cardFor(content(), code(3)).querySelector(`#${field.getAttribute('aria-describedby')}`))).toBe(
+      'Your colleagues see this note on the question. The ticket stays with you until you send it or hand it back.',
+    );
+    expect(shownField(content(), code(3))).not.toBeNull();
+    typeInto(field, `  ${NOTE}  `);
+    await click(cardFor(content(), code(3)), 'Save note');
+
+    expect((await store.getTicket(ticket.id)).questions[2].note).toEqual({ text: NOTE, who: 'ada-example', when: NOW.toISOString() });
+    expect(noteShown(content(), code(3))).toBe(`Your note: “${NOTE}” Written today (22 Oct 2026)`);
+    expect(cardBadges(content())).toEqual(['To answer', 'To answer', 'Needs someone else']);
+    expect(listBadges(content())).toEqual(['To answer', 'To answer', 'Needs someone else']);
+    expect(shownField(content(), code(3))).toBeNull();
+    expect(buttonNamed(cardFor(content(), code(3)), 'I can’t answer this')).toBeUndefined();
+
+    await click(cardFor(content(), code(3)), 'Change the note');
+    expect(noteField(content(), code(3))?.value).toBe(NOTE);
+    typeInto(noteField(content(), code(3)), 'Sample note: ask the product owner.');
+    await click(cardFor(content(), code(3)), 'Save note');
+    expect((await store.getTicket(ticket.id)).questions[2].note?.text).toBe('Sample note: ask the product owner.');
+
+    await click(cardFor(content(), code(3)), 'I can answer it after all');
+    expect((await store.getTicket(ticket.id)).questions[2]).not.toHaveProperty('note');
+    expect(cardBadges(content())).toEqual(['To answer', 'To answer', 'To answer']);
+    expect(document.activeElement).toBe(shownField(content(), code(3)));
+    expect(cardFor(content(), code(3)).querySelector('p.note')).toBeNull();
+  });
+
+  it('Cancel closes the field and saves nothing; a note with no words is not saved and says why', async () => {
+    const { store, ticket, content, code, open } = await app();
+    await open();
+
+    await click(cardFor(content(), code(2)), 'I can’t answer this');
+    typeInto(noteField(content(), code(2)), NOTE);
+    await click(cardFor(content(), code(2)), 'Cancel');
+    expect(noteField(content(), code(2))).toBeNull();
+    await click(cardFor(content(), code(2)), 'I can’t answer this');
+    expect(noteField(content(), code(2))?.value).toBe('');
+    typeInto(noteField(content(), code(2)), '   ');
+    await click(cardFor(content(), code(2)), 'Save note');
+
+    expect(text(cardFor(content(), code(2)).querySelector('.note.err[role="alert"]'))).toBe('Write why you cannot answer, or who might know, before you save the note.');
+    expect((await store.getTicket(ticket.id)).questions.some((question) => 'note' in question)).toBe(false);
+  });
+
+  it('keeps the words and says why when the note cannot be saved, and saves them on the next press', async () => {
+    const { store, ticket, content, code, open } = await app();
+    await open();
+    vi.spyOn(store, 'setQuestionNote').mockRejectedValueOnce(new StoreError('backend', OFFLINE_GH));
+
+    await writeNote(content(), code(2), NOTE);
+
+    expect(text(cardFor(content(), code(2)).querySelector('.note.err[role="alert"]'))).toBe(`The note was not saved: ${OFFLINE_GH}`);
+    expect(noteField(content(), code(2))?.value).toBe(NOTE);
+    await click(cardFor(content(), code(2)), 'Save note');
+    expect((await store.getTicket(ticket.id)).questions[1].note?.text).toBe(NOTE);
+    expect(cardFor(content(), code(2)).querySelector('.note.err')).toBeNull();
+  });
+
+  it("shows a colleague's note with their name over the open box, and answering the question takes the note away", async () => {
+    const { store, ticket, content, code, open } = await app();
+    store.addMemberNote(ticket.id, 'ben-example', code(2), 'Sample note: <b>ask</b> the clinic manager.');
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+    await open();
+
+    expect(noteShown(content(), code(2))).toBe('ben-example’s note: “Sample note: <b>ask</b> the clinic manager.” Written today (22 Oct 2026)');
+    expect(cardFor(content(), code(2)).querySelector('p.note b')).toBeNull();
+    expect(cardBadges(content())).toEqual(['To answer', 'To answer', 'To answer']);
+    expect(buttonNamed(cardFor(content(), code(2)), 'Change the note')).toBeUndefined();
+    expect(shownField(content(), code(2))).not.toBeNull();
+
+    await answer(content(), code(2), 'Sample answer from the one who knows.');
+
+    expect((await store.getTicket(ticket.id)).questions[1]).toEqual({ code: code(2), text: QUESTIONS[1], answered: true });
+    expect(cardFor(content(), code(2)).querySelector('p.note')).toBeNull();
+  });
+
+  it('with only questions that need someone else left, "Send to someone…" is the one main button, and sends the ticket with its note', async () => {
+    const { store, ticket, content, code, open } = await app();
+    benJoins(store);
+    await store.updateTicket(ticket.id, { domains: ['product'] });
+    await store.createAnswer(ticket.id, answerFrom(code(1), 'Sample answer 1.'));
+    await store.createAnswer(ticket.id, answerFrom(code(2), 'Sample answer 2.'));
+    await open();
+    expect(buttonNamed(footer(content()), 'Send to someone…')).toBeUndefined();
+
+    await writeNote(content(), code(3), NOTE);
+
+    const primary = [...footer(content()).querySelectorAll<HTMLButtonElement>('.btn.primary')].filter(visible);
+    expect(texts(primary)).toEqual(['Send to someone…']);
+    expect(text(footer(content()).querySelector('p'))).toBe('2 of 3 questions answered. 1 question needs someone else.');
+    expect(text(footer(content()).querySelector('#own-time-hand-back-note'))).toBe('Anyone can take it. Your answers and your note stay.');
+    expect(text(footer(content()).querySelector('#own-time-send-note'))).toBe('You pick the colleague who should answer question 3. Your note goes with the ticket.');
+    expect(document.activeElement).toBe(buttonNamed(footer(content()), 'Send to someone…'));
+
+    await click(footer(content()), 'Send to someone…');
+    const popover = footer(content()).querySelector('.popover[role="dialog"]') as HTMLElement;
+    expect(text(popover.querySelector('strong'))).toBe('Send this ticket to…');
+    await click(popover, 'Send to ben-example');
+
+    const sent = await store.getTicket(ticket.id);
+    expect(sent.assignee).toBe('ben-example');
+    expect(sent.questions[2].note).toEqual({ text: NOTE, who: 'ada-example', when: NOW.toISOString() });
+    expect(text(outcome(content()).querySelector('.note.ok'))).toBe(
+      'Sent to ben-example. Grillo sends no message itself: ben-example sees the ticket at the top of their list the next time they open Grillo.',
+    );
+  });
+
+  it('keeps the ticket with the colleague who took it between the hand-back and the send, and says so', async () => {
+    const { store, ticket, content, code, open } = await app();
+    benJoins(store);
+    await store.addMember(PROJECT, { login: 'cy-example', role: 'legal', domains: [] });
+    await store.updateTicket(ticket.id, { domains: ['product'] });
+    await store.createAnswer(ticket.id, answerFrom(code(1), 'Sample answer 1.'));
+    await store.createAnswer(ticket.id, answerFrom(code(2), 'Sample answer 2.'));
+    await open();
+    await writeNote(content(), code(3), NOTE);
+    const release = store.releaseTicket.bind(store);
+    vi.spyOn(store, 'releaseTicket').mockImplementationOnce(async (id) => {
+      const released = await release(id);
+      await store.sendTicket(id, 'cy-example');
+      return released;
+    });
+
+    await click(footer(content()), 'Send to someone…');
+    await click(footer(content()).querySelector('.popover[role="dialog"]') as HTMLElement, 'Send to ben-example');
+
+    expect(text(outcome(content()).querySelector('.note.warn'))).toBe('cy-example took this ticket in the meantime, so it is with cy-example now and Grillo did not take it back.');
+    expect((await store.getTicket(ticket.id)).assignee).toBe('cy-example');
+  });
+});
+
+describe("own-time answering: sending a ticket that needs someone else, when the send fails", () => {
+  it('leaves the ticket free with the way to take it back or send it again, and says why it was not sent', async () => {
+    const { store, ticket, content, code, open } = await app();
+    await store.updateTicket(ticket.id, { domains: ['product'] });
+    const read = store.getProject.bind(store);
+    vi.spyOn(store, 'getProject').mockImplementation(async (id) => {
+      const project = await read(id);
+      return { ...project, members: project.members.map((member) => ({ ...member, status: 'joined' as const })) };
+    });
+    await store.createAnswer(ticket.id, answerFrom(code(1), 'Sample answer 1.'));
+    await store.createAnswer(ticket.id, answerFrom(code(2), 'Sample answer 2.'));
+    await open();
+    await click(cardFor(content(), code(3)), 'I can’t answer this');
+    typeInto(cardFor(content(), code(3)).querySelector<HTMLTextAreaElement>('.note textarea'), 'Sample note.');
+    await click(cardFor(content(), code(3)), 'Save note');
+    vi.spyOn(store, 'sendTicket').mockRejectedValueOnce(new StoreError('backend', OFFLINE_GH));
+
+    await click(footer(content()), 'Send to someone…');
+    await click(footer(content()).querySelector('.popover[role="dialog"]') as HTMLElement, 'Send to ben-example');
+
+    expect((await store.getTicket(ticket.id)).assignee).toBeNull();
+    expect(text(content().querySelector('.own-time .note.err[role="alert"]'))).toBe(`The ticket is handed back, but Grillo could not send it to ben-example: ${OFFLINE_GH}`);
+    expect(buttonNamed(outcome(content()), 'Take it back')).toBeDefined();
+    expect(buttonNamed(outcome(content()), 'Send to someone…')).toBeDefined();
+  });
+});

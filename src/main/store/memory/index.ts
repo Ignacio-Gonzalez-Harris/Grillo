@@ -102,6 +102,8 @@ export interface MemoryStoreOptions {
 export interface MemoryStore extends Store {
   /** Stands in for a member commenting on the ticket in GitHub's own web or phone app. */
   addMemberComment(id: TicketId, author: Login, text: string): PickupComment;
+  /** Stands in for another member saving a can't-answer note on a question from their own laptop. */
+  addMemberNote(id: TicketId, author: Login, code: string, text: string): void;
   /** Stands in for someone adding another kind label to the ticket's issue on GitHub, so Grillo cannot read it. */
   addKindLabel(id: TicketId, kind: TicketKind): void;
   /**
@@ -1068,6 +1070,12 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       const added: PickupComment = { id: `c${nextCommentId++}`, ticket: clone(id), author, when: timestamp(), text };
       entry.comments.push(added);
       return clone(added);
+    },
+
+    addMemberNote(id, author, code, text) {
+      const entry = ticket(id, false);
+      checkQuestion(entry, code);
+      entry.notes.set(code, { text, who: author, when: timestamp() });
     },
 
     addKindLabel(id, kind) {

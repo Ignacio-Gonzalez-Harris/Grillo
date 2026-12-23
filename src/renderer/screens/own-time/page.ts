@@ -8,7 +8,7 @@
  * Only stored facts are worded: a day GitHub does not give, or a person it does not name, is left out, never guessed.
  */
 import type { Store } from '../../../main/store/store';
-import type { Member, Ticket, TicketClaim } from '../../../main/store/types';
+import type { Member, QuestionNote, Ticket, TicketClaim } from '../../../main/store/types';
 import { NOT_RECORDED, wordedDays } from '../../project-summary/dates';
 import { badge, button, element, errorCard, plainButton, type Content } from '../../theme/components';
 import { nameOf } from '../people/words';
@@ -285,6 +285,18 @@ export function aboutCard(view: TicketView, members: readonly Member[], blockers
 export function recordedLine(answer: { who: string; when: string }, me: string, members: readonly Member[], now: Date): string {
   const day = dayWords(answer.when, now);
   return [`Recorded by ${personNamed(answer.who, me, members)}`, day].filter((part) => part !== null).join(', ');
+}
+
+/**
+ * A can't-answer note as its question shows it, to every member: whose it is, the writer's own words, and the day it was
+ * written: "Your note: “Carla knows.” Written today (22 Oct 2026)".
+ */
+export function noteLine(note: QuestionNote, me: string, members: readonly Member[], now: Date): HTMLParagraphElement {
+  const writer = personNamed(note.who, me, members);
+  const whose = writer === 'you' ? 'Your note' : `${writer}’s note`;
+  const day = dayWords(note.when, now);
+  const written = day === null ? [] : [' ', element('span', ['muted'], [`Written ${day}`])];
+  return element('p', ['note'], [`${whose}: “${note.text}”`, ...written]);
 }
 
 /** Every question with its answer, or a pill when it has none: what a ticket that cannot be answered here shows. */

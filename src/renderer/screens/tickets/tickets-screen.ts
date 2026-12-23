@@ -55,6 +55,7 @@ import {
 } from '../map/view';
 import { OWN_TIME_SCREEN } from '../own-time/agent-panel';
 import { startAnsweringAgent, type OwnTimeAgents } from '../own-time/agents';
+import { noteLine } from '../own-time/page';
 import type { QuestionView } from '../own-time/ticket';
 import { startTaggingRound, TAGGING_TITLE } from '../map/agents';
 import { actionRow, createHangingKeeper, rowKind, type RowKind } from './action-row';
@@ -189,6 +190,7 @@ const MAP_DONE = 'The map is done: no open tickets and no fog.';
 const NO_LEFT_OUT_REASON = 'No reason was given when it was left out.';
 const SAID = 'What was said (word for word)';
 const SAID_ELSEWHERE = 'What was said about questions no longer on this ticket';
+const NEEDS_SOMEONE_ELSE = 'Needs someone else';
 /** Not a question code, so it never shares its open state with a question's "What was said". */
 const ELSEWHERE_KEY = ' elsewhere';
 /** The Map's screen id; the source code of an answer opens it on that source. */
@@ -1165,8 +1167,11 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
 
   /** One question, `number` counted from 1 in the card's order. */
   function questionItem(ticket: Ticket, question: QuestionView, number: number, discussions: Discussion[], view: TicketsView): HTMLElement {
-    const head = el('div', 'tk-q', [el('p', 'tk-q-text', [question.text]), question.answered ? badge('Answered', 'ok') : badge('To answer')]);
+    const mark = question.answered ? badge('Answered', 'ok') : question.note !== null ? badge(NEEDS_SOMEONE_ELSE) : badge('To answer');
+    const head = el('div', 'tk-q', [el('p', 'tk-q-text', [question.text]), mark]);
     const parts: HTMLElement[] = [head];
+    // A can't-answer note: who cannot answer it and why, or who might know, as the answering form shows it.
+    if (!question.answered && question.note !== null) parts.push(noteLine(question.note, view.member.login, view.project.members, new Date()));
     let line: AnswerLine | null = null;
     if (question.answered) {
       const answer = answerParts(ticket, question, number, view);
