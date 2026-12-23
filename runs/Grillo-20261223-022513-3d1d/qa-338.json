@@ -1,0 +1,56 @@
+{
+  "run_id": "Grillo-20261223-022513-3d1d",
+  "issue": 338,
+  "title": "An agent's own page: its name, what kind it is, and 'Close agent' that asks first",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 439,
+  "merged_at": "2026-12-23T03:02:39Z",
+  "merge_commit": "82e4309dacc9544d7da482ffc77bb032f3b54749",
+  "seam": "src/renderer/screens/agent-tab/",
+  "story": "An agent's page now starts with the agent's name as its chip shows it, one line saying what kind of agent it is (an AI assistant), and a 'Close agent' button. 'Close agent' and the '×' on the agent's chip ask the same question while the agent is working or waiting. A finished or stopped agent closes at once. After closing you land back on the page you came from. A stopped or failed agent's page no longer says 'This agent is not running.' with Start it again and Close. It now shows a red problem card with one 'Start it again' button and folded Technical details (exit code and last lines) with Copy. An agent of the running meeting cannot be closed there: a box points to the Meeting page.",
+  "checks": [
+    {
+      "key": "agent-tab/caption-per-kind",
+      "criterion": "Each agent kind shows its own caption line under the name; the word 'generic' never shows",
+      "steps": "Open a made-up project. Press '+ Add material', fill in made-up text and open the agent. Look at the title row of its page. Then open an interview, research, prototype or task agent from a made-up ticket and look at its title row.",
+      "expected": "The add-material agent reads 'Filing agent (an AI assistant): it files material you hand in and checks it against the answers the team already gave.' An interview agent reads 'Interview agent (an AI assistant): …'. Research, prototype and task read '<Kind> agent (an AI assistant): it works one <kind> ticket and records the outcome.' The word 'generic' appears nowhere."
+    },
+    {
+      "key": "agent-tab/close-asks-first",
+      "criterion": "Closing a working or waiting agent asks first naming it; Keep it open and Escape leave it running and give focus back to the button",
+      "steps": "Open the Map of a made-up project. Open an agent that shows 'Working' from its chip. Press 'Close agent'. Press 'Keep it open'. Press 'Close agent' again, then press Escape.",
+      "expected": "A box titled 'Close “<agent name>”?' says 'What it already recorded stays. Anything it has not recorded yet is lost.' and offers 'Keep it open' and 'Close agent'. After Keep it open and after Escape the box is gone, the agent still reads Working, and the focus is on 'Close agent'."
+    },
+    {
+      "key": "agent-tab/close-lands-back",
+      "criterion": "After 'Close agent' the agent is gone from the list and the page the person came from shows",
+      "steps": "From the Map, open a working agent's page. Press 'Close agent', then 'Close agent' in the box.",
+      "expected": "The agent's chip leaves the agents row and the Map shows again."
+    },
+    {
+      "key": "agent-tab/chip-x-same-question",
+      "criterion": "The '×' on a chip asks the same question as 'Close agent'",
+      "steps": "With a working agent's page open, press the '×' on its chip and read the box, then press 'Keep it open'. Press 'Close agent' on the page and read the box.",
+      "expected": "Both boxes have the same title and the same sentence."
+    },
+    {
+      "key": "agent-tab/stopped-error-card",
+      "criterion": "A stopped agent's page shows the error card; Start it again brings the terminal back under the same name; Technical details hold the exit code and the last lines, with Copy",
+      "steps": "Start an agent whose made-up Claude Code ends with an error. Open its page. Unfold 'Technical details'. Press 'Start it again'.",
+      "expected": "A card reads 'Problem This agent stopped.' with one 'Start it again' button. Technical details show 'Claude Code ended with exit code <n>.' and its last lines, with a Copy button. After Start it again the terminal is back under the same name and the chip reads Working."
+    },
+    {
+      "key": "agent-tab/stopped-closes-at-once",
+      "criterion": "Closing a finished or stopped agent asks nothing",
+      "steps": "On a stopped agent's page press 'Close agent'.",
+      "expected": "No box opens. The agent leaves the agents row and the page you came from shows."
+    },
+    {
+      "key": "agent-tab/meeting-agent-not-closed",
+      "criterion": "An agent of a running meeting has no 'Close agent'; its chip's '×' closes nothing and points to the Meeting page",
+      "steps": "Start a made-up meeting so its interview agent runs. Open that agent's page. Press the '×' on its chip.",
+      "expected": "The page has no 'Close agent'. A box says the agent belongs to the running meeting and that the meeting is ended on the Meeting page, where 'End meeting' keeps its summary. It offers 'Open the Meeting page' and 'Keep it open'. The agent keeps running."
+    }
+  ],
+  "no_qa_reason": null
+}

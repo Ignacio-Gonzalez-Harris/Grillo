@@ -1,0 +1,46 @@
+{
+  "run_id": "Grillo-20261223-022513-3d1d",
+  "issue": 338,
+  "title": "An agent's own page: its name, what kind it is, and 'Close agent' that asks first",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-23T02:25:13Z",
+  "finished_at": "2026-12-23T03:02:47Z",
+  "outcome": "merged",
+  "pr": 439,
+  "summary": "An agent's page starts with its chip name, one line saying what kind of agent it is, and 'Close agent'; the chip's '×' and 'Close agent' run one close that asks first for a working or waiting agent and closes a finished or stopped one at once, landing back on the page you came from; a stopped or failed agent shows a problem card with 'Start it again' and Technical details; a running meeting's agent is never closed here and points to the Meeting page.",
+  "agents": [
+    {
+      "name": "dev-338",
+      "model": "opus",
+      "tokens_total": 367708,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-338-r1",
+      "model": "opus",
+      "tokens_total": 183855,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1957,
+    "review_seconds": 338,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/agent-tab/caption.ts",
+      "what": "Every agent opened from '+ Add material' reads 'Filing agent', because nothing in the app starts an agent with the purpose 'open'; the 'you asked for something yourself' caption never shows.",
+      "why": "Members are told the wrong kind of agent for an open request.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
