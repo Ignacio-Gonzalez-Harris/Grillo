@@ -35,6 +35,12 @@ export type AgentState = (typeof AGENT_STATES)[number];
 /** What an agent's Claude Code answers to a request it may refuse: done, or refused with the reason in words. */
 export type AgentActionResult = { ok: true } | { ok: false; reason: string };
 
+/**
+ * How a message meant for the agent's prompt ended: sent, or not sent with the reason. `typed` says whether the text
+ * already sits in Claude Code's own input box (a list came before its Enter) or was never typed (a list was showing).
+ */
+export type PromptSendResult = { ok: true } | { ok: false; reason: string; typed: boolean };
+
 /** What an agent that needs the person waits for: one of the choices it shows, or text at its plain prompt. */
 export const AGENT_ASKS = ['choice', 'text'] as const;
 export type AgentAsks = (typeof AGENT_ASKS)[number];
@@ -121,9 +127,10 @@ declare module './ipc' {
     'agents:send': { request: { id: AgentId; text: string }; response: void };
     /**
      * The same message, sent only at the agent's prompt: while a numbered list is on its screen it presses and types
-     * nothing and answers the reason, because putting Claude Code's own lists away (Esc) exits it or turns a step down.
+     * nothing and answers the reason, because putting Claude Code's own lists away (Esc) exits it or turns a step down,
+     * and it never presses Enter on a list drawn after the text was typed.
      */
-    'agents:send-at-prompt': { request: { id: AgentId; text: string }; response: AgentActionResult };
+    'agents:send-at-prompt': { request: { id: AgentId; text: string }; response: PromptSendResult };
     'agents:resize': { request: { id: AgentId; cols: number; rows: number }; response: void };
     /** Ends a running agent's Claude Code, and takes a running, stopped or failed agent off the list. */
     'agents:stop': { request: { id: AgentId }; response: void };

@@ -211,6 +211,14 @@ export function createChatAgentRuntime(deps: ChatAgentRuntimeDeps): AgentRuntime
     throw new Error(`The agent '${id}' is a chat agent and has no terminal to type into: send it a message`);
   }
 
+  /** Sends one whole, non-empty message as one chat message. */
+  async function sendChatMessage(id: AgentId, text: string): Promise<void> {
+    find(id);
+    assertSendableMessage(text);
+    const sent = deps.driver.send(id, text);
+    if (!sent.ok) throw new Error(sent.reason);
+  }
+
   return {
     choice: 'chat',
     async startAgent(request: StartAgentRequest) {
@@ -245,11 +253,11 @@ export function createChatAgentRuntime(deps: ChatAgentRuntimeDeps): AgentRuntime
     },
     write: refuseTyping,
     keystrokes: refuseTyping,
-    async send(id, text) {
-      find(id);
-      assertSendableMessage(text);
-      const sent = deps.driver.send(id, text);
-      if (!sent.ok) throw new Error(sent.reason);
+    send: sendChatMessage,
+    /** A chat agent shows no numbered list, so a message meant for its prompt always goes. */
+    async sendAtPrompt(id, text) {
+      await sendChatMessage(id, text);
+      return { ok: true };
     },
     /** A chat agent has no screen, so no choice menu ever takes a message meant for it. */
     showsMenu(id) {

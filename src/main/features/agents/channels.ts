@@ -1,13 +1,7 @@
-import type { AgentActionResult, AgentId, AgentInfo, AgentRuntimeChoice } from '../../../shared/agents';
+import type { AgentInfo, AgentRuntimeChoice } from '../../../shared/agents';
 import type { MainIpc } from '../../ipc/bridge';
 import { createChatAgentRuntime, type ChatAgentRuntimeDeps } from './chat-runtime';
-import {
-  createAgentRuntime,
-  MENU_ON_SCREEN_SEND_REASON,
-  type AgentRuntime,
-  type AgentRuntimeDeps,
-  type AgentRuntimeEvents,
-} from './runtime';
+import { createAgentRuntime, type AgentRuntime, type AgentRuntimeDeps, type AgentRuntimeEvents } from './runtime';
 
 /** What each runtime needs besides its events; only the chosen one is built. */
 export interface AgentRuntimeOptions {
@@ -37,21 +31,11 @@ function rendererEvents(ipc: MainIpc): AgentRuntimeEvents {
   };
 }
 
-/**
- * Sends a message only when no numbered list is on the screen; with one it sends nothing and says why. The check and
- * the send happen in one step, so a list that appears in between can never be put away with Esc.
- */
-async function sendAtPrompt(runtime: AgentRuntime, id: AgentId, text: string): Promise<AgentActionResult> {
-  if (runtime.showsMenu(id)) return { ok: false, reason: MENU_ON_SCREEN_SEND_REASON };
-  await runtime.send(id, text);
-  return { ok: true };
-}
-
 function answerAgentChannels(ipc: MainIpc, runtime: AgentRuntime): AgentRuntime {
   ipc.handle('agents:start', (request) => runtime.startAgent(request));
   ipc.handle('agents:write', ({ id, text }) => runtime.keystrokes(id, text));
   ipc.handle('agents:send', ({ id, text }) => runtime.send(id, text));
-  ipc.handle('agents:send-at-prompt', ({ id, text }) => sendAtPrompt(runtime, id, text));
+  ipc.handle('agents:send-at-prompt', ({ id, text }) => runtime.sendAtPrompt(id, text));
   ipc.handle('agents:resize', ({ id, cols, rows }) => runtime.resize(id, cols, rows));
   ipc.handle('agents:stop', ({ id }) => runtime.stop(id));
   ipc.handle('agents:restart', ({ id }) => runtime.restart(id));

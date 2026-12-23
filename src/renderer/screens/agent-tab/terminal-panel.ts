@@ -83,15 +83,17 @@ function buildTerminalPanels(createView: () => TerminalView): TabPanel[] {
       const status = createStatusLine(agent, (step) => prefs.setTextSize(stepTextSize(prefs.textSize, step)));
       const quickReply = createQuickReplyRow({
         onKey: (key) => inTurn(() => pressKey(grillo, agent.id, key)),
-        onMessage: (text) => inTurn(async () => typeBox.say((await sendMessage(grillo, agent.id, text)) ?? '')),
+        onMessage: (text) => inTurn(async () => typeBox.say((await sendMessage(grillo, agent.id, text))?.reason ?? '')),
       });
-      // A message is sent only at the prompt: with a numbered list on the screen it comes back with the reason.
+      // A message is sent only at the prompt. One never typed (a list was showing) comes back into the box; one already
+      // typed into Claude Code's input box (a list came before its Enter) stays there, so it is never sent twice.
       const typeBox = createTypeBox({
         onSend: (text) =>
           inTurn(async () => {
-            const refused = await sendMessage(grillo, agent.id, text);
-            if (refused === undefined) typeBox.say('');
-            else typeBox.giveBack(text, refused);
+            const notSent = await sendMessage(grillo, agent.id, text);
+            if (notSent === undefined) typeBox.say('');
+            else if (notSent.typed) typeBox.say(notSent.reason);
+            else typeBox.giveBack(text, notSent.reason);
           }),
         onStop: () => void interruptAgent(grillo, agent.id).then((reason) => typeBox.say(reason ?? '')),
       });

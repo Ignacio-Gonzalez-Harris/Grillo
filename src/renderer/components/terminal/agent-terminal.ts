@@ -41,20 +41,22 @@ export async function sendLine(grillo: GrilloApi, agentId: AgentId, text: string
   }
 }
 
+/** Why a message was not sent, and whether its text already sits typed in Claude Code's own input box. */
+export interface NotSent {
+  reason: string;
+  typed: boolean;
+}
+
 /**
  * Sends one whole message at the agent's prompt (`agents:send-at-prompt`): the runtime types it, lines and all, and
- * presses Enter once, after its echo has settled. With a numbered list on the screen nothing is sent and the reason is
- * answered: putting the list away would take Esc. A message with no words presses Enter alone, as an empty line always
- * has.
+ * presses Enter once, after its echo has settled. With a numbered list on the screen nothing is sent, and with one
+ * drawn before its Enter the Enter is not pressed: either way the answer says why. A message with no words presses
+ * Enter alone, as an empty line always has, and is held on a list the same way.
  */
-export async function sendMessage(grillo: GrilloApi, agentId: AgentId, text: string): Promise<string | undefined> {
-  if (text.trim() === '') {
-    await sendLine(grillo, agentId, '');
-    return undefined;
-  }
+export async function sendMessage(grillo: GrilloApi, agentId: AgentId, text: string): Promise<NotSent | undefined> {
   try {
-    const result = await grillo.invoke('agents:send-at-prompt', { id: agentId, text });
-    return result.ok ? undefined : result.reason;
+    const result = await grillo.invoke('agents:send-at-prompt', { id: agentId, text: text.trim() === '' ? '' : text });
+    return result.ok ? undefined : { reason: result.reason, typed: result.typed };
   } catch (error) {
     warnUnreachable(agentId)(error);
     return undefined;

@@ -80,8 +80,8 @@ export function createTypeBox(options: TypeBoxOptions): TypeBox {
       working = now;
       action.textContent = working ? STOP : SEND;
       action.classList.toggle('primary', !working);
+      // A reason already said stays: a list that stopped a message still waits once the agent goes quiet on it.
       hint.textContent = working ? STOP_HINT : SEND_HINT;
-      say('');
     },
     say,
     giveBack(text, reason) {

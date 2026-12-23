@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { registerAgentChannels } from '../../../main/features/agents/channels';
 import { FakePty } from '../../../main/features/agents/fake-pty';
-import { ENTER_AFTER_QUIET_MS, MENU_ON_SCREEN_REASON, MENU_ON_SCREEN_SEND_REASON, WAITING_AFTER_MS } from '../../../main/features/agents/runtime';
+import { ENTER_AFTER_QUIET_MS, MENU_AFTER_TYPING_REASON, MENU_ON_SCREEN_REASON, MENU_ON_SCREEN_SEND_REASON, WAITING_AFTER_MS } from '../../../main/features/agents/runtime';
 import { createMainIpc } from '../../../main/ipc/bridge';
 import { createFakeIpc } from '../../../main/ipc/fake-ipc';
 import { createGrilloApi } from '../../../preload/bridge';
@@ -204,7 +204,7 @@ describe("Claude Code's own numbered lists: nothing under the terminal answers t
   it.each([
     ['the folder question', FOLDER_QUESTION],
     ['a permission prompt', PERMISSION_PROMPT],
-  ])('%s: Yes and No are off, a message is kept in the box with the reason, and only a number reaches the list', async (_case, list) => {
+  ])('%s: Yes and No are off, a message is kept in the box with the reason, an empty Enter presses nothing, and only a number reaches the list', async (_case, list) => {
     const app = grilloOn();
     const { pty } = await app.startAgent();
     await quietWith(pty, list);
@@ -228,6 +228,13 @@ describe("Claude Code's own numbered lists: nothing under the terminal answers t
     expect(typedSince(pty)).toEqual([]);
     expect(app.box().value).toBe('Sample first line\nSample second line');
 
+    // Enter on an empty box would pick the line the list highlights: it presses nothing either.
+    app.box().value = '';
+    pressEnter(app.box());
+    await sent();
+    expect(typedSince(pty)).toEqual([]);
+    expect(said(app).textContent).toBe(MENU_ON_SCREEN_SEND_REASON);
+
     app.buttonNamed('1').click();
     await vi.advanceTimersByTimeAsync(0);
     expect(typedSince(pty)).toEqual(['1']);
@@ -246,17 +253,53 @@ describe("Claude Code's own numbered lists: nothing under the terminal answers t
     expect(typedSince(pty)).toEqual([]);
     expect(app.box().value).toBe('Sample answer');
     expect(said(app).textContent).toBe(MENU_ON_SCREEN_SEND_REASON);
+    // The reason stays once the agent goes quiet and waits on the list.
+    await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS);
+    expect(said(app).hidden).toBe(false);
   });
 
-  it('tells the person to press a number for a list, in the status line and in "How to talk to an agent"', async () => {
+  it('never presses Enter on a list drawn after a message was typed while the agent works, and says where the message is', async () => {
+    const app = grilloOn();
+    const { pty } = await app.startAgent();
+    typedSince(pty);
+
+    app.box().value = 'Sample note';
+    pressEnter(app.box());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(typedSince(pty)).toEqual(['Sample note']);
+    // The agent keeps working (its spinner redraws every 100 ms), then stops at a permission prompt.
+    for (let tick = 0; tick < 30; tick += 1) {
+      pty.print('\r✻ Working… (3s · ↓ 12 tokens)');
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    pty.print(PERMISSION_PROMPT);
+    await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS + WAITING_AFTER_MS);
+
+    expect(typedSince(pty)).toEqual([]);
+    expect(said(app).textContent).toBe(MENU_AFTER_TYPING_REASON);
+    expect(said(app).hidden).toBe(false);
+    expect(app.box().value).toBe('');
+    app.buttonNamed('3').click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(typedSince(pty)).toEqual(['3']);
+  });
+
+  it('tells the person to press a number for a list, and where: in the terminal or with Quick reply', async () => {
     const app = grilloOn();
     const { pty } = await app.startAgent();
     await quietWith(pty, FOLDER_QUESTION);
     await vi.advanceTimersByTimeAsync(0);
+    app.box().value = '1';
+    pressEnter(app.box());
+    await sent();
 
     expect(app.status().textContent).toContain('press a number');
     expect(app.card()?.textContent).toContain('press 1');
     expect(app.card()?.textContent).not.toContain('choose Yes');
+    for (const help of [app.card()?.textContent, said(app).textContent]) {
+      expect(help).toContain('in the terminal');
+      expect(help).toContain('Quick reply');
+    }
   });
 });
 
