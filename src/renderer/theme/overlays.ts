@@ -206,7 +206,6 @@ export interface ConfirmBoxOptions {
  * another is open stacks over it, and closing it gives the first one back.
  */
 export function openConfirmBox(options: ConfirmBoxOptions): OverlayHandle<HTMLDivElement> {
-  const trail = focusTrail();
   const titleId = uniqueId('confirm-title');
   const textId = uniqueId('confirm-text');
   const title = element('h3', [], [options.title]);
@@ -229,10 +228,37 @@ export function openConfirmBox(options: ConfirmBoxOptions): OverlayHandle<HTMLDi
   const field = options.field === undefined ? [] : [options.field];
   const middle = options.fieldFirst ? [...field, text] : [text, ...field];
   const box = element('div', ['modal', options.wide && 'wide', 'card'], [title, ...middle, element('div', ['actions'], [cancel, verb])]);
-  box.setAttribute('role', 'dialog');
-  box.setAttribute('aria-modal', 'true');
   box.setAttribute('aria-labelledby', titleId);
   box.setAttribute('aria-describedby', textId);
+
+  const cancelBox = (): void => {
+    if (!handle.isOpen()) return;
+    handle.close();
+    options.onCancel?.();
+  };
+  const handle = openModal(box, { onEscape: cancelBox, focus: cancel });
+  return handle;
+}
+
+// ---------- A box over the page: the confirm box's frame, for a form of its own ----------
+
+export interface ModalOptions {
+  /** Escape pressed in the box: the caller's way out, which closes it. */
+  onEscape: () => void;
+  /** The control that takes focus as the box opens. */
+  focus: HTMLElement;
+}
+
+/**
+ * Opens `box`, a `.modal` the caller built and named (`aria-labelledby`, `aria-describedby`), the way the confirm box
+ * opens: near the top of the window over a dimmed page, as a modal dialog that holds focus while the rest of the window
+ * is inert, stacked over a box already open. Closing it gives focus back to the control that opened it. The caller may
+ * change what the box holds while it is open, such as a form that turns into another.
+ */
+export function openModal(box: HTMLElement, options: ModalOptions): OverlayHandle<HTMLDivElement> {
+  const trail = focusTrail();
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-modal', 'true');
   const layer = element('div', ['modal-host'], [element('div', ['scrim'], [box])]);
   // A click on the words or the dim layer gives focus to the layer, not the page, so Escape and Tab still reach it.
   layer.tabIndex = -1;
@@ -244,18 +270,13 @@ export function openConfirmBox(options: ConfirmBoxOptions): OverlayHandle<HTMLDi
       refreshInertPage();
     },
   });
-  const cancelBox = (): void => {
-    if (!handle.isOpen()) return;
-    handle.close();
-    options.onCancel?.();
-  };
-  closeOnEscape(layer, cancelBox);
+  closeOnEscape(layer, options.onEscape);
   holdFocus(layer, box);
 
   document.body.append(layer);
   modalLayers.push(layer);
   refreshInertPage();
-  cancel.focus();
+  options.focus.focus();
   return handle;
 }
 

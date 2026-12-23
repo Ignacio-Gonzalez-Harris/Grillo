@@ -17,9 +17,8 @@ import { badge, button, element, plainButton, TICK, CROSS } from '../theme/compo
 import { openMenu, popoverHost, type MenuItem } from '../theme/overlays';
 import { limitText } from './header';
 import { readMeeting } from './meeting-state';
-import { GENERIC_AGENT_SCREEN } from './navigation';
 
-/** What the member has open: an agent's page, or a screen ("+ Add material" or none in this row). */
+/** What the member has open: an agent's page, or a screen (none in this row). */
 export type ActiveTab = { screenId: string } | { agentId: AgentId };
 
 /**
@@ -160,6 +159,8 @@ export function createAgentsRow(handlers: AgentsRowHandlers): AgentsRow {
   const add = button(ADD_MATERIAL, { small: true, onClick: () => handlers.addMaterial() });
   add.classList.add('add-material');
   add.title = ADD_MATERIAL_HINT;
+  // It opens the Add material form over the page, not a page of its own.
+  add.setAttribute('aria-haspopup', 'dialog');
   const reason = element('span', ['reason'], [CLOSED_PROJECT_REASON]);
   reason.id = 'agents-row-closed-reason';
 
@@ -325,7 +326,6 @@ export function createAgentsRow(handlers: AgentsRowHandlers): AgentsRow {
     const hiddenList = agents.filter(({ id }) => hidden.has(id));
     more.textContent = moreWords(hiddenList);
     more.classList.toggle('warn', hiddenList.some((agent) => stateOf(agent) === 'needs-you'));
-    add.setAttribute('aria-pressed', String(active !== undefined && 'screenId' in active && active.screenId === GENERIC_AGENT_SCREEN));
     handlers.onChange?.(needingYou(agents));
   }
 

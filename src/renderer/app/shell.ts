@@ -41,7 +41,10 @@ import {
 } from './screens';
 import { createAgentsRow, meetingView, shownTitle, type ActiveTab, type MeetingView } from './agents-row';
 import { createCloseAgent } from '../screens/agent-tab/close-agent';
+import { openAddMaterial } from '../screens/generic-agent/add-material';
 import { meetingAgents } from '../screens/meeting/meeting-agents';
+import { createStoreClient } from '../../shared/store';
+import type { OverlayHandle } from '../theme/overlays';
 import { createNeedsYou, isNextWaitingKey } from './needs-you';
 import { createPlaceMemory, placeToOpen } from './last-place';
 import { createStartPanel, type StartPanel } from './start-panel';
@@ -77,7 +80,7 @@ const TICKET_NUMBER = /^[1-9]\d*$/;
 const PAGES_REMEMBERED = 20;
 
 /** The pages that start an agent and hand over to its page: going back to one would start another agent. */
-const STARTS_AN_AGENT: ReadonlySet<string> = new Set([GENERIC_AGENT_SCREEN, SUPPORT_SCREEN]);
+const STARTS_AN_AGENT: ReadonlySet<string> = new Set([SUPPORT_SCREEN]);
 
 /** The headers that show the member's name, Help and Settings. */
 const WITH_MEMBER: ReadonlySet<HeaderVariant> = new Set(['app', 'project']);
@@ -512,8 +515,26 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     else if (screenId === PROJECT_SCREEN) places.remember(null);
   }
 
+  /** The Add material form open over the page, if any. */
+  let addMaterialForm: OverlayHandle | null = null;
+
+  /** Opens the Add material form over the page open now, which stays as it is under it. */
+  function addMaterial(params: ScreenParams): void {
+    addMaterialForm?.close();
+    addMaterialForm = openAddMaterial(params, {
+      grillo,
+      store: createStoreClient(grillo),
+      openAgent: (agentId) => navigate(AGENT_SCREEN, { agentId }),
+    });
+  }
+
   function navigate(screenId: string, params: ScreenParams = {}): void {
-    // Help speaks of the page it opened over: a new page closes it.
+    if (screenId === GENERIC_AGENT_SCREEN) {
+      addMaterial(params);
+      return;
+    }
+    // Help and the Add material form speak of the page they opened over: a new page closes them.
+    addMaterialForm?.close();
     help.close();
     closeScreen?.();
     closeScreen = undefined;
@@ -624,6 +645,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
       recordingBand.dispose();
       approvalBanners.dispose();
       sessionNotices.dispose();
+      addMaterialForm?.close();
       help.close();
       closeScreen?.();
       closeScreen = undefined;

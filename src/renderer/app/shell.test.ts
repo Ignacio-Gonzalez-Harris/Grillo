@@ -61,6 +61,21 @@ const content = (root: HTMLElement) => root.querySelector('main') as HTMLElement
 /** The title of the open screen, in the page title row the shell draws above it. */
 const titlebarContext = (root: HTMLElement) => root.querySelector('.page-head h3')?.textContent;
 const agentTab = (root: HTMLElement, id: string) => root.querySelector<HTMLElement>(`[data-agent-id="${id}"]`);
+/** The Add material form, open over the page; null while it is closed. */
+const addMaterialForm = () => document.querySelector<HTMLElement>('.modal-host [role="dialog"]');
+
+/** Asks for an agent in the Add material form, as the member would: its start asks the store for the project's folder. */
+async function openAgentFromForm(): Promise<void> {
+  const form = addMaterialForm() as HTMLElement;
+  const pressButton = (label: string) => [...form.querySelectorAll('button')].find((one) => one.textContent === label)?.click();
+  pressButton('I want to ask an agent for something else');
+  const name = form.querySelector('input') as HTMLInputElement;
+  name.value = 'Sample request';
+  name.dispatchEvent(new Event('input'));
+  await flush();
+  pressButton('Open agent');
+  await flush();
+}
 
 /** The stylesheets the shell runs under in the app: the tokens, the glass components and its own. */
 const SHELL_STYLESHEETS = ['../theme/tokens.css', '../theme/glass.css', 'shell.css'].map((sheet) => resolve(__dirname, sheet));
@@ -173,17 +188,24 @@ describe('app shell', () => {
     expect(titlebarContext(root)).toBe('Interview · Sample ticket 4');
   });
 
-  it('opens the screen registered as generic-agent from "+ Add material"', () => {
-    const generic = screen('generic-agent', 'Generic agent');
-    const root = start(registry(generic), fakeGrillo().grillo);
+  it('opens the Add material form over the open page from "+ Add material", and a new page closes it', () => {
+    const map = screen('map', 'Map');
+    const tickets = screen('tickets', 'Tickets');
+    const root = start(registry(map, tickets), fakeGrillo().grillo);
+    shell?.navigate('map', { project: 'example-org/sample-project-1' });
     const add = root.querySelector<HTMLButtonElement>('nav .add-material');
 
     add?.click();
 
     expect(add?.textContent).toBe('+ Add material');
     expect(add?.title).toBe('Paste an email, notes or something you heard. An agent (an AI assistant) files it with its source.');
-    expect(generic.mount).toHaveBeenCalledTimes(1);
-    expect(add?.getAttribute('aria-pressed')).toBe('true');
+    expect(add?.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(document.getElementById(addMaterialForm()?.getAttribute('aria-labelledby') ?? '')?.textContent).toBe('Add material to this project');
+    expect(map.mount).toHaveBeenCalledTimes(1);
+    expect(titlebarContext(root)).toBe('Map');
+
+    shell?.navigate('tickets', { project: 'example-org/sample-project-1' });
+    expect(addMaterialForm()).toBeNull();
   });
 
   describe('the current project', () => {
@@ -205,16 +227,16 @@ describe('app shell', () => {
         map: screen('map', 'Map'),
         tickets: screen('tickets', 'Tickets'),
         prd: screen('prd', 'PRD'),
-        generic: screen('generic-agent', 'Generic agent'),
         project: screen('projects', 'Projects'),
         setup: screen('setup-check', 'Setup check'),
       };
       return { ...screens, registry: registry(...Object.values(screens), ...extra) };
     }
 
-    it('opens Map, Tickets, PRD and "+" on the project the member opened, and follows a switch of project', () => {
+    it('opens Map, Tickets, PRD and "+" on the project the member opened, and follows a switch of project', async () => {
       const screens = projectScreens();
-      const root = start(screens.registry, fakeGrillo().grillo);
+      const { grillo } = fakeGrillo();
+      const root = start(screens.registry, grillo);
 
       shell?.navigate('map', { project: PROJECT_A });
       click(root, 'PRD');
@@ -222,7 +244,8 @@ describe('app shell', () => {
       click(root, 'Tickets');
       expect(lastParams(screens.tickets)).toEqual({ project: PROJECT_A });
       root.querySelector<HTMLElement>('nav .add-material')?.click();
-      expect(lastParams(screens.generic)).toEqual({ project: PROJECT_A });
+      await openAgentFromForm();
+      expect(grillo.invoke).toHaveBeenCalledWith('store:openProjectFolder', [PROJECT_A]);
 
       shell?.navigate('tickets', { project: PROJECT_B, ticket: '4' });
       click(root, 'Map');
@@ -281,23 +304,25 @@ describe('app shell', () => {
       expect(titlebarProject(root)).toBe(PROJECT_B);
     });
 
-    it('shows no navigation row and opens "+" with no project before the member has opened one, and ignores a malformed one', () => {
+    it('shows no navigation row and opens "+" with no project before the member has opened one, and ignores a malformed one', async () => {
       const screens = projectScreens();
-      const root = start(screens.registry, fakeGrillo().grillo);
+      const { grillo } = fakeGrillo();
+      const root = start(screens.registry, grillo);
 
       shell?.navigate('map', { project: 'not a project id' });
       expect(root.querySelector<HTMLElement>('nav.app-nav')?.hidden).toBe(true);
+      await flush();
+      vi.mocked(grillo.invoke).mockClear();
       root.querySelector<HTMLElement>('nav .add-material')?.click();
+      await flush();
 
-      expect(lastParams(screens.generic)).toEqual({});
+      // With no project given, the form looks for the project opened last.
+      expect(vi.mocked(grillo.invoke).mock.calls.filter(([channel]) => channel.startsWith('store:'))).toEqual([['store:listRecentProjects', []]]);
       expect(titlebarProject(root)).toBeUndefined();
     });
   });
 
-  it.each([
-    ['"+"', 'nav .add-material', 'The generic agent tab'],
-    ['an agent tab', '[data-agent-id] .agent-name', 'The agent tab'],
-  ])('names the screen %s opens while its story has not registered it', async (_case, selector, name) => {
+  it.each([['an agent tab', '[data-agent-id] .agent-name', 'The agent tab']])('names the screen %s opens while its story has not registered it', async (_case, selector, name) => {
     const root = start(registry(), fakeGrillo(Promise.resolve([agent('a1', 'Grilling · Map')])).grillo);
     await flush();
 
