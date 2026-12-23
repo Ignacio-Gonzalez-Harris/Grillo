@@ -10,7 +10,12 @@
  * Opened with `{ project: '<owner>/<repo>' }`, or with nothing for the project opened last on this laptop;
  * `source: '<code>'` opens Sources on that source.
  *
- * The page reads the store afresh whenever an agent goes quiet, since agents change the map and tickets as they work.
+ * While the first tickets are written, one card stands in place of the Overview (building.ts): the agent at work, the
+ * agent waiting for an answer, or no agent and no ticket, with "Try again" (building-restart.ts). The shared project
+ * summary, read with the map, says which, so the Map always names the stage Home names.
+ *
+ * The page reads the store afresh whenever an agent starts, goes quiet or stops, since agents change the map and tickets
+ * as they work, and every few seconds while the agent that builds the tickets works, so they show as they appear.
  */
 import './map.css';
 import type { Store } from '../../../main/store/store';
@@ -27,7 +32,12 @@ import { subjectChoices } from '../tickets/subjects';
 import { ticketForm, type TicketForm } from '../tickets/ticket-form';
 import { formProblem, type TicketFormValues } from '../tickets/ticket-form-data';
 import { BRING_BACK_LABEL, LEAVE_OUT_LABEL } from '../tickets/way-back-words';
+import { summaryLoaderFor } from '../../project-summary/shared';
+import type { LoadedReading } from '../../project-summary/loader';
+import { readUnstartedAgents } from '../project-creation/unstarted';
 import { startPrdWriter } from './agents';
+import { agentBuilds, buildingCard, buildingFailedCard, buildingMoment, needsYouParts, type BuildingMoment } from './building';
+import { ideaSourceCode, tryBuildingAgain } from './building-restart';
 import {
   bringBack,
   leaveFogOut,
@@ -39,7 +49,7 @@ import {
   type FogLeftOut,
   type FogTicket,
 } from './fog-actions';
-import { declaredDomains, engineBuilding, projectFolder, projectFrom, readMapView, type MapView } from './map-data';
+import { declaredDomains, projectFolder, projectFrom, readMapView, type MapView } from './map-data';
 import { overviewParts, PRD_SCREEN, TICKETS_SCREEN, type FogControls } from './overview';
 import { codeChip, dayOf, el, messageOf, note, sourceKindLabel, sourcePanel, table, type Content } from './view';
 
@@ -74,15 +84,26 @@ interface Making {
   values: TicketFormValues;
 }
 
+/** How often the page reads the project again while the agent writes the first tickets, so they show as they appear. */
+export const BUILDING_READ_EVERY_MS = 5000;
+
 const NO_PROJECT = noProjectLine('to see its map');
-const BUILDING = 'An agent (an AI assistant) is writing the first tickets from your idea. The numbers here fill in as it writes them.';
+const START_UNDER_WAY = 'Grillo is already starting the agent again; this page shows it as soon as it runs.';
 const GOAL_EXPLAINED = ' (a PRD is the product requirements document: the written plan).';
 const SOURCES_SUB = 'Sources: everything a decision came from, a meeting, an answer, an email or a document. The PRD names them by their code.';
 
 type Phase =
   | { name: 'loading' }
   | { name: 'failed'; message: string }
-  | { name: 'ready'; project: ProjectId; view: MapView };
+  | {
+      name: 'ready';
+      project: ProjectId;
+      view: MapView;
+      /** The shared project summary, read with the view; null when it could not be read. */
+      summary: LoadedReading | null;
+      /** Why the last start of the agent that builds the tickets was refused, as kept on this laptop; null when none was. */
+      refusedStart: string | null;
+    };
 
 type Segment = 'overview' | 'sources';
 
@@ -117,20 +138,86 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
   let leftOutTimer: ReturnType<typeof setTimeout> | undefined;
   let prdWriter: AgentId | null = null;
 
+  /** Bumped on every read, so a slower earlier read never overwrites a later one. */
+  let newestRead = 0;
+  /** The timer that reads the project again while the agent writes the first tickets. */
+  let poll: ReturnType<typeof setInterval> | null = null;
+  /** Whether the read the timer began last is still running. */
+  let tickReading = false;
+  /** The running agents as the shell last told them: whether the agent that builds the tickets still works. */
+  let liveAgents: readonly AgentInfo[] = [];
+  /** "Try again" on the error card runs. */
+  let restarting = false;
+  /** What the last "Try again" left to say on the error card; null before one, and once the card is gone. */
+  let lastTry: string | null = null;
+
   function set(next: Phase): void {
     if (disposed) return;
     phase = next;
     draw();
   }
 
+  /** The shared project summary, read afresh with the view, so the Map names the stage Home and the navigation row name. */
+  async function readSummary(project: ProjectId): Promise<LoadedReading | null> {
+    return summaryLoaderFor(deps.grillo, project).readAgain().catch(() => null);
+  }
+
+  /** Why the last start of the agent was refused, for the error card's technical details; unreadable, none is shown. */
+  async function refusedStartOf(project: ProjectId, moment: BuildingMoment | null): Promise<string | null> {
+    if (moment?.kind !== 'failed') return null;
+    const refused = await readUnstartedAgents(deps.grillo).catch(() => []);
+    return refused.find((entry) => entry.project === project)?.error ?? null;
+  }
+
   async function reload(project: ProjectId): Promise<void> {
-    const view = await readMapView(store, project);
+    const read = ++newestRead;
+    let view: MapView;
+    let summary: LoadedReading | null;
+    let refusedStart: string | null;
+    try {
+      [view, summary] = await Promise.all([readMapView(store, project), readSummary(project)]);
+      refusedStart = await refusedStartOf(project, buildingMoment(summary));
+    } catch (error) {
+      if (read !== newestRead) return;
+      throw error;
+    }
+    if (read !== newestRead) return;
     if (askedSource !== null) {
       openSource = view.sources.find(({ code }) => code === askedSource) ?? null;
       askedSource = null;
     }
     refreshError = null;
-    set({ name: 'ready', project, view });
+    if (buildingMoment(summary)?.kind !== 'failed') lastTry = null;
+    set({ name: 'ready', project, view, summary, refusedStart });
+    keepReading();
+  }
+
+  /** The agent that builds the tickets works now, as the agent list tells it: the page then reads again every few seconds. */
+  function builderWorks(): boolean {
+    if (phase.name !== 'ready') return false;
+    const moment = buildingMoment(phase.summary);
+    if (!agentBuilds(moment)) return false;
+    const live = liveAgents.find(({ id }) => id === moment.agent.id);
+    return live !== undefined && !live.waiting;
+  }
+
+  /** Starts the timer while the agent writes the first tickets, and stops it once it waits, stops, or the page shows anything else. */
+  function keepReading(): void {
+    const wanted = !disposed && builderWorks();
+    if (wanted && poll === null) poll = setInterval(readOnTick, BUILDING_READ_EVERY_MS);
+    if (!wanted && poll !== null) {
+      clearInterval(poll);
+      poll = null;
+    }
+  }
+
+  /** One tick of the timer: a new read only once the one it began last has landed. */
+  function readOnTick(): void {
+    if (tickReading) return;
+    tickReading = true;
+    void refresh().finally(() => {
+      tickReading = false;
+    });
   }
 
   function show(next: Segment): void {
@@ -405,7 +492,52 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
     return failed === null ? [intro, current.form.el] : [intro, failedNote(project, failed), current.form.el];
   }
 
-  function drawReady(project: ProjectId, view: MapView): HTMLElement[] {
+  // ---------- While the first tickets are written ----------
+
+  /**
+   * "Try again" on the error card: the agent that builds the tickets starts once more from the saved idea, at most once
+   * (building-restart.ts); then the page reads the project again, which shows the agent at work, or the card again.
+   */
+  async function tryAgain(): Promise<void> {
+    if (restarting || phase.name !== 'ready') return;
+    const { project, view } = phase;
+    restarting = true;
+    lastTry = null;
+    draw();
+    try {
+      const outcome = await tryBuildingAgain({ store, grillo: deps.grillo }, view, summaryLoaderFor(deps.grillo, project));
+      if (outcome === 'under-way') lastTry = START_UNDER_WAY;
+    } catch (error) {
+      lastTry = `Trying again did not work: ${asSentence(messageOf(error))}`;
+    }
+    restarting = false;
+    if (disposed) return;
+    await refresh();
+  }
+
+  /** One of the three moments of the first tickets, in place of the Overview. */
+  function buildingParts(project: ProjectId, view: MapView, moment: BuildingMoment, refusedStart: string | null): HTMLElement[] {
+    const openAgent = (agentId: string) => () => navigate(AGENT_SCREEN, { agentId });
+    switch (moment.kind) {
+      case 'writing':
+        return [buildingCard(view.tickets, openAgent(moment.agent.id))];
+      case 'needs-you':
+        return needsYouParts(view.tickets, openAgent(moment.agent.id));
+      case 'failed':
+        return [
+          buildingFailedCard({
+            project,
+            ideaCode: ideaSourceCode(view.sources),
+            refused: refusedStart,
+            lastTry,
+            trying: restarting,
+            onTryAgain: () => void tryAgain(),
+          }),
+        ];
+    }
+  }
+
+  function drawReady(project: ProjectId, view: MapView, summary: LoadedReading | null, refusedStart: string | null): HTMLElement[] {
     if (openSource !== null) {
       const close = button('Close', {
         small: true,
@@ -419,10 +551,11 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
     const parts: HTMLElement[] = [titleRow(project, view)];
     if (refreshError !== null) parts.push(note(refreshError, 'err'));
     if (segment === 'sources') return [...parts, sourcesCard(view)];
+    const moment = buildingMoment(summary);
+    if (moment !== null) return [...parts, ...buildingParts(project, view, moment, refusedStart)];
     if (making !== null) return [...parts, ...makingParts(project, making)];
     if (failed !== null) parts.push(failedNote(project, failed));
     parts.push(...leftOutStrip(view));
-    if (engineBuilding(view)) parts.push(note(BUILDING));
     const writer = prdWriter;
     return [
       ...parts,
@@ -444,7 +577,7 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
         root.replaceChildren(note(phase.message, 'err'));
         return;
       case 'ready':
-        root.replaceChildren(...drawReady(phase.project, phase.view));
+        root.replaceChildren(...drawReady(phase.project, phase.view, phase.summary, phase.refusedStart));
     }
   }
 
@@ -466,8 +599,12 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
     // An agent that went quiet after working, or that stopped, may have changed the map, the tickets or their subjects.
     const quieted =
       [...now].some(([id, isWaiting]) => isWaiting && waiting.get(id) === false) || [...waiting.keys()].some((id) => !now.has(id));
+    // An agent that started, here or on another page, may be the one that builds the tickets.
+    const started = [...now.keys()].some((id) => !waiting.has(id));
     waiting = now;
-    if (quieted) void refresh();
+    liveAgents = list;
+    if (quieted || started) void refresh();
+    keepReading();
   });
 
   async function load(): Promise<void> {
@@ -486,6 +623,7 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
   return () => {
     disposed = true;
     clearTimeout(leftOutTimer);
+    if (poll !== null) clearInterval(poll);
     stopTabs();
   };
 }

@@ -657,8 +657,25 @@ Its title row reads "Map" with two segments,
   written yet. For each topic under Fog, choose: make it a ticket so that someone can answer it, or leave it out of
   scope.", and Fog is marked "Holds up the PRD"), or the map done, whose banner has **Open the PRD** as the one
   primary button. On a usual day there is no banner.
-- **While the first tickets are written** (no map yet, or no ticket yet) a note says an agent is writing them; the
-  numbers fill in as it goes. The page reads GitHub again whenever an agent goes quiet (its tab's dot) or stops.
+- **While the first tickets are written** (no map yet, or no ticket yet) one card stands in place of the Overview. It
+  shows the same stage as Home and the navigation row, since all three read the one project summary:
+  - **The agent is at work** (the interview agent named after the project runs in its folder): "Reading your idea and
+    writing the first tickets", how many are written so far, "Usually takes about 5 minutes", the titles written so
+    far with how many questions each holds, and **Watch the agent work**, which opens the agent's tab. While the agent
+    works the page reads GitHub again every five seconds, so new tickets appear by themselves; it stops once the agent
+    waits or stops, the page is left, or the project is closed.
+  - **The agent has a question:** a banner "The agent has a question for you before it can go on." with **Answer it**,
+    which opens that agent, and the card "Writing the first tickets", marked "Needs you", with what is written so far.
+  - **No agent is writing them on this laptop and no ticket exists:** an error card "Grillo could not finish the first
+    tickets." that says the idea is saved as source S1, with **Try again** and folded **Technical details** (with the
+    reason of the last refused start, if one is kept, and **Copy**). **Try again** starts the agent once more with the
+    message creating the project sends (`/grillo-wayfinder .grillo/sources/S1.md`), and starts one agent at most: a
+    double press, an answer that was lost on the way, or a second visit while a start is still under way (kept in the
+    settings file under `buildingStartsUnderWay`, forgotten after five minutes) starts no second agent. A refused start
+    says why on the card, and **Try again** works again. On a laptop that joined a project someone else is still
+    building, this card shows too, since their agent does not run here.
+  - Once the first tickets exist and the agent is quiet, the Overview shows. The page also reads GitHub again whenever
+    an agent starts, goes quiet (its tab's dot) or stops.
 - **Sources** lists every source with its code, kind, who, the day and where; **Open** shows its full text. A source
   code pressed on Tickets opens the Map on Sources with that source open.
 - **A closed project:** the banner under the header is the only place that says so. The Map shows how the project

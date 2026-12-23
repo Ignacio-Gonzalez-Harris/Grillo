@@ -227,17 +227,21 @@ export function startCreation(deps: CreationDeps, draft: ProjectDraft): Creation
   work.push({
     label: AGENT_STEP_LABEL,
     async run() {
-      const id = inProject();
-      agentId = await startGrillingAgent(deps, {
-        project: id,
-        firstMessage: wayfinderMessage(ideaCodes[0] ?? unreadable('the idea\'s source code')),
-        title: agentTitle('grilling', draft.projectName),
-      });
+      agentId = await startBuildingAgent(deps, inProject(), ideaCodes[0] ?? unreadable('the idea\'s source code'), draft.projectName);
     },
   });
 
   const steps: CreationStep[] = work.map(({ label }) => ({ label, state: 'waiting', error: null, warning: null }));
   return { ...runnerOf(work, steps), project: () => project, agent: () => agentId, invited: () => [...invited] };
+}
+
+/**
+ * Starts the agent that builds the tickets: the first message built from the saved idea's source, and the tab named
+ * after the project. Creating the project starts it, and the Map's "Try again" starts it once more with the same
+ * message; a refusal is kept in the settings file either way.
+ */
+export function startBuildingAgent(deps: CreationDeps, project: ProjectId, ideaCode: string, projectName: string): Promise<AgentId> {
+  return startGrillingAgent(deps, { project, firstMessage: wayfinderMessage(ideaCode), title: agentTitle('grilling', projectName) });
 }
 
 /** The Creating state of a project whose grilling agent was refused earlier: that one step, failed, to run again. */
