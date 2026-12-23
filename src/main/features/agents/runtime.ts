@@ -36,6 +36,12 @@ export const INITIAL_ROWS = 30;
 const SCREEN_SCAN_CHARS = 4000;
 /** How many characters of output per typed character an echo may take, escape codes and redraws included. */
 const ECHO_SCAN_FACTOR = 4;
+/**
+ * What Claude Code shows in its input box in place of a long or many-line text it took as a paste,
+ * `[Pasted text #1 +9 lines]`, with spaces removed: the text arrived whole, so it counts as the echo and a long
+ * message is not held for the full ECHO_WAIT_MS.
+ */
+const PASTE_PLACEHOLDER = /\[Pastedtext#\d+/;
 const PROMPT_GLYPH = '❯';
 /**
  * Claude Code's input box, once escape codes and spaces are removed: a horizontal rule followed directly by the
@@ -473,7 +479,8 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
           return;
         }
         scan = (scan + data).slice(-scanChars);
-        if (visibleText(scan).includes(expected)) enterOnceQuiet();
+        const shown = visibleText(scan);
+        if (shown.includes(expected) || PASTE_PLACEHOLDER.test(shown)) enterOnceQuiet();
       },
       cancel() {
         stop();

@@ -9,6 +9,7 @@ import type { AgentInfo, AgentKind } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
 import { registerScreens, type ScreenModule, type ShellContext } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
+import { ENTER_AFTER_QUIET_MS, WAITING_AFTER_MS } from '../../../main/features/agents/runtime';
 import { FakeTerminalView } from '../../components/terminal/fake-terminal-view';
 import { createAgentTabs, type AgentTabs } from './agent-tabs';
 import * as agentTabScreen from './index';
@@ -75,13 +76,14 @@ function open(screen: ScreenModule, grillo: GrilloApi): HTMLElement {
 
 const agentTab = (root: HTMLElement, id: string) => root.querySelector<HTMLElement>(`nav [data-agent-id="${id}"]`);
 const content = (root: HTMLElement) => root.querySelector('main') as HTMLElement;
-const typeBoxInput = (root: HTMLElement) => content(root).querySelector<HTMLInputElement>('.typebox input');
+const messageBoxInput = (root: HTMLElement) => content(root).querySelector<HTMLTextAreaElement>('.msgbox textarea');
 
 afterEach(() => {
   shell?.dispose();
   shell = undefined;
   document.body.replaceChildren();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe('agent tab', () => {
@@ -121,26 +123,31 @@ describe('agent tab', () => {
     expect(content(root).querySelector('.agent-terminal .agent-terminal-screen')).toBe(views[0].openedIn);
   });
 
-  it('types in the type box always: Enter or Send types the line then Enter, and setInput fills the box', async () => {
+  it('types in the message box always: Enter or Send types the text then Enter, as one message each, and setInput fills the box', async () => {
+    vi.useFakeTimers();
     const { grillo, startAgent } = runtime();
     const { panel } = fakeTerminalBody();
     let context: TabPanelContext | undefined;
     const controls: TabPanel = { kinds: 'all', slot: 'controls', priority: 1, mount: (_el, ctx) => void (context = ctx) };
     const root = open(screenWith([panel, controls]), grillo);
     const { id, pty } = await startAgent('grilling', 'Grilling · Sample ticket 3');
+    // Claude Code shows its prompt and goes quiet: the button reads Send, and what is typed shows as it does.
+    pty.print('──────\r\n❯ ');
+    pty.echoTyping = true;
+    await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS);
     shell?.navigate('agent-tab', { agentId: id });
-    const input = typeBoxInput(root) as HTMLInputElement;
+    const input = messageBoxInput(root) as HTMLTextAreaElement;
 
     context?.setInput('…sample live transcript words');
     expect(input.value).toBe('…sample live transcript words');
-    content(root).querySelector<HTMLButtonElement>('.typebox .btn')?.click();
-    await flush();
+    content(root).querySelector<HTMLButtonElement>('.msgbox .btn')?.click();
+    await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
     input.value = 'Sample typed answer';
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
-    await flush();
+    await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
 
-    expect(input.placeholder).toBe('Type to the agent…');
-    expect(input.getAttribute('aria-label')).toBe('Type to the agent');
+    expect(input.placeholder).toBe('Write to the agent…');
+    expect(input.getAttribute('aria-label')).toBe('Message to the agent');
     expect(input.value).toBe('');
     expect(pty.written).toEqual(['…sample live transcript words', '\r', 'Sample typed answer', '\r']);
   });
@@ -415,9 +422,14 @@ describe('agent tab', () => {
     agentTab(root, id)?.querySelector<HTMLElement>('.agent-name')?.click();
 
     expect(content(root).querySelector('.agent-tab-body .agent-terminal-screen .xterm')).not.toBeNull();
-    expect(typeBoxInput(root)).not.toBeNull();
+    expect(messageBoxInput(root)).not.toBeNull();
     // The fixture tab-panel.ts (src/renderer/app/__fixtures__/screens/fixture-panels/) is found by discovery.
-    expect(content(root).querySelector('.agent-tab-status')?.textContent).toBe('Fixture status');
+    // The terminal's own status line opens the row; the switch of "Hears the meeting" stays out while nothing is recorded.
+    expect([...content(root).querySelectorAll('.agent-tab-status > .agent-tab-part')].map((part) => part.textContent)).toEqual([
+      'Interview agentWorking…You can leave this page: the Agents row shows when it needs you.A− A+',
+      'Fixture status',
+      '',
+    ]);
     expect(agentTab(root, id)?.querySelector('.tab-header')?.textContent).toBe('');
     expect(content(root).querySelector('.agent-tab-control')?.textContent).toBe('Fixture controls');
   });

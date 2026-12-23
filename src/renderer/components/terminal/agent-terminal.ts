@@ -41,6 +41,35 @@ export async function sendLine(grillo: GrilloApi, agentId: AgentId, text: string
   }
 }
 
+/**
+ * Sends one whole message (`agents:send`): the runtime types it, lines and all, and presses Enter once, after its echo
+ * has settled. A message with no words presses Enter alone, as an empty line always has.
+ */
+export async function sendMessage(grillo: GrilloApi, agentId: AgentId, text: string): Promise<void> {
+  if (text.trim() === '') return sendLine(grillo, agentId, '');
+  try {
+    await grillo.invoke('agents:send', { id: agentId, text });
+  } catch (error) {
+    warnUnreachable(agentId)(error);
+  }
+}
+
+/** Presses one key on the agent's terminal, as the member would (a number in a numbered list). */
+export function pressKey(grillo: GrilloApi, agentId: AgentId, key: string): Promise<void> {
+  return write(grillo, agentId, key).catch(warnUnreachable(agentId));
+}
+
+/** Asks the agent to stop what it is doing now; answers why it did not, or nothing when it did or has gone. */
+export async function interruptAgent(grillo: GrilloApi, agentId: AgentId): Promise<string | undefined> {
+  try {
+    const result = await grillo.invoke('agents:interrupt', { id: agentId });
+    return result.ok ? undefined : result.reason;
+  } catch (error) {
+    warnUnreachable(agentId)(error);
+    return undefined;
+  }
+}
+
 export function connectAgentTerminal(grillo: GrilloApi, agentId: AgentId, view: TerminalView): AgentTerminal {
   let sentSize: { cols: number; rows: number } | undefined;
 

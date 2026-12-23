@@ -1,7 +1,8 @@
 /*
- * The terminal panel and type box of the release 1 agent view, ported from the UX prototype
- * (docs/ux/prototypes/grillo/index.html, `.terminal` and `.typebox`). Every value comes from theme/tokens.css.
- * The panel is `.agent-terminal`, not `.terminal`: xterm.js gives its own element the class `terminal`.
+ * The terminal panel of an agent's page and its helpers, ported from the UX prototype
+ * (docs/ux/prototypes/grillo/index.html: `.terminal`, `.agent-status`, `.quick-reply`, `.msgbox`, the first-use
+ * `.banner`). Every value comes from theme/tokens.css. The panel is `.agent-terminal`, not `.terminal`: xterm.js gives
+ * its own element the class `terminal`.
  */
 .agent-terminal { background: var(--color-terminal-bg); color: var(--color-terminal-text); font-family: var(--font-family-mono); font-size: var(--font-size-s); padding: var(--space-4); border-radius: var(--radius-m); min-height: var(--size-terminal-min); margin: 0; overflow: hidden; display: flex; flex-direction: column; }
 .agent-terminal-screen { flex: 1; min-height: 0; }
@@ -11,5 +12,12 @@
  */
 .agent-terminal .xterm-viewport, .agent-terminal .xterm-scrollable-element { background-color: transparent !important; }
 .agent-terminal .xterm-viewport { scrollbar-width: none; }
-.typebox { display: flex; gap: var(--space-2); align-items: center; }
-.typebox input { flex: 1; min-width: 0; font-family: var(--font-family-mono); }
+
+/* The status line above the terminal: kind, state in words, what to do, and A− / A+ at the end. */
+.agent-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.agent-status .agent-title { font-weight: var(--font-weight-strong); }
+.agent-status .fill { flex: 1; min-width: 0; }
+.agent-status .nowrap { white-space: nowrap; }
+
+/* Under the terminal: Quick reply with its reason line, then the message box with its hint, spaced as the prototype's `.agent-view`. */
+.terminal-helpers, .terminal-quick-reply, .terminal-box { display: grid; gap: var(--space-3); }

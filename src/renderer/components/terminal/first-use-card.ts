@@ -1,0 +1,28 @@
+import { button, element } from '../../theme/components';
+
+export const HELP_TITLE = 'How to talk to an agent';
+export const HELP_TEXT = [
+  'Type in the box at the bottom and press Enter. When the agent shows a numbered list, press the number, or use the ' +
+    'Quick reply buttons. It always asks before it changes anything.',
+  'The first time, Claude Code (the program the agent runs in) asks whether it may work in this project’s folder: ' +
+    'choose Yes.',
+];
+export const GOT_IT = 'Got it';
+
+let cardCount = 0;
+
+/** The first-use card (prototype `.banner` "How to talk to an agent"), hidden until the page knows it is wanted. */
+export function createFirstUseCard(onGotIt: () => void): HTMLElement {
+  cardCount += 1;
+  const titleId = `terminal-help-title-${cardCount}`;
+  const title = element('strong', [], [HELP_TITLE]);
+  title.id = titleId;
+  const card = element('div', ['banner', 'terminal-help'], [
+    element('div', ['fill'], [element('p', [], [title]), ...HELP_TEXT.map((text) => element('p', [], [text]))]),
+    button(GOT_IT, { small: true, onClick: onGotIt }),
+  ]);
+  card.setAttribute('role', 'note');
+  card.setAttribute('aria-labelledby', titleId);
+  card.hidden = true;
+  return card;
+}

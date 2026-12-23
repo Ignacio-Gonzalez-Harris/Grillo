@@ -28,6 +28,8 @@
  * prototype's `.agent-view` keeps its parts. Its switch sits at the end of the row, where the prototype has it.
  */
 .agent-tab-status { grid-area: status; margin-bottom: var(--space-3); justify-content: flex-end; }
+/* The terminal's status line takes the row's free width, so its words start at the left and the switches stay at the end. */
+.agent-tab-status > .agent-tab-part:has(> .terminal-status:not([hidden])) { flex: 1; min-width: 0; }
 .agent-tab-aside { grid-area: aside; width: var(--size-side-column); margin-left: var(--space-5); align-self: start; }
 
 /* A panel that hides itself leaves no gap, and a slot whose panels all hide or stay empty takes no room. */
