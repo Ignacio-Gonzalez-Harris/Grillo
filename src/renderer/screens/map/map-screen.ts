@@ -21,7 +21,7 @@
 import './map.css';
 import type { Store } from '../../../main/store/store';
 import type { ProjectId } from '../../../main/store/types';
-import type { AgentId, AgentInfo } from '../../../shared/agents';
+import { isRunning, type AgentId, type AgentInfo } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import { asSentence } from '../../../shared/store';
 import { AGENT_SCREEN, GENERIC_AGENT_SCREEN, noProjectLine } from '../../app/navigation';
@@ -600,7 +600,9 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
   }
 
   let waiting = new Map<AgentId, boolean>();
-  const stopTabs = deps.onAgentTabs((list) => {
+  // Only agents whose Claude Code runs: a stopped one still listed neither builds the tickets nor works on the map.
+  const stopTabs = deps.onAgentTabs((listed) => {
+    const list = listed.filter(isRunning);
     const now = new Map(list.map((agent) => [agent.id, agent.waiting === true]));
     // An agent that went quiet after working, or that stopped, may have changed the map, the tickets or their subjects.
     const quieted =

@@ -1175,6 +1175,19 @@ describe('own-time answering: with a grilling agent', () => {
     expect(panel(content())?.hidden).toBe(false);
   });
 
+  it('starts a new agent when the one answering the ticket has stopped, although it stays listed', async () => {
+    const { starts, ptys, content, open } = await app();
+    await open();
+    await click(content(), 'Interview');
+    await click(tab(content()), 'In a form');
+
+    ptys[0].exit(1);
+    await click(content(), 'Interview');
+
+    expect(starts).toHaveLength(2);
+    expect(ptys).toHaveLength(2);
+  });
+
   it('Done types done into the agent and leaves closing or releasing the ticket to it; the outcome shows once it has', async () => {
     const { store, ticket, ptys, content, code, open } = await app();
     await open();

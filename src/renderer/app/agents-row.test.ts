@@ -196,6 +196,26 @@ describe('the agents row: closing an agent', () => {
     expect(stops).toEqual([]);
   });
 
+  it('shows a stopped or failed agent still listed as "Finished", needing nobody, and its "×" takes it off the list with no question', async () => {
+    const listed = [
+      agent('a1', 'Task · Sample ticket 1', 'stopped', { exitCode: 1, lastLines: ['Sample error'] }),
+      agent('a2', 'Task · Sample ticket 2', 'failed', { lastLines: ['Sample reason'] }),
+    ];
+    const { root, stops, emit } = await openWindow(listed);
+
+    expect([stateOf(root, 'a1'), stateOf(root, 'a2')]).toEqual(['Finished', 'Finished']);
+    expect(shown(needsYou(root))).toBe(false);
+    closeOf(root, 'a1').click();
+    expect(dialog()).toBeNull();
+    expect(stops).toEqual(['a1']);
+
+    // An end the runtime reports keeps the agent listed: the list that follows still holds it, stopped.
+    emit('agents:exited', { id: 'a2', exitCode: 0 });
+    emit('agents:list-changed', listed);
+    closeOf(root, 'a2').click();
+    expect(stops).toEqual(['a1', 'a2']);
+  });
+
   it('keeps keyboard focus on a chip through an agent ending by itself, and hands it to the next chip when its own agent goes', async () => {
     const running = [agent('a1', 'Task · Sample ticket 1', 'working'), agent('a2', 'Task · Sample ticket 2', 'working'), agent('a3', 'Task · Sample ticket 3', 'working')];
     const { root, emit } = await openWindow(running);

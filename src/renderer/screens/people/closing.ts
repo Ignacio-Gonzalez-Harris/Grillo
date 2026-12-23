@@ -6,10 +6,10 @@
  */
 import type { Store } from '../../../main/store/store';
 import type { Login, ProjectId } from '../../../main/store/types';
-import type { AgentInfo } from '../../../shared/agents';
+import { isRunning, type AgentInfo } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
 import { agentsIn } from '../../project-summary/agents';
-import { runningAgents } from '../../project-summary/loader';
+import { listedAgents } from '../../project-summary/loader';
 import { projectFolder } from '../map/map-data';
 import { isText } from '../project-creation/store-lists';
 
@@ -66,7 +66,12 @@ export async function countTickets(store: Store, project: ProjectId): Promise<Ti
 
 /** The agents running in the project's folder now. */
 export async function projectAgents(store: Store, grillo: GrilloApi, project: ProjectId): Promise<AgentInfo[]> {
-  const [folder, agents] = await Promise.all([projectFolder(store, project), runningAgents(grillo)]);
+  return (await listedProjectAgents(store, grillo, project)).filter(isRunning);
+}
+
+/** Every agent listed in the project's folder, stopped and failed ones included: closing the project closes them all. */
+async function listedProjectAgents(store: Store, grillo: GrilloApi, project: ProjectId): Promise<AgentInfo[]> {
+  const [folder, agents] = await Promise.all([projectFolder(store, project), listedAgents(grillo)]);
   return agentsIn(agents, folder);
 }
 
@@ -76,18 +81,21 @@ export async function readClosingFacts(store: Store, grillo: GrilloApi, project:
 }
 
 /**
- * Stops the agents running in the project, then closes it; resolves with how many agents were stopped. Refused with a
- * `ClosingFailure` that says how far it got: when an agent could not be stopped, the project is not closed.
+ * Stops the agents running in the project, and takes its stopped ones off the list so none is started again in a
+ * closed project, then closes it; resolves with how many agents were stopped. Refused with a `ClosingFailure` that
+ * says how far it got: when an agent could not be stopped, the project is not closed.
  */
 export async function closeProject(store: Store, grillo: GrilloApi, project: ProjectId): Promise<number> {
-  let running: AgentInfo[];
+  let listed: AgentInfo[];
   try {
-    running = await projectAgents(store, grillo, project);
+    listed = await listedProjectAgents(store, grillo, project);
   } catch (error) {
     throw new ClosingFailure('agents', 0, null, error);
   }
-  const stops = await Promise.allSettled(running.map(({ id }) => grillo.invoke('agents:stop', { id })));
-  const stopped = stops.filter(({ status }) => status === 'fulfilled').length;
+  const running = listed.filter(isRunning);
+  const stops = await Promise.allSettled(listed.map(({ id }) => grillo.invoke('agents:stop', { id })));
+  // Only a running agent counts as stopped: one that had stopped already is only taken off the list.
+  const stopped = stops.filter(({ status }, at) => status === 'fulfilled' && isRunning(listed[at])).length;
   const refused = stops.find((stop): stop is PromiseRejectedResult => stop.status === 'rejected');
   if (refused) throw new ClosingFailure('agents', stopped, running.length, refused.reason);
   try {

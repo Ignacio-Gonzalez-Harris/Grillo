@@ -2605,6 +2605,21 @@ describe('the tickets screen: sorting the tickets by subject', () => {
     expect(sortButtons(content())).toEqual([]);
   });
 
+  it('no longer shows a sorting agent as running once its Claude Code stopped, although it stays listed, so sorting can start again', async () => {
+    const { store, project, grillo, ptys, content, open } = await app();
+    await threeUnsorted(store, project);
+    await grillo.invoke('agents:start', { kind: 'grilling', folder: FOLDER, firstMessage: TAGGING_COMMAND, title: TAGGING_TITLE });
+    await open();
+    expect(sortButtons(content())).toEqual([]);
+
+    ptys[0].exit(1);
+    await settle();
+
+    expect(await grillo.invoke('agents:list', undefined)).toEqual([expect.objectContaining({ title: TAGGING_TITLE, state: 'stopped' })]);
+    await vi.waitFor(() => expect(sortButtons(content())).not.toEqual([]));
+    expect(banners(content()).join(' ')).not.toContain('Sorting the tickets by subject…');
+  });
+
   it('uses neither "tagging round" nor "domain" on the page or in the agent’s name, before, during and after sorting', async () => {
     const { store, project, ptys, content, open } = await app();
     const tickets = await threeUnsorted(store, project);

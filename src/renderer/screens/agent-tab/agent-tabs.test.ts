@@ -36,7 +36,7 @@ function runtime() {
     const id = await grillo.invoke('agents:start', { kind, folder: '/projects/sample-1', firstMessage: '', title });
     return { id, pty: ptys[ptys.length - 1] };
   }
-  return { grillo, startAgent };
+  return { grillo, startAgent, ptys };
 }
 
 /** The agent-tab screen as index.ts builds it, with the given panels in place of the discovered ones. */
@@ -293,6 +293,49 @@ describe('agent tab', () => {
     expect(paragraphs).toEqual(['This agent is not running.', 'Made-up reason it ended.']);
     expect(error).toHaveBeenCalledTimes(1);
     error.mockRestore();
+  });
+
+  it('offers "Start it again" and "Close" under "not running" while a stopped agent stays listed: the first brings its terminal back, the second takes it away', async () => {
+    const { grillo, startAgent, ptys } = runtime();
+    const { panel, views } = fakeTerminalBody();
+    const root = open(screenWith([panel]), grillo);
+    const { id, pty } = await startAgent('task', 'Task · Sample ticket 5');
+    shell?.navigate('agent-tab', { agentId: id });
+    const buttonNamed = (name: string) => [...content(root).querySelectorAll('button')].find((one) => one.textContent === name);
+
+    pty.exit(1);
+
+    expect(content(root).querySelector('.agent-tab')).toBeNull();
+    expect(content(root).querySelector('p')?.textContent).toBe('This agent is not running.');
+    expect([...content(root).querySelectorAll('button')].map((one) => one.textContent)).toEqual(['Start it again', 'Close']);
+    buttonNamed('Start it again')?.click();
+    await vi.waitFor(() => expect(content(root).querySelector('.agent-tab')).not.toBeNull());
+    expect(ptys).toHaveLength(2);
+    expect(views).toHaveLength(2);
+    expect(content(root).querySelector('.agent-terminal .agent-terminal-screen')).toBe(views[1].openedIn);
+    expect(agentTab(root, id)).not.toBeNull();
+
+    ptys[1].exit(1);
+    buttonNamed('Close')?.click();
+    await vi.waitFor(() => expect(agentTab(root, id)).toBeNull());
+    await expect(grillo.invoke('agents:list', undefined)).resolves.toEqual([]);
+    expect(content(root).textContent).toBe('This agent is not running.');
+    expect(content(root).querySelectorAll('button')).toHaveLength(0);
+  });
+
+  it('says why a stopped agent could not be started again, under its buttons', async () => {
+    const { grillo, startAgent } = runtime();
+    const { panel } = fakeTerminalBody();
+    const root = open(screenWith([panel]), grillo);
+    const { id, pty } = await startAgent('task', 'Task · Sample ticket 5');
+    shell?.navigate('agent-tab', { agentId: id });
+    pty.exit(1);
+    vi.spyOn(grillo, 'invoke').mockRejectedValueOnce(new Error('Made-up reason it cannot start.'));
+
+    [...content(root).querySelectorAll('button')].find((one) => one.textContent === 'Start it again')?.click();
+
+    await vi.waitFor(() => expect(content(root).textContent).toContain('Made-up reason it cannot start.'));
+    expect([...content(root).querySelectorAll('button')].map((one) => one.disabled)).toEqual([false, false]);
   });
 
   it("takes an agent's panels down when it stops, and says so if its tab is opened after", async () => {

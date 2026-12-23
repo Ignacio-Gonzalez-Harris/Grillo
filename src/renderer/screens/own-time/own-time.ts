@@ -14,7 +14,7 @@
 import './own-time.css';
 import type { Store } from '../../../main/store/store';
 import type { Member, TicketId } from '../../../main/store/types';
-import type { AgentId } from '../../../shared/agents';
+import { isRunning, type AgentId, type AgentInfo } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
 import { AGENT_SCREEN } from '../../app/navigation';
 import type { ScreenParams } from '../../app/screens';
@@ -58,10 +58,14 @@ const NO_PRD = { started: false, error: null };
 const isConflict = (error: unknown): boolean => (error as { kind?: unknown } | null)?.kind === 'conflict';
 const isNotFound = (error: unknown): boolean => (error as { kind?: unknown } | null)?.kind === 'not-found';
 
+/** The ids of the agents whose Claude Code runs: a stopped one still listed answers no ticket. */
 async function runningAgents(grillo: GrilloApi): Promise<AgentId[]> {
   const list: unknown = await grillo.invoke('agents:list', undefined);
   if (!Array.isArray(list)) return [];
-  return list.map((agent) => (agent as { id?: unknown } | null)?.id).filter((id): id is AgentId => typeof id === 'string');
+  return (list as Array<Partial<AgentInfo> | null>)
+    .filter((agent): agent is Partial<AgentInfo> => typeof agent === 'object' && agent !== null && isRunning(agent))
+    .map(({ id }) => id)
+    .filter((id): id is AgentId => typeof id === 'string');
 }
 
 /** Members with a readable login; null when the list cannot be read. */

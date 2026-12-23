@@ -6,11 +6,12 @@
  * "Agents: none running".
  *
  * Chips are kept across updates and moved only when out of place, as moving one takes keyboard focus off it; a chip
- * that holds focus as it goes hands focus to the chip beside it. An agent that ended by itself keeps a chip reading
- * "Finished", in this window only, until its "×" is pressed. Each chip keeps an empty header slot for the screens
+ * that holds focus as it goes hands focus to the chip beside it. An agent that ended by itself, or is listed stopped or
+ * failed, keeps a chip reading "Finished" until its "×" is pressed, which takes a listed one off the agent list without
+ * asking. Each chip keeps an empty header slot for the screens
  * that mount a control in it.
  */
-import type { AgentId, AgentInfo, AgentKind } from '../../shared/agents';
+import { isRunning, type AgentId, type AgentInfo, type AgentKind, type AgentState } from '../../shared/agents';
 import type { RecordingState } from '../../shared/session';
 import { badge, button, element, plainButton, TICK, CROSS } from '../theme/components';
 import { openConfirmBox, openMenu, popoverHost, type MenuItem } from '../theme/overlays';
@@ -84,6 +85,9 @@ const STATE_WORDS: Record<ChipState, string> = {
   paused: 'Recording paused',
   stopped: 'Not recording',
 };
+
+/** The chip of a running agent, by its state. */
+const RUNNING_CHIP: Partial<Record<AgentState, ChipState>> = { working: 'working', 'needs-you': 'needs-you', finished: 'finished' };
 
 /** The chip of the agent that hears the meeting, by what the recording does; a meeting not started yet changes nothing. */
 const MEETING_CHIP: Partial<Record<RecordingState, ChipState>> = { recording: 'hears', paused: 'paused', stopped: 'stopped' };
@@ -197,16 +201,27 @@ export function createAgentsRow(handlers: AgentsRowHandlers): AgentsRow {
     return !ended.has(id) && (meeting?.channels.includes(id) ?? false);
   }
 
-  function stateOf(agent: AgentInfo): ChipState {
-    if (ended.has(agent.id)) return 'finished';
-    const meetingChip = inMeeting(agent.id) && meeting !== null ? MEETING_CHIP[meeting.recording] : undefined;
-    if (meetingChip !== undefined) return meetingChip;
-    return agent.state ?? (agent.waiting ? 'needs-you' : 'working');
+  /** Whether the agent's Claude Code no longer runs: it ended by itself, or is listed stopped or failed. */
+  function hasEnded(agent: AgentInfo): boolean {
+    return ended.has(agent.id) || !isRunning(agent);
   }
 
+  /**
+   * The chip's words. A stopped or failed agent reads "Finished", as one that ended by itself always has, until the
+   * row has words of its own for them.
+   */
+  function stateOf(agent: AgentInfo): ChipState {
+    if (hasEnded(agent)) return 'finished';
+    const meetingChip = inMeeting(agent.id) && meeting !== null ? MEETING_CHIP[meeting.recording] : undefined;
+    if (meetingChip !== undefined) return meetingChip;
+    return (agent.state === undefined ? undefined : RUNNING_CHIP[agent.state]) ?? (agent.waiting ? 'needs-you' : 'working');
+  }
+
+  /** Closing an agent that ended asks nothing: its chip goes, and a listed one is taken off the list. */
   function close(agent: AgentInfo): void {
-    if (ended.has(agent.id)) {
+    if (hasEnded(agent)) {
       ended.delete(agent.id);
+      if (running.some(({ id }) => id === agent.id)) handlers.stopAgent(agent.id);
       draw();
       return;
     }

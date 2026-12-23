@@ -10,7 +10,7 @@
  */
 import './home.css';
 import type { ProjectId } from '../../../main/store/types';
-import type { AgentId, AgentInfo } from '../../../shared/agents';
+import { isRunning, type AgentId, type AgentInfo } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import { createSessionClient } from '../../../shared/session-ipc';
 import { readMeeting } from '../../app/meeting-state';
@@ -189,8 +189,9 @@ export function mountHome(container: HTMLElement, deps: HomeDeps): () => void {
   }
 
   const stopReading = loader.onChange(showReading, (error) => show({ name: 'unreadable', problem: messageOf(error) }));
+  // A stopped agent still listed counts as gone: it may have changed what Home says before it stopped.
   const stopAgents = deps.onAgentTabs((list) => {
-    const now = new Map(list.map(({ id, waiting }) => [id, waiting === true]));
+    const now = new Map(list.filter(isRunning).map(({ id, waiting }) => [id, waiting === true]));
     const quieted = [...now].some(([id, quiet]) => quiet && agents.get(id) === false) || [...agents.keys()].some((id) => !now.has(id));
     agents = now;
     if (quieted) void readAgain();

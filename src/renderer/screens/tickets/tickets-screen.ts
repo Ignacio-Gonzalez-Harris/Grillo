@@ -30,7 +30,7 @@
 import './tickets.css';
 import type { Store } from '../../../main/store/store';
 import type { Discussion, Login, ProjectId, Ticket, TicketKind } from '../../../main/store/types';
-import type { AgentId, AgentInfo } from '../../../shared/agents';
+import { isRunning, type AgentId, type AgentInfo } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import { AGENT_SCREEN, noProjectLine } from '../../app/navigation';
 import type { ScreenParams } from '../../app/screens';
@@ -1635,7 +1635,9 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   let waiting = new Map<AgentId, boolean>();
   /** The running tabs as the card reads them: which ticket's agent still runs, and whether it waits for the person. */
   const tabNames = (list: readonly AgentInfo[]): string => list.map((agent) => `${agent.id}:${agent.kind}:${agent.title}:${agent.waiting}`).join('\n');
-  const stopTabs = deps.onAgentTabs((list) => {
+  // Only agents whose Claude Code runs: a stopped one still listed holds no ticket and blocks no second start.
+  const stopTabs = deps.onAgentTabs((listed) => {
+    const list = listed.filter(isRunning);
     const now = new Map(list.map((agent) => [agent.id, agent.waiting === true]));
     // An agent that went quiet after working, or that stopped, may have answered, tagged or closed tickets.
     const quieted =

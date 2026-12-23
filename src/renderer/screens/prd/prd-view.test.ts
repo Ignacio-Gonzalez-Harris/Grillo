@@ -339,6 +339,17 @@ describe('PRD page: Writing', () => {
     await openPrdTab();
     expect(text(content().querySelector('.prd-view > .empty h4'))).toBe('No PRD yet');
   });
+
+  it('ignores a writer whose Claude Code stopped or never started, although it stays listed', async () => {
+    const { content, setAgents, writer, openPrdTab } = await app();
+    setAgents([
+      { ...writer(false), state: 'stopped', exitCode: 1 },
+      { ...writer(false), id: 'writer-2', state: 'failed' },
+    ]);
+    await openPrdTab();
+    expect(text(content().querySelector('.prd-view > .empty h4'))).toBe('No PRD yet');
+    expect(content().querySelector('.prd-writing')).toBeNull();
+  });
 });
 
 describe('PRD page: the document and the version menu', () => {

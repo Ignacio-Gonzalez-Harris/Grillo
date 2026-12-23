@@ -57,6 +57,9 @@
 .agent-tab-gone p { margin: 0; }
 /* Why the agent ended (Claude Code's own error lines), kept line by line under "This agent is not running." */
 .agent-tab-gone p + p { margin-top: var(--space-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* "Start it again" and "Close" under the sentence, while the agent is listed stopped or failed. */
+.agent-tab-gone-actions { margin-top: var(--space-4); }
+.agent-tab-gone-actions[hidden] { display: none; }
 
 @media (max-width: 760px) {
   .agent-tab {

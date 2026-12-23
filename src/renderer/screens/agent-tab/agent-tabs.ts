@@ -1,7 +1,7 @@
 import './agent-tab.css';
-import { AGENT_KINDS, type AgentId, type AgentInfo } from '../../../shared/agents';
+import { AGENT_KINDS, isRunning, type AgentId, type AgentInfo } from '../../../shared/agents';
 import type { ShellContext } from '../../app/screens';
-import { glassPanel } from '../../theme/components';
+import { button, glassPanel } from '../../theme/components';
 import type { MountedPanel, PanelSlot, TabPanel, TabPanelContext, TabPanels } from './tab-panels';
 
 export interface AgentTabs {
@@ -54,16 +54,29 @@ function safely<T>(agentId: AgentId, what: string, run: () => T): T | undefined 
   }
 }
 
-function notRunning(notes: readonly string[] = []): HTMLElement {
-  const lines = ['This agent is not running.', ...notes].map((text) => {
+export const NOT_RUNNING = 'This agent is not running.';
+export const START_AGAIN = 'Start it again';
+export const CLOSE_AGENT = 'Close';
+
+/** "This agent is not running.", with why it ended under it when known, and a place for what can be done about it. */
+interface NotRunning {
+  panel: HTMLElement;
+  /** Where "Start it again" and "Close" go while the agent is listed, stopped or failed. */
+  actions: HTMLElement;
+}
+
+function notRunning(notes: readonly string[] = []): NotRunning {
+  const lines = [NOT_RUNNING, ...notes].map((text) => {
     const line = document.createElement('p');
     line.className = 'muted';
     line.textContent = text;
     return line;
   });
-  const panel = glassPanel(lines);
+  const actions = element('div', 'row agent-tab-gone-actions');
+  actions.hidden = true;
+  const panel = glassPanel([...lines, actions]);
   panel.classList.add('agent-tab-gone');
-  return panel;
+  return { panel, actions };
 }
 
 function element(tag: 'div' | 'span', className: string): HTMLElement {
@@ -79,8 +92,52 @@ function element(tag: 'div' | 'span', className: string): HTMLElement {
  */
 export function createAgentTabs(shell: ShellContext, panels: TabPanels): AgentTabs {
   const sessions = new Map<AgentId, Session>();
-  /** Tabs opened before their agent was on the list: the answer to a start can reach the screen before the list does. */
-  const awaited = new Map<AgentId, HTMLElement>();
+  /**
+   * Tabs shown while their agent does not run: opened before it was on the list (the answer to a start can reach the
+   * screen before the list does), or left by an agent that stopped. Each gives way to the agent's panels once it runs.
+   */
+  const awaited = new Map<AgentId, NotRunning>();
+  /** The agents listed but not running now: stopped or failed, until they are closed or started again. */
+  let ended = new Set<AgentId>();
+
+  /**
+   * The stand-in's buttons, while the agent is listed stopped or failed: "Start it again" brings its panels back under
+   * the same id, "Close" takes it off the list. A refusal shows under them.
+   */
+  function drawActions(agentId: AgentId, { actions }: NotRunning): void {
+    if (!ended.has(agentId)) {
+      actions.replaceChildren();
+      actions.hidden = true;
+      return;
+    }
+    if (actions.childElementCount > 0) return;
+    const problem = element('span', 'small');
+    const act = (channel: 'agents:restart' | 'agents:stop') => () => {
+      buttons.forEach((each) => (each.disabled = true));
+      problem.textContent = '';
+      shell.grillo.invoke(channel, { id: agentId }).then(
+        () => buttons.forEach((each) => (each.disabled = false)),
+        (error: unknown) => {
+          buttons.forEach((each) => (each.disabled = false));
+          problem.textContent = error instanceof Error ? error.message : String(error);
+        },
+      );
+    };
+    const buttons = [
+      button(START_AGAIN, { variant: 'primary', small: true, onClick: act('agents:restart') }),
+      button(CLOSE_AGENT, { small: true, onClick: act('agents:stop') }),
+    ];
+    actions.replaceChildren(...buttons, problem);
+    actions.hidden = false;
+  }
+
+  /** Shows "not running" in `el` until the agent runs; returns the stand-in. */
+  function standIn(agentId: AgentId, notes: readonly string[] = []): NotRunning {
+    const shown = notRunning(notes);
+    awaited.set(agentId, shown);
+    drawActions(agentId, shown);
+    return shown;
+  }
 
   function mountPanel(agent: AgentInfo, panel: TabPanel, el: HTMLElement, context: TabPanelContext): MountedPanel {
     return asMounted(safely(agent.id, 'mount', () => panel.mount(el, context)));
@@ -134,8 +191,8 @@ export function createAgentTabs(shell: ShellContext, panels: TabPanels): AgentTa
       .map((panel) => safely(agentId, 'say why it ended', () => panel.endNote?.()))
       .filter((note): note is string => typeof note === 'string' && note !== '');
     session.mounted.forEach((panel) => safely(agentId, 'close', () => panel.dispose?.()));
-    // An agent that stops while its tab is open leaves the message, never an empty screen.
-    if (session.root.isConnected) session.root.replaceWith(notRunning(notes));
+    // An agent that stops while its tab is open leaves the message, never an empty screen; started again, it comes back there.
+    if (session.root.isConnected) session.root.replaceWith(standIn(agentId, notes).panel);
     else session.root.remove();
     sessions.delete(agentId);
   }
@@ -146,33 +203,39 @@ export function createAgentTabs(shell: ShellContext, panels: TabPanels): AgentTa
 
   const stopFollowing = shell.onAgentTabs((list: readonly unknown[]) => {
     const agents = list.filter(isAgentInfo);
-    const running = new Set(agents.map(({ id }) => id));
+    // A stopped or failed agent stays listed, but only one that runs has panels.
+    const running = agents.filter(isRunning);
+    const runningIds = new Set(running.map(({ id }) => id));
+    ended = new Set(agents.filter((agent) => !isRunning(agent)).map(({ id }) => id));
     for (const [id, session] of sessions) {
-      if (!running.has(id)) close(id, session);
+      if (!runningIds.has(id)) close(id, session);
     }
-    for (const agent of agents) {
+    for (const agent of running) {
       if (sessions.has(agent.id)) continue;
       const session = open(agent);
       sessions.set(agent.id, session);
       const placeholder = awaited.get(agent.id);
       if (placeholder) {
         awaited.delete(agent.id);
-        placeholder.replaceWith(session.root);
-        shown(agent.id, session);
+        // A stand-in no longer on screen leaves the panels to the next time the tab is shown.
+        if (placeholder.panel.isConnected) {
+          placeholder.panel.replaceWith(session.root);
+          shown(agent.id, session);
+        }
       }
     }
+    for (const [id, placeholder] of awaited) drawActions(id, placeholder);
   });
 
   return {
     show(el, agentId) {
       const session = sessions.get(agentId);
       if (!session) {
-        const placeholder = notRunning();
-        el.append(placeholder);
-        awaited.set(agentId, placeholder);
+        const placeholder = standIn(agentId);
+        el.append(placeholder.panel);
         return () => {
           if (awaited.get(agentId) === placeholder) awaited.delete(agentId);
-          placeholder.remove();
+          placeholder.panel.remove();
           sessions.get(agentId)?.root.remove();
         };
       }
