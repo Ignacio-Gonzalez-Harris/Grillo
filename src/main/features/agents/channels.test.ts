@@ -77,6 +77,21 @@ describe('agent IPC channels', () => {
 
     expect(exits).toEqual([{ id, exitCode: 2 }]);
   });
+
+  it('interrupts a working agent and starts a stopped one again from the renderer, refusing a running one', async () => {
+    const { grillo, ptys } = connect();
+    const id = await grillo.invoke('agents:start', request);
+
+    await expect(grillo.invoke('agents:interrupt', { id })).resolves.toEqual({ ok: true });
+    expect(ptys[0].written).toEqual(['\x1b']);
+    await expect(grillo.invoke('agents:restart', { id })).rejects.toThrow('only a stopped agent can be started again');
+
+    ptys[0].exit(1);
+    await grillo.invoke('agents:restart', { id });
+
+    expect(ptys).toHaveLength(2);
+    await expect(grillo.invoke('agents:list', undefined)).resolves.toEqual([expect.objectContaining({ id, state: 'working' })]);
+  });
 });
 
 /** The channels over the chosen runtime, with both kinds of Claude Code faked, so a hidden second one would show. */

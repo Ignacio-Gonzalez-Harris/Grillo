@@ -24,11 +24,16 @@ export const AGENT_RUNTIME_CHOICES = ['chat', 'terminal'] as const;
 export type AgentRuntimeChoice = (typeof AGENT_RUNTIME_CHOICES)[number];
 
 /**
- * What an agent is doing, in the three words the agents row shows (decision record for the UX redesign, section 7):
- * `working`, `needs-you` once it has gone quiet, or `finished` once it has gone quiet having said so itself.
+ * What an agent is doing (decision record for the UX redesign, section 7): `working`, `needs-you` once it has gone
+ * quiet, or `finished` once it has gone quiet having said so itself, the three words the agents row shows; or, once
+ * its Claude Code no longer runs, `stopped` when it ended and `failed` when it never started. A stopped or failed agent
+ * stays listed until it is closed, and can be started again under the same id.
  */
-export const AGENT_STATES = ['working', 'needs-you', 'finished'] as const;
+export const AGENT_STATES = ['working', 'needs-you', 'finished', 'stopped', 'failed'] as const;
 export type AgentState = (typeof AGENT_STATES)[number];
+
+/** What an agent's Claude Code answers to a request it may refuse: done, or refused with the reason in words. */
+export type AgentActionResult = { ok: true } | { ok: false; reason: string };
 
 /** What an agent that needs the person waits for: one of the choices it shows, or text at its plain prompt. */
 export const AGENT_ASKS = ['choice', 'text'] as const;
@@ -72,11 +77,27 @@ export interface AgentInfo {
   purpose?: AgentPurpose;
   /** `chat` on a chat agent, whose tab shows the chat view; a terminal agent leaves it out (the release-1 shape). */
   runtime?: AgentRuntimeChoice;
+  /** How a `stopped` agent's Claude Code ended; set only while it is stopped. */
+  exitCode?: number;
+  /**
+   * Set only on a `stopped` or `failed` agent: the last lines it printed before it ended (a chat agent's error text),
+   * or why it could not start.
+   */
+  lastLines?: string[];
 }
 
 /** Whether an agent in this state waits for the person: the tab's dot. */
 export function waitsForPerson(state: AgentState): boolean {
-  return state !== 'working';
+  return state === 'needs-you' || state === 'finished';
+}
+
+/**
+ * Whether the agent's Claude Code runs: anything listed but a stopped or failed agent. Every place that asks whether an
+ * agent runs (to hold a ticket, to block a second start, to show it at work) asks this, never only whether it is listed.
+ * A record without a state, built in the older shape, runs.
+ */
+export function isRunning(agent: Pick<AgentInfo, 'state'>): boolean {
+  return agent.state !== 'stopped' && agent.state !== 'failed';
 }
 
 /** The word the tab name opens with, for the kinds whose word on screen is not the kind's own (decision record, section 1). */
@@ -99,7 +120,18 @@ declare module './ipc' {
     /** One whole message to the agent: a chat message, or typed text followed by Enter on a terminal agent. */
     'agents:send': { request: { id: AgentId; text: string }; response: void };
     'agents:resize': { request: { id: AgentId; cols: number; rows: number }; response: void };
+    /** Ends a running agent's Claude Code, and takes a running, stopped or failed agent off the list. */
     'agents:stop': { request: { id: AgentId }; response: void };
+    /**
+     * Starts a stopped or failed agent again: a new Claude Code under the same id, name, kind, folder and purpose, sent
+     * its first message again. Refused, with the reason, for an agent that runs.
+     */
+    'agents:restart': { request: { id: AgentId }; response: void };
+    /**
+     * Tells a working terminal agent to stop what it does (Esc) without closing it. Refused with the reason, pressing
+     * nothing, while a numbered list is on its screen (Esc would dismiss the question) and on a chat agent.
+     */
+    'agents:interrupt': { request: { id: AgentId }; response: AgentActionResult };
     'agents:set-title': { request: { id: AgentId; title: string }; response: void };
     'agents:list': { request: void; response: AgentInfo[] };
   }
@@ -108,7 +140,7 @@ declare module './ipc' {
     'agents:output': { id: AgentId; data: string };
     /** The whole agent list, sent whenever an agent starts, stops, is renamed, or its state or what it asks changes. */
     'agents:list-changed': AgentInfo[];
-    /** An agent's Claude Code process ended on its own (not through stop). */
+    /** An agent's Claude Code process ended on its own (not through stop); it stays listed as stopped. */
     'agents:exited': { id: AgentId; exitCode: number };
   }
 }

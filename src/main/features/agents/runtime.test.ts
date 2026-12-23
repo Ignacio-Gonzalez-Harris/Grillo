@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_ID_VARIABLE, type AgentInfo, type StartAgentRequest } from '../../../shared/agents';
+import { LAST_LINE_LENGTH, LAST_LINES_KEPT } from './agent-state';
 import { FakePty } from './fake-pty';
 import { finishedFileOf } from './finished-file';
 import {
@@ -11,6 +12,7 @@ import {
   ECHO_WAIT_MS,
   ENTER_AFTER_QUIET_MS,
   findClaude,
+  MENU_ON_SCREEN_REASON,
   WAITING_AFTER_MS,
   type AgentRuntime,
   type AgentRuntimeDeps,
@@ -240,6 +242,22 @@ describe('agent runtime', () => {
         goQuiet: () => vi.advanceTimersByTime(WAITING_AFTER_MS),
       };
     }
+
+    it('started again, it has to say "finished" again: its finished file from before goes', async () => {
+      const { runtime, ptys, id, pty, says, sayFinished, goQuiet, finishedFile } = await agentIn();
+      pty.print(READY_PROMPT);
+      sayFinished();
+      goQuiet();
+      expect(says().state).toBe('finished');
+      pty.exit(0);
+
+      await runtime.restart(id);
+      ptys[1].print(READY_PROMPT);
+      goQuiet();
+
+      expect(existsSync(finishedFile)).toBe(false);
+      expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+    });
 
     it('is working from the start and while it prints, asking nothing', async () => {
       const { pty, says } = await agentIn();
@@ -823,15 +841,223 @@ describe('agent runtime', () => {
     expect(output).toEqual([{ id: third, data: 'third still talks' }]);
   });
 
-  it('drops an agent whose Claude Code ends on its own and reports how it ended', async () => {
+  it('keeps an agent whose Claude Code ends on its own listed as stopped, with its exit code and last lines, and reports how it ended', async () => {
     const { runtime, ptys, exits, lists } = setup();
     const id = await runtime.startAgent(request);
 
-    ptys[0].exit(0);
+    ptys[0].print('\x1b[31mError: made-up failure\x1b[0m\r\n\r\n  at sample step\r\n');
+    ptys[0].exit(3);
+
+    const stopped = {
+      id,
+      kind: 'grilling',
+      title: request.title,
+      folder: request.folder,
+      waiting: false,
+      state: 'stopped',
+      exitCode: 3,
+      lastLines: ['Error: made-up failure', 'at sample step'],
+    };
+    expect(runtime.list()).toEqual([stopped]);
+    expect(lists.at(-1)).toEqual([stopped]);
+    expect(exits).toEqual([{ id, exitCode: 3 }]);
+    // Its Claude Code no longer runs: nothing more reaches it, and no output of the ended one is passed on.
+    expect(() => runtime.write(id, 'x')).toThrow(`The agent '${id}' is not running`);
+    await expect(runtime.send(id, 'x')).rejects.toThrow(`The agent '${id}' is not running`);
+    await expect(runtime.ready(id)).rejects.toThrow(`The agent '${id}' is not running`);
+    expect(() => runtime.resize(id, 80, 24)).toThrow(`The agent '${id}' is not running`);
+    expect(() => runtime.interrupt(id)).toThrow(`The agent '${id}' is not running`);
+    ptys[0].exit(3);
+    expect(exits).toHaveLength(1);
+  });
+
+  it('keeps only the last lines a stopped agent printed, each cut to a length', async () => {
+    const { runtime, ptys } = setup();
+    const id = await runtime.startAgent(request);
+    const lines = Array.from({ length: LAST_LINES_KEPT + 2 }, (_, at) => `line ${at} ${'x'.repeat(LAST_LINE_LENGTH)}`);
+
+    ptys[0].print(lines.join('\r\n'));
+    ptys[0].exit(1);
+
+    const [stopped] = runtime.list();
+    expect(stopped.id).toBe(id);
+    expect(stopped.lastLines).toEqual(lines.slice(-LAST_LINES_KEPT).map((line) => line.slice(0, LAST_LINE_LENGTH)));
+  });
+
+  it('lists an agent whose Claude Code cannot be found as failed, with the reason, and still refuses the start', async () => {
+    const { runtime, lists } = setup({
+      findClaude: () => {
+        throw new ClaudeNotFoundError();
+      },
+    });
+
+    await expect(runtime.startAgent(request)).rejects.toThrow(ClaudeNotFoundError);
+
+    const [failed] = runtime.list();
+    expect(failed).toEqual({
+      id: expect.any(String),
+      kind: 'grilling',
+      title: request.title,
+      folder: request.folder,
+      waiting: false,
+      state: 'failed',
+      lastLines: [new ClaudeNotFoundError().message],
+    });
+    expect(lists.at(-1)).toEqual([failed]);
+  });
+
+  it('lists nothing for a start request it refuses as invalid', async () => {
+    const { runtime, lists } = setup();
+
+    await expect(runtime.startAgent({ ...request, kind: 'wizard' as never })).rejects.toThrow('Invalid agent start request');
 
     expect(runtime.list()).toEqual([]);
+    expect(lists).toEqual([]);
+  });
+
+  describe('starting a stopped agent again', () => {
+    it('starts a new Claude Code under the same id, name, kind, folder and purpose, and sends the first message again', async () => {
+      const { runtime, ptys, steps } = setup();
+      const id = await runtime.startAgent({ ...request, kind: 'generic', title: 'Sample email', purpose: 'filing' });
+      runtime.setTitle(id, 'Sample email, renamed');
+      ptys[0].exit(1);
+      steps.length = 0;
+
+      await runtime.restart(id);
+
+      expect(steps).toEqual([`ship ${request.folder}`, `spawn ${CLAUDE_PATH} in ${request.folder}`]);
+      expect(ptys[1].options.env).toEqual({ PATH: '/opt/made-up/bin', [AGENT_ID_VARIABLE]: id });
+      expect(runtime.list()).toEqual([
+        { id, kind: 'generic', title: 'Sample email, renamed', folder: request.folder, waiting: false, state: 'working', purpose: 'filing' },
+      ]);
+      ptys[1].print(READY_PROMPT);
+      expect(ptys[1].written).toEqual([request.firstMessage]);
+    });
+
+    it('follows only the new Claude Code: the old one’s output and end change nothing', async () => {
+      const { runtime, ptys, output, exits } = setup();
+      const id = await runtime.startAgent(request);
+      ptys[0].exit(1);
+      await runtime.restart(id);
+
+      ptys[0].print('late output of the old process');
+      ptys[0].exit(2);
+      ptys[1].print('new output');
+
+      expect(output).toEqual([{ id, data: 'new output' }]);
+      expect(exits).toEqual([{ id, exitCode: 1 }]);
+      expect(runtime.list()[0].state).toBe('working');
+    });
+
+    it('starts a failed agent again once Claude Code is found, and lists it failed again with the reason when it is not', async () => {
+      let found = false;
+      const { runtime, ptys } = setup({
+        findClaude: () => {
+          if (!found) throw new ClaudeNotFoundError();
+          return CLAUDE_PATH;
+        },
+      });
+      await expect(runtime.startAgent(request)).rejects.toThrow(ClaudeNotFoundError);
+      const [{ id }] = runtime.list();
+
+      await expect(runtime.restart(id)).rejects.toThrow(ClaudeNotFoundError);
+      expect(runtime.list()).toEqual([expect.objectContaining({ id, state: 'failed' })]);
+
+      found = true;
+      await runtime.restart(id);
+      expect(ptys).toHaveLength(1);
+      expect(runtime.list()).toEqual([expect.objectContaining({ id, state: 'working' })]);
+      expect(runtime.list()[0]).not.toHaveProperty('lastLines');
+    });
+
+    it('refuses, with the reason, an agent that runs, one being started again already, and an unknown one', async () => {
+      let shipped: () => void = () => undefined;
+      let slow = false;
+      const { runtime, ptys } = setup({ shipSkills: () => (slow ? new Promise<void>((resolve) => (shipped = resolve)) : Promise.resolve()) });
+      const id = await runtime.startAgent(request);
+
+      await expect(runtime.restart(id)).rejects.toThrow(`The agent '${id}' is running: only a stopped agent can be started again`);
+      expect(ptys).toHaveLength(1);
+
+      ptys[0].exit(1);
+      slow = true;
+      const first = runtime.restart(id);
+      await expect(runtime.restart(id)).rejects.toThrow(`The agent '${id}' is being started again already`);
+      shipped();
+      await first;
+      expect(ptys).toHaveLength(2);
+
+      await expect(runtime.restart('no-such-agent')).rejects.toThrow("No agent with id 'no-such-agent'");
+    });
+
+    it('starts nothing when the agent is closed while it is being started again', async () => {
+      let shipped: () => void = () => undefined;
+      let slow = false;
+      const { runtime, ptys, lists } = setup({ shipSkills: () => (slow ? new Promise<void>((resolve) => (shipped = resolve)) : Promise.resolve()) });
+      const id = await runtime.startAgent(request);
+      ptys[0].exit(1);
+      slow = true;
+
+      const restarting = runtime.restart(id);
+      runtime.stop(id);
+      shipped();
+
+      await expect(restarting).rejects.toThrow(`The agent '${id}' has gone`);
+      expect(ptys).toHaveLength(1);
+      expect(runtime.list()).toEqual([]);
+      expect(lists.at(-1)).toEqual([]);
+    });
+  });
+
+  it('takes a stopped agent off the list when it is stopped, killing nothing', async () => {
+    const { runtime, ptys, lists } = setup();
+    const id = await runtime.startAgent(request);
+    ptys[0].exit(1);
+    ptys[0].killed = false;
+
+    runtime.stop(id);
+
+    expect(ptys[0].killed).toBe(false);
+    expect(runtime.list()).toEqual([]);
     expect(lists.at(-1)).toEqual([]);
-    expect(exits).toEqual([{ id, exitCode: 0 }]);
+  });
+
+  it('ends a running agent and takes stopped ones off the list when everything stops, as Grillo quits', async () => {
+    const { runtime, ptys } = setup();
+    await runtime.startAgent(request);
+    await runtime.startAgent(request);
+    ptys[1].exit(1);
+
+    runtime.stopAll();
+
+    expect(ptys.map((pty) => pty.killed)).toEqual([true, false]);
+    expect(runtime.list()).toEqual([]);
+  });
+
+  describe('telling a working agent to stop what it does', () => {
+    it('presses Esc, and only Esc', async () => {
+      const { runtime, ptys } = setup();
+      const id = await runtime.startAgent({ ...request, firstMessage: '' });
+      ptys[0].print('Working on the sample task…');
+
+      expect(runtime.interrupt(id)).toEqual({ ok: true });
+      expect(ptys[0].written).toEqual(['\x1b']);
+      expect(runtime.list()).toEqual([expect.objectContaining({ id, state: 'working' })]);
+    });
+
+    it('presses nothing while a numbered list is on its screen, and answers with the reason', async () => {
+      const { runtime, ptys } = setup();
+      const id = await runtime.startAgent({ ...request, firstMessage: '' });
+      ptys[0].print(`${RULE}\r\n Pick one\r\n\x1b[1C❯ 1. Postgres\r\n   2. SQLite\r\n Enter to select · Esc to cancel`);
+
+      expect(runtime.interrupt(id)).toEqual({ ok: false, reason: MENU_ON_SCREEN_REASON });
+      expect(ptys[0].written).toEqual([]);
+    });
+
+    it('refuses an unknown agent', () => {
+      const { runtime } = setup();
+      expect(() => runtime.interrupt('no-such-agent')).toThrow("No agent with id 'no-such-agent'");
+    });
   });
 
   it('stops every agent at once', async () => {
