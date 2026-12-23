@@ -357,6 +357,12 @@ export function mountOwnTime(container: HTMLElement, params: ScreenParams, deps:
         form?.setBlocked(doneSentToAgent);
         blockOutcome(false);
         drawNotes();
+        drawAgentBand();
+        // A failed start drawn while the press still ran gets its switch and its card back in working order.
+        if (phase.name === 'agent-failed') {
+          drawHead();
+          drawBody();
+        }
       }
     }
   }

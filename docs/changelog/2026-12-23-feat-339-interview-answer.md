@@ -1,0 +1,1 @@
+Answering a ticket now asks once whether you prefer an interview or the form and remembers it, and the interview page shows the question list with the same Continue later, Hand back and Finish ticket as the form, plus "Finish without the agent" when the agent is slow, so a ticket is never left stuck or closed twice.

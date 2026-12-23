@@ -1555,6 +1555,8 @@ describe('own-time answering: with a grilling agent', () => {
     expect(text(content().querySelector('.seg [aria-pressed="true"]'))).toBe('Interview');
     await click(card, 'Try again');
     expect(starts).toHaveLength(2);
+    // Drawn again while "Try again" ran, the switch still leads to the form once the start has failed.
+    expect(buttonNamed(content().querySelector('.seg') as HTMLElement, 'Form')?.disabled).toBe(false);
 
     await click(content().querySelector('.own-time .error-card') as HTMLElement, 'answer in the form');
     expect(content().querySelector('.own-time .question-card textarea')).not.toBeNull();
