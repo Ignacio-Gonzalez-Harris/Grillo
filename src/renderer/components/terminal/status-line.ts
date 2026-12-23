@@ -64,7 +64,8 @@ export function createStatusLine(agent: Pick<AgentInfo, 'kind' | 'purpose'>, onT
     follow({ state = 'working' }) {
       if (state === drawn) return;
       drawn = state;
-      const { words, tone, sentence: text } = STATE_WORDS[state];
+      // A state this version does not know reads as work going on, never as an empty line.
+      const { words, tone, sentence: text } = STATE_WORDS[state] ?? STATE_WORDS.working;
       pill.replaceChildren(badge(words, tone));
       sentence.textContent = text;
     },
