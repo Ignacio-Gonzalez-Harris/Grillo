@@ -1626,6 +1626,23 @@ Grillo cannot check, a warning says to write as if anyone could.
   no open ticket and no fog, Grillo starts the PRD writer (`/grillo-prd`) in a new tab, once. Both buttons first
   save any box still being typed in; when that answers every question, Hand back does nothing and the footer offers
   Finish ticket instead.
+- **"I can't answer this" on a question** opens a small field under it, "Why, or who might know?", with **Cancel** and
+  **Save note**. The note is your own words, saved to the store as a marked comment on the ticket (format in
+  `docs/store-layout.md`, Can't-answer notes); a note with no words is not saved and says why, and a failed save keeps
+  the words and shows the store's reason. The question is then marked **Needs someone else** in the card and the list,
+  its box is hidden, and the note shows as "Your note: “…” Written today" with **Change the note** (a new note
+  replaces the old one) and **I can answer it after all** (the note is taken away and the box comes back). Every
+  member sees the note: a colleague who opens the ticket sees "(name)’s note: “…”" over an open box, and the
+  Tickets page shows the same mark and note under the question. Answering the question, in the form, the interview
+  or by any member, takes its note away; a question answered some other way (for example by an agent through GitHub's
+  own tool) keeps the comment, but an answered question never shows a note. Grillo sends no message to the colleague.
+  On a public project a note written by someone who is not a member is ignored.
+- **When every question left needs someone else**, the footer says "N questions need someone else", Hand back says
+  "Your answers and your note stay", and **Send to someone…** is the one main button: it saves any box being typed
+  in, lists the people (those whose subjects fit first), hands the ticket back and sends it to the one you pick, with
+  its notes on it. The outcome card then says where it went; when a colleague took it in between, it stays with them
+  and the card says so; when the send fails, the ticket is left free and the card offers Take it back and Send to
+  someone… again.
 - **One outcome card after Finish ticket or Hand back.** It takes the keyboard focus and is read out (a status
   region). **Ticket finished** lists the answers, with **See the decision on the map** and **Change an answer** (a
   menu of the questions: the ticket is reopened, taken for you, and the form opens with that question's box open to

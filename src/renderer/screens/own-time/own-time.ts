@@ -27,7 +27,9 @@ import { AGENT_SCREEN } from '../../app/navigation';
 import type { ScreenParams } from '../../app/screens';
 import { badge, banner, button, element, emptyState, errorCard, loadingLine, pageTitle, type Content } from '../../theme/components';
 import { keepAnswerWay, readAnswerWay, type AnswerWay } from '../tickets/answer-way';
-import type { SendCandidate } from '../tickets/send-to';
+import { openPopover } from '../../theme/overlays';
+import { readMapView } from '../map/map-data';
+import { peopleToSendTo, sendPicker, type SendCandidate } from '../tickets/send-to';
 import { sameLogin } from '../tickets/tickets-data';
 import { OWN_TIME_SCREEN } from './agent-panel';
 import { DONE_SENT, sendDone, startAnsweringAgent, startPrdWriter, type OwnTimeAgents } from './agents';
@@ -427,6 +429,62 @@ export function mountOwnTime(container: HTMLElement, params: ScreenParams, deps:
     });
   }
 
+  /**
+   * "Send to someone…" in the form, once every question left needs someone else: every answer typed is saved first,
+   * then the people are read fresh and listed, those whose subjects fit first.
+   */
+  function chooseColleague(opener: HTMLButtonElement): Promise<void> {
+    return act(async () => {
+      if (phase.name !== 'form') return;
+      const { form } = phase;
+      if (!(await form.settle())) return;
+      const { ticket, member } = form.view();
+      const facts = await readMapView(store, ticket.id.project);
+      if (disposed || phase.name !== 'form') return;
+      const handle = openPopover(opener, {
+        title: 'Send this ticket to…',
+        wide: true,
+        body: sendPicker({
+          list: peopleToSendTo(ticket, { tickets: facts.tickets, project: facts.project }, [member.login]),
+          verb: 'Send',
+          onPick: (person) => {
+            handle.close();
+            void sendFromForm(person);
+          },
+          onCancel: () => handle.close(),
+        }),
+      });
+    });
+  }
+
+  /**
+   * The pick: the ticket is handed back and sent to that person, its notes on it, and the outcome card says where it is.
+   * Grillo sends no message. A colleague who took it in between keeps it; a send that fails leaves it free, and the card
+   * offers to take it back or send it again.
+   */
+  function sendFromForm(person: SendCandidate): Promise<void> {
+    return act(async () => {
+      if (phase.name !== 'form') return;
+      const { form } = phase;
+      const { ticket, member } = form.view();
+      await store.releaseTicket(ticket.id);
+      let undo: Undo = { state: 'offered' };
+      try {
+        await store.sendTicket(ticket.id, person.login);
+        undo = { state: 'sent', to: person };
+      } catch (error) {
+        try {
+          undo = { state: 'taken', by: await colleagueWhoHasIt(error, ticket.id, member.login) };
+        } catch {
+          actionError = `The ticket is handed back, but Grillo could not send it to ${person.name}: ${messageOf(error)}`;
+        }
+      }
+      const view = await readTicketView(store, ticket.id).catch(() => form.view());
+      const upcoming = await readUpcoming(store, ticket.id).catch(() => null);
+      set({ name: 'done', result: { outcome: 'released', view }, upcoming, prd: NO_PRD, undo });
+    });
+  }
+
   /** "Change an answer" on a finished ticket: it is reopened, taken for the person, and the form opens on that question. */
   function changeAnswer(code: string): Promise<void> {
     return act(async () => {
@@ -624,6 +682,7 @@ export function mountOwnTime(container: HTMLElement, params: ScreenParams, deps:
       onContinueLater: ways.myTickets,
       onHandBack: () => void handBack(),
       onFinish: () => void finish(),
+      onSend: (opener) => void chooseColleague(opener),
     });
     set({ name: 'form', view, form, blockers, agent: agents.agentFor(ticket, running) ?? null });
     if (change === null) form.focusFirstOpen();

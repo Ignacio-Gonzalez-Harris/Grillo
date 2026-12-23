@@ -3932,3 +3932,24 @@ describe('tickets data: grouping, tags and what the store answers', () => {
     await expect(readTicketDetail(storeAnswering({ discussions: 'none' }), base.id)).rejects.toMatchObject({ kind: 'backend' });
   });
 });
+
+describe("the tickets screen: a question someone cannot answer", () => {
+  it('marks the question "Needs someone else" and shows the note with who wrote it; an answered question shows neither', async () => {
+    const { store, project, content, open } = await app();
+    const ticket = await store.createTicket(project, ticketInput('Sample ticket 1', { questions: ['Sample question 1.1.', 'Sample question 1.2.', 'Sample question 1.3.'] }));
+    store.addMemberNote(ticket.id, 'ben-example', `Q${ticket.id.number}.1`, 'Sample note: <i>ask</i> the clinic manager.');
+    await store.setQuestionNote(ticket.id, `Q${ticket.id.number}.2`, 'Sample note: not mine to answer.');
+    store.addMemberNote(ticket.id, 'ben-example', `Q${ticket.id.number}.3`, 'Sample note on a question answered later.');
+    await store.createAnswer(ticket.id, { question: `Q${ticket.id.number}.3`, text: 'Sample answer.', sources: [], via: null, fromComment: null });
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+    await open({ project, ticket: String(ticket.id.number) });
+
+    const [withBen, withMine, answered] = questionRows(content());
+    expect(texts(withBen.querySelectorAll('.tk-q .badge'))).toEqual(['Needs someone else']);
+    expect(text(withBen.querySelector('p.note'))).toBe('ben-example’s note: “Sample note: <i>ask</i> the clinic manager.” Written today (22 Oct 2026)');
+    expect(withBen.querySelector('p.note i')).toBeNull();
+    expect(text(withMine.querySelector('p.note'))).toBe('Your note: “Sample note: not mine to answer.” Written today (22 Oct 2026)');
+    expect(texts(answered.querySelectorAll('.tk-q .badge'))).toEqual(['Answered']);
+    expect(answered.querySelector('p.note')).toBeNull();
+  });
+});

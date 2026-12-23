@@ -3,7 +3,8 @@
  * GitHub is pinned in docs/store-layout.md. A field that may have no value is typed `| null`; nothing is
  * optional by omission, except `damaged`, which only a list item that could not be read carries (a ticket among them
  * also its `repair`, when one fits), a PRD version's
- * `why`, an answer's `answerFrom` and a session's `end`, each left out when its file or comment does not say, and a
+ * `why`, an answer's `answerFrom` and a session's `end`, each left out when its file or comment does not say, a
+ * question's `note`, left out when it has none, and a
  * ticket's history (`claim`, `closedAt`, `closedBy`), which only a
  * ticket that was read carries. Every record survives a structured clone, so it crosses IPC unchanged.
  */
@@ -133,12 +134,24 @@ export interface TicketId {
   number: number;
 }
 
+/**
+ * A member's "I can't answer this" note on a question, for the colleague who can (docs/store-layout.md, "Can't-answer
+ * notes"): their own words, who wrote them and when.
+ */
+export interface QuestionNote {
+  text: string;
+  who: Login;
+  when: IsoDateTime;
+}
+
 /** One item inside a ticket. */
 export interface Question {
   code: QuestionCode;
   text: string;
   /** True once an answer for this question is recorded. */
   answered: boolean;
+  /** The latest can't-answer note, while the question has no answer; left out when it has none. */
+  note?: QuestionNote;
 }
 
 /** Since when the member holding a ticket holds it, and who gave it to them (docs/store-layout.md, "Ticket history"). */

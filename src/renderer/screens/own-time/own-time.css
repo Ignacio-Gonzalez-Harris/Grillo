@@ -54,6 +54,9 @@
 .own-time .finish { display: grid; gap: var(--space-1); padding-top: var(--space-3); border-top: var(--border-width) solid var(--color-divider); }
 .own-time .finish p { margin: 0; }
 .own-time .finish .btn { width: 100%; margin-top: var(--space-2); }
+/* "Send to someone…" hangs its list of people from a pop-over host, as wide as the other buttons. */
+.own-time .finish .popover-host { display: flex; }
+.own-time .finish .popover-host[hidden] { display: none; }
 
 /* The answers: one card per question; the answered ones are drawn smaller. */
 .own-time .answer-form { display: grid; gap: var(--space-4); }

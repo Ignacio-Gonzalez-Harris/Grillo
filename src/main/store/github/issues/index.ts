@@ -1,5 +1,5 @@
 import { StoreError, type CloseResult, type CommentInput, type Store, type StoreMethod, type TicketTags } from '../../store';
-import type { Answer, Decision, Discussion, Login, PickupComment, ProjectMap, RepositoryRef, Ticket, TicketClaim, TicketId, TicketKind } from '../../types';
+import type { Answer, Decision, Discussion, Login, PickupComment, ProjectMap, Question, RepositoryRef, Ticket, TicketClaim, TicketId, TicketKind } from '../../types';
 import type { GithubDeps } from '..';
 import { damageOf } from '../damage';
 import { createGithubApi } from '../repo/github-api';
@@ -12,6 +12,7 @@ import {
   domainOf,
   formatComment,
   formatMapBody,
+  formatNote,
   formatTagsByHand,
   formatTicketBody,
   isCommentId,
@@ -26,6 +27,7 @@ import {
   NO_DOMAIN_LABEL,
   oneLine,
   parseComment,
+  parseTicketComment,
   parseMapBody,
   parseQuestionCode,
   parseTicketBody,
@@ -36,8 +38,10 @@ import {
   type DecisionComment,
   type DiscussionComment,
   type IssueComment,
+  type TicketComment,
   type MapBody,
   type MarkedComment,
+  type NoteComment,
   type OmitEach,
   type PlainComment,
   type RawComment,
@@ -70,6 +74,8 @@ export const ISSUES_METHODS = [
   'addQuestion',
   'updateQuestion',
   'removeQuestion',
+  'setQuestionNote',
+  'clearQuestionNote',
   'createAnswer',
   'listAnswers',
   'listProjectAnswers',
@@ -146,6 +152,15 @@ function checkItem(value: unknown, field: string): string {
 
 function checkItems(value: unknown, field: string): string[] {
   return Array.isArray(value) ? value.map((item) => checkItem(item, field)) : refuse('invalid', `'${field}' must be a list of text`);
+}
+
+/** A can't-answer note: some words, kept without the spaces around them, and no line that starts like a line after the header. */
+function checkNoteText(value: unknown): string {
+  const text = checkText(value, 'text').trim();
+  if (text === '') {
+    refuse('invalid', 'Write a note before saving it');
+  }
+  return holdsGrilloLine(text) ? refuse('invalid', `A note cannot hold a line starting with '${GRILLO_LINE_START}'`) : text;
 }
 
 function checkQuestionText(value: unknown): string {
@@ -237,14 +252,22 @@ function tagsOf(issue: IssueData): Pick<Ticket, 'domains' | 'noDomain'> {
   return { domains, noDomain };
 }
 
-const answersIn = (comments: IssueComment[]): AnswerComment[] => comments.filter((entry): entry is AnswerComment => entry.kind === 'answer');
-const discussionsIn = (comments: IssueComment[]): DiscussionComment[] =>
+const answersIn = (comments: TicketComment[]): AnswerComment[] => comments.filter((entry): entry is AnswerComment => entry.kind === 'answer');
+const discussionsIn = (comments: TicketComment[]): DiscussionComment[] =>
   comments.filter((entry): entry is DiscussionComment => entry.kind === 'discussion');
-const decisionsIn = (comments: IssueComment[]): DecisionComment[] => comments.filter((entry): entry is DecisionComment => entry.kind === 'decision');
+const decisionsIn = (comments: TicketComment[]): DecisionComment[] => comments.filter((entry): entry is DecisionComment => entry.kind === 'decision');
+const notesOn = (comments: TicketComment[], question: string): NoteComment[] =>
+  comments.filter((entry): entry is NoteComment => entry.kind === 'note' && entry.question === question);
+
+/** The question's latest note, while it has no answer: comments come oldest first, so the last one counts. */
+function withNote(question: Question, comments: TicketComment[]): Question {
+  const latest = question.answered ? undefined : notesOn(comments, question.code).at(-1);
+  return latest === undefined ? question : { ...question, note: { text: latest.text, who: latest.who, when: latest.when } };
+}
 
 const bodyOf = (issue: IssueData): TicketBody => parseTicketBody(issue.body, issue.number, `Issue #${issue.number}`);
 
-function toTicket(ref: RepositoryRef, issue: IssueData, comments: IssueComment[]): Ticket {
+function toTicket(ref: RepositoryRef, issue: IssueData, comments: TicketComment[]): Ticket {
   const body = bodyOf(issue);
   const answered = new Set(answersIn(comments).map((answer) => answer.question));
   const merge = MERGE_POINTER.exec(decisionsIn(comments).at(-1)?.text ?? '');
@@ -264,7 +287,7 @@ function toTicket(ref: RepositoryRef, issue: IssueData, comments: IssueComment[]
       .filter((line) => line.text !== null)
       .map(({ k, text }) => {
         const code = questionCode(issue.number, k);
-        return { code, text: text ?? '', answered: answered.has(code) };
+        return withNote({ code, text: text ?? '', answered: answered.has(code) }, comments);
       }),
     closedAt: issue.closedAt,
     closedBy: issue.closedBy,
@@ -282,7 +305,7 @@ const withOneKind = (issue: IssueData): IssueData => {
  * label, and with one of them it reads. Its comments are needed for that, so a ticket whose comments could not be read
  * gets no repair.
  */
-function kindRepairFits(ref: RepositoryRef, issue: IssueData, comments: IssueComment[] | null): boolean {
+function kindRepairFits(ref: RepositoryRef, issue: IssueData, comments: TicketComment[] | null): boolean {
   if (comments === null || kindsOf(issue).length < 2) {
     return false;
   }
@@ -300,7 +323,7 @@ function kindRepairFits(ref: RepositoryRef, issue: IssueData, comments: IssueCom
  * says (title, state, assignee, its first kind label and its domain labels), flagged with why it cannot be read, and
  * with the repair that fits, if any.
  */
-function damagedTicket(ref: RepositoryRef, issue: IssueData, damaged: string, comments: IssueComment[] | null): Ticket {
+function damagedTicket(ref: RepositoryRef, issue: IssueData, damaged: string, comments: TicketComment[] | null): Ticket {
   const domains = issue.labels.filter((label) => isDomainLabel(label) && label !== NO_DOMAIN_LABEL).map(domainOf);
   return {
     id: { project: projectIdOf(ref), number: issue.number },
@@ -332,7 +355,7 @@ const toAnswer = (ticket: TicketId, { answerFrom, ...comment }: AnswerComment): 
   ...(answerFrom === undefined ? {} : { answerFrom }),
 });
 /** The answers among a ticket's comments: the one reading behind a ticket's answers and a whole project's. */
-const answersOn = (ticket: TicketId, comments: IssueComment[]): Answer[] => answersIn(comments).map((comment) => toAnswer(ticket, comment));
+const answersOn = (ticket: TicketId, comments: TicketComment[]): Answer[] => answersIn(comments).map((comment) => toAnswer(ticket, comment));
 const toDiscussion = (ticket: TicketId, comment: DiscussionComment): Discussion => ({
   ...headerOf(ticket, comment),
   question: comment.question,
@@ -423,12 +446,12 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
     }
   }
 
-  async function commentsOf(ref: RepositoryRef, issue: IssueData, gate?: CommentGate): Promise<IssueComment[]> {
+  async function commentsOf(ref: RepositoryRef, issue: IssueData, gate?: CommentGate): Promise<TicketComment[]> {
     if (issue.comments === 0) {
       return [];
     }
     const readable = gate ?? (await commentGate(ref));
-    return (await api.comments(ref, issue.number)).filter(readable).map(parseComment);
+    return (await api.comments(ref, issue.number)).filter(readable).map(parseTicketComment);
   }
 
   /** The ticket's issue; one that does not exist or is no ticket is refused as `not-found`. */
@@ -488,7 +511,7 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
 
   /** A ticket for a list, without its claim: one whose issue or comments are damaged is flagged, never fails the list. */
   async function listedTicketRecord(ref: RepositoryRef, issue: IssueData, gate: CommentGate): Promise<Ticket> {
-    let comments: IssueComment[] | null = null;
+    let comments: TicketComment[] | null = null;
     try {
       comments = await commentsOf(ref, issue, gate);
       return toTicket(ref, issue, comments);
@@ -622,7 +645,7 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
     return line?.login ?? refuse('invalid', `${String(login)} is not a member of ${projectIdOf(ref)}`);
   }
 
-  async function editBody(ref: RepositoryRef, issue: IssueData, comments: IssueComment[], change: (body: TicketBody) => TicketBody): Promise<Ticket> {
+  async function editBody(ref: RepositoryRef, issue: IssueData, comments: TicketComment[], change: (body: TicketBody) => TicketBody): Promise<Ticket> {
     const body = formatTicketBody(change(bodyOf(issue)), issue.number);
     return toTicket(ref, await api.editIssue(ref, issue.number, { body }), comments);
   }
@@ -664,7 +687,7 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
   }
 
   /** Replaces the assignees, once GitHub confirms it would assign each of them, so a refusal changes nothing. */
-  async function setAssignees(id: TicketId, assignees: Login[], check: (comments: IssueComment[]) => void): Promise<Ticket> {
+  async function setAssignees(id: TicketId, assignees: Login[], check: (comments: TicketComment[]) => void): Promise<Ticket> {
     const { ref, number, comments } = await openTicket(id);
     check(comments);
     for (const login of assignees) {
@@ -692,7 +715,7 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
     return created.kind === record.kind ? (created as MarkedComment) : refuse('backend', `Comment ${created.id} did not read back as ${record.kind}`);
   }
 
-  function find<T extends MarkedComment>(comments: IssueComment[], kind: T['kind'], commentId: unknown): T {
+  function find<T extends MarkedComment>(comments: TicketComment[], kind: T['kind'], commentId: unknown): T {
     const found = isCommentId(commentId) ? comments.find((entry) => entry.id === commentId && entry.kind === kind) : undefined;
     return (found as T | undefined) ?? refuse('not-found', `No ${kind} ${String(commentId)}`);
   }
@@ -701,6 +724,15 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
     const { id, ...record } = { ...comment, ...change };
     const edited = parseComment(await api.editComment(ref, id, formatComment(record as OmitEach<MarkedComment, 'id'>)));
     return edited.kind === comment.kind ? (edited as T) : refuse('backend', `Comment ${id} did not read back as ${comment.kind}`);
+  }
+
+  /** Deletes every note on one question, and hands back the comments without them. */
+  async function deleteNotes(ref: RepositoryRef, comments: TicketComment[], question: string): Promise<TicketComment[]> {
+    const notes = notesOn(comments, question);
+    for (const note of notes) {
+      await api.deleteComment(ref, note.id);
+    }
+    return comments.filter((entry) => !notes.some((note) => note.id === entry.id));
   }
 
   async function writeDecision(ref: RepositoryRef, number: number, decision: Omit<DecisionComment, 'id' | 'who' | 'when'>): Promise<DecisionComment> {
@@ -956,6 +988,27 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
         questions: body.questions.map((line) => (line.k === k ? { k, text: null } : line)),
       }));
     },
+    async setQuestionNote(id, code, text) {
+      const words = checkNoteText(text);
+      const { ref, number, issue, comments, ticket } = await openTicket(id);
+      const question = checkQuestion(ticket, code);
+      if (ticket.questions.some((entry) => entry.code === question && entry.answered)) {
+        refuse('conflict', `Question ${question} has an answer already`);
+      }
+      // The new note first, then the older ones go: a failure halfway leaves two notes, and the latest counts.
+      const who = await api.viewer();
+      const created = parseTicketComment(await api.createComment(ref, number, formatNote({ who, when: timestamp(), question, text: words })));
+      if (created.kind !== 'note') {
+        refuse('backend', `Comment ${created.id} did not read back as a note`);
+      }
+      const others = await deleteNotes(ref, comments, question);
+      return toTicket(ref, issue, [...others, created]);
+    },
+    async clearQuestionNote(id, code) {
+      const { ref, issue, comments, ticket } = await readTicket(id, true);
+      const question = checkQuestion(ticket, code);
+      return toTicket(ref, issue, await deleteNotes(ref, comments, question));
+    },
 
     async createAnswer(id, input) {
       const fields = fieldsOf(input, 'a new answer');
@@ -972,6 +1025,13 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
         }
       }
       const created = await addComment(ref, number, { kind: 'answer', ...header, question, from: fromComment, ...(answerFrom === undefined ? {} : { answerFrom }), text });
+      // The answer is recorded: a note this fails to delete is hidden anyway, since its question is answered, so the
+      // failure is no reason to report the answer as not saved.
+      await deleteNotes(ref, comments, question).catch((error: unknown) => {
+        if (!(error instanceof StoreError)) {
+          throw error;
+        }
+      });
       return toAnswer(ticket.id, created as AnswerComment);
     },
     async listAnswers(id) {

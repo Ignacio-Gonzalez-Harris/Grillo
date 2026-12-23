@@ -79,6 +79,8 @@ export const STORE_METHODS = [
   'addQuestion',
   'updateQuestion',
   'removeQuestion',
+  'setQuestionNote',
+  'clearQuestionNote',
   'createAnswer',
   'listAnswers',
   'listProjectAnswers',

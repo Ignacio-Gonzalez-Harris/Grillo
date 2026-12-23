@@ -5,7 +5,7 @@
  * Store results are checked before they are drawn. Anything Grillo cannot read is refused with one `StoreError`
  * (`backend`), the only error the screen handles; it shows that error's message.
  */
-import type { Answer, Member, ProjectId, Source, Ticket, TicketId } from '../../../main/store/types';
+import type { Answer, Member, ProjectId, QuestionNote, Source, Ticket, TicketId } from '../../../main/store/types';
 import type { NewDecision, Store } from '../../../main/store/store';
 import { StoreError } from '../../../shared/store';
 
@@ -16,6 +16,8 @@ export interface QuestionView {
   answered: boolean;
   /** The latest answer recorded for this question; null while it is open or when no answer could be read. */
   answer: Answer | null;
+  /** The can't-answer note on an open question; null when it has none, or when the note cannot be read. */
+  note: QuestionNote | null;
 }
 
 export interface TicketView {
@@ -91,7 +93,19 @@ function questionViews(ticket: Ticket, answers: unknown): QuestionView[] {
     seen.add(code);
     return true;
   });
-  return firstOfEachCode.map(({ code, text, answered }) => ({ code, text, answered, answer: answered ? (latest.get(code) ?? null) : null }));
+  return firstOfEachCode.map((question) => {
+    const { code, text, answered } = question;
+    return { code, text, answered, answer: answered ? (latest.get(code) ?? null) : null, note: answered ? null : readNote(question.note) };
+  });
+}
+
+/** A question's note when every part of it can be read: a note is only ever a hint, so one that cannot is left out. */
+export function readNote(note: unknown): QuestionNote | null {
+  const candidate = note as Partial<Record<keyof QuestionNote, unknown>> | null | undefined;
+  if (typeof candidate !== 'object' || candidate === null) return null;
+  const { text, who, when } = candidate;
+  if (!isText(text) || text.trim() === '' || !isText(who) || who === '' || !isText(when)) return null;
+  return { text, who, when };
 }
 
 function checkedMember(value: unknown): Member {
