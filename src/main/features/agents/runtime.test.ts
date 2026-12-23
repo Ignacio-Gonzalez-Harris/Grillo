@@ -1143,6 +1143,22 @@ describe('agent runtime', () => {
     expect(pty.written).toEqual([long, '\r']);
   });
 
+  it('takes the paste placeholder Claude Code shows for a many-line message as its echo, and presses Enter once, long before the time limit', async () => {
+    const { runtime, ptys } = setup();
+    const id = await runtime.startAgent({ ...request, firstMessage: '' });
+    const pty = ptys[0];
+    const tenLines = Array.from({ length: 10 }, (_, at) => `Sample line ${at + 1} of a made-up note`).join('\n');
+
+    const sending = runtime.send(id, tenLines);
+    pty.print(`\x1b[2K${RULE}\r\n❯ \x1b[2m[Pasted text #1 +9 lines]\x1b[22m`);
+    vi.advanceTimersByTime(ENTER_AFTER_QUIET_MS - 1);
+    expect(pty.written).toEqual([tenLines]);
+    vi.advanceTimersByTime(1);
+    await sending;
+
+    expect(pty.written).toEqual([tenLines, '\r']);
+  });
+
   it('presses Enter on a sent message anyway when its echo never shows, and refuses a send whose agent ends first', async () => {
     const { runtime, ptys } = setup();
     const id = await runtime.startAgent({ ...request, firstMessage: '' });

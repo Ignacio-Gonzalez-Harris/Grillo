@@ -1,0 +1,1 @@
+A terminal agent's page now says what the agent is doing, offers Quick reply buttons, sends many-line messages whole, can stop the agent's current step, and lets the person pick a remembered text size.

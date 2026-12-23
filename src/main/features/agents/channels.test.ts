@@ -188,14 +188,17 @@ describe('agent IPC channels over the chosen runtime', () => {
     expect(chats).toEqual([]);
   });
 
-  it('sends one whole message from the renderer as one chat message, and rejects one for an unknown tab', async () => {
+  it('sends one whole message from the renderer as one chat message, also at the prompt only, and rejects one for an unknown tab', async () => {
     const { grillo, chats } = connectChosen('chat');
     const id = await grillo.invoke('agents:start', request);
 
     await grillo.invoke('agents:send', { id, text: 'Sample message' });
+    // A chat agent shows no numbered list, so a message meant for its prompt always goes.
+    await expect(grillo.invoke('agents:send-at-prompt', { id, text: 'Sample answer' })).resolves.toEqual({ ok: true });
 
     expect(chats[0].writtenEvents.filter((event) => (event as { type?: string }).type === 'user')).toEqual([
       { type: 'user', message: { role: 'user', content: 'Sample message' } },
+      { type: 'user', message: { role: 'user', content: 'Sample answer' } },
     ]);
     await expect(grillo.invoke('agents:send', { id: 'no-such-tab', text: 'x' })).rejects.toThrow('No agent with id');
   });

@@ -21,6 +21,11 @@
   grid-template-areas: "banner banner banner" "side above aside" "side status aside" "side body aside" "side foot aside";
 }
 .agent-tab-body { grid-area: body; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: var(--space-3); min-height: 0; align-self: stretch; }
+/*
+ * The terminal takes the height its helpers leave, never less than its own minimum: in a short window the page
+ * scrolls instead of the terminal sliding over Quick reply and the message box.
+ */
+.agent-tab-body:has(> .agent-terminal) { grid-template-rows: minmax(var(--size-terminal-min), 1fr) auto; }
 .agent-tab-controls { grid-area: side; width: var(--size-side-column); margin-right: var(--space-5); align-self: start; }
 .agent-tab-above { grid-area: above; margin-bottom: var(--space-5); }
 /*
@@ -28,6 +33,8 @@
  * prototype's `.agent-view` keeps its parts. Its switch sits at the end of the row, where the prototype has it.
  */
 .agent-tab-status { grid-area: status; margin-bottom: var(--space-3); justify-content: flex-end; }
+/* The terminal's status line takes the row's free width, so its words start at the left and the switches stay at the end. */
+.agent-tab-status > .agent-tab-part:has(> .terminal-status:not([hidden])) { flex: 1; min-width: 0; }
 .agent-tab-aside { grid-area: aside; width: var(--size-side-column); margin-left: var(--space-5); align-self: start; }
 
 /* A panel that hides itself leaves no gap, and a slot whose panels all hide or stay empty takes no room. */

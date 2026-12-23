@@ -9,6 +9,7 @@ import {
   type AgentInfo,
   type AgentKind,
   type AgentRuntimeChoice,
+  type PromptSendResult,
   type StartAgentRequest,
 } from '../../../shared/agents';
 import { goQuiet, isWorking, markFailed, markStopped, resumeWork, startedAgent } from './agent-state';
@@ -36,6 +37,12 @@ export const INITIAL_ROWS = 30;
 const SCREEN_SCAN_CHARS = 4000;
 /** How many characters of output per typed character an echo may take, escape codes and redraws included. */
 const ECHO_SCAN_FACTOR = 4;
+/**
+ * What Claude Code shows in its input box in place of a long or many-line text it took as a paste,
+ * `[Pasted text #1 +9 lines]`, with spaces removed: the text arrived whole, so it counts as the echo and a long
+ * message is not held for the full ECHO_WAIT_MS.
+ */
+const PASTE_PLACEHOLDER = /\[Pastedtext#\d+/;
 const PROMPT_GLYPH = '❯';
 /**
  * Claude Code's input box, once escape codes and spaces are removed: a horizontal rule followed directly by the
@@ -105,6 +112,12 @@ export interface AgentRuntime {
    * echo has appeared and the terminal has gone quiet.
    */
   send(id: AgentId, text: string): Promise<void>;
+  /**
+   * Sends the message as `send` does, but only at the prompt: refused with the reason, pressing nothing, while a
+   * numbered list is on the screen, and with no Enter on one the agent draws before the typed text is entered. A chat
+   * agent has no lists and always sends.
+   */
+  sendAtPrompt(id: AgentId, text: string): Promise<PromptSendResult>;
   /** Whether the agent's screen shows a choice menu, which would take typed text as its answer. A chat agent has none. */
   showsMenu(id: AgentId): boolean;
   /**
@@ -157,6 +170,17 @@ interface OutputWait {
   watch(data: string): void;
   /** Stops waiting at once, pressing nothing: the agent has gone. */
   cancel(): void;
+}
+
+/** How a typed message ends: entered, cancelled because the agent went, or held because a list is on the screen. */
+interface TypeThenEnterDone {
+  entered(): void;
+  cancelled(): void;
+  /**
+   * When given, the Enter is never pressed on a numbered list that is on the screen by then (one the agent drew while
+   * the text waited for quiet): this runs instead, and the text stays typed in Claude Code's input box.
+   */
+  heldOnMenu?(): void;
 }
 
 interface RunningAgent {
@@ -404,6 +428,17 @@ export function restartRefusal(id: AgentId, running: boolean, restarting: boolea
 export const MENU_ON_SCREEN_REASON =
   'A numbered list is on the screen: Esc would dismiss its question, so nothing was pressed. Answer it first.';
 
+/** Why a message for the prompt was not sent: putting the list away takes Esc, which exits or turns the step down. */
+export const MENU_ON_SCREEN_SEND_REASON =
+  'A numbered list is on the screen, so nothing was sent. Answer it first: press its number with Quick reply, or ' +
+  'click in the terminal and press the number there.';
+
+/** Why a message typed while the agent worked was not entered: a list appeared before its Enter, and Enter answers it. */
+export const MENU_AFTER_TYPING_REASON =
+  'A numbered list appeared before your message was sent, so Enter was not pressed. Answer the list first: press its ' +
+  "number with Quick reply, or click in the terminal and press the number there. Your message waits in the agent's " +
+  'own input box: once the list is gone, click in the terminal and press Enter to send it.';
+
 export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
   const agents = new Map<AgentId, ListedAgent>();
 
@@ -441,9 +476,10 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
 
   /**
    * Types the text, then presses Enter once its echo has appeared (or ECHO_WAIT_MS have passed without it) and the
-   * terminal has then been quiet for ENTER_AFTER_QUIET_MS; `entered` runs right after the Enter.
+   * terminal has then been quiet for ENTER_AFTER_QUIET_MS; `entered` runs right after the Enter. With `heldOnMenu`, a
+   * numbered list on the screen at that moment gets no Enter.
    */
-  function typeThenEnter(agent: RunningAgent, text: string, done: { entered(): void; cancelled(): void }): void {
+  function typeThenEnter(agent: RunningAgent, text: string, done: TypeThenEnterDone): void {
     // The scan holds the whole echo, however long the text: Claude Code redraws its input box around it.
     const scanChars = Math.max(SCREEN_SCAN_CHARS, ECHO_SCAN_FACTOR * text.length);
     const expected = visibleText(text);
@@ -461,6 +497,10 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       clearTimeout(quietTimer);
       quietTimer = setTimeout(() => {
         stop();
+        if (done.heldOnMenu && menuOnScreen(agent.screen, agent)) {
+          done.heldOnMenu();
+          return;
+        }
         typeInto(agent, ENTER);
         done.entered();
       }, ENTER_AFTER_QUIET_MS);
@@ -473,7 +513,8 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
           return;
         }
         scan = (scan + data).slice(-scanChars);
-        if (visibleText(scan).includes(expected)) enterOnceQuiet();
+        const shown = visibleText(scan);
+        if (shown.includes(expected) || PASTE_PLACEHOLDER.test(shown)) enterOnceQuiet();
       },
       cancel() {
         stop();
@@ -683,6 +724,47 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
     });
   }
 
+  /** The member's own keys from the terminal view, passed on untouched and never remembered as Grillo's text. */
+  function keystrokes(id: AgentId, text: string): void {
+    const agent = find(id);
+    noteMemberInput(agent, text);
+    // An Enter sends the input box, so it no longer holds what Grillo typed; any other key or report changes nothing.
+    if (text.includes(ENTER)) agent.typed = '';
+    writeToAgent(agent, text);
+  }
+
+  /**
+   * Sends the message the way `send` does, but only at the prompt: with a numbered list on the screen it types and
+   * presses nothing, and with one drawn while the typed text waited for quiet it never presses that Enter. Putting
+   * Claude Code's own lists away takes Esc, which exits it or turns a step down; Enter would pick the line shown.
+   * An empty message presses Enter alone, as the member's own Enter, and is refused the same way on a list.
+   */
+  function sendAtPrompt(id: AgentId, text: string): Promise<PromptSendResult> {
+    return new Promise((resolve, reject) => {
+      const agent = find(id);
+      if (menuOnScreen(agent.screen, agent)) {
+        resolve({ ok: false, reason: MENU_ON_SCREEN_SEND_REASON, typed: false });
+        return;
+      }
+      if (text === '') {
+        keystrokes(id, ENTER);
+        resolve({ ok: true });
+        return;
+      }
+      assertSendableMessage(text);
+      noteInputReached(agent);
+      beginMessage(agent);
+      typeThenEnter(agent, text, {
+        entered: () => {
+          sendMessage(agent);
+          resolve({ ok: true });
+        },
+        cancelled: () => reject(gone(id)),
+        heldOnMenu: () => resolve({ ok: false, reason: MENU_AFTER_TYPING_REASON, typed: true }),
+      });
+    });
+  }
+
   /** Resolves once the agent's output has stopped for ENTER_AFTER_QUIET_MS, or after ECHO_WAIT_MS of steady output. */
   function quiet(agent: RunningAgent): Promise<void> {
     return new Promise((resolve, reject) => {
@@ -754,14 +836,9 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       noteMemberInput(agent, text);
       typeInto(agent, text);
     },
-    keystrokes(id, text) {
-      const agent = find(id);
-      noteMemberInput(agent, text);
-      // An Enter sends the input box, so it no longer holds what Grillo typed; any other key or report changes nothing.
-      if (text.includes(ENTER)) agent.typed = '';
-      writeToAgent(agent, text);
-    },
+    keystrokes,
     send,
+    sendAtPrompt,
     showsMenu(id) {
       const agent = find(id);
       return menuOnScreen(agent.screen, agent);
