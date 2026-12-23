@@ -25,7 +25,7 @@ import { agentTitle, type AgentKind, type AgentRuntimeChoice } from '../../../sh
 import { registerScreens, type ScreenModule } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
 import { FakeTerminalView } from '../../components/terminal/fake-terminal-view';
-import { createAgentTabs, type AgentTabs } from '../agent-tab/agent-tabs';
+import { CLOSE_AGENT, createAgentTabs, START_AGAIN, type AgentTabs } from '../agent-tab/agent-tabs';
 import { registerTabPanels } from '../agent-tab/tab-panels';
 import { terminalPanel } from '../agent-tab/terminal-panel';
 import { createChatLog, MAX_RAW_LINES } from './chat-log';
@@ -440,7 +440,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(view.tab(id)).not.toBeNull();
   });
 
-  it('removes the tab of a chat agent stopped through the agent chat channel', async () => {
+  it('keeps the tab of a chat agent stopped through the agent chat channel, listed as stopped, with its page saying it is not running', async () => {
     const view = await app();
     const { id, process } = await view.startAgent('generic', 'Sample customer email');
 
@@ -448,8 +448,9 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     await flush();
 
     expect(process.stopped).toBe(true);
-    expect(view.tab(id)).toBeNull();
-    expect(view.content().textContent).toBe('This agent is not running.');
+    expect(view.tab(id)).not.toBeNull();
+    expect(await view.grillo.invoke('agents:list', undefined)).toEqual([expect.objectContaining({ id, state: 'stopped' })]);
+    expect(view.content().textContent).toBe(`This agent is not running.${START_AGAIN}${CLOSE_AGENT}`);
   });
 
   it("shows the last lines of Claude Code's own error text when it fails to start", async () => {
@@ -465,7 +466,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     await flush();
 
     expect(inChat).toEqual([expect.stringContaining("Error: made-up option '--sample' is not known\nSee claude --help.")]);
-    expect(view.tab(id)).toBeNull();
+    expect(await view.grillo.invoke('agents:list', undefined)).toEqual([expect.objectContaining({ id, state: 'stopped', exitCode: 1 })]);
     const shown = view.content().textContent ?? '';
     expect(shown).toContain('This agent is not running.');
     expect(shown).toContain('exit code 1');
