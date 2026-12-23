@@ -1,8 +1,8 @@
 /**
  * The Map's building blocks, with the prototype's class names (styled by map.css), several of them shared with other
- * pages: notes, subject tags, tables, the source table's parts and the source panel.
+ * pages: notes, subject tags, tables and the words for a source’s kind and moment.
  */
-import type { Source, SourceKind, Ticket } from '../../../main/store/types';
+import type { SourceKind, Ticket } from '../../../main/store/types';
 import { badge } from '../../theme/components';
 
 export type Content = Node | string;
@@ -99,38 +99,8 @@ export const SOURCE_KIND_LABELS: Readonly<Record<SourceKind, string>> = {
 
 export const sourceKindLabel = (kind: string): string => SOURCE_KIND_LABELS[kind as SourceKind] ?? kind;
 
-export const codeChip = (code: string): HTMLElement => el('span', 'code-chip', [code]);
-
-/** `2026-10-21`: the day of an ISO moment, in UTC as the store keeps it. */
-export const dayOf = (when: string): string => when.slice(0, 10);
-
 /** `2026-10-21, 10:00 UTC`, or the text as stored when it is no ISO moment. */
-function momentOf(when: string): string {
+export function momentOf(when: string): string {
   return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(when) ? `${when.slice(0, 10)}, ${when.slice(11, 16)} UTC` : when;
 }
 
-/** A source opened to read its full text, as the prototype's raised glass dialog. */
-export function sourcePanel(source: Source, close: HTMLElement): HTMLElement {
-  const details = el('table', 'small', [
-    el('tbody', '', [
-      ['Kind', sourceKindLabel(source.kind)],
-      ['Who', source.who],
-      ['When', momentOf(source.when)],
-      ['Where', source.where],
-    ].map(([name, value]) => el('tr', '', [el('th', '', [name]), el('td', '', [value])]))),
-  ]);
-  const lines = source.text.replace(/\r\n?/g, '\n').split('\n');
-  const panel = el('div', 'card glass-strong stack source-panel', [
-    el('div', 'row', [codeChip(source.code), el('h3', 'm0', [source.where]), el('span', 'spacer'), close]),
-    details,
-    el('h4', '', ['Full text']),
-    el(
-      'div',
-      'transcript',
-      lines.map((line) => el('p', '', [line])),
-    ),
-  ]);
-  panel.setAttribute('role', 'dialog');
-  panel.setAttribute('aria-label', `Source ${source.code}`);
-  return panel;
-}

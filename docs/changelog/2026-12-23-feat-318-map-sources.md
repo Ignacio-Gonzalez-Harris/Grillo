@@ -1,0 +1,1 @@
+Sources on the Map can be searched by their full text and filtered by kind, show which answers use each one, and open in a side panel beside the list, so a member finds where a decision came from without leaving the page.
