@@ -934,6 +934,18 @@ describe('the Map: while the first tickets are written', () => {
     expect(text(document.querySelector('.agent-chip.active'))).toContain(builderTitle);
   });
 
+  it('when the agent writing the first tickets stops, although it stays listed, the building card gives way to the error card', async () => {
+    const { page, ptys, open, startBuilder } = await justCreated();
+    await startBuilder();
+    await open();
+    expect(buildingCardOf(page())).not.toBeNull();
+
+    ptys[0].exit(1);
+
+    await vi.waitFor(() => expect(errorCardOf(page())).not.toBeNull());
+    expect(buildingCardOf(page())).toBeNull();
+  });
+
   it('with no ticket and no agent writing them, the error card shows, and "Try again" starts exactly one agent with the first message of creation', async () => {
     const { project, page, starts, open, builderTitle, summaryStage } = await justCreated();
     await open();

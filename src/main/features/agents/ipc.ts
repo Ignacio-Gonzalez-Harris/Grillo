@@ -52,7 +52,7 @@ export function register({ ipc }: FeatureContext): void {
     // The agent chat feature's own driver, so its channels (answers, permissions, the relay) reach every chat tab.
     chat: {
       driver: {
-        startChatAgent: (request) => appChatDriver().startChatAgent(request),
+        startChatAgent: (request, id) => appChatDriver().startChatAgent(request, id),
         send: (id, text) => appChatDriver().send(id, text),
         stop: (id) => appChatDriver().stop(id),
       },

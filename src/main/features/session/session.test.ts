@@ -1789,6 +1789,20 @@ describe('grilling session: per-agent channels', () => {
     return { runtime, ptys };
   }
 
+  it('takes an agent whose Claude Code ended for one that is not running, although it stays listed as stopped', async () => {
+    const setup = await rig();
+    const { runtime, ptys } = terminalRuntime();
+    const host = createSessionHost({ store: setup.store, slices: setup.bus, transcriber: setup.transcriber, agents: runtime });
+    await host.startSession(PROJECT);
+    const agentId = await runtime.startAgent({ kind: 'grilling', folder: '/memory/Grillo', title: 'Grilling', firstMessage: '' });
+
+    ptys[0].exit(1);
+
+    expect(runtime.list()).toEqual([expect.objectContaining({ id: agentId, state: 'stopped' })]);
+    expect(await refusal(host.ticketAtHand(agentId))).toBe('unknown-agent');
+    expect(await refusal(host.setChannel(agentId, true))).toBe('unknown-agent');
+  });
+
   it.each([
     ['a line starting with a number', ['2. The ground floor first.']],
     ['two numbers on one line', ['2. Ground floor, then 3. top floor.']],

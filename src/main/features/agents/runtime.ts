@@ -4,13 +4,15 @@ import {
   AGENT_ID_VARIABLE,
   AGENT_KINDS,
   AGENT_PURPOSES,
+  type AgentActionResult,
   type AgentId,
   type AgentInfo,
   type AgentKind,
   type AgentRuntimeChoice,
   type StartAgentRequest,
 } from '../../../shared/agents';
-import { goQuiet, isWorking, resumeWork, startedAgent } from './agent-state';
+import { goQuiet, isWorking, markFailed, markStopped, resumeWork, startedAgent } from './agent-state';
+import { withdrawFinished } from './finished-file';
 
 /**
  * How long an agent must stay silent after output before it counts as quiet: it then needs the person or has
@@ -118,9 +120,23 @@ export interface AgentRuntime {
    */
   ready(id: AgentId): Promise<void>;
   resize(id: AgentId, cols: number, rows: number): void;
-  /** Ends the agent's Claude Code. Does nothing for an agent that is already gone. */
+  /**
+   * Ends a running agent's Claude Code and takes the agent off the list; takes a stopped or failed one off the list.
+   * Does nothing for an agent that is already gone.
+   */
   stop(id: AgentId): void;
   stopAll(): void;
+  /**
+   * Starts a stopped or failed agent again: a new Claude Code under the same id, name, kind, folder and purpose, with
+   * its first message sent again. Refused, with the reason, for an agent that runs or is being started again; one
+   * that cannot start stays listed as failed and is refused with why.
+   */
+  restart(id: AgentId): Promise<void>;
+  /**
+   * Tells a working agent to stop what it does without closing it: Esc on a terminal agent. Refused with the reason,
+   * pressing nothing, while a numbered list is on its screen (Esc would dismiss the question) and on a chat agent.
+   */
+  interrupt(id: AgentId): AgentActionResult;
   setTitle(id: AgentId, title: string): void;
   list(): AgentInfo[];
 }
@@ -185,6 +201,16 @@ interface RunningAgent {
   readiness: { promise: Promise<void>; resolve(): void; reject(error: Error): void };
 }
 
+/** One agent on the list: running, stopped or failed, with what started it, so it can be started again. */
+interface ListedAgent {
+  info: AgentInfo;
+  request: StartAgentRequest;
+  /** Its Claude Code while that runs; none once it stopped, or when it never started. */
+  running: RunningAgent | undefined;
+  /** True while it is being started again, so a second start never runs beside the first. */
+  restarting: boolean;
+}
+
 // eslint-disable-next-line no-control-regex -- terminal escape sequences start with the ESC control character
 const ESCAPE_SEQUENCE = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][0-9A-Za-z]|[@-_])/g;
 const WHITESPACE = /\s+/g;
@@ -223,6 +249,17 @@ function noteInputReached(agent: RunningAgent): void {
 function writeToAgent(agent: RunningAgent, text: string): void {
   if (actsOnAgent(text)) noteInputReached(agent);
   agent.pty.write(text);
+}
+
+const LINE_BREAKS = /\r\n|\r|\n/;
+
+/** The lines the latest output shows, escape codes and control keys removed, blank lines left out. */
+function lastLinesOf(output: string): string[] {
+  return output
+    .replace(ESCAPE_SEQUENCE, '')
+    .split(LINE_BREAKS)
+    .map((line) => line.replace(CONTROL_CHARACTERS, '').trim())
+    .filter((line) => line !== '');
 }
 
 function showsPrompt(output: string): boolean {
@@ -348,8 +385,27 @@ function gone(id: AgentId): Error {
   return new Error(`The agent '${id}' has gone`);
 }
 
+export function unknownAgent(id: AgentId): Error {
+  return new Error(`No agent with id '${id}'`);
+}
+
+export function notRunning(id: AgentId): Error {
+  return new Error(`The agent '${id}' is not running: start it again first`);
+}
+
+/** Why a start again is refused, or undefined when the agent may be started again. */
+export function restartRefusal(id: AgentId, running: boolean, restarting: boolean): Error | undefined {
+  if (running) return new Error(`The agent '${id}' is running: only a stopped agent can be started again`);
+  if (restarting) return new Error(`The agent '${id}' is being started again already`);
+  return undefined;
+}
+
+/** Why Esc was not pressed: it would dismiss the question the agent asks. */
+export const MENU_ON_SCREEN_REASON =
+  'A numbered list is on the screen: Esc would dismiss its question, so nothing was pressed. Answer it first.';
+
 export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
-  const agents = new Map<AgentId, RunningAgent>();
+  const agents = new Map<AgentId, ListedAgent>();
 
   const announce = (): void => deps.events.listChanged(list());
 
@@ -357,19 +413,30 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
     return [...agents.values()].map(({ info }) => ({ ...info }));
   }
 
-  function find(id: AgentId): RunningAgent {
-    const agent = agents.get(id);
-    if (!agent) {
-      throw new Error(`No agent with id '${id}'`);
-    }
-    return agent;
+  function listed(id: AgentId): ListedAgent {
+    const entry = agents.get(id);
+    if (!entry) throw unknownAgent(id);
+    return entry;
   }
 
-  function forget(agent: RunningAgent): void {
+  /** The agent's running Claude Code; refused for an unknown agent and for one that is stopped or failed. */
+  function find(id: AgentId): RunningAgent {
+    const { running } = listed(id);
+    if (!running) throw notRunning(id);
+    return running;
+  }
+
+  /** Whether `agent` is still the Claude Code its id runs: output or an end from one that was replaced is ignored. */
+  function isCurrent(id: AgentId, agent: RunningAgent): boolean {
+    return agents.get(id)?.running === agent;
+  }
+
+  /** Lets go of the agent's Claude Code: its timers, what waits on its output, its readiness. Its record stays. */
+  function forget(entry: ListedAgent, agent: RunningAgent): void {
     clearTimeout(agent.waitingTimer);
     for (const wait of [...agent.outputWaits]) wait.cancel();
     agent.readiness.reject(gone(agent.info.id));
-    agents.delete(agent.info.id);
+    entry.running = undefined;
   }
 
   /**
@@ -482,22 +549,67 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
     });
   }
 
+  /**
+   * Finds `claude`, ships the skills and starts the entry's Claude Code under its id, unless `closed` says the agent
+   * was closed meanwhile. An agent that cannot start is listed as failed with the reason, and the reason is thrown.
+   */
+  async function launch(entry: ListedAgent, closed: () => boolean): Promise<void> {
+    const { id } = entry.info;
+    let pty: Pty;
+    try {
+      const claude = deps.findClaude();
+      await deps.shipSkills(entry.request.folder);
+      if (closed()) throw gone(id);
+      pty = deps.spawnPty(claude, [], {
+        cwd: entry.request.folder,
+        cols: INITIAL_COLS,
+        rows: INITIAL_ROWS,
+        env: { ...deps.env, [AGENT_ID_VARIABLE]: id },
+      });
+    } catch (error) {
+      if (!closed()) {
+        markFailed(entry.info, error);
+        agents.set(id, entry);
+        announce();
+      }
+      throw error;
+    }
+    attach(entry, pty);
+  }
+
   async function startAgent(request: StartAgentRequest): Promise<AgentId> {
     assertValidStartRequest(request);
-    const claude = deps.findClaude();
-    await deps.shipSkills(request.folder);
-
     const id = randomUUID();
-    const pty = deps.spawnPty(claude, [], {
-      cwd: request.folder,
-      cols: INITIAL_COLS,
-      rows: INITIAL_ROWS,
-      env: { ...deps.env, [AGENT_ID_VARIABLE]: id },
-    });
+    const entry: ListedAgent = { info: startedAgent(id, request), request: { ...request }, running: undefined, restarting: false };
+    await launch(entry, () => false);
+    return id;
+  }
+
+  async function restart(id: AgentId): Promise<void> {
+    const entry = listed(id);
+    const refusal = restartRefusal(id, entry.running !== undefined, entry.restarting);
+    if (refusal) throw refusal;
+    entry.restarting = true;
+    // Its "finished" from before goes: it has to say so again for the work it does now.
+    withdrawFinished(entry.request.folder, id);
+    try {
+      await launch(entry, () => agents.get(id) !== entry);
+    } finally {
+      entry.restarting = false;
+    }
+  }
+
+  /**
+   * Runs the entry's new Claude Code: the record says it works, under the name it has now, and its output and its
+   * end are followed.
+   */
+  function attach(entry: ListedAgent, pty: Pty): void {
+    const { id } = entry.info;
+    entry.info = startedAgent(id, { ...entry.request, title: entry.info.title });
     const agent: RunningAgent = {
-      info: startedAgent(id, request),
+      info: entry.info,
       pty,
-      firstMessage: request.firstMessage,
+      firstMessage: entry.request.firstMessage,
       screen: '',
       typed: '',
       sent: '',
@@ -510,10 +622,11 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       waitingTimer: undefined,
       readiness: readiness(),
     };
-    agents.set(id, agent);
+    entry.running = agent;
+    agents.set(id, entry);
 
     pty.onData((data) => {
-      if (agents.get(id) !== agent) {
+      if (!isCurrent(id, agent)) {
         return;
       }
       deps.events.output(id, data);
@@ -522,26 +635,29 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       typeFirstMessageOnPrompt(agent);
       restartWaitingTimer(agent);
     });
+    // An end on its own keeps the agent listed, stopped, until it is closed or started again.
     pty.onExit(({ exitCode }) => {
-      if (agents.get(id) !== agent) {
+      if (!isCurrent(id, agent)) {
         return;
       }
-      forget(agent);
+      forget(entry, agent);
+      markStopped(entry.info, exitCode, lastLinesOf(agent.screen));
       deps.events.exited(id, exitCode);
       announce();
     });
 
     announce();
-    return id;
   }
 
   function stop(id: AgentId): void {
-    const agent = agents.get(id);
-    if (!agent) {
+    const entry = agents.get(id);
+    if (!entry) {
       return;
     }
-    forget(agent);
-    agent.pty.kill();
+    const { running } = entry;
+    if (running) forget(entry, running);
+    agents.delete(id);
+    running?.pty.kill();
     announce();
   }
 
@@ -653,8 +769,11 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
     dismissMenu,
     menuClosed,
     ready(id) {
-      const agent = agents.get(id);
-      return agent ? agent.readiness.promise : Promise.reject(new Error(`No agent with id '${id}'`));
+      try {
+        return find(id).readiness.promise;
+      } catch (error) {
+        return Promise.reject(error as Error);
+      }
     },
     resize(id, cols, rows) {
       const agent = find(id);
@@ -674,8 +793,15 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
         stop(id);
       }
     },
+    restart,
+    interrupt(id) {
+      const agent = find(id);
+      if (menuOnScreen(agent.screen, agent)) return { ok: false, reason: MENU_ON_SCREEN_REASON };
+      writeToAgent(agent, ESCAPE);
+      return { ok: true };
+    },
     setTitle(id, title) {
-      find(id).info.title = title;
+      listed(id).info.title = title;
       announce();
     },
     list,

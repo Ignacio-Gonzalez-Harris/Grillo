@@ -119,6 +119,18 @@ describe('following what each agent changed', () => {
     expect(files.get('sample-agent-2')).toEqual([change(2)]);
   });
 
+  it('reads the file one last time when the agent stops, and keeps it and the list while the stopped agent stays listed', () => {
+    const { files, announced, removed, follower } = following();
+    follower.observe([agent('sample-agent-1', 'working')]);
+    files.set('sample-agent-1', [change(1)]);
+
+    follower.observe([{ ...agent('sample-agent-1', 'stopped'), waiting: false }]);
+
+    expect(announced).toEqual([{ id: 'sample-agent-1', changes: [change(1)] }]);
+    expect(removed).toEqual([]);
+    expect(follower.list('sample-agent-1')).toEqual([change(1)]);
+  });
+
   it('reads a kept file again when an agent is seen for the first time', () => {
     const { files, announced, follower } = following();
     files.set('sample-agent-1', [change(1)]);

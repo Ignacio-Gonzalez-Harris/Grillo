@@ -9,7 +9,7 @@
  */
 import type { Store } from '../../main/store/store';
 import type { IsoDateTime, ProjectId } from '../../main/store/types';
-import type { AgentInfo } from '../../shared/agents';
+import { isRunning, type AgentInfo } from '../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../shared/ipc';
 import { StoreError } from '../../shared/store';
 import { readMapView } from '../screens/map/map-data';
@@ -72,10 +72,15 @@ function isAgent(value: unknown): value is AgentInfo {
   );
 }
 
-/** The running agents; anything else the list holds is left out. */
-export async function runningAgents(grillo: GrilloApi): Promise<AgentInfo[]> {
+/** Every listed agent, stopped and failed ones included; anything else the list holds is left out. */
+export async function listedAgents(grillo: GrilloApi): Promise<AgentInfo[]> {
   const listed: unknown = await grillo.invoke('agents:list', undefined);
   return Array.isArray(listed) ? listed.filter(isAgent) : [];
+}
+
+/** The agents whose Claude Code runs: a stopped or failed one still listed builds, sorts and writes nothing. */
+export async function runningAgents(grillo: GrilloApi): Promise<AgentInfo[]> {
+  return (await listedAgents(grillo)).filter(isRunning);
 }
 
 export function createSummaryLoader(deps: SummaryLoaderDeps, open: OpenProject): SummaryLoader {

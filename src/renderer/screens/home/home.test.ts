@@ -497,6 +497,15 @@ describe('Home: reading the project', () => {
     expect(loader.readAgain).toHaveBeenCalledTimes(2);
   });
 
+  it('reads again when an agent stops although it stays listed, and not again when it is closed after', () => {
+    const { loader, runningAgents } = home(loaded({ agents: [BUILDER] }));
+    runningAgents([BUILDER]);
+    runningAgents([{ ...BUILDER, waiting: false, state: 'stopped', exitCode: 1 }]);
+    expect(loader.readAgain).toHaveBeenCalledTimes(1);
+    runningAgents([]);
+    expect(loader.readAgain).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the keyboard on the button it was on when a new reading is drawn', () => {
     const { container, tell } = home(loaded(ANSWERING));
     [...container.querySelectorAll('button')].find(({ textContent }) => textContent === 'See my tickets')?.focus();

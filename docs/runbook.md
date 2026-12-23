@@ -83,7 +83,8 @@ and the screen below it.
 - **Each chip says in words what its agent does**, exactly one of: a spinner and "Working"; an amber "Needs you"; a
   tick and "Finished"; or, for the agent that hears a meeting while it is recorded, an ear, "Hears the meeting" and a
   red dot ("Recording paused" or "Not recording", with no dot, while the recording is paused or stopped). An agent that ended by itself (its Claude Code exited cleanly) keeps its chip reading "Finished", in this
-  window only, until you press its "×"; one that failed to start, or was stopped, goes.
+  window only, until you press its "×"; one whose Claude Code stopped or failed to start reads "Finished" too, for
+  now, and stays until you close it (see Agents, An agent whose Claude Code ended stays in view).
 - **"×" closes an agent**, exactly as stopping it did before. A finished agent closes at once. A working or waiting
   agent asks first in a confirm box ("Close “…”?", Keep it open / Close agent) and stops only on Close agent. The
   agent that hears the meeting (its channel is open, recorded or not) always asks first and says the meeting loses its
@@ -960,6 +961,27 @@ Each agent has its own page: click its name on its chip in the agents row (see A
   skips it and logs a warning. The copied folders are listed in `.git/info/exclude`, so they never show as
   changes. Grillo writes no `CLAUDE.md`; your own user-level `CLAUDE.md` still applies.
 - **Several agents run at once**; stopping one leaves the others running. Closing Grillo stops them all.
+- **An agent whose Claude Code ended stays in view.** When its Claude Code exits by itself (cleanly or with an
+  error), the agent stays listed as **stopped**, with its exit code and its last lines (at most 10, each cut to 160
+  characters; a chat agent keeps the error lines Claude Code reported instead, and exit code -1 when there was none).
+  An agent that cannot start at all (Claude Code not found, the folder missing) is listed as **failed**, with the
+  reason as its last line, and the start still answers with that error. Its page says "This agent is not running."
+  with two buttons: **Start it again** starts a new Claude Code under the same agent, with the same name, and types
+  its first message again; **Close** takes it off the list. While one of them works, both wait; a refusal shows
+  beside them.
+  - **Tickets it held are let go of the moment it stops**, although it stays listed, and again if it is started
+    again and stops once more. Closing Grillo still ends every running agent and lets go of every ticket, in the same
+    time limit.
+  - **A stopped or failed agent counts as running nowhere:** not on Home, the Map, Tickets, the PRD page, own-time
+    answering, the meeting page, the support agent's relay, closing a project ("N agents are running") or the
+    session's checks. Closing a project also takes its stopped agents off the list, so none is started again there.
+    The support agent, when stopped, is started again under its own id instead of a second one.
+  - **Its chip** reads "Finished" until the agents row learns words of its own for stopped and failed; "×" closes it
+    at once, with no question.
+  - Over IPC: `agents:restart` (refused, with the reason, on an agent that runs or is being started again already),
+    `agents:stop` on a stopped agent takes it off the list, and `agents:interrupt` presses Esc in a working terminal
+    agent, but writes nothing and answers with the reason while a numbered list is on its screen (Esc there would
+    pick or cancel a choice); a chat agent answers that it cannot be interrupted yet.
 - **The waiting dot:** a chat agent counts as waiting for you once its turn ends or it asks a question or a
   permission, and stops waiting when it starts a turn, says something or is sent a message. Answering, allowing or
   denying takes the dot off at once (unless another question or permission still waits), and so does Claude Code
@@ -1031,7 +1053,10 @@ Each agent has its own page: click its name on its chip in the agents row (see A
   Send types the line into the agent, then presses Enter. Send on an empty box presses Enter alone.
 - **Nothing is lost when you switch tabs.** An agent keeps its chat or terminal from the moment its tab appears:
   what it says while you are on another tab, and any half-typed text in the box, are still there when you come back.
-- **When an agent stops**, its tab goes away. Opening it from an old link says "This agent is not running."
+- **When an agent's Claude Code ends**, its page says "This agent is not running." with **Start it again** and
+  **Close** (see Agents, An agent whose Claude Code ended stays in view); started again, its terminal comes back on
+  that page. An agent you closed goes away; opening it from an old link says "This agent is not running." with no
+  buttons.
 - **Developers: tab panels.** A story adds to the agent tab with a file `src/renderer/screens/<name>/tab-panel.ts`
   that exports as `default` one panel or an array of panels, each `{ kinds, slot, priority, mount }`: `kinds` is
   `'all'` or a list of agent kinds; `slot` is `body` (the main view: only the highest priority shows; the built-in
@@ -1070,8 +1095,8 @@ label is in English.
   "Something else" answer you had started for it is dropped: the next Send is a plain message.
 - **When Claude Code fails:** if the agent's Claude Code ends with an error (it could not start, or stopped with
   an exit code other than 0), the chat shows a red note with the exit code and the last 10 lines of Claude Code's
-  own error text (for example a flag it does not know). The tab then closes, and the same note stays under "This
-  agent is not running." while you are on that tab.
+  own error text (for example a flag it does not know). The chat then closes, and the same note stays under "This
+  agent is not running.", above Start it again and Close, while you are on that tab.
 - **The message box:** Enter or Send writes one chat message to the agent. A message that cannot be sent, an answer
   that is refused, an error the agent reports, a turn that ends in error, or a message Grillo cannot read shows as a
   red note in the chat; the agent carries on.
@@ -1095,8 +1120,9 @@ label is in English.
 ### Agent chat protocol (release 2)
 
 The chat view's engine, and what every agent tab runs on under the chat runtime. Its `agent-chat:*` channels take a
-tab's id, since the tab and its chat agent share it; stop a tab with `agents:stop` or `agent-chat:stop`, and either
-takes it off the tab bar (`agent-chat:stop` reports the end on `agent-chat:exited` with no exit code). While a chat agent hears the meeting and the session holds transcript words for it, main sends them on `session:held` (`''` once sent);
+tab's id, since the tab and its chat agent share it; `agents:stop` ends a tab and takes it off the tab bar, while
+`agent-chat:stop` only ends its Claude Code and reports the end on `agent-chat:exited` with no exit code, so the tab
+stays listed as stopped (exit code -1), as after any other end. While a chat agent hears the meeting and the session holds transcript words for it, main sends them on `session:held` (`''` once sent);
 `session:sendBox` sends the message box with the held words it showed, so they are never sent twice;
 `session:editBox` keeps a grilling agent's box as the member edits it, so a meeting control sends what the box shows
 (`session:held` then carries `sent: true` and the view empties the box); `session:releaseHeld` forgets the box when

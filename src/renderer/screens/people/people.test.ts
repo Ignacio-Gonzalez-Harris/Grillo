@@ -60,14 +60,21 @@ afterEach(() => {
 function agentRuntime() {
   const fake = createFakeIpc();
   const ipc = createMainIpc(fake.main, () => [fake.window]);
+  const ptys: FakePty[] = [];
   registerAgentChannels(ipc, {
     findClaude: () => '/opt/made-up/bin/claude',
     shipSkills: async () => undefined,
-    spawnPty: (file, args, options) => new FakePty(file, args, options),
+    spawnPty: (file, args, options) => {
+      const pty = new FakePty(file, args, options);
+      ptys.push(pty);
+      return pty;
+    },
     env: {},
   });
   const bridge = createGrilloApi(fake.renderer);
   const runtime = {
+    /** Each agent's made-up Claude Code, in the order they started. */
+    ptys,
     log: [] as string[],
     refuseList: false,
     refuseStop: null as string | null,
@@ -643,6 +650,23 @@ describe('closing and reopening the project', () => {
     expect(shownButtons(closeRow(root))).toEqual([['Close project…', 'btn sm', false]]);
     await vi.waitFor(() => expect(textOf(root.querySelector('.app-header .project-switcher .badge'))).toBe('Private'));
     expect(root.querySelector('.closed-banner .banner')).toBeNull();
+  });
+
+  it('counts and stops only the running agent of this project, and takes its stopped one off the list too, so none is started again in a closed project', async () => {
+    const { id, root, store, grillo, agents, open } = await openWindow();
+    const folder = await store.openProjectFolder(id);
+    const ended = await startAgent(grillo, folder, 'Task · Sample ticket 1');
+    const working = await startAgent(grillo, folder, 'Task · Sample ticket 2');
+    agents.ptys[0].exit(1);
+    await open();
+
+    await askToClose(root);
+    expect(points()[2]).toBe('1 agent is running in this project. Closing stops it first.');
+    press(theBox() as HTMLElement, 'Close project');
+
+    await vi.waitFor(() => expect(textOf(closeRow(root).querySelector('strong'))).toBe('Reopen the project'));
+    expect(agents.log.sort()).toEqual([`stop ${ended}`, `stop ${working}`].sort());
+    expect(await runningTitles(grillo)).toEqual([]);
   });
 
   it('when closing fails after the agents were stopped, one error card says the project is still open and its agents were stopped', async () => {

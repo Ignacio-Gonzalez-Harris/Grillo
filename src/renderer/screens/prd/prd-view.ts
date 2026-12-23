@@ -18,7 +18,7 @@ import './prd-doc.css';
 import './prd-view.css';
 import type { Store } from '../../../main/store/store';
 import type { PrdVersion, ProjectId } from '../../../main/store/types';
-import type { AgentId, AgentInfo } from '../../../shared/agents';
+import { isRunning, type AgentId, type AgentInfo } from '../../../shared/agents';
 import type { SavedExport } from '../../../shared/export';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import { AGENT_SCREEN, noProjectLine, PROJECT_ID } from '../../app/navigation';
@@ -861,7 +861,9 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
    * Follows the agent list: when an agent of this project goes quiet or stops, the versions are read again. The page is
    * drawn again only when what it shows of the agents changed, so an open menu or card stays open meanwhile.
    */
-  function showAgents(list: readonly AgentInfo[]): void {
+  function showAgents(listed: readonly AgentInfo[]): void {
+    // Only agents whose Claude Code runs: a stopped writer still listed writes nothing and blocks no second start.
+    const list = listed.filter(isRunning);
     const before = phase.name === 'ready' ? agentsShown(phase.project) : '';
     agents = list;
     if (phase.name !== 'ready') return;

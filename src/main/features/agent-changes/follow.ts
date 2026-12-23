@@ -6,7 +6,7 @@
  */
 import type { AgentChange } from '../../../shared/agent-changes';
 import type { AgentId, AgentInfo } from '../../../shared/agents';
-import { waitsForPerson } from '../../../shared/agents';
+import { isRunning, waitsForPerson } from '../../../shared/agents';
 
 export interface AgentChangesDeps {
   /** The changes in the agent's file; never throws. */
@@ -31,9 +31,12 @@ interface Followed {
   changes: AgentChange[];
 }
 
-/** Whether the agent is quiet: waiting for the person, or finished. A record without a state goes by its dot. */
+/**
+ * Whether the agent is quiet: waiting for the person, finished, or no longer running (it writes nothing more, so its
+ * file is read one last time when it stops). A record without a state goes by its dot.
+ */
 function isQuiet(agent: AgentInfo): boolean {
-  return agent.state === undefined ? agent.waiting : waitsForPerson(agent.state);
+  return agent.state === undefined ? agent.waiting : waitsForPerson(agent.state) || !isRunning(agent);
 }
 
 function sameChanges(a: readonly AgentChange[], b: readonly AgentChange[]): boolean {

@@ -690,6 +690,24 @@ describe('meeting screen: another grilling agent', () => {
     expect(text(cardNamed(panel(), 'Grilling agents').querySelector('p'))).toBe(HINT_CHANNELS);
   });
 
+  it('leaves a grilling agent whose Claude Code stopped out of the list, although it stays listed in the app', async () => {
+    const { ptys, panel, startMeeting } = await app();
+    const first = await startMeeting();
+    await tickConsent(panel());
+    await click(buttonNamed(cardNamed(panel(), 'Grilling agents'), OPEN_ANOTHER));
+    const second = ptys.at(-1) as FakePty;
+    showPromptAndTakeCommand(second);
+    await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS + ENTER_AFTER_QUIET_MS);
+    await settle();
+
+    second.exit(1);
+    shell?.navigate('agent-tab', { agentId: first.id });
+    await settle();
+
+    expect(document.querySelectorAll('nav .agent-chip[data-agent-id]')).toHaveLength(2);
+    expect(agentRows(panel()).map(text)).toEqual(['Interview · Live sessionDoes not hear the meeting']);
+  });
+
   it('gives each grilling agent the transcript heard only while its own channel is open, at its own Use it', async () => {
     const { bus, ptys, panel, modelReady, startMeeting } = await app();
     const first = await startMeeting();

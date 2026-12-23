@@ -71,6 +71,12 @@ async function app(options: AppOptions = {}) {
   ipc.handle('agents:send', (request) => {
     sent.push(request);
   });
+  const restarts: string[] = [];
+  ipc.handle('agents:restart', ({ id }) => {
+    restarts.push(id);
+    running = running.map((agent) => (agent.id === id ? { ...agent, state: 'working' } : agent));
+    announce();
+  });
   const posted: ChatActionResult = { ok: true };
   ipc.handle('agent-chat:relay', (request) => {
     relays.push(request);
@@ -128,6 +134,12 @@ async function app(options: AppOptions = {}) {
     },
     stop(id: string) {
       running = running.filter((agent) => agent.id !== id);
+      announce();
+    },
+    restarts,
+    /** An agent's Claude Code ends by itself: the runtime keeps it listed as stopped. */
+    end(id: string) {
+      running = running.map((agent) => (agent.id === id ? { ...agent, state: 'stopped', exitCode: 1 } : agent));
       announce();
     },
     /** One chat message from an agent, as the agent chat protocol sends it. */
@@ -234,6 +246,20 @@ describe('support agent tab: Answering about the project', () => {
     expect(starts).toEqual([]);
     expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'support-1' } });
     expect(agentTabLabels(root)[0]).toBe(SUPPORT_TITLE);
+  });
+
+  it('starts a stopped support agent again under its id instead of starting a second one', async () => {
+    const { starts, visited, run, end, restarts } = await app();
+    run('support-1', 'support', SUPPORT_TITLE);
+    end('support-1');
+    await flush();
+
+    shell?.navigate('support-agent');
+    await flush();
+
+    expect(starts).toEqual([]);
+    expect(restarts).toEqual(['support-1']);
+    expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'support-1' } });
   });
 
   it('starts one support agent only, however often Support is pressed while it starts', async () => {
@@ -396,6 +422,17 @@ describe('support agent tab: Relay waiting for Send, then Relayed', () => {
       { targetAgentId: 'grilling-1', member: MEMBER, text: 'Please also ask about the sample edge case.' },
     ]);
     expect(sent).toEqual([{ id: 'agent-1', text: `relayed: ${TARGET}` }]);
+  });
+
+  it('passes nothing to a tab whose agent stopped although it stays listed, and says no open tab has that name', async () => {
+    const { relays, sent, says, end } = await withSupport();
+    end('grilling-1');
+    await flush();
+
+    await says('agent-1', { type: 'assistant', text: relayRequest(TARGET, 'Please also ask about the sample edge case.') });
+
+    expect(relays).toEqual([]);
+    expect(sent).toEqual([{ id: 'agent-1', text: expect.stringContaining(`No open agent tab is named '${TARGET}'`) }]);
   });
 
   it('answers every request of one message, in order, each on its own', async () => {

@@ -14,7 +14,7 @@
  */
 import './meeting.css';
 import type { Member, Ticket } from '../../../main/store/types';
-import { agentTitle, type AgentInfo } from '../../../shared/agents';
+import { agentTitle, isRunning, type AgentInfo } from '../../../shared/agents';
 import { type CaptureSource, SLICE_SECONDS } from '../../../shared/audio';
 import type { QuestionAtHand, SessionState, SliceCounts } from '../../../shared/session';
 import { createSessionClient } from '../../../shared/session-ipc';
@@ -685,7 +685,8 @@ export function meetingPanels({ controller, now = () => new Date() }: MeetingPan
         draw();
       });
       const stopTabs = shell.onAgentTabs((list: readonly AgentInfo[]) => {
-        tabs = list.filter((candidate): candidate is AgentInfo => typeof candidate?.id === 'string');
+        // Only agents whose Claude Code runs: a stopped one still listed is no longer one of the meeting's agents.
+        tabs = list.filter((candidate): candidate is AgentInfo => typeof candidate?.id === 'string' && isRunning(candidate));
         const wasWaiting = waiting;
         waiting = tabs.find((candidate) => candidate.id === agent.id)?.waiting === true;
         draw();

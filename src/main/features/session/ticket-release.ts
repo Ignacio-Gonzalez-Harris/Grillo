@@ -92,7 +92,7 @@ export interface QuitEvent {
 export interface QuitReleaseDeps {
   /** The running session, or null when none runs. */
   session(): SessionAtHand | null;
-  /** The project folders of the running agents. */
+  /** The project folders of the listed agents, stopped ones included, so a hold a stop failed to let go of is released too. */
   folders(): readonly string[];
   /** The tickets held in the session in a project folder, read at once (`heldTicketsIn`). */
   heldIn(projectFolder: string, sessionId: string): readonly number[];

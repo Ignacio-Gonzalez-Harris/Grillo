@@ -11,7 +11,7 @@
 import './meeting.css';
 import type { Store } from '../../../main/store/store';
 import type { GrillingSession, ProjectId } from '../../../main/store/types';
-import type { AgentId, AgentInfo } from '../../../shared/agents';
+import { isRunning, type AgentId, type AgentInfo } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import type { SessionState } from '../../../shared/session';
 import { AGENT_SCREEN, noProjectLine } from '../../app/navigation';
@@ -392,8 +392,9 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
 
   // ---------- Following ----------
   let waiting = new Map<AgentId, boolean>();
+  // Only agents whose Claude Code runs: a stopped one still listed hears no meeting and builds no tickets.
   const stopTabs = deps.onAgentTabs((list) => {
-    tabs = list.filter((candidate): candidate is AgentInfo => typeof candidate?.id === 'string');
+    tabs = list.filter((candidate): candidate is AgentInfo => typeof candidate?.id === 'string' && isRunning(candidate));
     const now = new Map(tabs.map((agent) => [agent.id, agent.waiting === true]));
     // An agent that went quiet after working, or that stopped, may have built tickets, sorted them or ended a meeting.
     const quieted = [...now].some(([id, isWaiting]) => isWaiting && waiting.get(id) === false) || [...waiting.keys()].some((id) => !now.has(id));
