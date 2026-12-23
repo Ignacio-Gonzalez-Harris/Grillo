@@ -1,0 +1,62 @@
+{
+  "run_id": "Grillo-20261223-003959-43b6",
+  "issue": 336,
+  "title": "A stopped agent stays in view, can be started again, and a working agent can be stopped",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-23T00:39:59Z",
+  "finished_at": "2026-12-23T01:18:38Z",
+  "outcome": "merged",
+  "pr": 436,
+  "summary": "An agent whose Claude Code ends stays listed as stopped (exit code and last lines) or failed (with the reason); its page offers 'Start it again' (same id and name, first message again) and 'Close'; a working terminal agent can be interrupted with Esc, never over a numbered list; a stopped agent lets go of its tickets at once and counts as running nowhere, on both runtimes.",
+  "agents": [
+    {
+      "name": "dev-336",
+      "model": "opus",
+      "tokens_total": 197703,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-336-r1",
+      "model": "opus",
+      "tokens_total": 293783,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1723,
+    "review_seconds": 534,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [
+    "This worktree's npm install skipped downloading Electron; the dev agent ran another worktree's Electron read-only through ELECTRON_EXEC_PATH."
+  ],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/own-time/agent-panel.ts and src/renderer/screens/meeting/controls-panel.ts",
+      "what": "Both panels forget their agent when it stops, so 'Start it again' brings back an agent re-running /grillo-answer N or /grillo-meeting with no own-time or meeting panel, and pressing Interview on that ticket then starts a second answering agent beside it.",
+      "why": "Two agents answering one ticket; the fix needs a decision on when those registries forget.",
+      "owner": "unowned — next harvest"
+    },
+    {
+      "severity": "medium",
+      "area": "src/renderer/ agent page",
+      "what": "The restart error text still starts with Electron's own \"Error invoking remote method 'agents:restart': …\".",
+      "why": "Members see a developer error string instead of plain words.",
+      "owner": "unowned — next harvest"
+    },
+    {
+      "severity": "medium",
+      "area": "src/renderer/app agents row",
+      "what": "A stopped or failed agent's chip says 'Finished' until the agents-row words story lands, so a crashed agent reads 'Finished'.",
+      "why": "A crash is reported as success.",
+      "owner": "the agents-row words story"
+    }
+  ]
+}

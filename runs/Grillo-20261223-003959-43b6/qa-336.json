@@ -1,0 +1,62 @@
+{
+  "run_id": "Grillo-20261223-003959-43b6",
+  "issue": 336,
+  "title": "A stopped agent stays in view, can be started again, and a working agent can be stopped",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 436,
+  "merged_at": "2026-12-23T01:18:31Z",
+  "merge_commit": "3fc34ee27d036c8c4450b79dddc58cf2f15fe776",
+  "seam": "src/main/features/agents/",
+  "story": "An agent whose Claude Code ends now stays listed as stopped (with its exit code and last lines), or as failed when it cannot start (with the reason). Its page says 'This agent is not running.' with 'Start it again' (same id and name, first message typed again) and 'Close'. A working terminal agent can be interrupted with Esc, but never while a numbered list is on screen. A stopped agent lets go of its tickets at once and counts as running nowhere: Home, Map, Tickets, PRD, own-time answering, meeting, support relay, closing a project, session checks.",
+  "checks": [
+    {
+      "key": "stopped-page",
+      "criterion": "A terminal agent that exits stays listed as stopped, and its page offers Start it again and Close",
+      "steps": "Start any agent, end its Claude Code process from outside (for example exit it), and open its page from its chip",
+      "expected": "The chip stays; the page says 'This agent is not running.' with a green 'Start it again' and a plain 'Close' button in a frosted panel"
+    },
+    {
+      "key": "start-again",
+      "criterion": "Start it again brings the terminal back under the same agent and sends the first message again",
+      "steps": "On a stopped agent's page press 'Start it again'",
+      "expected": "The terminal comes back on the same page and chip, and the agent's first message is typed again"
+    },
+    {
+      "key": "close-stopped",
+      "criterion": "Close removes a stopped agent",
+      "steps": "On a stopped agent's page press 'Close'",
+      "expected": "The chip goes away and the page keeps only 'This agent is not running.' with no buttons"
+    },
+    {
+      "key": "failed-start",
+      "criterion": "An agent that cannot start is listed as failed with the reason",
+      "steps": "Start an agent where Claude Code cannot be found or the folder is missing, then open its chip",
+      "expected": "The chip stays; its page shows Start it again and Close; pressing Start it again shows the reason beside the buttons"
+    },
+    {
+      "key": "chip-close",
+      "criterion": "x on a stopped or failed agent's chip closes it with no question",
+      "steps": "Press the x on a stopped agent's chip",
+      "expected": "It closes at once with no confirm box"
+    },
+    {
+      "key": "tickets-released",
+      "criterion": "A stopped agent's tickets are let go of while it stays listed",
+      "steps": "Take a ticket with an interview agent, then end that agent's Claude Code from outside",
+      "expected": "The ticket is free again for others, while the agent's chip still shows"
+    },
+    {
+      "key": "not-counted",
+      "criterion": "A stopped agent counts as running nowhere",
+      "steps": "With one running and one stopped agent in a project, open Project settings and press 'Close project…'",
+      "expected": "The box says '1 agent is running in this project'; closing ends the running one and takes the stopped one off the list"
+    },
+    {
+      "key": "quit",
+      "criterion": "Quitting still ends every running agent",
+      "steps": "Start an agent, then close Grillo's window",
+      "expected": "Grillo quits within its usual time and no Claude Code process is left"
+    }
+  ],
+  "no_qa_reason": null
+}
