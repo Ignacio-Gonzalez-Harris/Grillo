@@ -60,13 +60,16 @@
   .hears-meeting .switch input:checked { background: Highlight; border-color: Highlight; }
   .hears-meeting .switch input:checked::after { background: HighlightText; }
 }
+/* "This agent was closed.", once it has left the agent list. */
 .agent-tab-gone { padding: var(--space-5); }
 .agent-tab-gone p { margin: 0; }
-/* Why the agent ended (Claude Code's own error lines), kept line by line under "This agent is not running." */
-.agent-tab-gone p + p { margin-top: var(--space-2); white-space: pre-wrap; overflow-wrap: anywhere; }
-/* "Start it again" and "Close" under the sentence, while the agent is listed stopped or failed. */
-.agent-tab-gone-actions { margin-top: var(--space-4); }
-.agent-tab-gone-actions[hidden] { display: none; }
+/*
+ * A stopped or failed agent's error card (prototype screen-chat-view, state agent-stopped), with a line under it that
+ * takes no room until "Start it again" is refused; Claude Code's own last lines are kept line by line.
+ */
+.agent-ended > p { margin: 0; }
+.agent-ended > p:empty { display: none; }
+.agent-ended details.tech pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 @media (max-width: 760px) {
   .agent-tab {

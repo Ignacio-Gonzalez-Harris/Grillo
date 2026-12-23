@@ -5,13 +5,26 @@ import { FakePty } from '../../../main/features/agents/fake-pty';
 import { createMainIpc } from '../../../main/ipc/bridge';
 import { createFakeIpc } from '../../../main/ipc/fake-ipc';
 import { createGrilloApi } from '../../../preload/bridge';
-import type { AgentInfo, AgentKind } from '../../../shared/agents';
+import type { AgentInfo, AgentKind, AgentPurpose } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
 import { registerScreens, type ScreenModule, type ShellContext } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
 import { ENTER_AFTER_QUIET_MS, WAITING_AFTER_MS } from '../../../main/features/agents/runtime';
 import { FakeTerminalView } from '../../components/terminal/fake-terminal-view';
-import { createAgentTabs, type AgentTabs } from './agent-tabs';
+import {
+  AGENT_CLOSED,
+  createAgentTabs,
+  FAILED_ADVICE,
+  FAILED_HAPPENED,
+  OPENING_AGENT,
+  START_AGAIN,
+  STOPPED_ADVICE,
+  STOPPED_HAPPENED,
+  type AgentTabs,
+} from './agent-tabs';
+import { meetingAgents } from '../meeting/meeting-agents';
+import { FILING_CAPTION, OPEN_CAPTION } from './caption';
+import { CLOSE_AGENT, createCloseAgent, ENDED_ON_MEETING_PAGE, KEEP_IT_OPEN, OPEN_MEETING_PAGE, WHAT_STAYS } from './close-agent';
 import * as agentTabScreen from './index';
 import { registerTabPanels, type TabPanel, type TabPanelContext } from './tab-panels';
 import { terminalPanel } from './terminal-panel';
@@ -33,8 +46,8 @@ function runtime() {
     env: {},
   });
   const grillo = createGrilloApi(fake.renderer);
-  async function startAgent(kind: AgentKind, title: string) {
-    const id = await grillo.invoke('agents:start', { kind, folder: '/projects/sample-1', firstMessage: '', title });
+  async function startAgent(kind: AgentKind, title: string, purpose?: AgentPurpose) {
+    const id = await grillo.invoke('agents:start', { kind, folder: '/projects/sample-1', firstMessage: '', title, ...(purpose ? { purpose } : {}) });
     return { id, pty: ptys[ptys.length - 1] };
   }
   return { grillo, startAgent, ptys };
@@ -50,7 +63,7 @@ function screenWith(panels: TabPanel[]): ScreenModule {
       tabs = createAgentTabs(shell, registerTabPanels({}, panels));
       return () => tabs?.dispose();
     },
-    mount: (el, params) => (tabs as AgentTabs).show(el, params['agentId'] ?? ''),
+    mount: (el, params, shell) => (tabs as AgentTabs).show(el, params['agentId'] ?? '', shell),
   };
 }
 
@@ -67,15 +80,22 @@ function fakeTerminalBody() {
 }
 
 let shell: Shell | undefined;
-function open(screen: ScreenModule, grillo: GrilloApi): HTMLElement {
+/** The window with the agent page and, by id, plain stand-ins for other pages, each writing its id and params. */
+function open(screen: ScreenModule, grillo: GrilloApi, otherPages: readonly string[] = []): HTMLElement {
   const root = document.createElement('div');
   document.body.append(root);
-  shell = createShell(root, { grillo, screens: registerScreens({ '/src/renderer/screens/agent-tab/index.ts': screen }) });
+  const standIns = otherPages.map((id): [string, ScreenModule] => [
+    `/src/renderer/screens/${id}/index.ts`,
+    { id, title: `Sample ${id}`, mount: (el, params) => void (el.textContent = `${id} ${JSON.stringify(params)}`) },
+  ]);
+  shell = createShell(root, { grillo, screens: registerScreens({ '/src/renderer/screens/agent-tab/index.ts': screen, ...Object.fromEntries(standIns) }) });
   return root;
 }
 
 const agentTab = (root: HTMLElement, id: string) => root.querySelector<HTMLElement>(`nav [data-agent-id="${id}"]`);
 const content = (root: HTMLElement) => root.querySelector('main') as HTMLElement;
+/** The page title row the shell draws above the page. */
+const titleRow = (root: HTMLElement) => root.querySelector<HTMLElement>('.page-head .page-title');
 const messageBoxInput = (root: HTMLElement) => content(root).querySelector<HTMLTextAreaElement>('.msgbox textarea');
 
 afterEach(() => {
@@ -104,7 +124,8 @@ describe('agent tab', () => {
     expect(pty.written).toEqual(['2']);
     expect(pty.sizes).toEqual([[100, 30]]);
     expect(views[0].focusCount).toBe(1);
-    expect(root.querySelector('.page-head h3')?.textContent).toBe('Grilling · Sample ticket 3');
+    // The title row above the page names the agent as its chip does.
+    expect(titleRow(root)?.querySelector('h3')?.textContent).toBe('Interview · Sample ticket 3');
   });
 
   it('keeps the same terminal, with the output it missed, when the member comes back to the tab', async () => {
@@ -243,7 +264,9 @@ describe('agent tab', () => {
     const agent: AgentInfo = { id: 'a1', kind: 'grilling', title: 'Grilling · Live session', folder: '/projects/sample-1', waiting: false };
 
     const close = tabs.show(el, 'a1');
-    expect(el.textContent).toBe('This agent is not running.');
+    // The list does not know the agent yet: it is being opened, never "not running".
+    expect(el.textContent).toBe(OPENING_AGENT);
+    expect(el.querySelector('.loading-line')?.getAttribute('role')).toBe('status');
 
     listeners.forEach((listener) => listener([agent]));
 
@@ -269,7 +292,7 @@ describe('agent tab', () => {
     expect(views).toHaveLength(0);
   });
 
-  it('says the agent is not running, in place of its panels, when it stops while its tab is open', async () => {
+  it('says the agent was closed, in place of its panels, its kind and "Close agent", when it is closed elsewhere while its page is open', async () => {
     const { grillo, startAgent } = runtime();
     const { panel } = fakeTerminalBody();
     const root = open(screenWith([panel]), grillo);
@@ -279,10 +302,12 @@ describe('agent tab', () => {
     await grillo.invoke('agents:stop', { id });
 
     expect(content(root).querySelector('.agent-tab')).toBeNull();
-    expect(content(root).textContent).toBe('This agent is not running.');
+    expect(content(root).textContent).toBe(AGENT_CLOSED);
+    expect(titleRow(root)?.querySelector('.sub')).toBeNull();
+    expect(titleRow(root)?.querySelector('.actions')).toBeNull();
   });
 
-  it('says why the agent ended under "not running", when a panel can tell, and ignores a note that is not text', async () => {
+  it('puts why the agent ended under its technical details, when a panel can tell, and ignores a note that is not text', async () => {
     const { grillo, startAgent } = runtime();
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const body: TabPanel = { kinds: 'all', slot: 'body', priority: 1, mount: () => ({ endNote: () => 'Made-up reason it ended.' }) };
@@ -291,46 +316,75 @@ describe('agent tab', () => {
       { kinds: 'all', slot: 'controls', priority: 1, mount: () => ({ endNote: () => { throw new Error('made-up note failure'); } }) },
     ];
     const root = open(screenWith([body, ...junk]), grillo);
-    const { id } = await startAgent('task', 'Task · Sample ticket 5');
+    const { id, pty } = await startAgent('task', 'Task · Sample ticket 5');
     shell?.navigate('agent-tab', { agentId: id });
 
-    await grillo.invoke('agents:stop', { id });
+    pty.exit(1);
 
-    const paragraphs = [...content(root).querySelectorAll('p')].map((p) => p.textContent);
-    expect(paragraphs).toEqual(['This agent is not running.', 'Made-up reason it ended.']);
+    expect(content(root).querySelector('.error-card .error-title')?.textContent).toBe(`Problem${STOPPED_HAPPENED}`);
+    const details = content(root).querySelector('.error-card details.tech pre')?.textContent ?? '';
+    expect(details.split('\n').slice(-1)).toEqual(['Made-up reason it ended.']);
+    expect(details).not.toContain('42');
     expect(error).toHaveBeenCalledTimes(1);
     error.mockRestore();
   });
 
-  it('offers "Start it again" and "Close" under "not running" while a stopped agent stays listed: the first brings its terminal back, the second takes it away', async () => {
+  it('shows a stopped agent the error card: what happened, one "Start it again" that brings its terminal back under the same name, and the exit code and last lines with Copy', async () => {
     const { grillo, startAgent, ptys } = runtime();
     const { panel, views } = fakeTerminalBody();
+    const writeText = vi.fn(async () => undefined);
+    vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue({ writeText } as unknown as Clipboard);
     const root = open(screenWith([panel]), grillo);
     const { id, pty } = await startAgent('task', 'Task · Sample ticket 5');
     shell?.navigate('agent-tab', { agentId: id });
+    const card = () => content(root).querySelector<HTMLElement>('.error-card');
     const buttonNamed = (name: string) => [...content(root).querySelectorAll('button')].find((one) => one.textContent === name);
+    const title = () => titleRow(root)?.querySelector('h3')?.textContent;
 
+    pty.print('Sample work line\r\nMade-up error line\r\n');
     pty.exit(1);
 
     expect(content(root).querySelector('.agent-tab')).toBeNull();
-    expect(content(root).querySelector('p')?.textContent).toBe('This agent is not running.');
-    expect([...content(root).querySelectorAll('button')].map((one) => one.textContent)).toEqual(['Start it again', 'Close']);
-    buttonNamed('Start it again')?.click();
+    expect(content(root).textContent).not.toContain('not running');
+    expect(card()?.getAttribute('role')).toBe('alert');
+    expect(card()?.querySelector('.error-title')?.textContent).toBe(`Problem${STOPPED_HAPPENED}`);
+    expect(card()?.textContent).toContain(STOPPED_ADVICE);
+    expect([...(card()?.querySelectorAll('.actions button') ?? [])].map((one) => one.textContent)).toEqual([START_AGAIN]);
+    const details = 'Claude Code ended with exit code 1.\nIts last lines:\nSample work line\nMade-up error line';
+    expect(card()?.querySelector('details.tech summary')?.textContent).toBe('Technical details');
+    expect(card()?.querySelector('details.tech pre')?.textContent).toBe(details);
+    card()?.querySelector<HTMLButtonElement>('details.tech button')?.click();
+    expect(writeText).toHaveBeenCalledWith(details);
+    expect(title()).toBe('Task · Sample ticket 5');
+
+    buttonNamed(START_AGAIN)?.click();
     await vi.waitFor(() => expect(content(root).querySelector('.agent-tab')).not.toBeNull());
     expect(ptys).toHaveLength(2);
     expect(views).toHaveLength(2);
     expect(content(root).querySelector('.agent-terminal .agent-terminal-screen')).toBe(views[1].openedIn);
-    expect(agentTab(root, id)).not.toBeNull();
-
-    ptys[1].exit(1);
-    buttonNamed('Close')?.click();
-    await vi.waitFor(() => expect(agentTab(root, id)).toBeNull());
-    await expect(grillo.invoke('agents:list', undefined)).resolves.toEqual([]);
-    expect(content(root).textContent).toBe('This agent is not running.');
-    expect(content(root).querySelectorAll('button')).toHaveLength(0);
+    expect(card()).toBeNull();
+    expect(title()).toBe('Task · Sample ticket 5');
+    expect(agentTab(root, id)?.querySelector('.agent-name')?.textContent).toBe('Task · Sample ticket 5');
   });
 
-  it('says why a stopped agent could not be started again, under its buttons', async () => {
+  it('says what happened to an agent that could not start, and why, in the technical details', () => {
+    const tell: Array<(list: readonly AgentInfo[]) => void> = [];
+    const context = { grillo: runtime().grillo, onAgentTabs: (listener: (list: readonly AgentInfo[]) => void) => (tell.push(listener), () => undefined) } as unknown as ShellContext;
+    const tabs = createAgentTabs(context, registerTabPanels({}, [fakeTerminalBody().panel]));
+    const el = document.createElement('div');
+    tabs.show(el, 'a1');
+
+    tell.forEach((listener) =>
+      listener([{ id: 'a1', kind: 'task', title: 'Task · Sample ticket 5', folder: '/projects/sample-1', waiting: false, state: 'failed', lastLines: ['Made-up reason it cannot start.'] }]),
+    );
+
+    expect(el.querySelector('.error-card .error-title')?.textContent).toBe(`Problem${FAILED_HAPPENED}`);
+    expect(el.querySelector('.error-card')?.textContent).toContain(FAILED_ADVICE);
+    expect(el.querySelector('.error-card details.tech pre')?.textContent).toBe('Claude Code could not start:\nMade-up reason it cannot start.');
+    tabs.dispose();
+  });
+
+  it('says why a stopped agent could not be started again, under its card', async () => {
     const { grillo, startAgent } = runtime();
     const { panel } = fakeTerminalBody();
     const root = open(screenWith([panel]), grillo);
@@ -338,14 +392,17 @@ describe('agent tab', () => {
     shell?.navigate('agent-tab', { agentId: id });
     pty.exit(1);
     vi.spyOn(grillo, 'invoke').mockRejectedValueOnce(new Error('Made-up reason it cannot start.'));
+    const again = [...content(root).querySelectorAll('button')].find((one) => one.textContent === START_AGAIN) as HTMLButtonElement;
 
-    [...content(root).querySelectorAll('button')].find((one) => one.textContent === 'Start it again')?.click();
+    again.click();
+    expect(again.disabled).toBe(true);
 
-    await vi.waitFor(() => expect(content(root).textContent).toContain('Made-up reason it cannot start.'));
-    expect([...content(root).querySelectorAll('button')].map((one) => one.disabled)).toEqual([false, false]);
+    await vi.waitFor(() => expect(content(root).querySelector('.agent-ended')?.textContent).toContain('Made-up reason it cannot start.'));
+    expect(again.disabled).toBe(false);
+    expect(again.isConnected).toBe(true);
   });
 
-  it("takes an agent's panels down when it stops, and says so if its tab is opened after", async () => {
+  it("takes an agent's panels down when it is closed, and says so if its page is opened after", async () => {
     const { grillo, startAgent } = runtime();
     const { panel, views } = fakeTerminalBody();
     const statusGone = vi.fn();
@@ -360,7 +417,7 @@ describe('agent tab', () => {
     expect(views[0].disposed).toBe(true);
     expect(statusGone).toHaveBeenCalledTimes(1);
     expect(agentTab(root, id)).toBeNull();
-    expect(content(root).textContent).toBe('This agent is not running.');
+    expect(content(root).textContent).toBe(AGENT_CLOSED);
   });
 
   it('reports a panel that throws or returns junk, and the rest of the tab still works', async () => {
@@ -408,7 +465,7 @@ describe('agent tab', () => {
     expect(agentTabHeader).not.toHaveBeenCalled();
     const el = document.createElement('div');
     tabs.show(el, 'a2');
-    expect(el.textContent).toBe('This agent is not running.');
+    expect(el.textContent).toBe(OPENING_AGENT);
     tabs.dispose();
     expect(views[0].disposed).toBe(true);
   });
@@ -432,5 +489,208 @@ describe('agent tab', () => {
     ]);
     expect(agentTab(root, id)?.querySelector('.tab-header')?.textContent).toBe('');
     expect(content(root).querySelector('.agent-tab-control')?.textContent).toBe('Fixture controls');
+  });
+});
+
+describe("an agent's own page: its name, what kind it is, and 'Close agent'", () => {
+  const PROJECT = 'example-org/sample-project-1';
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]');
+  const dialogButton = (name: string) => [...(dialog()?.querySelectorAll('button') ?? [])].find((one) => one.textContent === name) as HTMLButtonElement;
+  const question = () => [dialog()?.querySelector('h3')?.textContent, dialog()?.querySelector('p')?.textContent];
+  const closeAgentButton = (root: HTMLElement) =>
+    [...(titleRow(root)?.querySelectorAll<HTMLButtonElement>('.actions button') ?? [])].find((one) => one.textContent === CLOSE_AGENT) as HTMLButtonElement;
+
+  it('starts with the name and one caption line per kind, a generic agent by what it was opened for, never the word "generic"', async () => {
+    const { grillo, startAgent } = runtime();
+    const root = open(screenWith([fakeTerminalBody().panel]), grillo);
+    const kinds: Array<[AgentKind, string, AgentPurpose?]> = [
+      ['grilling', 'Grilling · Sample ticket 1'],
+      ['research', 'Research · Sample ticket 2'],
+      ['prototype', 'Prototype · Sample ticket 3'],
+      ['task', 'Task · Sample ticket 4'],
+      ['support', 'Support'],
+      ['generic', 'Sample customer email', 'filing'],
+      ['generic', 'Sample older note'],
+      ['generic', 'Sample insurance questions', 'open'],
+    ];
+    const shown: string[][] = [];
+    for (const [kind, title, purpose] of kinds) {
+      const { id } = await startAgent(kind, title, purpose);
+      shell?.navigate('agent-tab', { agentId: id });
+      const row = titleRow(root);
+      shown.push([row?.querySelector('h3')?.textContent ?? '', row?.querySelector('.sub')?.textContent ?? '']);
+      expect(row?.textContent).not.toMatch(/generic/i);
+      expect(closeAgentButton(root)).toBeDefined();
+    }
+
+    expect(shown).toEqual([
+      ['Interview · Sample ticket 1', 'Interview agent (an AI assistant): it asks you the questions of this ticket and records your answers.'],
+      ['Research · Sample ticket 2', 'Research agent (an AI assistant): it works one research ticket and records the outcome.'],
+      ['Prototype · Sample ticket 3', 'Prototype agent (an AI assistant): it works one prototype ticket and records the outcome.'],
+      ['Task · Sample ticket 4', 'Task agent (an AI assistant): it works one task ticket and records the outcome.'],
+      ['Support', 'An agent (an AI assistant) that answers questions and passes messages on. It reads this project and never changes it itself.'],
+      ['Sample customer email', FILING_CAPTION],
+      ['Sample older note', FILING_CAPTION],
+      ['Sample insurance questions', OPEN_CAPTION],
+    ]);
+  });
+
+  it.each(['working', 'needs-you'] as const)(
+    'asks first before closing a %s agent, naming it; "Keep it open" and Escape leave it running and give the focus back to "Close agent"',
+    async (state) => {
+      vi.useFakeTimers();
+      const { grillo, startAgent } = runtime();
+      const root = open(screenWith([fakeTerminalBody().panel]), grillo);
+      const { id, pty } = await startAgent('task', 'Task · Sample ticket 5');
+      if (state === 'needs-you') {
+        pty.print('──────\r\n❯ ');
+        await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS);
+      }
+      shell?.navigate('agent-tab', { agentId: id });
+      await expect(grillo.invoke('agents:list', undefined)).resolves.toEqual([expect.objectContaining({ id, state })]);
+      const opener = closeAgentButton(root);
+      const words = state === 'working' ? 'This agent is still working.' : 'This agent waits for you.';
+
+      opener.focus();
+      opener.click();
+      expect(question()).toEqual(['Close “Task · Sample ticket 5”?', `${words} ${WHAT_STAYS}`]);
+      expect([...(dialog()?.querySelectorAll('button') ?? [])].map((one) => one.textContent)).toEqual([KEEP_IT_OPEN, CLOSE_AGENT]);
+      dialogButton(KEEP_IT_OPEN).click();
+      expect(dialog()).toBeNull();
+      expect(document.activeElement).toBe(opener);
+
+      opener.click();
+      document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(dialog()).toBeNull();
+      expect(document.activeElement).toBe(opener);
+
+      expect(pty.written).toEqual([]);
+      await expect(grillo.invoke('agents:list', undefined)).resolves.toEqual([expect.objectContaining({ id })]);
+      expect(content(root).querySelector('.agent-tab')).not.toBeNull();
+    },
+  );
+
+  it('asks the same question from the "×" on the chip as from "Close agent" on the page', async () => {
+    const { grillo, startAgent } = runtime();
+    const root = open(screenWith([fakeTerminalBody().panel]), grillo);
+    const { id } = await startAgent('research', 'Research · Sample ticket 2');
+    shell?.navigate('agent-tab', { agentId: id });
+
+    agentTab(root, id)?.querySelector<HTMLButtonElement>('.chip-x')?.click();
+    const fromChip = question();
+    dialogButton(KEEP_IT_OPEN).click();
+    closeAgentButton(root).click();
+
+    expect(question()).toEqual(fromChip);
+    expect(fromChip).toEqual(['Close “Research · Sample ticket 2”?', `This agent is still working. ${WHAT_STAYS}`]);
+  });
+
+  it('closes on "Close agent": the agent leaves the list, its held work goes the usual way, and the page the member came from shows again', async () => {
+    const { grillo, startAgent } = runtime();
+    const { panel, views } = fakeTerminalBody();
+    const root = open(screenWith([panel]), grillo, ['map']);
+    const { id, pty } = await startAgent('task', 'Task · Sample ticket 5');
+    shell?.navigate('map', { project: PROJECT });
+    shell?.navigate('agent-tab', { agentId: id });
+
+    closeAgentButton(root).click();
+    dialogButton(CLOSE_AGENT).click();
+
+    await vi.waitFor(() => expect(content(root).textContent).toBe(`map ${JSON.stringify({ project: PROJECT })}`));
+    await expect(grillo.invoke('agents:list', undefined)).resolves.toEqual([]);
+    expect(agentTab(root, id)).toBeNull();
+    // The panels went down as on any close: that is where a held ticket is released.
+    expect(views[0].disposed).toBe(true);
+    expect(pty.written).toEqual([]);
+  });
+
+  it('closes a stopped agent at once, and lands past the page that only started it, on the page the shell opens the project on', async () => {
+    const { grillo, startAgent } = runtime();
+    // Started before the window opens, so the window's first page is the one this test opens.
+    const { id, pty } = await startAgent('generic', 'Sample customer email');
+    const root = open(screenWith([fakeTerminalBody().panel]), grillo, ['generic-agent', 'home']);
+    shell?.navigate('generic-agent', { project: PROJECT });
+    shell?.navigate('agent-tab', { agentId: id });
+    pty.exit(1);
+
+    closeAgentButton(root).click();
+
+    expect(dialog()).toBeNull();
+    await vi.waitFor(() => expect(content(root).textContent).toBe(`home ${JSON.stringify({ project: PROJECT })}`));
+    await expect(grillo.invoke('agents:list', undefined)).resolves.toEqual([]);
+  });
+
+  it('lands on the project list after closing when no earlier page and no project are known', async () => {
+    const { grillo, startAgent } = runtime();
+    // Started before the window opens, so the agent's page is the window's first page.
+    const { id, pty } = await startAgent('task', 'Task · Sample ticket 5');
+    const root = open(screenWith([fakeTerminalBody().panel]), grillo, ['projects']);
+    shell?.navigate('agent-tab', { agentId: id });
+    pty.exit(0);
+
+    closeAgentButton(root).click();
+
+    await vi.waitFor(() => expect(content(root).textContent).toBe('projects {}'));
+  });
+
+  it("stays on the page open when an agent is closed from its chip on another page", async () => {
+    const { grillo, startAgent } = runtime();
+    const root = open(screenWith([fakeTerminalBody().panel]), grillo, ['map']);
+    const { id, pty } = await startAgent('task', 'Task · Sample ticket 5');
+    shell?.navigate('agent-tab', { agentId: id });
+    shell?.navigate('map', { project: PROJECT });
+    pty.exit(1);
+
+    agentTab(root, id)?.querySelector<HTMLButtonElement>('.chip-x')?.click();
+
+    await vi.waitFor(() => expect(agentTab(root, id)).toBeNull());
+    expect(content(root).textContent).toBe(`map ${JSON.stringify({ project: PROJECT })}`);
+  });
+
+  it("shows no 'Close agent' on an agent of the running meeting; its chip's '×' closes nothing and points to the Meeting page", async () => {
+    const { grillo, startAgent } = runtime();
+    const root = open(screenWith([fakeTerminalBody().panel]), grillo, ['meeting']);
+    const { id, pty } = await startAgent('grilling', 'Grilling · Live session');
+    try {
+      meetingAgents.remember(id, PROJECT);
+      shell?.navigate('agent-tab', { agentId: id });
+
+      expect(closeAgentButton(root)).toBeUndefined();
+      expect(titleRow(root)?.querySelector('.sub')?.textContent).toContain('Interview agent (an AI assistant)');
+      agentTab(root, id)?.querySelector<HTMLButtonElement>('.chip-x')?.click();
+      expect(question()).toEqual(['“Interview · Live session” stays open', ENDED_ON_MEETING_PAGE]);
+      dialogButton(OPEN_MEETING_PAGE).click();
+
+      expect(content(root).textContent).toBe(`meeting ${JSON.stringify({ project: PROJECT })}`);
+      await expect(grillo.invoke('agents:list', undefined)).resolves.toEqual([expect.objectContaining({ id, state: 'working' })]);
+      expect(pty.written).toEqual([]);
+    } finally {
+      meetingAgents.forget(id);
+    }
+  });
+
+  it('closeAgent closes nothing on an agent of the running meeting and answers the sentence that points to the Meeting page', () => {
+    const invoke = vi.fn();
+    const closed = vi.fn();
+    const openMeetingOf = vi.fn();
+    const agent: AgentInfo = { id: 'm1', kind: 'grilling', title: 'Grilling · Live session', folder: '/projects/sample-1', waiting: true, state: 'needs-you' };
+    const closeAgent = createCloseAgent({
+      grillo: { invoke } as unknown as GrilloApi,
+      agentOf: (agentId) => (agentId === agent.id ? agent : undefined),
+      hearsMeeting: () => true,
+      closed,
+      openMeetingOf,
+      isMeetingAgent: (agentId) => agentId === agent.id,
+    });
+
+    expect(closeAgent('m1')).toBe(ENDED_ON_MEETING_PAGE);
+    expect(ENDED_ON_MEETING_PAGE).toContain('Meeting page');
+    expect(ENDED_ON_MEETING_PAGE).toContain('“End meeting” keeps its summary');
+    expect(question()).toEqual(['“Interview · Live session” stays open', ENDED_ON_MEETING_PAGE]);
+    dialogButton(KEEP_IT_OPEN).click();
+    expect(dialog()).toBeNull();
+    expect(openMeetingOf).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+    expect(closed).not.toHaveBeenCalled();
   });
 });

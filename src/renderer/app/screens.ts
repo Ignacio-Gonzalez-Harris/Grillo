@@ -74,6 +74,25 @@ export interface ShellContext {
    * banner and the agents row read it again. Optional as `setHeader` is.
    */
   projectChanged?(project: string): void;
+  /**
+   * Closes an agent the one way the "×" on its chip and "Close agent" on its page both go: asking first while it is
+   * working or waits for the person, then leaving its page for the one the member came from. Returns, having closed
+   * nothing, the sentence pointing to the Meeting page for an agent of the running meeting. Optional as `setHeader` is.
+   */
+  closeAgent?(agentId: AgentId): string | undefined;
+  /**
+   * Adds to the page title row the shell draws above this screen: the line under the title and the page's own buttons,
+   * until it is called again or the member leaves the screen; a call after that is ignored. Optional as `setHeader` is.
+   */
+  setPageTitle?(parts: PageTitleParts): void;
+}
+
+/** What a screen adds to the page title row the shell draws above it. */
+export interface PageTitleParts {
+  /** One line under the title that says what the page is for. */
+  sub?: string;
+  /** The page's own buttons, on the right of the title. */
+  actions?: HTMLElement[];
 }
 
 /** A link back to an earlier page: its words, such as "← Map", and what it does. */
