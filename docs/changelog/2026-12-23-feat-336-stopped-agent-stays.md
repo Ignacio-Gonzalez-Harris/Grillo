@@ -1,0 +1,1 @@
+An agent whose Claude Code stops or cannot start now stays in view with its exit code and last lines, can be started again or closed from its page, lets go of its tickets at once, and counts as running nowhere.
