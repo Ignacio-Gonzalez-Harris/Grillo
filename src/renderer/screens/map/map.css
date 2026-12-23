@@ -58,9 +58,28 @@
 .map-screen .seg button { font: inherit; border: 0; background: none; padding: var(--space-1) var(--space-4); border-radius: var(--radius-pill); color: var(--color-text-muted); cursor: pointer; min-height: var(--size-switch-height); }
 .map-screen .seg button[aria-pressed="true"] { background: var(--color-glass-fill-strong-fallback); color: var(--color-text); font-weight: var(--font-weight-strong); box-shadow: 0 var(--border-width) var(--space-1) var(--color-glass-shadow); }
 
-/* ---------- The source opened to read ---------- */
-.map-screen .transcript { padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-glass-fill-strong); border: var(--border-width) solid var(--color-divider); font-size: var(--font-size-s); max-height: calc(var(--size-textarea-min) + var(--space-6)); overflow-y: auto; }
-.map-screen .transcript p { margin: 0 0 var(--space-1); }
+/* ---------- Sources: the list, its search and its chips ---------- */
+/* "Clear the search" with nothing searched, and the search and chips of a project with no source: a button's or a row's own display must not show them. */
+.map-screen .sources-part [hidden] { display: none; }
+.map-screen button.code-chip { border: 0; cursor: pointer; }
+.map-screen .sources-part .hit { overflow-wrap: anywhere; }
+/* A search hit: accent, never amber (amber is kept for "needs your attention"). */
+.map-screen mark, .map-source-panel mark { border-radius: var(--radius-s); background: var(--color-accent-soft); color: inherit; font-weight: var(--font-weight-strong); }
+/* The source open in the side panel stays marked in the list behind it. */
+.map-screen tr[aria-current="true"] > td { background: var(--color-accent-soft); }
+.map-screen .add-material-reason { text-align: right; }
+
+/* ---------- The source opened in the side panel, which opens on the window, outside .map-screen ---------- */
+.map-source-panel .m0 { margin: 0; }
+.map-source-panel .fill, .map-source-panel .grow { flex: 1; min-width: 0; }
+.map-source-panel .text-link { font: inherit; padding: 0; border: 0; background: none; color: var(--color-accent-text); text-align: left; text-decoration: underline; cursor: pointer; }
+.map-source-panel table { width: 100%; border-collapse: collapse; }
+.map-source-panel th, .map-source-panel td { text-align: left; padding: var(--space-2) var(--space-3); border-bottom: var(--border-width) solid var(--color-divider); vertical-align: top; }
+.map-source-panel th { font-size: var(--font-size-s); color: var(--color-text-muted); font-weight: var(--font-weight-strong); white-space: nowrap; }
+.map-source-panel .used-by > summary { cursor: pointer; font-weight: var(--font-weight-strong); }
+/* The full text reads like a document, one line of talk per paragraph. */
+.map-source-panel .source-text { display: grid; gap: var(--space-2); overflow-wrap: anywhere; }
+.map-source-panel .source-text p { margin: 0; }
 
 /* ---------- Phone width (breakpoint-narrow in tokens.css) ---------- */
 @media (max-width: 760px) {

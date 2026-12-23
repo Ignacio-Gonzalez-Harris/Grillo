@@ -8,7 +8,8 @@
  * reopens its ticket or returns it to Fog. An action that failed says why above the Overview, and its "Try again"
  * finishes it. Taking the last fog topic off with no ticket open starts the PRD writer (the map-done rule), once.
  * Opened with `{ project: '<owner>/<repo>' }`, or with nothing for the project opened last on this laptop;
- * `source: '<code>'` opens Sources on that source.
+ * `source: '<code>'` opens Sources with that source open in its side panel (sources.ts), as a source code pressed on
+ * another page does. Sources reads which answers use each source only while it shows.
  *
  * While the first tickets are written, one card stands in place of the Overview (building.ts): the agent at work, the
  * agent waiting for an answer, or no agent and no ticket, with "Try again" (building-restart.ts). The shared project
@@ -19,11 +20,11 @@
  */
 import './map.css';
 import type { Store } from '../../../main/store/store';
-import type { ProjectId, Source } from '../../../main/store/types';
+import type { ProjectId } from '../../../main/store/types';
 import type { AgentId, AgentInfo } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import { asSentence } from '../../../shared/store';
-import { AGENT_SCREEN, noProjectLine } from '../../app/navigation';
+import { AGENT_SCREEN, GENERIC_AGENT_SCREEN, noProjectLine } from '../../app/navigation';
 import type { ScreenParams } from '../../app/screens';
 import { button, pageTitle } from '../../theme/components';
 import { openConfirmBox, openUndoStrip } from '../../theme/overlays';
@@ -51,7 +52,9 @@ import {
 } from './fog-actions';
 import { declaredDomains, projectFolder, projectFrom, readMapView, type MapView } from './map-data';
 import { overviewParts, PRD_SCREEN, TICKETS_SCREEN, type FogControls } from './overview';
-import { codeChip, dayOf, el, messageOf, note, sourceKindLabel, sourcePanel, table, type Content } from './view';
+import { readSourceUses } from './source-uses';
+import { createSourcesPart, type UsesReading } from './sources';
+import { el, messageOf, note, type Content } from './view';
 
 export interface MapDeps {
   store: Store;
@@ -124,7 +127,18 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
   /** The source the page was opened on, opened once the sources are read. */
   let askedSource: string | null = params['source'] ?? null;
   let segment: Segment = askedSource === null ? 'overview' : 'sources';
-  let openSource: Source | null = null;
+  /** Which answers use each source, read when Sources shows; null before the first read. */
+  let uses: UsesReading | null = null;
+  /** Bumped on every read of the answers, so a slower earlier read never overwrites a later one. */
+  let newestUsesRead = 0;
+  const sources = createSourcesPart({
+    openTicket: (ticket) => {
+      if (phase.name === 'ready') navigate(TICKETS_SCREEN, { project: phase.project, ticket: String(ticket) });
+    },
+    addMaterial: () => {
+      if (phase.name === 'ready') navigate(GENERIC_AGENT_SCREEN, { project: phase.project });
+    },
+  });
 
   /** A fog action runs: every button waits, so a double press does nothing twice. */
   let busy = false;
@@ -169,7 +183,29 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
     return refused.find((entry) => entry.project === project)?.error ?? null;
   }
 
-  async function reload(project: ProjectId): Promise<void> {
+  /**
+   * Reads which answers use each source, for Sources. Until the first read lands the part says it is reading; a later
+   * read keeps the counts it has until it lands, and a refusal says why without taking the list, search or chips away.
+   */
+  async function readUses(project: ProjectId): Promise<void> {
+    const read = ++newestUsesRead;
+    if (uses === null) uses = { state: 'reading' };
+    let next: UsesReading;
+    try {
+      next = { state: 'read', uses: await readSourceUses(store, project) };
+    } catch (error) {
+      next = { state: 'failed', message: messageOf(error) };
+    }
+    if (disposed || read !== newestUsesRead) return;
+    uses = next;
+    draw();
+  }
+
+  /**
+   * Reads the project again. With Sources showing, the answers are read again too, unless `withUses` is false (the timer
+   * that follows the first tickets), which reads them only when they were never read.
+   */
+  async function reload(project: ProjectId, withUses = true): Promise<void> {
     const read = ++newestRead;
     let view: MapView;
     let summary: LoadedReading | null;
@@ -182,13 +218,14 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
       throw error;
     }
     if (read !== newestRead) return;
-    if (askedSource !== null) {
-      openSource = view.sources.find(({ code }) => code === askedSource) ?? null;
-      askedSource = null;
-    }
     refreshError = null;
     if (buildingMoment(summary)?.kind !== 'failed') lastTry = null;
+    if (segment === 'sources' && (withUses || uses === null)) void readUses(project);
     set({ name: 'ready', project, view, summary, refusedStart });
+    if (askedSource !== null) {
+      sources.open(askedSource);
+      askedSource = null;
+    }
     keepReading();
   }
 
@@ -215,13 +252,17 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
   function readOnTick(): void {
     if (tickReading) return;
     tickReading = true;
-    void refresh().finally(() => {
+    void refresh(false).finally(() => {
       tickReading = false;
     });
   }
 
+  /** Overview or Sources. Leaving Sources closes the source open beside it; showing it reads the answers again. */
   function show(next: Segment): void {
+    if (next === segment) return;
     segment = next;
+    if (next === 'sources' && phase.name === 'ready') void readUses(phase.project);
+    else sources.close();
     draw();
   }
 
@@ -251,38 +292,6 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
     const stands = archived ? 'How the project stood when it was closed. ' : 'Where the project stands. ';
     const sub: Content[] = segment === 'sources' ? [SOURCES_SUB] : [stands, el('strong', '', [goalLine(view)]), GOAL_EXPLAINED];
     return pageTitle({ title: 'Map', actions, sub });
-  }
-
-  function sourcesCard(view: MapView): HTMLElement {
-    const parts: HTMLElement[] = [
-      el('h3', '', ['Sources']),
-      el('p', 'small muted', ['Every source a decision came from, with its stable code. The PRD cites these codes.']),
-    ];
-    if (view.sources.length === 0) {
-      parts.push(el('p', 'small muted', ['No sources yet.']));
-    } else {
-      parts.push(
-        table(
-          ['Code', 'Kind', 'Who', 'When', 'Where', ''],
-          view.sources.map((source) => [
-            codeChip(source.code),
-            sourceKindLabel(source.kind),
-            source.who,
-            dayOf(source.when),
-            source.where,
-            button('Open', {
-              small: true,
-              onClick: () => {
-                openSource = source;
-                draw();
-              },
-            }),
-          ]),
-          'sources',
-        ),
-      );
-    }
-    return el('div', 'card stack', parts);
   }
 
   // ---------- Acting on fog and left-out items ----------
@@ -538,19 +547,9 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
   }
 
   function drawReady(project: ProjectId, view: MapView, summary: LoadedReading | null, refusedStart: string | null): HTMLElement[] {
-    if (openSource !== null) {
-      const close = button('Close', {
-        small: true,
-        onClick: () => {
-          openSource = null;
-          draw();
-        },
-      });
-      return [sourcePanel(openSource, close)];
-    }
     const parts: HTMLElement[] = [titleRow(project, view)];
     if (refreshError !== null) parts.push(note(refreshError, 'err'));
-    if (segment === 'sources') return [...parts, sourcesCard(view)];
+    if (segment === 'sources') return [...parts, sources.card(view, uses ?? { state: 'reading' })];
     const moment = buildingMoment(summary);
     if (moment !== null) return [...parts, ...buildingParts(project, view, moment, refusedStart)];
     if (making !== null) return [...parts, ...makingParts(project, making)];
@@ -576,17 +575,24 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
       case 'failed':
         root.replaceChildren(note(phase.message, 'err'));
         return;
-      case 'ready':
+      case 'ready': {
+        // A field or chip the page keeps across redraws (the Sources search and its chips) keeps the focus and the caret.
+        const focused = document.activeElement instanceof HTMLElement && root.contains(document.activeElement) ? document.activeElement : null;
+        const caret = focused instanceof HTMLInputElement ? [focused.selectionStart, focused.selectionEnd] : null;
         root.replaceChildren(...drawReady(phase.project, phase.view, phase.summary, phase.refusedStart));
+        if (focused === null || !root.contains(focused) || document.activeElement === focused) return;
+        focused.focus();
+        if (caret !== null && focused instanceof HTMLInputElement) focused.setSelectionRange(caret[0], caret[1]);
+      }
     }
   }
 
   /** Reads the store again without leaving the page; a failure shows above the map it had. */
-  async function refresh(): Promise<void> {
+  async function refresh(withUses = true): Promise<void> {
     if (phase.name !== 'ready') return;
     const { project } = phase;
     try {
-      await reload(project);
+      await reload(project, withUses);
     } catch (error) {
       refreshError = messageOf(error);
       draw();
@@ -625,5 +631,6 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
     clearTimeout(leftOutTimer);
     if (poll !== null) clearInterval(poll);
     stopTabs();
+    sources.dispose();
   };
 }

@@ -125,6 +125,7 @@ async function app(setup: Setup = {}) {
   const ticketsOpens: ScreenParams[] = [];
   const prdOpens: ScreenParams[] = [];
   const peopleOpens: ScreenParams[] = [];
+  const materialOpens: ScreenParams[] = [];
   const root = document.createElement('div');
   document.body.append(root);
   shell = createShell(root, {
@@ -134,6 +135,7 @@ async function app(setup: Setup = {}) {
       '/src/renderer/screens/tickets/index.ts': standIn('tickets', 'Tickets', ticketsOpens),
       '/src/renderer/screens/prd/index.ts': standIn('prd', 'PRD', prdOpens),
       '/src/renderer/screens/people/index.ts': standIn('people', 'People', peopleOpens),
+      '/src/renderer/screens/generic-agent/index.ts': standIn('generic-agent', 'Add material', materialOpens),
     }),
   });
 
@@ -149,6 +151,7 @@ async function app(setup: Setup = {}) {
     ticketsOpens,
     prdOpens,
     peopleOpens,
+    materialOpens,
     async open(params: ScreenParams = { project }) {
       shell?.navigate('map', params);
       await settle();
@@ -1143,66 +1146,313 @@ describe('the Map: while the first tickets are written', () => {
 });
 
 describe('the Map: Sources', () => {
+  const SOURCE_TEXTS = {
+    idea: 'Sample idea line one.\nPatients may cancel a booking online.',
+    meeting: 'Sample transcript line: a made-up remark.\nSample transcript line: the clinic can always CANCEL. A patient cancels by phone.',
+    email: 'Hello <img src=x onerror="alert(1)"> nothing to see here.',
+  };
+
+  /** Three made-up sources, S1 to S3; S2 is used by two answers of ticket 1 and one of ticket 2, S1 by one, S3 by none. */
   async function withSources() {
     const setup = await app();
-    await oneFree(setup.store, setup.project);
+    const one = await oneFree(setup.store, setup.project);
+    const two = await setup.store.createTicket(setup.project, ticketInput('Sample ticket 2'));
     await setup.store.createSource(setup.project, {
       kind: 'document',
       who: 'Ada Example, developer',
-      when: '2026-10-20T09:00:00.000Z',
+      when: '2026-10-20T12:00:00.000Z',
       where: 'Kick-off notes, uploaded at project start',
-      text: 'Sample idea line one.',
+      text: SOURCE_TEXTS.idea,
     });
     await setup.store.createSource(setup.project, {
       kind: 'meeting',
       who: 'ada-example (host), ben-example',
-      when: '2026-10-21T10:00:00.000Z',
+      when: '2026-10-21T12:00:00.000Z',
       where: 'Meeting 1',
-      text: 'Sample transcript line: a made-up remark.\nSample transcript line: a made-up reply.',
+      text: SOURCE_TEXTS.meeting,
     });
-    return setup;
+    await setup.store.createSource(setup.project, {
+      kind: 'pasted-text',
+      who: 'A made-up patient (name removed)',
+      when: '2026-10-22T12:00:00.000Z',
+      where: 'Sample email',
+      text: SOURCE_TEXTS.email,
+    });
+    const answer = (ticket: Ticket, sources: string[]) =>
+      setup.store.createAnswer(ticket.id, { question: ticket.questions[0].code, text: 'Sample answer.', fromComment: null, sources, via: null });
+    await answer(one, ['S2']);
+    await answer(one, ['S2', 'S1']);
+    await answer(two, ['S2']);
+    return { ...setup, one, two };
   }
-  const sourceRows = (page: HTMLElement) => [...page.querySelectorAll('table.sources tr')].slice(1);
 
-  it('lists every source with its code, kind, who, when and where, and opens one in a glass panel with its full text', async () => {
+  const part = (page: HTMLElement) => page.querySelector('.sources-part') as HTMLElement;
+  const sourceRows = (page: HTMLElement) => [...page.querySelectorAll<HTMLTableRowElement>('table.sources tr')].slice(1);
+  const codes = (page: HTMLElement) => sourceRows(page).map((row) => text(row.cells[0]));
+  /** The words under the chips, exactly as written. */
+  const status = (page: HTMLElement) => part(page).querySelector('[role="status"]')?.textContent;
+  const searchField = (page: HTMLElement) => part(page).querySelector('input[type="search"]') as HTMLInputElement;
+  const chips = (page: HTMLElement) => [...part(page).querySelectorAll<HTMLButtonElement>('[role="group"] button.chip')];
+  const codeButton = (page: HTMLElement, code: string) =>
+    [...page.querySelectorAll<HTMLButtonElement>('table.sources button.code-chip')].find((candidate) => text(candidate) === code) as HTMLButtonElement;
+  /** The side panel, which opens on the window beside the page. */
+  const panel = () => document.querySelector<HTMLElement>('aside.side-panel');
+  const showSources = (page: HTMLElement) => click(page.querySelector('.seg') as HTMLElement, 'Sources (3)');
+
+  async function typeInto(field: HTMLInputElement, words: string): Promise<void> {
+    field.value = words;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+  }
+  /** Presses a control as a person does: focus lands on it, then the click. */
+  async function press(control: HTMLButtonElement): Promise<void> {
+    control.focus();
+    control.click();
+    await settle();
+  }
+
+  it('lists every source with its code, what it is, who it is from, when and how many answers use it, behind a search and kind chips', async () => {
     const { page, open } = await withSources();
     await open();
-    await click(page().querySelector('.seg') as HTMLElement, 'Sources (2)');
+    await showSources(page());
 
     expect(text(page().querySelector('.page-title .sub'))).toBe(
       'Sources: everything a decision came from, a meeting, an answer, an email or a document. The PRD names them by their code.',
     );
-    expect(sourceRows(page()).map((row) => texts(row.querySelectorAll('td')).slice(0, 5))).toEqual([
-      ['S1', 'Document', 'Ada Example, developer', '2026-10-20', 'Kick-off notes, uploaded at project start'],
-      ['S2', 'Meeting', 'ada-example (host), ben-example', '2026-10-21', 'Meeting 1'],
+    expect(searchField(page()).placeholder).toBe('Search the text of every source');
+    expect(text(part(page()).querySelector(`label[for="${searchField(page()).id}"]`))).toBe('Search the text of every source');
+    expect(texts(page().querySelectorAll('table.sources th'))).toEqual(['Code', 'What', 'From', 'When', 'Used by']);
+    expect(sourceRows(page()).map((row) => texts(row.cells))).toEqual([
+      ['S1', 'Kick-off notes, uploaded at project start Document', 'Ada Example, developer', '20 Oct 2026', '1 answer'],
+      ['S2', 'Meeting 1 Meeting', 'ada-example (host), ben-example', '21 Oct 2026', '3 answers'],
+      ['S3', 'Sample email Email or pasted text', 'A made-up patient (name removed)', '22 Oct 2026', 'Not used yet'],
     ]);
+    expect(codeButton(page(), 'S2').getAttribute('aria-label')).toBe('Source S2: open it');
+    expect(status(page())).toBe('Showing all 3');
     expect(card(page(), 'Progress to the PRD')).toBeUndefined();
 
-    await click(sourceRows(page())[1], 'Open');
-    const panel = page().querySelector('[role="dialog"]') as HTMLElement;
-    expect(panel.classList.contains('glass-strong')).toBe(true);
-    expect(panel.getAttribute('aria-label')).toBe('Source S2');
-    expect(text(panel.querySelector('h3'))).toBe('Meeting 1');
-    expect(texts(panel.querySelectorAll('tr td'))).toEqual(['Meeting', 'ada-example (host), ben-example', '2026-10-21, 10:00 UTC', 'Meeting 1']);
-    expect(texts(panel.querySelectorAll('.transcript p'))).toEqual([
-      'Sample transcript line: a made-up remark.',
-      'Sample transcript line: a made-up reply.',
-    ]);
-
-    await click(panel, 'Close');
-    expect(page().querySelector('[role="dialog"]')).toBeNull();
-    expect(card(page(), 'Sources')).toBeDefined();
     await click(page().querySelector('.seg') as HTMLElement, 'Overview');
     expect(card(page(), 'Progress to the PRD')).toBeDefined();
   });
 
-  it('opened with a source, as an answer’s source code on Tickets does, it shows that source', async () => {
+  it('opens a source in a side panel beside the list, with what it is, the tickets that use it and its full text; its own button closes it and the focus goes back to the row', async () => {
+    const { project, two, page, open, ticketsOpens } = await withSources();
+    await open();
+    await showSources(page());
+
+    await press(buttonNamed(sourceRows(page())[1], 'Meeting 1') as HTMLButtonElement);
+    const shown = panel() as HTMLElement;
+    expect(shown.classList.contains('map-source-panel')).toBe(true);
+    expect(text(shown.querySelector('h3'))).toBe('Source S2 · Meeting 1');
+    expect(document.getElementById(shown.getAttribute('aria-labelledby') ?? '')).toBe(shown.querySelector('h3'));
+    expect(shown.querySelector('p.muted')?.textContent).toBe('Meeting · 21 Oct 2026 · used by 3 answers');
+    expect(texts(shown.querySelectorAll('table.about th'))).toEqual(['Kind', 'From', 'When', 'Where']);
+    expect(texts(shown.querySelectorAll('table.about td'))).toEqual(['Meeting', 'ada-example (host), ben-example', '2026-10-21, 12:00 UTC', 'Meeting 1']);
+    expect(text(shown.querySelector('details summary'))).toBe('Used by 3 answers in 2 tickets');
+    expect(texts(shown.querySelectorAll('details li'))).toEqual(['Sample free ticket 2 answers', 'Sample ticket 2 1 answer']);
+    expect([...shown.querySelectorAll('.source-text p')].map((line) => line.textContent)).toEqual(SOURCE_TEXTS.meeting.split('\n'));
+    expect(buttonNamed(shown, 'Copy the text')).toBeDefined();
+    expect((shown.querySelector('input[type="search"]') as HTMLInputElement).placeholder).toBe('Find in this text');
+    // The list stays behind the panel, the row of the open source marked.
+    expect(codes(page())).toEqual(['S1', 'S2', 'S3']);
+    expect(sourceRows(page()).map((row) => row.getAttribute('aria-current'))).toEqual([null, 'true', null]);
+
+    await press(shown.querySelector('button[aria-label="Close this panel"]') as HTMLButtonElement);
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(codeButton(page(), 'S2'));
+    expect(sourceRows(page()).map((row) => row.getAttribute('aria-current'))).toEqual([null, null, null]);
+
+    // A source with no answer says so; a code opens it as its name does.
+    await press(codeButton(page(), 'S3'));
+    expect((panel() as HTMLElement).querySelector('p.muted')?.textContent).toBe('Email or pasted text · 22 Oct 2026 · not used yet');
+    expect(text((panel() as HTMLElement).querySelector('details'))).toBe('');
+    expect(texts((panel() as HTMLElement).querySelectorAll('p.muted'))).toContain('No answer uses this source yet.');
+
+    // Each ticket that uses a source opens it on Tickets.
+    await press(codeButton(page(), 'S2'));
+    await press(buttonNamed(panel() as HTMLElement, 'Sample ticket 2') as HTMLButtonElement);
+    expect(ticketsOpens.at(-1)).toEqual({ project, ticket: String(two.id.number) });
+    expect(panel()).toBeNull();
+  });
+
+  it('opened with a source, as a source code pressed on Tickets does, it shows Sources with that source open; Escape closes it and the focus goes to its row', async () => {
     const { project, page, open } = await withSources();
     await open({ project, source: 'S1' });
 
-    expect(page().querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('Source S1');
-    await click(page().querySelector('[role="dialog"]') as HTMLElement, 'Close');
-    expect(page().querySelector('.seg [aria-pressed="true"]')?.textContent).toBe('Sources (2)');
+    expect(text(panel()?.querySelector('h3'))).toBe('Source S1 · Kick-off notes, uploaded at project start');
+    expect(page().querySelector('.seg [aria-pressed="true"]')?.textContent).toBe('Sources (3)');
+    await vi.waitFor(() => expect(text(panel()?.querySelector('details summary'))).toBe('Used by 1 answer in 1 ticket'));
+    expect((panel() as HTMLElement).contains(document.activeElement)).toBe(true);
+
+    (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle();
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(codeButton(page(), 'S1'));
+    expect(page().querySelector('.seg [aria-pressed="true"]')?.textContent).toBe('Sources (3)');
+  });
+
+  it('a search lists only the sources whose text holds the words, in any case, with the number of places and the first one marked', async () => {
+    const { page, open } = await withSources();
+    await open();
+    await showSources(page());
+
+    await typeInto(searchField(page()), 'CANCEL');
+    expect(codes(page())).toEqual(['S1', 'S2']);
+    expect(status(page())).toBe('Showing 2 of 3 · “CANCEL” found in 3 places');
+    const hits = [...part(page()).querySelectorAll('.hit')];
+    expect(hits.map((hit) => hit.textContent)).toEqual([
+      '1 place · “Patients may cancel a booking online.”',
+      '2 places · “Sample transcript line: the clinic can always CANCEL. A patient cancels by phone.”',
+    ]);
+    expect([...hits[1].querySelectorAll('mark')].map((mark) => mark.textContent)).toEqual(['CANCEL', 'cancel']);
+
+    // The source opened from a search finds the same words in its text.
+    await press(codeButton(page(), 'S2'));
+    const shown = panel() as HTMLElement;
+    const find = shown.querySelector('input[type="search"]') as HTMLInputElement;
+    expect(find.value).toBe('CANCEL');
+    expect(shown.querySelector('.find-status')?.textContent).toBe('2 places');
+    expect([...shown.querySelectorAll('.source-text mark')].map((mark) => mark.textContent)).toEqual(['CANCEL', 'cancel']);
+    await typeInto(find, 'remark');
+    expect(shown.querySelector('.find-status')?.textContent).toBe('1 place');
+    await typeInto(find, 'refund');
+    expect(shown.querySelector('.find-status')?.textContent).toBe('Not in this text');
+    expect(shown.querySelectorAll('.source-text mark')).toHaveLength(0);
+    await press(shown.querySelector('button[aria-label="Close this panel"]') as HTMLButtonElement);
+
+    // The text of a source is shown as text, never read as HTML.
+    await typeInto(searchField(page()), 'img');
+    expect(codes(page())).toEqual(['S3']);
+    expect(part(page()).querySelector('.hit')?.textContent).toBe('1 place · “Hello <img src=x onerror="alert(1)"> nothing to see here.”');
+    expect(page().querySelector('img')).toBeNull();
+
+    // Typed characters are looked for as they are: ".*" is no pattern that finds everything.
+    await typeInto(searchField(page()), '.*');
+    expect(sourceRows(page())).toEqual([]);
+
+    await click(part(page()).querySelector('.row') as HTMLElement, 'Clear the search');
+    expect(codes(page())).toEqual(['S1', 'S2', 'S3']);
+    expect(searchField(page()).value).toBe('');
+    expect(document.activeElement).toBe(searchField(page()));
+    expect(buttonNamed(part(page()).querySelector('.row') as HTMLElement, 'Clear the search')?.hidden).toBe(true);
+    expect(status(page())).toBe('Showing all 3');
+  });
+
+  it('a search with no hit says what was searched and offers the way back to the full list', async () => {
+    const { page, open } = await withSources();
+    await open();
+    await showSources(page());
+
+    await typeInto(searchField(page()), 'refund');
+    expect(page().querySelector('table.sources')).toBeNull();
+    expect(status(page())).toBe('Showing 0 of 3');
+    const empty = part(page()).querySelector('.empty') as HTMLElement;
+    expect(text(empty.querySelector('h4'))).toBe('No source contains “refund”');
+    expect(text(empty.querySelector('p'))).toBe('Grillo looked through the full text of all 3 sources. Try another word, or add the material if you have it.');
+
+    await click(empty, 'Clear the search');
+    expect(codes(page())).toEqual(['S1', 'S2', 'S3']);
+    expect(searchField(page()).value).toBe('');
+    expect(part(page()).querySelector('.empty')).toBeNull();
+  });
+
+  it('a chip per kind, with its count, shows only the sources of the kinds pressed', async () => {
+    const { page, open } = await withSources();
+    await open();
+    await showSources(page());
+
+    expect(chips(page()).map((chip) => chip.textContent)).toEqual(['Meetings (1)', 'Own-time answers (0)', 'Emails and pasted text (1)', 'Documents (1)']);
+    expect(part(page()).querySelector('[role="group"]')?.getAttribute('aria-label')).toBe('Kind of source');
+
+    await press(chips(page())[0]);
+    expect(codes(page())).toEqual(['S2']);
+    expect(status(page())).toBe('Showing 1 of 3');
+    expect(chips(page()).map((chip) => chip.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', 'false']);
+    expect(document.activeElement).toBe(chips(page())[0]);
+
+    await press(chips(page())[3]);
+    expect(codes(page())).toEqual(['S1', 'S2']);
+
+    // A search looks only through the kinds pressed.
+    await typeInto(searchField(page()), 'hello');
+    expect(text(part(page()).querySelector('.empty p'))).toBe(
+      'Grillo looked through the full text of the 2 sources of the kinds picked. Try another word or another kind, or add the material if you have it.',
+    );
+    await typeInto(searchField(page()), '');
+
+    await press(chips(page())[0]);
+    await press(chips(page())[3]);
+    expect(codes(page())).toEqual(['S1', 'S2', 'S3']);
+    expect(status(page())).toBe('Showing all 3');
+
+    await press(chips(page())[1]);
+    expect(text(part(page()).querySelector('.empty h4'))).toBe('No source of the kinds picked');
+    await click(part(page()).querySelector('.empty') as HTMLElement, 'Show every kind');
+    expect(codes(page())).toEqual(['S1', 'S2', 'S3']);
+    expect(chips(page()).map((chip) => chip.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'false', 'false']);
+  });
+
+  it('keeps the words searched and the kinds pressed when the answers cannot be read, says why, and fills "Used by" once they can', async () => {
+    const { store, page, open } = await withSources();
+    await open();
+    await showSources(page());
+    await typeInto(searchField(page()), 'cancel');
+    await press(chips(page())[0]);
+
+    const refused = vi.spyOn(store, 'listProjectAnswers').mockRejectedValueOnce(new StoreError('backend', 'gh api failed: Resource not accessible by integration (HTTP 403)'));
+    await click(page().querySelector('.seg') as HTMLElement, 'Overview');
+    await showSources(page());
+    expect(refused).toHaveBeenCalled();
+    expect(text(part(page()).querySelector('.note.err'))).toBe(
+      'Grillo could not read which answers use each source: gh api failed: Resource not accessible by integration (HTTP 403).',
+    );
+    expect(sourceRows(page()).map((row) => text(row.cells[4]))).toEqual(['Not read']);
+    expect(searchField(page()).value).toBe('cancel');
+    expect(chips(page()).map((chip) => chip.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', 'false']);
+    expect(codes(page())).toEqual(['S2']);
+
+    // Connected again: the next read fills "Used by", and what was typed and pressed stays.
+    await click(page().querySelector('.seg') as HTMLElement, 'Overview');
+    await showSources(page());
+    expect(part(page()).querySelector('.note.err')).toBeNull();
+    expect(sourceRows(page()).map((row) => text(row.cells[4]))).toEqual(['3 answers']);
+    expect(searchField(page()).value).toBe('cancel');
+    expect(status(page())).toBe('Showing 1 of 3 · “cancel” found in 2 places');
+  });
+
+  it('"+ Add material" under the list opens the add-material page; in a closed project it stays, greyed, with the reason', async () => {
+    const { store, project, page, open, materialOpens } = await withSources();
+    await open();
+    await showSources(page());
+
+    expect(text(part(page()).querySelector('p.fill'))).toBe(
+      'Have an email, a document or something you heard? Add it, and an agent (an AI assistant) files it as a new source.',
+    );
+    await click(part(page()), '+ Add material');
+    expect(materialOpens).toEqual([{ project }]);
+
+    await store.archiveProject(project);
+    await open();
+    await showSources(page());
+    const add = buttonNamed(part(page()), '+ Add material') as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    const reason = part(page()).querySelectorAll('.reason');
+    expect(texts(reason)).toEqual(['Closed project']);
+    expect(add.getAttribute('aria-describedby')).toBe(reason[0].id);
+    // Reading and searching stay open in a closed project.
+    expect(searchField(page()).disabled).toBe(false);
+    expect(codeButton(page(), 'S1').disabled).toBe(false);
+  });
+
+  it('says there are no sources yet, with no search or chips, and still offers "+ Add material"', async () => {
+    const { store, project, page, open } = await app();
+    await oneFree(store, project);
+    await open();
+    await click(page().querySelector('.seg') as HTMLElement, 'Sources (0)');
+
+    expect(text(part(page()).querySelector('.sources-results'))).toBe('No sources yet.');
+    expect((part(page()).querySelector('.row') as HTMLElement).hidden).toBe(true);
+    expect(buttonNamed(part(page()), '+ Add material')?.disabled).toBe(false);
   });
 });
 

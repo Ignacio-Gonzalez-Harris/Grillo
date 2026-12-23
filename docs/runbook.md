@@ -676,8 +676,21 @@ Its title row reads "Map" with two segments,
     building, this card shows too, since their agent does not run here.
   - Once the first tickets exist and the agent is quiet, the Overview shows. The page also reads GitHub again whenever
     an agent starts, goes quiet (its tab's dot) or stops.
-- **Sources** lists every source with its code, kind, who, the day and where; **Open** shows its full text. A source
-  code pressed on Tickets opens the Map on Sources with that source open.
+- **Sources** lists every source in a table: Code, What (its name and kind), From, When and Used by (how many recorded
+  answers name it, read from GitHub only while Sources shows; "Not read" with the reason above the table when that read
+  is refused). Above it, a search over the full text of every source (plain words, upper and lower case alike: every
+  character is looked for as typed) and one chip per kind with its count; several chips show the sources of any of
+  those kinds. A search shows "Showing 3 of 7 · “cancel” found in 8 places", each hit with its number of places and
+  the first one marked, and **Clear the search**; no hit says "No source contains “…”" and offers **Clear the
+  search**. Both run in the window on the sources already read.
+  - A code or a name opens the source in a side panel as tall as the window, the list behind it with its row marked:
+    kind, date and how many answers use it; From, When and Where; "Used by N answers in M tickets", each ticket a link
+    to it on Tickets; the full text with **Find in this text** (filled in with the list's search) and **Copy the text**.
+    The panel's × and Escape close it, and the focus goes back to the source's code in the list. Leaving Sources
+    closes it.
+  - **+ Add material** under the table opens the same add-material page as the agents row; in a closed project it
+    stays, greyed, with the reason "Closed project".
+  - A source code pressed on Tickets opens the Map on Sources with that source open in the panel.
 - **A closed project:** the banner under the header is the only place that says so. The Map shows how the project
   stood when it was closed, with days as dates, and an **Open the PRD** button in the title row. The fog and Out of
   scope buttons keep their place, greyed, with one reason line: "Closed project. Reopen it to make changes."
