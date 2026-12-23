@@ -157,7 +157,7 @@ const describedBy = (control: Element) => text(document.getElementById(control.g
 const titleRow = (content: HTMLElement) => content.querySelector('.prd-view > .page-title') as HTMLElement;
 const doc = (content: HTMLElement) => content.querySelector('article.prd-doc') as HTMLElement;
 const panel = (content: HTMLElement) => content.querySelector('aside.prd-suggest') as HTMLElement | null;
-const box = (content: HTMLElement) => (panel(content) as HTMLElement).querySelector('textarea') as HTMLTextAreaElement;
+const box = (content: HTMLElement) => (panel(content) as HTMLElement).querySelector('.prd-suggest-box textarea') as HTMLTextAreaElement;
 /** What an element shows, one part per child it shows, as a reader takes them in. */
 const lines = (el: Element | null) => [...(el?.children ?? [])].filter((part) => part.getAttribute('aria-hidden') !== 'true').map(text).join(' | ');
 const quoteShown = (content: HTMLElement) => lines((panel(content) as HTMLElement).querySelector('.prd-quoted'));
@@ -171,7 +171,7 @@ const statementBlock = (content: HTMLElement, words: string) =>
 
 async function send(content: HTMLElement, words?: string): Promise<void> {
   if (words !== undefined) box(content).value = words;
-  await click((panel(content) as HTMLElement).querySelector('form') as HTMLElement, 'Send');
+  await click((panel(content) as HTMLElement).querySelector('.prd-suggest-box form') as HTMLElement, 'Send');
 }
 
 /** Selects the first `length` characters of a statement's words, as a member drags over them, and lets go. */
