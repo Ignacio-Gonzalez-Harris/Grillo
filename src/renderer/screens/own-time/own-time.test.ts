@@ -1848,6 +1848,19 @@ describe("own-time answering: I can't answer this", () => {
     );
   });
 
+  it('passes over questions behind my own note when it moves the cursor: on opening, after an answer and after a note', async () => {
+    const { store, ticket, content, code, open } = await app();
+    await store.setQuestionNote(ticket.id, code(1), NOTE);
+    await open();
+    expect(document.activeElement).toBe(answerField(content(), code(2)));
+
+    await answer(content(), code(2), 'Sample answer 2.');
+    expect(document.activeElement).toBe(answerField(content(), code(3)));
+
+    await writeNote(content(), code(3), 'Sample note on question 3.');
+    expect(document.activeElement).toBe(buttonNamed(footer(content()), 'Send to someone…'));
+  });
+
   it('keeps the ticket with the colleague who took it between the hand-back and the send, and says so', async () => {
     const { store, ticket, content, code, open } = await app();
     benJoins(store);

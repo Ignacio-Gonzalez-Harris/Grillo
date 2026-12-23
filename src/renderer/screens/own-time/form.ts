@@ -525,7 +525,8 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
   function nextOpen(q: Question | null): Question | null {
     const start = q === null ? 0 : q.index;
     const order = [...questions.slice(start), ...questions.slice(0, start)];
-    return order.find((candidate) => candidate !== q && !candidate.answered) ?? null;
+    // A question behind my own note has no box: it waits for someone else, so the cursor passes over it.
+    return order.find((candidate) => candidate !== q && !candidate.answered && !needsSomeoneElse(candidate)) ?? null;
   }
 
   function mainButton(): HTMLButtonElement {
