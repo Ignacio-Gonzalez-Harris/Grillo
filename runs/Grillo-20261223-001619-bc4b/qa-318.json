@@ -1,0 +1,56 @@
+{
+  "run_id": "Grillo-20261223-001619-bc4b",
+  "issue": 318,
+  "title": "Sources as a part of the Map: search the text, filter by kind, read in a side panel",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 435,
+  "merged_at": "2026-12-23T00:39:29Z",
+  "merge_commit": "e84933d3cd9656fda388ca48ee0f5bf455c09c0e",
+  "seam": "src/renderer/screens/map/",
+  "story": "The Map's Sources part now has a search over the full text of every source, one chip per kind with its count, and a table with Code, What, From, When and Used by. Pressing a source's code or name opens it in a side panel as tall as the window, with the list still behind it. The panel shows what the source is, the tickets whose answers use it (each a link to Tickets), and the full text with 'Find in this text' and 'Copy the text'. This replaces the old plain table with its 'Open' button and the glass box that took over the page. '+ Add material' now sits under the table, and a source code pressed on Tickets opens this panel.",
+  "checks": [
+    {
+      "key": "map/sources-search",
+      "criterion": "Searching a word lists only sources whose text holds it, with the number of places and the first one shown.",
+      "steps": "With the in-memory store, create a made-up project with at least three sources whose texts differ. Open Map, press 'Sources (n)', and type a word that only some source texts contain, in a different case from how it is written there.",
+      "expected": "Only the sources holding the word are listed. Each shows 'N places · “…”' with the word marked. The line under the chips reads 'Showing X of N · “word” found in M places', and 'Clear the search' appears beside the field."
+    },
+    {
+      "key": "map/sources-nothing-found",
+      "criterion": "A search with no hit says what was searched and offers the way back to the full list.",
+      "steps": "On Map > Sources, type a word that no source contains, such as 'refund'. Then press 'Clear the search' in the box that appears.",
+      "expected": "The box says 'No source contains “refund”' and 'Grillo looked through the full text of all N sources…', and the line under the chips reads 'Showing 0 of N'. After 'Clear the search' the full list is back, the field is empty, and the cursor is in it."
+    },
+    {
+      "key": "map/sources-kind-chips",
+      "criterion": "Chips per kind with counts filter the list.",
+      "steps": "On Map > Sources, press 'Meetings (n)', then press it again.",
+      "expected": "With the chip pressed, only meeting sources are listed and the line reads 'Showing x of N'. Pressed again, every source is back and the line reads 'Showing all N'."
+    },
+    {
+      "key": "map/source-panel-close",
+      "criterion": "The side panel closes with its own button and with Escape, and the focus returns to the row it was opened from.",
+      "steps": "On Map > Sources, use the keyboard to focus a source's code and press Enter. Press Escape. Press Enter again, Tab to the × and press Enter.",
+      "expected": "The panel fills the window's height and the source's row is marked. Each way of closing removes the panel and puts the focus back on that source's code in the list."
+    },
+    {
+      "key": "map/source-used-by",
+      "criterion": "Each 'Used by' entry names a ticket and opens it on Tickets.",
+      "steps": "Open a source that recorded answers use, then press a ticket title under 'Used by N answers in M tickets'.",
+      "expected": "Tickets opens on that ticket, and the panel is gone."
+    },
+    {
+      "key": "map/source-from-tickets",
+      "criterion": "Opening the Map with a source's code shows the Sources part with that source open.",
+      "steps": "On Tickets, open a ticket with an answer that has a source, and press the answer's source code chip (such as S2).",
+      "expected": "The Map opens with 'Sources (n)' pressed and that source open in the side panel."
+    },
+    {
+      "key": "map/sources-add-material-closed",
+      "criterion": "In a closed project '+ Add material' stays, greyed, with the reason.",
+      "steps": "Press '+ Add material' under the sources table in an open project. Then close the project, open Map > Sources, and look at '+ Add material'.",
+      "expected": "In the open project, the add-material page opens. In the closed project the button is greyed with 'Closed project' under it, while searching and opening sources still work."
+    }
+  ],
+  "no_qa_reason": null
+}

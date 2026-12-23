@@ -1,0 +1,40 @@
+{
+  "run_id": "Grillo-20261223-001619-bc4b",
+  "issue": 318,
+  "title": "Sources as a part of the Map: search the text, filter by kind, read in a side panel",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-23T00:16:19Z",
+  "finished_at": "2026-12-23T00:39:37Z",
+  "outcome": "merged",
+  "pr": 435,
+  "summary": "The Map's Sources part searches the full text of every source (plain, case-insensitive, with places counted and the first shown), filters by kind with counted chips, and opens a source in a full-height side panel showing what it is, the tickets whose answers use it (each opening Tickets) and the full text with Find and Copy; a source code pressed on Tickets opens that panel; '+ Add material' sits under the table.",
+  "agents": [
+    {
+      "name": "dev-318",
+      "model": "opus",
+      "tokens_total": 283793,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-318-r1",
+      "model": "opus",
+      "tokens_total": 162479,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1127,
+    "review_seconds": 263,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [
+    "A button's own style overrode the hidden attribute; the test browser ignores styles, so only the app trial caught 'Clear the search' showing with nothing typed."
+  ],
+  "lessons_learned": [],
+  "deferred": []
+}
