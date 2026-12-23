@@ -1289,6 +1289,51 @@ describe('own-time answering: with a grilling agent', () => {
     expect(marked()).toEqual(['Tickets']);
   });
 
+  it('shows the agent again once its outcome was seen: the agent may go on, for example with the PRD writer', async () => {
+    const { store, ticket, grillo, content, code, open } = await app();
+    await answerAll(store, ticket, code);
+    await open();
+    await click(content(), 'Interview');
+    const [agentId] = await runningIds(grillo);
+    await click(panel(content()) as HTMLElement, 'Finish ticket');
+    await enterPressed();
+    await store.createDecision(ticket.id, { text: 'Sample decision.', gist: 'Sample gist.', sources: [], via: null });
+    await store.closeTicket(ticket.id);
+    await reopenAgentPage(agentId);
+    expect(text(outcome(content()).querySelector('h3'))).toBe('Ticket finished');
+
+    for (const _visit of [1, 2]) {
+      await reopenAgentPage(agentId);
+      expect(content().querySelector('.agent-tab .agent-terminal')).not.toBeNull();
+      expect(outcome(content())).toBeNull();
+      expect(visibleButtons(pageHead())).toContain('Close agent');
+      expect(tab(content()).querySelector('.own-time-head .loading-line')).toBeNull();
+      expect(buttonNamed(panel(content()) as HTMLElement, 'Finish ticket')?.disabled).toBe(true);
+    }
+  });
+
+  it('shows no stale outcome on the agent’s page when the ticket it handed back was taken again and finished in the form', async () => {
+    const { store, ticket, grillo, content, code, open } = await app();
+    await open();
+    await click(content(), 'Interview');
+    const [agentId] = await runningIds(grillo);
+    await click(panel(content()) as HTMLElement, 'Hand back with 3 open questions');
+    await enterPressed();
+    // The person leaves the agent's page; the agent releases the ticket meanwhile.
+    shell?.navigate('map', { project: PROJECT });
+    await store.releaseTicket(ticket.id);
+    await idle();
+
+    shell?.navigate('own-time', { project: PROJECT, ticket: String(ticket.id.number), way: 'form' });
+    await idle();
+    await answerAll(store, ticket, code);
+    await store.closeTicket(ticket.id);
+    await reopenAgentPage(agentId);
+
+    expect(outcome(content())).toBeNull();
+    expect(content().querySelector('.agent-tab .agent-terminal')).not.toBeNull();
+  });
+
   it('Hand back types done and, once the agent released the ticket, shows the handed-back card', async () => {
     const { store, ticket, grillo, ptys, content, open } = await app();
     await open();
@@ -1366,7 +1411,29 @@ describe('own-time answering: with a grilling agent', () => {
     expect(text(outcome(content()).querySelector('p'))).toBe(FINISHED_LINE);
   });
 
-  it('finish without the agent closes nothing a second time when the agent closed the ticket just before it was stopped', async () => {
+  it('shows the outcome as soon as the agent closed the ticket, even while it keeps working, and never offers to stop it', async () => {
+    const { store, ticket, ptys, content, code, open } = await app();
+    await answerAll(store, ticket, code);
+    await open();
+    await click(content(), 'Interview');
+    vi.useFakeTimers();
+    buttonNamed(panel(content()) as HTMLElement, 'Finish ticket')?.click();
+    await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS * 2);
+    expect(ptys[0].written).toEqual(['done', '\r']);
+
+    // The agent closes the ticket within two seconds and goes straight on (with the PRD writer), never quiet.
+    const busy = setInterval(() => ptys[0].print('Writing the sample PRD…\r\n'), 500);
+    await store.createDecision(ticket.id, { text: 'Sample decision.', gist: 'Sample gist.', sources: [], via: null });
+    await store.closeTicket(ticket.id);
+    await vi.advanceTimersByTimeAsync(SLOW_FINISH_MS + ENTER_AFTER_QUIET_MS * 2);
+    clearInterval(busy);
+
+    expect(text(outcome(content()).querySelector('p'))).toBe(FINISHED_LINE);
+    expect(document.querySelector('.own-time-head .banner')).toBeNull();
+    expect(ptys[0].killed).toBe(false);
+  });
+
+  it('finish without the agent leaves alone an agent that closed the ticket just before the press, and closes nothing again', async () => {
     const { store, ticket, ptys, content, code, open } = await app();
     await answerAll(store, ticket, code);
     await open();
@@ -1381,6 +1448,35 @@ describe('own-time answering: with a grilling agent', () => {
     await store.closeTicket(ticket.id);
     buttonNamed(tab(content()), 'Finish without the agent')?.click();
     for (let i = 0; i < 20; i++) await vi.advanceTimersByTimeAsync(10);
+
+    expect(ptys[0].killed).toBe(false);
+    expect(closes).toHaveBeenCalledTimes(1);
+    expect(await store.listDecisions(ticket.id)).toHaveLength(1);
+    expect(text(outcome(content()).querySelector('p'))).toBe(FINISHED_LINE);
+  });
+
+  it('finish without the agent closes nothing a second time when the agent closed the ticket while it was being stopped', async () => {
+    const { store, ticket, ptys, content, code, open } = await app();
+    await answerAll(store, ticket, code);
+    await open();
+    await click(content(), 'Interview');
+    const closes = vi.spyOn(store, 'closeTicket');
+    vi.useFakeTimers();
+    buttonNamed(panel(content()) as HTMLElement, 'Finish ticket')?.click();
+    await vi.advanceTimersByTimeAsync(SLOW_FINISH_MS + ENTER_AFTER_QUIET_MS * 2);
+
+    // The agent's close lands while Grillo stops it.
+    const kill = ptys[0].kill.bind(ptys[0]);
+    let closing: Promise<void> = Promise.resolve();
+    vi.spyOn(ptys[0], 'kill').mockImplementation(() => {
+      closing = store
+        .createDecision(ticket.id, { text: 'Sample decision.', gist: 'Sample gist.', sources: [], via: null })
+        .then(() => store.closeTicket(ticket.id));
+      kill();
+    });
+    buttonNamed(tab(content()), 'Finish without the agent')?.click();
+    for (let i = 0; i < 20; i++) await vi.advanceTimersByTimeAsync(10);
+    await closing;
 
     expect(ptys[0].killed).toBe(true);
     expect(closes).toHaveBeenCalledTimes(1);

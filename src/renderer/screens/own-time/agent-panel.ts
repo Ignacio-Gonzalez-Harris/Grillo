@@ -31,6 +31,8 @@ export const OWN_TIME_SCREEN = 'own-time';
 export const OWN_TIME_PANEL_PRIORITY = 10;
 /** How long Finishing waits for the agent before it offers to settle the ticket without it. */
 export const SLOW_FINISH_MS = 60_000;
+/** How often the ticket is read while the agent finishes or hands it back, so its end shows even while it keeps working. */
+const FINISH_CHECK_MS = 10_000;
 
 const TICKETS_SCREEN = 'tickets';
 const TRANSCRIPT_FILES = '.txt,.md,.vtt,.srt,text/plain';
@@ -54,6 +56,8 @@ const LEAVING_REASONS: Record<Leaving, string> = {
   finish: 'Already finishing. This usually takes under a minute.',
   'hand-back': 'Already handing back. This usually takes under a minute.',
 };
+/** Why the footer stays blocked once the ticket has ended. */
+const SETTLED_REASON = 'This ticket is no longer with this agent.';
 
 const plural = (count: number, one: string, many: string): string => (count === 1 ? one : many);
 
@@ -82,8 +86,12 @@ export function ownTimePanels({ agents }: OwnTimePanelOptions): TabPanel[] {
       let leaving: Leaving | null = null;
       let slow = false;
       let slowTimer: ReturnType<typeof setTimeout> | undefined;
-      /** The agent ended the ticket while its page was not on screen: the outcome opens when it is shown again. */
-      let ended: DoneResult | null = null;
+      let checkTimer: ReturnType<typeof setInterval> | undefined;
+      /**
+       * The ticket ended and this page is done with it: its outcome was handed over, or the person took the ticket again.
+       * From then on the page shows the agent as it goes on (the PRD writer, say) and never the outcome again.
+       */
+      let settled = false;
       /** What the transcript box held when its send failed, so it opens with it again. */
       let transcript = '';
       let busy = false;
@@ -144,6 +152,7 @@ export function ownTimePanels({ agents }: OwnTimePanelOptions): TabPanel[] {
 
       /** "Finishing…", and after a minute the way to settle the ticket without the agent. */
       function progressParts(): HTMLElement[] {
+        if (settled) return [];
         if (leaving === 'hand-back') return [loadingLine(HANDING_BACK)];
         if (leaving !== 'finish') return [];
         if (!slow) return [loadingLine(FINISHING)];
@@ -201,7 +210,7 @@ export function ownTimePanels({ agents }: OwnTimePanelOptions): TabPanel[] {
         handBack.disabled = busy || leaving !== null;
         finish.disabled = busy || leaving !== null;
         openTranscript.disabled = busy || leaving !== null;
-        const reason = leaving === null ? null : LEAVING_REASONS[leaving];
+        const reason = leaving === null ? null : settled ? SETTLED_REASON : LEAVING_REASONS[leaving];
         setNote(handBackNote, reason ?? 'Anyone can take it. Your answers stay.', reason !== null);
         setNote(finishNote, reason ?? 'Settles the ticket and puts its decision on the map.', reason !== null);
       }
@@ -235,16 +244,32 @@ export function ownTimePanels({ agents }: OwnTimePanelOptions): TabPanel[] {
           await sendDone(grillo, agent.id);
           agents.markDone(agent.id);
           leaving = how;
+          watchTicket();
           if (how === 'finish') waitForFinish();
           return null;
         });
       }
 
+      /** The ticket is read every few seconds until it ends: an agent that goes straight on is never quiet. */
+      function watchTicket(): void {
+        clearInterval(checkTimer);
+        checkTimer = setInterval(() => void refresh(), FINISH_CHECK_MS);
+      }
+
+      function stopWatching(): void {
+        clearInterval(checkTimer);
+        clearTimeout(slowTimer);
+      }
+
+      /** After a minute the ticket is read first: one that has ended shows its outcome, never the offer to stop the agent. */
       function waitForFinish(): void {
         clearTimeout(slowTimer);
         slowTimer = setTimeout(() => {
-          slow = true;
-          draw();
+          void refresh().then(() => {
+            if (disposed || settled || leaving === null || view === null || endedAs(view) !== null) return;
+            slow = true;
+            draw();
+          });
         }, SLOW_FINISH_MS);
       }
 
@@ -257,7 +282,7 @@ export function ownTimePanels({ agents }: OwnTimePanelOptions): TabPanel[] {
       /** The answering page stops the agent and settles the ticket through the store; this page then closes with the agent. */
       function finishWithoutAgent(): void {
         if (ticket === undefined) return;
-        clearTimeout(slowTimer);
+        stopWatching();
         agents.handOver(ticket, { kind: 'finish-without-agent', agentId: agent.id });
         shell.navigate(OWN_TIME_SCREEN, { project: ticket.project, ticket: String(ticket.number) });
       }
@@ -267,12 +292,14 @@ export function ownTimePanels({ agents }: OwnTimePanelOptions): TabPanel[] {
         shell.navigate(OWN_TIME_SCREEN, { project: on.ticket.id.project, ticket: String(on.ticket.id.number), change: code });
       }
 
-      /** The agent closed or released the ticket: the answering page shows the outcome card, once this page is on screen. */
+      /**
+       * The agent closed or released the ticket: the answering page shows the outcome card, once, as soon as this page is
+       * on screen (it is read again when it comes back). After that the page shows the agent, which may go on.
+       */
       function showEnded(result: DoneResult): void {
-        ended = result;
+        stopWatching();
         if (ticket === undefined || !container.isConnected) return;
-        ended = null;
-        clearTimeout(slowTimer);
+        settled = true;
         // The agent has finished the ticket: it no longer answers it, though its page stays open.
         agents.forget(agent.id);
         agents.handOver(ticket, { kind: 'outcome', result });
@@ -288,7 +315,12 @@ export function ownTimePanels({ agents }: OwnTimePanelOptions): TabPanel[] {
           loadError = messageOf(error);
         }
         if (disposed) return;
-        const result = leaving !== null && view !== null ? endedAs(view) : null;
+        // The person took the ticket again (it was forgotten as this agent's): its end is no longer this page's to show.
+        if (leaving !== null && !settled && agents.ticketOf(agent.id) === undefined) {
+          settled = true;
+          stopWatching();
+        }
+        const result = leaving !== null && !settled && view !== null ? endedAs(view) : null;
         if (result !== null) {
           showEnded(result);
           return;
@@ -392,13 +424,12 @@ export function ownTimePanels({ agents }: OwnTimePanelOptions): TabPanel[] {
         shown() {
           if (ticket === undefined) return;
           shell.showProject(ticket.project);
-          if (ended !== null) showEnded(ended);
-          else void refresh();
+          void refresh();
         },
         dispose() {
           // The agent stopped: its ticket stays remembered, so the panels come back if it is started again.
           disposed = true;
-          clearTimeout(slowTimer);
+          stopWatching();
           stopAgents();
           stopTabs();
         },

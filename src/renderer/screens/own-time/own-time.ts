@@ -552,6 +552,13 @@ export function mountOwnTime(container: HTMLElement, params: ScreenParams, deps:
   async function finishWithoutAgent(ticket: TicketId, agentId: AgentId): Promise<void> {
     set({ name: 'loading', text: FINISHING_WITHOUT_AGENT });
     try {
+      // An agent that has already ended the ticket is left alone: it may be writing the PRD.
+      if (await showEndedOutcome(ticket, agentId)) return;
+    } catch (error) {
+      set({ name: 'failed', error });
+      return;
+    }
+    try {
       await grillo.invoke('agents:stop', { id: agentId });
     } catch (error) {
       actionError = `Grillo could not stop the agent, so it did not finish the ticket: ${messageOf(error)}`;
@@ -560,13 +567,22 @@ export function mountOwnTime(container: HTMLElement, params: ScreenParams, deps:
     }
     agents.forget(agentId);
     try {
-      const view = await readTicketView(store, ticket);
-      if (view.ticket.state === 'closed') await showOutcome({ outcome: 'closed', mapDone: false, view }, NO_PRD);
-      else if (view.ticket.assignee === null) await showOutcome({ outcome: 'released', view }, NO_PRD);
-      else await finishThroughStore(ticket);
+      // The agent may have closed it while it was being stopped: it is never closed a second time.
+      if (!(await showEndedOutcome(ticket, agentId))) await finishThroughStore(ticket);
     } catch (error) {
       set({ name: 'failed', error });
     }
+  }
+
+  /** Shows the outcome of a ticket the agent closed or released, and says whether it had; the agent then stops counting. */
+  async function showEndedOutcome(ticket: TicketId, agentId: AgentId): Promise<boolean> {
+    const view = await readTicketView(store, ticket);
+    const ended: DoneResult | null =
+      view.ticket.state === 'closed' ? { outcome: 'closed', mapDone: false, view } : view.ticket.assignee === null ? { outcome: 'released', view } : null;
+    if (ended === null) return false;
+    agents.forget(agentId);
+    await showOutcome(ended, NO_PRD);
+    return true;
   }
 
   function unavailable(view: TicketView): Phase | null {
