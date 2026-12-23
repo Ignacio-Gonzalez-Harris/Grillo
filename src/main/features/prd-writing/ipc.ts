@@ -1,6 +1,6 @@
 import type { FeatureContext } from '../../app/features';
 import { observeAgentList } from '../agents/ipc';
-import type { AgentId } from '../../../shared/agents';
+import { isRunning, type AgentId } from '../../../shared/agents';
 import { createPrdWritingFeature } from './prd-writing';
 
 /**
@@ -12,7 +12,7 @@ export function register({ ipc }: FeatureContext): void {
   let running: AgentId[] = [];
   const feature = createPrdWritingFeature({ ipc, runningTabs: () => running });
   observeAgentList((list) => {
-    running = list.map((agent) => agent.id);
+    running = list.filter(isRunning).map((agent) => agent.id);
     void feature.check();
   });
   feature.start();
