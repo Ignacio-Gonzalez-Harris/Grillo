@@ -59,6 +59,8 @@
 .map-screen .seg button[aria-pressed="true"] { background: var(--color-glass-fill-strong-fallback); color: var(--color-text); font-weight: var(--font-weight-strong); box-shadow: 0 var(--border-width) var(--space-1) var(--color-glass-shadow); }
 
 /* ---------- Sources: the list, its search and its chips ---------- */
+/* "Clear the search" with nothing searched, and the search and chips of a project with no source: a button's or a row's own display must not show them. */
+.map-screen .sources-part [hidden] { display: none; }
 .map-screen button.code-chip { border: 0; cursor: pointer; }
 .map-screen .sources-part .hit { overflow-wrap: anywhere; }
 /* A search hit: accent, never amber (amber is kept for "needs your attention"). */
