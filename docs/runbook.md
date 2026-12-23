@@ -1666,9 +1666,13 @@ Grillo cannot check, a warning says to write as if anyone could.
   together. **Continue later** types nothing: the agent keeps waiting and you are back on your tickets. **Finish
   ticket** and **Hand back** type `done` (refused with the reason while a numbered list shows; Grillo never presses
   Esc for you): the agent closes or releases the ticket and starts the PRD writer itself, the page shows
-  "Finishing…", and the outcome card once the ticket is closed. After a minute, "This is taking longer than usual."
-  offers **Keep waiting** and **Finish without the agent**, which stops the agent first and then settles the ticket
-  as the form does; a ticket the agent closed meanwhile is not closed again. The form's Finish ticket and Hand back
+  "Finishing…", and the outcome card as soon as the ticket is closed or released (Grillo reads it every ten seconds,
+  even while the agent keeps working). After a minute with the ticket still open, "This is taking longer than usual."
+  offers **Keep waiting** and **Finish without the agent**. That reads the ticket first: one the agent has already
+  closed or released only shows its outcome and leaves the agent running (it may be writing the PRD). Otherwise it
+  stops the agent, then settles the ticket as the form does; a ticket the agent closed while it was being stopped is
+  not closed again. Once the outcome has shown, the agent's page shows the agent again (its terminal and **Close
+  agent**) for as long as it runs, with the footer blocked. The form's Finish ticket and Hand back
   also only type `done` while the agent it started for that ticket is still answering it, so the ticket is never
   closed twice. An agent that was sent `done` stops counting once its outcome shows or once you take the ticket back:
   the form then closes or releases it itself, and Interview starts a new agent.

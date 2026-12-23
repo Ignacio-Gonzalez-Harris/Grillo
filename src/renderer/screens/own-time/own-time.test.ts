@@ -1425,7 +1425,8 @@ describe('own-time answering: with a grilling agent', () => {
     const busy = setInterval(() => ptys[0].print('Writing the sample PRD…\r\n'), 500);
     await store.createDecision(ticket.id, { text: 'Sample decision.', gist: 'Sample gist.', sources: [], via: null });
     await store.closeTicket(ticket.id);
-    await vi.advanceTimersByTimeAsync(SLOW_FINISH_MS + ENTER_AFTER_QUIET_MS * 2);
+    // The ticket is read every ten seconds: its end shows long before the minute of the slow banner.
+    await vi.advanceTimersByTimeAsync(11_000);
     clearInterval(busy);
 
     expect(text(outcome(content()).querySelector('p'))).toBe(FINISHED_LINE);
