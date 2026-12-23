@@ -1302,7 +1302,7 @@ describe('own-time answering: with a grilling agent', () => {
     await reopenAgentPage(agentId);
     expect(text(outcome(content()).querySelector('h3'))).toBe('Ticket finished');
 
-    for (const _visit of [1, 2]) {
+    for (let visit = 0; visit < 2; visit++) {
       await reopenAgentPage(agentId);
       expect(content().querySelector('.agent-tab .agent-terminal')).not.toBeNull();
       expect(outcome(content())).toBeNull();
@@ -1467,7 +1467,7 @@ describe('own-time answering: with a grilling agent', () => {
 
     // The agent's close lands while Grillo stops it.
     const kill = ptys[0].kill.bind(ptys[0]);
-    let closing: Promise<void> = Promise.resolve();
+    let closing: Promise<unknown> = Promise.resolve();
     vi.spyOn(ptys[0], 'kill').mockImplementation(() => {
       closing = store
         .createDecision(ticket.id, { text: 'Sample decision.', gist: 'Sample gist.', sources: [], via: null })
