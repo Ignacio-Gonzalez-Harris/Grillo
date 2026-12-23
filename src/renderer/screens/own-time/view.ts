@@ -1,10 +1,8 @@
 /**
  * The parts the own-time screen and the agent tab's own-time panel share, with the prototype's class names
- * (styled by own-time.css): the ticket's heading row, the question rows, the notes and the Done outcomes.
+ * (styled by own-time.css): the notes, the refusal words and the domain tags.
  */
-import { badge, list } from '../../theme/components';
 import type { Ticket } from '../../../main/store/types';
-import type { QuestionView, TicketView } from './ticket';
 
 export type Content = Node | string;
 
@@ -47,71 +45,3 @@ export function domainTags(ticket: Ticket): HTMLElement[] {
   return ticket.domains.map((domain) => el('span', `tag ${tagColour(domain)}`, [domain]));
 }
 
-export type AnswerWith = 'agent' | 'form';
-
-/** "With a grilling agent" or "In a form"; pressing the other one calls `onChoose`. */
-function answerWith(current: AnswerWith, onChoose: (choice: AnswerWith) => void): HTMLElement {
-  const group = el('div', 'seg');
-  group.setAttribute('role', 'group');
-  group.setAttribute('aria-label', 'Answer with');
-  const choices: Array<[AnswerWith, string]> = [
-    ['agent', 'With a grilling agent'],
-    ['form', 'In a form'],
-  ];
-  for (const [choice, label] of choices) {
-    const option = el('button', '', [label]);
-    option.type = 'button';
-    option.setAttribute('aria-pressed', String(choice === current));
-    option.addEventListener('click', () => {
-      if (choice !== current) onChoose(choice);
-    });
-    group.append(option);
-  }
-  return group;
-}
-
-/** The ticket's title, its domains, "Taken by you" and the choice of how to answer. */
-export function headingRow(view: TicketView, current: AnswerWith, onChoose: (choice: AnswerWith) => void): HTMLElement {
-  return el('div', 'row', [
-    el('h3', 'm0', [view.ticket.title]),
-    ...domainTags(view.ticket),
-    badge('Taken by you', 'warn'),
-    el('span', 'spacer'),
-    answerWith(current, onChoose),
-  ]);
-}
-
-export function answeredBadge(question: QuestionView): HTMLElement {
-  return question.answered ? badge('Answered', 'ok') : badge('Open');
-}
-
-/** One row per question: its code and text, and whether it is answered. */
-export function questionRows(questions: readonly QuestionView[]): HTMLUListElement {
-  const rows = list(
-    questions.map((question) => {
-      const row = document.createDocumentFragment();
-      row.append(el('span', '', [`${question.code} ${question.text}`]), answeredBadge(question));
-      return row;
-    }),
-  );
-  rows.classList.add('small');
-  return rows;
-}
-
-function openCount(questions: readonly QuestionView[]): number {
-  return questions.filter((question) => !question.answered).length;
-}
-
-/** Done with open questions: the ticket is back in the pool, its open questions visible to everyone. */
-export function releasedOutcome(view: TicketView): HTMLElement[] {
-  const open = openCount(view.questions);
-  const still = open === 1 ? '1 question is still open' : `${open} questions are still open`;
-  const rows = questionRows(view.questions);
-  rows.classList.add('card');
-  return [note(`${view.ticket.title} is back in the pool, unlocked. ${still} and visible to everyone.`, 'warn'), rows];
-}
-
-/** Done, all answered: the ticket is closed with its decision, whose gist line is on the map. */
-export function closedOutcome(view: TicketView): HTMLElement {
-  return note(`All questions answered. ${view.ticket.title} is closed, and its decision is on the map.`, 'ok');
-}

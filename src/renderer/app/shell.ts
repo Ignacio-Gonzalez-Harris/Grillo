@@ -33,6 +33,7 @@ import {
   type HeaderRequest,
   type HeaderVariant,
   type PageTitleParts,
+  type ProjectNavItem,
   type ScreenModule,
   type ScreenParams,
   type ScreenRegistry,
@@ -143,6 +144,8 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   /** What the open screen added to its page title row, since it was opened; counted so that each change draws it again. */
   let titleParts: PageTitleParts | null = null;
   let titlePartsSet = 0;
+  /** The navigation item the open screen marked as its place (`markNavItem`); null leaves the screen's own. */
+  let navItemMarked: ProjectNavItem | null = null;
   let disposed = false;
   /** The calm panel of a later start, while it stands in the content area before the first screen. */
   let startPanel: StartPanel | null = null;
@@ -335,6 +338,11 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
         titlePartsSet += 1;
         drawPageTitle();
       },
+      markNavItem(item) {
+        if (opened !== openedScreens || disposed || item === navItemMarked) return;
+        navItemMarked = isProjectPage(item ?? undefined) ? item : null;
+        drawNavRow();
+      },
       continueStart() {
         if (opened !== openedScreens || opened !== failedStartSettings || disposed) return;
         failedStartSettings = null;
@@ -412,7 +420,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     const item = navItemOf(current.screenId, screens.get(current.screenId));
     navRow.render({
       shown: insideProject(),
-      current: isProjectPage(item) ? item : undefined,
+      current: navItemMarked ?? (isProjectPage(item) ? item : undefined),
       pills: project === null ? new Map() : navPills.of(project),
     });
   }
@@ -463,8 +471,8 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     const wanted = JSON.stringify([title, toProjects, titlePartsSet]);
     if (wanted === titleShown) return;
     titleShown = wanted;
-    const back = toProjects ? toProjectList() : undefined;
-    const { sub, actions } = titleParts ?? {};
+    const { sub, actions, back: ownBack } = titleParts ?? {};
+    const back = ownBack ?? (toProjects ? toProjectList() : undefined);
     pageHead.replaceChildren(...(drawsOwn ? [] : [pageTitle({ title, back, sub, actions: actions?.length ? actions : undefined })]));
   }
 
@@ -517,6 +525,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     headerRequest = null;
     titleParts = null;
     titlePartsSet += 1;
+    navItemMarked = null;
     ticketShown = undefined;
     if (screenId !== START_SCREEN) firstRun = false;
     awaitingFirstScreen = false;

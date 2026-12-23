@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { registerAgentChannels } from '../../../main/features/agents/channels';
 import { FakePty } from '../../../main/features/agents/fake-pty';
-import { ENTER_AFTER_QUIET_MS, WAITING_AFTER_MS } from '../../../main/features/agents/runtime';
+import { ENTER_AFTER_QUIET_MS, MENU_ON_SCREEN_SEND_REASON, WAITING_AFTER_MS } from '../../../main/features/agents/runtime';
 import { registerStoreIpc } from '../../../main/features/store/ipc';
 import { createMainIpc } from '../../../main/ipc/bridge';
 import { createFakeIpc } from '../../../main/ipc/fake-ipc';
@@ -20,6 +20,8 @@ import { FakeTerminalView } from '../../components/terminal/fake-terminal-view';
 import { createAgentTabs, type AgentTabs } from '../agent-tab/agent-tabs';
 import { registerTabPanels } from '../agent-tab/tab-panels';
 import { terminalPanel } from '../agent-tab/terminal-panel';
+import { ANSWER_WAY_KEY, type AnswerWay } from '../tickets/answer-way';
+import { SLOW_FINISH_MS } from './agent-panel';
 import * as ownTimeScreen from './index';
 import ownTimeTabPanels from './tab-panel';
 import { finishTicket, readTicketView } from './ticket';
@@ -54,7 +56,7 @@ const pageOpened = (id: string): ScreenModule => ({
  * The app as it runs, in process: the real agent channels (Claude Code played by fake terminals) and the in-memory
  * store behind the real store IPC, the shell with the agent tab (its own-time panel included) and this screen.
  */
-async function app(options: { claudeMissing?: boolean; now?: () => Date } = {}) {
+async function app(options: { claudeMissing?: boolean; now?: () => Date; answerWay?: AnswerWay | null } = {}) {
   const fake = createFakeIpc();
   const ipc = createMainIpc(fake.main, () => [fake.window]);
   const ptys: FakePty[] = [];
@@ -74,6 +76,9 @@ async function app(options: { claudeMissing?: boolean; now?: () => Date } = {}) 
   });
   const store: MemoryStore = createMemoryStore({ now: options.now ?? (() => NOW) });
   const settings = createMemorySettings();
+  // The way the person chose before: the form, unless a test asks for the interview or no choice yet (null).
+  const answerWay = options.answerWay === undefined ? 'form' : options.answerWay;
+  if (answerWay !== null) settings.set(ANSWER_WAY_KEY, answerWay);
   registerStoreIpc(ipc, store, settings);
 
   const bridge = createGrilloApi(fake.renderer);
@@ -116,7 +121,7 @@ async function app(options: { claudeMissing?: boolean; now?: () => Date } = {}) 
       tabs = createAgentTabs(shellContext, registerTabPanels({}, [terminal, ...ownTimeTabPanels]));
       return () => tabs?.dispose();
     },
-    mount: (el, params) => (tabs as AgentTabs).show(el, params['agentId'] ?? ''),
+    mount: (el, params, shellContext) => (tabs as AgentTabs).show(el, params['agentId'] ?? '', shellContext),
   };
   const root = document.createElement('div');
   document.body.append(root);
@@ -126,7 +131,7 @@ async function app(options: { claudeMissing?: boolean; now?: () => Date } = {}) 
       '/src/renderer/screens/agent-tab/index.ts': agentTabScreen,
       '/src/renderer/screens/own-time/index.ts': ownTimeScreen,
       // The pages the outcome card leads to, each saying how it was opened.
-      ...Object.fromEntries(['tickets', 'map', 'prd'].map((id) => [`/src/renderer/screens/${id}/index.ts`, pageOpened(id)])),
+      ...Object.fromEntries(['tickets', 'map', 'prd', 'settings'].map((id) => [`/src/renderer/screens/${id}/index.ts`, pageOpened(id)])),
     }),
   });
 
@@ -205,6 +210,8 @@ const unsavedOnLaptop = (settings: { get: <T>(key: string, fallback: T) => T }) 
 /** The one outcome card after Finish ticket or Hand back. */
 const outcome = (content: HTMLElement) => content.querySelector<HTMLElement>('.outcome[role="status"]') as HTMLElement;
 const FINISHED_LINE = 'All 3 questions are answered. “Sample ticket 4” is settled and its decision is on the map.';
+/** A question Claude Code asks as a numbered list, under its input box's rule. */
+const NUMBERED_LIST = `${'─'.repeat(40)}\r\n Which colour should the sample app use?\r\n ❯ 1. Red\r\n   2. Blue\r\n Enter to select · Esc to cancel`;
 
 describe('own-time answering: in a form', () => {
   it('takes a ticket in the pool and shows its title, the switch, its questions with their state, and its answers', async () => {
@@ -1135,10 +1142,24 @@ describe('own-time answering: reading what the store returns', () => {
 
 describe('own-time answering: with a grilling agent', () => {
   const panel = (content: HTMLElement) => content.querySelector<HTMLElement>('.agent-tab .own-time-panel');
-  /** The whole tab: the heading row sits in the slot above the body, the questions in the column on the right. */
+  /** The whole page of the agent: the card "About this ticket" above the terminal, the questions on its left. */
   const tab = (content: HTMLElement) => content.querySelector<HTMLElement>('.agent-tab') as HTMLElement;
+  /** The title row the shell draws above the agent's page. */
+  const pageHead = () => document.querySelector<HTMLElement>('.page-head') as HTMLElement;
+  const marked = () => [...document.querySelectorAll('nav.app-nav .nav-item[aria-current="page"]')].map((item) => item.firstChild?.textContent ?? '');
+  const visibleButtons = (scope: Element) => [...scope.querySelectorAll<HTMLButtonElement>('button')].filter(visible).map(text);
+  const runningIds = async (grillo: GrilloApi) => (await grillo.invoke('agents:list', undefined)).map(({ id }) => id);
+  /** The person comes back to the agent's page: it reads the ticket again. */
+  async function reopenAgentPage(agentId: string): Promise<void> {
+    shell?.navigate('map', { project: PROJECT });
+    shell?.navigate('agent-tab', { agentId });
+    await idle();
+  }
+  async function answerAll(store: MemoryStore, ticket: Ticket, code: (k: number) => string): Promise<void> {
+    for (const k of [1, 2, 3]) await store.createAnswer(ticket.id, answerFrom(code(k), 'Sample answer.'));
+  }
 
-  it('starts /grillo-answer <ticket> as a grilling agent in the project folder and opens its tab, questions and Done beside the terminal', async () => {
+  it('starts /grillo-answer <ticket> as a grilling agent in the project folder and opens its page, the ticket above the terminal and the questions on its left', async () => {
     const { store, ticket, starts, content, code, open } = await app();
     await store.createAnswer(ticket.id, answerFrom(code(1), 'Sample answer.'));
     await open();
@@ -1152,22 +1173,41 @@ describe('own-time answering: with a grilling agent', () => {
     const shown = panel(content()) as HTMLElement;
     expect(shown.hidden).toBe(false);
     expect(content().querySelector('.agent-tab .agent-tab-body .agent-terminal')).not.toBeNull();
-    expect(text(tab(content()).querySelector('.agent-tab-above .own-time-head h3'))).toBe('Sample ticket 4');
-    expect(text(tab(content()).querySelector('.agent-tab-above .own-time-head .seg [aria-pressed="true"]'))).toBe('With a grilling agent');
-    expect(texts(tab(content()).querySelectorAll('.agent-tab-aside .own-time-side .rows li'))).toEqual([
-      `${code(1)} ${QUESTIONS[0]}Answered`,
-      `${code(2)} ${QUESTIONS[1]}Open`,
-      `${code(3)} ${QUESTIONS[2]}Open`,
+    expect(text(pageHead().querySelector('h3'))).toBe('Interview · Sample ticket 4');
+    expect(text(pageHead().querySelector('.seg [aria-pressed="true"]'))).toBe('Interview');
+    expect(text(tab(content()).querySelector('.agent-tab-above .own-time-head summary'))).toBe('About this ticket');
+    expect(texts(tab(content()).querySelectorAll('.agent-tab-controls .own-time-side .q-list > li'))).toEqual([
+      `1. ${QUESTIONS[0]} Answered“Sample answer.”Recorded by you, 22 Oct 2026Change this answer`,
+      `2. ${QUESTIONS[1]} Now`,
+      `3. ${QUESTIONS[2]} To answer`,
     ]);
-    expect(buttonNamed(shown, 'Done')?.disabled).toBe(false);
+    // "Now" marks the first question still to answer: the agent reports no question in hand.
+    expect(text(shown.querySelector('.q-list > li[aria-current="step"]'))).toBe(`2. ${QUESTIONS[1]} Now`);
+    expect(buttonNamed(shown, 'Hand back with 2 open questions')?.disabled).toBe(false);
   });
 
-  it('opens the agent already answering the ticket instead of starting a second one, and In a form comes back', async () => {
+  it('keeps Tickets marked in the navigation row and offers ← My tickets while the interview agent’s page is open', async () => {
+    const { grillo, content, open } = await app();
+    await open();
+    await click(content(), 'Interview');
+    const [agentId] = await runningIds(grillo);
+
+    expect(marked()).toEqual(['Tickets']);
+    expect(visibleButtons(pageHead())).toEqual(['← My tickets', 'Interview', 'Form', 'Close agent']);
+    shell?.navigate('map', { project: PROJECT });
+    expect(marked()).toEqual(['Map']);
+    await reopenAgentPage(agentId);
+    expect(marked()).toEqual(['Tickets']);
+    await click(pageHead(), '← My tickets');
+    expect(text(content())).toBe(`Opened tickets ${JSON.stringify({ project: PROJECT, who: 'me' })}`);
+  });
+
+  it('opens the agent already answering the ticket instead of starting a second one, and Form comes back', async () => {
     const { starts, content, open } = await app();
     await open();
     await click(content(), 'Interview');
 
-    await click(tab(content()), 'In a form');
+    await click(pageHead(), 'Form');
     expect(content().querySelector('.own-time .question-card textarea')).not.toBeNull();
     await click(content(), 'Interview');
 
@@ -1175,11 +1215,25 @@ describe('own-time answering: with a grilling agent', () => {
     expect(panel(content())?.hidden).toBe(false);
   });
 
+  it('switching from the form to the interview and back loses no answer', async () => {
+    const { store, ticket, content, code, open } = await app();
+    await open();
+    const field = answerField(content(), code(1)) as HTMLTextAreaElement;
+    field.focus();
+    typeInto(field, 'Sample words typed before the switch.');
+
+    await click(content(), 'Interview');
+    await click(pageHead(), 'Form');
+
+    expect((await store.listAnswers(ticket.id)).map(({ question, text: words }) => [question, words])).toEqual([[code(1), 'Sample words typed before the switch.']]);
+    expect(text(cardFor(content(), code(1)).querySelector('.stack p'))).toBe('“Sample words typed before the switch.”');
+  });
+
   it('starts a new agent when the one answering the ticket has stopped, although it stays listed', async () => {
     const { starts, ptys, content, open } = await app();
     await open();
     await click(content(), 'Interview');
-    await click(tab(content()), 'In a form');
+    await click(pageHead(), 'Form');
 
     ptys[0].exit(1);
     await click(content(), 'Interview');
@@ -1188,42 +1242,175 @@ describe('own-time answering: with a grilling agent', () => {
     expect(ptys).toHaveLength(2);
   });
 
-  it('Done types done into the agent and leaves closing or releasing the ticket to it; the outcome shows once it has', async () => {
-    const { store, ticket, ptys, content, code, open } = await app();
+  it('offers Hand back or Finish ticket, never both, following the answers the agent records', async () => {
+    const { store, ticket, grillo, content, code, open } = await app();
     await open();
     await click(content(), 'Interview');
+    const [agentId] = await runningIds(grillo);
+    const footerButtons = () => visibleButtons(footer(panel(content()) as HTMLElement));
 
-    await click(panel(content()) as HTMLElement, 'Done');
+    expect(footerButtons()).toEqual(['Continue later', 'Hand back with 3 open questions']);
+    await store.createAnswer(ticket.id, answerFrom(code(1), 'Sample answer.'));
+    await store.createAnswer(ticket.id, answerFrom(code(2), 'Sample answer.'));
+    await reopenAgentPage(agentId);
+    expect(footerButtons()).toEqual(['Continue later', 'Hand back with 1 open question']);
+    expect(text(panel(content())?.querySelector('h4'))).toBe('Questions · 2 of 3 answered');
+
+    await store.createAnswer(ticket.id, answerFrom(code(3), 'Sample answer.'));
+    await reopenAgentPage(agentId);
+    expect(footerButtons()).toEqual(['Finish ticket']);
+  });
+
+  it('Finish ticket types done at the prompt and shows Finishing…; once the agent closed the ticket, the outcome card shows', async () => {
+    const { store, ticket, grillo, ptys, content, code, open } = await app();
+    await answerAll(store, ticket, code);
+    await open();
+    await click(content(), 'Interview');
+    const [agentId] = await runningIds(grillo);
+
+    await click(panel(content()) as HTMLElement, 'Finish ticket');
     await enterPressed();
 
     expect(ptys[0].written).toEqual(['done', '\r']);
     expect(await store.getTicket(ticket.id)).toMatchObject({ state: 'open', assignee: 'ada-example' });
-    expect(text(panel(content())?.querySelector('.note'))).toBe(
-      'Done sent. The agent closes the ticket, or returns it to the pool with its open questions, then stops.',
+    expect(text(tab(content()).querySelector('.own-time-head .loading-line'))).toBe(
+      'Finishing… the agent is settling the ticket and putting its decision on the map.',
     );
-    expect(buttonNamed(panel(content()) as HTMLElement, 'Done')?.disabled).toBe(true);
+    expect(buttonNamed(panel(content()) as HTMLElement, 'Finish ticket')?.disabled).toBe(true);
+    expect(text(footer(panel(content()) as HTMLElement).querySelector('.reason'))).toBe('Already finishing. This usually takes under a minute.');
 
-    // The agent records the last answers and the decision and closes the ticket; the member comes back to its tab.
-    for (const k of [1, 2, 3]) await store.createAnswer(ticket.id, answerFrom(code(k), 'Sample answer.'));
+    // The agent records the decision and closes the ticket; the person comes back to its page.
     await store.createDecision(ticket.id, { text: 'Sample decision.', gist: 'Sample gist.', sources: [], via: null });
     await store.closeTicket(ticket.id);
-    const tabName = document.querySelector<HTMLElement>('nav .agent-chip[data-agent-id] .agent-name');
-    shell?.navigate('map');
-    tabName?.click();
-    await flush();
-    await flush();
+    await reopenAgentPage(agentId);
 
-    expect(text(panel(content())?.querySelector('.note.ok'))).toBe(
-      'All questions answered. Sample ticket 4 is closed, and its decision is on the map.',
-    );
+    expect(text(outcome(content()).querySelector('h3'))).toBe('Ticket finished');
+    expect(text(outcome(content()).querySelector('p'))).toBe(FINISHED_LINE);
+    expect(marked()).toEqual(['Tickets']);
   });
 
-  it("sends the form's Done to the agent still answering the ticket instead of closing it a second way", async () => {
-    const { store, ticket, ptys, starts, content, code, open } = await app();
-    for (const k of [1, 2, 3]) await store.createAnswer(ticket.id, answerFrom(code(k), 'Sample answer.'));
+  it('Hand back types done and, once the agent released the ticket, shows the handed-back card', async () => {
+    const { store, ticket, grillo, ptys, content, open } = await app();
     await open();
     await click(content(), 'Interview');
-    await click(tab(content()), 'In a form');
+    const [agentId] = await runningIds(grillo);
+
+    await click(panel(content()) as HTMLElement, 'Hand back with 3 open questions');
+    await enterPressed();
+    expect(ptys[0].written).toEqual(['done', '\r']);
+    expect(text(tab(content()).querySelector('.own-time-head .loading-line'))).toBe(
+      'Handing back… the agent is returning the ticket with its open questions.',
+    );
+
+    await store.releaseTicket(ticket.id);
+    await reopenAgentPage(agentId);
+
+    expect(text(outcome(content()).querySelector('h3'))).toBe('Ticket handed back');
+    expect((await store.getTicket(ticket.id)).assignee).toBeNull();
+  });
+
+  it('Finish ticket, Hand back and a transcript type nothing while a numbered list is on the agent’s screen, and say why', async () => {
+    const { store, ticket, ptys, content, code, open } = await app();
+    await answerAll(store, ticket, code);
+    await open();
+    await click(content(), 'Interview');
+    ptys[0].print(NUMBERED_LIST);
+
+    await click(panel(content()) as HTMLElement, 'Finish ticket');
+    await enterPressed();
+
+    expect(ptys[0].written).toEqual([]);
+    expect(text(panel(content())?.querySelector('.note.err'))).toBe(MENU_ON_SCREEN_SEND_REASON);
+    expect(buttonNamed(panel(content()) as HTMLElement, 'Finish ticket')?.disabled).toBe(false);
+    expect(tab(content()).querySelector('.own-time-head .loading-line')).toBeNull();
+
+    await click(panel(content()) as HTMLElement, 'Answer from a pasted transcript…');
+    const box = document.querySelector<HTMLElement>('[role="dialog"]') as HTMLElement;
+    typeInto(box.querySelector('textarea'), 'Sample pasted line.');
+    await click(box, 'Answer from this transcript');
+    await enterPressed();
+    expect(ptys[0].written).toEqual([]);
+    expect(text(panel(content())?.querySelector('.note.err'))).toBe(MENU_ON_SCREEN_SEND_REASON);
+    // The words come back the next time the box opens.
+    await click(panel(content()) as HTMLElement, 'Answer from a pasted transcript…');
+    expect(document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')?.value).toBe('Sample pasted line.');
+  });
+
+  it('after a minute of Finishing, offers to keep waiting or to finish without the agent, which stops the agent and then closes the ticket once', async () => {
+    const { store, ticket, ptys, content, code, open } = await app();
+    await answerAll(store, ticket, code);
+    await open();
+    await click(content(), 'Interview');
+    const closes = vi.spyOn(store, 'closeTicket');
+    vi.useFakeTimers();
+
+    buttonNamed(panel(content()) as HTMLElement, 'Finish ticket')?.click();
+    await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS * 2);
+    expect(ptys[0].written).toEqual(['done', '\r']);
+    const slowBanner = () => tab(content()).querySelector('.own-time-head .banner');
+    await vi.advanceTimersByTimeAsync(SLOW_FINISH_MS - ENTER_AFTER_QUIET_MS * 4);
+    expect(slowBanner()).toBeNull();
+    await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS * 4);
+    expect(text(slowBanner()?.querySelector('strong'))).toBe('This is taking longer than usual.');
+
+    buttonNamed(tab(content()), 'Keep waiting')?.click();
+    expect(slowBanner()).toBeNull();
+    await vi.advanceTimersByTimeAsync(SLOW_FINISH_MS);
+    buttonNamed(tab(content()), 'Finish without the agent')?.click();
+    for (let i = 0; i < 20; i++) await vi.advanceTimersByTimeAsync(10);
+
+    expect(ptys[0].killed).toBe(true);
+    expect((await store.getTicket(ticket.id)).state).toBe('closed');
+    expect(closes).toHaveBeenCalledTimes(1);
+    expect(await store.listDecisions(ticket.id)).toHaveLength(1);
+    expect(text(outcome(content()).querySelector('p'))).toBe(FINISHED_LINE);
+  });
+
+  it('finish without the agent closes nothing a second time when the agent closed the ticket just before it was stopped', async () => {
+    const { store, ticket, ptys, content, code, open } = await app();
+    await answerAll(store, ticket, code);
+    await open();
+    await click(content(), 'Interview');
+    const closes = vi.spyOn(store, 'closeTicket');
+    vi.useFakeTimers();
+    buttonNamed(panel(content()) as HTMLElement, 'Finish ticket')?.click();
+    await vi.advanceTimersByTimeAsync(SLOW_FINISH_MS + ENTER_AFTER_QUIET_MS * 2);
+
+    // The agent closes the ticket in the same moment the person presses "Finish without the agent".
+    await store.createDecision(ticket.id, { text: 'Sample decision.', gist: 'Sample gist.', sources: [], via: null });
+    await store.closeTicket(ticket.id);
+    buttonNamed(tab(content()), 'Finish without the agent')?.click();
+    for (let i = 0; i < 20; i++) await vi.advanceTimersByTimeAsync(10);
+
+    expect(ptys[0].killed).toBe(true);
+    expect(closes).toHaveBeenCalledTimes(1);
+    expect(await store.listDecisions(ticket.id)).toHaveLength(1);
+    expect(text(outcome(content()).querySelector('p'))).toBe(FINISHED_LINE);
+  });
+
+  it('Continue later types nothing, leaves the agent waiting and goes to my tickets; answering again reopens that agent', async () => {
+    const { store, ticket, grillo, starts, ptys, content, open } = await app({ answerWay: 'interview' });
+    await open();
+    expect(starts).toHaveLength(1);
+
+    await click(panel(content()) as HTMLElement, 'Continue later');
+
+    expect(ptys[0].written).toEqual([]);
+    expect(ptys[0].killed).toBe(false);
+    expect(text(content())).toBe(`Opened tickets ${JSON.stringify({ project: PROJECT, who: 'me' })}`);
+    expect(await store.getTicket(ticket.id)).toMatchObject({ state: 'open', assignee: 'ada-example' });
+    await open();
+    expect(starts).toHaveLength(1);
+    expect(await runningIds(grillo)).toHaveLength(1);
+    expect(panel(content())?.hidden).toBe(false);
+  });
+
+  it("sends the form's Finish ticket to the agent still answering the ticket instead of closing it a second way", async () => {
+    const { store, ticket, ptys, starts, content, code, open } = await app();
+    await answerAll(store, ticket, code);
+    await open();
+    await click(content(), 'Interview');
+    await click(pageHead(), 'Form');
 
     await click(content(), 'Finish ticket');
     await enterPressed();
@@ -1241,13 +1428,13 @@ describe('own-time answering: with a grilling agent', () => {
     const { store, ticket, ptys, content, code, open } = await app();
     await open();
     await click(content(), 'Interview');
-    await click(panel(content()) as HTMLElement, 'Done');
+    await click(panel(content()) as HTMLElement, 'Hand back with 3 open questions');
     await enterPressed();
     // The agent releases the ticket with its questions open; its Claude Code keeps running.
     await store.releaseTicket(ticket.id);
-    for (const k of [1, 2, 3]) await store.createAnswer(ticket.id, answerFrom(code(k), 'Sample answer.'));
+    await answerAll(store, ticket, code);
 
-    await click(tab(content()), 'In a form');
+    await click(pageHead(), 'Form');
     await click(content(), 'Finish ticket');
 
     expect(ptys[0].written).toEqual(['done', '\r']);
@@ -1266,19 +1453,24 @@ describe('own-time answering: with a grilling agent', () => {
     await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS);
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(texts(panel(content())?.querySelectorAll('.rows .badge') ?? [])).toEqual(['Open', 'Answered', 'Open']);
+    expect(texts(panel(content())?.querySelectorAll('.q-list .badge') ?? [])).toEqual(['Now', 'Answered', 'To answer']);
   });
 
-  it('types a pasted or uploaded transcript with "use it" on its own last line, then Enter', async () => {
+  it('answers from a pasted or uploaded transcript: one message ending in "use it", then the box closes with a status line', async () => {
     const { ptys, content, open } = await app();
     await open();
     await click(content(), 'Interview');
     const shown = panel(content()) as HTMLElement;
-    const field = shown.querySelector<HTMLTextAreaElement>('textarea[aria-label="Transcript"]') as HTMLTextAreaElement;
 
-    await click(shown, 'Import a transcript (paste or upload)');
-    expect(buttonNamed(shown, 'Use it')?.disabled).toBe(true);
-    const fileInput = shown.querySelector<HTMLInputElement>('input[type="file"]') as HTMLInputElement;
+    await click(shown, 'Answer from a pasted transcript…');
+    const box = document.querySelector<HTMLElement>('[role="dialog"]') as HTMLElement;
+    expect(text(box.querySelector('h3'))).toBe('Answer from a pasted transcript');
+    expect(text(box.querySelector('.hint'))).toBe(
+      'Pasted text keeps its lines. The text is kept with the project as a source, word for word, so leave out anything private that has nothing to do with these questions.',
+    );
+    expect(buttonNamed(box, 'Answer from this transcript')?.disabled).toBe(true);
+    const field = box.querySelector<HTMLTextAreaElement>('textarea') as HTMLTextAreaElement;
+    const fileInput = box.querySelector<HTMLInputElement>('input[type="file"]') as HTMLInputElement;
     Object.defineProperty(fileInput, 'files', {
       configurable: true,
       value: [new File(['Sample line from a file.\r\nSample reply.\r\n\r\n'], 'sample-call.txt', { type: 'text/plain' })],
@@ -1287,30 +1479,59 @@ describe('own-time answering: with a grilling agent', () => {
     await flush();
     await flush();
     expect(field.value).toBe('Sample line from a file.\r\nSample reply.\r\n\r\n');
-    await click(shown, 'Use it');
+    await click(box, 'Answer from this transcript');
     await enterPressed();
 
     expect(ptys[0].written).toEqual(['Sample line from a file.\nSample reply.\nuse it', '\r']);
-    expect(text(shown.querySelector('.note'))).toBe('Transcript sent with "use it": the agent takes the answers from it and records them.');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(text(shown.querySelector('.note'))).toBe('Transcript sent. The agent is taking the answers from it and records them.');
 
-    await click(shown, 'Import a transcript (paste or upload)');
-    expect(field.value).toBe('');
-    typeInto(field, 'Sample pasted line.');
-    await click(shown, 'Use it');
+    await click(shown, 'Answer from a pasted transcript…');
+    const again = document.querySelector<HTMLElement>('[role="dialog"]') as HTMLElement;
+    expect(again.querySelector('textarea')?.value).toBe('');
+    typeInto(again.querySelector('textarea'), 'Sample pasted line.');
+    await click(again, 'Answer from this transcript');
     await enterPressed();
     expect(ptys[0].written.slice(2)).toEqual(['Sample pasted line.\nuse it', '\r']);
   });
 
-  it('stays hidden on a grilling agent the screen did not start, leaving its tab without a side column', async () => {
+  it('Change this answer opens the form on that question, with a banner to stop the agent or go back to it', async () => {
+    const { store, ticket, grillo, ptys, content, code, open } = await app();
+    await store.createAnswer(ticket.id, answerFrom(code(1), 'Sample answer.'));
+    await open();
+    await click(content(), 'Interview');
+    const [agentId] = await runningIds(grillo);
+
+    await click(panel(content()) as HTMLElement, 'Change this answer');
+
+    expect(cardBadges(content())).toEqual(['Answered', 'To answer', 'To answer']);
+    expect(text(cardFor(content(), code(1)).querySelector('.q-meta'))).toBe('Question 1 of 3 Answered Changing');
+    const band = () => content().querySelector<HTMLElement>('.own-time .banner');
+    expect(text(band()?.querySelector('strong'))).toBe('The interview agent is still open on this ticket.');
+    await click(band() as HTMLElement, 'Go back to the interview');
+    expect(panel(content())?.hidden).toBe(false);
+    expect(text(pageHead().querySelector('h3'))).toBe('Interview · Sample ticket 4');
+
+    await click(pageHead(), 'Form');
+    await click(band() as HTMLElement, 'Stop the agent');
+    expect(ptys[0].killed).toBe(true);
+    expect(band()).toBeNull();
+    expect(await runningIds(grillo)).not.toContain(agentId);
+    expect(content().querySelector('.own-time .question-card textarea')).not.toBeNull();
+  });
+
+  it('stays hidden on a grilling agent the screen did not start, leaving its page without the questions or the ticket', async () => {
     const { grillo, content } = await app();
     const agentId = await grillo.invoke('agents:start', { kind: 'grilling', folder: '/projects/sample-1', firstMessage: '', title: 'Interview · Sample idea' });
     shell?.navigate('agent-tab', { agentId });
     await flush();
 
     expect(panel(content())?.hidden).toBe(true);
-    expect(tab(content()).querySelector('.own-time-head h3')).toBeNull();
+    expect(tab(content()).querySelector('.own-time-head details')).toBeNull();
     expect(visible(tab(content()).querySelector('.own-time-head'))).toBe(false);
     expect(content().querySelector('.agent-tab .agent-terminal')).not.toBeNull();
+    expect(visibleButtons(pageHead())).not.toContain('← My tickets');
+    expect(pageHead().querySelector('.seg')).toBeNull();
   });
 
   it('shows why the agent could not start and stays on the form', async () => {
@@ -1321,5 +1542,73 @@ describe('own-time answering: with a grilling agent', () => {
 
     expect(text(content().querySelector('.own-time .note.err'))).toContain('Claude Code is not installed on this laptop');
     expect(content().querySelector('.own-time .question-card textarea')).not.toBeNull();
+  });
+
+  it('an interview that cannot start leaves one recovery button, the form one click away and Settings', async () => {
+    const { starts, content, open } = await app({ claudeMissing: true, answerWay: 'interview' });
+    await open();
+
+    const card = content().querySelector<HTMLElement>('.own-time .error-card') as HTMLElement;
+    expect(text(card.querySelector('.error-title'))).toBe('ProblemThe interview could not start.');
+    expect(texts(card.querySelectorAll('.btn'))).toEqual(['Try again']);
+    expect(text(card.querySelector('details.tech pre'))).toContain('Claude Code is not installed on this laptop');
+    expect(text(content().querySelector('.seg [aria-pressed="true"]'))).toBe('Interview');
+    await click(card, 'Try again');
+    expect(starts).toHaveLength(2);
+
+    await click(content().querySelector('.own-time .error-card') as HTMLElement, 'answer in the form');
+    expect(content().querySelector('.own-time .question-card textarea')).not.toBeNull();
+
+    await open();
+    await click(content().querySelector('.own-time .error-card') as HTMLElement, 'Open Settings');
+    expect(text(content())).toBe('Opened settings {}');
+  });
+});
+
+describe('own-time answering: the first time, Interview or Form', () => {
+  const chooser = (content: HTMLElement) => content.querySelector<HTMLElement>('.own-time-choose') as HTMLElement;
+  const radio = (content: HTMLElement, way: string) => chooser(content).querySelector<HTMLInputElement>(`input[value="${way}"]`) as HTMLInputElement;
+
+  it('asks how to answer, Interview recommended and picked, beside the question list; Form opens the form and is remembered', async () => {
+    const { settings, starts, content, open } = await app({ answerWay: null });
+    await open();
+
+    expect(text(chooser(content()).querySelector('h3'))).toBe('How do you want to answer?');
+    expect(radio(content(), 'interview').checked).toBe(true);
+    expect(text(radio(content(), 'interview').closest('label')?.querySelector('.badge'))).toBe('Recommended');
+    expect(texts(content().querySelectorAll('.split .q-list > li'))).toEqual(QUESTIONS.map((question, at) => `${at + 1}. ${question} To answer`));
+    expect(content().querySelector('.question-card textarea')).toBeNull();
+    expect(buttonNamed(chooser(content()), 'Start the interview')).toBeDefined();
+
+    radio(content(), 'form').checked = true;
+    radio(content(), 'form').dispatchEvent(new Event('change'));
+    await click(chooser(content()), 'Open the form');
+
+    expect(settings.get<unknown>(ANSWER_WAY_KEY, null)).toBe('form');
+    expect(content().querySelector('.own-time .question-card textarea')).not.toBeNull();
+    expect(starts).toHaveLength(0);
+    // From now on, answering opens the form at once.
+    await open();
+    expect(chooser(content())).toBeNull();
+    expect(content().querySelector('.own-time .question-card textarea')).not.toBeNull();
+  });
+
+  it('Start the interview remembers the interview and opens the agent’s page', async () => {
+    const { settings, starts, content, open } = await app({ answerWay: null });
+    await open();
+
+    await click(chooser(content()), 'Start the interview');
+
+    expect(settings.get<unknown>(ANSWER_WAY_KEY, null)).toBe('interview');
+    expect(starts).toHaveLength(1);
+    expect(content().querySelector('.agent-tab .own-time-panel')?.hasAttribute('hidden')).toBe(false);
+  });
+
+  it('asks again when the remembered way is not one Grillo knows', async () => {
+    const { settings, content, open } = await app({ answerWay: null });
+    settings.set(ANSWER_WAY_KEY, 'Sample unknown way');
+    await open();
+
+    expect(text(chooser(content()).querySelector('h3'))).toBe('How do you want to answer?');
   });
 });
