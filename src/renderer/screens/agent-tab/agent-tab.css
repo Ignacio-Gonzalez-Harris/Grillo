@@ -21,6 +21,11 @@
   grid-template-areas: "banner banner banner" "side above aside" "side status aside" "side body aside" "side foot aside";
 }
 .agent-tab-body { grid-area: body; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: var(--space-3); min-height: 0; align-self: stretch; }
+/*
+ * The terminal takes the height its helpers leave, never less than its own minimum: in a short window the page
+ * scrolls instead of the terminal sliding over Quick reply and the message box.
+ */
+.agent-tab-body:has(> .agent-terminal) { grid-template-rows: minmax(var(--size-terminal-min), 1fr) auto; }
 .agent-tab-controls { grid-area: side; width: var(--size-side-column); margin-right: var(--space-5); align-self: start; }
 .agent-tab-above { grid-area: above; margin-bottom: var(--space-5); }
 /*

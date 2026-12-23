@@ -1,5 +1,6 @@
 import '../../components/terminal/terminal.css';
 import type { AgentInfo } from '../../../shared/agents';
+import type { GrilloApi } from '../../../shared/ipc';
 import { connectAgentTerminal, interruptAgent, pressKey, sendMessage } from '../../components/terminal/agent-terminal';
 import { createFirstUseCard } from '../../components/terminal/first-use-card';
 import { createQuickReplyRow } from '../../components/terminal/quick-reply';
@@ -22,20 +23,48 @@ export const TERMINAL_HELPERS_PRIORITY = 10;
  * Typing works in the terminal and in the box, always. The helpers follow the agent's state as the list changes.
  *
  * The status line and the card are drawn by the body, which knows the agent's state, into parts the two other panels
- * show; on a tab whose body is the chat view they stay empty and take no room.
+ * show; on a chat agent's tab they stay empty and take no room.
+ *
+ * Called without a terminal maker it answers the app's one set of panels, so the chat view, which hands a terminal
+ * agent's tab to `terminalPanel()`, fills the very parts the agent page shows. Tests pass their own maker and get a
+ * set of their own.
  */
-export function terminalPanels(createView: () => TerminalView = createXtermView): TabPanel[] {
+export function terminalPanels(createView?: () => TerminalView): TabPanel[] {
+  if (createView) return buildTerminalPanels(createView);
+  appPanels ??= buildTerminalPanels(createXtermView);
+  return appPanels;
+}
+
+/** The terminal body: the app's own without a maker, whose helpers show where the app's panels are registered. */
+export function terminalPanel(createView?: () => TerminalView): TabPanel {
+  return terminalPanels(createView)[0];
+}
+
+/** The app's one set of terminal panels, built the first time it is asked for. */
+let appPanels: TabPanel[] | undefined;
+
+/** One copy of the preferences for every agent page on this laptop. */
+const preferencesByLaptop = new WeakMap<GrilloApi, TerminalPreferences>();
+
+function preferencesOf(grillo: GrilloApi): TerminalPreferences {
+  let preferences = preferencesByLaptop.get(grillo);
+  if (!preferences) {
+    preferences = createTerminalPreferences(grillo);
+    preferencesByLaptop.set(grillo, preferences);
+  }
+  return preferences;
+}
+
+function buildTerminalPanels(createView: () => TerminalView): TabPanel[] {
   const statusPart = slotPart('status', 'all', TERMINAL_HELPERS_PRIORITY, 'terminal-status');
   const helpPart = slotPart('above', 'all', TERMINAL_HELPERS_PRIORITY, 'terminal-help-part');
-  /** One copy for every agent page, made with the first page's way to the laptop. */
-  let preferences: TerminalPreferences | undefined;
 
   const body: TabPanel = {
     kinds: 'all',
     slot: 'body',
     priority: TERMINAL_PRIORITY,
     mount(el, { agent, grillo, shell }) {
-      const prefs = (preferences ??= createTerminalPreferences(grillo));
+      const prefs = preferencesOf(grillo);
       const view = createView();
       const terminal = connectAgentTerminal(grillo, agent.id, view);
       /** Keys and messages reach the agent one after the other, never one inside another. */
@@ -121,9 +150,4 @@ export function terminalPanels(createView: () => TerminalView = createXtermView)
     },
   };
   return [body, statusPart.panel, helpPart.panel];
-}
-
-/** The terminal body alone: its status line and first-use card are drawn, but no panel shows them. */
-export function terminalPanel(createView: () => TerminalView = createXtermView): TabPanel {
-  return terminalPanels(createView)[0];
 }

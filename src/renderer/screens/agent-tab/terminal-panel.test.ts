@@ -15,6 +15,7 @@ import { GOT_IT, HELP_TITLE } from '../../components/terminal/first-use-card';
 import { NO_LIST_REASON, WORKING_REASON } from '../../components/terminal/quick-reply';
 import { HELP_DISMISSED_KEY, TEXT_SIZE_KEY } from '../../components/terminal/terminal-preferences';
 import { SEND_HINT, STOP_HINT } from '../../components/terminal/type-box';
+import { chatViewPanel } from '../chat-view/chat-panel';
 import { createAgentTabs, type AgentTabs } from './agent-tabs';
 import { registerTabPanels } from './tab-panels';
 import { terminalPanels } from './terminal-panel';
@@ -45,7 +46,7 @@ type Laptop = Map<string, SettingValue>;
  * into them) and the settings messages over the laptop's settings, with the agent page showing the terminal and its
  * helpers. Opening it again on the same laptop is Grillo restarted.
  */
-function grilloOn(laptop: Laptop = new Map()) {
+function grilloOn(laptop: Laptop = new Map(), asInTheApp = false) {
   vi.useFakeTimers();
   const fake = createFakeIpc();
   const ipc = createMainIpc(fake.main, () => [fake.window]);
@@ -77,7 +78,7 @@ function grilloOn(laptop: Laptop = new Map()) {
         views.push(view);
         return view;
       });
-      tabs = createAgentTabs(context, registerTabPanels({}, panels));
+      tabs = createAgentTabs(context, registerTabPanels({}, asInTheApp ? [...terminalPanels(), chatViewPanel()] : panels));
       return () => tabs?.dispose();
     },
     mount: (el, params) => (tabs as AgentTabs).show(el, params['agentId'] ?? ''),
@@ -100,6 +101,11 @@ function grilloOn(laptop: Laptop = new Map()) {
     action: () => page().querySelector('.msgbox .btn') as HTMLButtonElement,
     status: () => page().querySelector('.agent-tab-status .agent-status') as HTMLElement,
     card: () => page().querySelector<HTMLElement>('.agent-tab-above .terminal-help-part'),
+    /** Whether "How to talk to an agent" is on the page: its part and the card itself both shown. */
+    cardShown: () => {
+      const part = page().querySelector<HTMLElement>('.agent-tab-above .terminal-help-part');
+      return part !== null && !part.hidden && part.querySelector<HTMLElement>('.banner')?.hidden === false;
+    },
     quickReply: () => page().querySelector('.quick-reply') as HTMLElement,
     reason: () => page().querySelector('.terminal-quick-reply .reason') as HTMLElement,
     /** Starts an agent and opens its page; its Claude Code shows its prompt and starts working. */
@@ -314,6 +320,15 @@ describe('The status line above the terminal', () => {
     expect(words()[1]).toBe('Working…');
   });
 
+  it("shows the status line and the first-use card when the chat view hands a terminal agent's tab to the terminal, as in the app", async () => {
+    const app = grilloOn(new Map(), true);
+    await app.startAgent('research');
+
+    expect(app.page().querySelector('.agent-tab-body .agent-terminal-screen .xterm')).not.toBeNull();
+    expect(app.status().querySelector('.agent-title')?.textContent).toBe('Research agent');
+    expect(app.cardShown()).toBe(true);
+  });
+
   it('names every kind of agent; a generic agent with no material is just an agent', async () => {
     const app = grilloOn();
     const names: string[] = [];
@@ -360,20 +375,20 @@ describe('Text size and the first-use card, remembered on this laptop', () => {
     await app.startAgent();
     const card = app.card() as HTMLElement;
 
-    expect(card.hidden).toBe(false);
+    expect(app.cardShown()).toBe(true);
     expect(card.querySelector('.banner')?.getAttribute('role')).toBe('note');
     expect(card.querySelector('strong')?.textContent).toBe(HELP_TITLE);
     app.buttonNamed(GOT_IT).click();
     await vi.advanceTimersByTimeAsync(0);
-    expect(card.hidden).toBe(true);
+    expect(app.cardShown()).toBe(false);
     expect(laptop.get(HELP_DISMISSED_KEY)).toBe(true);
 
     await app.startAgent('research');
-    expect(app.card()?.hidden).toBe(true);
+    expect(app.cardShown()).toBe(false);
 
     app = grilloOn(laptop);
     await app.startAgent();
-    expect(app.card()?.hidden).toBe(true);
+    expect(app.cardShown()).toBe(false);
   });
 
   it.each<[string, SettingValue, SettingValue]>([
@@ -387,6 +402,6 @@ describe('Text size and the first-use card, remembered on this laptop', () => {
 
     expect(app.views[0].fontSizeToken).toBe('--font-size-s');
     expect(app.views[0].refitsAfterFontSize).toBe(0);
-    expect(app.card()?.hidden).toBe(false);
+    expect(app.cardShown()).toBe(true);
   });
 });

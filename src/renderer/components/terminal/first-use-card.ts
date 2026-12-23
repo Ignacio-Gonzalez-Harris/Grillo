@@ -11,7 +11,7 @@ export const GOT_IT = 'Got it';
 
 let cardCount = 0;
 
-/** The first-use card (prototype `.banner` "How to talk to an agent"), hidden until the page knows it is wanted. */
+/** The first-use card (prototype `.banner` "How to talk to an agent"); the page shows it only while it is wanted. */
 export function createFirstUseCard(onGotIt: () => void): HTMLElement {
   cardCount += 1;
   const titleId = `terminal-help-title-${cardCount}`;
@@ -23,6 +23,5 @@ export function createFirstUseCard(onGotIt: () => void): HTMLElement {
   ]);
   card.setAttribute('role', 'note');
   card.setAttribute('aria-labelledby', titleId);
-  card.hidden = true;
   return card;
 }
