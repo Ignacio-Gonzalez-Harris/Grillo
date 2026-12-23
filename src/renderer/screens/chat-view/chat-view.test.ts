@@ -25,7 +25,7 @@ import { agentTitle, type AgentKind, type AgentRuntimeChoice } from '../../../sh
 import { registerScreens, type ScreenModule } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
 import { FakeTerminalView } from '../../components/terminal/fake-terminal-view';
-import { CLOSE_AGENT, createAgentTabs, START_AGAIN, type AgentTabs } from '../agent-tab/agent-tabs';
+import { CLOSE_AGENT, createAgentTabs, START_AGAIN, STOPPED_HAPPENED, type AgentTabs } from '../agent-tab/agent-tabs';
 import { registerTabPanels } from '../agent-tab/tab-panels';
 import { terminalPanel } from '../agent-tab/terminal-panel';
 import { createChatLog, MAX_RAW_LINES } from './chat-log';
@@ -118,7 +118,7 @@ async function app(choice: AgentRuntimeChoice = 'chat') {
       tabs = createAgentTabs(shellContext, panels);
       return () => tabs?.dispose();
     },
-    mount: (el, params) => (tabs as AgentTabs).show(el, params['agentId'] ?? ''),
+    mount: (el, params, shellContext) => (tabs as AgentTabs).show(el, params['agentId'] ?? '', shellContext),
   };
   const root = document.createElement('div');
   document.body.append(root);
@@ -450,7 +450,12 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(process.stopped).toBe(true);
     expect(view.tab(id)).not.toBeNull();
     expect(await view.grillo.invoke('agents:list', undefined)).toEqual([expect.objectContaining({ id, state: 'stopped' })]);
-    expect(view.content().textContent).toBe(`This agent is not running.${START_AGAIN}${CLOSE_AGENT}`);
+    // The chat gives way to the error card with its one way on, and the page keeps its name and "Close agent".
+    expect(view.content().querySelector('.chat-view')).toBeNull();
+    expect(view.content().querySelector('.error-card .error-title')?.textContent).toBe(`Problem${STOPPED_HAPPENED}`);
+    expect([...view.content().querySelectorAll('.error-card .actions button')].map((one) => one.textContent)).toEqual([START_AGAIN]);
+    expect([...document.querySelectorAll('.page-head .page-title .actions button')].map((one) => one.textContent)).toEqual([CLOSE_AGENT]);
+    expect(document.querySelector('.page-head .page-title h3')?.textContent).toBe('Sample customer email');
   });
 
   it("shows the last lines of Claude Code's own error text when it fails to start", async () => {
@@ -468,7 +473,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(inChat).toEqual([expect.stringContaining("Error: made-up option '--sample' is not known\nSee claude --help.")]);
     expect(await view.grillo.invoke('agents:list', undefined)).toEqual([expect.objectContaining({ id, state: 'stopped', exitCode: 1 })]);
     const shown = view.content().textContent ?? '';
-    expect(shown).toContain('This agent is not running.');
+    expect(shown).toContain(STOPPED_HAPPENED);
     expect(shown).toContain('exit code 1');
     expect(shown).toContain("Error: made-up option '--sample' is not known\nSee claude --help.");
   });

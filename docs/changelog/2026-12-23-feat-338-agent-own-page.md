@@ -1,0 +1,1 @@
+An agent's page now says what kind of agent it is, has one "Close agent" that asks first like the chip's "×" and then returns you to where you were, and shows a stopped agent as an error card with "Start it again".

@@ -14,7 +14,7 @@
 import { isRunning, type AgentId, type AgentInfo, type AgentKind, type AgentState } from '../../shared/agents';
 import type { RecordingState } from '../../shared/session';
 import { badge, button, element, plainButton, TICK, CROSS } from '../theme/components';
-import { openConfirmBox, openMenu, popoverHost, type MenuItem } from '../theme/overlays';
+import { openMenu, popoverHost, type MenuItem } from '../theme/overlays';
 import { limitText } from './header';
 import { readMeeting } from './meeting-state';
 import { GENERIC_AGENT_SCREEN } from './navigation';
@@ -37,8 +37,11 @@ export interface MeetingView {
 export interface AgentsRowHandlers {
   openAgent(agentId: AgentId): void;
   addMaterial(): void;
-  /** Stops a running agent, exactly as closing its tab did (`agents:stop`). */
-  stopAgent(agentId: AgentId): void;
+  /**
+   * Closes a listed agent the way "Close agent" on its page does (`closeAgent` of the agent page): asking first while it
+   * is busy, and, for an agent of the running meeting, closing nothing and saying it is ended on the Meeting page.
+   */
+  closeAgent(agentId: AgentId): unknown;
   /** The row was drawn again: `needingYou` are the agents that need the member now, in the row's order. */
   onChange?(needingYou: AgentInfo[]): void;
 }
@@ -119,15 +122,6 @@ export const WAITS_FOR: Record<AgentKind, string> = {
   support: 'Support agent: waits for your reply.',
   generic: 'Filing agent: waits for your reply.',
 };
-
-/** What a close asks first, or nothing for a close that happens at once. */
-function closeQuestion(state: ChipState, inMeeting: boolean): string | undefined {
-  const kept = 'What it already recorded stays; anything it has not recorded yet is lost.';
-  if (inMeeting) return `This agent hears the meeting. If you close it, the meeting loses its agent. ${kept}`;
-  if (state === 'working') return `This agent is still working. ${kept}`;
-  if (state === 'needs-you') return `This agent waits for you. ${kept}`;
-  return undefined;
-}
 
 interface Chip {
   root: HTMLElement;
@@ -217,27 +211,17 @@ export function createAgentsRow(handlers: AgentsRowHandlers): AgentsRow {
     return (agent.state === undefined ? undefined : RUNNING_CHIP[agent.state]) ?? (agent.waiting ? 'needs-you' : 'working');
   }
 
-  /** Closing an agent that ended asks nothing: its chip goes, and a listed one is taken off the list. */
+  /**
+   * "×": the chip of an agent that ended by itself and left the list just goes; a listed agent is closed as "Close
+   * agent" on its page closes it.
+   */
   function close(agent: AgentInfo): void {
-    if (hasEnded(agent)) {
+    if (ended.has(agent.id)) {
       ended.delete(agent.id);
-      if (running.some(({ id }) => id === agent.id)) handlers.stopAgent(agent.id);
       draw();
       return;
     }
-    const question = closeQuestion(stateOf(agent), inMeeting(agent.id));
-    if (question === undefined) {
-      handlers.stopAgent(agent.id);
-      return;
-    }
-    openConfirmBox({
-      title: `Close “${shownTitle(agent)}”?`,
-      text: question,
-      confirmLabel: 'Close agent',
-      cancelLabel: 'Keep it open',
-      danger: true,
-      onConfirm: () => handlers.stopAgent(agent.id),
-    });
+    handlers.closeAgent(agent.id);
   }
 
   function createChip(id: AgentId): Chip {

@@ -32,12 +32,15 @@ import {
   type BackLink,
   type HeaderRequest,
   type HeaderVariant,
+  type PageTitleParts,
   type ScreenModule,
   type ScreenParams,
   type ScreenRegistry,
   type ShellContext,
 } from './screens';
-import { createAgentsRow, meetingView, type ActiveTab } from './agents-row';
+import { createAgentsRow, meetingView, shownTitle, type ActiveTab, type MeetingView } from './agents-row';
+import { createCloseAgent } from '../screens/agent-tab/close-agent';
+import { meetingAgents } from '../screens/meeting/meeting-agents';
 import { createNeedsYou, isNextWaitingKey } from './needs-you';
 import { createPlaceMemory, placeToOpen } from './last-place';
 import { createStartPanel, type StartPanel } from './start-panel';
@@ -68,6 +71,12 @@ const WITHOUT_AGENTS_ROW: ReadonlySet<HeaderVariant> = new Set(['first-run', 'wi
 
 /** A ticket a page is opened with: `{ ticket: '<issue number>' }`. */
 const TICKET_NUMBER = /^[1-9]\d*$/;
+
+/** How many earlier pages the shell keeps, to go back to once an agent whose page is open was closed. */
+const PAGES_REMEMBERED = 20;
+
+/** The pages that start an agent and hand over to its page: going back to one would start another agent. */
+const STARTS_AN_AGENT: ReadonlySet<string> = new Set([GENERIC_AGENT_SCREEN, SUPPORT_SCREEN]);
 
 /** The headers that show the member's name, Help and Settings. */
 const WITH_MEMBER: ReadonlySet<HeaderVariant> = new Set(['app', 'project']);
@@ -105,6 +114,10 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   let current: { screenId: string; params: ScreenParams } = { screenId: NO_SCREEN, params: {} };
   /** The screen open before the current one; null before a second screen opens. */
   let cameFrom: typeof current | null = null;
+  /** The pages opened before the current one, oldest first, the last few only: where a closed agent's page goes back to. */
+  let visited: Array<typeof current> = [];
+  /** Who hears the running meeting, as last read; null while none runs. */
+  let meeting: MeetingView | null = null;
   /** True until a screen has opened (or the shell closed): only then may the start-up decision still open one. */
   let awaitingFirstScreen = true;
   let closeScreen: (() => void) | undefined;
@@ -127,6 +140,9 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   let pillsRead: string | null = null;
   /** What the page title row shows now, so it is drawn again only when that changes: a new link would lose the focus. */
   let titleShown = '';
+  /** What the open screen added to its page title row, since it was opened; counted so that each change draws it again. */
+  let titleParts: PageTitleParts | null = null;
+  let titlePartsSet = 0;
   let disposed = false;
   /** The calm panel of a later start, while it stands in the content area before the first screen. */
   let startPanel: StartPanel | null = null;
@@ -171,7 +187,8 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     grillo,
     () => drawNavRow(),
     (state) => {
-      agentsRow.setMeeting(meetingView(state));
+      meeting = meetingView(state);
+      agentsRow.setMeeting(meeting);
       recordingBand.setMeeting(state);
       updatePill.setMeeting(state);
     },
@@ -180,12 +197,26 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     [...PROJECT_PAGES.keys()].filter((page) => screens.has(page)),
     { open: navigateOnProject, refresh: () => refresh() },
   );
+  // The one close of an agent: the "×" on its chip and "Close agent" on its page both go through it.
+  const closeAgent = createCloseAgent({
+    grillo,
+    agentOf: (agentId) => agents.find(({ id }) => id === agentId),
+    hearsMeeting: (agentId) => meeting?.channels.includes(agentId) ?? false,
+    closed: (agentId) => {
+      if (!disposed && current.screenId === AGENT_SCREEN && current.params['agentId'] === agentId) {
+        const { screenId, params } = placeAfterClosing(agentId);
+        navigate(screenId, params);
+      }
+    },
+    openMeetingOf: (agentId) => {
+      const of = meetingAgents.projectOf(agentId);
+      navigate(MEETING_SCREEN, of === undefined ? {} : { project: of });
+    },
+  });
   const agentsRow = createAgentsRow({
     openAgent,
     addMaterial: () => navigateOnProject(GENERIC_AGENT_SCREEN),
-    stopAgent: (id) => {
-      grillo.invoke('agents:stop', { id }).catch((error: unknown) => console.warn('Grillo could not stop the agent.', error));
-    },
+    closeAgent,
     onChange: (waiting) => needsYou.update(waiting),
   });
 
@@ -252,6 +283,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
       drawHeader();
     },
     projectChanged,
+    closeAgent,
   };
 
   /** The context a screen starts with: the shell's, plus the pill of its own navigation item. */
@@ -296,6 +328,12 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
         if (opened !== openedScreens || disposed) return;
         headerRequest = request;
         drawHeader();
+      },
+      setPageTitle(parts) {
+        if (opened !== openedScreens || disposed) return;
+        titleParts = parts;
+        titlePartsSet += 1;
+        drawPageTitle();
       },
       continueStart() {
         if (opened !== openedScreens || opened !== failedStartSettings || disposed) return;
@@ -406,14 +444,15 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   function titleFor(screenId: string, params: ScreenParams): string {
     if (screenId === AGENT_SCREEN) {
       const agent = agents.find(({ id }) => id === params['agentId']);
-      if (agent) return agent.title;
+      if (agent) return shownTitle(agent);
     }
     return screens.get(screenId)?.title ?? unbuiltName(screenId);
   }
 
   /**
-   * The page title row above a screen that does not draw its own yet. With no project open it starts with the way to
-   * the project list, since neither the project button nor the navigation row is there.
+   * The page title row above a screen that does not draw its own yet, with the line and the buttons the screen adds
+   * (`setPageTitle`). With no project open it starts with the way to the project list, since neither the project button
+   * nor the navigation row is there.
    */
   function drawPageTitle(): void {
     const { screenId, params } = current;
@@ -421,11 +460,12 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     const drawsOwn = screenId === NO_SCREEN || screens.get(screenId)?.ownPageTitle === true || headerVariant() === 'wizard';
     const title = drawsOwn ? '' : limitText(titleFor(screenId, params));
     const toProjects = screenId !== PROJECT_SCREEN && headerVariant() === 'app' && !insideProject();
-    const wanted = JSON.stringify([title, toProjects]);
+    const wanted = JSON.stringify([title, toProjects, titlePartsSet]);
     if (wanted === titleShown) return;
     titleShown = wanted;
     const back = toProjects ? toProjectList() : undefined;
-    pageHead.replaceChildren(...(drawsOwn ? [] : [pageTitle({ title, back })]));
+    const { sub, actions } = titleParts ?? {};
+    pageHead.replaceChildren(...(drawsOwn ? [] : [pageTitle({ title, back, sub, actions: actions?.length ? actions : undefined })]));
   }
 
   /** Where the member is, as Help tells the support agent: the open page, the project the header names and the open ticket. */
@@ -442,6 +482,21 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     };
   }
 
+  /**
+   * Where the member lands once the agent whose page is open was closed: the page they came from, passing over the
+   * pages that only start an agent (they would start one again) and the pages of agents no longer listed; with none, the
+   * page the shell opens a project on, or the project list.
+   */
+  function placeAfterClosing(closedId: AgentId): typeof current {
+    const listed = (agentId: string | undefined) => agentId !== closedId && agents.some(({ id }) => id === agentId);
+    const back = visited.findLast(
+      ({ screenId, params }) => !STARTS_AN_AGENT.has(screenId) && (screenId !== AGENT_SCREEN || listed(params['agentId'])),
+    );
+    if (back) return back;
+    if (project !== null && screens.has(LANDING_SCREEN)) return { screenId: LANDING_SCREEN, params: { project } };
+    return { screenId: PROJECT_SCREEN, params: {} };
+  }
+
   /** A page of the navigation row in an open project is where the member is now; the project list forgets it. */
   function rememberPlace(screenId: string): void {
     const item = navItemOf(screenId, screens.get(screenId));
@@ -456,9 +511,12 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     closeScreen = undefined;
     // The same screen opened again, as Refresh does, keeps its way back.
     if (screenId !== current.screenId) cameFrom = current.screenId === NO_SCREEN ? null : current;
+    if (current.screenId !== NO_SCREEN) visited = [...visited, current].slice(-PAGES_REMEMBERED);
     current = { screenId, params };
     openedScreens += 1;
     headerRequest = null;
+    titleParts = null;
+    titlePartsSet += 1;
     ticketShown = undefined;
     if (screenId !== START_SCREEN) firstRun = false;
     awaitingFirstScreen = false;

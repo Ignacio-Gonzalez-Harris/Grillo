@@ -85,10 +85,13 @@ and the screen below it.
   red dot ("Recording paused" or "Not recording", with no dot, while the recording is paused or stopped). An agent that ended by itself (its Claude Code exited cleanly) keeps its chip reading "Finished", in this
   window only, until you press its "×"; one whose Claude Code stopped or failed to start reads "Finished" too, for
   now, and stays until you close it (see Agents, An agent whose Claude Code ended stays in view).
-- **"×" closes an agent**, exactly as stopping it did before. A finished agent closes at once. A working or waiting
-  agent asks first in a confirm box ("Close “…”?", Keep it open / Close agent) and stops only on Close agent. The
-  agent that hears the meeting (its channel is open, recorded or not) always asks first and says the meeting loses its
-  agent; ending the meeting properly stays on the Meeting page.
+- **"×" closes an agent** exactly as **Close agent** on its page does (see The agent tab): a finished, stopped or
+  failed agent closes at once; a working or waiting agent asks first in a confirm box ("Close “…”?", "What it already
+  recorded stays. Anything it has not recorded yet is lost.", Keep it open / Close agent) and stops only on Close
+  agent. An agent that hears the meeting (its channel is open, recorded or not) always asks first and says the meeting
+  loses its agent. **An agent of the running meeting itself is never closed here**: "×" closes nothing and a box says
+  the meeting is ended on the Meeting page, where "End meeting" keeps its summary, with **Open the Meeting page** and
+  Keep it open.
 - **"+ Add material"** opens the add-material screen (today's generic agent screen) on the current project. In a
   closed project it is greyed out, with "Closed project" beside it.
 - **"N need you"** in the header ("1 needs you", "2 need you") counts the agents that read "Needs you" (not the
@@ -965,10 +968,11 @@ Each agent has its own page: click its name on its chip in the agents row (see A
   error), the agent stays listed as **stopped**, with its exit code and its last lines (at most 10, each cut to 160
   characters; a chat agent keeps the error lines Claude Code reported instead, and exit code -1 when there was none).
   An agent that cannot start at all (Claude Code not found, the folder missing) is listed as **failed**, with the
-  reason as its last line, and the start still answers with that error. Its page says "This agent is not running."
-  with two buttons: **Start it again** starts a new Claude Code under the same agent, with the same name, and types
-  its first message again; **Close** takes it off the list. While one of them works, both wait; a refusal shows
-  beside them.
+  reason as its last line, and the start still answers with that error. Its page shows the error card: "This agent
+  stopped." (or "This agent could not start."), what you can do, one button **Start it again**, which starts a new
+  Claude Code under the same agent, with the same name, and types its first message again, and folded **Technical
+  details** with the exit code and the last lines, and **Copy**. While Start it again works it waits; a refusal shows
+  under the card. **Close agent** in the page's title row takes it off the list at once.
   - **Tickets it held are let go of the moment it stops**, although it stays listed, and again if it is started
     again and stops once more. Closing Grillo still ends every running agent and lets go of every ticket, in the same
     time limit.
@@ -1089,10 +1093,21 @@ Each agent has its own page: click its name on its chip in the agents row (see A
   (`agentHelpDismissed: true` in the settings file; anything else shows the card again).
 - **Nothing is lost when you switch tabs.** An agent keeps its chat or terminal from the moment its tab appears:
   what it says while you are on another tab, and any half-typed text in the box, are still there when you come back.
-- **When an agent's Claude Code ends**, its page says "This agent is not running." with **Start it again** and
-  **Close** (see Agents, An agent whose Claude Code ended stays in view); started again, its terminal comes back on
-  that page. An agent you closed goes away; opening it from an old link says "This agent is not running." with no
-  buttons.
+- **The title row** names the agent as its chip does, says in one line what kind of agent it is ("Filing agent (an
+  AI assistant): …", "Interview agent (an AI assistant): …", "Research agent (an AI assistant): it works one research
+  ticket and records the outcome.", the same for prototype and task, the support agent's line, and "An agent (an AI
+  assistant) you asked for something yourself. …" for one opened for an open task), and has **Close agent**, except on
+  an agent of the running meeting, which is ended with the meeting on the Meeting page.
+- **Close agent** asks the same question as the "×" on the agent's chip (see App shell). Keep it open or Escape
+  leaves the agent running and puts the focus back on the button that asked. Once closed, the agent leaves the list
+  and you land on the page you came from, passing over "+ Add material" and the Support page (they would start an
+  agent again) and the pages of agents no longer listed; with none, on the project's Home, or the project list. Tickets
+  it held are let go of the usual way, as on any close.
+- **When an agent's Claude Code ends**, its page shows the error card with **Start it again** (see Agents, An agent
+  whose Claude Code ended stays in view); started again, its terminal comes back on that page, under the same name.
+- **A page opened before the agent list knows the agent** (the answer to a start can arrive first) shows "Opening the
+  agent…" until it does, never "not running". An agent closed meanwhile, or opened from an old link, says "This agent
+  was closed."
 - **Developers: tab panels.** A story adds to the agent tab with a file `src/renderer/screens/<name>/tab-panel.ts`
   that exports as `default` one panel or an array of panels, each `{ kinds, slot, priority, mount }`: `kinds` is
   `'all'` or a list of agent kinds; `slot` is `body` (the main view: only the highest priority shows; the built-in
@@ -1131,8 +1146,8 @@ label is in English.
   "Something else" answer you had started for it is dropped: the next Send is a plain message.
 - **When Claude Code fails:** if the agent's Claude Code ends with an error (it could not start, or stopped with
   an exit code other than 0), the chat shows a red note with the exit code and the last 10 lines of Claude Code's
-  own error text (for example a flag it does not know). The chat then closes, and the same note stays under "This
-  agent is not running.", above Start it again and Close, while you are on that tab.
+  own error text (for example a flag it does not know). The chat then closes, and the same note is kept in the error
+  card's Technical details, under the exit code and the last lines, while you are on that tab.
 - **The message box:** Enter or Send writes one chat message to the agent. A message that cannot be sent, an answer
   that is refused, an error the agent reports, a turn that ends in error, or a message Grillo cannot read shows as a
   red note in the chat; the agent carries on.

@@ -165,11 +165,12 @@ describe('app shell', () => {
 
     expect(agentScreen.mount.mock.calls[0][1]).toEqual({ agentId: 'a1' });
     expect(agentTab(root, 'a1')?.classList.contains('active')).toBe(true);
-    expect(titlebarContext(root)).toBe('Grilling · Map');
+    // The title row names the agent as its chip does: "Interview" where the stored title says "Grilling".
+    expect(titlebarContext(root)).toBe('Interview · Map');
 
     emit('agents:list-changed', [agent('a1', 'Grilling · Sample ticket 4')]);
 
-    expect(titlebarContext(root)).toBe('Grilling · Sample ticket 4');
+    expect(titlebarContext(root)).toBe('Interview · Sample ticket 4');
   });
 
   it('opens the screen registered as generic-agent from "+ Add material"', () => {
