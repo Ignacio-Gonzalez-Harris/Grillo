@@ -975,6 +975,72 @@ describe('in-memory store: questions', () => {
   });
 });
 
+describe("in-memory store: can't-answer notes", () => {
+  const NOTE = 'Carla knows what the law asks us to keep.';
+  const answer = (question: string) => ({ question, text: 'GitHub', sources: [], via: null, fromComment: null });
+
+  it('saves a note on the question with who wrote it and when, and every read shows it', async () => {
+    const { store, ticket } = await projectWithTicket();
+
+    const saved = await store.setQuestionNote(ticket, 'Q2.1', `  ${NOTE}\n`);
+
+    const note = { text: NOTE, who: 'ada-example', when: START.toISOString() };
+    expect(saved.questions).toEqual([
+      { code: 'Q2.1', text: 'Which provider?', answered: false, note },
+      { code: 'Q2.2', text: 'Is single sign-on needed?', answered: false },
+    ]);
+    expect((await store.getTicket(ticket)).questions[0].note).toEqual(note);
+    expect((await store.listTickets(PROJECT))[0].questions[0].note).toEqual(note);
+  });
+
+  it('replaces the note on a second save, and clears it, once or twice', async () => {
+    const { store, ticket, advance } = await projectWithTicket();
+    await store.setQuestionNote(ticket, 'Q2.1', 'Ask Ben.');
+    advance(60_000);
+
+    const replaced = await store.setQuestionNote(ticket, 'Q2.1', NOTE);
+    const cleared = await store.clearQuestionNote(ticket, 'Q2.1');
+
+    expect(replaced.questions[0].note).toEqual({ text: NOTE, who: 'ada-example', when: '2026-10-24T09:16:00.000Z' });
+    expect(cleared.questions[0]).not.toHaveProperty('note');
+    expect((await store.clearQuestionNote(ticket, 'Q2.1')).questions[0]).not.toHaveProperty('note');
+  });
+
+  it('removes the note when an answer is recorded, and leaves the other question its note', async () => {
+    const { store, ticket } = await projectWithTicket();
+    await store.setQuestionNote(ticket, 'Q2.1', NOTE);
+    await store.setQuestionNote(ticket, 'Q2.2', 'Ask Cy.');
+
+    const recorded = await store.createAnswer(ticket, answer('Q2.1'));
+    await store.deleteAnswer(ticket, recorded.id);
+
+    expect((await store.getTicket(ticket)).questions.map((question) => question.note?.text)).toEqual([undefined, 'Ask Cy.']);
+  });
+
+  it.each([
+    ['an empty note', 'Q2.1', ' \n ', 'invalid'],
+    ['a note that is not text', 'Q2.1', 42 as unknown as string, 'invalid'],
+    ['a note with a line that starts like a line after the header', 'Q2.1', 'Ask Ben\n[//]: # (grillo:who: x)', 'invalid'],
+    ['a question the ticket does not hold', 'Q2.9', NOTE, 'invalid'],
+  ] as const)('refuses %s and keeps no note', async (_case, code, text, kind) => {
+    const { store, ticket } = await projectWithTicket();
+
+    expect(await refusal(store.setQuestionNote(ticket, code, text))).toBe(kind);
+    expect((await store.getTicket(ticket)).questions.some((question) => 'note' in question)).toBe(false);
+  });
+
+  it('refuses a note on an answered question and on a closed ticket, and any change in a closed project', async () => {
+    const { store, ticket } = await projectWithTicket();
+    await store.createAnswer(ticket, answer('Q2.1'));
+
+    expect(await refusal(store.setQuestionNote(ticket, 'Q2.1', NOTE))).toBe('conflict');
+    await store.closeTicket(ticket);
+    expect(await refusal(store.setQuestionNote(ticket, 'Q2.2', NOTE))).toBe('invalid');
+    await store.archiveProject(PROJECT);
+    expect(await refusal(store.clearQuestionNote(ticket, 'Q2.2'))).toBe('read-only');
+  });
+});
+
 describe('in-memory store: answers, discussions and decisions', () => {
   it('records an answer with who, when and sources, marks its question answered, and edits and deletes it', async () => {
     const { store, ticket } = await projectWithTicket();

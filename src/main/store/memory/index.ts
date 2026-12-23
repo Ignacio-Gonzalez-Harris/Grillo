@@ -31,6 +31,7 @@ import type {
   Project,
   ProjectId,
   ProjectMap,
+  QuestionNote,
   RepositoryAccess,
   RepositoryRef,
   RepositoryVisibility,
@@ -164,6 +165,8 @@ interface TicketRecord {
   discussions: Discussion[];
   decisions: Decision[];
   comments: PickupComment[];
+  /** Question code → its can't-answer note: one per question, the latest. */
+  notes: Map<string, QuestionNote>;
   /** Kind labels added on GitHub beside the ticket's own (`addKindLabel`): while there is one, the ticket cannot be read. */
   otherKinds: TicketKind[];
 }
@@ -299,7 +302,10 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
     return clone({
       ...record.ticket,
       duplicateOf: record.ticket.state === 'closed' && merge ? Number(merge[1]) : null,
-      questions: record.questions.map(({ code, text }) => ({ code, text, answered: answered.has(code) })),
+      questions: record.questions.map(({ code, text }) => {
+        const note = answered.has(code) ? undefined : record.notes.get(code);
+        return { code, text, answered: answered.has(code), ...(note === undefined ? {} : { note }) };
+      }),
       closedAt: record.closed?.at ?? null,
       closedBy: record.closed?.by ?? null,
     });
@@ -705,6 +711,7 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
         discussions: [],
         decisions: [],
         comments: [],
+        notes: new Map(),
         otherKinds: [],
       };
       record.tickets.set(number, entry);
@@ -832,6 +839,29 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       entry.questions = entry.questions.filter((question) => question.code !== code);
       return toTicket(entry);
     },
+    async setQuestionNote(id, code, text) {
+      const words = typeof text === 'string' ? text.trim() : '';
+      if (words === '') {
+        refuse('invalid', 'Write a note before saving it');
+      }
+      checkLongText(words, 'A note');
+      const entry = ticket(id);
+      if (entry.ticket.state === 'closed') {
+        refuse('invalid', `Ticket ${id.number} is closed`);
+      }
+      checkQuestion(entry, code);
+      if (entry.answers.some((answer) => answer.question === code)) {
+        refuse('conflict', `Question ${code} has an answer already`);
+      }
+      entry.notes.set(code, { text: words, who: me(), when: timestamp() });
+      return toTicket(entry);
+    },
+    async clearQuestionNote(id, code) {
+      const entry = ticket(id);
+      checkQuestion(entry, code);
+      entry.notes.delete(code);
+      return toTicket(entry);
+    },
 
     async createAnswer(id, { question, text, fromComment, answerFrom: answerFromGiven, ...input }) {
       checkLongText(text, 'An answer');
@@ -846,6 +876,7 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       }
       const answer: Answer = { ...header(id, input), question, text, ...(answerFrom === undefined ? {} : { answerFrom }) };
       entry.answers.push(answer);
+      entry.notes.delete(question);
       if (fromComment !== null) {
         entry.answerSources.set(answer.id, fromComment);
       }

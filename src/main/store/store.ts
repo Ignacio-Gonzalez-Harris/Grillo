@@ -285,6 +285,14 @@ export interface Store {
   addQuestion(id: TicketId, text: string): Promise<Ticket>;
   updateQuestion(id: TicketId, code: QuestionCode, text: string): Promise<Ticket>;
   removeQuestion(id: TicketId, code: QuestionCode): Promise<Ticket>;
+  /**
+   * "I can't answer this": the signed-in member's note on an open question of an open ticket, for the colleague who
+   * can (docs/store-layout.md, "Can't-answer notes"). One note per question: a new one replaces the one before. A
+   * question with an answer is refused with `conflict`; recording an answer through the store removes its note.
+   */
+  setQuestionNote(id: TicketId, code: QuestionCode, text: string): Promise<Ticket>;
+  /** Takes the question's note away, whoever wrote it; a question with no note is left as it is. */
+  clearQuestionNote(id: TicketId, code: QuestionCode): Promise<Ticket>;
 
   // Answers, discussions and decisions: comments on their ticket. Deleting one is how a member undoes it.
   createAnswer(id: TicketId, answer: NewAnswer): Promise<Answer>;
