@@ -1,0 +1,50 @@
+{
+  "run_id": "Grillo-20261223-011900-9283",
+  "issue": 337,
+  "title": "Terminal helpers: a status line, Quick reply, a growing message box, Stop and text size",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 437,
+  "merged_at": "2026-12-23T02:24:42Z",
+  "merge_commit": "c150a3ca3472741aa9d5956d63012fa883022082",
+  "seam": "src/renderer/components/terminal/",
+  "story": "An agent's page now has a status line above the terminal: the agent's kind, its state in words (Working…, Needs you, Finished) and one sentence on what to do, plus A− and A+ for the terminal's text size, which is remembered. Under the terminal there are Quick reply buttons 1–4, Yes and No, and a message box that grows with its lines and sends the whole text as one message; while the agent works its button reads Stop. The first time, a card 'How to talk to an agent' shows until 'Got it'. This replaces the old one-line 'Type to the agent…' box and Send.",
+  "checks": [
+    {
+      "key": "terminal/status-line",
+      "criterion": "The status line shows the kind, the state in words and that state's sentence, and follows the agent's state without reopening the page",
+      "steps": "Open a made-up project, press + Add material, paste 'Sample note from a made-up clinic' and open the agent. Watch the row above the terminal while it works, then wait until it stops printing.",
+      "expected": "The row reads 'Filing agent', a 'Working…' pill and 'You can leave this page: the Agents row shows when it needs you.'; once quiet it changes by itself to 'Needs you' and 'It waits for your answer: write it below, or press a number when it shows a numbered list.'"
+    },
+    {
+      "key": "terminal/quick-reply",
+      "criterion": "Number buttons work only while a numbered list is on screen and press that key; Yes/No go as one message; all six are off while the agent works, with the reason line",
+      "steps": "With an agent working, look at Quick reply. When the agent shows a numbered list, press 2. Later, at a plain prompt, press No.",
+      "expected": "While working all six are greyed out under the line 'The agent is working. These buttons work when it asks you something.'; with a list, 2 picks option 2 at once; No arrives at the agent as one message 'No'."
+    },
+    {
+      "key": "terminal/multi-line-message",
+      "criterion": "A several-line message is sent as one message and the box returns to one line; Shift+Enter adds a line without sending",
+      "steps": "Click the box 'Write to the agent…', type 'Sample line one', press Shift+Enter, type 'Sample line two', press Shift+Enter, type 'Sample line three', press Enter.",
+      "expected": "The box grows to three lines while typing; Enter sends the three lines as one message (the agent shows them together) and the box is one empty line again. The line under the box reads 'Enter sends · Shift+Enter starts a new line · pasted text keeps its lines'."
+    },
+    {
+      "key": "terminal/stop",
+      "criterion": "While the agent works the button reads Stop and stops its current step; otherwise it reads Send",
+      "steps": "Send the agent a message that makes it work for a while, then press Stop.",
+      "expected": "While it works the button reads 'Stop' and the line under it 'Stop ends what the agent is doing now. It keeps what it already recorded.'; Stop ends the agent's current step and the agent stays open; once it waits, the button reads 'Send' again."
+    },
+    {
+      "key": "terminal/text-size",
+      "criterion": "A+ and A− step the terminal text through three sizes, refit it, and the size survives a restart",
+      "steps": "On an agent page press A+ twice, then A− once. Quit Grillo, start it again and open an agent.",
+      "expected": "The terminal text grows, then shrinks one step, and refills the terminal's width; A+ is greyed out at the largest size. After the restart the terminal opens at the middle size."
+    },
+    {
+      "key": "terminal/first-use-card",
+      "criterion": "'Got it' hides the first-use card for this and every later agent, also after a restart",
+      "steps": "On a fresh laptop open any agent page, read the card 'How to talk to an agent' and press Got it. Open another agent, then quit and restart Grillo and open an agent again.",
+      "expected": "The card shows the first time above the agent; after Got it it is gone on this page, on the next agent's page and after the restart."
+    }
+  ],
+  "no_qa_reason": null
+}

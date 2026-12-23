@@ -1,0 +1,55 @@
+{
+  "run_id": "Grillo-20261223-011900-9283",
+  "issue": 337,
+  "title": "Terminal helpers: a status line, Quick reply, a growing message box, Stop and text size",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-23T01:19:00Z",
+  "finished_at": "2026-12-23T02:24:50Z",
+  "outcome": "merged",
+  "pr": 437,
+  "summary": "An agent's page gets a status line (kind, state in words, one sentence, A− and A+ for remembered text size), Quick reply 1–4 / Yes / No, a growing message box that sends the whole text as one message and becomes Stop while the agent works, and a one-time 'How to talk to an agent' card; no helper ever presses Esc or a delayed Enter on a numbered list the member did not answer.",
+  "agents": [
+    {
+      "name": "dev-337",
+      "model": "opus",
+      "tokens_total": 360424,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-337-r1",
+      "model": "opus",
+      "tokens_total": 200885,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-337-r2",
+      "model": "opus",
+      "tokens_total": 194414,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-337-r3",
+      "model": "opus",
+      "tokens_total": 204088,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 2647,
+    "review_seconds": 1170,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 3,
+    "ci": 1
+  },
+  "friction": [
+    "The issue asked for a real-agent trial; this run forbids starting real agents, so a made-up claude stood in and whether Claude Code prints exactly '[Pasted text #N +M lines]' stays unchecked.",
+    "Two review rounds found terminal paths that answered Claude Code's folder question or a permission prompt (Esc first; a delayed Enter after a spinner); a pre-existing caller with the same delayed Enter was filed as a Critical issue."
+  ],
+  "lessons_learned": [
+    "Any helper that types into a Claude Code terminal must check for a numbered list both before typing and just before the Enter; a spinner can delay the Enter until a permission prompt appears."
+  ],
+  "deferred": []
+}
