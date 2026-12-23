@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261223-181841-9cb4",
+  "issue": 340,
+  "title": "Say 'I can't answer this' on a question, with a note for the colleague who can",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-23T18:18:41Z",
+  "finished_at": "2026-12-23T19:03:33Z",
+  "outcome": "merged",
+  "pr": 441,
+  "summary": "A member can mark a question 'I can't answer this' with a note for the colleague who can, stored as a Grillo-marked comment; the note shows to every member with who and when on the form and the Tickets page; answering or 'I can answer it after all' removes it, a second note replaces the first, and with only such questions left 'Send to someone…' is the one main button.",
+  "agents": [
+    {
+      "name": "dev-340",
+      "model": "opus",
+      "tokens_total": 184772,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-340-r1",
+      "model": "opus",
+      "tokens_total": 197992,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-340-r2",
+      "model": "opus",
+      "tokens_total": 123645,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1944,
+    "review_seconds": 682,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}

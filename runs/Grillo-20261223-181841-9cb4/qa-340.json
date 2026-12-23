@@ -1,0 +1,56 @@
+{
+  "run_id": "Grillo-20261223-181841-9cb4",
+  "issue": 340,
+  "title": "Say 'I can't answer this' on a question, with a note for the colleague who can",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 441,
+  "merged_at": "2026-12-23T19:03:26Z",
+  "merge_commit": "4d83a00139edaa2cca11fe25b1e64a42299b87fb",
+  "seam": "src/renderer/screens/own-time/",
+  "story": "A member can mark a question 'I can't answer this' with a note for the colleague who can. The note shows to every member with who wrote it and when, on the answering form and the Tickets page. Answering the question or 'I can answer it after all' takes the note away, a second note replaces the first, and when only such questions are left 'Send to someone…' is the one main button.",
+  "checks": [
+    {
+      "key": "340-save-note",
+      "criterion": "A saved note shows to every member with who wrote it and when",
+      "steps": "Open a ticket with you in the answering form. On question 3 press 'I can’t answer this', type a note, press 'Save note'.",
+      "expected": "Question 3 shows 'Your note: “…” Written today', the badge 'Needs someone else' in the card and the list, and 'Change the note' and 'I can answer it after all'. The footer says '1 question needs someone else.'"
+    },
+    {
+      "key": "340-change-note",
+      "criterion": "A second note replaces the first",
+      "steps": "On a question with your note press 'Change the note', change the words, press 'Save note'.",
+      "expected": "The field opens with the old note in it. After saving, only the new words show, and the Tickets page shows the new note."
+    },
+    {
+      "key": "340-withdraw-note",
+      "criterion": "'I can answer it after all' removes the note",
+      "steps": "On a question with your note press 'I can answer it after all'.",
+      "expected": "The note and the 'Needs someone else' badge go, the answer box comes back with the cursor in it, and the badge reads 'To answer'."
+    },
+    {
+      "key": "340-answer-removes-note",
+      "criterion": "Answering removes the note",
+      "steps": "Put a note on a question, then have the question answered (by a colleague in the form, or in an interview). Open the ticket again.",
+      "expected": "The question shows Answered and no note, on the form and the Tickets page."
+    },
+    {
+      "key": "340-send-to-someone",
+      "criterion": "With one question left and a note on it, 'Send to someone…' is the only primary button",
+      "steps": "Answer every question but one, put a note on the last one, then press 'Send to someone…' and pick a joined colleague.",
+      "expected": "'Send to someone…' is the only green button; the hint reads 'You pick the colleague who should answer question N. Your note goes with the ticket.' After the pick the ticket is with that colleague and the outcome card says 'Sent to …'."
+    },
+    {
+      "key": "340-tickets-page",
+      "criterion": "The Tickets page shows the same mark and note",
+      "steps": "Open the Tickets page and the ticket with a note on a question.",
+      "expected": "That question shows 'Needs someone else' and the note with who wrote it and when; any markup in the note shows as plain text."
+    },
+    {
+      "key": "340-empty-note",
+      "criterion": "A note with no words is not saved",
+      "steps": "Press 'I can’t answer this', leave the field empty, press 'Save note'.",
+      "expected": "Nothing is saved, and the card says 'Write why you cannot answer, or who might know, before you save the note.'"
+    }
+  ],
+  "no_qa_reason": null
+}
