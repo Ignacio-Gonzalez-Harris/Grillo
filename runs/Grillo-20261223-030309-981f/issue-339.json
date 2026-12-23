@@ -1,0 +1,62 @@
+{
+  "run_id": "Grillo-20261223-030309-981f",
+  "issue": 339,
+  "title": "Answer in an interview: a first-time choice, a question list, the same three ways to leave",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-23T03:03:10Z",
+  "finished_at": "2026-12-23T18:18:11Z",
+  "outcome": "merged",
+  "pr": 440,
+  "summary": "Answering a ticket asks once whether to use an interview or the form and remembers it; the interview agent's page keeps Tickets marked, lists the questions (Now, Answered, To answer) and offers Continue later, Hand back and Finish ticket, typed through the guarded send; Finish without the agent settles the ticket once and never stops an agent whose ticket is already closed; a pasted transcript goes as one message; a failed start offers Try again, the form and Settings.",
+  "agents": [
+    {
+      "name": "dev-339",
+      "model": "opus",
+      "tokens_total": 220495,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-339-r1",
+      "model": "opus",
+      "tokens_total": 208594,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-339-r2",
+      "model": "opus",
+      "tokens_total": 149155,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-339-r3",
+      "model": "opus",
+      "tokens_total": 97987,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 4000,
+    "review_seconds": 1010,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 3,
+    "ci": 1
+  },
+  "friction": [
+    "The first build of issue #339 took about 14.8 hours of clock time (53,210 s) for 241 tool uses; the machine was likely asleep or the agent stalled overnight, which no part of the run noticed."
+  ],
+  "lessons_learned": [
+    "An interview agent may keep working after it closes its ticket (the PRD writer on a map's last ticket): any 'finish without the agent' or page-leaving logic must watch the ticket, not the agent's quiet, and must never stop an agent whose ticket is already closed."
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/app/agents-row.ts",
+      "what": "An interview start that fails stays on the agents list as failed but its chip reads '✓ Finished'; each failed 'Try again' adds another such chip.",
+      "why": "The person is told a dead start succeeded.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

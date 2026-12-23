@@ -1,0 +1,68 @@
+{
+  "run_id": "Grillo-20261223-030309-981f",
+  "issue": 339,
+  "title": "Answer in an interview: a first-time choice, a question list, the same three ways to leave",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 440,
+  "merged_at": "2026-12-23T18:18:03Z",
+  "merge_commit": "06ad3a00eeb63567df90f4fc3e10891520acdbf4",
+  "seam": "src/renderer/screens/own-time/",
+  "story": "Answering a ticket now asks once whether to use an interview or the form and remembers the choice. The interview agent's page keeps Tickets marked, shows the question list with Now, Answered and To answer on its left, and offers the same Continue later, Hand back and Finish ticket as the form. Finish ticket and Hand back type done through the guarded send, which refuses while a numbered list shows. After a minute, Finish without the agent stops the agent and then settles the ticket through the store, once. Pasted transcripts go to the agent as one message ending in 'use it'. An interview that cannot start shows Try again, a link to the form and Settings.",
+  "checks": [
+    {
+      "key": "first-choice",
+      "criterion": "The first-time choice shows when answerWay is empty and is written on choice",
+      "steps": "With no answerWay in the settings, open Tickets, pick a ticket with you, press Answer now, pick Form, press Open the form",
+      "expected": "A card 'How do you want to answer?' with Interview (Recommended) and Form; the button follows the pick; the form opens; answerWay is 'form'; the next Answer now opens the form at once"
+    },
+    {
+      "key": "switch-keeps-answers",
+      "criterion": "With 'Form' remembered, Answer now opens the form at once; the switch changes the way and loses no answer",
+      "steps": "In the form, type an answer without leaving the box, press Interview in the title row, then Form",
+      "expected": "The typed answer is saved before the interview page opens; the form shows it as Answered and a banner says the interview agent is still open, with Stop the agent and Go back to the interview"
+    },
+    {
+      "key": "footer-follows",
+      "criterion": "Hand back and Finish ticket are never both offered; the footer follows the open questions",
+      "steps": "On the interview page with questions open, let the agent record answers until all are answered",
+      "expected": "Continue later and 'Hand back with N open questions' while any are open; only Finish ticket once all are answered; never both"
+    },
+    {
+      "key": "guarded-done",
+      "criterion": "Finish/Hand back type done through the guarded path, refused while a numbered list shows",
+      "steps": "While the agent shows a numbered list, press Hand back with N open questions",
+      "expected": "Nothing is typed and no Esc is pressed; a note says a numbered list is on the screen and to answer it first"
+    },
+    {
+      "key": "continue-later",
+      "criterion": "Continue later types nothing, leaves the agent waiting and returns to the person's tickets",
+      "steps": "On the interview page press Continue later",
+      "expected": "Tickets opens filtered to Me; the agent chip still says Needs you; the terminal shows nothing new"
+    },
+    {
+      "key": "finish-without-agent",
+      "criterion": "After Finish ticket the ticket is closed exactly once, whoever did it",
+      "steps": "With all answered, press Finish ticket on an agent that does not finish, wait a minute, press Finish without the agent",
+      "expected": "Finishing…, then 'This is taking longer than usual.' with Keep waiting / Finish without the agent; afterwards the agent is gone, the ticket is closed with one decision and 'Ticket finished' shows"
+    },
+    {
+      "key": "transcript",
+      "criterion": "A transcript is sent as one message ending in 'use it', and the box closes with a status line",
+      "steps": "Press Answer from a pasted transcript…, paste made-up notes, press Answer from this transcript",
+      "expected": "The button is off while the box is blank; the box closes; 'Transcript sent.' shows; the agent receives the text ending in use it"
+    },
+    {
+      "key": "failed-start",
+      "criterion": "A failed start leaves one recovery button and the form one click away",
+      "steps": "Make the interview start fail (e.g. no claude on PATH), choose Interview",
+      "expected": "'The interview could not start.' with Try again, an 'answer in the form' link, Open Settings and the reason under Technical details; the switch's Form works"
+    },
+    {
+      "key": "nav-marked",
+      "criterion": "While an interview agent's page is open, Tickets is the marked nav item",
+      "steps": "Open an interview agent's page from Answer now and from its chip",
+      "expected": "Tickets is highlighted in the navigation row; the title row shows ← My tickets, Interview | Form and Close agent"
+    }
+  ],
+  "no_qa_reason": null
+}
