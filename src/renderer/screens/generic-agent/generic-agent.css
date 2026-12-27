@@ -1,18 +1,26 @@
 /*
- * The generic agent tab's naming dialog, ported from the UX prototype's screen-generic-agent-tab
- * (docs/ux/prototypes/grillo/index.html). The prototype's helper classes this screen needs, kept under
- * .generic-agent so no other screen is touched. Every colour, spacing, radius and size comes from theme/tokens.css.
+ * The Add material form over the page, ported from the UX prototype's screen-generic-agent-tab, states add-material,
+ * add-heard and name-agent (docs/ux/prototypes/grillo/index.html). The box, its dimmed page, the radio cards, the hint
+ * and the reason come from the theme; the prototype's helper classes this form needs are kept under
+ * .add-material-form so no other screen is touched. Every colour, spacing, radius and size comes from theme/tokens.css.
  */
-.generic-agent { display: grid; gap: var(--space-5); align-content: start; }
-.generic-agent .card > :last-child { margin-bottom: 0; }
 
-/* ---------- The tab name field ---------- */
-.generic-agent input[type="text"] { font: inherit; color: var(--color-text); background: var(--color-input-fill); border: var(--border-width) solid var(--color-input-border); border-radius: var(--radius-s); padding: var(--space-2) var(--space-3); min-height: var(--size-control-height); width: 100%; }
-.generic-agent input:disabled { background: var(--color-disabled-fill); color: var(--color-text-disabled); }
-.generic-agent .field { display: grid; gap: var(--space-1); font-size: var(--font-size-s); font-weight: var(--font-weight-strong); color: var(--color-text-muted); }
+/* ---------- What it is: the three kinds side by side ---------- */
+.add-material-form .kinds { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
-/* ---------- Notes ---------- */
-.generic-agent .status:empty { display: none; }
-.generic-agent .note { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-accent-soft); }
-.generic-agent .note.warn { background: var(--color-warning-soft); }
-.generic-agent .note.err { background: var(--color-danger-soft); }
+/* ---------- Fields ---------- */
+.add-material-form .field { display: grid; gap: var(--space-1); font-weight: var(--font-weight-strong); color: var(--color-text); }
+.add-material-form .field :is(input, textarea) { width: 100%; font-weight: var(--font-weight-regular); }
+.add-material-form textarea { resize: vertical; }
+.add-material-form .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); align-items: start; }
+
+/* ---------- Notes and the way to the other form ---------- */
+.add-material-form .note { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-accent-soft); }
+.add-material-form .note.err { background: var(--color-danger-soft); }
+.add-material-form .status:empty { display: none; }
+.add-material-form .text-link { font: inherit; padding: 0; border: 0; background: none; color: var(--color-accent-text); text-align: left; text-decoration: underline; cursor: pointer; }
+.add-material-form .text-link:disabled { color: var(--color-text-disabled); cursor: not-allowed; }
+
+@media (max-width: 760px) {
+  .add-material-form .kinds, .add-material-form .grid-2 { grid-template-columns: minmax(0, 1fr); }
+}

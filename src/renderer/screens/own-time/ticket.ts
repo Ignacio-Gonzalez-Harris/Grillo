@@ -5,7 +5,7 @@
  * Store results are checked before they are drawn. Anything Grillo cannot read is refused with one `StoreError`
  * (`backend`), the only error the screen handles; it shows that error's message.
  */
-import type { Answer, Member, ProjectId, Ticket, TicketId } from '../../../main/store/types';
+import type { Answer, Member, ProjectId, QuestionNote, Source, Ticket, TicketId } from '../../../main/store/types';
 import type { NewDecision, Store } from '../../../main/store/store';
 import { StoreError } from '../../../shared/store';
 
@@ -16,6 +16,8 @@ export interface QuestionView {
   answered: boolean;
   /** The latest answer recorded for this question; null while it is open or when no answer could be read. */
   answer: Answer | null;
+  /** The can't-answer note on an open question; null when it has none, or when the note cannot be read. */
+  note: QuestionNote | null;
 }
 
 export interface TicketView {
@@ -91,7 +93,19 @@ function questionViews(ticket: Ticket, answers: unknown): QuestionView[] {
     seen.add(code);
     return true;
   });
-  return firstOfEachCode.map(({ code, text, answered }) => ({ code, text, answered, answer: answered ? (latest.get(code) ?? null) : null }));
+  return firstOfEachCode.map((question) => {
+    const { code, text, answered } = question;
+    return { code, text, answered, answer: answered ? (latest.get(code) ?? null) : null, note: answered ? null : readNote(question.note) };
+  });
+}
+
+/** A question's note when every part of it can be read: a note is only ever a hint, so one that cannot is left out. */
+export function readNote(note: unknown): QuestionNote | null {
+  const candidate = note as Partial<Record<keyof QuestionNote, unknown>> | null | undefined;
+  if (typeof candidate !== 'object' || candidate === null) return null;
+  const { text, who, when } = candidate;
+  if (!isText(text) || text.trim() === '' || !isText(who) || who === '' || !isText(when)) return null;
+  return { text, who, when };
 }
 
 function checkedMember(value: unknown): Member {
@@ -136,7 +150,45 @@ export async function saveAnswer(
   view: TicketView,
   code: string,
   text: string,
-  { now = () => new Date() }: SaveAnswerOptions = {},
+  options: SaveAnswerOptions = {},
+): Promise<void> {
+  await recordAnswer(store, view, code, text, false, options);
+}
+
+/** Where the own-time form says an answer typed on this ticket came from. */
+const formOn = (id: TicketId): string => `Grillo, own-time form on ticket #${id.number}`;
+
+/**
+ * The own-time source an earlier, failed save on this ticket already wrote with these words, by this member, that no
+ * answer cites: the save stopped between its source and its answer. Null when there is none.
+ */
+async function sourceLeftBehind(store: Store, view: TicketView, words: string): Promise<string | null> {
+  const { id } = view.ticket;
+  const [sources, answers]: unknown[] = await Promise.all([store.listSources(id.project), store.listAnswers(id)]);
+  if (!Array.isArray(sources)) unreadable(`the sources of ${id.project}`);
+  if (!Array.isArray(answers)) unreadable(`the answers of ticket ${id.number}`);
+  const cited = new Set(answers.filter(isAnswer).flatMap((answer) => (Array.isArray(answer.sources) ? answer.sources : [])));
+  const left = sources.find(
+    (source: Partial<Source> | null) =>
+      typeof source === 'object' &&
+      source !== null &&
+      isText(source.code) &&
+      source.kind === 'own-time-answer' &&
+      source.who === speaker(view.member) &&
+      source.where === formOn(id) &&
+      source.text === words &&
+      !cited.has(source.code),
+  ) as Source | undefined;
+  return left?.code ?? null;
+}
+
+async function recordAnswer(
+  store: Store,
+  view: TicketView,
+  code: string,
+  text: string,
+  reuseLeftBehind: boolean,
+  { now = () => new Date() }: SaveAnswerOptions,
 ): Promise<void> {
   const words = text.trim();
   const question = view.questions.find((candidate) => candidate.code === code);
@@ -144,15 +196,47 @@ export async function saveAnswer(
   if (words === '') throw new StoreError('invalid', 'Write an answer before saving it.');
 
   const { id } = view.ticket;
-  const source = await store.createSource(id.project, {
-    kind: 'own-time-answer',
-    who: speaker(view.member),
-    when: now().toISOString(),
-    where: `Grillo, own-time form on ticket #${id.number}`,
-    text: words,
-  });
-  await store.createAnswer(id, { question: code, text: words, sources: [source.code], via: null, fromComment: null });
+  const leftBehind = reuseLeftBehind ? await sourceLeftBehind(store, view, words) : null;
+  const sourceCode =
+    leftBehind ??
+    (
+      await store.createSource(id.project, {
+        kind: 'own-time-answer',
+        who: speaker(view.member),
+        when: now().toISOString(),
+        where: formOn(id),
+        text: words,
+      })
+    ).code;
+  await store.createAnswer(id, { question: code, text: words, sources: [sourceCode], via: null, fromComment: null });
   if (question.answer) await store.deleteAnswer(id, question.answer.id);
+}
+
+/**
+ * Saves an answer again after a save that failed, or whose outcome was not read back. It reads the store first: when
+ * the latest answer to the question already has these words, the earlier try got through, so nothing is written a
+ * second time; only the answer it was to replace (`replaced`) is deleted, if it is still there. Otherwise it saves as
+ * `saveAnswer` does, over the answer on record now, citing the source an earlier try left behind with these words
+ * instead of writing a second one.
+ */
+export async function saveAnswerAgain(
+  store: Store,
+  id: TicketId,
+  code: string,
+  text: string,
+  replaced: string | null,
+  options: SaveAnswerOptions = {},
+): Promise<void> {
+  const view = await readTicketView(store, id);
+  const onRecord = view.questions.find((question) => question.code === code)?.answer ?? null;
+  if (onRecord === null || onRecord.text.trim() !== text.trim()) {
+    await recordAnswer(store, view, code, text, true, options);
+    return;
+  }
+  if (replaced === null || replaced === onRecord.id) return;
+  const answers: unknown = await store.listAnswers(id);
+  if (!Array.isArray(answers)) unreadable(`the answers of ticket ${id.number}`);
+  if (answers.some((answer) => isAnswer(answer) && answer.id === replaced)) await store.deleteAnswer(id, replaced);
 }
 
 export type DoneResult =
@@ -188,11 +272,22 @@ function decisionFromAnswers(view: TicketView): NewDecision {
 }
 
 /**
+ * Whether an answer was recorded after the latest decision: the ticket was reopened and an answer changed, so that
+ * decision no longer says what the answers say. A decision whose moment cannot be read is kept, as before.
+ */
+function answeredSince(latest: unknown, view: TicketView): boolean {
+  const decided = Date.parse(String((latest as { when?: unknown } | null)?.when));
+  if (Number.isNaN(decided)) return false;
+  return view.questions.some(({ answer }) => answer !== null && Date.parse(answer.when) > decided);
+}
+
+/**
  * Done in the form, where no agent is involved (`resources/skills/README.md`, the map-done rule): read the ticket
  * fresh; every question answered closes it, otherwise it goes back to the pool, unlocked. A ticket closed here with no
  * decision gets one from its answers first, so it ends like one an agent closed: a decision, then one Settled line.
  * Everything is read before the writes, so an error never hides a close or release that already happened; a retry
- * after a failed close finds the decision already written and writes no second one.
+ * after a failed close finds the decision already written and writes no second one. A ticket reopened to change an
+ * answer gets a new decision from its answers, so the map's gist line follows the change.
  */
 export async function finishTicket(store: Store, id: TicketId): Promise<DoneResult> {
   const view = await readTicketView(store, id);
@@ -202,7 +297,7 @@ export async function finishTicket(store: Store, id: TicketId): Promise<DoneResu
   }
   const decisions: unknown = await store.listDecisions(id);
   if (!Array.isArray(decisions)) unreadable(`the decisions of ticket ${id.number}`);
-  if (decisions.length === 0) await store.createDecision(id, decisionFromAnswers(view));
+  if (decisions.length === 0 || answeredSince(decisions.at(-1), view)) await store.createDecision(id, decisionFromAnswers(view));
   const result = (await store.closeTicket(id)) as { mapDone?: unknown } | null;
   if (typeof result?.mapDone !== 'boolean') unreadable(`whether the map is done after closing ticket ${id.number}`);
   // closeTicket puts the latest decision's gist line on the map.

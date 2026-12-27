@@ -1,10 +1,13 @@
 /**
  * The two export formats of a PRD version (PRD section 4.7 item 4): the Markdown file exactly as the store keeps it
  * (`.grillo/prd/v<n>.md`, docs/store-layout.md), and one self-contained HTML file whose only style is the liquid
- * glass tokens and the document stylesheet, inlined, so it opens anywhere with nothing to fetch.
+ * glass tokens and the document stylesheet, inlined, so it opens anywhere with nothing to fetch. Either is saved
+ * straight into the Downloads folder by the main process (src/shared/export.ts).
  */
 import type { PrdVersion } from '../../../main/store/types';
 import { formatPrdVersion } from '../../../main/store/github/repo/records';
+import type { SavedExport } from '../../../shared/export';
+import type { GrilloApi } from '../../../shared/ipc';
 import tokensCss from '../../theme/tokens.css?raw';
 import documentCss from './prd-doc.css?raw';
 import { escapeHtml, renderPrdVersion } from './render';
@@ -17,9 +20,6 @@ export interface ExportFile {
 }
 
 export type ExportFormat = 'markdown' | 'html';
-
-/** How long a download's address stays valid: long enough for the save dialog, then its memory is freed. */
-const KEEP_DOWNLOAD_URL_MS = 60_000;
 
 type ExportedVersion = Pick<PrdVersion, 'number' | 'date' | 'body' | 'appendix' | 'why'>;
 
@@ -76,15 +76,16 @@ export function exportFile(format: ExportFormat, project: string, version: Expor
   return format === 'markdown' ? markdownExport(project, version) : htmlExport(project, version);
 }
 
-/** Hands the file to the browser as a download: Electron asks the member where to save it. */
-export function saveFile(file: ExportFile): void {
-  const url = URL.createObjectURL(new Blob([file.content], { type: `${file.type};charset=utf-8` }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = file.name;
-  link.hidden = true;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), KEEP_DOWNLOAD_URL_MS);
+/** Saves an exported file to the Downloads folder, and shows it there. */
+export interface Exporter {
+  save(file: ExportFile): Promise<SavedExport>;
+  show(path: string): Promise<void>;
+}
+
+/** Saves the file straight into the Downloads folder through the main process, and shows it there on request. */
+export function downloadsExporter(grillo: GrilloApi): Exporter {
+  return {
+    save: ({ name, content }) => grillo.invoke('export:save', { name, content }),
+    show: (path) => grillo.invoke('export:show', { path }),
+  };
 }

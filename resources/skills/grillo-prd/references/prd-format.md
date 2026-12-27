@@ -124,7 +124,8 @@ of the text becomes `>`):
 - `- Where:` its `where:`.
 
 **`## Questions`**: one entry per question code the body cites, in ticket and then question order, each exactly once.
-An entry is `### Q<n>.<k>`, then these lines, an empty line, then the answer's text word for word as quote lines:
+An entry is `### Q<n>.<k>`, then these lines, an empty line, then the answer's text word for word as quote lines.
+An answer's words leave out its `answer-from` line (`[//]: # (grillo:answer-from: …)`) and the empty line after it:
 
 - `- Question:` the question's text, as the ticket's Questions section has it.
 - `- Ticket:` `#<ticket number> <ticket title>`.

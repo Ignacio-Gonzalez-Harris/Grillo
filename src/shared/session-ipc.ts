@@ -24,8 +24,11 @@ export const SESSION_METHODS = [
   'sendBox',
   'releaseHeld',
   'editBox',
-  'useIt',
-  'typeMode',
+  'recordAnswer',
+  'saveTypedAnswer',
+  'retryRecord',
+  'correctLine',
+  'heardForQuestion',
   'typePresent',
   'skip',
   'jump',
@@ -65,8 +68,8 @@ declare module './ipc' {
     /** The session after a change: a call, a transcribed slice; null once it has ended. */
     'session:changed': SessionState | null;
     /**
-     * The live transcript words a chat agent's open channel holds for its next message; '' once none are held, with
-     * `sent` true when a protocol message (Use it, skip, …) took the whole message box.
+     * The live transcript words a chat agent's open channel holds for its next recorded answer; '' once none are held,
+     * with `sent` true when a recorded answer took the whole message box or a typed answer, skip or jump dropped it.
      */
     'session:held': { agentId: AgentId; text: string; sent: boolean };
     /**

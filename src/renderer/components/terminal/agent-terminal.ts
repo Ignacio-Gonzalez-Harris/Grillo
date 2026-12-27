@@ -41,6 +41,44 @@ export async function sendLine(grillo: GrilloApi, agentId: AgentId, text: string
   }
 }
 
+/** Why a message was not sent, and whether its text already sits typed in Claude Code's own input box. */
+export interface NotSent {
+  reason: string;
+  typed: boolean;
+}
+
+/**
+ * Sends one whole message at the agent's prompt (`agents:send-at-prompt`): the runtime types it, lines and all, and
+ * presses Enter once, after its echo has settled. With a numbered list on the screen nothing is sent, and with one
+ * drawn before its Enter the Enter is not pressed: either way the answer says why. A message with no words presses
+ * Enter alone, as an empty line always has, and is held on a list the same way.
+ */
+export async function sendMessage(grillo: GrilloApi, agentId: AgentId, text: string): Promise<NotSent | undefined> {
+  try {
+    const result = await grillo.invoke('agents:send-at-prompt', { id: agentId, text: text.trim() === '' ? '' : text });
+    return result.ok ? undefined : { reason: result.reason, typed: result.typed };
+  } catch (error) {
+    warnUnreachable(agentId)(error);
+    return undefined;
+  }
+}
+
+/** Presses one key on the agent's terminal, as the member would (a number in a numbered list). */
+export function pressKey(grillo: GrilloApi, agentId: AgentId, key: string): Promise<void> {
+  return write(grillo, agentId, key).catch(warnUnreachable(agentId));
+}
+
+/** Asks the agent to stop what it is doing now; answers why it did not, or nothing when it did or has gone. */
+export async function interruptAgent(grillo: GrilloApi, agentId: AgentId): Promise<string | undefined> {
+  try {
+    const result = await grillo.invoke('agents:interrupt', { id: agentId });
+    return result.ok ? undefined : result.reason;
+  } catch (error) {
+    warnUnreachable(agentId)(error);
+    return undefined;
+  }
+}
+
 export function connectAgentTerminal(grillo: GrilloApi, agentId: AgentId, view: TerminalView): AgentTerminal {
   let sentSize: { cols: number; rows: number } | undefined;
 

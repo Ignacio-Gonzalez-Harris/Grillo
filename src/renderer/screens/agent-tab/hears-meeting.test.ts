@@ -155,6 +155,20 @@ function typedSince(pty: FakePty): string {
   return pty.written.splice(0).join('');
 }
 
+/**
+ * The answer is recorded for an agent: what was said that it got, held until now, as the lines its message carries
+ * above the record: line. Nothing reaches an agent before that.
+ */
+async function heardAtRecord(host: SessionHost, id: string, pty: FakePty): Promise<string> {
+  expect(typedSince(pty)).toBe('');
+  pty.echoTyping = true;
+  const recording = host.recordAnswer(id, []);
+  await settle();
+  await recording;
+  pty.echoTyping = false;
+  return typedSince(pty).replace(/\r$/, '').split('\n').slice(0, -1).join('\n');
+}
+
 describe('"Hears the meeting" on an agent\'s page: only while a meeting is recorded', () => {
   it('is not in the page while nothing is recorded: it appears when recording starts and goes when it stops, without the page being reopened', async () => {
     const { session, page, hearsSwitch, startAgent, open, startMeeting } = await app();
@@ -241,16 +255,17 @@ describe('"Hears the meeting": who hears', () => {
     expect(host.state()?.channels).toEqual([first.id]);
     expect(box.checked).toBe(true);
     typedSince(first.pty);
+    typedSince(second.pty);
     const heard = await say();
-    expect(typedSince(first.pty)).toBe(heard);
-    expect(typedSince(second.pty)).toBe('');
+    expect(await heardAtRecord(host, first.id, first.pty)).toBe(heard);
+    expect(await heardAtRecord(host, second.id, second.pty)).toBe('');
 
     await flip(box, false);
     expect(setChannel.mock.calls).toEqual([[first.id, true], [first.id, false]]);
     expect(host.state()?.channels).toEqual([]);
     expect(box.checked).toBe(false);
     await say();
-    expect(typedSince(first.pty)).toBe('');
+    expect(await heardAtRecord(host, first.id, first.pty)).toBe('');
     // The same switch all along, still holding the keyboard: Space switches it back without a search for it.
     expect(hearsSwitch()).toBe(box);
     expect(document.activeElement).toBe(box);
@@ -264,7 +279,7 @@ describe('"Hears the meeting": who hears', () => {
     await flip(hearsSwitch() as HTMLInputElement, true);
     typedSince(pty);
     const heard = await say();
-    expect(typedSince(pty)).toBe(heard);
+    expect(await heardAtRecord(host, id, pty)).toBe(heard);
 
     // The meeting ends: the session turns every agent off.
     await session.endSession();
@@ -275,7 +290,7 @@ describe('"Hears the meeting": who hears', () => {
     expect(host.channels()).toEqual([]);
     typedSince(pty);
     await say();
-    expect(typedSince(pty)).toBe('');
+    expect(await heardAtRecord(host, id, pty)).toBe('');
   });
 
   it('leaves the page the moment the meeting ends, while the tickets still held are slowly released, and the next meeting starts with it off', async () => {
@@ -348,7 +363,7 @@ describe('"Hears the meeting": who hears', () => {
     expect(host.state()?.channels).toEqual([id]);
     expect(hearsSwitch()?.checked).toBe(true);
     const heard = await say();
-    expect(typedSince(pty)).toContain(heard);
+    expect(await heardAtRecord(host, id, pty)).toBe(heard);
   });
 });
 

@@ -5,6 +5,7 @@ import { DEFAULT_PRD_STRUCTURE } from '../../defaults';
 import { joinedAtAfterSave, memberOf, NO_MEMBER_DATES } from '../../member-dates';
 import { searchTextOf, typedAccountNames } from '../../people';
 import { checkPrdVersionWhy } from '../../prd-version-why';
+import { checkSessionEnd } from '../../session-end';
 import { checkProjectName, projectDescriptionOf } from '../../project-name';
 import { readRecentProjects, recordRecentProject } from '../../recent-projects';
 import { StoreError, type NewMember, type Store, type StoreMethod } from '../../store';
@@ -38,7 +39,10 @@ import {
   formatSource,
   formatStructure,
   holdsAppendixMarker,
+  GRILLO_LINE_START,
+  holdsGrilloLine,
   holdsWhyLine,
+  lastSortingIn,
   parseMembers,
   parsePrdVersion,
   parseProjectName,
@@ -93,6 +97,7 @@ export const REPO_METHODS = [
   'createPrdVersion',
   'getPrdVersion',
   'listPrdVersions',
+  'getLastSorting',
   'getScore',
   'setScore',
 ] as const satisfies readonly StoreMethod[];
@@ -540,13 +545,14 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
       });
     },
     async updateSession(id, sessionId, patch) {
-      const { consent, present, transcript } = fieldsOf(patch, 'the session fields to change');
+      const { consent, present, transcript, end: endGiven } = fieldsOf(patch, 'the session fields to change');
       if (present !== undefined) {
         checkLogins(present);
       }
-      if (transcript !== undefined) {
-        checkText(transcript, 'transcript');
+      if (transcript !== undefined && holdsGrilloLine(checkText(transcript, 'transcript'))) {
+        refuse('invalid', `A transcript cannot hold a line starting with '${GRILLO_LINE_START}'`);
       }
+      const end = checkSessionEnd(endGiven);
       const host = consent ? (await api.identity()).login : null;
       return save(id, async (files) => {
         const session = await sessionIn(files, sessionId);
@@ -558,6 +564,9 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
         }
         if (host !== null) {
           session.consent = { by: host, at: timestamp() };
+        }
+        if (end !== undefined) {
+          session.end = end;
         }
         return { changes: [{ path: GRILLO_FILES.session(sessionId), content: formatSession(session) }], message: `grillo: update session ${sessionId}`, result: session };
       });
@@ -628,6 +637,10 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
         const numbers = numbersIn(await files.list(GRILLO_FILES.prd), 'v', '.md');
         return Promise.all(numbers.map((number) => listedVersionIn(files, number)));
       });
+    },
+
+    async getLastSorting(id) {
+      return lastSortingIn(await read(id, (files) => files.read(GRILLO_FILES.sorting)), now());
     },
 
     async getScore(id, number) {

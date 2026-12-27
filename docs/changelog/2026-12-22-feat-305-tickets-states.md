@@ -1,0 +1,1 @@
+Tickets is never blank or dead: a page frame while loading, Try again when GitHub cannot be read (keeping the last list), the first tickets being written, nothing with you, greyed controls with their reason in a closed project, and keyboard moves through the list.

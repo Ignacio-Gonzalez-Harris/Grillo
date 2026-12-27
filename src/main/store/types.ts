@@ -1,8 +1,11 @@
 /**
  * Grillo's records (PRD section 6.1), as every screen and backend sees them. Where each one lives in
  * GitHub is pinned in docs/store-layout.md. A field that may have no value is typed `| null`; nothing is
- * optional by omission, except `damaged`, which only a list item that could not be read carries, a PRD version's
- * `why`, left out when its file does not say, and a ticket's history (`claim`, `closedAt`, `closedBy`), which only a
+ * optional by omission, except `damaged`, which only a list item that could not be read carries (a ticket among them
+ * also its `repair`, when one fits), a PRD version's
+ * `why`, an answer's `answerFrom` and a session's `end`, each left out when its file or comment does not say, a
+ * question's `note`, left out when it has none, and a
+ * ticket's history (`claim`, `closedAt`, `closedBy`), which only a
  * ticket that was read carries. Every record survives a structured clone, so it crosses IPC unchanged.
  */
 
@@ -119,10 +122,26 @@ export type TicketKind = 'grilling' | 'research' | 'prototype' | 'task';
 
 export type TicketState = 'open' | 'closed';
 
+/**
+ * The one repair Grillo can make to a ticket it cannot read: `kind`, when the ticket carries more than one kind label
+ * and nothing else is wrong with it (`repairTicketKind`). Any other damage is put right by a person on GitHub.
+ */
+export type TicketRepair = 'kind';
+
 /** A ticket is named by its project and its issue number. */
 export interface TicketId {
   project: ProjectId;
   number: number;
+}
+
+/**
+ * A member's "I can't answer this" note on a question, for the colleague who can (docs/store-layout.md, "Can't-answer
+ * notes"): their own words, who wrote them and when.
+ */
+export interface QuestionNote {
+  text: string;
+  who: Login;
+  when: IsoDateTime;
 }
 
 /** One item inside a ticket. */
@@ -131,6 +150,8 @@ export interface Question {
   text: string;
   /** True once an answer for this question is recorded. */
   answered: boolean;
+  /** The latest can't-answer note, while the question has no answer; left out when it has none. */
+  note?: QuestionNote;
 }
 
 /** Since when the member holding a ticket holds it, and who gave it to them (docs/store-layout.md, "Ticket history"). */
@@ -142,6 +163,8 @@ export interface TicketClaim {
 }
 
 export interface Ticket extends Damage {
+  /** Only on a damaged ticket of a list, and only when that repair fits; left out otherwise. */
+  repair?: TicketRepair;
   id: TicketId;
   title: string;
   /** The ticket's own question, as wayfinder writes it. */
@@ -191,6 +214,11 @@ export interface CommentHeader {
 export interface Answer extends CommentHeader {
   question: QuestionCode;
   text: string;
+  /**
+   * Whose answer it is, apart from `who`, who recorded it: the members named, or empty for the whole room or not said.
+   * Left out when not recorded, as on an answer written before Grillo kept it.
+   */
+  answerFrom?: Login[];
 }
 
 export interface Discussion extends CommentHeader {
@@ -231,6 +259,23 @@ export interface GrillingSession {
   /** Null until the host ticks consent; recording stays off until then. */
   consent: Consent | null;
   transcript: string;
+  /** How the meeting ended. Left out until it ends, and when not recorded, as in a session file written before Grillo kept it. */
+  end?: SessionEnd;
+}
+
+/** How a meeting ended, all six facts written together when it ends. */
+export interface SessionEnd {
+  endedAt: IsoDateTime;
+  /** The whole seconds recording was on. */
+  recordedSeconds: number;
+  /** The codes of the questions answered in the meeting. */
+  answered: QuestionCode[];
+  /** The codes of the questions skipped in the meeting. */
+  skipped: QuestionCode[];
+  /** The issue numbers of the tickets finished in the meeting. */
+  finished: number[];
+  /** The issue numbers of the tickets left open at its end. */
+  leftOpen: number[];
 }
 
 export type SourceKind = 'meeting' | 'own-time-answer' | 'pasted-text' | 'document';
@@ -258,6 +303,16 @@ export interface Score {
   overall: number;
   criteria: ScoreItem[];
   sections: ScoreItem[];
+}
+
+/**
+ * The last sorting of the tickets by subject, as the sorting agent records it in `.grillo/sorting.json`
+ * (docs/store-layout.md): when it ran, who ran it, and the members in the members file at that moment.
+ */
+export interface LastSorting {
+  sortedAt: IsoDateTime;
+  sortedBy: Login;
+  members: Login[];
 }
 
 /**

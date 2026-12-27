@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createMemoryStore } from '../../main/store/memory';
 import type { NewTicket, Store } from '../../main/store/store';
 import { agentTitle, type AgentInfo } from '../../shared/agents';
@@ -50,7 +50,7 @@ function watched(store: Store) {
 }
 
 /** Two projects in one store: the open one with a ticket of each kind, and another the loader must never touch. */
-async function laptop(agents: AgentInfo[] = []) {
+async function laptop(agents: AgentInfo[] = [], folder: () => Promise<string> = async () => FOLDER) {
   let clock = FIRST_LOOK;
   const memory = createMemoryStore({ now: () => clock });
   const fake = createFakeGrillo(agents);
@@ -66,7 +66,7 @@ async function laptop(agents: AgentInfo[] = []) {
   await memory.createTicket(OTHER, ticketInput('Sample ticket 3'));
 
   const { store, calls, refuse } = watched(memory);
-  const loader = createSummaryLoader({ store, grillo: fake.grillo, now: () => clock }, { project: PROJECT, folder: FOLDER });
+  const loader = createSummaryLoader({ store, grillo: fake.grillo, now: () => clock }, { project: PROJECT, folder });
   return {
     memory,
     fake,
@@ -108,6 +108,14 @@ describe('reading the open project', () => {
     expect((await loader.refresh()).reading.waiting.filter((item) => item.kind === 'agent')).toEqual([]);
   });
 
+  it('leaves out an agent whose Claude Code stopped or never started, although it stays listed, whatever its dot says', async () => {
+    const waiting: AgentInfo = { id: 'agent-1', kind: 'grilling', title: agentTitle('grilling', 'Sample ticket 1'), folder: FOLDER, waiting: true, state: 'needs-you' };
+    const { loader, fake } = await laptop();
+    fake.agents = [waiting, { ...waiting, id: 'agent-2', state: 'stopped', exitCode: 1 }, { ...waiting, id: 'agent-3', state: 'failed' }];
+
+    expect((await loader.refresh()).reading.waiting.filter((item) => item.kind === 'agent')).toEqual([{ kind: 'agent', agent: waiting }]);
+  });
+
   it('shares one read between two refreshes asked at once, and reads again when asked later', async () => {
     const { loader, calls } = await laptop();
     const projectReads = () => calls.filter(({ method }) => method === 'getProject').length;
@@ -140,6 +148,80 @@ describe('reading the open project', () => {
   });
 });
 
+describe('reading again while a read is under way', () => {
+  /** A store whose project answers one by one, in the order the test lets them go. */
+  async function slowly() {
+    const context = await laptop();
+    const { memory } = context;
+    const gates: Array<() => void> = [];
+    const store = new Proxy(memory, {
+      get(target, name) {
+        if (name !== 'listTickets') return (target as unknown as Record<string | symbol, unknown>)[name];
+        return async (project: string) => {
+          const tickets = await target.listTickets(project);
+          await new Promise<void>((done) => gates.push(done));
+          return tickets;
+        };
+      },
+    });
+    const loader = createSummaryLoader({ store, grillo: context.fake.grillo }, { project: PROJECT, folder: async () => FOLDER });
+    const told: number[] = [];
+    loader.onChange(({ reading }) => told.push(reading.counts.tickets));
+    const gate = (count: number) => vi.waitFor(() => expect(gates).toHaveLength(count));
+    return { memory, loader, gates, told, gate };
+  }
+
+  it('starts a read of its own, and tells nobody the older answer, whichever comes first', async () => {
+    const { memory, loader, gates, told, gate } = await slowly();
+    const first = loader.refresh();
+    await gate(1);
+    await memory.createTicket(PROJECT, ticketInput('Sample ticket 4'));
+
+    const second = loader.readAgain();
+    const joined = loader.refresh();
+    await gate(2);
+    gates[1]();
+    expect((await second).reading.counts.tickets).toBe(3);
+    expect(await joined).toBe(await second);
+    gates[0]();
+    await first;
+
+    expect(told).toEqual([3]);
+    expect(loader.current()).toBe(await second);
+  });
+
+  it('does not wait for a read that never ends', async () => {
+    const { loader, gates, told, gate } = await slowly();
+    void loader.refresh();
+    await gate(1);
+
+    const again = loader.readAgain();
+    await gate(2);
+    gates[1]();
+    await again;
+
+    expect(told).toEqual([2]);
+  });
+});
+
+describe("the project's folder", () => {
+  const WAITING: AgentInfo = { id: 'agent-1', kind: 'grilling', title: agentTitle('grilling', 'Sample ticket 1'), folder: FOLDER, waiting: true };
+
+  it('gives the numbers without agents when it cannot be opened, asks for it again with the next reading, then no more', async () => {
+    const folder = vi.fn<() => Promise<string>>().mockRejectedValueOnce(new StoreError('conflict', 'A made-up refusal.')).mockResolvedValue(FOLDER);
+    const { loader } = await laptop([WAITING], folder);
+    const agentsWaiting = ({ reading }: LoadedReading) => reading.waiting.filter(({ kind }) => kind === 'agent').length;
+
+    const without = await loader.refresh();
+    expect(without.reading.counts.withYou).toBe(1);
+    expect(agentsWaiting(without)).toBe(0);
+
+    expect(agentsWaiting(await loader.refresh())).toBe(1);
+    await loader.refresh();
+    expect(folder).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('what is new since the person last looked', () => {
   it('reads a PRD version as new until the marker moves to it', async () => {
     const { loader, memory, fake } = await laptop();
@@ -158,18 +240,38 @@ describe('what is new since the person last looked', () => {
     expect((await loader.refresh()).reading.prd).toMatchObject({ number: 2, isNew: true });
   });
 
-  it('takes the members of the first look as seen, and reads a later member as new until the marker moves', async () => {
+  it('takes who has joined at the first look as seen, and reads who joins later as new until the marker moves', async () => {
     const { loader, memory, fake } = await laptop();
+    const joined = new Set(['ada-example', 'ben-example']);
+    const read = memory.getProject;
+    memory.getProject = async (id) => {
+      const project = await read(id);
+      return { ...project, members: project.members.map((member) => (joined.has(member.login) ? { ...member, status: 'joined' } : member)) };
+    };
     await memory.addMember(PROJECT, { login: 'ben-example', role: '', domains: [] });
+    await memory.addMember(PROJECT, { login: 'carla-example', role: '', domains: [] });
 
     expect((await loader.refresh()).reading.newMembers).toEqual([]);
     expect(fake.settings.get(MEMBERS_SEEN_KEY)).toEqual([{ project: PROJECT, logins: ['ada-example', 'ben-example'] }]);
+    // Carla is still only invited.
+    expect((await loader.refresh()).reading.newMembers).toEqual([]);
 
-    await memory.addMember(PROJECT, { login: 'carla-example', role: '', domains: [] });
+    joined.add('carla-example');
     expect((await loader.refresh()).reading.newMembers).toEqual(['carla-example']);
 
     await markMembersSeen(fake.grillo, PROJECT, ['ada-example', 'ben-example', 'carla-example']);
     expect((await loader.refresh()).reading.newMembers).toEqual([]);
+  });
+
+  it('lists a save that waits for approval on GitHub, and leaves it out at the next read once it is merged', async () => {
+    const { loader, memory } = await laptop();
+    const save = { project: PROJECT, url: 'https://github.com/example-org/sample-project-1/pull/1', title: 'Add a made-up member' };
+    let waiting = [save];
+    memory.listWaitingSaves = async () => waiting;
+
+    expect((await loader.refresh()).reading.waiting).toContainEqual({ kind: 'approval', save });
+    waiting = [];
+    expect((await loader.refresh()).reading.waiting.some(({ kind }) => kind === 'approval')).toBe(false);
   });
 });
 
@@ -229,6 +331,11 @@ describe('when GitHub cannot be reached', () => {
 
     const refusal = new StoreError(kind, 'A made-up refusal.');
     refuse(refusal);
+    const onReading = vi.fn();
+    const onRefusal = vi.fn();
+    loader.onChange(onReading, onRefusal);
     await expect(loader.refresh()).rejects.toBe(refusal);
+    expect(onRefusal.mock.calls).toEqual([[refusal]]);
+    expect(onReading).not.toHaveBeenCalled();
   });
 });

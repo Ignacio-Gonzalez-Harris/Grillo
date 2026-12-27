@@ -1,0 +1,1 @@
+On the Tickets page you now add and edit a ticket in one plain form, change its subjects by ticking them (and the next sorting keeps them), and copy a link to answer it on a phone, all from a "⋯" menu that keeps the rare actions out of the way.

@@ -1,6 +1,9 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { basename, join, relative, sep } from 'node:path';
+import { readChangeLine } from '../../src/main/features/agent-changes/change-line';
+import { CHANGES_FILE } from '../../src/main/features/agent-changes/changes-file';
 import { AGENT_FILES_FOLDER, FINISHED_FILE, isAgentFolderName } from '../../src/main/features/agents/finished-file';
+import type { AgentChange } from '../../src/shared/agent-changes';
 import { StoreError } from '../../src/main/store/store';
 import {
   type IssueComment,
@@ -23,16 +26,16 @@ import {
   parseTagsByHand,
   type TagsByHand,
 } from '../../src/main/store/github/issues/bodies';
-import { parseMembers, parseSession, parseSource, parseStructure } from '../../src/main/store/github/repo/records';
+import { parseMembers, parseSession, parseSorting, parseSource, parseStructure } from '../../src/main/store/github/repo/records';
 import { isLogin, isSessionId, sameLogin, sourceNumberOf } from '../../src/main/store/github/repo/names';
-import type { Source, TicketKind, TicketState } from '../../src/main/store/types';
+import type { LastSorting, Source, TicketKind, TicketState } from '../../src/main/store/types';
 
 /**
  * Checks a skill's fixture, a made-up snapshot of a Grillo project as a skill leaves it, against
  * `docs/store-layout.md` and the engine rules every Grillo skill follows. Bodies, comments and Grillo-folder files
  * are read with the store's own parsers, so a fixture passes only if the app could read it; the rules a parser does
  * not check (labels, sub-issue and blocker links, question numbering, sources, settled lines, structure coverage,
- * hand-set tags) are checked here.
+ * hand-set tags, the record of the last sorting) are checked here.
  *
  * A fixture folder holds `issues.json` (the issues: number, title, labels, state, assignee, parent, native blockers,
  * and the paths of their bodies and comments), those body and comment files, and a `.grillo/` folder. What an agent
@@ -42,6 +45,7 @@ import type { Source, TicketKind, TicketState } from '../../src/main/store/types
 /** The folder that stands for the project folder's `.git` in a fixture. */
 export const FIXTURE_GIT_FOLDER = 'dot-git';
 const FINISHED_FILE_PATH = new RegExp(`^${FIXTURE_GIT_FOLDER}/${basename(AGENT_FILES_FOLDER)}/([^/]+)/${FINISHED_FILE}$`);
+const CHANGES_FILE_PATH = new RegExp(`^${FIXTURE_GIT_FOLDER}/${basename(AGENT_FILES_FOLDER)}/([^/]+)/${CHANGES_FILE}$`);
 
 /**
  * The agent whose finished file this is, when the fixture shows it at the path and in the shape Grillo reads
@@ -57,6 +61,36 @@ export function finishedAgentsIn(files: Record<string, string>): string[] {
   return Object.keys(files)
     .sort()
     .flatMap((path) => finishedAgentOf(path, files) ?? []);
+}
+
+/** The agent whose changes file this is, when the path is the one Grillo reads, in the folder of an id that may name one. */
+export function changesAgentOf(path: string): string | undefined {
+  const id = CHANGES_FILE_PATH.exec(path)?.[1];
+  return isAgentFolderName(id) ? id : undefined;
+}
+
+/**
+ * The changes each agent of a fixture reported, by agent id, each read by Grillo's own reader of a line
+ * (`resources/skills/README.md`, Agent-to-screen protocol). A line Grillo would leave out, or a line with no line break
+ * after it, breaks the fixture.
+ */
+export function agentChangesIn(files: Record<string, string>): Record<string, AgentChange[]> {
+  const found: Record<string, AgentChange[]> = {};
+  for (const path of Object.keys(files).sort()) {
+    const id = changesAgentOf(path);
+    if (id === undefined) continue;
+    const text = unixLines(files[path]);
+    if (!text.endsWith('\n')) fail(`the last line of ${path} has no line break, so Grillo would wait for it`);
+    found[id] = text
+      .slice(0, -1)
+      .split('\n')
+      .map((line, at) => {
+        const reading = readChangeLine(line);
+        if ('problem' in reading) fail(`line ${at + 1} of ${path} would be left out: ${reading.problem}`);
+        return reading.change;
+      });
+  }
+  return found;
 }
 
 /** The one error a malformed fixture raises. */
@@ -86,11 +120,14 @@ export interface CheckedFixture {
   sources: Source[];
   /** No open ticket and no fog line: the moment the map-done rule starts the PRD writer. */
   mapDone: boolean;
+  /** What `.grillo/sorting.json` records of the last tagging round; null when the fixture holds no such file. */
+  sorting: LastSorting | null;
 }
 
 const MANIFEST = 'issues.json';
 const MEMBERS_FILE = '.grillo/members.json';
 const STRUCTURE_FILE = '.grillo/structure.json';
+const SORTING_FILE = '.grillo/sorting.json';
 const SOURCES_FOLDER = '.grillo/sources/';
 const SOURCE_FILE = /^\.grillo\/sources\/([^/]+)\.md$/;
 const SESSION_FILE = /^\.grillo\/sessions\/([^/]+)\.md$/;
@@ -259,6 +296,23 @@ function readSources(files: Record<string, string>): Map<string, Source> {
   return sources;
 }
 
+/**
+ * The last tagging round's record, read strictly: Grillo would read a damaged file as "not recorded", so a fixture
+ * holding one shows an agent that wrote it wrong.
+ */
+function readSorting(files: Record<string, string>): LastSorting | null {
+  const text = files[SORTING_FILE];
+  if (text === undefined) {
+    return null;
+  }
+  const sorting = parsing(() => parseSorting(text, SORTING_FILE));
+  momentOf(sorting.sortedAt, `${SORTING_FILE} sortedAt`);
+  if (new Set(sorting.members.map((login) => login.toLowerCase())).size !== sorting.members.length) {
+    fail(`${SORTING_FILE} lists a member twice`);
+  }
+  return sorting;
+}
+
 /** A section name exactly as `structure.json` spells it, a colon and a space: the PRD section a text feeds. */
 function sectionNamed(text: string, sections: string[]): string | null {
   return sections.find((name) => text.startsWith(`${name}: `)) ?? null;
@@ -278,6 +332,7 @@ export function checkProjectFixture(input: Record<string, string>): CheckedFixtu
   const members = parsing(() => parseMembers(fileOf(files, MEMBERS_FILE), MEMBERS_FILE));
   const sections = parsing(() => parseStructure(fileOf(files, STRUCTURE_FILE), STRUCTURE_FILE)).sections.map((section) => section.name);
   const sources = readSources(files);
+  const sorting = readSorting(files);
   const declaredDomains = new Set(members.flatMap((member) => member.domains));
   const isMember = (login: string): boolean => members.some((member) => sameLogin(member.login, login));
 
@@ -506,6 +561,7 @@ export function checkProjectFixture(input: Record<string, string>): CheckedFixtu
     tickets,
     sources: [...sources.values()].sort((a, b) => (sourceNumberOf(a.code) as number) - (sourceNumberOf(b.code) as number)),
     mapDone: map.fog.length === 0 && tickets.every((ticket) => ticket.state === 'closed'),
+    sorting,
   };
 }
 

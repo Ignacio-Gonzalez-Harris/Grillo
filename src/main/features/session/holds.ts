@@ -13,7 +13,7 @@ import type { Dirent, Stats } from 'node:fs';
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { open, readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { AgentId, AgentInfo } from '../../../shared/agents';
+import { isRunning, type AgentId, type AgentInfo } from '../../../shared/agents';
 import { type AgentOutcome, MAX_ANSWER_OPTIONS, MAX_OPTION_LENGTH, MAX_REASON_LENGTH } from '../../../shared/session';
 import { parseQuestionCode } from '../../store/github/issues/bodies';
 import { isSessionId } from '../../store/github/repo/names';
@@ -278,9 +278,9 @@ export function releaseHoldsOf(projectFolder: string, agentId: AgentId): Release
 }
 
 /**
- * Watches the list of running agents and lets go of the holds of each tab that left it (stopped by the member, ended
- * on its own, or stopped as the app quits), in that tab's project folder. A release that fails is reported, never
- * thrown into the agent runtime that announced the list.
+ * Watches the agent list and lets go of the holds of each tab that stopped running (stopped by the member, ended on
+ * its own and kept on the list as stopped, or stopped as the app quits), in that tab's project folder, the moment it
+ * stops. A release that fails is reported, never thrown into the agent runtime that announced the list.
  */
 export function releasingHoldsOfStoppedTabs(
   release: (projectFolder: string, agentId: AgentId) => unknown,
@@ -288,7 +288,7 @@ export function releasingHoldsOfStoppedTabs(
 ): (list: readonly AgentInfo[]) => void {
   let running = new Map<AgentId, string>();
   return (list) => {
-    const now = new Map(list.map((agent) => [agent.id, agent.folder] as const));
+    const now = new Map(list.filter(isRunning).map((agent) => [agent.id, agent.folder] as const));
     for (const [id, folder] of running) {
       if (now.has(id)) continue;
       try {

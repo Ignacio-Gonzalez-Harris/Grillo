@@ -4,13 +4,16 @@ import {
   AGENT_ID_VARIABLE,
   AGENT_KINDS,
   AGENT_PURPOSES,
+  type AgentActionResult,
   type AgentId,
   type AgentInfo,
   type AgentKind,
   type AgentRuntimeChoice,
+  type PromptSendResult,
   type StartAgentRequest,
 } from '../../../shared/agents';
-import { goQuiet, resumeWork, startedAgent } from './agent-state';
+import { goQuiet, isWorking, markFailed, markStopped, resumeWork, startedAgent } from './agent-state';
+import { withdrawFinished } from './finished-file';
 
 /**
  * How long an agent must stay silent after output before it counts as quiet: it then needs the person or has
@@ -34,6 +37,12 @@ export const INITIAL_ROWS = 30;
 const SCREEN_SCAN_CHARS = 4000;
 /** How many characters of output per typed character an echo may take, escape codes and redraws included. */
 const ECHO_SCAN_FACTOR = 4;
+/**
+ * What Claude Code shows in its input box in place of a long or many-line text it took as a paste,
+ * `[Pasted text #1 +9 lines]`, with spaces removed: the text arrived whole, so it counts as the echo and a long
+ * message is not held for the full ECHO_WAIT_MS.
+ */
+const PASTE_PLACEHOLDER = /\[Pastedtext#\d+/;
 const PROMPT_GLYPH = '❯';
 /**
  * Claude Code's input box, once escape codes and spaces are removed: a horizontal rule followed directly by the
@@ -103,6 +112,12 @@ export interface AgentRuntime {
    * echo has appeared and the terminal has gone quiet.
    */
   send(id: AgentId, text: string): Promise<void>;
+  /**
+   * Sends the message as `send` does, but only at the prompt: refused with the reason, pressing nothing, while a
+   * numbered list is on the screen, and with no Enter on one the agent draws before the typed text is entered. A chat
+   * agent has no lists and always sends.
+   */
+  sendAtPrompt(id: AgentId, text: string): Promise<PromptSendResult>;
   /** Whether the agent's screen shows a choice menu, which would take typed text as its answer. A chat agent has none. */
   showsMenu(id: AgentId): boolean;
   /**
@@ -118,9 +133,23 @@ export interface AgentRuntime {
    */
   ready(id: AgentId): Promise<void>;
   resize(id: AgentId, cols: number, rows: number): void;
-  /** Ends the agent's Claude Code. Does nothing for an agent that is already gone. */
+  /**
+   * Ends a running agent's Claude Code and takes the agent off the list; takes a stopped or failed one off the list.
+   * Does nothing for an agent that is already gone.
+   */
   stop(id: AgentId): void;
   stopAll(): void;
+  /**
+   * Starts a stopped or failed agent again: a new Claude Code under the same id, name, kind, folder and purpose, with
+   * its first message sent again. Refused, with the reason, for an agent that runs or is being started again; one
+   * that cannot start stays listed as failed and is refused with why.
+   */
+  restart(id: AgentId): Promise<void>;
+  /**
+   * Tells a working agent to stop what it does without closing it: Esc on a terminal agent. Refused with the reason,
+   * pressing nothing, while a numbered list is on its screen (Esc would dismiss the question) and on a chat agent.
+   */
+  interrupt(id: AgentId): AgentActionResult;
   setTitle(id: AgentId, title: string): void;
   list(): AgentInfo[];
 }
@@ -143,6 +172,17 @@ interface OutputWait {
   cancel(): void;
 }
 
+/** How a typed message ends: entered, cancelled because the agent went, or held because a list is on the screen. */
+interface TypeThenEnterDone {
+  entered(): void;
+  cancelled(): void;
+  /**
+   * When given, the Enter is never pressed on a numbered list that is on the screen by then (one the agent drew while
+   * the text waited for quiet): this runs instead, and the text stays typed in Claude Code's input box.
+   */
+  heldOnMenu?(): void;
+}
+
 interface RunningAgent {
   info: AgentInfo;
   pty: Pty;
@@ -155,11 +195,44 @@ interface RunningAgent {
   sent: string;
   /** True until the prompt has first appeared and the first message has been typed. */
   awaitingPrompt: boolean;
+  /**
+   * Whether the message the member is typing (their keystrokes, Grillo's typing for them, a sent message) began while
+   * the agent worked; undefined while none has begun since their last Enter or since the agent last went quiet. Its
+   * own echo makes the agent print, so the moment it began is what counts.
+   */
+  inputBegunWhileWorking: boolean | undefined;
+  /**
+   * The member sent the agent something while it worked: it owes them an answer until it next goes quiet at its plain
+   * prompt. A choice in between settles nothing, since answering it leaves the message queued.
+   */
+  owesAnswer: boolean;
+  /**
+   * The quiet agent's terminal was resized and no input has reached it since it went quiet: Claude Code draws its whole
+   * screen again at the new size, and that output, until the agent next goes quiet, is a redraw, not work. A redraw alone
+   * never takes a finished agent's word back (issue 265).
+   */
+  redrawing: boolean;
+  /**
+   * A key that acts on the agent reached it since it last went quiet, the member's or Grillo's (typed text, its Enter,
+   * Esc). Its output from then on answers that, so a resize meanwhile starts no redraw. Cleared only when the agent
+   * goes quiet.
+   */
+  inputSinceQuiet: boolean;
   /** What waits on the agent's output: typed text's echo (the first message's, each sent message's), a menu closing. */
   outputWaits: Set<OutputWait>;
   waitingTimer: ReturnType<typeof setTimeout> | undefined;
   /** Settles once the agent takes input (`ready`). */
   readiness: { promise: Promise<void>; resolve(): void; reject(error: Error): void };
+}
+
+/** One agent on the list: running, stopped or failed, with what started it, so it can be started again. */
+interface ListedAgent {
+  info: AgentInfo;
+  request: StartAgentRequest;
+  /** Its Claude Code while that runs; none once it stopped, or when it never started. */
+  running: RunningAgent | undefined;
+  /** True while it is being started again, so a second start never runs beside the first. */
+  restarting: boolean;
 }
 
 // eslint-disable-next-line no-control-regex -- terminal escape sequences start with the ESC control character
@@ -169,6 +242,48 @@ const WHITESPACE = /\s+/g;
 /** The text as Claude Code's screen shows it, with escape codes and spaces removed, so line wrapping never matters. */
 function visibleText(output: string): string {
   return output.replace(ESCAPE_SEQUENCE, '').replace(WHITESPACE, '');
+}
+
+// eslint-disable-next-line no-control-regex -- keys such as Backspace, Tab or Ctrl+C reach the terminal as control characters
+const CONTROL_CHARACTERS = /[\x00-\x1f\x7f]/g;
+
+/** Whether the input types something into Claude Code's input box: anything but escape sequences and control keys. */
+function typesText(input: string): boolean {
+  return input.replace(ESCAPE_SEQUENCE, '').replace(CONTROL_CHARACTERS, '') !== '';
+}
+
+/**
+ * Whether the input does something to the agent: anything but escape sequences (a focus report, an arrow key), which
+ * the terminal view sends without the member asking the agent for anything. A lone Esc counts: it closes a menu.
+ */
+function actsOnAgent(input: string): boolean {
+  return input.replace(ESCAPE_SEQUENCE, '') !== '';
+}
+
+/** Input reached the agent: what it prints next answers it, so it is work, never a redraw, until it is quiet again. */
+function noteInputReached(agent: RunningAgent): void {
+  agent.inputSinceQuiet = true;
+  agent.redrawing = false;
+}
+
+/**
+ * Every key Grillo or the member sends reaches the agent here. Keys that act on it (all but escape sequences such as a
+ * focus report or an arrow) mark input reached, so a resize before its answer never hides that answer as a redraw.
+ */
+function writeToAgent(agent: RunningAgent, text: string): void {
+  if (actsOnAgent(text)) noteInputReached(agent);
+  agent.pty.write(text);
+}
+
+const LINE_BREAKS = /\r\n|\r|\n/;
+
+/** The lines the latest output shows, escape codes and control keys removed, blank lines left out. */
+function lastLinesOf(output: string): string[] {
+  return output
+    .replace(ESCAPE_SEQUENCE, '')
+    .split(LINE_BREAKS)
+    .map((line) => line.replace(CONTROL_CHARACTERS, '').trim())
+    .filter((line) => line !== '');
 }
 
 function showsPrompt(output: string): boolean {
@@ -193,7 +308,7 @@ function typeInto(agent: RunningAgent, text: string): void {
   } else {
     agent.typed = box;
   }
-  agent.pty.write(text);
+  writeToAgent(agent, text);
 }
 
 /** What Grillo typed itself: the input box's text not sent yet, and the last line it sent. */
@@ -294,8 +409,38 @@ function gone(id: AgentId): Error {
   return new Error(`The agent '${id}' has gone`);
 }
 
+export function unknownAgent(id: AgentId): Error {
+  return new Error(`No agent with id '${id}'`);
+}
+
+export function notRunning(id: AgentId): Error {
+  return new Error(`The agent '${id}' is not running: start it again first`);
+}
+
+/** Why a start again is refused, or undefined when the agent may be started again. */
+export function restartRefusal(id: AgentId, running: boolean, restarting: boolean): Error | undefined {
+  if (running) return new Error(`The agent '${id}' is running: only a stopped agent can be started again`);
+  if (restarting) return new Error(`The agent '${id}' is being started again already`);
+  return undefined;
+}
+
+/** Why Esc was not pressed: it would dismiss the question the agent asks. */
+export const MENU_ON_SCREEN_REASON =
+  'A numbered list is on the screen: Esc would dismiss its question, so nothing was pressed. Answer it first.';
+
+/** Why a message for the prompt was not sent: putting the list away takes Esc, which exits or turns the step down. */
+export const MENU_ON_SCREEN_SEND_REASON =
+  'A numbered list is on the screen, so nothing was sent. Answer it first: press its number with Quick reply, or ' +
+  'click in the terminal and press the number there.';
+
+/** Why a message typed while the agent worked was not entered: a list appeared before its Enter, and Enter answers it. */
+export const MENU_AFTER_TYPING_REASON =
+  'A numbered list appeared before your message was sent, so Enter was not pressed. Answer the list first: press its ' +
+  "number with Quick reply, or click in the terminal and press the number there. Your message waits in the agent's " +
+  'own input box: once the list is gone, click in the terminal and press Enter to send it.';
+
 export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
-  const agents = new Map<AgentId, RunningAgent>();
+  const agents = new Map<AgentId, ListedAgent>();
 
   const announce = (): void => deps.events.listChanged(list());
 
@@ -303,26 +448,38 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
     return [...agents.values()].map(({ info }) => ({ ...info }));
   }
 
-  function find(id: AgentId): RunningAgent {
-    const agent = agents.get(id);
-    if (!agent) {
-      throw new Error(`No agent with id '${id}'`);
-    }
-    return agent;
+  function listed(id: AgentId): ListedAgent {
+    const entry = agents.get(id);
+    if (!entry) throw unknownAgent(id);
+    return entry;
   }
 
-  function forget(agent: RunningAgent): void {
+  /** The agent's running Claude Code; refused for an unknown agent and for one that is stopped or failed. */
+  function find(id: AgentId): RunningAgent {
+    const { running } = listed(id);
+    if (!running) throw notRunning(id);
+    return running;
+  }
+
+  /** Whether `agent` is still the Claude Code its id runs: output or an end from one that was replaced is ignored. */
+  function isCurrent(id: AgentId, agent: RunningAgent): boolean {
+    return agents.get(id)?.running === agent;
+  }
+
+  /** Lets go of the agent's Claude Code: its timers, what waits on its output, its readiness. Its record stays. */
+  function forget(entry: ListedAgent, agent: RunningAgent): void {
     clearTimeout(agent.waitingTimer);
     for (const wait of [...agent.outputWaits]) wait.cancel();
     agent.readiness.reject(gone(agent.info.id));
-    agents.delete(agent.info.id);
+    entry.running = undefined;
   }
 
   /**
    * Types the text, then presses Enter once its echo has appeared (or ECHO_WAIT_MS have passed without it) and the
-   * terminal has then been quiet for ENTER_AFTER_QUIET_MS; `entered` runs right after the Enter.
+   * terminal has then been quiet for ENTER_AFTER_QUIET_MS; `entered` runs right after the Enter. With `heldOnMenu`, a
+   * numbered list on the screen at that moment gets no Enter.
    */
-  function typeThenEnter(agent: RunningAgent, text: string, done: { entered(): void; cancelled(): void }): void {
+  function typeThenEnter(agent: RunningAgent, text: string, done: TypeThenEnterDone): void {
     // The scan holds the whole echo, however long the text: Claude Code redraws its input box around it.
     const scanChars = Math.max(SCREEN_SCAN_CHARS, ECHO_SCAN_FACTOR * text.length);
     const expected = visibleText(text);
@@ -340,6 +497,10 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       clearTimeout(quietTimer);
       quietTimer = setTimeout(() => {
         stop();
+        if (done.heldOnMenu && menuOnScreen(agent.screen, agent)) {
+          done.heldOnMenu();
+          return;
+        }
         typeInto(agent, ENTER);
         done.entered();
       }, ENTER_AFTER_QUIET_MS);
@@ -352,7 +513,8 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
           return;
         }
         scan = (scan + data).slice(-scanChars);
-        if (visibleText(scan).includes(expected)) enterOnceQuiet();
+        const shown = visibleText(scan);
+        if (shown.includes(expected) || PASTE_PLACEHOLDER.test(shown)) enterOnceQuiet();
       },
       cancel() {
         stop();
@@ -372,50 +534,140 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       agent.readiness.resolve();
       return;
     }
+    noteInputReached(agent);
     typeThenEnter(agent, agent.firstMessage, { entered: () => agent.readiness.resolve(), cancelled: () => undefined });
   }
 
   /**
    * New output: the agent works, and counts as quiet once WAITING_AFTER_MS pass with no more of it. Quiet with a
    * choice menu on its screen it asks for a choice; at its plain prompt it has finished if it said so, else it asks
-   * for text.
+   * for text. Output while its screen is redrawn (`redrawing`) is no work: only the wait for quiet starts again.
    */
   function restartWaitingTimer(agent: RunningAgent): void {
-    if (resumeWork(agent.info)) announce();
+    if (!agent.redrawing && resumeWork(agent.info)) announce();
+    restartQuietWait(agent);
+  }
+
+  /** Counts WAITING_AFTER_MS from now; then the agent is quiet, its redraw over, and its state is read afresh. */
+  function restartQuietWait(agent: RunningAgent): void {
     clearTimeout(agent.waitingTimer);
     agent.waitingTimer = setTimeout(() => {
-      if (goQuiet(agent.info, menuOnScreen(agent.screen, agent))) announce();
+      agent.redrawing = false;
+      agent.inputSinceQuiet = false;
+      const choiceOpen = menuOnScreen(agent.screen, agent);
+      const owesAnswer = agent.owesAnswer;
+      // Answering a choice leaves a queued follow-up queued: only a quiet at the plain prompt settles what is owed.
+      if (!choiceOpen) agent.owesAnswer = false;
+      // A message typed on from here on is sent to a quiet agent: it starts new work.
+      agent.inputBegunWhileWorking = undefined;
+      if (goQuiet(agent.info, choiceOpen, owesAnswer)) announce();
     }, WAITING_AFTER_MS);
+  }
+
+  /** A message the member is typing begins now, unless one already has since their last Enter. */
+  function beginMessage(agent: RunningAgent): void {
+    agent.inputBegunWhileWorking ??= isWorking(agent.info);
+  }
+
+  /** The member's Enter sends their message: one begun while the agent worked is a message it owes an answer to. */
+  function sendMessage(agent: RunningAgent): void {
+    beginMessage(agent);
+    if (agent.inputBegunWhileWorking) agent.owesAnswer = true;
+    agent.inputBegunWhileWorking = undefined;
+  }
+
+  /**
+   * The member's input reaches the agent. Only text that lands in the input box begins a message: a key that types
+   * nothing (a focus report, an arrow) never does, so it never decides whether a later message began while the agent
+   * worked. Each Enter sends the message. Input a choice menu takes (an option's number, the Enter that picks one), or
+   * that comes before Claude Code's prompt has first appeared, answers a question and is no message at all.
+   */
+  function noteMemberInput(agent: RunningAgent, text: string): void {
+    if (agent.awaitingPrompt || menuOnScreen(agent.screen, agent)) return;
+    text.split(ENTER).forEach((piece, at) => {
+      if (at > 0) sendMessage(agent);
+      if (typesText(piece)) beginMessage(agent);
+    });
+  }
+
+  /**
+   * Finds `claude`, ships the skills and starts the entry's Claude Code under its id, unless `closed` says the agent
+   * was closed meanwhile. An agent that cannot start is listed as failed with the reason, and the reason is thrown.
+   */
+  async function launch(entry: ListedAgent, closed: () => boolean): Promise<void> {
+    const { id } = entry.info;
+    let pty: Pty;
+    try {
+      const claude = deps.findClaude();
+      await deps.shipSkills(entry.request.folder);
+      if (closed()) throw gone(id);
+      pty = deps.spawnPty(claude, [], {
+        cwd: entry.request.folder,
+        cols: INITIAL_COLS,
+        rows: INITIAL_ROWS,
+        env: { ...deps.env, [AGENT_ID_VARIABLE]: id },
+      });
+    } catch (error) {
+      if (!closed()) {
+        markFailed(entry.info, error);
+        agents.set(id, entry);
+        announce();
+      }
+      throw error;
+    }
+    attach(entry, pty);
   }
 
   async function startAgent(request: StartAgentRequest): Promise<AgentId> {
     assertValidStartRequest(request);
-    const claude = deps.findClaude();
-    await deps.shipSkills(request.folder);
-
     const id = randomUUID();
-    const pty = deps.spawnPty(claude, [], {
-      cwd: request.folder,
-      cols: INITIAL_COLS,
-      rows: INITIAL_ROWS,
-      env: { ...deps.env, [AGENT_ID_VARIABLE]: id },
-    });
+    const entry: ListedAgent = { info: startedAgent(id, request), request: { ...request }, running: undefined, restarting: false };
+    await launch(entry, () => false);
+    return id;
+  }
+
+  async function restart(id: AgentId): Promise<void> {
+    const entry = listed(id);
+    const refusal = restartRefusal(id, entry.running !== undefined, entry.restarting);
+    if (refusal) throw refusal;
+    entry.restarting = true;
+    // Its "finished" from before goes: it has to say so again for the work it does now.
+    withdrawFinished(entry.request.folder, id);
+    try {
+      await launch(entry, () => agents.get(id) !== entry);
+    } finally {
+      entry.restarting = false;
+    }
+  }
+
+  /**
+   * Runs the entry's new Claude Code: the record says it works, under the name it has now, and its output and its
+   * end are followed.
+   */
+  function attach(entry: ListedAgent, pty: Pty): void {
+    const { id } = entry.info;
+    entry.info = startedAgent(id, { ...entry.request, title: entry.info.title });
     const agent: RunningAgent = {
-      info: startedAgent(id, request),
+      info: entry.info,
       pty,
-      firstMessage: request.firstMessage,
+      firstMessage: entry.request.firstMessage,
       screen: '',
       typed: '',
       sent: '',
       awaitingPrompt: true,
+      inputBegunWhileWorking: undefined,
+      owesAnswer: false,
+      redrawing: false,
+      inputSinceQuiet: false,
       outputWaits: new Set(),
       waitingTimer: undefined,
       readiness: readiness(),
     };
-    agents.set(id, agent);
+    entry.running = agent;
+    agents.set(id, entry);
 
     pty.onData((data) => {
-      if (agents.get(id) !== agent) {
+      if (!isCurrent(id, agent)) {
         return;
       }
       deps.events.output(id, data);
@@ -424,26 +676,29 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       typeFirstMessageOnPrompt(agent);
       restartWaitingTimer(agent);
     });
+    // An end on its own keeps the agent listed, stopped, until it is closed or started again.
     pty.onExit(({ exitCode }) => {
-      if (agents.get(id) !== agent) {
+      if (!isCurrent(id, agent)) {
         return;
       }
-      forget(agent);
+      forget(entry, agent);
+      markStopped(entry.info, exitCode, lastLinesOf(agent.screen));
       deps.events.exited(id, exitCode);
       announce();
     });
 
     announce();
-    return id;
   }
 
   function stop(id: AgentId): void {
-    const agent = agents.get(id);
-    if (!agent) {
+    const entry = agents.get(id);
+    if (!entry) {
       return;
     }
-    forget(agent);
-    agent.pty.kill();
+    const { running } = entry;
+    if (running) forget(entry, running);
+    agents.delete(id);
+    running?.pty.kill();
     announce();
   }
 
@@ -456,9 +711,57 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
     return new Promise((resolve, reject) => {
       const agent = find(id);
       assertSendableMessage(text);
-      const type = (): void => typeThenEnter(agent, text, { entered: resolve, cancelled: () => reject(gone(id)) });
+      noteInputReached(agent);
+      // A sent message is text for the input box: a menu on the screen is dismissed before it is typed.
+      beginMessage(agent);
+      const entered = (): void => {
+        sendMessage(agent);
+        resolve();
+      };
+      const type = (): void => typeThenEnter(agent, text, { entered, cancelled: () => reject(gone(id)) });
       if (menuOnScreen(agent.screen, agent)) escapeMenu(agent).then(type, reject);
       else type();
+    });
+  }
+
+  /** The member's own keys from the terminal view, passed on untouched and never remembered as Grillo's text. */
+  function keystrokes(id: AgentId, text: string): void {
+    const agent = find(id);
+    noteMemberInput(agent, text);
+    // An Enter sends the input box, so it no longer holds what Grillo typed; any other key or report changes nothing.
+    if (text.includes(ENTER)) agent.typed = '';
+    writeToAgent(agent, text);
+  }
+
+  /**
+   * Sends the message the way `send` does, but only at the prompt: with a numbered list on the screen it types and
+   * presses nothing, and with one drawn while the typed text waited for quiet it never presses that Enter. Putting
+   * Claude Code's own lists away takes Esc, which exits it or turns a step down; Enter would pick the line shown.
+   * An empty message presses Enter alone, as the member's own Enter, and is refused the same way on a list.
+   */
+  function sendAtPrompt(id: AgentId, text: string): Promise<PromptSendResult> {
+    return new Promise((resolve, reject) => {
+      const agent = find(id);
+      if (menuOnScreen(agent.screen, agent)) {
+        resolve({ ok: false, reason: MENU_ON_SCREEN_SEND_REASON, typed: false });
+        return;
+      }
+      if (text === '') {
+        keystrokes(id, ENTER);
+        resolve({ ok: true });
+        return;
+      }
+      assertSendableMessage(text);
+      noteInputReached(agent);
+      beginMessage(agent);
+      typeThenEnter(agent, text, {
+        entered: () => {
+          sendMessage(agent);
+          resolve({ ok: true });
+        },
+        cancelled: () => reject(gone(id)),
+        heldOnMenu: () => resolve({ ok: false, reason: MENU_AFTER_TYPING_REASON, typed: true }),
+      });
     });
   }
 
@@ -494,7 +797,7 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
   /** Presses Esc on the menu the screen shows; resolves once the screen has gone quiet. */
   function escapeMenu(agent: RunningAgent): Promise<void> {
     const settled = quiet(agent);
-    agent.pty.write(ESCAPE);
+    writeToAgent(agent, ESCAPE);
     return settled;
   }
 
@@ -529,15 +832,13 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
     choice: 'terminal',
     startAgent,
     write(id, text) {
-      typeInto(find(id), text);
-    },
-    keystrokes(id, text) {
       const agent = find(id);
-      // An Enter sends the input box, so it no longer holds what Grillo typed; any other key or report changes nothing.
-      if (text.includes(ENTER)) agent.typed = '';
-      agent.pty.write(text);
+      noteMemberInput(agent, text);
+      typeInto(agent, text);
     },
+    keystrokes,
     send,
+    sendAtPrompt,
     showsMenu(id) {
       const agent = find(id);
       return menuOnScreen(agent.screen, agent);
@@ -545,13 +846,21 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
     dismissMenu,
     menuClosed,
     ready(id) {
-      const agent = agents.get(id);
-      return agent ? agent.readiness.promise : Promise.reject(new Error(`No agent with id '${id}'`));
+      try {
+        return find(id).readiness.promise;
+      } catch (error) {
+        return Promise.reject(error as Error);
+      }
     },
     resize(id, cols, rows) {
       const agent = find(id);
       if (!isTerminalDimension(cols) || !isTerminalDimension(rows)) {
         throw new Error(`Invalid terminal size: ${cols} columns by ${rows} rows`);
+      }
+      // Output answering input, or a working agent's, is work whatever the size; a quiet one's, until it is quiet again, is a redraw.
+      if (!isWorking(agent.info) && !agent.inputSinceQuiet) {
+        agent.redrawing = true;
+        restartQuietWait(agent);
       }
       agent.pty.resize(cols, rows);
     },
@@ -561,8 +870,15 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
         stop(id);
       }
     },
+    restart,
+    interrupt(id) {
+      const agent = find(id);
+      if (menuOnScreen(agent.screen, agent)) return { ok: false, reason: MENU_ON_SCREEN_REASON };
+      writeToAgent(agent, ESCAPE);
+      return { ok: true };
+    },
     setTitle(id, title) {
-      find(id).info.title = title;
+      listed(id).info.title = title;
       announce();
     },
     list,

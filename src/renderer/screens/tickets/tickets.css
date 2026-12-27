@@ -8,18 +8,101 @@
 .tickets-screen .fill { flex: 1; min-width: 0; }
 .tickets-screen .strong { font-weight: var(--font-weight-strong); }
 .tickets-screen .card > :last-child { margin-bottom: 0; }
-.tickets-screen .reason { margin: 0; font-size: var(--font-size-s); color: var(--color-warning); }
 .tickets-screen h4 { margin: 0; }
+/* A reason under the page's own buttons sits at the right, under the buttons it explains; the line is the shared one (glass.css). */
+.tickets-screen .tk-title-reason { flex-basis: 100%; text-align: right; }
 
 /* ---------- List beside the open ticket ---------- */
-.tickets-screen .split { display: grid; grid-template-columns: var(--size-side-column) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
-.tickets-screen .list-head { font-size: var(--font-size-s); font-weight: var(--font-weight-strong); color: var(--color-text-muted); margin: var(--space-3) 0 0; }
+.tickets-screen .split { display: grid; grid-template-columns: var(--size-list-column) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
 .tickets-screen .rows .grow { flex: 1; min-width: 0; }
-.tickets-screen .ticket-list > li { cursor: pointer; }
-.tickets-screen .rows > li.selected { background: var(--color-accent-soft); border-radius: var(--radius-s); padding-left: var(--space-2); padding-right: var(--space-2); }
-.tickets-screen .ticket-list .ticket-name { display: flex; align-items: center; gap: var(--space-2); flex: 1; min-width: 0; }
-.tickets-screen .ticket-list button.pick { font: inherit; color: inherit; text-align: left; border: 0; background: none; padding: 0; cursor: pointer; min-width: 0; }
 
+/* The summary and the search stay put; the groups scroll under them inside the card. */
+.tickets-screen .tk-list { display: flex; flex-direction: column; padding: 0; max-height: calc(var(--size-terminal-min) * 4.5); }
+.tickets-screen .tk-tools { display: grid; gap: var(--space-2); padding: var(--space-4); border-bottom: var(--border-width) solid var(--color-divider); }
+.tickets-screen .tk-summary, .tickets-screen .tk-showing { margin: 0; }
+.tickets-screen .tk-tools .chip:disabled { background: var(--color-disabled-fill); border-color: var(--color-divider); color: var(--color-text-muted); cursor: not-allowed; }
+/* A part of the summary line narrows the list to what it counts; pressed, it reads bold. */
+.tickets-screen .tk-summary .tk-link[aria-pressed="true"] { font-weight: var(--font-weight-strong); }
+/* "Showing 11 of 80 tickets · Clear filters" under the filter chips. */
+.tickets-screen .tk-showing { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--color-text-muted); }
+.tickets-screen .tk-groups { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: var(--space-1); align-content: start; padding: var(--space-2) var(--space-2) var(--space-4); }
+
+/* A group of tickets: a heading that folds, with its count. */
+.tickets-screen .tk-group > summary { display: flex; align-items: center; gap: var(--space-2); min-height: var(--size-control-height-s); padding: 0 var(--space-2); border-radius: var(--radius-s); font-weight: var(--font-weight-strong); color: var(--color-text-muted); cursor: pointer; }
+.tickets-screen .tk-group > summary::before { content: "\25B8"; content: "\25B8" / ""; flex: none; width: var(--space-3); }
+.tickets-screen .tk-group[open] > summary::before { content: "\25BE"; content: "\25BE" / ""; }
+.tickets-screen .tk-group[open] > summary { margin-bottom: var(--space-1); }
+.tickets-screen .tk-group > summary:hover { background: var(--color-disabled-fill); }
+.tickets-screen .tk-group-note { margin: 0; padding: 0 var(--space-2) var(--space-2); color: var(--color-text-muted); }
+
+/* A ticket row: the title on one line (cut with an ellipsis), the facts on a second, smaller line. */
+.tickets-screen .tk-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-0); }
+.tickets-screen .tk-row { font: inherit; text-align: left; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); padding: var(--space-2); border: 0; border-radius: var(--radius-s); border-left: var(--focus-ring-width) solid transparent; background: none; color: var(--color-text); cursor: pointer; }
+.tickets-screen .tk-row:hover { background: var(--color-disabled-fill); }
+.tickets-screen .tk-row[aria-current="true"] { background: var(--color-accent-soft); border-left-color: var(--color-accent); }
+.tickets-screen .tk-row[aria-current="true"] .tk-title { font-weight: var(--font-weight-strong); }
+.tickets-screen .tk-line { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.tickets-screen .tk-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tickets-screen .tk-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); font-size: var(--font-size-s); color: var(--color-text-muted); }
+/* A dot between two plain facts on the second line ("1 of 3 answered · taken 2 days ago"); pills and tags need none. */
+.tickets-screen .tk-meta > span:not([class]) + span:not([class])::before { content: "\00B7\00A0\00A0"; content: "\00B7\00A0\00A0" / ""; }
+
+/* Loading: grey placeholder rows in the shape of ticket rows. */
+.tickets-screen .tk-skel { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-2); }
+.tickets-screen .tk-skel span { display: block; height: var(--space-3); border-radius: var(--radius-pill); background: var(--color-disabled-fill); }
+.tickets-screen .tk-skel .w1 { width: 85%; }
+.tickets-screen .tk-skel .w2 { width: 45%; }
+.tickets-screen .tk-skel .w3 { width: 65%; }
+.tickets-screen .tk-skel .w4 { width: 30%; }
+/* A row while the first tickets are being written: its title only, not yet a button. */
+.tickets-screen span.tk-row { cursor: default; }
+.tickets-screen span.tk-row:hover { background: none; }
+
+/* ---------- The open ticket: status line, why it matters, then the questions with their answers ---------- */
+.tickets-screen .tk-card h3 { margin: 0; }
+.tickets-screen .tk-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.tickets-screen .tk-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin: 0; }
+.tickets-screen .tk-why h4 { margin: 0 0 var(--space-1); }
+.tickets-screen .tk-why p { margin: 0; max-width: var(--size-doc-measure); white-space: pre-line; }
+.tickets-screen .tk-card .note p { margin: 0; }
+.tickets-screen .tk-card .note p + p { margin-top: var(--space-1); }
+/* A ticket's title in "Waits for": a real button that reads as a link, as the prototype's "Change". */
+.tickets-screen .tk-link { font: inherit; padding: 0; border: 0; background: none; color: var(--color-accent-text); text-decoration: underline; cursor: pointer; text-align: left; }
+.tickets-screen .tk-questions-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); margin: var(--space-2) 0 0; }
+.tickets-screen .tk-questions-head h4 { margin: 0; }
+.tickets-screen .tk-questions { margin: 0; padding: 0 0 0 var(--space-5); }
+.tickets-screen .tk-questions > li { padding: var(--space-3) 0; border-bottom: var(--border-width) solid var(--color-divider); }
+.tickets-screen .tk-questions > li:first-child { padding-top: 0; }
+.tickets-screen .tk-questions > li:last-child { border-bottom: 0; padding-bottom: 0; }
+.tickets-screen .tk-q { display: flex; align-items: flex-start; gap: var(--space-3); }
+.tickets-screen .tk-q-text { flex: 1; min-width: 0; margin: 0; font-weight: var(--font-weight-strong); }
+/* The answer is body text: it is the most valuable line on the card. Only "who, how, when, source" is small. */
+.tickets-screen .tk-answer { margin: var(--space-2) 0 var(--space-1); max-width: var(--size-doc-measure); }
+.tickets-screen .tk-prov { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin: 0 0 var(--space-1); font-size: var(--font-size-s); color: var(--color-text-muted); }
+.tickets-screen .tk-said > summary { cursor: pointer; font-weight: var(--font-weight-regular); color: var(--color-accent-text); }
+.tickets-screen .tk-said[open] > summary { margin-bottom: var(--space-2); }
+.tickets-screen .tk-said .transcript { max-height: calc(var(--size-terminal-min) * 1.5); }
+
+/* "Change" beside the subjects: a real button that reads as a link, because it is a small, occasional action. */
+.tickets-screen .tk-change { font: inherit; min-height: var(--size-control-height-s); padding: 0 var(--space-1); border: 0; border-radius: var(--radius-s); background: none; color: var(--color-accent-text); text-decoration: underline; cursor: pointer; }
+.tickets-screen .tk-change:disabled { color: var(--color-text-muted); cursor: not-allowed; }
+
+/* ---------- The add and edit form, and the ticks of whose subject a ticket is ---------- */
+.tickets-screen .tk-form { max-width: var(--size-doc-measure); }
+.tickets-screen .tk-form .field { font-size: var(--font-size-m); color: var(--color-text); }
+.tickets-screen .tk-checks { display: grid; gap: var(--space-1); }
+.tickets-screen .check { display: inline-flex; gap: var(--space-2); align-items: center; min-height: var(--size-control-height-s); }
+
+/* A greyed "⋯" choice that carries its reason keeps a plain label, as in the prototype, so it never reads as available. */
+.tickets-screen .menu button:disabled .two-line strong { font-weight: inherit; }
+
+/* ---------- The action row: its pop-over of people and its menu of ways to answer ---------- */
+.tickets-screen .tk-card .note .actions { justify-content: flex-start; margin-top: var(--space-2); }
+/* The merge box opens over the whole window, outside the page, with the same list of tickets to pick from. */
+.tk-merge-box .field { display: grid; gap: var(--space-1); font-weight: var(--font-weight-strong); color: var(--color-text); }
+:is(.tickets-screen, .tk-merge-box) .tk-pick { display: grid; gap: var(--space-2); max-height: calc(var(--size-textarea-min) * 3); overflow-y: auto; padding: var(--space-0); }
+.tickets-screen .popover .choice { padding: var(--space-2) var(--space-3); }
+.tickets-screen .popover fieldset + fieldset { margin-top: var(--space-1); }
 /* ---------- Notes ---------- */
 .tickets-screen .note { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-accent-soft); }
 .tickets-screen .note.warn { background: var(--color-warning-soft); }
@@ -27,7 +110,7 @@
 .tickets-screen .note.ok { background: var(--color-success-soft); }
 .tickets-screen .note > :last-child { margin-bottom: 0; }
 
-/* ---------- Domain tags and source codes ---------- */
+/* ---------- Subject tags and source codes ---------- */
 .tickets-screen .tag { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-0) var(--space-2); border-radius: var(--radius-pill); font-size: var(--font-size-s); color: var(--color-text); white-space: nowrap; }
 .tickets-screen .tag.d1 { background: var(--color-tag-1); }
 .tickets-screen .tag.d2 { background: var(--color-tag-2); }
@@ -37,7 +120,9 @@
 .tickets-screen .tag button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
 .tickets-screen .tag button:disabled { color: var(--color-text-disabled); cursor: not-allowed; }
 .tickets-screen code { font-family: var(--font-family-mono); font-size: var(--font-size-s); background: var(--color-disabled-fill); padding: var(--space-0) var(--space-1); border-radius: var(--radius-s); }
-.tickets-screen .code-chip { font-family: var(--font-family-mono); font-size: var(--font-size-s); color: var(--color-accent); background: var(--color-accent-soft); padding: var(--space-0) var(--space-1); border-radius: var(--radius-s); white-space: nowrap; }
+.tickets-screen .code-chip { font-family: var(--font-family-mono); font-size: var(--font-size-s); color: var(--color-accent-text); background: var(--color-accent-soft); padding: var(--space-0) var(--space-1); border: var(--border-width) solid transparent; border-radius: var(--radius-s); white-space: nowrap; }
+.tickets-screen button.code-chip { cursor: pointer; }
+.tickets-screen button.code-chip:hover { border-color: var(--color-accent); }
 
 /* ---------- Discussion word for word ---------- */
 .tickets-screen .transcript { padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-glass-fill-strong); border: var(--border-width) solid var(--color-divider); font-size: var(--font-size-s); max-height: calc(var(--size-textarea-min) + var(--space-6)); overflow-y: auto; }

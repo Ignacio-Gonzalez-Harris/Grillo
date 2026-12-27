@@ -1,0 +1,1 @@
+A later start shows "Opening Grillo…" with three rows that fill in one by one, then returns you to the project and page you left; when something is not fine it opens Settings and says why, and goes on by itself once it is.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AGENT_STATES, agentTitle, waitsForPerson } from './agents';
+import { AGENT_STATES, agentTitle, isRunning, waitsForPerson } from './agents';
 
 describe('agentTitle', () => {
   it('names an interview agent\'s tab "Interview · <ticket>"', () => {
@@ -26,6 +26,21 @@ describe('waitsForPerson', () => {
       ['working', false],
       ['needs-you', true],
       ['finished', true],
+      ['stopped', false],
+      ['failed', false],
     ]);
+  });
+});
+
+describe('isRunning', () => {
+  it('is false exactly for a stopped or failed agent, and true for a record in the older shape with no state', () => {
+    expect(AGENT_STATES.map((state) => [state, isRunning({ state })])).toEqual([
+      ['working', true],
+      ['needs-you', true],
+      ['finished', true],
+      ['stopped', false],
+      ['failed', false],
+    ]);
+    expect(isRunning({})).toBe(true);
   });
 });

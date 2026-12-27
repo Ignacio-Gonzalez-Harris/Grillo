@@ -6,6 +6,7 @@
 import { agentTitle, type AgentId } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import type { TicketId } from '../../../main/store/types';
+import type { DoneResult } from './ticket';
 
 export const ANSWER_COMMAND = '/grillo-answer';
 export const PRD_COMMAND = '/grillo-prd';
@@ -36,14 +37,35 @@ export interface OwnTimeAgents {
   /** The remembered agent answering this ticket, if one is among `running`. */
   agentFor(ticket: TicketId, running: readonly AgentId[]): AgentId | undefined;
   onChange(listener: () => void): Unsubscribe;
+  /** Leaves the answering page of this ticket what it shows next, when the agent's page hands the ticket over to it. */
+  handOver(ticket: TicketId, handover: Handover): void;
+  /** What the agent's page left for this ticket, taken once: a page opened again shows the ticket as it is. */
+  takeHandover(ticket: TicketId): Handover | undefined;
 }
+
+/**
+ * What the agent's page hands to the answering page: the outcome once the agent closed or released the ticket, or
+ * "Finish without the agent", which the answering page carries out (stop the agent, then finish through the store).
+ */
+export type Handover = { kind: 'outcome'; result: DoneResult } | { kind: 'finish-without-agent'; agentId: AgentId };
+
+const ticketKey = (ticket: TicketId): string => `${ticket.project}#${ticket.number}`;
 
 export function createOwnTimeAgents(): OwnTimeAgents {
   const tickets = new Map<AgentId, TicketId>();
   const finished = new Set<AgentId>();
+  const handovers = new Map<string, Handover>();
   const listeners = new Set<() => void>();
   const tell = () => [...listeners].forEach((listener) => listener());
   return {
+    handOver(ticket, handover) {
+      handovers.set(ticketKey(ticket), handover);
+    },
+    takeHandover(ticket) {
+      const handover = handovers.get(ticketKey(ticket));
+      handovers.delete(ticketKey(ticket));
+      return handover;
+    },
     remember(agentId, ticket) {
       tickets.set(agentId, { project: ticket.project, number: ticket.number });
       tell();
@@ -114,11 +136,14 @@ export function useItMessage(transcript: string): string {
 }
 
 /**
- * Sends the agent one whole message: one chat message, or on a terminal agent the text and then Enter as a write of
- * its own. Unlike the type box it lets a failure through, so the screen can show it.
+ * Sends the agent one whole message at its prompt (`agents:send-at-prompt`): one chat message, or on a terminal agent
+ * the text and then Enter as a write of its own. While a numbered list is on a terminal agent's screen nothing is
+ * pressed (Esc would put the list away and Enter would pick a line), and the refusal comes back as an error with its
+ * reason, as any other failure does, so the screen can show it.
  */
-function typeMessage(grillo: GrilloApi, agentId: AgentId, text: string): Promise<void> {
-  return grillo.invoke('agents:send', { id: agentId, text });
+async function typeMessage(grillo: GrilloApi, agentId: AgentId, text: string): Promise<void> {
+  const result = await grillo.invoke('agents:send-at-prompt', { id: agentId, text });
+  if (!result.ok) throw new Error(result.reason);
 }
 
 export function sendUseIt(grillo: GrilloApi, agentId: AgentId, transcript: string): Promise<void> {

@@ -78,7 +78,7 @@ describe('projects: registration', () => {
 });
 
 describe('projects: your projects', () => {
-  it('lists the opened projects, last opened first, under the invitations, and Open opens one on the map', async () => {
+  it('lists the opened projects, last opened first, under the invitations, and Open opens one on its Home', async () => {
     atTheKickOff();
     const context = app();
     const { root, navigate, openProjects } = context;
@@ -91,7 +91,7 @@ describe('projects: your projects', () => {
 
     click(rowOf(root, 'sample-project-1'), 'Open');
     await until(() => navigate.mock.calls.length > 0, 'the map to open');
-    expect(navigate).toHaveBeenCalledWith('map', { project: PROJECT });
+    expect(navigate).toHaveBeenCalledWith('home', { project: PROJECT });
   });
 
   it('shows a name and one of Private, Public or closed on a row and nothing else, with the closed ones folded under their count', async () => {
@@ -194,7 +194,7 @@ describe('projects: your projects', () => {
     expect(filled(root)).toEqual(['Try again']);
     click(row, 'Try again');
     await until(() => navigate.mock.calls.length > 0, 'the map');
-    expect(navigate).toHaveBeenCalledWith('map', { project: PROJECT });
+    expect(navigate).toHaveBeenCalledWith('home', { project: PROJECT });
   });
 
   it('says why when a list cannot be read, Try again reads it again, and New project still works', async () => {
@@ -278,7 +278,7 @@ describe('projects: joining', () => {
     expect(text(root.querySelector('h3 .badge.ok'))).toBe('You joined');
     expect(root.querySelector<HTMLInputElement>(WHAT_YOU_DO)?.value).toBe('Sample role A');
     expect(mySubjects(root)).toEqual(['product×']);
-    expect(root.textContent).toContain('Filled in from your last project.');
+    expect(root.textContent).toContain('Filled in from your last project. Change what is different here; you can change it again later on the People page.');
     expect(filled(root)).toEqual([SAVE]);
 
     type(root, NEW_SUBJECT, 'platform');
@@ -296,7 +296,7 @@ describe('projects: joining', () => {
       role: 'Sample role A',
       domains: ['product', 'platform'],
     });
-    expect(navigate).toHaveBeenCalledWith('map', { project: 'example-org/kickoff-notes', invitedBy: 'Ben Example' });
+    expect(navigate).toHaveBeenCalledWith('home', { project: 'example-org/kickoff-notes', invitedBy: 'Ben Example' });
   });
 
   it('joining the seeded invitation, with no project made by hand first, saves and opens the project', async () => {
@@ -309,7 +309,7 @@ describe('projects: joining', () => {
     click(root, SAVE);
     await until(() => navigate.mock.calls.length > 0, 'the project to open');
 
-    expect(navigate).toHaveBeenCalledWith('map', { project: 'example-org/kickoff-notes', invitedBy: 'Ben Example' });
+    expect(navigate).toHaveBeenCalledWith('home', { project: 'example-org/kickoff-notes', invitedBy: 'Ben Example' });
     expect((await store.listRecentProjects()).map(({ project }) => project)).toEqual(['example-org/kickoff-notes']);
     expect(await store.currentMember('example-org/kickoff-notes')).toMatchObject({ status: 'joined' });
   });
@@ -727,7 +727,7 @@ describe('projects: Find my projects', () => {
 
     click(root, 'Try again');
     await until(() => navigate.mock.calls.length > 0, 'the project to open');
-    expect(navigate).toHaveBeenCalledWith('map', { project: 'example-org/stock-check' });
+    expect(navigate).toHaveBeenCalledWith('home', { project: 'example-org/stock-check' });
     await context.openProjects();
     expect(names(projectsCard(root))).toEqual(['stock-check']);
   });
@@ -920,13 +920,13 @@ describe('projects: starting the grilling agent again', () => {
     });
     expect((await store.listSources(PROJECT)).map((source) => source.code)).toEqual(['S1']);
 
-    await until(() => navigate.mock.calls.at(-1)?.[0] === 'map', 'the project to open by itself');
-    expect(navigate).toHaveBeenLastCalledWith('map', { project: PROJECT });
+    await until(() => navigate.mock.calls.at(-1)?.[0] === 'home', 'the project to open by itself');
+    expect(navigate).toHaveBeenLastCalledWith('home', { project: PROJECT });
 
     navigate.mockClear();
     await context.openProjects();
     click(projectsCard(root), 'Open');
-    await until(() => navigate.mock.calls.some(([screenId]) => screenId === 'map'), 'the map, the agent being started now');
+    await until(() => navigate.mock.calls.some(([screenId]) => screenId === 'home'), 'Home, the agent being started now');
     expect(starts).toHaveLength(1);
   });
 
@@ -961,7 +961,7 @@ describe('projects: starting the grilling agent again', () => {
     await until(() => root.querySelector('.error-card') !== null, 'the failed step');
 
     click(root, 'open the project without questions');
-    expect(navigate).toHaveBeenLastCalledWith('map', { project: PROJECT });
+    expect(navigate).toHaveBeenLastCalledWith('home', { project: PROJECT });
   });
 
   it('keeps the date of the first refusal as the created date, however many later tries are refused', async () => {
@@ -980,7 +980,7 @@ describe('projects: starting the grilling agent again', () => {
     expect(text(rowOf(root, 'Sample project 1').querySelector('.project-status'))).toContain('· created 22 Oct 2026');
   });
 
-  it('opens a closed project whose set-up never finished on the map, since nothing can be started in it any more', async () => {
+  it('opens a closed project whose set-up never finished on Home, since nothing can be started in it any more', async () => {
     const context = app({ failAgentStarts: 1 });
     const { store, root, starts, navigate } = context;
     await refusedStart(context);
@@ -990,11 +990,11 @@ describe('projects: starting the grilling agent again', () => {
     click(rowOf(root, 'Sample project 1'), 'Open');
     await until(() => navigate.mock.calls.length > 0, 'the project to open');
 
-    expect(navigate.mock.calls).toEqual([['map', { project: PROJECT }]]);
+    expect(navigate.mock.calls).toEqual([['home', { project: PROJECT }]]);
     expect(starts).toEqual([]);
   });
 
-  it('goes straight to the map, starting nothing, when the project has a map by now', async () => {
+  it('goes straight to Home, starting nothing, when the project has a map by now', async () => {
     const context = app({ failAgentStarts: 1 });
     const { store, root, starts, navigate, settings } = context;
     await refusedStart(context);
@@ -1004,7 +1004,7 @@ describe('projects: starting the grilling agent again', () => {
     click(root, 'Finish set-up');
     await until(() => navigate.mock.calls.length > 0, 'the map');
 
-    expect(navigate).toHaveBeenCalledWith('map', { project: PROJECT });
+    expect(navigate).toHaveBeenCalledWith('home', { project: PROJECT });
     expect(starts).toEqual([]);
     expect(settings.get(UNSTARTED_AGENTS_KEY, [])).toEqual([]);
   });
@@ -1022,6 +1022,6 @@ describe('projects: starting the grilling agent again', () => {
     click(projectsCard(root), 'Open');
     await until(() => navigate.mock.calls.length > 0, 'the map');
 
-    expect(navigate).toHaveBeenCalledWith('map', { project: PROJECT });
+    expect(navigate).toHaveBeenCalledWith('home', { project: PROJECT });
   });
 });

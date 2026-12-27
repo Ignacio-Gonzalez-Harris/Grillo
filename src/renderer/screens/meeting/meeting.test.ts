@@ -36,13 +36,19 @@ import {
   meetingPanels,
   NOT_RECORDING,
   REASON_CONSENT,
-  REASON_LISTEN,
   REASON_MODEL,
   SOURCE_HINT,
   SOURCE_LOCKED,
   USE_IT_HINT,
 } from './controls-panel';
-import { createMeetingAgents, MEETING_COMMAND, startMeetingAgent } from './meeting-agents';
+import { agentTitle } from '../../../shared/agents';
+import { TAGGING_COMMAND, TAGGING_TITLE } from '../map/agents';
+import * as ticketsScreen from '../tickets/index';
+import { meetingScreen } from './index';
+import { createMeetingAgents, MEETING_AGENT_TITLE, MEETING_COMMAND, startMeetingAgent } from './meeting-agents';
+import { createMeetingController } from './meeting-controller';
+import { END_THAT, GO_TO_THAT, NO_EARLIER, NOT_RUNNING, PURPOSE, SORT_FIRST, START_ANYWAY, START_LABEL, WATCH, WHERE_IT_GOES } from './meeting-page';
+import { BUILDING_REASON, CLOSED_REASON, otherMeetingReason } from './start-data';
 import meetingTabPanels from './tab-panel';
 
 // Made-up project, members and tickets only.
@@ -167,10 +173,12 @@ async function app() {
     captures.push(made);
     return made;
   };
+  // The window's meeting controller, shared by the panels and the Meeting page, as the app shares its one.
+  const controller = createMeetingController({ agents: meetingAgents, capture: makeCapture });
   let tabs: AgentTabs | undefined;
   const panels = registerTabPanels({}, [
     terminalPanel(() => new FakeTerminalView()),
-    ...meetingPanels({ agents: meetingAgents, capture: makeCapture }),
+    ...meetingPanels({ controller }),
     // The agent page's own switch, as the agent tab adds it beside the panels it discovers.
     hearsMeetingPanel(),
   ]);
@@ -185,7 +193,15 @@ async function app() {
   };
   const root = document.createElement('div');
   document.body.append(root);
-  shell = createShell(root, { grillo, screens: registerScreens({ '/src/renderer/screens/agent-tab/index.ts': agentTabScreen }) });
+  shell = createShell(root, {
+    grillo,
+    screens: registerScreens({
+      '/src/renderer/screens/agent-tab/index.ts': agentTabScreen,
+      // The Meeting page around this test's controller, and the real Tickets page to look at during a meeting.
+      '/src/renderer/screens/meeting/index.ts': meetingScreen(controller),
+      '/src/renderer/screens/tickets/index.ts': ticketsScreen as ScreenModule,
+    }),
+  });
 
   const content = () => root.querySelector('main') as HTMLElement;
   return {
@@ -285,8 +301,8 @@ describe('meeting screen: where the panels show', () => {
 
     expect(meetingPanelOf(panel()).hidden).toBe(false);
     expect(visible(panel().querySelector('.agent-tab-above .meeting-head'))).toBe(true);
-    const tabs = [...document.querySelectorAll<HTMLElement>('nav .tab[data-agent-id]')];
-    expect(tabs.map((tab) => text(tab.querySelector('.tab-name')))).toEqual(['Interview · Tagging round', 'Interview · Live session']);
+    const tabs = [...document.querySelectorAll<HTMLElement>('nav .agent-chip[data-agent-id]')];
+    expect(tabs.map((tab) => text(tab.querySelector('.agent-name')))).toEqual(['Interview · Tagging round', 'Interview · Live session']);
     // Each tab holds its name and waiting dot only; the switch that sat there is on the agent's page, and only
     // while a meeting is recorded.
     for (const tab of tabs) expect(tab.querySelector('.tab-header input')).toBeNull();
@@ -326,7 +342,9 @@ describe('meeting screen: its states', () => {
       { label: 'Room microphone', pressed: true, disabled: false },
       { label: 'Call audio', pressed: false, disabled: false },
     ]);
-    expect(buttonNamed(panel(), 'Type').getAttribute('aria-pressed')).toBe('true');
+    // The session says listen or type itself: the screen has no such choice.
+    expect(panel().querySelector('[aria-label="Answer mode"]')).toBeNull();
+    expect([buttonNamed(panel(), 'Listen'), buttonNamed(panel(), 'Type')]).toEqual([undefined, undefined]);
 
     await modelReady();
 
@@ -382,11 +400,12 @@ describe('meeting screen: its states', () => {
     expect(visible(cardNamed(panel(), 'Recording').querySelector('.reason'))).toBe(false);
   });
 
-  it('Recording, Listen: Record captures the microphone, shows the red banner, and the strip shows each transcribed slice', async () => {
+  it('Recording: Record captures the microphone, shows the red banner, the strip shows each slice, and Use it sends the talk in one piece', async () => {
     const { host, bus, capture, panel, modelReady, startMeeting } = await app();
     const { id, pty } = await startMeeting();
     await modelReady();
     await flip(checkNamed(cardNamed(panel(), 'Consent'), 'Everyone here agreed'), true);
+    pty.written.length = 0;
 
     await flip(recordSwitch(panel()), true);
     expect(capture.calls).toEqual(['start microphone']);
@@ -395,11 +414,11 @@ describe('meeting screen: its states', () => {
     expect(visible(banner)).toBe(true);
     expect(text(banner)).toMatch(/^Recording· audio and transcription stay on this laptop00:00:0\d$/);
     expect(text(panel().querySelector('.transcript'))).toBe(LISTENING);
+    // The session tells the meeting agent itself that the room talks now.
+    expect(pty.written).toEqual(['mode: listen', ENTER]);
 
-    await click(buttonNamed(panel(), 'Listen'));
-    expect(buttonNamed(panel(), 'Listen').getAttribute('aria-pressed')).toBe('true');
+    await flip(hearsSwitch(panel()) as HTMLInputElement, true);
     expect(host.state()?.channels).toEqual([id]);
-    expect(hearsSwitch(panel())?.checked).toBe(true);
     expect(text(panel().querySelector('.meeting-head .card:not([role]) p'))).toBe(USE_IT_HINT);
     pty.written.length = 0;
 
@@ -410,33 +429,37 @@ describe('meeting screen: its states', () => {
       expect.stringMatching(/^\d\d:\d\d:\d\d Sample words 1\.$/),
       expect.stringMatching(/^\d\d:\d\d:\d\d Sample words 2\.$/),
     ]);
+    // Nothing reaches the agent's input box while people talk.
+    expect(pty.written).toEqual([]);
+    // Claude Code echoes what is typed; Enter waits for that echo.
+    pty.echoTyping = true;
     await click(buttonNamed(questionControls(panel()), 'Use it'));
 
-    expect(pty.written).toEqual(['Sample words 1.', `${LINE_BREAK}Sample words 2.`, `${LINE_BREAK}use it`, ENTER]);
+    expect(pty.written).toEqual([`Sample words 1.${LINE_BREAK}Sample words 2.${LINE_BREAK}record:`, ENTER]);
   });
 
-  it('Recording, Type: types the mode, and Record off stops the capture, saves the transcript and goes back to Type', async () => {
+  it('Recording off: Record off stops the capture, saves the transcript, the session tells the agent to type, and Use it still records', async () => {
     const { host, store, bus, capture, panel, modelReady, startMeeting } = await app();
     const { pty } = await startMeeting();
     await modelReady();
     await flip(checkNamed(cardNamed(panel(), 'Consent'), 'Everyone here agreed'), true);
     await flip(recordSwitch(panel()), true);
-    await click(buttonNamed(panel(), 'Listen'));
+    await flip(hearsSwitch(panel()) as HTMLInputElement, true);
     bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(3) });
     await settle();
     pty.written.length = 0;
 
-    await click(buttonNamed(panel(), 'Type'));
-    expect(buttonNamed(questionControls(panel()), 'Use it').disabled).toBe(true);
     await flip(recordSwitch(panel()), false);
 
-    expect(pty.written).toEqual([`${LINE_BREAK}mode: type`, ENTER]);
+    expect(pty.written).toEqual(['mode: type', ENTER]);
     expect(capture.calls).toEqual(['start microphone', 'stop']);
     const { id: sessionId } = host.state()!;
     expect((await store.getSession(PROJECT, sessionId)).transcript).toBe('Sample words 3.');
     expect(visible(panel().querySelector('.rec-banner'))).toBe(false);
-    expect(buttonNamed(panel(), 'Listen').disabled).toBe(true);
-    expect(text(panel().querySelector('.meeting-head .reason'))).toBe(REASON_LISTEN);
+    expect(buttonNamed(questionControls(panel()), 'Use it').disabled).toBe(false);
+    pty.echoTyping = true;
+    await click(buttonNamed(questionControls(panel()), 'Use it'));
+    expect(pty.written.slice(2)).toEqual([`Sample words 3.${LINE_BREAK}record:`, ENTER]);
   });
 
   it('Record with "call audio" chosen starts the call-audio capture, not the microphone', async () => {
@@ -458,21 +481,20 @@ describe('meeting screen: its states', () => {
     ]);
   });
 
-  it("Paused, Listen: Record off pauses without leaving Listen or sending the agent's box, and Record on again resumes", async () => {
+  it('Paused: Record off pauses without sending the words held for the agent, Record on again resumes, and Use it sends what was said on both sides', async () => {
     const { host, bus, capture, panel, modelReady, startMeeting } = await app();
     const { pty } = await startMeeting();
     await modelReady();
     await flip(checkNamed(cardNamed(panel(), 'Consent'), 'Everyone here agreed'), true);
     await flip(recordSwitch(panel()), true);
-    await click(buttonNamed(panel(), 'Listen'));
+    await flip(hearsSwitch(panel()) as HTMLInputElement, true);
     bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(6) });
     await settle();
     pty.written.length = 0;
 
     await flip(recordSwitch(panel()), false);
     expect(host.state()).toMatchObject({ recording: false, recordingState: 'paused' });
-    expect(pty.written).toEqual([]);
-    expect(buttonNamed(panel(), 'Listen').getAttribute('aria-pressed')).toBe('true');
+    expect(pty.written).toEqual(['mode: type', ENTER]);
     await flip(recordSwitch(panel()), true);
     bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(7) });
     await settle();
@@ -480,9 +502,10 @@ describe('meeting screen: its states', () => {
     expect(capture.calls).toEqual(['start microphone', 'stop', 'start microphone']);
     expect(host.state()?.recordingState).toBe('recording');
     expect(host.state()?.lines.map(({ kind }) => kind)).toEqual(['line', 'paused', 'line']);
-    expect(buttonNamed(panel(), 'Listen').getAttribute('aria-pressed')).toBe('true');
+    expect(host.state()?.channels).toHaveLength(1);
+    pty.echoTyping = true;
     await click(buttonNamed(questionControls(panel()), 'Use it'));
-    expect(pty.written).toEqual([`${LINE_BREAK}Sample words 7.`, `${LINE_BREAK}use it`, ENTER]);
+    expect(pty.written).toEqual(['mode: type', ENTER, 'mode: listen', ENTER, `Sample words 6.${LINE_BREAK}Sample words 7.${LINE_BREAK}record:`, ENTER]);
   });
 
   it('switching the source while recording is refused: the choice is locked, with the hint to turn Record off', async () => {
@@ -508,26 +531,33 @@ describe('meeting screen: its states', () => {
     expect(sources(panel()).map(({ disabled }) => disabled)).toEqual([false, false]);
   });
 
-  it('Recording stopped by itself: an unplugged microphone turns Record off, the panel says why, and Listen falls back to Type', async () => {
-    const { host, store, bus, capture, panel, modelReady, startMeeting } = await app();
+  it('Recording stopped by itself: an unplugged microphone turns Record off, the panel says why, and the agent is told to type once the last words are in', async () => {
+    const { host, store, bus, capture, transcription, panel, modelReady, startMeeting } = await app();
     const { pty } = await startMeeting();
     await modelReady();
     await flip(checkNamed(cardNamed(panel(), 'Consent'), 'Everyone here agreed'), true);
     await flip(recordSwitch(panel()), true);
-    await click(buttonNamed(panel(), 'Listen'));
+    await flip(hearsSwitch(panel()) as HTMLInputElement, true);
+    pty.written.length = 0;
+    // The last slice is still with the speech model when the microphone goes.
+    transcription.slow = true;
     bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(4) });
     await settle();
-    pty.written.length = 0;
 
     capture.end(MICROPHONE_ENDED);
+    await settle();
+    expect(pty.written).toEqual([]);
+    for (const release of transcription.waiting.splice(0)) release();
     await settle();
 
     expect(host.state()).toMatchObject({ recording: false, recordingState: 'stopped', stopReason: 'microphone' });
     expect(recordSwitch(panel()).checked).toBe(false);
     expect(visible(panel().querySelector('.rec-banner'))).toBe(false);
     expect(text(panel().querySelector('.note.err'))).toBe(MICROPHONE_ENDED);
-    expect(buttonNamed(panel(), 'Type').getAttribute('aria-pressed')).toBe('true');
-    expect(pty.written).toEqual([`${LINE_BREAK}mode: type`, ENTER]);
+    expect(pty.written).toEqual(['mode: type', ENTER]);
+    pty.echoTyping = true;
+    await click(buttonNamed(questionControls(panel()), 'Use it'));
+    expect(pty.written.slice(2)).toEqual([`Sample words 4.${LINE_BREAK}record:`, ENTER]);
     expect((await store.getSession(PROJECT, host.state()!.id)).transcript).toBe('Sample words 4.');
 
     await flip(recordSwitch(panel()), true);
@@ -641,7 +671,7 @@ describe('meeting screen: another grilling agent', () => {
 
     expect(ptys).toHaveLength(2);
     expect(second.written.slice(0, 2)).toEqual([MEETING_COMMAND, ENTER]);
-    const tabs = [...document.querySelectorAll<HTMLElement>('nav .tab[data-agent-id]')];
+    const tabs = [...document.querySelectorAll<HTMLElement>('nav .agent-chip[data-agent-id]')];
     expect(tabs).toHaveLength(2);
     const secondId = tabs[1].dataset['agentId'] ?? '';
     expect(secondId).not.toBe(first.id);
@@ -649,9 +679,9 @@ describe('meeting screen: another grilling agent', () => {
     // The new agent does not hear the meeting, and nothing records, so its page has no switch to say otherwise.
     expect(host.channels()).toEqual([]);
     expect(hearsSwitch(panel())).toBeNull();
-    // One session for both: the new agent hears the same session file and who is present, in Type until it listens.
+    // One session for both: the new agent hears the same session file and who is present; nothing records, so no mode.
     expect(host.state()?.id).toBe(sessionBefore?.id);
-    expect(typedAfterCommand(second)).toEqual([`session: ${sessionBefore!.file}`, ENTER, `present: ${HOST}`, ENTER, 'mode: type', ENTER]);
+    expect(typedAfterCommand(second)).toEqual([`session: ${sessionBefore!.file}`, ENTER, `present: ${HOST}`, ENTER]);
     expect(agentRows(panel()).map(text)).toEqual([
       'Interview · Live sessionDoes not hear the meeting',
       'Interview · Live session NewDoes not hear the meeting',
@@ -660,13 +690,31 @@ describe('meeting screen: another grilling agent', () => {
     expect(text(cardNamed(panel(), 'Grilling agents').querySelector('p'))).toBe(HINT_CHANNELS);
   });
 
-  it('gives each grilling agent the transcript only while its own channel is open', async () => {
+  it('leaves a grilling agent whose Claude Code stopped out of the list, although it stays listed in the app', async () => {
+    const { ptys, panel, startMeeting } = await app();
+    const first = await startMeeting();
+    await tickConsent(panel());
+    await click(buttonNamed(cardNamed(panel(), 'Grilling agents'), OPEN_ANOTHER));
+    const second = ptys.at(-1) as FakePty;
+    showPromptAndTakeCommand(second);
+    await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS + ENTER_AFTER_QUIET_MS);
+    await settle();
+
+    second.exit(1);
+    shell?.navigate('agent-tab', { agentId: first.id });
+    await settle();
+
+    expect(document.querySelectorAll('nav .agent-chip[data-agent-id]')).toHaveLength(2);
+    expect(agentRows(panel()).map(text)).toEqual(['Interview · Live sessionDoes not hear the meeting']);
+  });
+
+  it('gives each grilling agent the transcript heard only while its own channel is open, at its own Use it', async () => {
     const { bus, ptys, panel, modelReady, startMeeting } = await app();
     const first = await startMeeting();
     await modelReady();
     await tickConsent(panel());
     await flip(recordSwitch(panel()), true);
-    await click(buttonNamed(panel(), 'Listen'));
+    await flip(hearsSwitch(panel()) as HTMLInputElement, true);
     await click(buttonNamed(cardNamed(panel(), 'Grilling agents'), OPEN_ANOTHER));
     const second = ptys.at(-1) as FakePty;
     showPromptAndTakeCommand(second);
@@ -677,27 +725,29 @@ describe('meeting screen: another grilling agent', () => {
 
     bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(1) });
     await settle();
-    expect(first.pty.written).toEqual(['Sample words 1.']);
-    expect(second.written).toEqual([]);
     expect(agentRows(panel()).map(text)).toEqual([
       'Interview · Live sessionHears the meeting',
       'Interview · Live session NewDoes not hear the meeting',
     ]);
 
-    // The second agent's page is on show: Listen there turns its own switch on.
-    await click(buttonNamed(panel(), 'Listen'));
-    expect(hearsSwitch(panel())?.checked).toBe(true);
+    // The second agent's page is on show: its own switch lets it hear the meeting.
+    await flip(hearsSwitch(panel()) as HTMLInputElement, true);
     // The first agent's switch is on its own page.
     shell?.navigate('agent-tab', { agentId: first.id });
     await settle();
     await flip(hearsSwitch(panel()) as HTMLInputElement, false);
-    first.pty.written.length = 0;
-    second.written.length = 0;
     bus.publish({ source: 'microphone', index: 1, pcm: Int16Array.of(2) });
     await settle();
+    expect([first.pty.written, second.written]).toEqual([[], []]);
+    first.pty.echoTyping = true;
+    second.echoTyping = true;
+    await click(buttonNamed(questionControls(panel()), 'Use it'));
+    shell?.navigate('agent-tab', { agentId: [...document.querySelectorAll<HTMLElement>('nav .agent-chip[data-agent-id]')][1].dataset['agentId'] ?? '' });
+    await settle();
+    await click(buttonNamed(questionControls(panel()), 'Use it'));
 
-    expect(first.pty.written).toEqual([]);
-    expect(second.written).toEqual(['Sample words 2.']);
+    expect(first.pty.written).toEqual([`Sample words 1.${LINE_BREAK}record:`, ENTER]);
+    expect(second.written).toEqual([`Sample words 2.${LINE_BREAK}record:`, ENTER]);
     expect(agentRows(panel()).map(text)).toEqual([
       'Interview · Live sessionDoes not hear the meeting',
       'Interview · Live sessionHears the meeting',
@@ -778,13 +828,13 @@ describe('meeting screen: another grilling agent', () => {
     await click(buttonNamed(cardNamed(panel(), 'Grilling agents'), OPEN_ANOTHER));
 
     expect(text(panel().querySelector('.note.err'))).toBe('Claude Code could not start');
-    expect(document.querySelectorAll('nav .tab[data-agent-id]')).toHaveLength(1);
-    expect(document.querySelector('nav .tab.active')?.getAttribute('data-agent-id')).toBe(first.id);
+    expect(document.querySelectorAll('nav .agent-chip[data-agent-id]')).toHaveLength(1);
+    expect(document.querySelector('nav .agent-chip.active')?.getAttribute('data-agent-id')).toBe(first.id);
   });
 });
 
 describe("meeting screen: each meeting agent's tab names its ticket", () => {
-  const tabNames = () => [...document.querySelectorAll('nav .tab[data-agent-id] .tab-name')].map(text);
+  const tabNames = () => [...document.querySelectorAll('nav .agent-chip[data-agent-id] .agent-name')].map(text);
   /** The agent says something, then goes quiet: the tab's dot comes on. */
   async function talkThenWait(pty: FakePty): Promise<void> {
     pty.print('A made-up question for the room.\r\n');
@@ -802,7 +852,7 @@ describe("meeting screen: each meeting agent's tab names its ticket", () => {
     showPromptAndTakeCommand(second);
     await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS + ENTER_AFTER_QUIET_MS);
     await settle();
-    const secondId = [...document.querySelectorAll<HTMLElement>('nav .tab[data-agent-id]')][1].dataset['agentId'] ?? '';
+    const secondId = [...document.querySelectorAll<HTMLElement>('nav .agent-chip[data-agent-id]')][1].dataset['agentId'] ?? '';
     expect(tabNames()).toEqual(['Interview · Live session', 'Interview · Live session']);
 
     held.push({ ticket: one.id.number, agentId: first.id, heldAt: 1 }, { ticket: five.id.number, agentId: secondId, heldAt: 1 });
@@ -865,8 +915,8 @@ describe("meeting screen: each meeting agent's tab names its ticket", () => {
     expect([...heading().querySelectorAll('.tag')].map(text)).toEqual(['developer', 'product']);
     expect(heading().querySelector('.tag')?.className).toBe('tag d2');
     expect(text(heading().querySelector('.question-count'))).toBe('Question 2 of 3');
-    // The heading comes first on the card, above the Listen or Type controls.
-    expect(heading().nextElementSibling?.querySelector('[aria-label="Answer mode"]')).not.toBeNull();
+    // The heading comes first on the card, above its buttons.
+    expect(buttonNamed(heading().nextElementSibling as HTMLElement, 'Use it')).toBeDefined();
 
     // The agent moves on and has not said which question yet: the card names the ticket and no count.
     held.splice(0, 1, { ticket: five.id.number, agentId: id, heldAt: 2 });
@@ -958,7 +1008,7 @@ describe('meeting agents: the list the panels share', () => {
 });
 
 describe('meeting screen: the controls call the session', () => {
-  it('starts the session with the host present, then types the session file, present and mode once the agent is ready', async () => {
+  it('starts the session with the host present, then types the session file and present once the agent is ready, and no mode while nothing records', async () => {
     const { host, store, panel, startMeeting } = await app();
 
     const { pty } = await startMeeting();
@@ -967,7 +1017,7 @@ describe('meeting screen: the controls call the session', () => {
     expect(state).toMatchObject({ project: PROJECT, present: [HOST] });
     expect((await store.getSession(PROJECT, state!.id)).present).toEqual([HOST]);
     // resources/skills/README.md, Session row: every meeting agent is told the session file, channel open or not.
-    expect(typedAfterCommand(pty)).toEqual([`session: ${state!.file}`, ENTER, `present: ${HOST}`, ENTER, 'mode: type', ENTER]);
+    expect(typedAfterCommand(pty)).toEqual([`session: ${state!.file}`, ENTER, `present: ${HOST}`, ENTER]);
     const present = cardNamed(panel(), 'Present');
     expect([...present.querySelectorAll('label')].map(text)).toEqual([
       `${HOST} · Ada Example productHost`,
@@ -1072,5 +1122,266 @@ describe('meeting screen: the controls call the session', () => {
     await settle();
 
     expect(host.state()).toBeNull();
+  });
+});
+
+describe('the Meeting page', () => {
+  const page = () => document.querySelector<HTMLElement>('.meeting-page') as HTMLElement;
+  const bar = () => page().querySelector<HTMLElement>('.session-bar') as HTMLElement;
+  const startButton = () => buttonNamed(page(), START_LABEL);
+  const reason = () => page().querySelector<HTMLElement>('.reason');
+  const pageCard = (heading: string) => [...page().querySelectorAll<HTMLElement>('.card')].find((card) => text(card.querySelector('h3')) === heading) as HTMLElement;
+  const navItem = (label: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>('.app-nav .nav-item')].find((item) => text(item).startsWith(label)) as HTMLButtonElement;
+  const currentPage = () => text(document.querySelector('.app-nav [aria-current="page"]'));
+  const activeTab = () => text(document.querySelector('.agent-chip.active'));
+  const agentTitles = async (grillo: ReturnType<typeof createGrilloApi>) => (await grillo.invoke('agents:list', undefined)).map(({ title }) => title);
+  /** The recording clock on the bar, in seconds. */
+  const barSeconds = () => {
+    const [minutes, seconds] = text(bar().querySelector('.clock')).split(':').map(Number);
+    return minutes * 60 + seconds;
+  };
+  async function openMeeting(project = PROJECT): Promise<void> {
+    shell?.navigate('meeting', { project });
+    await settle();
+  }
+  /** A second project with its own map and ticket, so nothing about its tickets blocks a meeting. */
+  async function otherProject(store: ReturnType<typeof createMemoryStore>, options: { map?: boolean } = {}): Promise<string> {
+    const other = await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-2' } });
+    if (options.map !== false) {
+      await store.createMap(other.id, { destination: 'A PRD for a second sample product', notes: '', fog: [], outOfScope: [] });
+      const ticket = await store.createTicket(other.id, { title: 'Sample ticket 9', question: 'A made-up question?', whyItMatters: 'Made up.', assumptions: [], kind: 'grilling', blockers: [], questions: ['Sample question.'] });
+      await store.tagTicketByHand(ticket.id, { domains: [], noDomain: true });
+    }
+    return other.id;
+  }
+  async function tagEveryTicket(store: ReturnType<typeof createMemoryStore>): Promise<void> {
+    for (const ticket of await store.listTickets(PROJECT, { state: 'open' })) await store.tagTicketByHand(ticket.id, { domains: ['product'], noDomain: false });
+  }
+
+  it('opens from the navigation and, with no meeting running, shows the start page: what a meeting is, the idle bar and one button', async () => {
+    const { content } = await app();
+    shell?.navigate('tickets', { project: PROJECT });
+    await settle();
+
+    await click(navItem('Meeting'));
+
+    expect(currentPage()).toBe('Meeting');
+    expect(text(content().querySelector('.page-title h3'))).toBe('Meeting');
+    expect(text(content().querySelector('.page-title .sub'))).toBe(PURPOSE);
+    expect(bar().classList.contains('idle')).toBe(true);
+    expect(bar().getAttribute('aria-label')).toBe('Recording');
+    expect(text(bar().querySelector('.fill'))).toBe(`Not recording · ${NOT_RUNNING}`);
+    const start = pageCard('Answer together');
+    expect([...start.querySelectorAll('.start-steps li strong')].map(text)).toEqual([
+      'You say who is here.',
+      'You read one line aloud',
+      'You talk, Grillo writes.',
+      'You end the meeting',
+    ]);
+    expect([...start.querySelectorAll('p')].map(text)).toContain(WHERE_IT_GOES);
+    expect([...start.querySelectorAll('button')].map(text)).toEqual([START_LABEL]);
+    expect(startButton().disabled).toBe(false);
+    expect(reason()).toBeNull();
+    expect(text(pageCard('Earlier meetings').querySelector('p'))).toBe(NO_EARLIER);
+    // One word per thing: a meeting, never a session or a grilling; a subject, never a domain.
+    expect(page().textContent).not.toMatch(/session|grilling|domain/i);
+  });
+
+  it('with an open ticket not sorted by subject, Start a meeting advises sorting first; Start anyway starts the meeting agent and opens its tab', async () => {
+    const { grillo, meetingAgents, ptys, folder } = await app();
+    await openMeeting();
+
+    await click(startButton());
+
+    const advice = page().querySelector<HTMLElement>('.banner.warn') as HTMLElement;
+    expect(text(advice.querySelector('strong'))).toBe('The tickets are not sorted by subject yet.');
+    expect([...advice.querySelectorAll('button')].map(text)).toEqual([START_ANYWAY, SORT_FIRST]);
+    expect(await agentTitles(grillo)).toEqual([]);
+
+    await click(buttonNamed(advice, START_ANYWAY));
+    showPromptAndTakeCommand(ptys.at(-1) as FakePty);
+    await settle();
+
+    // The whole start request: a grilling agent in this project's own folder, named for the meeting, typing the command.
+    const [started] = await grillo.invoke('agents:list', undefined);
+    expect([started.kind, started.folder, started.title]).toEqual(['grilling', folder, MEETING_AGENT_TITLE]);
+    expect((ptys.at(-1) as FakePty).options.cwd).toBe(folder);
+    expect(await agentTitles(grillo)).toEqual([MEETING_AGENT_TITLE]);
+    expect((ptys.at(-1) as FakePty).written).toContain(MEETING_COMMAND);
+    expect(meetingAgents.count()).toBe(1);
+    expect(activeTab()).toContain(MEETING_AGENT_TITLE);
+    expect(meetingPanelOf(document.querySelector('.agent-tab') as HTMLElement).hidden).toBe(false);
+  });
+
+  it('"Sort tickets by subject first" starts the sorting agent and opens Tickets, where its work shows', async () => {
+    const { grillo, ptys } = await app();
+    await openMeeting();
+    await click(startButton());
+
+    await click(buttonNamed(page(), SORT_FIRST));
+    showPromptAndTakeCommand(ptys.at(-1) as FakePty);
+    await settle();
+
+    expect(await agentTitles(grillo)).toEqual([TAGGING_TITLE]);
+    expect((ptys.at(-1) as FakePty).written).toContain(TAGGING_COMMAND);
+    expect(currentPage()).toBe('Tickets');
+  });
+
+  it('with every ticket sorted it starts at once; it opens the running meeting agent instead of a second, and starts a new one once that stopped', async () => {
+    const { store, grillo, folder } = await app();
+    await tagEveryTicket(store);
+    // Another agent of the project runs (a sorting round): only a meeting agent counts as the running meeting.
+    await grillo.invoke('agents:start', { kind: 'grilling', folder, firstMessage: TAGGING_COMMAND, title: TAGGING_TITLE });
+    await settle();
+    await openMeeting();
+
+    await click(startButton());
+    expect(await agentTitles(grillo)).toEqual([TAGGING_TITLE, MEETING_AGENT_TITLE]);
+    expect(activeTab()).toContain(MEETING_AGENT_TITLE);
+    const [, meeting] = await grillo.invoke('agents:list', undefined);
+
+    await openMeeting();
+    await click(startButton());
+    expect(await agentTitles(grillo)).toEqual([TAGGING_TITLE, MEETING_AGENT_TITLE]);
+    expect(activeTab()).toContain(MEETING_AGENT_TITLE);
+    expect(activeTab()).not.toContain(TAGGING_TITLE);
+    expect(meetingPanelOf(document.querySelector('.agent-tab') as HTMLElement).hidden).toBe(false);
+
+    await grillo.invoke('agents:stop', { id: meeting.id });
+    await settle();
+    await openMeeting();
+    await click(startButton());
+
+    expect(await agentTitles(grillo)).toEqual([TAGGING_TITLE, MEETING_AGENT_TITLE]);
+    expect((await grillo.invoke('agents:list', undefined))[1].id).not.toBe(meeting.id);
+    expect(activeTab()).toContain(MEETING_AGENT_TITLE);
+    expect(meetingPanelOf(document.querySelector('.agent-tab') as HTMLElement).hidden).toBe(false);
+  });
+
+  it('while the tickets are still being built, the button keeps its place, blocked with its reason, and "Watch it work" opens the building agent', async () => {
+    const { store, grillo } = await app();
+    const other = await otherProject(store, { map: false });
+    const { name } = await store.getProject(other);
+    await grillo.invoke('agents:start', { kind: 'grilling', folder: await store.openProjectFolder(other), firstMessage: '/grillo-new', title: agentTitle('grilling', name) });
+    await openMeeting(other);
+
+    expect(startButton().disabled).toBe(true);
+    expect(text(reason())).toBe(`${BUILDING_REASON} ${WATCH}`);
+    expect(startButton().getAttribute('aria-describedby')).toBe(reason()?.id);
+
+    await click(buttonNamed(reason() as HTMLElement, WATCH));
+
+    expect(activeTab()).toContain(agentTitle('grilling', name));
+  });
+
+  it("names another project's running meeting before any click, opens it on request, and ends it with its agents only once the confirm box is accepted", async () => {
+    const { store, host, grillo, meetingAgents, startMeeting } = await app();
+    const other = await otherProject(store);
+    const { name } = await store.getProject(PROJECT);
+    await startMeeting();
+    await openMeeting(other);
+
+    expect(text(bar().querySelector('.fill'))).toBe(`A meeting is open in another project · ${name}`);
+    expect(startButton().disabled).toBe(true);
+    expect(text(reason())).toBe(otherMeetingReason(name));
+    expect(startButton().getAttribute('aria-describedby')).toBe(reason()?.id);
+    expect([...pageCard('Answer together').querySelectorAll('.actions button')].map(text)).toEqual([END_THAT, GO_TO_THAT, START_LABEL]);
+    // A press opens nothing and starts nothing: answers never land on the wrong project.
+    await click(startButton());
+    expect(await agentTitles(grillo)).toEqual([MEETING_AGENT_TITLE]);
+    expect(currentPage()).toBe('Meeting');
+
+    await click(buttonNamed(pageCard('Answer together'), GO_TO_THAT));
+    expect(activeTab()).toContain(MEETING_AGENT_TITLE);
+    expect(meetingPanelOf(document.querySelector('.agent-tab') as HTMLElement).hidden).toBe(false);
+    expect(text(document.querySelector('.app-header .project-name'))).toBe(name);
+
+    await openMeeting(other);
+    await click(buttonNamed(page(), END_THAT));
+    const box = document.querySelector<HTMLElement>('.modal') as HTMLElement;
+    expect(text(box.querySelector('h3'))).toBe(`End the meeting in ${name}?`);
+    await click(buttonNamed(box, 'Cancel'));
+
+    expect(host.state()?.project).toBe(PROJECT);
+    expect(await agentTitles(grillo)).toEqual([MEETING_AGENT_TITLE]);
+
+    await click(buttonNamed(page(), END_THAT));
+    await click(buttonNamed(document.querySelector<HTMLElement>('.modal') as HTMLElement, 'End that meeting'));
+
+    expect(host.state()).toBeNull();
+    expect(await agentTitles(grillo)).toEqual([]);
+    expect(meetingAgents.count()).toBe(0);
+    expect(text(bar().querySelector('.fill'))).toBe(`Not recording · ${NOT_RUNNING}`);
+    expect(startButton().disabled).toBe(false);
+  });
+
+  it('on a closed project the button is blocked and its reason is tied to it for screen readers; reopened, it can start again', async () => {
+    const { store } = await app();
+    await store.archiveProject(PROJECT);
+    await openMeeting();
+
+    expect(startButton().disabled).toBe(true);
+    expect(text(reason())).toBe(CLOSED_REASON);
+    expect(startButton().getAttribute('aria-describedby')).toBe(reason()?.id);
+    expect(document.getElementById(reason()?.id ?? '')).toBe(reason());
+
+    await store.unarchiveProject(PROJECT);
+    await openMeeting();
+
+    expect(startButton().disabled).toBe(false);
+    expect(startButton().hasAttribute('aria-describedby')).toBe(false);
+    expect(reason()).toBeNull();
+  });
+
+  it('lists the stored meetings, newest first, by date and the people who were there; the meeting running now is not an earlier one', async () => {
+    const { store, startMeeting } = await app();
+    vi.setSystemTime(new Date('2026-10-21T09:00:00.000Z'));
+    await store.createSession(PROJECT, { present: [HOST, BEN] });
+    vi.setSystemTime(new Date('2026-10-23T09:00:00.000Z'));
+    await store.createSession(PROJECT, { present: [] });
+    vi.setSystemTime(NOW);
+    const rows = () => [...pageCard('Earlier meetings').querySelectorAll('li')].map(text);
+
+    await openMeeting();
+    // Ada has a name on GitHub; Ben has none, so the row gives Ben's GitHub name.
+    expect(rows()).toEqual(['Meeting 2 · 23 Oct 2026Nobody was marked as present', `Meeting 1 · 21 Oct 2026Ada Example and ${BEN}`]);
+
+    await startMeeting();
+    await openMeeting();
+    expect(rows()).toEqual(['Meeting 2 · 23 Oct 2026Nobody was marked as present', `Meeting 1 · 21 Oct 2026Ada Example and ${BEN}`]);
+  });
+
+  it('keeps the recording, its clock and the meeting agent running while the member opens Tickets and comes back', async () => {
+    const { host, bus, capture, panel, modelReady, startMeeting, meetingAgents, microphonesOpen } = await app();
+    const { id } = await startMeeting();
+    await modelReady();
+    await flip(checkNamed(cardNamed(panel(), 'Consent'), 'Everyone here agreed'), true);
+    await flip(recordSwitch(panel()), true);
+
+    await click(navItem('Meeting'));
+    expect(bar().classList.contains('rec')).toBe(true);
+    expect(text(bar().querySelector('.fill'))).toMatch(/^Recording 00:\d\d · People in this room$/);
+    const before = barSeconds();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(barSeconds()).toBeGreaterThanOrEqual(before + 60);
+
+    await click(navItem('Tickets'));
+    expect(document.querySelector('.meeting-page')).toBeNull();
+    bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(7) });
+    await vi.advanceTimersByTimeAsync(60_000);
+    await settle();
+    await click(navItem('Meeting'));
+
+    expect(barSeconds()).toBeGreaterThanOrEqual(before + 120);
+    expect(capture.calls).toEqual(['start microphone']);
+    expect(microphonesOpen()).toBe(1);
+    expect(host.state()?.recordingState).toBe('recording');
+    expect(meetingAgents.count()).toBe(1);
+
+    shell?.navigate('agent-tab', { agentId: id });
+    await settle();
+    expect(text(panel().querySelector('.rec-banner'))).toMatch(/00:0[2-9]:\d\d$/);
+    expect([...panel().querySelectorAll('.transcript p')].map(text)).toEqual([expect.stringMatching(/Sample words 7\.$/)]);
   });
 });

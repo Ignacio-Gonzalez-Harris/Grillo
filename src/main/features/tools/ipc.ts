@@ -29,7 +29,8 @@ export function registerTools(ipc: MainIpc, service: ToolsService): void {
 
 export function register({ ipc }: FeatureContext): void {
   const runner = createProcessRunner();
-  const { checkTools } = createToolChecker({ runner });
+  // Each row is told to the windows as its own check finishes: a later start fills its three rows one by one.
+  const { checkTools } = createToolChecker({ runner, onRowChecked: (row) => ipc.send('tools:row-checked', row) });
   const { identity } = createIdentityReader(runner);
   const laptop = {
     system: systemName({ platform: process.platform, version: process.getSystemVersion(), arch: process.arch }),

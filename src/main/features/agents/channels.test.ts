@@ -77,6 +77,21 @@ describe('agent IPC channels', () => {
 
     expect(exits).toEqual([{ id, exitCode: 2 }]);
   });
+
+  it('interrupts a working agent and starts a stopped one again from the renderer, refusing a running one', async () => {
+    const { grillo, ptys } = connect();
+    const id = await grillo.invoke('agents:start', request);
+
+    await expect(grillo.invoke('agents:interrupt', { id })).resolves.toEqual({ ok: true });
+    expect(ptys[0].written).toEqual(['\x1b']);
+    await expect(grillo.invoke('agents:restart', { id })).rejects.toThrow('only a stopped agent can be started again');
+
+    ptys[0].exit(1);
+    await grillo.invoke('agents:restart', { id });
+
+    expect(ptys).toHaveLength(2);
+    await expect(grillo.invoke('agents:list', undefined)).resolves.toEqual([expect.objectContaining({ id, state: 'working' })]);
+  });
 });
 
 /** The channels over the chosen runtime, with both kinds of Claude Code faked, so a hidden second one would show. */
@@ -173,14 +188,17 @@ describe('agent IPC channels over the chosen runtime', () => {
     expect(chats).toEqual([]);
   });
 
-  it('sends one whole message from the renderer as one chat message, and rejects one for an unknown tab', async () => {
+  it('sends one whole message from the renderer as one chat message, also at the prompt only, and rejects one for an unknown tab', async () => {
     const { grillo, chats } = connectChosen('chat');
     const id = await grillo.invoke('agents:start', request);
 
     await grillo.invoke('agents:send', { id, text: 'Sample message' });
+    // A chat agent shows no numbered list, so a message meant for its prompt always goes.
+    await expect(grillo.invoke('agents:send-at-prompt', { id, text: 'Sample answer' })).resolves.toEqual({ ok: true });
 
     expect(chats[0].writtenEvents.filter((event) => (event as { type?: string }).type === 'user')).toEqual([
       { type: 'user', message: { role: 'user', content: 'Sample message' } },
+      { type: 'user', message: { role: 'user', content: 'Sample answer' } },
     ]);
     await expect(grillo.invoke('agents:send', { id: 'no-such-tab', text: 'x' })).rejects.toThrow('No agent with id');
   });

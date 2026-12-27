@@ -6,7 +6,8 @@ import type { Score, TicketId } from '../types';
 import { createMemoryStore, type MemoryStore } from '.';
 import { createMemorySettings } from './settings';
 
-// Every test drives the store through the Store interface; only `addMemberComment` stages GitHub's side.
+// Every test drives the store through the Store interface; only `addMemberComment`, `addKindLabel` and `writeSortingFile`
+// stage GitHub's side.
 const PROJECT = 'example-org/grilling-demo';
 const OTHER = 'ben-example';
 const START = new Date('2026-10-24T09:15:00.000Z');
@@ -725,6 +726,70 @@ describe('in-memory store: tickets', () => {
   });
 });
 
+describe('in-memory store: a ticket that carries two kinds', () => {
+  it('is listed damaged with the kind repair, refused one by one, and reads normally once repaired', async () => {
+    const { store, ticket } = await projectWithTicket();
+    const other = await store.createTicket(PROJECT, newTicket({ title: 'Pricing' }));
+    await store.claimTicket(ticket);
+    store.addKindLabel(ticket, 'task');
+
+    const [damaged, untouched] = await store.listTickets(PROJECT);
+    expect(damaged).toMatchObject({
+      id: ticket,
+      title: 'Login flow',
+      kind: 'grilling',
+      assignee: 'ada-example',
+      questions: [],
+      damaged: 'Issue #2 carries 2 kind labels; a ticket has exactly one',
+      repair: 'kind',
+    });
+    expect('repair' in untouched || 'damaged' in untouched).toBe(false);
+    expect(await refusal(store.getTicket(ticket))).toBe('backend');
+    expect(await refusal(store.releaseTicket(ticket))).toBe('backend');
+    await expect(store.getTicket(other.id)).resolves.toMatchObject({ title: 'Pricing' });
+
+    const repaired = await store.repairTicketKind(ticket, 'task');
+
+    expect(repaired).toMatchObject({ kind: 'task', questions: [{ code: 'Q2.1' }, { code: 'Q2.2' }] });
+    expect('damaged' in repaired || 'repair' in repaired).toBe(false);
+    expect((await store.listTickets(PROJECT))[0]).toMatchObject({ kind: 'task', assignee: 'ada-example' });
+    expect((await store.getTicket(ticket)).kind).toBe('task');
+  });
+
+  it('refuses the repair of a ticket that is not damaged, in a closed project, and of an unknown kind', async () => {
+    const { store, ticket } = await projectWithTicket();
+
+    expect(await refusal(store.repairTicketKind(ticket, 'research'))).toBe('conflict');
+    store.addKindLabel(ticket, 'task');
+    expect(await refusal(store.repairTicketKind(ticket, 'restore' as never))).toBe('invalid');
+    await store.archiveProject(PROJECT);
+    expect(await refusal(store.repairTicketKind(ticket, 'research'))).toBe('read-only');
+    await store.unarchiveProject(PROJECT);
+    expect((await store.listTickets(PROJECT))[0].repair).toBe('kind');
+  });
+});
+
+describe('in-memory store: the last sorting', () => {
+  const SORTED = { sortedAt: '2026-10-22T09:15:00.000Z', sortedBy: 'ada-example', members: ['ada-example'] };
+
+  it('reads nothing recorded until the sorting agent saves its file, then the file as the GitHub backend reads it, a closed project too', async () => {
+    const { store } = await projectWithTicket();
+
+    await expect(store.getLastSorting(PROJECT)).resolves.toBeNull();
+    store.writeSortingFile(PROJECT, JSON.stringify(SORTED));
+    await store.archiveProject(PROJECT);
+    await expect(store.getLastSorting(PROJECT)).resolves.toEqual(SORTED);
+    expect(await refusal(store.getLastSorting('example-org/missing'))).toBe('not-found');
+  });
+
+  it('reads a damaged file as not recorded', async () => {
+    const { store } = await projectWithTicket();
+    store.writeSortingFile(PROJECT, '{ "sortedAt": ');
+
+    await expect(store.getLastSorting(PROJECT)).resolves.toBeNull();
+  });
+});
+
 describe('in-memory store: map bookkeeping', () => {
   const decide = (store: Store, ticket: TicketId, gist: string) => store.createDecision(ticket, { text: gist, gist, sources: [], via: null });
   const settled = async (store: Store) => (await store.getMap(PROJECT)).settled;
@@ -909,6 +974,72 @@ describe('in-memory store: questions', () => {
 
     expect(await refusal(store.updateQuestion(ticket, 'Q2.9', 'text'))).toBe('invalid');
     expect(await refusal(store.removeQuestion(ticket, 'Q2.1'))).toBe('conflict');
+  });
+});
+
+describe("in-memory store: can't-answer notes", () => {
+  const NOTE = 'Carla knows what the law asks us to keep.';
+  const answer = (question: string) => ({ question, text: 'GitHub', sources: [], via: null, fromComment: null });
+
+  it('saves a note on the question with who wrote it and when, and every read shows it', async () => {
+    const { store, ticket } = await projectWithTicket();
+
+    const saved = await store.setQuestionNote(ticket, 'Q2.1', `  ${NOTE}\n`);
+
+    const note = { text: NOTE, who: 'ada-example', when: START.toISOString() };
+    expect(saved.questions).toEqual([
+      { code: 'Q2.1', text: 'Which provider?', answered: false, note },
+      { code: 'Q2.2', text: 'Is single sign-on needed?', answered: false },
+    ]);
+    expect((await store.getTicket(ticket)).questions[0].note).toEqual(note);
+    expect((await store.listTickets(PROJECT))[0].questions[0].note).toEqual(note);
+  });
+
+  it('replaces the note on a second save, and clears it, once or twice', async () => {
+    const { store, ticket, advance } = await projectWithTicket();
+    await store.setQuestionNote(ticket, 'Q2.1', 'Ask Ben.');
+    advance(60_000);
+
+    const replaced = await store.setQuestionNote(ticket, 'Q2.1', NOTE);
+    const cleared = await store.clearQuestionNote(ticket, 'Q2.1');
+
+    expect(replaced.questions[0].note).toEqual({ text: NOTE, who: 'ada-example', when: '2026-10-24T09:16:00.000Z' });
+    expect(cleared.questions[0]).not.toHaveProperty('note');
+    expect((await store.clearQuestionNote(ticket, 'Q2.1')).questions[0]).not.toHaveProperty('note');
+  });
+
+  it('removes the note when an answer is recorded, and leaves the other question its note', async () => {
+    const { store, ticket } = await projectWithTicket();
+    await store.setQuestionNote(ticket, 'Q2.1', NOTE);
+    await store.setQuestionNote(ticket, 'Q2.2', 'Ask Cy.');
+
+    const recorded = await store.createAnswer(ticket, answer('Q2.1'));
+    await store.deleteAnswer(ticket, recorded.id);
+
+    expect((await store.getTicket(ticket)).questions.map((question) => question.note?.text)).toEqual([undefined, 'Ask Cy.']);
+  });
+
+  it.each([
+    ['an empty note', 'Q2.1', ' \n ', 'invalid'],
+    ['a note that is not text', 'Q2.1', 42 as unknown as string, 'invalid'],
+    ['a note with a line that starts like a line after the header', 'Q2.1', 'Ask Ben\n[//]: # (grillo:who: x)', 'invalid'],
+    ['a question the ticket does not hold', 'Q2.9', NOTE, 'invalid'],
+  ] as const)('refuses %s and keeps no note', async (_case, code, text, kind) => {
+    const { store, ticket } = await projectWithTicket();
+
+    expect(await refusal(store.setQuestionNote(ticket, code, text))).toBe(kind);
+    expect((await store.getTicket(ticket)).questions.some((question) => 'note' in question)).toBe(false);
+  });
+
+  it('refuses a note on an answered question and on a closed ticket, and any change in a closed project', async () => {
+    const { store, ticket } = await projectWithTicket();
+    await store.createAnswer(ticket, answer('Q2.1'));
+
+    expect(await refusal(store.setQuestionNote(ticket, 'Q2.1', NOTE))).toBe('conflict');
+    await store.closeTicket(ticket);
+    expect(await refusal(store.setQuestionNote(ticket, 'Q2.2', NOTE))).toBe('invalid');
+    await store.archiveProject(PROJECT);
+    expect(await refusal(store.clearQuestionNote(ticket, 'Q2.2'))).toBe('read-only');
   });
 });
 

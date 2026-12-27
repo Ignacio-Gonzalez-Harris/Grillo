@@ -1,0 +1,56 @@
+/*
+ * The People page, ported from the UX prototype's screen-people (docs/ux/prototypes/grillo/index.html), with the
+ * prototype's helper classes this page needs, kept under .people-page so no other screen is touched.
+ * Every colour, spacing, radius and size comes from theme/tokens.css.
+ */
+.people-page { display: grid; gap: var(--space-5); align-content: start; }
+.people-page .m0 { margin: 0; }
+.people-page .fill { flex: 1; min-width: 0; }
+.people-page [hidden], .people-page .outcome:empty, .people-page .picked:empty { display: none; }
+.people-page .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+/* Two cards side by side get the same height; their content stays at the top. */
+.people-page .grid-2 > .card { align-content: start; }
+
+/* ---------- The table of people ---------- */
+.people-page .table-wrap { overflow-x: auto; }
+.people-page table { width: 100%; border-collapse: collapse; }
+.people-page th, .people-page td { text-align: left; padding: var(--space-2) var(--space-3); border-bottom: var(--border-width) solid var(--color-divider); vertical-align: top; overflow-wrap: anywhere; }
+.people-page th { font-size: var(--font-size-s); color: var(--color-text-muted); font-weight: var(--font-weight-strong); white-space: nowrap; }
+.people-page .tag { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-0) var(--space-2); border-radius: var(--radius-pill); border: var(--border-width) solid transparent; font-size: var(--font-size-s); color: var(--color-text); overflow-wrap: anywhere; }
+.people-page .tag.d1 { background: var(--color-tag-1); }
+.people-page .tag.d2 { background: var(--color-tag-2); }
+.people-page .tag.d3 { background: var(--color-tag-3); }
+.people-page .tag.d4 { background: var(--color-tag-4); }
+
+/* ---------- About you, and inviting ---------- */
+.people-page .answers { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-3); margin: 0; }
+.people-page .answers dt { color: var(--color-text-muted); }
+.people-page .answers dd { margin: 0; overflow-wrap: anywhere; }
+.people-page .field { display: grid; gap: var(--space-1); font-weight: var(--font-weight-strong); color: var(--color-text); }
+.people-page .field input { width: 100%; font-weight: var(--font-weight-regular); }
+/* A field with its button on one line. */
+.people-page .field-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2); }
+.people-page .field-row > .field { flex: 1; min-width: calc(var(--size-side-column) / 2); }
+.people-page fieldset.stack > legend { margin-bottom: 0; }
+.people-page .chip { white-space: normal; overflow-wrap: anywhere; }
+.people-page .outcome { display: grid; gap: var(--space-3); }
+.people-page .note { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); border: var(--border-width) solid transparent; background: var(--color-accent-soft); overflow-wrap: anywhere; }
+.people-page .note.ok { background: var(--color-success-soft); }
+.people-page .text-link { font: inherit; padding: 0; border: 0; background: none; color: var(--color-accent-text); text-align: left; text-decoration: underline; cursor: pointer; }
+
+/* ---------- Project settings: what it is on the left, its pill or button on the right ---------- */
+.people-page .settings .grow { flex: 1; min-width: 0; display: grid; gap: var(--space-1); }
+.people-page .settings .grow > span { color: var(--color-text-muted); overflow-wrap: anywhere; }
+/* A blocked control with its reason under it. */
+.people-page .ctl { display: grid; gap: var(--space-1); justify-items: end; text-align: right; max-width: var(--size-side-column); }
+
+/* ---------- Windows high contrast ---------- */
+@media (forced-colors: active) {
+  .people-page .tag, .people-page .note { border: var(--border-width) solid CanvasText; }
+}
+
+/* ---------- Phone width (breakpoint-narrow in tokens.css) ---------- */
+@media (max-width: 760px) {
+  .people-page .grid-2 { grid-template-columns: minmax(0, 1fr); }
+  .people-page .settings .grow { flex-basis: 100%; }
+}

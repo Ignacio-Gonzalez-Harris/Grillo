@@ -10,7 +10,7 @@
  */
 import { readRelayRequests, type RelayRequest } from '../../../../resources/skills/grillo-support/relay-request';
 import type { ChatMessage } from '../../../shared/agent-chat';
-import type { AgentId, AgentInfo } from '../../../shared/agents';
+import { isRunning, type AgentId, type AgentInfo } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import type { IdentityResult } from '../../../shared/tools';
 import type { ShellContext } from '../../app/screens';
@@ -32,8 +32,9 @@ function assistantText(payload: unknown): { id: AgentId; text: unknown } | undef
 /** Starts reading every support agent's messages for relay requests; returns the function that stops it. */
 export function watchRelays(grillo: GrilloApi, shell: ShellContext): Unsubscribe {
   let agents: readonly AgentInfo[] = [];
+  // Only agents whose Claude Code runs: a message is never passed to a stopped one still listed.
   const stopFollowing = shell.onAgentTabs((list) => {
-    agents = list;
+    agents = list.filter(isRunning);
   });
   /** Each support agent's answers in flight, so they reach it in the order its requests were written. */
   const queues = new Map<AgentId, Promise<void>>();

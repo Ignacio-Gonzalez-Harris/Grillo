@@ -24,6 +24,7 @@ import {
   walkTo,
   type App,
 } from './fake-app';
+import { startBuildingAgent } from './create';
 import { UNSTARTED_AGENTS_KEY } from './unstarted';
 
 // Made-up organisations, people and projects only.
@@ -280,7 +281,7 @@ describe('creating a project: the agent could not start', () => {
 
     click(root, 'open the project without questions');
 
-    expect(navigate.mock.calls).toEqual([['map', { project: PROJECT, justCreated: 'ben-example' }]]);
+    expect(navigate.mock.calls).toEqual([['home', { project: PROJECT, justCreated: 'ben-example' }]]);
   });
 
   it('opens Settings without starting anything, and the way back from there starts the agent', async () => {
@@ -296,7 +297,7 @@ describe('creating a project: the agent could not start', () => {
     expect(screen).toBe('project-creation');
     await open(params);
     await until(() => starts.length === 1, 'the grilling agent to start');
-    expect(navigate).toHaveBeenLastCalledWith('map', { project: PROJECT });
+    expect(navigate).toHaveBeenLastCalledWith('home', { project: PROJECT });
   });
 
   it('shows the same page again, the steps done before included, when "Finish set-up" is refused too', async () => {
@@ -311,6 +312,19 @@ describe('creating a project: the agent could not start', () => {
     expect(title(root)).toBe('Sample project 1 is created, with one step left');
     expect(steps(root)).toEqual(before);
     expect(primary(root)).toEqual(['Open Settings']);
+  });
+
+  it('keeps the steps done before when the Map\'s "Try again", which does not know them, is refused too', async () => {
+    const context = await refusedAgent(3);
+    const { root, store, grillo } = context;
+    const before = steps(root);
+
+    await expect(startBuildingAgent({ store, grillo }, PROJECT, 'S1', 'Sample project 1')).rejects.toThrow(AGENT_REFUSED);
+    await context.openProjects();
+    click(root, 'Finish set-up');
+    await stopped(root);
+
+    expect(steps(root)).toEqual(before);
   });
 
   it.each([
@@ -357,7 +371,7 @@ describe('creating a project: a failure that may pass', () => {
     expect(wizardHeader()).toMatchObject({ onClose: null });
     await until(() => navigate.mock.calls.length > 0, 'the project to open by itself');
 
-    expect(navigate.mock.calls).toEqual([['map', { project: PROJECT, justCreated: 'ben-example' }]]);
+    expect(navigate.mock.calls).toEqual([['home', { project: PROJECT, justCreated: 'ben-example' }]]);
     expect([created, saved, invited].map((call) => call.mock.calls.length)).toEqual([1, 1, 2]);
     expect((await store.listSources(PROJECT)).map(({ code }) => code)).toEqual(['S1']);
     expect(starts).toHaveLength(1);

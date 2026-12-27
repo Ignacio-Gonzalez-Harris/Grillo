@@ -3,12 +3,14 @@ import { StoreError } from '../../store';
 import {
   formatComment,
   formatMapBody,
+  formatNote,
   formatTagsByHand,
   formatTicketBody,
   isTagsByHand,
   parseComment,
   parseMapBody,
   parseTagsByHand,
+  parseTicketComment,
   parseTicketBody,
   type MapBody,
   type TicketBody,
@@ -163,6 +165,73 @@ describe('issue bodies: comment markers', () => {
   });
 });
 
+describe('issue bodies: whose answer it is, the answer-from line', () => {
+  const header = { id: '2412345679', who: 'ada-example', when: '2026-10-24T09:15:00.000Z', sources: ['S1'], via: null, question: 'Q12.1' };
+  const HEADER_LINES = '<!-- grillo:answer -->\nwho: ada-example\nwhen: 2026-10-24T09:15:00.000Z\nsources: S1\nvia:\nquestion: Q12.1\nfrom:\n\n';
+  const read = (body: string) => parseComment({ id: header.id, body, author: 'ada-example', createdAt: header.when });
+
+  it.each([
+    ['one member', ['ben-example'], '[//]: # (grillo:answer-from: ben-example)'],
+    ['several members', ['ben-example', 'cy-example', '2412345678'], '[//]: # (grillo:answer-from: ben-example, cy-example, 2412345678)'],
+    ['the whole room or not said', [], '[//]: # (grillo:answer-from:)'],
+  ])('writes an answer from %s on one line after the header, and reads it back', (_case, answerFrom, line) => {
+    const answer = { kind: 'answer' as const, ...header, from: null, answerFrom, text: 'Line one.\n\nLine two.\n' };
+
+    const body = formatComment(answer);
+
+    expect(body).toBe(`${HEADER_LINES}${line}\n\nLine one.\n\nLine two.\n`);
+    expect(read(body)).toEqual(answer);
+  });
+
+  it('keeps from:, the plain comment the answer was turned from, apart from whose answer it is', () => {
+    const answer = { kind: 'answer' as const, ...header, via: 'github' as const, from: '2412345600', answerFrom: ['ben-example'], text: 'GitHub only.' };
+
+    const body = formatComment(answer);
+
+    expect(body).toContain('\nfrom: 2412345600\n\n[//]: # (grillo:answer-from: ben-example)\n\nGitHub only.');
+    expect(read(body)).toMatchObject({ from: '2412345600', answerFrom: ['ben-example'], text: 'GitHub only.' });
+    expect(read(body.replace('from: 2412345600', 'from:'))).toMatchObject({ from: null, answerFrom: ['ben-example'] });
+    expect(read(body.replace('answer-from: ben-example', 'answer-from:'))).toMatchObject({ from: '2412345600', answerFrom: [] });
+  });
+
+  it('writes and reads an empty answer text after the line', () => {
+    const answer = { kind: 'answer' as const, ...header, from: null, answerFrom: ['ben-example'], text: '' };
+
+    expect(read(formatComment(answer))).toEqual(answer);
+  });
+
+  it.each([
+    ['logins split by a semicolon', '[//]: # (grillo:answer-from: ben-example; cy-example)\n\nText.'],
+    ['logins split by a space', '[//]: # (grillo:answer-from: ben-example cy-example)\n\nText.'],
+    ['a login in brackets', '[//]: # (grillo:answer-from: [ben-example])\n\nText.'],
+    ['a login with a colon', '[//]: # (grillo:answer-from: ben:cy)\n\nText.'],
+    ['a login with a hash', '[//]: # (grillo:answer-from: #ben-example)\n\nText.'],
+    ['a login with an equals sign', '[//]: # (grillo:answer-from: ben=cy)\n\nText.'],
+    ['a login with a bracket inside', '[//]: # (grillo:answer-from: ben(cy))\n\nText.'],
+    ['a name that is no login', '[//]: # (grillo:answer-from: ben_example)\n\nText.'],
+    ['a login named twice', '[//]: # (grillo:answer-from: ben-example, ben-example)\n\nText.'],
+    ['a login named twice in other capitals', '[//]: # (grillo:answer-from: ben-example, Ben-Example)\n\nText.'],
+    ['an empty item', '[//]: # (grillo:answer-from: ben-example,, cy-example)\n\nText.'],
+    ['a comma at the end', '[//]: # (grillo:answer-from: ben-example,)\n\nText.'],
+    ['two spaces before the value', '[//]: # (grillo:answer-from:  ben-example)\n\nText.'],
+    ['another name', '[//]: # (grillo:answer-by: ben-example)\n\nText.'],
+    ['the name in other capitals', '[//]: # (grillo:Answer-From: ben-example)\n\nText.'],
+    ['an HTML comment', '<!-- grillo:answer-from: ben-example -->\n\nText.'],
+    ['no empty line after it', '[//]: # (grillo:answer-from: ben-example)\nText.'],
+    ['nothing after its empty line', '[//]: # (grillo:answer-from: ben-example)\n'],
+    ['the line twice', '[//]: # (grillo:answer-from: ben-example)\n[//]: # (grillo:answer-from: cy-example)\n\nText.'],
+    ['a second line below the text', '[//]: # (grillo:answer-from: ben-example)\n\nText.\n[//]: # (grillo:answer-from: cy-example)'],
+    ['a second line in from the margin', '[//]: # (grillo:answer-from: ben-example)\n\nText.\n  [//]: # (grillo:answer-from: cy-example)'],
+    ['the line below the text only', 'Text.\n\n[//]: # (grillo:answer-from: ben-example)'],
+  ])('reads an answer whose line has %s as "not recorded", every byte kept in the text', (_case, longText) => {
+    const answer = read(`${HEADER_LINES}${longText}`);
+
+    expect(answer).toMatchObject({ kind: 'answer', from: null, text: longText });
+    expect(answer).not.toHaveProperty('answerFrom');
+    expect(formatComment(answer as Exclude<typeof answer, { kind: 'plain' | 'other' }>)).toBe(`${HEADER_LINES}${longText}`);
+  });
+});
+
 describe('issue bodies: the tags-by-hand marker', () => {
   const record = { who: 'ada-example', when: '2026-10-25T10:00:00.000Z', domains: ['product', 'platform'], noDomain: false };
 
@@ -194,5 +263,27 @@ describe('issue bodies: the tags-by-hand marker', () => {
     ['a domain written as its label', '<!-- grillo:tags-by-hand -->\nwho: ada-example\nwhen: x\ndomains: domain:product\n\n'],
   ])('refuses a tags-by-hand marker with %s as a backend error naming the comment', (_case, body) => {
     expect(backendRefusal(() => parseTagsByHand(body, 'comment 42')).message).toContain('comment 42');
+  });
+});
+
+describe("issue bodies: the can't-answer note", () => {
+  const raw = { id: '7', author: 'ada-example', createdAt: '2026-10-25T10:00:00.000Z' };
+  const body = formatNote({ who: 'ada-example', when: '2026-10-25T10:00:00.000Z', question: 'Q12.1', text: 'Carla knows.\nShe kept the records.' });
+
+  it('reads back as the note on its question, its words kept line for line', () => {
+    expect(body).toBe('<!-- grillo:cant-answer -->\nwho: ada-example\nwhen: 2026-10-25T10:00:00.000Z\nquestion: Q12.1\n\nCarla knows.\nShe kept the records.');
+    expect(parseTicketComment({ ...raw, body })).toEqual({
+      kind: 'note',
+      id: '7',
+      who: 'ada-example',
+      when: '2026-10-25T10:00:00.000Z',
+      question: 'Q12.1',
+      text: 'Carla knows.\nShe kept the records.',
+    });
+  });
+
+  it('is a marker the answer, discussion and decision readers pass over, as a Grillo older than notes reads it', () => {
+    expect(parseComment({ ...raw, body })).toEqual({ kind: 'other', id: '7' });
+    expect(parseTicketComment({ ...raw, body: `${body.replace('question: Q12.1', 'question: Q12')}` })).toEqual({ kind: 'other', id: '7' });
   });
 });

@@ -7,6 +7,7 @@ import type {
   GrillingSession,
   Invitation,
   IsoDateTime,
+  LastSorting,
   Login,
   Member,
   Organisation,
@@ -104,6 +105,8 @@ export interface NewAnswer extends CommentInput {
   text: string;
   /** The plain member comment this answer was turned from (PRD section 4.4 item 5); null when typed. */
   fromComment: string | null;
+  /** Whose answer it is: the members named, or empty for the whole room or not said. Left out, it is not recorded. */
+  answerFrom?: Login[];
 }
 
 export interface NewDiscussion extends CommentInput {
@@ -121,7 +124,8 @@ export interface NewSession {
   present: Login[];
 }
 
-export type SessionPatch = Partial<Pick<GrillingSession, 'present' | 'transcript'>> & {
+/** `end` records how the meeting ended, all six facts at once; a new `end` replaces the one recorded before. */
+export type SessionPatch = Partial<Pick<GrillingSession, 'present' | 'transcript' | 'end'>> & {
   /** True records the signed-in member as the host who ticked consent, now. */
   consent?: true;
 };
@@ -262,6 +266,13 @@ export interface Store {
   /** Undoes a close: the ticket leaves the map's settled and out-of-scope lists; its decision comments stay. */
   reopenTicket(id: TicketId): Promise<Ticket>;
   /**
+   * Repairs a ticket that carries more than one kind label (its `repair` is `kind`): `kind` becomes its one kind label,
+   * every other kind label goes, and the rest of its labels stay. The issue is read again right before the one write,
+   * so a ticket another laptop already repaired is refused with `conflict`, as is one whose kind is not damaged. The
+   * ticket is handed back as a list reads it: still flagged when something else on it is damaged.
+   */
+  repairTicketKind(id: TicketId, kind: TicketKind): Promise<Ticket>;
+  /**
    * Takes the ticket for the signed-in member under the claim rule (docs/store-layout.md): assign, re-read,
    * and the earlier assignment wins. Refused with `conflict` when someone else holds it.
    */
@@ -277,6 +288,14 @@ export interface Store {
   addQuestion(id: TicketId, text: string): Promise<Ticket>;
   updateQuestion(id: TicketId, code: QuestionCode, text: string): Promise<Ticket>;
   removeQuestion(id: TicketId, code: QuestionCode): Promise<Ticket>;
+  /**
+   * "I can't answer this": the signed-in member's note on an open question of an open ticket, for the colleague who
+   * can (docs/store-layout.md, "Can't-answer notes"). One note per question: a new one replaces the one before. A
+   * question with an answer is refused with `conflict`; recording an answer through the store removes its note.
+   */
+  setQuestionNote(id: TicketId, code: QuestionCode, text: string): Promise<Ticket>;
+  /** Takes the question's note away, whoever wrote it; a question with no note is left as it is. */
+  clearQuestionNote(id: TicketId, code: QuestionCode): Promise<Ticket>;
 
   // Answers, discussions and decisions: comments on their ticket. Deleting one is how a member undoes it.
   createAnswer(id: TicketId, answer: NewAnswer): Promise<Answer>;
@@ -324,6 +343,13 @@ export interface Store {
   createPrdVersion(project: ProjectId, version: NewPrdVersion): Promise<PrdVersion>;
   getPrdVersion(project: ProjectId, version: number): Promise<PrdVersion>;
   listPrdVersions(project: ProjectId): Promise<PrdVersion[]>;
+
+  /**
+   * The last sorting of the tickets by subject, which the sorting agent records: when, by whom and the members then.
+   * Null when it is not recorded: no file (a project sorted before it was kept, or never sorted), a file that cannot
+   * be read, or one that says it ran in the future. Grillo never writes it.
+   */
+  getLastSorting(project: ProjectId): Promise<LastSorting | null>;
 
   // Scores: stored with their PRD version; a rerun replaces the score, and null clears it.
   getScore(project: ProjectId, version: number): Promise<Score | null>;

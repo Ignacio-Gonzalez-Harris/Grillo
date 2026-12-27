@@ -1,0 +1,1 @@
+After finishing or handing back a ticket, one outcome card shows the answers, an undo (Take it back, Change an answer) and the next ticket of your own list, or a clear ending, so answering never ends in a dead end.

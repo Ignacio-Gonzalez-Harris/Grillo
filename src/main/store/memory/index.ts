@@ -5,6 +5,10 @@ import { withClosedTicket, withLatestGist, withReopenedTicket, withSettledLine }
 import { joinedAtAfterSave, memberOf, NO_MEMBER_DATES, type MemberDates } from '../member-dates';
 import { accountNameIn, matchesPerson, searchResult, searchTextOf, typedAccountNames } from '../people';
 import { checkPrdVersionWhy } from '../prd-version-why';
+import { checkSessionEnd } from '../session-end';
+import { checkAnswerFrom } from '../answer-from';
+import { GRILLO_LINE_START, holdsGrilloLine, lastSortingIn } from '../github/repo/records';
+import { TICKET_KINDS } from '../github/issues/bodies';
 import { checkProjectName } from '../project-name';
 import { readRecentProjects, recordRecentProject } from '../recent-projects';
 import { StoreError, type CloseResult, type CommentInput, type PullRequestNotice, type Store, type TicketPatch, type TicketTags } from '../store';
@@ -27,6 +31,7 @@ import type {
   Project,
   ProjectId,
   ProjectMap,
+  QuestionNote,
   RepositoryAccess,
   RepositoryRef,
   RepositoryVisibility,
@@ -35,6 +40,7 @@ import type {
   Ticket,
   TicketClaim,
   TicketId,
+  TicketKind,
 } from '../types';
 import { createMemorySettings } from './settings';
 
@@ -96,6 +102,15 @@ export interface MemoryStoreOptions {
 export interface MemoryStore extends Store {
   /** Stands in for a member commenting on the ticket in GitHub's own web or phone app. */
   addMemberComment(id: TicketId, author: Login, text: string): PickupComment;
+  /** Stands in for another member saving a can't-answer note on a question from their own laptop. */
+  addMemberNote(id: TicketId, author: Login, code: string, text: string): void;
+  /** Stands in for someone adding another kind label to the ticket's issue on GitHub, so Grillo cannot read it. */
+  addKindLabel(id: TicketId, kind: TicketKind): void;
+  /**
+   * Stands in for the sorting agent saving `.grillo/sorting.json` at the end of a round: the text is kept as written
+   * and read the way the GitHub backend reads the file, so a damaged one can be staged too.
+   */
+  writeSortingFile(project: ProjectId, text: string): void;
 }
 
 /** Made-up people and organisations only. */
@@ -152,6 +167,10 @@ interface TicketRecord {
   discussions: Discussion[];
   decisions: Decision[];
   comments: PickupComment[];
+  /** Question code → its can't-answer note: one per question, the latest. */
+  notes: Map<string, QuestionNote>;
+  /** Kind labels added on GitHub beside the ticket's own (`addKindLabel`): while there is one, the ticket cannot be read. */
+  otherKinds: TicketKind[];
 }
 
 interface ProjectRecord {
@@ -169,6 +188,8 @@ interface ProjectRecord {
   sources: Source[];
   sessions: GrillingSession[];
   versions: PrdVersion[];
+  /** The text of `.grillo/sorting.json` as the sorting agent wrote it (`writeSortingFile`); null while there is none. */
+  sortingFile: string | null;
 }
 
 const clone = <T>(value: T): T => structuredClone(value);
@@ -262,8 +283,14 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
     return record.map ?? refuse('not-found', `Project ${record.id} has no map yet`);
   }
 
+  /** The ticket's record; one that may not exist, or one Grillo cannot read (`damageOf`), is refused as GitHub's would be. */
   function ticketIn(record: ProjectRecord, number: number): TicketRecord {
-    return record.tickets.get(number) ?? refuse('not-found', `No ticket ${number} in ${record.id}`);
+    const entry = record.tickets.get(number) ?? refuse('not-found', `No ticket ${number} in ${record.id}`);
+    const damaged = damageOf(entry);
+    if (damaged !== null) {
+      refuse('backend', damaged);
+    }
+    return entry;
   }
 
   function ticket(id: TicketId, write = true): TicketRecord {
@@ -277,7 +304,10 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
     return clone({
       ...record.ticket,
       duplicateOf: record.ticket.state === 'closed' && merge ? Number(merge[1]) : null,
-      questions: record.questions.map(({ code, text }) => ({ code, text, answered: answered.has(code) })),
+      questions: record.questions.map(({ code, text }) => {
+        const note = answered.has(code) ? undefined : record.notes.get(code);
+        return { code, text, answered: answered.has(code), ...(note === undefined ? {} : { note }) };
+      }),
       closedAt: record.closed?.at ?? null,
       closedBy: record.closed?.by ?? null,
     });
@@ -286,6 +316,24 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
   /** The ticket as `getTicket` and `listTickets` read it: with its claim, which a closed ticket does not have. */
   function readTicket(record: TicketRecord): Ticket {
     return { ...toTicket(record), claim: record.ticket.state === 'closed' ? null : clone(record.claim) };
+  }
+
+  /** The kinds the ticket's labels name, in the order GitHub's backend reads them. */
+  const kindsOf = ({ ticket: { kind }, otherKinds }: TicketRecord): TicketKind[] => TICKET_KINDS.filter((each) => each === kind || otherKinds.includes(each));
+
+  /** Why the ticket cannot be read, in the GitHub backend's words; null when it can. */
+  function damageOf(record: TicketRecord): string | null {
+    const kinds = kindsOf(record);
+    return kinds.length > 1 ? `Issue #${record.ticket.id.number} carries ${kinds.length} kind labels; a ticket has exactly one` : null;
+  }
+
+  /** A ticket as a list reads it: one that cannot be read keeps only what its issue says, as the GitHub backend's does. */
+  function listedTicket(record: TicketRecord): Ticket {
+    const read = readTicket(record);
+    const damaged = damageOf(record);
+    if (damaged === null) return read;
+    const empty = { question: '', whyItMatters: '', assumptions: [], blockers: [], questions: [], duplicateOf: null };
+    return { ...read, ...empty, kind: kindsOf(record)[0], damaged, repair: 'kind' };
   }
 
   function toProject(record: ProjectRecord): Project {
@@ -321,6 +369,13 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
   function checkQuestion(entry: TicketRecord, code: string): void {
     if (!entry.questions.some((question) => question.code === code)) {
       refuse('invalid', `Ticket ${entry.ticket.id.number} has no question ${code}`);
+    }
+  }
+
+  /** Refuses what the GitHub backend refuses: a line that starts like a line after the header would not read back. */
+  function checkLongText(text: string, what: string): void {
+    if (holdsGrilloLine(text)) {
+      refuse('invalid', `${what} cannot hold a line starting with '${GRILLO_LINE_START}'`);
     }
   }
 
@@ -384,6 +439,7 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       sources: [],
       sessions: [],
       versions: [],
+      sortingFile: null,
     };
     projects.set(record.id, record);
     return record;
@@ -657,6 +713,8 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
         discussions: [],
         decisions: [],
         comments: [],
+        notes: new Map(),
+        otherKinds: [],
       };
       record.tickets.set(number, entry);
       return toTicket(entry);
@@ -667,7 +725,7 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
     async listTickets(id, filter = {}) {
       const wanted = filter.domains === undefined ? null : new Set(filter.domains);
       return [...project(id).tickets.values()]
-        .map(readTicket)
+        .map(listedTicket)
         .filter((entry) => filter.state === undefined || entry.state === filter.state)
         .filter(
           (entry) =>
@@ -723,6 +781,17 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       record.map = withReopenedTicket(map(record), id.number);
       return toTicket(entry);
     },
+    async repairTicketKind(id, kind) {
+      const chosen = TICKET_KINDS.find((each) => each === kind) ?? refuse('invalid', `'${String(kind)}' is not a ticket kind`);
+      const record = writable(id.project);
+      const entry = record.tickets.get(id.number) ?? refuse('not-found', `No ticket ${id.number} in ${record.id}`);
+      if (damageOf(entry) === null) {
+        refuse('conflict', `Ticket ${id.number} carries one kind label already: there is nothing to repair`);
+      }
+      entry.ticket.kind = chosen;
+      entry.otherKinds = [];
+      return toTicket(entry);
+    },
     async claimTicket(id) {
       const entry = ticket(id);
       const holder = entry.ticket.assignee;
@@ -772,8 +841,33 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       entry.questions = entry.questions.filter((question) => question.code !== code);
       return toTicket(entry);
     },
+    async setQuestionNote(id, code, text) {
+      const words = typeof text === 'string' ? text.trim() : '';
+      if (words === '') {
+        refuse('invalid', 'Write a note before saving it');
+      }
+      checkLongText(words, 'A note');
+      const entry = ticket(id);
+      if (entry.ticket.state === 'closed') {
+        refuse('invalid', `Ticket ${id.number} is closed`);
+      }
+      checkQuestion(entry, code);
+      if (entry.answers.some((answer) => answer.question === code)) {
+        refuse('conflict', `Question ${code} has an answer already`);
+      }
+      entry.notes.set(code, { text: words, who: me(), when: timestamp() });
+      return toTicket(entry);
+    },
+    async clearQuestionNote(id, code) {
+      const entry = ticket(id);
+      checkQuestion(entry, code);
+      entry.notes.delete(code);
+      return toTicket(entry);
+    },
 
-    async createAnswer(id, { question, text, fromComment, ...input }) {
+    async createAnswer(id, { question, text, fromComment, answerFrom: answerFromGiven, ...input }) {
+      checkLongText(text, 'An answer');
+      const answerFrom = checkAnswerFrom(answerFromGiven);
       const entry = ticket(id);
       checkQuestion(entry, question);
       if (fromComment !== null) {
@@ -782,8 +876,9 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
           refuse('invalid', `Comment ${fromComment} is not waiting to be turned into an answer`);
         }
       }
-      const answer: Answer = { ...header(id, input), question, text };
+      const answer: Answer = { ...header(id, input), question, text, ...(answerFrom === undefined ? {} : { answerFrom }) };
       entry.answers.push(answer);
+      entry.notes.delete(question);
       if (fromComment !== null) {
         entry.answerSources.set(answer.id, fromComment);
       }
@@ -797,6 +892,7 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       return clone(tickets.flatMap((entry) => entry.answers));
     },
     async updateAnswer(id, answerId, text) {
+      checkLongText(text, 'An answer');
       const answer = comment(ticket(id).answers, answerId);
       answer.text = text;
       return clone(answer);
@@ -893,7 +989,11 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
     async listSessions(id) {
       return clone(project(id).sessions);
     },
-    async updateSession(id, sessionId, { consent, present, transcript }) {
+    async updateSession(id, sessionId, { consent, present, transcript, end: endGiven }) {
+      if (transcript !== undefined) {
+        checkLongText(transcript, 'A transcript');
+      }
+      const end = checkSessionEnd(endGiven);
       const record = writable(id);
       const current = session(record, sessionId);
       if (present !== undefined) {
@@ -905,6 +1005,9 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       }
       if (consent) {
         current.consent = { by: me(), at: timestamp() };
+      }
+      if (end !== undefined) {
+        current.end = end;
       }
       return clone(current);
     },
@@ -946,6 +1049,10 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       return clone(project(id).versions);
     },
 
+    async getLastSorting(id) {
+      return lastSortingIn(project(id).sortingFile, now());
+    },
+
     async getScore(id, number) {
       return clone(version(project(id), number).score);
     },
@@ -963,6 +1070,21 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       const added: PickupComment = { id: `c${nextCommentId++}`, ticket: clone(id), author, when: timestamp(), text };
       entry.comments.push(added);
       return clone(added);
+    },
+
+    addMemberNote(id, author, code, text) {
+      const entry = ticket(id, false);
+      checkQuestion(entry, code);
+      entry.notes.set(code, { text, who: author, when: timestamp() });
+    },
+
+    addKindLabel(id, kind) {
+      const entry = project(id.project).tickets.get(id.number) ?? refuse('not-found', `No ticket ${id.number} in ${id.project}`);
+      if (kind !== entry.ticket.kind && !entry.otherKinds.includes(kind)) entry.otherKinds.push(kind);
+    },
+
+    writeSortingFile(id, text) {
+      project(id).sortingFile = text;
     },
   };
 }

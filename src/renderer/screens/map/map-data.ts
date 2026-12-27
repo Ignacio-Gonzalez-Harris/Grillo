@@ -58,7 +58,7 @@ export async function projectFrom(store: Store, params: Readonly<Record<string, 
   return last?.project ?? null;
 }
 
-function checkedProject(value: unknown, id: ProjectId): Project {
+export function checkedProject(value: unknown, id: ProjectId): Project {
   const project = value as Partial<Record<keyof Project, unknown>> | null;
   if (
     typeof project !== 'object' ||
@@ -76,12 +76,12 @@ function checkedProject(value: unknown, id: ProjectId): Project {
   return { ...(value as Project), id };
 }
 
-function checkedPermission(value: unknown, id: ProjectId): Permission {
+export function checkedPermission(value: unknown, id: ProjectId): Permission {
   if (value !== 'admin' && value !== 'write' && value !== 'read') unreadable(`your permission on ${id}`);
   return value;
 }
 
-function checkedMember(value: unknown): Member {
+export function checkedMember(value: unknown): Member {
   const member = value as Partial<Record<keyof Member, unknown>> | null;
   if (typeof member !== 'object' || member === null || !isText(member.login) || member.login === '' || !isTextList(member.domains)) {
     unreadable('who you are');
@@ -94,7 +94,7 @@ function checkedSettled(value: unknown): value is SettledLine {
   return isIssueNumber(line?.ticket) && isText(line.gist);
 }
 
-function checkedMap(value: unknown, id: ProjectId): ProjectMap {
+export function checkedMap(value: unknown, id: ProjectId): ProjectMap {
   const map = value as Partial<Record<keyof ProjectMap, unknown>> | null;
   if (
     typeof map !== 'object' ||
@@ -142,7 +142,10 @@ export function checkedTicket(value: unknown, id: ProjectId): Ticket {
   ) {
     unreadable(`the tickets of ${id}`);
   }
-  return { ...(value as Ticket), id: { project: id, number } };
+  // A repair is offered only where the store flagged the damage and named the one repair Grillo knows: anything else offers none.
+  const { repair, ...read } = value as Ticket;
+  const fits = isText(ticket.damaged) && repair === 'kind';
+  return { ...read, ...(fits ? { repair } : {}), id: { project: id, number } };
 }
 
 /** Each issue number once (the first wins), in number order. */

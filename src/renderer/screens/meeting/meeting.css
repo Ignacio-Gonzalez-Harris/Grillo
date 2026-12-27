@@ -61,7 +61,21 @@
 .meeting-panel .meeting-side { grid-area: side; align-self: start; width: var(--size-side-column); margin-right: var(--space-5); }
 .meeting-panel .meeting-foot { grid-area: foot; margin-top: var(--space-5); }
 
+/*
+ * ---------- The Meeting page (prototype screen-meeting, states start-page to closed-project) ----------
+ * The session bar is always there, in three looks: the shared red banner while recording, the shared dark one when
+ * paused or stopped, and neutral glass with a grey dot before a meeting starts. Its reason lines use the shared lock.
+ */
+.meeting-page .m0 { margin: 0; }
+.meeting-page .session-bar { align-items: center; }
+.meeting-page .session-bar.idle { background: var(--color-glass-fill-strong); border-color: var(--color-divider); border-left-color: var(--color-text-muted); }
+.meeting-page .session-bar .fill > p { font-size: var(--font-size-l); }
+.meeting-page .session-bar strong { font-weight: var(--font-weight-strong); }
+.meeting-page .start-steps { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-2); max-width: var(--size-doc-measure); }
+.meeting-page .rows .grow { flex: 1; min-width: 0; }
+
 /* ---------- Phone width (breakpoint-narrow in tokens.css) ---------- */
 @media (max-width: 760px) {
   .meeting-panel .meeting-side { width: auto; margin-right: 0; margin-bottom: var(--space-5); }
+  .meeting-page .rows .grow { flex-basis: 100%; }
 }

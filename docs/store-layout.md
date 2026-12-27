@@ -14,17 +14,18 @@ others. The records themselves are PRD section 6.1; the interface over them is `
 6. [Ticket issues](#ticket-issues)
 7. [Comment markers](#comment-markers)
 8. [Tags set by hand](#tags-set-by-hand)
-9. [Codes: S, Q and v](#codes-s-q-and-v)
-10. [The claim rule](#the-claim-rule)
-11. [Ticket history](#ticket-history)
-12. [Saves to a protected main](#saves-to-a-protected-main)
-13. [Merging and reopening tickets](#merging-and-reopening-tickets)
-14. [Recent projects](#recent-projects)
-15. [Invitations](#invitations)
-16. [Find my projects](#find-my-projects)
-17. [Describing a place](#describing-a-place)
-18. [People look-ups](#people-look-ups)
-19. [The PRD writer's progress file](#the-prd-writers-progress-file)
+9. [Can't-answer notes](#cant-answer-notes)
+10. [Codes: S, Q and v](#codes-s-q-and-v)
+11. [The claim rule](#the-claim-rule)
+12. [Ticket history](#ticket-history)
+13. [Saves to a protected main](#saves-to-a-protected-main)
+14. [Merging and reopening tickets](#merging-and-reopening-tickets)
+15. [Recent projects](#recent-projects)
+16. [Invitations](#invitations)
+17. [Find my projects](#find-my-projects)
+18. [Describing a place](#describing-a-place)
+19. [People look-ups](#people-look-ups)
+20. [The PRD writer's progress file](#the-prd-writers-progress-file)
 
 ## One project, one repository
 
@@ -65,6 +66,24 @@ apart from long text:
 - The **first empty line** ends the header block. Everything after it, to the end of the file or comment,
   is the long text, kept exactly as written (it may hold empty lines of its own).
 
+### Lines after the header
+
+A Grillo reads exactly the header lines it knows and refuses a file or comment with any other, so a fact added later
+can never be one more header line: every member on an older Grillo would see the record as damaged. A later fact is
+a **line after the header** instead: the first lines of the long text, each a Markdown comment (a link definition
+nothing links to), `[//]: # (grillo:<name>: <value>)`, or `[//]: # (grillo:<name>:)` for an empty value, in the order
+this document gives, followed by one empty line. An older Grillo reads them as part of the long text and opens the
+project as before; GitHub and every Markdown viewer show nothing of them. Three records carry them: a PRD version
+(why it was written and who asked), an answer (whose answer it is) and a session (how its meeting ended).
+
+The same rules hold for each:
+
+- They are read only as the exact block: every line of it, in order, each a value Grillo writes (no `(` or `)`, no
+  space at either end), then the empty line and at least one line after it, and no other line anywhere in the long
+  text that starts like one (`[//]: # (grillo:`, also in from the margin). Anything else stays long text, every byte
+  kept, and the facts read as **not recorded**, as they do on every record written before them.
+- A record is never rewritten to add them, and a long text Grillo writes may not hold a line that starts like one.
+
 ## The Grillo folder
 
 Everything long lives as files in `.grillo/` on `main` of the project repository:
@@ -78,6 +97,7 @@ Everything long lives as files in `.grillo/` on `main` of the project repository
 | `.grillo/sessions/<date>-<time>.md` | One grilling session. |
 | `.grillo/prd/v<n>.md` | One PRD version: why it was written and who asked, its body, then its audit appendix. |
 | `.grillo/prd/v<n>.score.json` | The score of PRD version `n`; no file until the version is scored. |
+| `.grillo/sorting.json` | The last sorting of the tickets by subject: when, by whom, and the members then. No file until a sorting agent records one. |
 
 **`project.json`**, one object holding the name:
 
@@ -131,7 +151,8 @@ The text of the source, word for word.
 
 **`sessions/<date>-<time>.md`**: `<date>-<time>` is the moment the session started, in UTC, as
 `YYYY-MM-DD-HHMMSS` (`2026-10-24-091500`). Header lines `date:`, `present:` (logins), `consent-by:` and
-`consent-at:` (both empty until the host ticks consent), then the full transcript.
+`consent-at:` (both empty until the host ticks consent), then, once the meeting has ended, six lines after the header
+saying how it ended (see [Lines after the header](#lines-after-the-header)), then the full transcript.
 
 ```
 date: 2026-10-24T09:15:00.000Z
@@ -139,8 +160,28 @@ present: ada-example, ben-example
 consent-by: ada-example
 consent-at: 2026-10-24T09:16:00.000Z
 
+[//]: # (grillo:ended-at: 2026-10-24T10:02:00.000Z)
+[//]: # (grillo:recorded-seconds: 2760)
+[//]: # (grillo:answered: Q2.1, Q2.2)
+[//]: # (grillo:skipped: Q3.1)
+[//]: # (grillo:finished: 2)
+[//]: # (grillo:left-open: 3, 4)
+
 The transcript, as spoken.
 ```
+
+- `ended-at`: the moment the meeting ended.
+- `recorded-seconds`: the whole seconds recording was on (`0` or more).
+- `answered` and `skipped`: the codes of the questions answered and skipped in the meeting (`Q2.1, Q2.2`), each once;
+  empty when none.
+- `finished` and `left-open`: the issue numbers of the tickets finished in the meeting and left open at its end
+  (`3, 4`), each once; empty when none.
+
+The six lines are written together, all at once, when the meeting ends, and are absent until then: a session file of a
+meeting still running is byte for byte what Grillo wrote before these lines. A new end replaces the six lines; the
+transcript may still change after them. Consent stays the two header lines `consent-by:` and `consent-at:`, exactly
+as before; nothing else about consent is stored. A session file without the six lines reads with how its meeting
+ended **not recorded**. The format is final.
 
 **`prd/v<n>.md`**: header lines `version:` and `date:`, then two lines saying who asked for the version and why
 it was written, an empty line, then the Markdown body with its `[S<n>, Q<n>.<k>]` codes. The audit appendix starts
@@ -193,6 +234,28 @@ version's body and appendix may not hold a line that starts like one of the two.
 }
 ```
 
+**`sorting.json`**, written by the sorting agent (`/grillo-tagging`) at the end of every round and replaced whole at the
+next one. Grillo itself only reads it.
+
+```json
+{
+  "sortedAt": "2026-10-22T09:15:00.000Z",
+  "sortedBy": "ada-example",
+  "members": ["ada-example", "ben-example"]
+}
+```
+
+- `sortedAt`: the moment the round ended, in ISO 8601 UTC.
+- `sortedBy`: the GitHub login of the member who ran the round.
+- `members`: the login of every member in `members.json` at that moment, in members-file order.
+
+The agent saves it like any other Grillo file; when `main` is protected it waits in its own pull request (see
+[Saves to a protected main](#saves-to-a-protected-main)), and the Tickets page shows it once that is merged. A member
+counts as **joined since** the last sorting when they are in `members.json` now with at least one subject and are not
+in `members`; logins compare without regard to case. A project with no file (sorted before the file was kept, or
+never sorted), a file that is not this shape, or one whose `sortedAt` is later than now reads as **not recorded**:
+Tickets then shows no "Last sorted" line and offers no "Sort again". The format is final.
+
 ## Labels
 
 | Label | On |
@@ -203,6 +266,12 @@ version's body and appendix may not hold a line that starts like one of the two.
 | `domain:none` | The visible "no domain" tag: the ticket fits nobody and is open to anyone. Never together with a `domain:<name>`. |
 
 Grillo sees only issues carrying these labels; any other issue in a connected repository is ignored.
+
+A ticket issue that carries more than one kind label, because someone changed it outside Grillo, cannot be read: a
+list shows it flagged as damaged, and every other call on it is refused. When that is all that is wrong with it (with
+one of its kind labels it reads), the list says so with `repair: 'kind'`, and `repairTicketKind` repairs it: it reads
+the issue again, refuses one that no longer carries more than one kind label, and writes the labels once, with only the
+kind chosen and every other label as it was. Any other damage is put right by a person on GitHub.
 
 ## The map issue
 
@@ -231,7 +300,10 @@ decision replaces the line, and editing or deleting the latest one follows on it
 before, or takes the line off). Settled lines are kept in ticket order, whatever order the tickets closed in; a map
 written out of order is put in order by its next settled line. Fog and out of scope hold one `- ` line per item. A line under Out of scope that
 names a ticket as `#<number>` means that ticket was closed as out of scope: it has no line under Settled, even if
-it carried a decision, until it is reopened.
+it carried a decision, until it is reopened. A fog line left out from the Map moves under Out of scope as it was
+written, followed by ` (left out: <reason>)` when a reason was given, with a space put after any `#` right before a
+number in the reason (`# 2`) so the line never names a ticket; bringing it back takes that ending off and puts
+the line back under Fog.
 
 **Two laptops writing at once.** GitHub has no conditional write for an issue body, so every change of the body is
 read, changed, written and read again. While the fresh body does not hold the change, it is applied to that body and
@@ -285,7 +357,7 @@ header lines (see [Header lines](#header-lines)), then the text:
 
 | First line | Record | Header lines, in order | Text |
 |---|---|---|---|
-| `<!-- grillo:answer -->` | An answer to one question | `who:`, `when:`, `sources:`, `via:`, `question:`, `from:` | The answer |
+| `<!-- grillo:answer -->` | An answer to one question | `who:`, `when:`, `sources:`, `via:`, `question:`, `from:` | The `answer-from` line when recorded, then the answer |
 | `<!-- grillo:discussion -->` | The talk around an answer | `who:`, `when:`, `sources:`, `via:`, `question:`, `session:` | The transcript segment, word for word |
 | `<!-- grillo:decision -->` | The ticket's final answer | `who:`, `when:`, `sources:`, `via:`, `gist:` | The decision |
 
@@ -296,6 +368,11 @@ header lines (see [Header lines](#header-lines)), then the text:
   app, `generic-agent` when recorded by a generic agent.
 - `question:` the code of the question it belongs to (`Q12.1`).
 - `from:` on an answer turned from a plain member comment, that comment's id; empty otherwise.
+- `answer-from` (a line after the header, see [Lines after the header](#lines-after-the-header)): whose answer it
+  is, apart from `who:`, who recorded it. The logins of the members whose answer it is, separated by `, `, each once
+  (`[//]: # (grillo:answer-from: ben-example, cy-example)`); empty for the whole room or not said
+  (`[//]: # (grillo:answer-from:)`). The line is left out when whose answer it is was not recorded, as on every answer
+  written before it, and it never names the plain comment: that stays `from:`. The format is final.
 - `session:` the session file the segment was cut from (`.grillo/sessions/2026-10-24-091500.md`); empty when
   the discussion was typed.
 - `gist:` the one line the map's settled list shows for this ticket.
@@ -310,6 +387,22 @@ question: Q12.1
 from: 2412345678
 
 Sign in with GitHub only.
+```
+
+An answer recorded in a meeting by the host, whose answer is Ben's:
+
+```
+<!-- grillo:answer -->
+who: ada-example
+when: 2026-10-24T09:20:00.000Z
+sources: S5
+via:
+question: Q12.2
+from:
+
+[//]: # (grillo:answer-from: ben-example)
+
+Only members with a key card.
 ```
 
 A comment with no marker is a plain member comment: one written in GitHub's web or phone app. It waits to be
@@ -327,7 +420,7 @@ main alone, never with this laptop's waiting saves over it (see "Saves to a prot
 not passed the repository's own rules and neither agents nor other laptops can see it. So while main holds no members
 file, or a waiting save holds a new member's line, those organisation members do not count; the owner and collaborators
 do. A damaged members file refuses the read rather than counting nobody. Any other value, or none, means the comment
-does not exist for the store: no answer, discussion, decision, tags-by-hand marker or plain comment, and it cannot damage a
+does not exist for the store: no answer, discussion, decision, tags-by-hand marker, can't-answer note or plain comment, and it cannot damage a
 ticket. The value is read afresh every time, so **once GitHub stops calling someone a collaborator after they leave,
 their comments stop counting** (GitHub's documentation does not say when the value changes, and this was not tried
 against real GitHub): their answers read as unanswered again and their decisions as gone, though the map's settled
@@ -368,6 +461,39 @@ domains: product, platform
 - The app's comment list ignores this marker, as it does every Grillo marker that is not an answer, a
   discussion or a decision.
 
+## Can't-answer notes
+
+A member who cannot answer a question leaves a short note on it for the colleague who can ("I can't answer this",
+PRD section 4.4). The note is a comment on the ticket whose first line is `<!-- grillo:cant-answer -->`, followed by
+these header lines (see [Header lines](#header-lines)), an empty line, and the note in the member's own words:
+
+- `who:` the login who wrote the note; the comment's author.
+- `when:` the moment it was written.
+- `question:` the code of the question it is about (`Q12.3`).
+
+```
+<!-- grillo:cant-answer -->
+who: ada-example
+when: 2026-10-25T10:44:00.000Z
+question: Q12.3
+
+Carla knows what the law asks us to keep.
+```
+
+- **One note per question:** saving a new note writes the new comment first, then deletes the older notes on that
+  question. Should two be left (a save that stopped halfway), the latest one counts.
+- **A note counts only while its question has no answer.** Recording an answer through the store deletes the
+  question's notes, after the answer is written; a note left behind (an agent answering through GitHub's own tools
+  forgot it, or the deletion failed) is never shown, because the question is answered.
+- **Withdrawing:** "I can answer it after all" deletes the question's notes. Any member may delete a note.
+- **Never damage:** a note that cannot be read (a missing or extra header line, a `who:` that is no login, a `when:`
+  that is no moment, a question the ticket does not hold, no words) is passed over, so its ticket reads as it did
+  before notes existed and is never flagged for repair. A note in a public repository counts only from a collaborator
+  (see [Comments in a public repository](#comments-in-a-public-repository)).
+- A Grillo older than notes passes the comment over, as it does every Grillo marker it does not know, and a note's
+  words may not hold a line that starts like a line after the header (`[//]: # (grillo:`), so later facts can be added
+  the same way as on the other records. Grillo sends no message to anyone a note names.
+
 ## Codes: S, Q and v
 
 - **Questions:** `Q<issue number>.<k>`, the `k`-th question of the ticket with that issue number. Unique
@@ -401,7 +527,7 @@ section 10, New stored facts).
 | Field of the ticket | Where it comes from |
 |---|---|
 | `claim.since` | `created_at` of the holder's `assigned` event in the issue's timeline, when it is the newest of the holder's `assigned` and `unassigned` events |
-| `claim.by` | `actor.login` of that same event: the holder when they took the ticket, another member when it was sent to them |
+| `claim.by` | `actor.login` of that same event: the account that made the assignment. It is the holder when they took the ticket themself, and the sender when another member sent it to them |
 | `closedAt` | `closed_at` of the issue |
 | `closedBy` | `closed_by.login` of the issue, which a list answer carries on every row too |
 
@@ -410,8 +536,17 @@ section 10, New stored facts).
   closed one have `claim: null` and cost no call. The ticket a change hands back (`claimTicket`, `updateTicket` and the like) leaves
   `claim` out: read the ticket again for it.
 - **Times** are passed on exactly as GitHub wrote them (ISO 8601, UTC), never converted.
-- **What GitHub does not say stays null.** An event with no actor (an account that no longer exists) or with an actor
-  whose name is no GitHub name (an app) gives `by: null`; a closed issue that names no closer gives `closedBy: null`.
+- **Which record, and why it matters.** The store reads the issue's timeline (`GET /repos/{owner}/{repo}/issues/{n}/timeline`).
+  There, the `actor` of an `assigned` event is the account that made the assignment and `assignee` the one who got
+  the ticket: the two differ when somebody else sent it, and are the same for a self-assignment. GraphQL's
+  `AssignedEvent` says the same. The issue's events list (`GET /repos/{owner}/{repo}/issues/{n}/events`) is
+  different: there `actor` is always the assignee and the sender is in `assigner`. The store does not read that list;
+  code that ever does must take the sender from `assigner`, never from `actor`, or every sent ticket reads as taken.
+  This was checked by reading GitHub's answers on 2026-12-21; nothing was assigned for the check.
+- **What GitHub does not say stays null.** An event with no actor or with an actor whose name is no GitHub name (an
+  app) gives `by: null`, which means "not known", never "took it themself": the page then says how long the ticket has
+  been with its holder, not how it got there. What GitHub gives as actor once that account no longer exists was not
+  tried; GitHub's documentation alone says it may be missing or a placeholder account; a closed issue that names no closer gives `closedBy: null`.
   An `assigned` or `unassigned` event of the holder with no time GitHub wrote as a moment in UTC gives `claim: null`,
   even when an older assignment has one: it could be the newest. No time and no name is ever made up.
 - **A hold the record does not show.** When the newest event of the holder is an `unassigned` one, the timeline does

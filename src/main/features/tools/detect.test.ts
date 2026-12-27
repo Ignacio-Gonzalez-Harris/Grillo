@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { isLaptopReady } from '../../../shared/tools';
+import { describe, expect, it, vi } from 'vitest';
+import { isLaptopReady, type RowChecked } from '../../../shared/tools';
 import {
   CLAUDE_INSTALL_URL,
   CLAUDE_SIGN_IN_COMMAND,
@@ -9,7 +9,7 @@ import {
   GIT_INSTALL_URL,
 } from './detect';
 import { createFakeRunner, exited, type FakeAnswers, NOT_FOUND } from './fake-runner';
-import type { RunResult } from './process-runner';
+import type { ProcessRunner, RunResult } from './process-runner';
 
 const CLAUDE_SIGNED_IN = JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email: 'ada@example.test' });
 const CLAUDE_SIGNED_OUT = JSON.stringify({ loggedIn: false, authMethod: 'none' });
@@ -309,5 +309,97 @@ describe('checkTools', () => {
     clock.now = 9_999 + 10_000;
     await tools.checkTools();
     expect(runs()).toBe(3);
+  });
+});
+
+describe('each row told as its own check finishes', () => {
+  /** A checker whose GitHub sign-in question waits for the test, and the rows it told so far. */
+  function slowGitHub(answers: FakeAnswers) {
+    const fake = createFakeRunner(answers);
+    let answerGitHub!: () => void;
+    const gitHubWaits = new Promise<void>((done) => (answerGitHub = done));
+    const runner: ProcessRunner = {
+      async run(command, args) {
+        if ([command, ...args].join(' ') === GH_STATUS) await gitHubWaits;
+        return fake.run(command, args);
+      },
+    };
+    const told: RowChecked[] = [];
+    const tools = createToolChecker({ runner, now: () => 0, platform: 'win32', onRowChecked: (row) => told.push(row) });
+    return { tools, told, answerGitHub };
+  }
+  const settle = async () => {
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+  };
+
+  it('tells Claude Code and Git while GitHub is still being asked, then GitHub, before the whole report', async () => {
+    const { tools, told, answerGitHub } = slowGitHub(READY);
+    let reported = false;
+    const report = tools.checkTools().then(() => (reported = true));
+    await settle();
+
+    expect(told).toHaveLength(2);
+    expect(told).toEqual(expect.arrayContaining([
+      { check: 'claude', state: 'fine' },
+      { check: 'git', state: 'fine' },
+    ]));
+    expect(reported).toBe(false);
+
+    answerGitHub();
+    await report;
+    expect(told[2]).toEqual({ check: 'gh', state: 'fine' });
+  });
+
+  it.each<[string, FakeAnswers, RowChecked[]]>([
+    [
+      'nothing is installed',
+      { 'claude --version': NOT_FOUND, 'gh --version': NOT_FOUND, 'git --version': NOT_FOUND },
+      [
+        { check: 'claude', state: 'not-installed' },
+        { check: 'gh', state: 'not-installed' },
+        { check: 'git', state: 'not-installed' },
+      ],
+    ],
+    [
+      'both tools are signed out',
+      { ...READY, 'claude auth status --json': exited(1, CLAUDE_SIGNED_OUT), [GH_STATUS]: GH_NO_SIGN_IN_STATUS, [GH_ASK_GITHUB]: GH_NO_SIGN_IN },
+      [
+        { check: 'claude', state: 'not-connected' },
+        { check: 'gh', state: 'not-connected' },
+        { check: 'git', state: 'fine' },
+      ],
+    ],
+    // gh keeps its stored sign-in when GitHub cannot be reached, but the row is not fine: the sign-in is not confirmed.
+    [
+      'GitHub cannot be reached',
+      { ...READY, [GH_STATUS]: GH_STATUS_SAYS_INVALID, [GH_ASK_GITHUB]: GH_NO_INTERNET },
+      [
+        { check: 'claude', state: 'fine' },
+        { check: 'gh', state: 'not-connected' },
+        { check: 'git', state: 'fine' },
+      ],
+    ],
+  ])('tells each row by the shared ready rule when %s', async (_case, answers, rows) => {
+    const told: RowChecked[] = [];
+    const tools = createToolChecker({ runner: createFakeRunner(answers), now: () => 0, platform: 'win32', onRowChecked: (row) => told.push(row) });
+
+    await tools.checkTools();
+
+    expect([...told].sort((a, b) => a.check.localeCompare(b.check))).toEqual([...rows].sort((a, b) => a.check.localeCompare(b.check)));
+  });
+
+  it('tells nothing for a report served from the cache, and a listener that fails never fails the check', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const told: RowChecked[] = [];
+    const listener = vi.fn((row: RowChecked) => {
+      told.push(row);
+      throw new Error('made-up listener failure');
+    });
+    const tools = createToolChecker({ runner: createFakeRunner(READY), now: () => 0, platform: 'win32', onRowChecked: listener });
+
+    await expect(tools.checkTools()).resolves.toMatchObject({ githubReach: 'reached' });
+    await tools.checkTools();
+
+    expect(told).toHaveLength(3);
   });
 });

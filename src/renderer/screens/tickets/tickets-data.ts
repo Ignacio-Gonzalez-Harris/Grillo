@@ -1,20 +1,33 @@
 /**
  * What the tickets screen reads and writes through the store (PRD sections 4.3 items 2-5, 4.4 items 1 and 5; screen 4):
- * the member's own list in its three groups, the open ticket's questions with their answers and discussions, the
- * GitHub comments waiting to be picked up, and the hand-changed domain tags.
+ * the list's reading, the open ticket's questions with their answers and discussions, and the GitHub comments waiting to
+ * be picked up. Subjects set by hand are written by ticket-form-data.ts.
  *
  * Store results are checked before they are drawn. Anything Grillo cannot read is refused with one `StoreError`
  * (`backend`), the only error the screen handles; it shows that error's message.
  */
-import type { Store, TicketTags } from '../../../main/store/store';
-import type { Answer, Discussion, Member, Source, Ticket, TicketId } from '../../../main/store/types';
+import type { Store } from '../../../main/store/store';
+import type { Answer, Discussion, LastSorting, Login, Member, Source, SourceKind, Ticket, TicketId } from '../../../main/store/types';
 import { StoreError } from '../../../shared/store';
 import { checkedTicket, readMapView, type MapView } from '../map/map-data';
 import { readTicketView, type QuestionView } from '../own-time/ticket';
 
-/** Everything the list shows: the map screen's reading, plus how many GitHub comments wait to be picked up. */
+/** A member's comment on GitHub that waits to be recorded as an answer, as far as the store tells it. */
+export interface WaitingComment {
+  id: string;
+  /** The number of the ticket it was written on; null when the store does not say. */
+  ticket: number | null;
+  /** Who wrote it; null when the store does not say. */
+  author: Login | null;
+}
+
+/**
+ * Everything the list shows: the map screen's reading, plus the GitHub comments waiting to be recorded, each once, and
+ * the last sorting by subject when it is recorded.
+ */
 export interface TicketsView extends MapView {
-  pickupComments: number;
+  waiting: WaitingComment[];
+  lastSorting: LastSorting | null;
 }
 
 /** The open ticket's questions with their latest answers, and its discussions word for word. */
@@ -24,18 +37,7 @@ export interface TicketDetail {
   discussions: Discussion[];
 }
 
-/** The member's own list (PRD section 4.4 item 1): their tickets first, then their domains, then everything else. */
-export interface TicketGroups {
-  /** Taken by or sent to the member. */
-  mine: Ticket[];
-  /** In the pool, in one of the member's domains or tagged "no domain". */
-  domains: Ticket[];
-  /** Held by someone else, or in other domains, or not tagged yet. */
-  others: Ticket[];
-  closed: Ticket[];
-}
-
-/** The "no domain" choice of the tag picker, beside the declared domains. */
+/** The "no domain" tick, "Fits nobody: open to anyone", beside the declared subjects; the page shows it as "anyone". */
 export const NO_DOMAIN = 'no domain';
 
 const isText = (value: unknown): value is string => typeof value === 'string';
@@ -49,49 +51,59 @@ export const sameLogin = (a: string | null, b: string): boolean => a !== null &&
 
 export const isMine = (ticket: Ticket, member: Member): boolean => sameLogin(ticket.assignee, member.login);
 
-/** Locked: taken by or sent to another member. Nobody else can take it; everyone can still read and discuss it. */
+/** With somebody else: taken by or sent to another member. Nobody else can take it; everyone can still read and discuss it. */
 export const lockedByOther = (ticket: Ticket, member: Member): boolean => ticket.assignee !== null && !isMine(ticket, member);
 
-function inMyDomains(ticket: Ticket, member: Member): boolean {
-  const mine = new Set(member.domains.map((domain) => domain.trim()));
-  return ticket.noDomain || ticket.domains.some((domain) => mine.has(domain.trim()));
+/** One waiting comment as far as it can be read; null without an id, which is what tells comments apart. */
+function waitingComment(value: unknown): WaitingComment | null {
+  const comment = value as { id?: unknown; ticket?: { number?: unknown } | null; author?: unknown } | null;
+  if (typeof comment !== 'object' || comment === null || !isText(comment.id) || comment.id === '') return null;
+  const number = typeof comment.ticket === 'object' && comment.ticket !== null ? comment.ticket.number : undefined;
+  return {
+    id: comment.id,
+    ticket: Number.isInteger(number) && (number as number) > 0 ? (number as number) : null,
+    author: isText(comment.author) && comment.author.trim() !== '' ? comment.author : null,
+  };
 }
 
-function matches(ticket: Ticket, search: string): boolean {
-  const words = search.trim().toLowerCase();
-  if (words === '') return true;
-  const questions = Array.isArray(ticket.questions) ? ticket.questions.map((question) => question?.text) : [];
-  return [ticket.title, ticket.question, ...questions].some((text) => isText(text) && text.toLowerCase().includes(words));
-}
-
-/** The tickets matching the search, in the list's groups, each in issue order. */
-export function groupTickets(tickets: readonly Ticket[], member: Member, search = ''): TicketGroups {
-  const groups: TicketGroups = { mine: [], domains: [], others: [], closed: [] };
-  for (const ticket of tickets.filter((candidate) => matches(candidate, search))) {
-    if (ticket.state === 'closed') groups.closed.push(ticket);
-    else if (isMine(ticket, member)) groups.mine.push(ticket);
-    else if (ticket.assignee === null && inMyDomains(ticket, member)) groups.domains.push(ticket);
-    else groups.others.push(ticket);
-  }
-  return groups;
-}
-
-/** The ticket the list opens first: the first of the member's own, then their domains, then the rest. */
-export function firstTicket(groups: TicketGroups): Ticket | undefined {
-  return [...groups.mine, ...groups.domains, ...groups.others, ...groups.closed][0];
-}
-
-/** How many plain member comments on open tickets wait to be turned into answers: one store call for the project. */
-async function pickupCount(store: Store, project: string): Promise<number> {
+/** The plain member comments on open tickets that wait to be turned into answers, each once: one store call for the project. */
+async function waitingComments(store: Store, project: string): Promise<WaitingComment[]> {
   const comments: unknown = await store.listProjectPickupComments(project);
   if (!Array.isArray(comments)) unreadable(`the GitHub comments on the tickets of ${project}`);
-  return new Set(comments.map((comment) => (comment as { id?: unknown } | null)?.id).filter(isText)).size;
+  const seen = new Set<string>();
+  return comments
+    .map(waitingComment)
+    .filter((comment): comment is WaitingComment => comment !== null && !seen.has(comment.id) && Boolean(seen.add(comment.id)));
 }
 
-/** Reads the project, every ticket and source, and the waiting GitHub comments, fresh from the store. */
+const isLogin = (value: unknown): value is Login => isText(value) && value.trim() !== '';
+
+/** The record as far as the page can trust it; anything else, a moment that is no date included, is not recorded. */
+function checkedSorting(value: unknown): LastSorting | null {
+  const sorting = value as Partial<Record<keyof LastSorting, unknown>> | null;
+  if (typeof sorting !== 'object' || sorting === null) return null;
+  const { sortedAt, sortedBy, members } = sorting;
+  if (!isText(sortedAt) || Number.isNaN(Date.parse(sortedAt)) || !isLogin(sortedBy) || !Array.isArray(members) || !members.every(isLogin)) return null;
+  return { sortedAt, sortedBy, members: [...members] };
+}
+
+/**
+ * The last sorting, or null when it is not recorded. It only adds a line and a prompt, so a refusal to read it is not
+ * recorded either, and never fails the page.
+ */
+async function lastSortingOf(store: Store, project: string): Promise<LastSorting | null> {
+  try {
+    return checkedSorting(await store.getLastSorting(project));
+  } catch (error) {
+    console.warn('Grillo could not read when the tickets were last sorted.', error);
+    return null;
+  }
+}
+
+/** Reads the project, every ticket and source, the waiting GitHub comments and the last sorting, fresh from the store. */
 export async function readTicketsView(store: Store, project: string): Promise<TicketsView> {
-  const [view, pickupComments] = await Promise.all([readMapView(store, project), pickupCount(store, project)]);
-  return { ...view, pickupComments };
+  const [view, waiting, lastSorting] = await Promise.all([readMapView(store, project), waitingComments(store, project), lastSortingOf(store, project)]);
+  return { ...view, waiting, lastSorting };
 }
 
 /** The view with one ticket as a write returned it, checked as a list read checks its tickets. */
@@ -130,14 +142,20 @@ export interface AnswerLine {
   text: string;
   /** Turned from a member's comment in GitHub's own app. */
   viaGithub: boolean;
-  /** For a GitHub answer: who wrote the comment and the day, as its source records them. */
-  origin: string | null;
-  recordedBy: string;
-  day: string;
+  /** Who wrote the GitHub comment, as the answer's source records it; null for any other answer, or when not known. */
+  writtenBy: string | null;
+  /** The login; null when the store does not say. */
+  recordedBy: string | null;
+  /** When it was recorded, or, for a GitHub answer, when its source says the comment was written. */
+  when: string;
+  /** When it was recorded. */
+  recordedAt: string;
+  /** The kind of the first of its sources the project knows; null when it knows none of them. */
+  sourceKind: SourceKind | null;
   sources: string[];
 }
 
-const dayOf = (when: string): string => when.slice(0, 10);
+const SOURCE_KINDS: ReadonlySet<unknown> = new Set<SourceKind>(['meeting', 'own-time-answer', 'pasted-text', 'document']);
 
 /** Reads what the row shows from an answer and the project's sources, whatever fields the store left out. */
 export function answerLine(answer: Answer, sources: readonly Source[]): AnswerLine {
@@ -148,33 +166,11 @@ export function answerLine(answer: Answer, sources: readonly Source[]): AnswerLi
   return {
     text: isText(answer.text) ? answer.text : '',
     viaGithub,
-    origin: viaGithub ? `${source?.who.trim() || 'a member'}, via GitHub, ${dayOf(source?.when ?? when)}` : null,
-    recordedBy: isText(answer.who) && answer.who !== '' ? answer.who : 'an unknown member',
-    day: dayOf(when),
+    writtenBy: (viaGithub && source?.who.trim()) || null,
+    recordedBy: isText(answer.who) && answer.who !== '' ? answer.who : null,
+    when: viaGithub ? (source?.when ?? when) : when,
+    recordedAt: when,
+    sourceKind: SOURCE_KINDS.has(source?.kind) ? (source as Source).kind : null,
     sources: codes,
   };
-}
-
-/** The domains the tag picker offers: every declared domain the ticket lacks, then "no domain" unless it has it. */
-export function tagChoices(ticket: Ticket, declared: readonly string[]): string[] {
-  const choices = declared.filter((domain) => !ticket.domains.includes(domain));
-  return ticket.noDomain ? choices : [...choices, NO_DOMAIN];
-}
-
-/** Adds a domain by hand (PRD section 4.3 item 2); "no domain" replaces every domain, and a domain replaces it. */
-export function withTag(ticket: Ticket, tag: string): TicketTags {
-  if (tag === NO_DOMAIN) return { domains: [], noDomain: true };
-  const domain = tag.trim();
-  if (domain === '') throw new StoreError('invalid', 'Pick a domain to add.');
-  return { domains: ticket.domains.includes(domain) ? [...ticket.domains] : [...ticket.domains, domain], noDomain: false };
-}
-
-/**
- * Removes a domain by hand; removing the last one leaves "no domain", the tag the hand-set marker can name. Removing
- * "no domain" leaves the ticket untagged, which hands it back to the tagging round.
- */
-export function withoutTag(ticket: Ticket, tag: string): TicketTags {
-  if (tag === NO_DOMAIN) return { domains: [...ticket.domains], noDomain: false };
-  const domains = ticket.domains.filter((domain) => domain !== tag);
-  return { domains, noDomain: domains.length === 0 };
 }

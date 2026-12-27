@@ -92,6 +92,48 @@ describe('the confirm box', () => {
     ]);
   });
 
+  it('lists several consequences one item each, and the list describes the box', () => {
+    page();
+    const box = openConfirmBox(confirmOptions({ text: { points: ['Nobody can change anything.', 'No agent is running.'] } }));
+
+    const modal = box.root.querySelector('.modal') as HTMLElement;
+    const described = document.getElementById(modal.getAttribute('aria-describedby') ?? '');
+    expect(described?.tagName).toBe('UL');
+    expect([...(described?.querySelectorAll('li') ?? [])].map((item) => item.textContent)).toEqual(['Nobody can change anything.', 'No agent is running.']);
+    expect(modal.querySelector('p')).toBeNull();
+  });
+
+  it('asks for a field between its words and its buttons, keeps focus on Cancel and Tab inside the box, and the verb reads what was typed', () => {
+    const { opener } = page();
+    const reason = document.createElement('textarea');
+    const typed: string[] = [];
+    const box = confirmFrom(opener, { field: reason, onConfirm: () => typed.push(reason.value) });
+    const modal = box.root.querySelector('.modal') as HTMLElement;
+    const [cancel, verb] = buttonsOf(modal);
+
+    expect([...modal.children].map((part) => part.tagName)).toEqual(['H3', 'P', 'TEXTAREA', 'DIV']);
+    expect(focused()).toBe(cancel);
+    press('Tab');
+    expect(focused()).toBe(verb);
+    press('Tab');
+    expect(focused()).toBe(reason);
+    reason.value = 'A made-up reason.';
+    verb.click();
+
+    expect(typed).toEqual(['A made-up reason.']);
+    expect(box.isOpen()).toBe(false);
+  });
+
+  it('puts a field of choices before the words that say what picking does, in the wider box', () => {
+    const { opener } = page();
+    const choices = document.createElement('fieldset');
+    const box = confirmFrom(opener, { field: choices, fieldFirst: true, wide: true });
+    const modal = box.root.querySelector('.modal') as HTMLElement;
+
+    expect([...modal.children].map((part) => part.tagName)).toEqual(['H3', 'FIELDSET', 'P', 'DIV']);
+    expect(modal.className).toBe('modal wide card');
+  });
+
   it('moves focus into the box, onto Cancel, and Tab and Shift+Tab never leave it', () => {
     const { opener } = page();
     const box = confirmFrom(opener);
@@ -295,6 +337,39 @@ describe('the menu', () => {
     expect(items.map((item) => item.querySelector('.two-line .muted')?.textContent)).toEqual(['Never checks.', 'Asks first.']);
     expect(items[1].querySelector('[aria-hidden="true"]')?.textContent).toBe('✓ ');
     expect(focused()).toBe(items[1]);
+  });
+
+  it('ticks any number of values when it is a multiple choice: each press flips its tick, runs it, and the menu stays open', () => {
+    const picks: string[] = [];
+    const menu = openMenu(hostedOpener(), {
+      name: 'Show only these subjects',
+      multiple: true,
+      items: [
+        { label: 'legal', checked: false, onSelect: () => picks.push('legal') },
+        { label: 'privacy', checked: true, onSelect: () => picks.push('privacy') },
+        { label: 'product', onSelect: () => picks.push('product') },
+      ],
+    });
+    const items = buttonsOf(menu.root);
+    const state = () => items.map((item) => [item.getAttribute('role'), item.getAttribute('aria-checked'), item.textContent]);
+
+    expect(state()).toEqual([
+      ['menuitemcheckbox', 'false', 'legal'],
+      ['menuitemcheckbox', 'true', '✓ privacy'],
+      ['menuitemcheckbox', 'false', 'product'],
+    ]);
+    expect(focused()).toBe(items[1]);
+
+    items[0].click();
+    items[1].click();
+
+    expect(picks).toEqual(['legal', 'privacy']);
+    expect(state()).toEqual([
+      ['menuitemcheckbox', 'true', '✓ legal'],
+      ['menuitemcheckbox', 'false', 'privacy'],
+      ['menuitemcheckbox', 'false', 'product'],
+    ]);
+    expect(menu.isOpen()).toBe(true);
   });
 
   it('moves with the arrow keys, round the ends and past a choice that is off, and jumps with Home and End', () => {
@@ -582,6 +657,14 @@ describe('the undo strip', () => {
     expect(later.isOpen()).toBe(false);
     expect(onUndo).not.toHaveBeenCalled();
     expect(onHide).toHaveBeenCalledOnce();
+  });
+
+  it('with nothing left to take back, only says what happened and can be hidden', () => {
+    const list = document.createElement('div');
+    document.body.append(list);
+    const strip = openUndoStrip({ within: list, message: 'The merge is undone.' });
+
+    expect([...strip.root.querySelectorAll('button')].map((control) => control.getAttribute('aria-label') ?? control.textContent)).toEqual(['Hide this message']);
   });
 });
 

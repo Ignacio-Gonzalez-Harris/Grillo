@@ -63,12 +63,16 @@ async function write(grillo: GrilloApi, entries: UnstartedAgent[]): Promise<void
   await grillo.invoke('settings:set', { key: UNSTARTED_AGENTS_KEY, value });
 }
 
-/** A later refusal of the same project replaces the earlier one's reason, and keeps its date. */
+/**
+ * A later refusal of the same project replaces the earlier one's reason, and keeps its date. A try that does not know
+ * the steps done before it (the Map's "Try again") keeps the ones the earlier refusal listed.
+ */
 export async function rememberUnstartedAgent(grillo: GrilloApi, unstarted: UnstartedAgent): Promise<void> {
   const entries = await readUnstartedAgents(grillo);
   const earlier = entries.find(({ project }) => project === unstarted.project);
   const others = entries.filter((entry) => entry !== earlier);
-  await write(grillo, [{ ...unstarted, at: earlier?.at ?? unstarted.at }, ...others]);
+  const finished = unstarted.finished.length === 0 ? (earlier?.finished ?? []) : unstarted.finished;
+  await write(grillo, [{ ...unstarted, at: earlier?.at ?? unstarted.at, finished }, ...others]);
 }
 
 /** The refused start to try again for this project; none once the project has a map, however it came by one. */

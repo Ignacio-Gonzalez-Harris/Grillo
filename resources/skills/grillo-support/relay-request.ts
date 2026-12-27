@@ -31,7 +31,7 @@ const WHITESPACE_RUN = /\s+/g;
  * would press it in the target agent, so any spelling of these keywords, with any value, is refused. The test file
  * derives every control line from the README's table and checks that each is refused.
  */
-const CONTROL_LINE = /^(?:(?:present|session|mode)\s*:.*|use\s+it|skip|done|jump(?:\s.*)?)$/i;
+const CONTROL_LINE = /^(?:(?:present|session|mode|record|typed\s+answer)\s*:.*|use\s+it|skip|done|jump(?:\s.*)?)$/i;
 
 const refused = (reason: string): RelayRequest => ({ ok: false, reason });
 

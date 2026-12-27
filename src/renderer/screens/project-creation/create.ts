@@ -14,7 +14,7 @@ import { agentTitle } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
 import { StoreError } from '../../../shared/store';
 import { saveLastMembership, type Membership } from './membership';
-import { forgetUnstartedAgent, rememberUnstartedAgent, type UnstartedAgent } from './unstarted';
+import { forgetUnstartedAgent, rememberUnstartedAgent, type FinishedStep, type UnstartedAgent } from './unstarted';
 
 export const WAYFINDER_COMMAND = '/grillo-wayfinder';
 /** Regenerates the PRD in the current structure (resources/skills/README.md, Commands). */
@@ -348,13 +348,9 @@ export function startCreation(deps: CreationDeps, draft: ProjectDraft): Creation
   work.push({
     words: AGENT_WORDS,
     async run() {
-      await startGrillingAgent(deps, {
-        project: inProject(),
-        firstMessage: wayfinderMessage(ideaCodes[0] ?? unreadable('the idea\'s source code')),
-        title: agentTitle('grilling', draft.projectName),
-        projectName: draft.projectName,
-        finished: steps.slice(0, -1).map(({ label, detail }) => ({ label, detail })),
-      });
+      const ideaCode = ideaCodes[0] ?? unreadable('the idea\'s source code');
+      const finished = steps.slice(0, -1).map(({ label, detail }) => ({ label, detail }));
+      await startBuildingAgent(deps, inProject(), ideaCode, draft.projectName, finished);
     },
   });
 
@@ -366,6 +362,21 @@ export function startCreation(deps: CreationDeps, draft: ProjectDraft): Creation
     invited: () => [...invited],
     notInvited: () => notInvited,
   };
+}
+
+/**
+ * Starts the agent that builds the tickets: the first message built from the saved idea's source, and the tab named
+ * after the project. Creating the project starts it, with the steps done before it, and the Map's "Try again" starts it
+ * once more with the same message; a refusal is kept in the settings file either way.
+ */
+export function startBuildingAgent(
+  deps: CreationDeps,
+  project: ProjectId,
+  ideaCode: string,
+  projectName: string,
+  finished: FinishedStep[] = [],
+): Promise<void> {
+  return startGrillingAgent(deps, { project, firstMessage: wayfinderMessage(ideaCode), title: agentTitle('grilling', projectName), projectName, finished });
 }
 
 /** The Creating state of a project whose grilling agent was refused earlier: what was done then, and that one step to run again. */

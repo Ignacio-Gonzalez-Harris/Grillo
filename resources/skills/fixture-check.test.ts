@@ -172,6 +172,30 @@ describe('checkProjectFixture', () => {
     expect(checkProjectFixture(files).tickets).toHaveLength(2);
   });
 
+  it('reads an answer that says whose answer it is, and a session file that says how its meeting ended', () => {
+    const files = discussionFromMissingSession();
+    files['comments/2001.md'] = files['comments/2001.md'].replace('from:\n\n', 'from:\n\n[//]: # (grillo:answer-from: ada-example)\n\n');
+    files['.grillo/sessions/2026-10-24-091500.md'] = [
+      'date: 2026-10-24T09:15:00.000Z',
+      'present: ada-example',
+      'consent-by: ada-example',
+      'consent-at: 2026-10-24T09:16:00.000Z',
+      '',
+      '[//]: # (grillo:ended-at: 2026-10-24T09:40:00.000Z)',
+      '[//]: # (grillo:recorded-seconds: 1440)',
+      '[//]: # (grillo:answered: Q2.1)',
+      '[//]: # (grillo:skipped:)',
+      '[//]: # (grillo:finished: 2)',
+      '[//]: # (grillo:left-open: 3)',
+      '',
+      'Ada: every member with a key card.',
+    ].join('\n');
+
+    const [settled] = checkProjectFixture(files).tickets;
+
+    expect(settled.comments.find((comment) => comment.kind === 'answer')).toMatchObject({ answerFrom: ['ada-example'], text: 'Every member with a key card.' });
+  });
+
   it('reads Windows line endings as the same snapshot', () => {
     const files = Object.fromEntries(Object.entries(validFixture()).map(([path, text]) => [path, text.replace(/\n/g, '\r\n')]));
 

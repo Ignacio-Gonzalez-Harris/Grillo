@@ -1,0 +1,1 @@
+In a meeting, what is said is held for each agent and sent in one piece when the answer is recorded, naming whose answer it is, so nothing is typed into an agent mid-talk and a long talk is never left unsent.

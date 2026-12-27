@@ -20,6 +20,8 @@ const PROJECT = 'example-org/sample-project-1';
 const folderOf = (project: string) => `/memory/Grillo/${project}`;
 const MEMBER = 'member-example';
 const TARGET = 'Grilling · Sample ticket 3';
+/** How the agents row names that grilling agent: "Interview" where its stored title says "Grilling". */
+const TARGET_CHIP = 'Interview · Sample ticket 3';
 
 const flush = async () => {
   for (let i = 0; i < 6; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
@@ -68,6 +70,12 @@ async function app(options: AppOptions = {}) {
   });
   ipc.handle('agents:send', (request) => {
     sent.push(request);
+  });
+  const restarts: string[] = [];
+  ipc.handle('agents:restart', ({ id }) => {
+    restarts.push(id);
+    running = running.map((agent) => (agent.id === id ? { ...agent, state: 'working' } : agent));
+    announce();
   });
   const posted: ChatActionResult = { ok: true };
   ipc.handle('agent-chat:relay', (request) => {
@@ -128,6 +136,12 @@ async function app(options: AppOptions = {}) {
       running = running.filter((agent) => agent.id !== id);
       announce();
     },
+    restarts,
+    /** An agent's Claude Code ends by itself: the runtime keeps it listed as stopped. */
+    end(id: string) {
+      running = running.map((agent) => (agent.id === id ? { ...agent, state: 'stopped', exitCode: 1 } : agent));
+      announce();
+    },
     /** One chat message from an agent, as the agent chat protocol sends it. */
     async says(id: string, message: ChatMessage) {
       ipc.send('agent-chat:message', { id, message });
@@ -137,10 +151,10 @@ async function app(options: AppOptions = {}) {
 }
 
 const text = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
-/** The tab bar's tabs after the separators: the agent tabs, then "+". */
+/** The names of the chips in the agents row, the Support chip included. */
 const agentTabLabels = (root: HTMLElement) =>
-  [...root.querySelectorAll('nav .agent-tabs > .tab')].map((tab) => text(tab.querySelector('.tab-name') ?? tab));
-const supportTab = (root: HTMLElement) => root.querySelector<HTMLButtonElement>('nav .support-tab .tab-name');
+  [...root.querySelectorAll('nav .agent-chips > .agent-chip')].map((tab) => text(tab.querySelector('.agent-name') ?? tab));
+const supportTab = (root: HTMLElement) => root.querySelector<HTMLButtonElement>('nav .support-tab .agent-name');
 const screenContent = (root: HTMLElement) => root.querySelector('main') as HTMLElement;
 async function openSupport(root: HTMLElement): Promise<void> {
   supportTab(root)?.click();
@@ -163,10 +177,9 @@ describe('support agent tab: on the tab bar', () => {
 
     run('grilling-1', 'grilling', TARGET);
     await flush();
-    expect(agentTabLabels(root)).toEqual(['Support', TARGET]);
-    expect([...root.querySelectorAll('nav .tab-strip .tab')].map((tab) => text(tab.querySelector('.tab-name') ?? tab)).at(-1)).toBe(
-      '+',
-    );
+    expect(agentTabLabels(root)).toEqual(['Support', TARGET_CHIP]);
+    const controls = [...root.querySelectorAll<HTMLElement>('nav.agents-row button')].filter((control) => control.closest('nav.agents-row [hidden]') === null);
+    expect(text(controls.at(-1))).toBe('+ Add material');
   });
 
   it('marks Support as the open tab while its screen shows, and not after leaving it', async () => {
@@ -174,13 +187,13 @@ describe('support agent tab: on the tab bar', () => {
     await openSupport(root);
     const tab = root.querySelector('nav .support-tab') as HTMLElement;
     expect(tab.classList.contains('active')).toBe(true);
-    expect(tab.getAttribute('aria-current')).toBe('page');
+    expect(tab.querySelector('.agent-name')?.getAttribute('aria-current')).toBe('page');
 
     run('grilling-1', 'grilling', TARGET);
     shell?.navigate('map');
     await flush();
     expect(tab.classList.contains('active')).toBe(false);
-    expect(tab.hasAttribute('aria-current')).toBe(false);
+    expect(tab.querySelector('.agent-name')?.hasAttribute('aria-current')).toBe(false);
   });
 
   it('becomes the running support agent\'s own tab, kept first, and comes back when that agent stops', async () => {
@@ -188,18 +201,18 @@ describe('support agent tab: on the tab bar', () => {
     run('grilling-1', 'grilling', TARGET);
     await openSupport(root);
 
-    expect(agentTabLabels(root)).toEqual([SUPPORT_TITLE, TARGET]);
+    expect(agentTabLabels(root)).toEqual([SUPPORT_TITLE, TARGET_CHIP]);
     expect(root.querySelector('nav .support-tab')).toBeNull();
-    const first = root.querySelector('nav .agent-tabs > .tab') as HTMLElement;
+    const first = root.querySelector('nav .agent-chips > .agent-chip') as HTMLElement;
     expect(first.dataset['agentId']).toBe('agent-1');
 
     run('grilling-2', 'grilling', 'Grilling · Sample ticket 4');
     await flush();
-    expect(agentTabLabels(root)).toEqual([SUPPORT_TITLE, TARGET, 'Grilling · Sample ticket 4']);
+    expect(agentTabLabels(root)).toEqual([SUPPORT_TITLE, TARGET_CHIP, 'Interview · Sample ticket 4']);
 
     stop('agent-1');
     await flush();
-    expect(agentTabLabels(root)).toEqual(['Support', TARGET, 'Grilling · Sample ticket 4']);
+    expect(agentTabLabels(root)).toEqual(['Support', TARGET_CHIP, 'Interview · Sample ticket 4']);
     expect(root.querySelector('nav .support-tab')).not.toBeNull();
   });
 
@@ -233,6 +246,20 @@ describe('support agent tab: Answering about the project', () => {
     expect(starts).toEqual([]);
     expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'support-1' } });
     expect(agentTabLabels(root)[0]).toBe(SUPPORT_TITLE);
+  });
+
+  it('starts a stopped support agent again under its id instead of starting a second one', async () => {
+    const { starts, visited, run, end, restarts } = await app();
+    run('support-1', 'support', SUPPORT_TITLE);
+    end('support-1');
+    await flush();
+
+    shell?.navigate('support-agent');
+    await flush();
+
+    expect(starts).toEqual([]);
+    expect(restarts).toEqual(['support-1']);
+    expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'support-1' } });
   });
 
   it('starts one support agent only, however often Support is pressed while it starts', async () => {
@@ -366,7 +393,7 @@ describe('support agent tab: keyboard focus', () => {
     const { root, run, stop } = await app();
     run('grilling-1', 'grilling', TARGET);
     await openSupport(root);
-    const support = root.querySelector<HTMLElement>('nav [data-agent-id="agent-1"] .tab-name') as HTMLElement;
+    const support = root.querySelector<HTMLElement>('nav [data-agent-id="agent-1"] .agent-name') as HTMLElement;
     support.focus();
 
     run('task-1', 'task', 'Task · Sample ticket 7');
@@ -375,7 +402,7 @@ describe('support agent tab: keyboard focus', () => {
     await flush();
 
     expect(document.activeElement).toBe(support);
-    expect(agentTabLabels(root)).toEqual(['Support', TARGET]);
+    expect(agentTabLabels(root)).toEqual(['Support', TARGET_CHIP]);
   });
 });
 
@@ -395,6 +422,17 @@ describe('support agent tab: Relay waiting for Send, then Relayed', () => {
       { targetAgentId: 'grilling-1', member: MEMBER, text: 'Please also ask about the sample edge case.' },
     ]);
     expect(sent).toEqual([{ id: 'agent-1', text: `relayed: ${TARGET}` }]);
+  });
+
+  it('passes nothing to a tab whose agent stopped although it stays listed, and says no open tab has that name', async () => {
+    const { relays, sent, says, end } = await withSupport();
+    end('grilling-1');
+    await flush();
+
+    await says('agent-1', { type: 'assistant', text: relayRequest(TARGET, 'Please also ask about the sample edge case.') });
+
+    expect(relays).toEqual([]);
+    expect(sent).toEqual([{ id: 'agent-1', text: expect.stringContaining(`No open agent tab is named '${TARGET}'`) }]);
   });
 
   it('answers every request of one message, in order, each on its own', async () => {

@@ -51,6 +51,9 @@ function fakeGrillo(overrides: Record<string, Handler> = {}) {
   return { grillo, calls: (channel: string) => invoke.mock.calls.filter(([name]) => name === channel) };
 }
 
+/** The projects the header read, in order: only the header asks who can read a project, together with its name. */
+const headerReads = (fake: ReturnType<typeof fakeGrillo>) => fake.calls('store:isPublicRepository').map(([, args]) => args);
+
 function screen(id: string, extra: Partial<ScreenModule> = {}): ScreenModule & { mount: Mock<ScreenModule['mount']> } {
   return { id, title: `Sample ${id}`, mount: vi.fn<ScreenModule['mount']>(), ...extra } as ScreenModule & { mount: Mock<ScreenModule['mount']> };
 }
@@ -95,7 +98,7 @@ const projectShown = (root: HTMLElement) => (switcher(root).closest<HTMLElement>
 const pills = (root: HTMLElement) => [...switcher(root).querySelectorAll('.badge')].map((pill) => [pill.textContent, pill.className]);
 const headerButton = (root: HTMLElement, label: string) =>
   [...header(root).querySelectorAll<HTMLButtonElement>('button')].find((candidate) => candidate.textContent === label) as HTMLButtonElement;
-const tabBar = (root: HTMLElement) => root.querySelector('nav.tabbar') as HTMLElement;
+const tabBar = (root: HTMLElement) => root.querySelector('nav.agents-row') as HTMLElement;
 const pageTitle = (root: HTMLElement) => root.querySelector('.page-head .page-title h3')?.textContent;
 
 describe('the header: its four variants', () => {
@@ -291,7 +294,7 @@ describe('the header: the project button', () => {
     shell?.navigate('map', { project: PROJECT_A });
     expect(root.querySelector('.app-header .project-name')?.textContent).toBe('Sample project 1');
     expect(pills(root)).toEqual([['Closed · read-only', 'badge']]);
-    expect(fake.calls('store:getProject').map(([, args]) => args)).toEqual([[PROJECT_A], [PROJECT_B], [PROJECT_A]]);
+    expect(headerReads(fake)).toEqual([[PROJECT_A], [PROJECT_B], [PROJECT_A]]);
   });
 
   it('reads the project once while the member stays in it, and again when they come back to it', async () => {
@@ -304,8 +307,7 @@ describe('the header: the project button', () => {
     shell?.navigate('map', { project: PROJECT_A });
     await flush();
 
-    expect(fake.calls('store:getProject').map(([, args]) => args)).toEqual([[PROJECT_A], [PROJECT_B], [PROJECT_A]]);
-    expect(fake.calls('store:isPublicRepository')).toHaveLength(3);
+    expect(headerReads(fake)).toEqual([[PROJECT_A], [PROJECT_B], [PROJECT_A]]);
   });
 
   it('writes a name with markup in it as text, and cuts a long one', async () => {
@@ -359,8 +361,6 @@ describe('the header: Help and Settings', () => {
   it.each<[string, string[], string]>([
     ['Settings', ['settings', 'setup-check'], 'settings'],
     ['Settings', ['setup-check'], 'setup-check'],
-    ['Help', ['help', 'support-agent'], 'help'],
-    ['Help', ['support-agent'], 'support-agent'],
   ])('%s opens the first of %j that is registered, and is marked current while it is open', (label, registered, opened) => {
     const screens = registered.map((id) => screen(id));
     const root = start(registry(...screens, screen('projects')), fakeGrillo().grillo);
@@ -372,6 +372,31 @@ describe('the header: Help and Settings', () => {
     expect(screens.find(({ id }) => id === opened)?.mount).toHaveBeenCalledTimes(1);
     expect(headerButton(root, label).getAttribute('aria-current')).toBe('page');
     expect(header(root).querySelectorAll('[aria-current]')).toHaveLength(1);
+  });
+
+  it('Help opens the Help panel over the open screen, whichever screens are registered, and is marked open while it shows', () => {
+    const screens = ['help', 'support-agent', 'projects'].map((id) => screen(id));
+    const root = start(registry(...screens), fakeGrillo().grillo);
+    shell?.navigate('projects');
+    expect(headerButton(root, 'Help').getAttribute('aria-expanded')).toBe('false');
+
+    headerButton(root, 'Help').click();
+
+    expect(document.querySelector('.side-panel h3')?.textContent).toBe('Help');
+    expect(screens.map(({ mount }) => mount.mock.calls.length)).toEqual([0, 0, 1]);
+    expect(headerButton(root, 'Help').getAttribute('aria-expanded')).toBe('true');
+    expect(header(root).querySelectorAll('[aria-current]')).toHaveLength(0);
+
+    headerButton(root, 'Help').click();
+    expect(document.querySelector('.side-panel')).toBeNull();
+    expect(headerButton(root, 'Help').getAttribute('aria-expanded')).toBe('false');
+
+    // The support agent's screen and a screen registered as Help belong to Help.
+    for (const id of ['support-agent', 'help']) {
+      shell?.navigate(id);
+      expect(headerButton(root, 'Help').getAttribute('aria-current')).toBe('page');
+      expect(header(root).querySelectorAll('[aria-current]')).toHaveLength(1);
+    }
   });
 
   it('marks Settings current on a screen that says it belongs to Settings', () => {
@@ -424,7 +449,8 @@ describe('the header: the window drag area', () => {
     const region = (el: Element) => getComputedStyle(el).getPropertyValue('app-region');
 
     expect(region(header(root))).toBe('drag');
-    expect([...header(root).querySelectorAll('button')].map(region)).toEqual(['no-drag', 'no-drag', 'no-drag', 'no-drag']);
+    // The project button, Close, "N need you", the update pill, Help and Settings.
+    expect([...header(root).querySelectorAll('button')].map(region)).toEqual(['no-drag', 'no-drag', 'no-drag', 'no-drag', 'no-drag', 'no-drag']);
     expect(getComputedStyle(headerButton(root, 'Close')).display).toBe('none');
   });
 

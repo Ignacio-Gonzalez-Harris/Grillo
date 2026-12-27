@@ -2,6 +2,7 @@
  * The laptop as the project summary's tests see it: the settings file kept in memory and a list of running agents,
  * behind the same `GrilloApi` the window has. No window, no main process.
  */
+import type { Store } from '../../main/store/store';
 import type { AgentInfo } from '../../shared/agents';
 import type { GrilloApi } from '../../shared/ipc';
 import type { SettingValue } from '../../shared/store';
@@ -31,4 +32,25 @@ export function createFakeGrillo(agents: AgentInfo[] = []): FakeGrillo {
     } as GrilloApi,
   };
   return fake;
+}
+
+/** The store's refusals while GitHub answers only part of the questions, by method, in the words `gh` prints. */
+export type Refusals = Map<string, string>;
+
+/** The laptop of a whole window: the store's own channels answered by the store, as the main process does. */
+export function grilloOver(store: Store, refusals: Refusals, fake: FakeGrillo = createFakeGrillo()): GrilloApi {
+  const { grillo } = fake;
+  return {
+    ...grillo,
+    async invoke(channel: string, payload: unknown): Promise<unknown> {
+      if (channel === 'session:state') return null;
+      if (channel === 'tools:identity') return { ok: false };
+      if (!channel.startsWith('store:')) return grillo.invoke(channel as 'agents:list', payload as undefined);
+      const method = channel.slice('store:'.length);
+      const refusal = refusals.get(method);
+      if (refusal !== undefined) return { ok: false, error: { kind: 'backend', message: refusal } };
+      const call = (store as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>)[method];
+      return { ok: true, value: await call(...(payload as unknown[])) };
+    },
+  } as GrilloApi;
 }

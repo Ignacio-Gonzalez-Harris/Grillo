@@ -110,13 +110,13 @@ describe('app update check', () => {
     feature.stop();
   });
 
-  it('install() downloads with progress, reports readyToInstall, then quits and installs silently', async () => {
+  it('download() reports its progress and readyToInstall, and restartToInstall() then quits and installs silently', async () => {
     const { feature, client, state, events } = setUp();
     state.published = '1.1.0';
     feature.start();
     await settle();
 
-    await client.install();
+    await client.download();
 
     expect(events.map((event) => event.channel)).toEqual([
       'updates:update-available',
@@ -125,6 +125,8 @@ describe('app update check', () => {
       'updates:ready-to-install',
     ]);
     expect(events[2].payload).toEqual({ version: '1.1.0', percent: 100 });
+    expect(state.installs).toEqual([]);
+    await client.restartToInstall();
     expect(state.installs).toEqual([[true, true]]);
     expect((await client.getUpdateState()).phase).toBe('ready');
     feature.stop();
@@ -163,25 +165,24 @@ describe('app update check', () => {
     feature.stop();
   });
 
-  it('setAutoUpdate(), the old switch, chooses Auto with true and Ask with false, and applies it straight away', async () => {
+  it('setChoice() to Auto and back to Ask applies it straight away, and leaves the install to the next quit', async () => {
     const settings = memorySettings();
-    const { feature, client, state, updater, grillo } = setUp({ settings });
+    const { feature, client, state, updater } = setUp({ settings });
     state.published = '1.1.0';
     feature.start();
     await settle();
     expect(updater.autoInstallOnAppQuit).toBe(false);
 
-    expect(await client.setAutoUpdate(true)).toMatchObject({ autoUpdate: true, choice: 'auto' });
+    expect(await client.setChoice('auto')).toMatchObject({ autoUpdate: true, choice: 'auto' });
     await settle();
     expect(settings.values).toEqual({ [UPDATES_CHOICE_SETTING]: 'auto' });
     expect(updater.autoInstallOnAppQuit).toBe(true);
     expect((await client.getUpdateState()).phase).toBe('ready');
     expect(state.installs).toEqual([]);
 
-    expect(await client.setAutoUpdate(false)).toMatchObject({ autoUpdate: false, choice: 'ask' });
+    expect(await client.setChoice('ask')).toMatchObject({ autoUpdate: false, choice: 'ask' });
     expect(settings.values).toEqual({ [UPDATES_CHOICE_SETTING]: 'ask' });
     expect(updater.autoInstallOnAppQuit).toBe(false);
-    await expect(grillo.invoke('updates:set-auto-update', 'yes' as unknown as boolean)).rejects.toThrow(/boolean/);
     feature.stop();
   });
 
@@ -197,7 +198,7 @@ describe('app update check', () => {
       state.published = '1.1.0';
       feature.start();
       await settle();
-      await client.install();
+      await client.download();
 
       expect((await client.getUpdateState()).manualInstall).toBe(manualInstall);
       expect(updater.autoInstallOnAppQuit).toBe(!manualInstall);
@@ -215,7 +216,7 @@ describe('app update check', () => {
     expect(updaterFactory).not.toHaveBeenCalled();
     expect(log.info).toHaveBeenCalledWith(expect.stringMatching(/development run/));
     expect(await client.getUpdateState()).toMatchObject({ phase: 'none', manualInstall: false });
-    await expect(client.install()).resolves.toBeUndefined();
+    await expect(client.download()).resolves.toBeUndefined();
     feature.stop();
   });
 
@@ -230,7 +231,7 @@ describe('app update check', () => {
     state.published = '1.1.0';
     state.downloadFailure = new Error('net::ERR_CONNECTION_RESET');
     await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS);
-    await expect(client.install()).resolves.toBeUndefined();
+    await expect(client.download()).resolves.toBeUndefined();
 
     expect(log.warn).toHaveBeenCalledWith(expect.stringMatching(/ERR_CONNECTION_RESET/));
     expect(await client.getUpdateState()).toMatchObject({ phase: 'available', percent: null });
@@ -273,7 +274,6 @@ describe('app update check', () => {
       status: { phase: 'none', version: null, choice: 'off', lastCheckedAt: null },
     });
     await client.download();
-    await client.install();
     await client.restartToInstall();
     expect(state.checks).toBe(0);
     // The updater is never built, so nothing is there to install anything when Grillo quits.
@@ -425,7 +425,6 @@ describe('app update check', () => {
     expect(await client.setChoice('off')).toMatchObject({ phase: 'none', version: null });
     expect(updater.autoInstallOnAppQuit).toBe(false);
     await client.restartToInstall();
-    await client.install();
     expect(state.installs).toEqual([]);
 
     expect(await client.setChoice('auto')).toMatchObject({ phase: 'ready', version: '1.1.0' });
@@ -435,7 +434,7 @@ describe('app update check', () => {
     feature.stop();
   });
 
-  it.each(['download', 'install'] as const)(
+  it.each(['download'] as const)(
     'cancelDownload() during %s() puts the offer back to available, and nothing restarts afterwards',
     async (starter) => {
       const { feature, client, state, updater, log, events, finishDownload } = setUp();

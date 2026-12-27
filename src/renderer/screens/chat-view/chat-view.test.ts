@@ -25,7 +25,7 @@ import { agentTitle, type AgentKind, type AgentRuntimeChoice } from '../../../sh
 import { registerScreens, type ScreenModule } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
 import { FakeTerminalView } from '../../components/terminal/fake-terminal-view';
-import { createAgentTabs, type AgentTabs } from '../agent-tab/agent-tabs';
+import { CLOSE_AGENT, createAgentTabs, START_AGAIN, STOPPED_HAPPENED, type AgentTabs } from '../agent-tab/agent-tabs';
 import { registerTabPanels } from '../agent-tab/tab-panels';
 import { terminalPanel } from '../agent-tab/terminal-panel';
 import { createChatLog, MAX_RAW_LINES } from './chat-log';
@@ -118,7 +118,7 @@ async function app(choice: AgentRuntimeChoice = 'chat') {
       tabs = createAgentTabs(shellContext, panels);
       return () => tabs?.dispose();
     },
-    mount: (el, params) => (tabs as AgentTabs).show(el, params['agentId'] ?? ''),
+    mount: (el, params, shellContext) => (tabs as AgentTabs).show(el, params['agentId'] ?? '', shellContext),
   };
   const root = document.createElement('div');
   document.body.append(root);
@@ -142,10 +142,10 @@ async function app(choice: AgentRuntimeChoice = 'chat') {
     box,
     sendButton,
     buttonNamed,
-    /** The agent's tab on the tab bar, while it is there. */
+    /** The agent's chip in the agents row, while it is there. */
     tab: (id: string) => root.querySelector<HTMLElement>(`nav [data-agent-id="${id}"]`),
-    /** Whether the agent's tab shows its "waiting for you" dot. */
-    waitingDot: (id: string) => !(root.querySelector<HTMLElement>(`nav [data-agent-id="${id}"] .dot`) as HTMLElement).hidden,
+    /** Whether the agent's chip says it needs the member, in words. */
+    needsYou: (id: string) => root.querySelector<HTMLElement>(`nav [data-agent-id="${id}"] .agent-chip-state`)?.textContent === 'Needs you',
     /** The Use it line under the box, while it shows. */
     hint: () => {
       const hint = hintOf(chat());
@@ -384,21 +384,21 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
 
     process.emit(recorded.questionRequest);
     await flush();
-    expect(view.waitingDot(id)).toBe(true);
+    expect(view.needsYou(id)).toBe(true);
     view.buttonNamed('Blue').click();
     await flush();
-    expect(view.waitingDot(id)).toBe(false);
+    expect(view.needsYou(id)).toBe(false);
 
     process.emit(recorded.toolResult, recorded.permissionRequest);
     await flush();
-    expect(view.waitingDot(id)).toBe(true);
+    expect(view.needsYou(id)).toBe(true);
     view.buttonNamed('Deny').click();
     await flush();
-    expect(view.waitingDot(id)).toBe(false);
+    expect(view.needsYou(id)).toBe(false);
 
     process.emit(recorded.result('Sample turn end'));
     await flush();
-    expect(view.waitingDot(id)).toBe(true);
+    expect(view.needsYou(id)).toBe(true);
   });
 
   it.each([
@@ -417,7 +417,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
 
     expect(labels()).toEqual([]);
     expect(view.chat().querySelector('.msgs')?.textContent).toContain('The agent withdrew this');
-    expect(view.waitingDot(id)).toBe(false);
+    expect(view.needsYou(id)).toBe(false);
   });
 
   it('puts a withdrawn "Something else" answer back to a plain message', async () => {
@@ -440,7 +440,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(view.tab(id)).not.toBeNull();
   });
 
-  it('removes the tab of a chat agent stopped through the agent chat channel', async () => {
+  it('keeps the tab of a chat agent stopped through the agent chat channel, listed as stopped, with its page saying it is not running', async () => {
     const view = await app();
     const { id, process } = await view.startAgent('generic', 'Sample customer email');
 
@@ -448,8 +448,14 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     await flush();
 
     expect(process.stopped).toBe(true);
-    expect(view.tab(id)).toBeNull();
-    expect(view.content().textContent).toBe('This agent is not running.');
+    expect(view.tab(id)).not.toBeNull();
+    expect(await view.grillo.invoke('agents:list', undefined)).toEqual([expect.objectContaining({ id, state: 'stopped' })]);
+    // The chat gives way to the error card with its one way on, and the page keeps its name and "Close agent".
+    expect(view.content().querySelector('.chat-view')).toBeNull();
+    expect(view.content().querySelector('.error-card .error-title')?.textContent).toBe(`Problem${STOPPED_HAPPENED}`);
+    expect([...view.content().querySelectorAll('.error-card .actions button')].map((one) => one.textContent)).toEqual([START_AGAIN]);
+    expect([...document.querySelectorAll('.page-head .page-title .actions button')].map((one) => one.textContent)).toEqual([CLOSE_AGENT]);
+    expect(document.querySelector('.page-head .page-title h3')?.textContent).toBe('Sample customer email');
   });
 
   it("shows the last lines of Claude Code's own error text when it fails to start", async () => {
@@ -465,9 +471,9 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     await flush();
 
     expect(inChat).toEqual([expect.stringContaining("Error: made-up option '--sample' is not known\nSee claude --help.")]);
-    expect(view.tab(id)).toBeNull();
+    expect(await view.grillo.invoke('agents:list', undefined)).toEqual([expect.objectContaining({ id, state: 'stopped', exitCode: 1 })]);
     const shown = view.content().textContent ?? '';
-    expect(shown).toContain('This agent is not running.');
+    expect(shown).toContain(STOPPED_HAPPENED);
     expect(shown).toContain('exit code 1');
     expect(shown).toContain("Error: made-up option '--sample' is not known\nSee claude --help.");
   });
@@ -523,7 +529,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     for (const index of [0, 1]) view.bus.publish({ source: 'microphone', index, pcm: Int16Array.of(index) });
     await flush();
     const whileHeld = { value: view.box().value, sendable: !view.box().readOnly && !view.sendButton().disabled, hint: view.hint() };
-    await view.host.useIt(id);
+    await view.host.recordAnswer(id, []);
     await flush();
 
     expect(whileHeld.value).toBe('Words 0. Words 1.');
@@ -531,7 +537,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(whileHeld.hint).toBe(USE_IT_SENDS_THE_BOX);
     expect(view.writtenAfterStart(process).filter((event) => (event as { type: string }).type === 'user').at(-1)).toEqual({
       type: 'user',
-      message: { role: 'user', content: 'Words 0.\nWords 1.\nuse it' },
+      message: { role: 'user', content: 'Words 0.\nWords 1.\nrecord:' },
     });
     expect(view.box().value).toBe('');
     expect(view.box().readOnly).toBe(false);
@@ -587,18 +593,18 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     await flush();
     await hear(2);
     const shownBeforeUseIt = view.box().value;
-    await view.host.useIt(id);
+    await view.host.recordAnswer(id, []);
     await flush();
     const afterUseIt = sent();
     view.sendButton().click();
     await flush();
     await hear(3);
-    await view.host.useIt(id);
+    await view.host.recordAnswer(id, []);
     await flush();
 
     expect(shownBeforeUseIt).toBe('Words 0, as the member corrected them. Words 2.');
-    expect(afterUseIt.at(-1)).toBe('Words 0, as the member corrected them.\nWords 2.\nuse it');
-    expect(sent().slice(-2)).toEqual(['Words 0, as the member corrected them.\nWords 2.\nuse it', 'Words 3.\nuse it']);
+    expect(afterUseIt.at(-1)).toBe('Words 0, as the member corrected them.\nWords 2.\nrecord:');
+    expect(sent().slice(-2)).toEqual(['Words 0, as the member corrected them.\nWords 2.\nrecord:', 'Words 3.\nrecord:']);
     expect(view.box().value).toBe('');
   });
 
@@ -658,7 +664,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     view.buttonNamed('Something else').click();
     view.sendButton().click();
     await flush();
-    await view.host.useIt(id);
+    await view.host.recordAnswer(id, []);
     await flush();
 
     const written = view.writtenAfterStart(process);
@@ -668,7 +674,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(answer.response.response.updatedInput.answers).toEqual({ 'Which colour?': 'Words 0.' });
     expect(written.filter((event) => (event as { type: string }).type === 'user').at(-1)).toEqual({
       type: 'user',
-      message: { role: 'user', content: 'use it' },
+      message: { role: 'user', content: 'record:' },
     });
     expect(view.box().value).toBe('');
   });
@@ -690,7 +696,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     view.buttonNamed('Something else').click();
     view.sendButton().click();
     await flush();
-    await view.host.useIt(id);
+    await view.host.recordAnswer(id, []);
     await flush();
 
     const written = view.writtenAfterStart(process);
@@ -700,7 +706,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(answer.response.response.updatedInput.answers).toEqual({ 'Which colour?': 'A sample corrected answer' });
     expect(written.filter((event) => (event as { type: string }).type === 'user').at(-1)).toEqual({
       type: 'user',
-      message: { role: 'user', content: 'use it' },
+      message: { role: 'user', content: 'record:' },
     });
   });
 
@@ -724,13 +730,13 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     view.sendButton().click();
     await flush();
     const refilled = view.box().value;
-    await view.host.useIt(id);
+    await view.host.recordAnswer(id, []);
     await flush();
 
     expect(refilled).toBe('A sample typed answer');
     expect(view.writtenAfterStart(process).filter((event) => (event as { type: string }).type === 'user').at(-1)).toEqual({
       type: 'user',
-      message: { role: 'user', content: 'A sample typed answer\nuse it' },
+      message: { role: 'user', content: 'A sample typed answer\nrecord:' },
     });
     expect(view.box().value).toBe('');
   });

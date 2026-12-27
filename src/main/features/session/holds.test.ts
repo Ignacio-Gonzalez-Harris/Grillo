@@ -406,4 +406,27 @@ describe('watching for tabs that stop', () => {
     expect(release.mock.calls.map(([, id]) => id)).toEqual(['tab-1', 'tab-2']);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('made-up disk failure'));
   });
+
+  it('lets go of the holds of a tab the moment it stops, although it stays listed, and again after it is started again', () => {
+    const release = vi.fn<(folder: string, agentId: string) => void>();
+    const listChanged = releasingHoldsOfStoppedTabs(release, vi.fn());
+    const working = agent('tab-1', '/made-up/garden');
+    const stopped: AgentInfo = { ...working, state: 'stopped', exitCode: 1 };
+
+    listChanged([working]);
+    listChanged([stopped]);
+    expect(release.mock.calls).toEqual([['/made-up/garden', 'tab-1']]);
+
+    listChanged([stopped]);
+    listChanged([]);
+    expect(release).toHaveBeenCalledTimes(1);
+
+    listChanged([{ ...stopped, state: 'failed' }]);
+    listChanged([{ ...working, state: 'working' }]);
+    listChanged([stopped]);
+    expect(release.mock.calls).toEqual([
+      ['/made-up/garden', 'tab-1'],
+      ['/made-up/garden', 'tab-1'],
+    ]);
+  });
 });
