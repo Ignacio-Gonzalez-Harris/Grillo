@@ -323,6 +323,8 @@ describe('"+ Add material": asking an agent for something else', () => {
     expect(document.activeElement).toBe(fieldNamed(box, 'Name for this agent'));
     expect([...box.querySelectorAll('.actions button')].map(text)).toEqual([BACK, 'Cancel', OPEN]);
     expect(buttonNamed(box, OPEN).classList.contains('primary')).toBe(true);
+    // The prototype's name-agent state is the plain modal; the material forms are the wide one.
+    expect([...box.classList].sort()).toEqual(['add-material-form', 'card', 'modal']);
     for (const [name, reason] of [['   ', NAME_FIRST], ['Sample insurance questions', null], ['', NAME_FIRST]] as const) {
       type(box, 'Name for this agent', name);
       expect(waitReason(buttonNamed(box, OPEN)), `'${name}'`).toBe(reason);
@@ -330,6 +332,7 @@ describe('"+ Add material": asking an agent for something else', () => {
 
     await click(buttonNamed(box, BACK));
     expect(text(document.getElementById(box.getAttribute('aria-labelledby') ?? ''))).toBe(ADD_TITLE);
+    expect([...box.classList].sort()).toEqual(['add-material-form', 'card', 'modal', 'wide']);
     expect(fieldNamed(box, 'Paste it here').value).toBe('Could the sample shed open on Sundays?');
     expect(fieldNamed(box, 'Name for this agent').value).toBe('Email from Dana Example, chair of the sample garden');
   });

@@ -221,8 +221,12 @@ export function openAddMaterial(params: ScreenParams, deps: AddMaterialDeps): Ov
     for (const control of [...inputs, somethingElse, back, addCancel, elseCancel]) control.disabled = starting;
   }
 
-  /** Puts one of the two forms in the box, named by its own heading and words; the other keeps what was typed in it. */
+  /**
+   * Puts one of the two forms in the box, named by its own heading and words; the other keeps what was typed in it.
+   * The material form is the wide box, the name-only form the plain one, as in the prototype.
+   */
   function place(form: Form): void {
+    box.classList.toggle('wide', form === 'material');
     box.replaceChildren(...(form === 'material' ? addParts : elseParts));
     box.setAttribute('aria-labelledby', (form === 'material' ? addTitle : elseTitle).id);
     box.setAttribute('aria-describedby', (form === 'material' ? addIntro : elseText).id);
