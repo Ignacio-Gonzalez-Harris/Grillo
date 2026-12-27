@@ -1,0 +1,42 @@
+{
+  "run_id": "Grillo-20261227-220130-fc05",
+  "issue": 281,
+  "title": "Creating shows five honest steps, opens the project itself, and each failure has its fix",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-21T19:44:55Z",
+  "finished_at": "2026-12-27T22:18:21Z",
+  "outcome": "merged",
+  "pr": 396,
+  "summary": "Creating a project now shows five steps in the words of their state and opens the new project's Home by itself; each failure has one button that fixes it, and a clear refusal from GitHub to create the repository gives the reason and the link to change where the project is kept instead of blaming the connection. Resumed after a stop at three review rounds; the root cause was the status pattern reading only gh api's '(HTTP 403)' form, not gh repo create's 'HTTP 403: ...'.",
+  "agents": [
+    {
+      "name": "dev-281",
+      "model": "opus",
+      "tokens_total": 216552,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-281-r4",
+      "model": "opus",
+      "tokens_total": 203243,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 597,
+    "review_seconds": 353,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 4,
+    "ci": 1
+  },
+  "friction": [
+    "The story sat stopped for six days after three review rounds; resuming needed a merge of develop with 8 conflicting files before the one-line root-cause fix."
+  ],
+  "lessons_learned": [
+    "When gh output is parsed, test with the exact line each gh subcommand prints: 'gh api' and 'gh repo create' format HTTP errors differently."
+  ],
+  "deferred": []
+}

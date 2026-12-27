@@ -1,0 +1,56 @@
+{
+  "run_id": "Grillo-20261227-220130-fc05",
+  "issue": 281,
+  "title": "Creating shows five honest steps, opens the project itself, and each failure has its fix",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 396,
+  "merged_at": "2026-12-27T22:18:14Z",
+  "merge_commit": "5291930b44465807210034753e283cc66c368ba2",
+  "seam": "src/renderer/screens/project-creation/",
+  "story": "After pressing Create project, Grillo now lists the five steps in the words of their state (to do, working, done) with 'Step N of 5 · keep Grillo open', and opens the new project's Home by itself when they are done, passing who was invited. The old 'finished' page with 'Open the map' and 'Open the grilling agent' is gone. Each failure now has one button that fixes it: 'Choose another name' when the name was taken, 'Open Settings' when the agent could not start, 'Try again' for anything else. When GitHub refuses to create the repository, the page gives the reason and a link to change where the project is kept, instead of blaming the internet connection.",
+  "checks": [
+    {
+      "key": "project-creation/created-lands-on-home",
+      "criterion": "With no failure the person lands on the project's landing page without pressing anything, and the note carries the invited names.",
+      "steps": "Start Grillo with GRILLO_STORE=memory and a throwaway user-data folder. Press New project, type the idea 'Sample idea for a lunch rota', name it 'Sample project 1', invite 'ben-example', keep the place, tick the review box and press Create project. Press nothing.",
+      "expected": "Five steps turn Done one by one with 'Step N of 5 · usually under a minute · keep Grillo open', no Close and no button while it runs; then Home of Sample project 1 opens by itself with the just-created note naming ben-example."
+    },
+    {
+      "key": "project-creation/name-taken",
+      "criterion": "A 'conflict' on the first step shows 'That name is already taken on GitHub' with the single button 'Choose another name'; nothing was created, and step 1 opens with every answer.",
+      "steps": "Fill in a new project named 'sample-project-1' up to the review. Before pressing Create project, make a repository example-org/sample-project-1 in the made-up store (e.g. a second window creating it). Press Create project, then Choose another name.",
+      "expected": "'That name is already taken on GitHub.', one primary button 'Choose another name', nothing created; step 1 opens with the idea and name kept and a free folder name offered."
+    },
+    {
+      "key": "project-creation/agent-refused",
+      "criterion": "A refused agent start shows 4 of 5 done, keeps the start for later and offers 'Open Settings'; the project is on the Projects page as 'Set-up not finished'.",
+      "steps": "Create a project inviting one person while Claude Code cannot start (made-up refusal of agents:start). Then press Close and open Projects; press Finish set-up.",
+      "expected": "'Sample project 1 is created, with one step left', '4 of 5 steps are done and safe', one primary button 'Open Settings' and a link 'open the project without questions'; Projects lists the project as 'Set-up not finished'; Finish set-up starts the agent, or shows the same five steps again if refused again."
+    },
+    {
+      "key": "project-creation/retry-after-no-answer",
+      "criterion": "Any other failure offers 'Try again', and a finished step is never run twice.",
+      "steps": "Create a project inviting two people while GitHub gives no answer for the second invitation, then press Try again once GitHub answers.",
+      "expected": "'Stopped at step 3 of 5', one primary 'Try again', Close is back; after Try again the first person is not invited twice and the remaining steps finish."
+    },
+    {
+      "key": "project-creation/github-refuses-repository",
+      "criterion": "When GitHub refuses to create the repository, nothing was made; the page gives the reason in words and the link to change where the project is kept.",
+      "steps": "Choose an owner organisation that does not let members create repositories (made-up refusal of the new repository), finish the steps and press Create project. Then press 'change where the project is kept'.",
+      "expected": "The error card names GitHub's reason (e.g. 'You may not create repositories under example-org. Sort that out, then try again.'), never 'Check that this laptop is online'; the link 'change where the project is kept' is shown and opens Where it is kept with every answer kept; creating then works."
+    },
+    {
+      "key": "project-creation/invite-refused",
+      "criterion": "An invitation GitHub refuses does not stop the creation, and the page says who was not invited.",
+      "steps": "Create a project inviting two people where GitHub refuses one of them.",
+      "expected": "All steps finish; the invitation step reads Partly done with who was not invited and why; the title says the project is created; one button 'Open the project' opens it."
+    },
+    {
+      "key": "project-creation/technical-details",
+      "criterion": "Technical details are folded and can be copied.",
+      "steps": "Cause any failure above, open 'Technical details' and press Copy once.",
+      "expected": "The details are folded at first, show the command's error and the project, and Copy says it was copied."
+    }
+  ],
+  "no_qa_reason": null
+}
