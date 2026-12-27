@@ -68,8 +68,8 @@ export function createMeetingAgents(): MeetingAgents {
 export const meetingAgents = createMeetingAgents();
 
 /**
- * Starts a meeting agent in the project folder and remembers it: its tab shows the meeting panel, which starts the
- * live session if none is running (or joins the running one) and types the presence and mode messages once the
+ * Starts a meeting agent in the project folder and remembers it: its tab shows the meeting panel, which joins the
+ * running meeting (started before the agent, never by the panel) and types the presence and mode messages once the
  * agent is ready. `extra` marks one opened with "Open another grilling agent".
  */
 export async function startMeetingAgent(

@@ -1477,8 +1477,9 @@ meeting button any more). With no meeting running in the project the page is the
 time, each opening only once the one before is done. Nothing is recorded before step 4. A done step shows what was
 chosen and **Change**, which reopens it and keeps the others; **Back** opens the step before. **Not now** (step 1)
 and **← Meeting** end the meeting and its agent, even one still being set up: the page says "Ending the meeting" until
-that is done, with no way to start again meanwhile, then shows the start page. Leaving for another page keeps the
-steps where they were.
+that is done, with no way to start again meanwhile, then shows the start page; no meeting is left running after it.
+Leaving for another page keeps the steps where they were. If the meeting ends meanwhile (its agent's Claude Code
+exits), the steps end with it: coming back shows the start page with **Start a meeting**.
 
 1. **Who is here:** one tick per member, the host already ticked with a Host badge; the name shows, the GitHub name
    on hover. A member who was invited but has not joined is greyed out with "Invited" and why; a member with
@@ -1513,7 +1514,9 @@ A sound check and a recording never run together: both use the meeting's one cap
 The meeting screen sits on a meeting agent's own tab (a grilling agent started with `/grillo-meeting`); there is no
 separate session screen. **Start a meeting** on the Meeting page starts one (see Starting a meeting, above).
 
-- **Opening the tab** starts the live session for the project if none is running, ticks the host present, and once
+- **Opening the tab** joins the project's running meeting (the get-ready steps start it before its agent; the tab
+  never starts one, and says "No meeting is running in this project. Start one from the Meeting page." when none
+  runs), ticks the host present if nobody is ticked yet, and once
   the agent has gone quiet after starting types `session: <session file>` and `present: <host>` into it (and
   `mode: listen` if the meeting already records), so every answer it records cites the session, whether it hears
   the meeting or not.

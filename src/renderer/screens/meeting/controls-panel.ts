@@ -53,6 +53,8 @@ const SOURCE_CHOICES: ReadonlyArray<{ source: CaptureSource; label: string }> = 
 export const OPEN_ANOTHER = 'Open another grilling agent';
 export const HINT_PARALLEL = 'Grills one more ticket in parallel, in this session. Each agent takes a different ticket.';
 export const HINT_CHANNELS = 'Each agent gets what is said only while "Hears the meeting" is on, on its own page.';
+/** Said on a meeting agent's tab when its project has no meeting running: the panel never starts one itself. */
+export const NO_MEETING = 'No meeting is running in this project. Start one from the Meeting page.';
 const TRANSCRIPT_SENT = 'Transcript sent with "use it": the agent takes the answer from it.';
 const TRANSCRIPT_FILES = '.txt,.md,.vtt,.srt,text/plain';
 /** More slices than this waiting for the speech model, and the panel says transcription is behind. */
@@ -588,7 +590,7 @@ export function meetingPanels({ controller, now = () => new Date() }: MeetingPan
        * `resources/skills/README.md`, Session row) and who is present; the session tells it the mode itself.
        */
       async function greet(): Promise<void> {
-        if (agents.greeted(agent.id) || !waiting || state === null || host === null) return;
+        if (disposed || agents.greeted(agent.id) || !waiting || state === null || host === null) return;
         agents.markGreeted(agent.id);
         try {
           await session.tellSession(agent.id);
@@ -599,6 +601,11 @@ export function meetingPanels({ controller, now = () => new Date() }: MeetingPan
         }
       }
 
+      /**
+       * Reads the project and joins its running meeting. It never starts one: the get-ready steps start the meeting
+       * before its agent, and a meeting ended meanwhile (the host left the steps) stays ended. Nothing is written once
+       * the panel is gone.
+       */
       async function load(of: string): Promise<void> {
         try {
           // In doubt the script says public: saying so needlessly costs a sentence, staying silent costs consent.
@@ -612,17 +619,17 @@ export function meetingPanels({ controller, now = () => new Date() }: MeetingPan
           host = me;
           members = list;
           tickets = open;
-          let running = await session.state();
-          if (running === null) running = await session.startSession(of);
-          else if (running.project !== of) {
-            throw new Error(`A live session of ${running.project} is already running on this laptop.`);
-          }
+          if (disposed) return;
+          const running = await session.state();
+          if (running === null) throw new Error(NO_MEETING);
+          if (running.project !== of) throw new Error(`A live session of ${running.project} is already running on this laptop.`);
           state = running;
           ticked = new Set(running.present.length > 0 ? running.present : [me.login]);
-          if (running.present.length === 0) await session.setPresent(presentLogins());
+          if (running.present.length === 0 && !disposed) await session.setPresent(presentLogins());
         } catch (error) {
           message = { text: messageOf(error), error: true };
         }
+        if (disposed) return;
         drawPresent();
         drawTickets();
         draw();

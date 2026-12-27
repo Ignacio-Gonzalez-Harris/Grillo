@@ -97,7 +97,17 @@ export function createMeetingController({ agents, capture, now = () => new Date(
   function take(next: SessionState | null): void {
     state = next;
     receivedAt = now().getTime();
+    if (getReady !== null && meetingGone(getReady, next)) getReady = null;
     tell();
+  }
+
+  /**
+   * The checklist's meeting has ended (its last meeting agent stopped), whether or not the Meeting page was open: the
+   * checklist ends with it. One being left ends itself once its leave is done, so a new start can wait for that leave.
+   */
+  function meetingGone(checklist: GetReady, next: SessionState | null): boolean {
+    if (checklist.leaving.left || checklist.setup.status !== 'ready') return false;
+    return next === null || next.id !== checklist.setup.sessionId;
   }
 
   function stopped(): void {

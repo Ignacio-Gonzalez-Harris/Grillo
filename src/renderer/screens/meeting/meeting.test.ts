@@ -34,6 +34,7 @@ import {
   LISTENING,
   OPEN_ANOTHER,
   meetingPanels,
+  NO_MEETING,
   NOT_RECORDING,
   REASON_CONSENT,
   REASON_MODEL,
@@ -281,8 +282,12 @@ async function app() {
     content,
     /** The whole tab: the panel's parts sit in its column, in the slot above the body and below the body. */
     panel: () => content().querySelector<HTMLElement>('.agent-tab') as HTMLElement,
-    /** Starts a meeting agent, opens its tab, and lets Claude Code show its prompt, take the command and go quiet. */
+    /**
+     * Starts the meeting and then its meeting agent, as the get-ready steps do, opens its tab, and lets Claude Code show
+     * its prompt, take the command and go quiet.
+     */
     async startMeeting() {
+      await createSessionClient(grillo).startSession(PROJECT);
       const id = await startMeetingAgent(grillo, meetingAgents, { project: PROJECT, folder });
       await settle();
       shell?.navigate('agent-tab', { agentId: id });
@@ -1063,7 +1068,7 @@ describe('meeting agents: the list the panels share', () => {
 });
 
 describe('meeting screen: the controls call the session', () => {
-  it('starts the session with the host present, then types the session file and present once the agent is ready, and no mode while nothing records', async () => {
+  it('joins the running session with the host present, then types the session file and present once the agent is ready, and no mode while nothing records', async () => {
     const { host, store, panel, startMeeting } = await app();
 
     const { pty } = await startMeeting();
@@ -1080,6 +1085,19 @@ describe('meeting screen: the controls call the session', () => {
       `${CARLA} platform`,
     ]);
     expect(text(present.querySelector('p'))).toBe('Used only to pick tickets: product and no-domain tickets come up. Change it at any time.');
+  });
+
+  it('never starts a meeting itself: with none running in its project, the tab says so and nothing can be recorded', async () => {
+    const { host, grillo, folder, meetingAgents, panel } = await app();
+
+    const id = await startMeetingAgent(grillo, meetingAgents, { project: PROJECT, folder });
+    await settle();
+    shell?.navigate('agent-tab', { agentId: id });
+    await settle();
+
+    expect(host.state()).toBeNull();
+    expect(text(panel().querySelector('.note.err'))).toBe(NO_MEETING);
+    expect(recordSwitch(panel()).disabled).toBe(true);
   });
 
   it('records each presence tick in the session and types the new presence into the agent', async () => {
@@ -1468,7 +1486,7 @@ describe('the Meeting page: the four steps before a meeting', () => {
   const readySteps = () => [...page().querySelectorAll<HTMLElement>('.ready-step')];
   const headOf = (step: HTMLElement) => text(step.querySelector('.step-head'));
   const bar = () => text(page().querySelector('.session-bar .fill'));
-  const activeTab = () => text(document.querySelector('.tab.active'));
+  const activeTab = () => text(document.querySelector('.agent-chip.active'));
   const press = (label: string) => click(buttonNamed(openStep(), label));
   const pageButton = (label: string) => buttonNamed(page(), label);
   const changeButton = (step: number) => readySteps()[step - 1].querySelector<HTMLButtonElement>('.step-head button');
@@ -1761,6 +1779,84 @@ describe('the Meeting page: the four steps before a meeting', () => {
     await harness.release();
     await settle();
     await expectMeetingRunning(harness);
+  });
+
+  /**
+   * The app on step 1, the set-up done, while the meeting panel of the agent it started still reads whether the
+   * project is public; `release` lets that read answer.
+   */
+  async function panelStillReading() {
+    /** The reads since "Start a meeting" was pressed; null before. */
+    let reads: number | null = null;
+    const held: Array<() => void> = [];
+    const harness = await gettingReady({
+      prepare: async (store) => {
+        membersAs(store, { [BEN]: 'joined' });
+        await everyTicketAboutProduct(store);
+        vi.spyOn(store, 'isPublicRepository').mockImplementation(async () => {
+          if (reads !== null) reads += 1;
+          // The set-up's own read answers; the meeting panel's, which comes after it, waits.
+          if (reads !== null && reads > 1) await new Promise<void>((resolve) => held.push(resolve));
+          return false;
+        });
+      },
+      beforeStart: () => (reads = 0),
+    });
+    expect(text(page().querySelector('.page-title h3'))).toBe(GET_READY_TITLE);
+    expect(openStep().querySelectorAll('.members > li').length).toBe(3);
+    expect(held.length).toBe(1);
+    return {
+      ...harness,
+      release: async () => {
+        held.splice(0).forEach((resolve) => resolve());
+        await settle();
+      },
+    };
+  }
+
+  async function expectNoMeetingLeft(harness: Awaited<ReturnType<typeof panelStillReading>>): Promise<void> {
+    expect(harness.host.state()).toBeNull();
+    expect(harness.meetingAgents.count()).toBe(0);
+    expect(await harness.grillo.invoke('agents:list', undefined)).toEqual([]);
+    expect(text(page().querySelector('.page-title h3'))).toBe('Meeting');
+    expect(pageButton(START_LABEL).disabled).toBe(false);
+  }
+
+  it.each(leaveBy)('%s right after step 1 shows, while the meeting panel still reads the project, leaves no meeting running', async (_way, leave) => {
+    const harness = await panelStillReading();
+
+    await leave();
+    await harness.release();
+
+    await expectNoMeetingLeft(harness);
+  });
+
+  const awayWhenItEnds = [
+    ['on the steps', async () => undefined],
+    ['after "Begin without recording (typed answers only)"', async () => {
+      await click(buttonNamed(openStep(), CONTINUE_TO[1]));
+      await click(buttonNamed(openStep(), BEGIN_TYPED));
+      expect(text(page().querySelector('.loading-line'))).toBe(AGENT_GETTING_READY);
+    }],
+  ] as const;
+
+  it.each(awayWhenItEnds)('a meeting that ends %s while the Meeting page is away leaves the start page, not the checklist, once the member comes back', async (_when, before) => {
+    const { host, grillo, meetingAgents } = await gettingReady();
+    await before();
+    const [agent] = await grillo.invoke('agents:list', undefined);
+
+    shell?.navigate('tickets', { project: PROJECT });
+    await settle();
+    // Its Claude Code exits: the agent goes, and with its last agent the meeting ends.
+    await grillo.invoke('agents:stop', { id: agent.id });
+    await settle();
+    expect(host.state()).toBeNull();
+    shell?.navigate('meeting', { project: PROJECT });
+    await settle();
+
+    expect(meetingAgents.count()).toBe(0);
+    expect(text(page().querySelector('.page-title h3'))).toBe('Meeting');
+    expect(pageButton(START_LABEL).disabled).toBe(false);
   });
 
   it('opens each step only once the one before is done, and "Change" reopens a done step without losing the others', async () => {

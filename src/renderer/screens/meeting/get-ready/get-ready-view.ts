@@ -157,8 +157,6 @@ export function createGetReadyView(deps: GetReadyViewDeps): GetReadyView {
   let soundBusy = false;
   /** The source the sound check last failed on, and why: it is not tried again on its own. */
   let soundFailed: { source: CaptureSource; message: string } | null = null;
-  /** The meeting the checklist started, seen announced: once it is gone, so is the checklist. */
-  let seenSession: string | null = null;
   let level: HTMLElement | null = null;
   let lastLevel = 0;
 
@@ -656,14 +654,7 @@ export function createGetReadyView(deps: GetReadyViewDeps): GetReadyView {
   }
 
   // ---------- The page ----------
-  /** The checklist is over once the meeting it started has ended (its last meeting agent stopped). */
-  function ended(progress: GetReady): boolean {
-    const state = controller.state();
-    if (progress.setup.status !== 'ready') return false;
-    if (state !== null && state.id === progress.setup.sessionId) seenSession = state.id;
-    return seenSession === progress.setup.sessionId && (state === null || state.id !== seenSession);
-  }
-
+  // The checklist ends with its meeting: the meeting controller drops it then, whether or not this page is open.
   return {
     draw(progress) {
       level = null;
@@ -672,13 +663,6 @@ export function createGetReadyView(deps: GetReadyViewDeps): GetReadyView {
       if (progress.leaving.left) {
         syncSoundCheck(null);
         return [pageTitle({ title: ENDING_TITLE }), ...notice, el('div', 'card stack', [loadingLine(ENDING_LINE)])];
-      }
-      if (ended(progress)) {
-        // Taken away after this draw, which then draws the start page.
-        queueMicrotask(() => {
-          if (controller.getReady()?.speech === progress.speech) controller.setGetReady(null);
-        });
-        return [];
       }
       syncSoundCheck(progress);
       const title = pageTitle({ title: GET_READY_TITLE, sub: GET_READY_SUB, back: { label: '← Meeting', onClick: () => notNow(progress) } });
