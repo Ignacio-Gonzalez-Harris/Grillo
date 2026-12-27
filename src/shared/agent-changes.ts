@@ -32,12 +32,29 @@ export interface AgentChange {
   who: string;
   /** When the change was made: ISO 8601 in UTC, as the agent wrote it. */
   at: string;
+  /**
+   * Set once the member undid the change on this laptop (issue #345): Grillo writes it, never the agent, and the row
+   * stays in the list as history. Left out while the change stands.
+   */
+  undone?: true;
 }
+
+/**
+ * The kinds of change Undo is offered for (decision record for the UX redesign, section 7): a changed answer gets the
+ * earlier answer recorded again, an opened ticket is left out of scope. Nothing else is undone, and nothing is deleted.
+ */
+export const UNDOABLE_KINDS: readonly AgentChangeKind[] = ['answer-changed', 'ticket-opened'];
 
 declare module './ipc' {
   interface InvokeChannels {
     /** The changes the agent reported, oldest first, as read when it last went quiet; none for an agent not running. */
     'agent-changes:list': { request: { id: AgentId }; response: AgentChange[] };
+    /**
+     * The member undid `change` (its eight fields as listed): the first row of that agent's list that is that change
+     * and not yet undone is marked undone, on this laptop's file beside the agent's, and the whole list goes out again.
+     * The answer is the list after the mark; an agent not running, or a change not on its list, changes nothing.
+     */
+    'agent-changes:undone': { request: { id: AgentId; change: AgentChange }; response: AgentChange[] };
   }
   interface EventChannels {
     /** The agent went quiet with a list that differs from the last one read: the whole list, oldest first. */

@@ -12,7 +12,7 @@ import type { ShellContext } from '../../app/screens';
 import { FakeTerminalView } from '../../components/terminal/fake-terminal-view';
 import { registerTabPanels, type TabPanel } from '../agent-tab/tab-panels';
 import { terminalPanels } from '../agent-tab/terminal-panel';
-import { CARD_TITLE, NOTHING_CHANGED, OPEN_SOURCE, OPEN_TICKET } from './changes-card';
+import { CARD_TITLE, NOTHING_CHANGED, OPEN_SOURCE, OPEN_TICKET, UNDO } from './changes-card';
 import * as tabPanelModule from './tab-panel';
 
 // Made-up project, logins and texts only.
@@ -211,7 +211,8 @@ describe('What this agent changed', () => {
     const { slot } = await mountCard();
     const [opened, saved] = rows(slot);
 
-    expect(buttonsOf(opened).map(text)).toEqual([OPEN_TICKET]);
+    // An opened ticket also has Undo beside Open ticket (issue #345, prototype screen-generic-agent-tab, state changed).
+    expect(buttonsOf(opened).map(text)).toEqual([OPEN_TICKET, UNDO]);
     expect(buttonsOf(saved).map(text)).toEqual([OPEN_SOURCE]);
     buttonsOf(opened)[0].click();
     buttonsOf(saved)[0].click();
