@@ -5,5 +5,11 @@
 .agent-changes .m0 { margin: 0; }
 .agent-changes .fill { flex: 1; min-width: 0; }
 .agent-changes .agent-change .stack { gap: var(--space-2); }
+/* Why an undo wrote nothing, on its row, as the prototype's error note. */
+.agent-changes .agent-change-problem { padding: var(--space-2) var(--space-3); border-radius: var(--radius-m); background: var(--color-danger-soft); color: var(--color-danger-text); }
 /* A reported text is shown word for word; a long one (a saved source) keeps to a few lines and never widens the column. */
 .agent-changes .agent-change-text { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
+/* In forced colours the band loses its tint: a border keeps it apart from the row. */
+@media (forced-colors: active) {
+  .agent-changes .agent-change-problem { border: var(--border-width) solid CanvasText; }
+}

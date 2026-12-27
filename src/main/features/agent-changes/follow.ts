@@ -7,6 +7,7 @@
 import type { AgentChange } from '../../../shared/agent-changes';
 import type { AgentId, AgentInfo } from '../../../shared/agents';
 import { isRunning, waitsForPerson } from '../../../shared/agents';
+import { lineOfChange, readChangeLine, withUndone } from './change-line';
 
 export interface AgentChangesDeps {
   /** The changes in the agent's file; never throws. */
@@ -15,6 +16,8 @@ export interface AgentChangesDeps {
   remove(folder: string, id: AgentId): void;
   /** Tells the window the agent's new list. */
   announce(id: AgentId, changes: AgentChange[]): void;
+  /** Keeps on this laptop that the member undid the change, so it reads undone when the file is read again. */
+  recordUndone(folder: string, id: AgentId, change: AgentChange): void;
   warn(message: string): void;
 }
 
@@ -23,6 +26,12 @@ export interface AgentChangesFollower {
   observe(list: readonly AgentInfo[]): void;
   /** The agent's changes as read when it last went quiet; none for an agent not on the list. */
   list(id: AgentId): AgentChange[];
+  /**
+   * Marks the first row of the agent's list that is `change` and not yet undone as undone, keeps the mark and tells
+   * the window the new list; the answer is the list after it. An agent not on the list, or a change not on its list,
+   * changes nothing. A mark that cannot be kept is still shown until the file is read again, with a warning.
+   */
+  undo(id: AgentId, change: AgentChange): AgentChange[];
 }
 
 interface Followed {
@@ -82,5 +91,30 @@ export function followAgentChanges(deps: AgentChangesDeps): AgentChangesFollower
     list(id) {
       return [...(followed.get(id)?.changes ?? [])];
     },
+    undo(id, change) {
+      const known = followed.get(id);
+      if (known === undefined) return [];
+      const changes = withUndone(known.changes, [change]);
+      if (sameChanges(changes, known.changes)) return [...known.changes];
+      try {
+        deps.recordUndone(known.folder, id, change);
+      } catch (error) {
+        deps.warn(`Grillo could not keep that a change of agent ${id} was undone: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      known.changes = changes;
+      deps.announce(id, changes);
+      return [...changes];
+    },
   };
+}
+
+/**
+ * `agent-changes:undone` as the window sends it: the change is held to the rules of a line of the changes file, by
+ * its eight fields only, so whether the window called it undone already does not count. The answer is the list after
+ * the mark, or the list as it was when the request names no change.
+ */
+export function undoRequested(changes: AgentChangesFollower, request: unknown): AgentChange[] {
+  const { id, change } = (typeof request === 'object' && request !== null ? request : {}) as { id?: unknown; change?: unknown };
+  const reading = typeof change === 'object' && change !== null ? readChangeLine(lineOfChange(change as AgentChange)) : null;
+  return reading !== null && 'change' in reading ? changes.undo(String(id), reading.change) : changes.list(String(id));
 }

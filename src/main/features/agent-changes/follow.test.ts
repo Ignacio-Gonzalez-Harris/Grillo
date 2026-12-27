@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentChange } from '../../../shared/agent-changes';
 import type { AgentInfo, AgentState } from '../../../shared/agents';
-import { followAgentChanges } from './follow';
+import { followAgentChanges, undoRequested } from './follow';
 
 const FOLDER = 'C:\\sample\\project';
 const change = (n: number): AgentChange => ({
@@ -22,12 +22,14 @@ function following(): {
   announced: { id: string; changes: AgentChange[] }[];
   removed: string[];
   warnings: string[];
+  kept: string[];
   follower: ReturnType<typeof followAgentChanges>;
 } {
   const files = new Map<string, AgentChange[]>();
   const announced: { id: string; changes: AgentChange[] }[] = [];
   const removed: string[] = [];
   const warnings: string[] = [];
+  const kept: string[] = [];
   const follower = followAgentChanges({
     read: (_folder, id) => [...(files.get(id) ?? [])],
     remove: (folder, id) => {
@@ -36,9 +38,13 @@ function following(): {
       files.delete(id);
     },
     announce: (id, changes) => void announced.push({ id, changes }),
+    recordUndone: (folder, id, undone) => {
+      if (id === 'sample-unwritable') throw new Error('sample: the disk is full');
+      kept.push(`${folder}|${id}|${undone.question}`);
+    },
     warn: (message) => void warnings.push(message),
   });
-  return { files, announced, removed, warnings, follower };
+  return { files, announced, removed, warnings, kept, follower };
 }
 
 describe('following what each agent changed', () => {
@@ -160,5 +166,69 @@ describe('following what each agent changed', () => {
     follower.list('sample-agent-1').push(change(2));
 
     expect(follower.list('sample-agent-1')).toEqual([change(1)]);
+  });
+});
+
+describe('marking a change undone', () => {
+  it('marks the first row that is the change and not yet undone, keeps the mark, and sends the whole list once', () => {
+    const { files, announced, kept, follower } = following();
+    files.set('sample-agent-1', [change(1), change(2), change(2)]);
+    follower.observe([agent('sample-agent-1', 'needs-you')]);
+
+    const first = follower.undo('sample-agent-1', change(2));
+    const second = follower.undo('sample-agent-1', change(2));
+
+    const both = [change(1), { ...change(2), undone: true }, { ...change(2), undone: true }];
+    expect(first).toEqual([change(1), { ...change(2), undone: true }, change(2)]);
+    expect(second).toEqual(both);
+    expect(follower.list('sample-agent-1')).toEqual(both);
+    expect(kept).toEqual([`${FOLDER}|sample-agent-1|Q2.2`, `${FOLDER}|sample-agent-1|Q2.2`]);
+    expect(announced).toEqual([
+      { id: 'sample-agent-1', changes: first },
+      { id: 'sample-agent-1', changes: both },
+    ]);
+  });
+
+  it('changes nothing for a change not on the list, one already undone, or an agent not running', () => {
+    const { files, announced, kept, follower } = following();
+    files.set('sample-agent-1', [change(1)]);
+    follower.observe([agent('sample-agent-1', 'needs-you')]);
+    follower.undo('sample-agent-1', change(1));
+    announced.length = 0;
+    kept.length = 0;
+
+    expect(follower.undo('sample-agent-1', change(1))).toEqual([{ ...change(1), undone: true }]);
+    expect(follower.undo('sample-agent-1', change(5))).toEqual([{ ...change(1), undone: true }]);
+    expect(follower.undo('sample-agent-9', change(1))).toEqual([]);
+    expect([announced, kept]).toEqual([[], []]);
+  });
+
+  it('takes a request from the window only when it names a change, whether or not it is already called undone', () => {
+    const { files, follower } = following();
+    files.set('sample-agent-1', [change(1), change(2)]);
+    follower.observe([agent('sample-agent-1', 'needs-you')]);
+    const asListed = [change(1), change(2)];
+    const refused: [unknown, AgentChange[]][] = [
+      [null, []],
+      ['sample', []],
+      [{ change: change(1) }, []],
+      [{ id: 'sample-agent-1' }, asListed],
+      [{ id: 'sample-agent-1', change: null }, asListed],
+      [{ id: 'sample-agent-1', change: { ...change(1), kind: 'made-up' } }, asListed],
+      [{ id: 'sample-agent-1', change: { ...change(1), at: undefined } }, asListed],
+    ];
+
+    expect(refused.map(([request]) => undoRequested(follower, request))).toEqual(refused.map(([, expected]) => expected));
+    expect(undoRequested(follower, { id: 'sample-agent-1', change: { ...change(2), undone: true, extra: 'sample' } })).toEqual([change(1), { ...change(2), undone: true }]);
+  });
+
+  it('still shows a mark it cannot keep, and says so', () => {
+    const { files, announced, warnings, follower } = following();
+    files.set('sample-unwritable', [change(1)]);
+    follower.observe([agent('sample-unwritable', 'needs-you')]);
+
+    expect(follower.undo('sample-unwritable', change(1))).toEqual([{ ...change(1), undone: true }]);
+    expect(announced).toEqual([{ id: 'sample-unwritable', changes: [{ ...change(1), undone: true }] }]);
+    expect(warnings).toEqual(['Grillo could not keep that a change of agent sample-unwritable was undone: sample: the disk is full']);
   });
 });

@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AgentChange } from '../../../shared/agent-changes';
 import { AGENT_FILES_FOLDER, FINISHED_FILE } from '../agents/finished-file';
-import { CHANGES_FILE, changesFileOf, MAX_CHANGES_BYTES, readChangesFile, removeChangesFile } from './changes-file';
+import { CHANGES_FILE, changesFileOf, MAX_CHANGES_BYTES, readChangesFile, recordUndone, removeChangesFile, UNDONE_FILE } from './changes-file';
 
 // A made-up project folder: only its .git folder matters here.
 const AGENT = 'sample-agent-1';
@@ -173,6 +173,57 @@ describe("an agent's changes file", () => {
     expect(existsSync(file())).toBe(false);
     expect(existsSync(finished)).toBe(true);
     expect(readChangesFile(project, 'sample-agent-2', warn)).toEqual([change(2)]);
+  });
+
+  it('keeps an undo in the undone file beside the changes, so the row still reads undone when it is read again, and removes both on close', () => {
+    write(file(), [change(1), change(2), change(2)].map(lineOf).join(''));
+
+    recordUndone(project, AGENT, { ...change(2), undone: true });
+
+    const undone = join(dirname(file()), UNDONE_FILE);
+    expect(readFileSync(undone, 'utf8')).toBe(lineOf(change(2)));
+    expect(readFileSync(file(), 'utf8')).toBe([change(1), change(2), change(2)].map(lineOf).join(''));
+    expect(readChangesFile(project, AGENT, warn)).toEqual([change(1), { ...change(2), undone: true }, change(2)]);
+    expect(readChangesFile(project, AGENT, warn)).toEqual([change(1), { ...change(2), undone: true }, change(2)]);
+
+    removeChangesFile(project, AGENT);
+    expect([existsSync(file()), existsSync(undone)]).toEqual([false, false]);
+    expect(warnings).toEqual([]);
+  });
+
+  it('leaves out an undone line that is not a change, says so, and marks nothing for one that matches no change', () => {
+    write(file(), lineOf(change(1)));
+    write(join(dirname(file()), UNDONE_FILE), ['not a change at all\n', lineOf(change(7)), lineOf(change(1))].join(''));
+
+    expect(readChangesFile(project, AGENT, warn)).toEqual([{ ...change(1), undone: true }]);
+    expect(warnings).toEqual([`Grillo left out line 1 of the changes undone for agent ${AGENT}: the line is not one JSON object.`]);
+  });
+
+  it('refuses to keep an undo, writing nothing, without a changes file of its own or with a folder where the undone file goes', () => {
+    expect(() => recordUndone(project, AGENT, change(1))).toThrow(`agent ${AGENT} has no changes file of its own`);
+    expect(existsSync(dirname(file()))).toBe(false);
+
+    write(file(), lineOf(change(1)));
+    mkdirSync(join(dirname(file()), UNDONE_FILE));
+    expect(() => recordUndone(project, AGENT, change(1))).toThrow('something other than a plain file stands where the undone file');
+    expect(() => recordUndone(project, '..', change(1))).toThrow('has no changes file of its own');
+    expect(readChangesFile(project, AGENT, warn)).toEqual([change(1)]);
+  });
+
+  it("writes nothing outside the project when the agent's own folder is a link to a folder outside it", () => {
+    const outside = mkdtempSync(join(tmpdir(), 'grillo-changes-outside-'));
+    const agentFolder = dirname(file());
+    try {
+      write(join(outside, CHANGES_FILE), lineOf(change(1)));
+      mkdirSync(dirname(agentFolder), { recursive: true });
+      symlinkSync(outside, agentFolder, 'junction');
+
+      expect(() => recordUndone(project, AGENT, change(1))).toThrow('has no changes file of its own');
+      expect(existsSync(join(outside, UNDONE_FILE))).toBe(false);
+    } finally {
+      if (existsSync(agentFolder)) unlinkSync(agentFolder);
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   it('removes nothing and never fails when the file is not there', () => {

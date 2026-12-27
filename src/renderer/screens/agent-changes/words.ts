@@ -71,7 +71,8 @@ export function readableChanges(value: unknown): AgentChange[] {
       isText(change.before) &&
       isText(change.after) &&
       isText(change.who) &&
-      isText(change.at)
+      isText(change.at) &&
+      (change.undone === undefined || change.undone === true)
     );
   });
 }

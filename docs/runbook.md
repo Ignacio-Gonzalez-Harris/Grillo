@@ -1090,6 +1090,20 @@ Each agent has its own page: click its name on its chip in the agents row (see A
   read). **Open ticket** opens that ticket on the Tickets page; **Open source** opens the Map's sources on that source.
   With nothing reported yet it says "Nothing changed yet. The agent always asks before it changes anything." A change
   the agent reports while the page is open appears as a new first row once the agent goes quiet.
+  **Undo** sits on an "Answer changed" row and a "Ticket opened" row, never on a saved source, an answer recorded, an
+  added question or a fog change. It never deletes anything. Before writing, Grillo reads the ticket again from
+  GitHub: on a changed answer it records the earlier answer again as a new answer, with its sources and one last line
+  `(<your login>, undo, <YYYY-MM-DD>)` (the day in UTC); on an opened ticket it leaves the ticket out of scope the way
+  the Map and Tickets pages do, with the map line `<title>: opened by an agent, then undone (<your login>, undo,
+  <YYYY-MM-DD>) (#<number>)`, and closes it, with no comment. When someone changed the same thing meanwhile, Undo
+  writes nothing and says why in one sentence on the row: "Nothing was undone: the answer on GitHub is no longer the
+  one the agent wrote." (a newer answer, or the answer before it is not the one the agent replaced), "Nothing was
+  undone: this ticket has an answer now." or "Nothing was undone: this ticket is no longer open."; a refusal from
+  GitHub reads "Undo failed: <why>". One undo runs at a time. After an undo the row keeps its text and reads
+  **Undone**, also when the page is opened again: Grillo keeps the undone change beside the agent's list of changes
+  (`.git/grillo-agents/<agent id>/undone`, on this laptop only, removed when the agent is closed). The line under the
+  list reads "Undo never deletes: it records the earlier answer again, or leaves the ticket out of scope, and says on
+  the ticket that you did. Only you see Undo, on this laptop."
 - **Quick reply** under the terminal: **1**, **2**, **3** and **4** press that number in the agent's terminal and work
   only while it shows a numbered list; **Yes** and **No** go as one message whenever the agent waits for you at its
   prompt (Needs you or Finished). While a numbered list shows, Yes and No are greyed out with "Press a number to

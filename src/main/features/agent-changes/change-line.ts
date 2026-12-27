@@ -83,6 +83,30 @@ function problemWith(fields: Record<string, unknown>): string | undefined {
   return undefined;
 }
 
+/** A change as one line of a changes file, the way an agent writes it: its eight fields only, with no line break. */
+export function lineOfChange(change: AgentChange): string {
+  return JSON.stringify(Object.fromEntries(FIELDS.map((name) => [name, change[name]])));
+}
+
+/** Whether two changes are the same report: every one of the eight fields alike, whether either is undone or not. */
+function sameChange(a: AgentChange, b: AgentChange): boolean {
+  return FIELDS.every((name) => a[name] === b[name]);
+}
+
+/**
+ * The changes with each undone one marked: every change undone marks the first row that is that change and is not
+ * undone yet, so an agent that reported the same change twice keeps the second until it is undone too. An undone
+ * change that matches no row marks nothing.
+ */
+export function withUndone(changes: readonly AgentChange[], undone: readonly AgentChange[]): AgentChange[] {
+  const marked = [...changes];
+  for (const done of undone) {
+    const at = marked.findIndex((change) => change.undone !== true && sameChange(change, done));
+    if (at >= 0) marked[at] = { ...marked[at], undone: true };
+  }
+  return marked;
+}
+
 /** Reads one line of a changes file: the change it reports, or why it reports none. */
 export function readChangeLine(line: string): ChangeLineReading {
   if (line.length > MAX_CHANGE_LINE_LENGTH) return { problem: `the line is longer than ${MAX_CHANGE_LINE_LENGTH} characters` };
