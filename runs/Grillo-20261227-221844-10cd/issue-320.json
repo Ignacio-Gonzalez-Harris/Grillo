@@ -1,0 +1,57 @@
+{
+  "run_id": "Grillo-20261227-221844-10cd",
+  "issue": 320,
+  "title": "Four steps before a meeting: who is here, sound, read aloud, start",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-22T05:05:00Z",
+  "finished_at": "2026-12-27T22:32:34Z",
+  "outcome": "merged",
+  "pr": 410,
+  "summary": "Start a meeting opens four steps on the Meeting page (who is here, sound, consent read aloud with the 'Everyone here agreed' tick, start); nothing records before step 4. Resumed after a stop at three review rounds: the meeting panel no longer starts a meeting itself (it only joins one), and the meeting controller drops the checklist once its meeting ends, even with the page away.",
+  "agents": [
+    {
+      "name": "dev-320",
+      "model": "opus",
+      "tokens_total": 194398,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-320-r4",
+      "model": "opus",
+      "tokens_total": 198371,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 471,
+    "review_seconds": 296,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 4,
+    "ci": 1
+  },
+  "friction": [
+    "The story sat stopped for six days after three review rounds; both open must-fixes were symptoms of state owned by the wrong place (a panel that still started meetings, a view that alone noticed the meeting end)."
+  ],
+  "lessons_learned": [
+    "When a review round finds a race in async UI code, look for which component owns the state before guarding an await: both #320 fixes moved ownership rather than adding checks."
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/meeting/",
+      "what": "Each press of Start a meeting commits a session file at once, and Not now or ← Meeting leaves it behind: Earlier meetings then lists a meeting that never happened, and the next real meeting gets the wrong number.",
+      "why": "Needs a design decision: start the session later, or drop or hide an empty meeting ended before anything happened.",
+      "owner": "unowned — next harvest"
+    },
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/meeting/",
+      "what": "During step 1 the agent is sent 'present: <host>' as soon as it is ready, so it picks, claims and asks its first ticket from the host's subjects alone, before step 4; Up next can then list a different first ticket from the one the agent asks.",
+      "why": "The issue asks for the agent to be told who is here at step 1; when to send the first 'present:' needs a decision.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

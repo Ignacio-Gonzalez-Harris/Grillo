@@ -1,0 +1,68 @@
+{
+  "run_id": "Grillo-20261227-221844-10cd",
+  "issue": 320,
+  "title": "Four steps before a meeting: who is here, sound, read aloud, start",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 410,
+  "merged_at": "2026-12-27T22:32:27Z",
+  "merge_commit": "ec7a212dbde031e7821baa21d5a153e1820fe4c8",
+  "seam": "src/renderer/screens/meeting/get-ready/",
+  "story": "Start a meeting now opens four steps on the Meeting page: who is here, a sound check, the consent sentence read aloud with the tick 'Everyone here agreed', and the start. Nothing is recorded before step 4 and recording is impossible before the tick. Not now or ← Meeting ends the meeting and its agent and leaves no meeting running; a meeting that ends while the page is away ends the steps too, so the start page comes back. The meeting agent's tab panel no longer starts a meeting by itself; it joins the one the steps started.",
+  "checks": [
+    {
+      "key": "meeting-get-ready/four-steps",
+      "criterion": "After Start a meeting the page shows four steps, step 1 open; nothing is asked or recorded",
+      "steps": "Open a made-up project with members and sorted tickets; open Meeting; press Start a meeting",
+      "expected": "'Get ready for the meeting' with steps 1-4, step 1 open, the host ticked, the bar says 'Not recording · nothing is recorded before step 4'"
+    },
+    {
+      "key": "meeting-get-ready/ticket-counts",
+      "criterion": "Ticket counts follow the ticks; an invited member cannot be ticked",
+      "steps": "On step 1 tick and untick members; look at an invited, not joined member",
+      "expected": "The fit line changes with each tick; the invited member is greyed with 'Invited' and the reason"
+    },
+    {
+      "key": "meeting-get-ready/sound-step",
+      "criterion": "Step 2 shows source choice, microphone picker, live level and speech-to-text state with real sizes, Try again after a failure",
+      "steps": "Continue to Sound; speak; pick a microphone; switch to People on a call and back; with speech-to-text missing watch the download",
+      "expected": "Level bars move; picker only for the room; 'Getting speech-to-text ready · N of M MB'; on failure an error card with Try again"
+    },
+    {
+      "key": "meeting-get-ready/consent",
+      "criterion": "The sentence is word for word; Continue to Start stays off until the tick; public project shows warning and addition",
+      "steps": "Continue to Read aloud on a private and on a public project; try Continue to Start before ticking; tick Everyone here agreed",
+      "expected": "The exact sentence; Continue to Start disabled with 'Tick “Everyone here agreed” to go on.' until ticked; on public, the warning and 'This project is public, so anyone on the internet can read the transcript.'"
+    },
+    {
+      "key": "meeting-get-ready/begin-without-recording",
+      "criterion": "Begin without recording is offered while downloading, after a failed download, when someone does not agree, and in step 4, and records nothing",
+      "steps": "Press Begin without recording from each of those places",
+      "expected": "'Starting the meeting · Getting the meeting agent ready…', nothing recorded, then the agent's tab opens once ready"
+    },
+    {
+      "key": "meeting-get-ready/start-recording",
+      "criterion": "Start recording and begin records the chosen source after the tick",
+      "steps": "Walk all four steps, tick, press Start recording and begin",
+      "expected": "Recording starts, Starting view with heard lines and Up next, then the agent's tab with Record on"
+    },
+    {
+      "key": "meeting-get-ready/leave-ends-meeting",
+      "criterion": "Not now or ← Meeting, even right after step 1 shows, leaves no meeting running",
+      "steps": "Press Start a meeting; as soon as step 1 shows the members press Not now (again with ← Meeting); then open another project's Meeting page",
+      "expected": "'Ending the meeting' until done, then the start page with Start a meeting enabled; no 'a meeting is open in this project' bar anywhere; other projects can start a meeting"
+    },
+    {
+      "key": "meeting-get-ready/ended-while-away",
+      "criterion": "A meeting that ends while the Meeting page is away ends the steps",
+      "steps": "Press Start a meeting (optionally Continue to Sound and Begin without recording); open Tickets; stop the meeting agent from its chip (Close); open Meeting again",
+      "expected": "The start page with Start a meeting enabled, not 'Get ready' or 'Starting the meeting'"
+    },
+    {
+      "key": "meeting-get-ready/panel-joins-only",
+      "criterion": "A meeting agent's tab never starts a meeting itself",
+      "steps": "With no meeting running, open a meeting agent's tab if one is listed",
+      "expected": "'No meeting is running in this project. Start one from the Meeting page.' and Record off; no meeting appears on the Meeting page"
+    }
+  ],
+  "no_qa_reason": null
+}
