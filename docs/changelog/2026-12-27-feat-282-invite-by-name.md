@@ -1,0 +1,1 @@
+The New project People step lists teammates of the organisation by real name as you type, checks full GitHub names, suggests subjects, and where you may not invite collects the people to ask an admin for, with a message to copy.

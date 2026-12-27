@@ -420,10 +420,24 @@ opened with a project, this screen just starts the steps.
      such as "Use clinic-booking-app-2", which changes only the project's folder name on GitHub, never the name people
      see. Next waits until the name is free. If GitHub gives no answer, the step says so and lets you go on. A private
      project you cannot see can look free; creating the project then says it is taken.
-  2. **People.** Type a GitHub login and press Invite; invites are sent when the project is created. Set your own
-     role and subjects (pre-filled from the last project you joined, with a line saying so only when that project left
-     a role or subjects). Once a repository you cannot administer is chosen to connect, inviting is greyed out with the
-     reason, and the review says that the people listed will not be invited.
+  2. **People.** Two cards. **About you**: what you do and the subjects you can answer questions about, both optional,
+     filled in from your last project (the hint then says "Filled in from your last project, …"). Click a suggested
+     subject ("+ design") to add it; the suggestions are a short fixed list plus your last project's subjects, without
+     the ones you already have. **Invite teammates (optional)**: after two letters and a short pause, a list under the
+     field shows the people of the organisation the project will be kept under whose real name or GitHub name matches;
+     Enter or a click adds the marked one. Nobody outside that organisation is ever listed and all of GitHub is never
+     searched: anyone else is added by their GitHub name typed in full (under your own account that is the only way).
+     Several names go in at once with commas between them; Invite or Enter checks them on GitHub. A name GitHub does
+     not know stays in the field with "No GitHub account is called …" under it, and stops Next; a valid name left in the
+     field is added when Next is pressed. Each invited person shows with their real name, their GitHub name and "Will be
+     invited"; invites are sent when the project is created.
+     Where you may not invite (a project on GitHub you can change but not manage) the card becomes **People to ask
+     for**: the field stays live, the rows read "To ask for", and **Copy a message for an admin** copies a message that
+     names the people and the project. It names the owner of a personal-account project, and an organisation's admins
+     only when GitHub shows them to you; otherwise it asks "an admin of (project)". When GitHub did not answer whether you
+     may invite, the card says "Grillo could not check whether you may invite here" with one button, **Check again**.
+     Once the project is created, the people to ask for are kept in this laptop's settings under that project
+     (`peopleToAskFor`), so the People page can show them again; nobody is invited.
   3. **Where it is kept.** The usual place is filled in already, summed up on one card, so most people only press Next:
      on GitHub under the organisation of your last project (else your first organisation, else your own account), and
      private. If its folder name is taken, the card offers a free one. **Change where it is kept** unfolds the choices:
@@ -448,8 +462,8 @@ opened with a project, this screen just starts the steps.
      - **A public project** leads the page with a warning. The button reads **Create public project** and stays off, with
        its reason, until "I understand this project is public" is ticked; another owner, or another choice of who can
        see it, needs a new tick. **Make it private instead** opens step 3.
-     - The review also says when your access is read only, and when a login or a subject was typed but never added,
-       because neither stops the project and neither is kept. A public repository you connect shows its warning on
+     - The review also says when your access is read only, when the people listed will only be asked for, and when a
+       subject was typed but never added, because none of these stops the project. A public repository you connect shows its warning on
        the "Where it is kept" card, with no tick.
 - **The PRD sections of a new project.** The row on the review opens them as a numbered list to read; **Change the
   sections…** opens the editor, where nothing counts until **Save sections**.
