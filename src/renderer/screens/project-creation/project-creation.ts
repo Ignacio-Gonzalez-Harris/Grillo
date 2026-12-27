@@ -12,7 +12,7 @@ import type { GrilloApi } from '../../../shared/ipc';
 import type { IdentityFailure } from '../../../shared/tools';
 import { justCreatedNote, LANDING_SCREEN, NEW_PROJECT_SCREEN, PROJECT_SCREEN, SETTINGS_SCREEN } from '../../app/navigation';
 import type { ScreenParams, ShellContext } from '../../app/screens';
-import { actionRow, badge, button, pageTitle } from '../../theme/components';
+import { actionRow, button, pageTitle } from '../../theme/components';
 import type { OverlayHandle } from '../../theme/overlays';
 import { identityOf } from '../projects/read';
 import { sameLogin } from '../tickets/tickets-data';
@@ -20,9 +20,7 @@ import { resumeCreation, startCreation, type Creation } from './create';
 import { creatingPage, creatingWords, isFinished, isRunning, type CreatingActions, type CreatingPage, type CreatingSubject } from './creating-page';
 import {
   FORM_STEPS,
-  NO_REPOSITORY_PICKED,
   STEPS,
-  createsPublicProject,
   draftOf,
   firstBlockedPage,
   ideaReasons,
@@ -30,12 +28,14 @@ import {
   nameCheckDue,
   nameCheckOf,
   namesFieldShown,
+  needsPublicTick,
   newProjectForm,
   pageReason,
   placeOf,
   placeTaken,
   repositoryToConnect,
   withGitHubAnswers,
+  useWay,
   type AnswerPage,
   type FormStep,
   type GitHubAnswers,
@@ -43,21 +43,22 @@ import {
   type ProjectForm,
   type Step,
 } from './form';
-import { managersIn, matchingPeople, NOBODY_NAMED, peopleTyped, type Managers } from './invitees';
+import { matchingPeople, peopleTyped, type Managers } from './invitees';
 import { readLastMembership } from './membership';
 import { checkPlace, placeIdOf, takenPlace, type NameCheck } from './name-check';
 import { NAME_CONTROL, NAME_TAKEN_REASON, refreshNameStatus, type NameStep } from './name-status';
 import { notConnectedCard } from './not-connected';
+import { checkedPlace } from './place-check';
 import { createLabel, publicWarning, reviewList, reviewWords, TICK_FIRST, whatHappens } from './review-page';
 import { sectionsProblem } from './section-edits';
 import { SECTIONS_EDIT_WORDS, sectionsCard, sectionsEditor, sectionsWords, type SectionsDraft } from './sections-page';
 import { IDEA_WORDS, ideaCard } from './step-idea';
 import { NAMES_FIELD_ID, peopleCard, peopleWords } from './step-people';
-import { modeSwitch, whereCard, whereWords } from './step-where';
+import { whereCard, whereWords } from './step-where';
 import { isProject, isText, listOrError } from './store-lists';
 import { checkedStructure } from './structure';
 import { readUnstartedAgents, UNFINISHED_PARAM, unstartedAgentOf, type UnstartedAgent } from './unstarted';
-import { dropReason, el, messageOf, note, plainReason, stepTitle, type Content, type StepStrip } from './view';
+import { dropReason, el, messageOf, note, stepTitle, type Content, type StepStrip } from './view';
 import type { Drafts, WizardContext } from './wizard';
 
 export interface ProjectCreationDeps {
@@ -68,8 +69,6 @@ export interface ProjectCreationDeps {
   now?: () => Date;
 }
 
-type ConnectProblem = { repository: ProjectId } & ({ kind: 'grillo-project' } | { kind: 'refused'; message: string });
-
 /** The page of the guided steps on screen: one of the four steps, or the PRD sections, to read or to change. */
 type FormPage = Step | 'sections' | 'sections-edit';
 const isStep = (page: FormPage): page is Step => (STEPS as readonly FormPage[]).includes(page);
@@ -77,7 +76,6 @@ const isStep = (page: FormPage): page is Step => (STEPS as readonly FormPage[]).
 type View =
   | { name: 'loading'; text: string; steps?: true }
   | { name: 'form' }
-  | { name: 'problem'; problem: ConnectProblem }
   | { name: 'creating'; subject: CreatingSubject; page: CreatingPage };
 
 /** The steps that cannot be done without GitHub: choosing the place, and creating the project. */
@@ -102,7 +100,10 @@ interface KeptAnswers extends Answers {
   /** What GitHub offered last, for a question it does not answer the next time. */
   organisations: Organisation[];
   earlierProjects: Project[];
+  grilloProjects: GrilloProject[];
 }
+
+type GrilloProject = Pick<Project, 'id' | 'name'>;
 
 /** In memory only, so gone when Grillo closes; the next time the steps open they take it and go on from there. */
 let keptAnswers: KeptAnswers | null = null;
@@ -119,6 +120,15 @@ function isRepositoryAccess(value: unknown): value is RepositoryAccess {
 
 function isOrganisation(value: unknown): value is Organisation {
   return isText((value as { login?: unknown } | null)?.login);
+}
+
+/** A selector that finds this control again after a redraw; null for one that nothing tells apart from the others. */
+function focusSelector(control: HTMLElement): string | null {
+  const quoted = (value: string): string => `"${CSS.escape(value)}"`;
+  if (control.id !== '') return `#${CSS.escape(control.id)}`;
+  if (control instanceof HTMLInputElement && control.type === 'radio') return `input[name=${quoted(control.name)}][value=${quoted(control.value)}]`;
+  const label = control.getAttribute('aria-label');
+  return label === null ? null : `${control.tagName.toLowerCase()}[aria-label=${quoted(label)}]`;
 }
 
 export function mountProjectCreation(container: HTMLElement, params: ScreenParams, deps: ProjectCreationDeps): () => void {
@@ -155,13 +165,15 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   let ownersProblem: string | null = null;
   let repositories: RepositoryAccess[] | { error: string } = [];
   let earlierProjects: Project[] = [];
+  /** Every Grillo project the member has: such a project on GitHub cannot be picked for a new one. */
+  let grilloProjects: GrilloProject[] = [];
   let myLogin: string | null = null;
-  let drafts: Drafts = { invite: '', inviteError: null, domain: '', filesError: null };
+  let drafts: Drafts = { invite: '', inviteError: null, domain: '', filesError: null, address: '', addressError: null, addressOpen: false };
   /** The checks of typed GitHub names, one after the other; a press while one runs waits for it. */
   let nameChecks: Promise<void> = Promise.resolve();
   let pendingNameChecks = 0;
-  /** Who can add people to the repository to connect, as the store said, or null while it is being asked. */
-  let managersOf: { project: ProjectId; managers: Managers | null } | null = null;
+  /** Counts the checks of picked projects: only the answer to the last one asked is taken. */
+  let placeChecks = 0;
 
   function show(next: View): void {
     if (disposed) return;
@@ -279,7 +291,10 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     const orgsRead = orgs.status === 'fulfilled' && Array.isArray(orgs.value);
     if (orgsRead) organisations = orgs.value.filter(isOrganisation);
     repositories = listOrError(repositoryList, isRepositoryAccess);
-    if (projects.status === 'fulfilled' && Array.isArray(projects.value)) earlierProjects = startingPoints(projects.value);
+    if (projects.status === 'fulfilled' && Array.isArray(projects.value)) {
+      earlierProjects = startingPoints(projects.value);
+      grilloProjects = projects.value.filter(isProject).map(({ id, name }) => ({ id, name }));
+    }
     ownersProblem = null;
     if (orgs.status === 'rejected') ownersProblem = `Grillo could not list your organisations: ${messageOf(orgs.reason)}`;
     else if (own.status === 'rejected') ownersProblem = `Grillo could not read your GitHub account: ${messageOf(own.reason)}`;
@@ -293,7 +308,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   async function openForm(): Promise<void> {
     const kept = keptAnswers;
     keptAnswers = null;
-    if (kept !== null) ({ form, drafts, beforeChange, formPage, reviewSeen, organisations, earlierProjects } = kept);
+    if (kept !== null) ({ form, drafts, beforeChange, formPage, reviewSeen, organisations, earlierProjects, grilloProjects } = kept);
     // What GitHub said of the name before it was disconnected, if it said anything, is asked again.
     form.nameCheck = null;
     show({ name: 'loading', text: 'Loading your organisations…', steps: true });
@@ -349,7 +364,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
 
   /** Leaves for the Settings page; the steps open again where they were left, with every answer. */
   function openSettings(): void {
-    keptAnswers = { form, drafts, beforeChange, formPage, reviewSeen, organisations, earlierProjects };
+    keptAnswers = { form, drafts, beforeChange, formPage, reviewSeen, organisations, earlierProjects, grilloProjects };
     navigate(SETTINGS_SCREEN);
   }
 
@@ -475,20 +490,10 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     });
   }
 
-  /** Who can add people to the repository to connect; asks the store once per repository, and names nobody when it cannot say. */
+  /** Who can add people to the project to connect, as the check of the picked project found; null until it answered. */
   function managers(): Managers | null {
-    const repository = repositoryToConnect(form.connectTo);
-    if (repository === null) return null;
-    const project = placeIdOf(repository);
-    if (managersOf?.project.toLowerCase() === project.toLowerCase()) return managersOf.managers;
-    const asking: { project: ProjectId; managers: Managers | null } = { project, managers: null };
-    managersOf = asking;
-    void store.describePlace(project).then(managersIn, () => NOBODY_NAMED).then((found) => {
-      if (managersOf !== asking) return;
-      asking.managers = found;
-      redrawPeople();
-    });
-    return null;
+    const { access } = form;
+    return access.state === 'known' ? { people: access.place.managers, personal: access.place.personal } : null;
   }
 
   /** Goes on from this page unless something on it stops the member; a name nobody asked about yet is asked about first. */
@@ -519,11 +524,17 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   }
 
   function toReviewNow(): void {
-    // A repository typed in full and never checked: the review must still warn when it is public.
+    // A picked project whose check waited for GitHub to be connected again is checked now, or on the review itself;
+    // the button there stays stopped by it until the check said the project can be used.
     void askAccess();
     const page = firstBlockedPage(form);
-    if (page === null) goTo('review');
+    if (page === null || awaitsItsCheck(page)) goTo('review');
     else stopAt(page);
+  }
+
+  /** True when the only thing that stops this page is a picked project that was never checked, as while GitHub was not connected. */
+  function awaitsItsCheck(page: AnswerPage): boolean {
+    return page === 'where' && form.mode === 'connect' && form.access.state === 'unchecked' && repositoryToConnect(form.connectTo) !== null;
   }
 
   /** Next is stopped by this step's own problem and by nothing else. */
@@ -544,6 +555,8 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   function cancelChange(): void {
     if (beforeChange === null) return;
     form = { ...beforeChange.form, nameCheck: form.nameCheck };
+    // A check that was running then has no answer coming for this copy: it is asked again.
+    if (form.access.state === 'checking') form.access = { state: 'unchecked' };
     drafts = beforeChange.drafts;
     beforeChange = null;
     toReview();
@@ -575,42 +588,36 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     return due && notConnected === null ? checkAccess() : Promise.resolve();
   }
 
+  /**
+   * Checks the picked project on GitHub at once, in one question to the store. Only its row is busy: Back, Close, the
+   * search and the other rows stay live, and an answer about a project that is no longer the picked one is dropped.
+   */
   function checkAccess(): Promise<void> {
     const repository = repositoryToConnect(form.connectTo);
-    if (repository === null) {
-      stepReason = NO_REPOSITORY_PICKED;
-      draw();
-      return Promise.resolve();
-    }
-    const id = placeIdOf(repository);
-    return act(async () => {
-      form.access = { state: 'checking' };
-      draw();
-      try {
-        const permission: unknown = await store.viewerPermission(id);
-        // In doubt it counts as public, as the store counts it: a needless warning costs less than a missing one.
-        const isPublic = await store.isPublicRepository(id).then(
-          (answer: unknown) => answer !== false,
-          () => true,
-        );
-        form.access =
-          permission === 'admin' || permission === 'write' || permission === 'read'
-            ? { state: 'known', permission, isPublic }
-            : { state: 'unknown', message: 'Grillo could not read your access from the store.' };
-      } catch (error) {
-        form.access = { state: 'unknown', message: messageOf(error) };
-      }
+    if (repository === null) return Promise.resolve();
+    const project = placeIdOf(repository);
+    placeChecks += 1;
+    const asked = placeChecks;
+    form.access = { state: 'checking' };
+    drawKeepingFocus();
+    return checkedPlace(store, project).then((access) => {
+      if (disposed || asked !== placeChecks || form.connectTo.toLowerCase() !== project.toLowerCase()) return;
+      form.access = access;
+      drawKeepingFocus();
     });
   }
 
-  /** True when the repository already holds a Grillo project: one project per repository (PRD section 4.2). */
-  async function holdsProject(id: ProjectId): Promise<boolean> {
-    try {
-      checkedStructure(await store.getStructure(id), `the structure of ${id}`);
-      return true;
-    } catch {
-      return false;
-    }
+  /** Draws the form again with the keyboard where it was: an answer from GitHub may come while the member types. */
+  function drawKeepingFocus(): void {
+    if (disposed || view.name !== 'form') return;
+    const active = document.activeElement;
+    const selector = active instanceof HTMLElement && root.contains(active) ? focusSelector(active) : null;
+    const caret = active instanceof HTMLInputElement && active.type !== 'radio' ? active.selectionStart : null;
+    draw();
+    if (selector === null) return;
+    const again = root.querySelector<HTMLElement>(selector);
+    again?.focus();
+    if (again instanceof HTMLInputElement && caret !== null) again.setSelectionRange(caret, caret);
   }
 
   function create(): Promise<void> {
@@ -621,13 +628,6 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     }
     const draft = draftOf(form);
     return act(async () => {
-      if ('connectRepository' in draft.repository) {
-        const repository = placeIdOf(draft.repository.connectRepository);
-        if (await holdsProject(repository)) {
-          show({ name: 'problem', problem: { repository, kind: 'grillo-project' } });
-          return;
-        }
-      }
       const { projectName, repository } = draft;
       await runCreation({ creation: startCreation({ store, grillo, now: deps.now }, draft), projectName, repository });
     });
@@ -641,18 +641,13 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   }
 
   /** Runs what is not done yet, then opens the project; the page stays only to say who was not invited. */
-  async function goOnCreating({ creation, repository }: CreatingSubject): Promise<void> {
+  async function goOnCreating({ creation }: CreatingSubject): Promise<void> {
     await creation.run(() => {
       if (!disposed) draw();
     });
     if (disposed) return;
     const project = creation.project();
     if (project !== null && isFinished(creation) && creation.notInvited().length === 0) openCreated(creation, project);
-    const refusal = creation.steps[0].failure;
-    // A repository that cannot be used as it is has a page of its own; no answer from GitHub is only a step to try again.
-    if (refusal?.refused === true && repository !== null && 'connectRepository' in repository) {
-      show({ name: 'problem', problem: { repository: placeIdOf(repository.connectRepository), kind: 'refused', message: refusal.message } });
-    }
   }
 
   function openCreated(creation: Creation, project: ProjectId): void {
@@ -670,6 +665,8 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
       organisations,
       repositories,
       earlierProjects,
+      grilloProjects,
+      openProject,
       myLogin,
       drafts,
       redraw: draw,
@@ -711,6 +708,15 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     return notConnected !== null && NEED_GITHUB.has(page) ? notConnectedCard(notConnected, busy, openSettings) : null;
   }
 
+  /**
+   * Why Next stays off on this step, said under it; null while it is on. A taken name holds it, and so does a project on
+   * GitHub that is not picked, still being checked, or that cannot be used.
+   */
+  function nextHeldBy(step: FormStep): string | null {
+    if (showsName(step) && placeTaken(form)) return NAME_TAKEN_REASON;
+    return step === 'where' && form.mode === 'connect' ? pageReason(form, 'where') : null;
+  }
+
   function stepPage(step: FormStep): HTMLElement[] {
     const ctx = wizard();
     const words = { idea: IDEA_WORDS, people: peopleWords(form), where: whereWords(form) }[step];
@@ -727,13 +733,14 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     const nextButton = changing
       ? button('Back to review', { variant: 'primary', onClick: backToReview })
       : button('Next', { variant: 'primary', onClick: () => next(step) });
-    const heldReason = el('p', 'reason', [NAME_TAKEN_REASON]);
+    const heldReason = el('p', 'reason');
     heldReason.id = NEXT_REASON_ID;
     holdNext = () => {
-      const held = showsName(step) && placeTaken(form);
-      nextButton.disabled = busy || held;
-      heldReason.hidden = !held;
-      if (held) nextButton.setAttribute('aria-describedby', NEXT_REASON_ID);
+      const why = nextHeldBy(step);
+      nextButton.disabled = busy || why !== null;
+      heldReason.textContent = why;
+      heldReason.hidden = why === null;
+      if (why !== null) nextButton.setAttribute('aria-describedby', NEXT_REASON_ID);
       else nextButton.removeAttribute('aria-describedby');
     };
     holdNext();
@@ -756,8 +763,8 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     const ctx = wizard();
     const list = reviewList(ctx, (page) => (page === 'sections' ? goTo(page) : changeStep(page)));
     const createButton = button(createLabel(form), { variant: 'primary', disabled: busy, onClick: () => void create() });
-    const happens = form.mode === 'new' ? [whatHappens(form)] : [];
-    if (!createsPublicProject(form)) return [title, ...errorNote(), list, ...happens, actionRow([createButton], back)];
+    const happens = [whatHappens(form)];
+    if (!needsPublicTick(form)) return [title, ...errorNote(), list, ...happens, actionRow([createButton], back)];
 
     const tickFirst = el('p', 'reason', [TICK_FIRST]);
     tickFirst.id = CREATE_REASON_ID;
@@ -768,7 +775,8 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
       else createButton.setAttribute('aria-describedby', CREATE_REASON_ID);
     };
     holdCreate();
-    const warning = publicWarning(ctx, { onTick: holdCreate, makePrivate: () => changeStep('where') });
+    const wayOut = form.mode === 'connect' ? 'Pick another project instead' : 'Make it private instead';
+    const warning = publicWarning(ctx, { onTick: holdCreate, wayOut: { label: wayOut, onClick: () => changeStep('where') } });
     return [title, ...errorNote(), warning, list, ...happens, actionRow([createButton], back), tickFirst];
   }
 
@@ -814,8 +822,6 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
         return view.steps ? pageWords(formPage) : null;
       case 'creating':
         return creatingWords(view.subject).header;
-      case 'problem':
-        return pageWords('where');
       case 'form':
         return pageWords(formPage);
       default:
@@ -835,50 +841,6 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
       step: name === '' ? place : `${NEW_PROJECT} · ${place}`,
       onClose: closable ? toProjects : null,
     });
-  }
-
-  // ---------- Connect: repository problems ----------
-
-  function drawProblem(problem: ConnectProblem): HTMLElement[] {
-    const back = (mode: ProjectForm['mode']) => {
-      form.mode = mode;
-      formPage = 'where';
-      show({ name: 'form' });
-      if (mode === 'connect') void checkAccess();
-    };
-    const row =
-      problem.kind === 'grillo-project'
-        ? el('li', '', [
-            el('div', 'grow', [
-              el('div', 'row', [el('span', 'strong', [problem.repository]), badge('Already holds a Grillo project', 'info')]),
-              el('p', 'small muted m0', ['One Grillo project per repository. Open the one it holds instead.']),
-            ]),
-            button('Open it', { variant: 'primary', small: true, disabled: busy, onClick: () => void openProject(problem.repository) }),
-          ])
-        : el('li', '', [
-            el('div', 'grow', [
-              el('div', 'row', [el('span', 'strong', [problem.repository]), badge('Cannot connect', 'err')]),
-              el('p', 'small muted m0', [plainReason(problem.message)]),
-            ]),
-            button('Check again', { small: true, disabled: busy, onClick: () => back('connect') }),
-          ]);
-    return [
-      stepTitle(stripOf('where'), {
-        title: "This repository can't be used as it is",
-        lead: 'Your other answers are safe. Sort this out, or pick another repository.',
-      }),
-      el('div', 'card stack', [modeSwitch('connect', busy, back), el('ul', 'rows', [row])]),
-      ...errorNote(),
-      actionRow([
-        button('Pick another repository', {
-          disabled: busy,
-          onClick: () => {
-            form.mode = 'connect';
-            goTo('where');
-          },
-        }),
-      ]),
-    ];
   }
 
   // ---------- Creating ----------
@@ -905,7 +867,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
       },
       useExisting: () => {
         nameTaken();
-        form.mode = 'connect';
+        useWay(form, 'connect');
         goTo('where');
       },
       changePlace: () => {
@@ -948,8 +910,6 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
           return [el('p', 'muted', [current.text])];
         case 'form':
           return formPageParts();
-        case 'problem':
-          return drawProblem(current.problem);
       }
     })();
     root.replaceChildren(...parts);

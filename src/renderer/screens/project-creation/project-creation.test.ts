@@ -6,13 +6,16 @@ import { StoreError } from '../../../shared/store';
 import type { IdentityResult } from '../../../shared/tools';
 import { NEW_PROJECT_SCREEN } from '../../app/navigation';
 import {
+  ADDRESS,
   app,
   buttonNamed,
   changePlace,
+  checked,
   choice,
   click,
   describeProject,
   fillNewProject,
+  findByAddress,
   flush,
   FOLDER_NAME,
   IDEA,
@@ -22,7 +25,9 @@ import {
   openStep,
   PAGES,
   pageNow,
+  projectRow,
   PROJECT_NAME,
+  SEARCH,
   text,
   texts,
   THE_IDEA,
@@ -39,12 +44,12 @@ import * as screen from './index';
 import { PEOPLE_TO_ASK_FOR_KEY } from './ask-for';
 import { LAST_MEMBERSHIP_KEY } from './membership';
 
-const PUBLIC_WARNING = 'Public means anyone on the internet can read this project: its transcripts, answers and PRD. Comments from people who are not collaborators are never treated as answers.';
 const WHERE = 'Where it is kept';
 
 afterEach(() => {
   document.body.replaceChildren();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 /** The names in the sections editor on screen: the one of a new project, or the one of an existing project. */
@@ -55,12 +60,12 @@ const stepCard = (root: HTMLElement) => root.querySelector('.card') as HTMLEleme
 /** On People: the card of the teammates, to invite or to ask for. */
 const inviteCard = (root: HTMLElement) => root.querySelector('.invite-card') as HTMLElement;
 const value = (root: ParentNode, selector: string) => root.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)?.value;
-const SEARCH = 'input[aria-label="Search repositories"]';
+
 const INVITE_LOGIN = '#new-project-people-names';
 const SUBJECT = 'input[aria-label="Add a subject"]';
 const COVERS = 'input[aria-label^="What section"]';
 /** The way in that uses a project already on GitHub instead of making a new one. */
-const CONNECT = 'Connect an existing one';
+const CONNECT = 'A project that already exists on GitHub';
 
 /** The row of the review page that holds one step's answers, or the PRD sections. */
 const answersOf = (root: HTMLElement, page: string) =>
@@ -228,27 +233,137 @@ describe('project creation: a new repository', () => {
   });
 });
 
-describe('project creation: connecting an existing repository', () => {
-  async function connectForm(context: App, repository: string) {
-    await atWhere(context, CONNECT);
-    type(context.root, SEARCH, repository);
-  }
+describe('project creation: a project that already exists on GitHub', () => {
+  const seed: MemoryStoreOptions['seed'] = {
+    repositories: [
+      { repository: { owner: 'example-org', name: 'sample-repo-1' }, permission: 'write', issuesEnabled: true },
+      { repository: { owner: 'example-org', name: 'sample-repo-2' }, permission: 'admin', issuesEnabled: true },
+      { repository: { owner: 'example-org', name: 'other-repo' }, permission: 'read', issuesEnabled: true },
+    ],
+  };
+  const SAMPLE_1 = 'example-org/sample-repo-1';
+  const SAMPLE_2 = 'example-org/sample-repo-2';
+  const READ_ONLY = 'example-org/other-repo';
+  const PROBLEM_FREE = { personal: false, createdByGrillo: false, isPublic: false, archived: false, issuesEnabled: true, holdsProject: false, mainProtected: false };
+  const listed = (context: App) => atWhere(context, CONNECT);
+  const rows = (root: HTMLElement) => [...stepCard(root).querySelectorAll<HTMLElement>('.rows > li')];
+  /** The words a row says about itself; the badge of a problem card under it is not one of them. */
+  const badges = (row: Element | undefined) => texts([...(row?.querySelectorAll('.badge') ?? [])].filter((pill) => pill.closest('.row-detail') === null));
+  const rowWords = (root: HTMLElement) => rows(root).map((row) => [text(row.querySelector('strong')), badges(row).join(' + ')]);
+  const radioOf = (root: HTMLElement, address: string) => projectRow(root, address)?.querySelector<HTMLInputElement>('input[type="radio"]') ?? null;
+  const pick = (root: HTMLElement, address: string) => (radioOf(root, address) as HTMLInputElement).click();
+  const nextReason = (root: HTMLElement) => text(root.querySelector('#new-project-next-reason:not([hidden])'));
+  const addressDetails = (root: HTMLElement) => root.querySelector(ADDRESS)?.closest('details') as HTMLDetailsElement;
 
-  it('turns the invites into people to ask for once the repository gives no admin rights, invites nobody, keeps them in the settings, and still starts the agent', async () => {
+  it('lists every project with what can be done there in words, each a radio button, and narrows them as you search', async () => {
+    const context = app({ seed });
+    const { root } = context;
+    await listed(context);
+
+    expect(text(root.querySelector('.page-title h3'))).toBe('Which project on GitHub should Grillo use?');
+    expect(rowWords(root)).toEqual([
+      ['other-repo', 'Cannot be used · read-only'],
+      ['sample-repo-1', 'Can be used · you cannot invite here'],
+      ['sample-repo-2', 'Can be used'],
+    ]);
+    expect(rows(root).map((row) => text(row.querySelector('.muted')))).toEqual(['· example-org', '· example-org', '· example-org']);
+    const readOnly = radioOf(root, READ_ONLY) as HTMLInputElement;
+    expect([readOnly.disabled, radioOf(root, SAMPLE_1)?.disabled, radioOf(root, SAMPLE_2)?.disabled]).toEqual([true, false, false]);
+    expect(text(document.getElementById(readOnly.getAttribute('aria-describedby') ?? ''))).toBe(
+      'You can only read this project. Ask one of its admins for permission to change it.',
+    );
+    expect(buttonNamed(root, 'Next')?.disabled).toBe(true);
+    expect(nextReason(root)).toBe('Pick a project first.');
+
+    type(root, SEARCH, 'SAMPLE');
+    expect(rowWords(root).map(([name]) => name)).toEqual(['sample-repo-1', 'sample-repo-2']);
+    expect(document.activeElement).toBe(root.querySelector(SEARCH));
+
+    type(root, SEARCH, 'no-such-thing');
+    expect(rows(root)).toEqual([]);
+    expect(text(stepCard(root).querySelector('.empty h4'))).toBe('No project of yours on GitHub matches “no-such-thing”');
+    expect(text(stepCard(root).querySelector('.empty p'))).toBe(
+      'Check the spelling, or clear the search to see all 3 again. A project that belongs to someone else is found by its address, below.',
+    );
+    expect(addressDetails(root).open).toBe(true);
+
+    click(root, 'Clear search');
+    expect(rows(root)).toHaveLength(3);
+    expect(document.activeElement).toBe(root.querySelector(SEARCH));
+  });
+
+  it('checks a picked row at once: Checking… on that row only, Next off with its reason, and Back, Close, the search and the other rows stay live', async () => {
+    const context = app({ seed });
+    const { store, root, wizardHeader } = context;
+    await listed(context);
+    let refuse: (reason: Error) => void = () => undefined;
+    const place = vi.spyOn(store, 'describePlace').mockReturnValueOnce(new Promise((_resolve, reject) => (refuse = reject)));
+
+    pick(root, SAMPLE_1);
+    const row = () => projectRow(root, SAMPLE_1);
+    expect(badges(row())).toEqual(['Checking…']);
+    expect(row()?.querySelector('.badge.busy')).not.toBeNull();
+    expect(text(row()?.querySelector('[role="status"]'))).toBe(
+      'Grillo is checking what you may do in this project and whether it already holds a Grillo project.',
+    );
+    expect(document.activeElement).toBe(radioOf(root, SAMPLE_1));
+    expect(buttonNamed(root, 'Next')?.disabled).toBe(true);
+    expect(nextReason(root)).toBe('Grillo is still checking sample-repo-1. Wait a moment, or pick another project.');
+    expect(buttonNamed(root, 'Back')?.disabled).toBe(false);
+    expect(root.querySelector<HTMLInputElement>(SEARCH)?.disabled).toBe(false);
+    expect(radioOf(root, SAMPLE_2)?.disabled).toBe(false);
+    expect(wizardHeader()?.onClose).not.toBeNull();
+
+    refuse(new StoreError('backend', 'gh api repos/example-org/sample-repo-1 failed (HTTP 502)'));
+    await checked(root);
+    expect(badges(row())).toEqual(['Not checked']);
+    expect(text(row())).toContain('Grillo could not check this project on GitHub. gh api repos/example-org/sample-repo-1 failed (HTTP 502).');
+    expect(radioOf(root, SAMPLE_1)?.checked).toBe(true);
+    expect(nextReason(root)).toBe('Grillo could not check sample-repo-1. Check again, or pick another project.');
+
+    click(row() as HTMLElement, 'Check again');
+    await checked(root);
+    expect(badges(row())).toEqual(['Can be used · you cannot invite here']);
+    expect(buttonNamed(root, 'Next')?.disabled).toBe(false);
+    expect(place).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes only the answer about the project picked last', async () => {
+    const context = app({ seed });
+    const { store, root } = context;
+    await listed(context);
+    let answer: (value: unknown) => void = () => undefined;
+    vi.spyOn(store, 'describePlace').mockReturnValueOnce(new Promise((resolve) => (answer = resolve)) as never);
+
+    pick(root, SAMPLE_1);
+    pick(root, SAMPLE_2);
+    await checked(root);
+    answer({ ...PROBLEM_FREE, permission: 'read', createdAt: NOW.toISOString(), managers: [] });
+    await flush();
+
+    expect(radioOf(root, SAMPLE_2)?.checked).toBe(true);
+    expect(rowWords(root)).toEqual([
+      ['other-repo', 'Cannot be used · read-only'],
+      ['sample-repo-1', 'Can be used · you cannot invite here'],
+      ['sample-repo-2', 'Can be used'],
+    ]);
+    expect(buttonNamed(root, 'Next')?.disabled).toBe(false);
+  });
+
+  it('turns the invites into people to ask for once the project gives no admin rights, invites nobody, keeps them in the settings, and still starts the agent', async () => {
     const context = app();
     const { store, starts, root, settings } = context;
     const invited = vi.spyOn(store, 'addMember');
-    await connectForm(context, 'example-org/team-code');
     // Listed before the place was chosen, when nothing said yet that they could not be invited.
-    click(root, 'Create a new repository');
+    await atWhere(context);
     openStep(root, 'People');
     type(root, INVITE_LOGIN, 'ben-example');
     click(root, 'Invite');
     await walkTo(root, WHERE);
     useExisting(root);
 
-    click(root, 'Check access');
-    await until(() => root.querySelector('.badge.warn') !== null, 'the access check');
+    pick(root, 'example-org/team-code');
+    await checked(root);
     click(root, 'Back');
     const members = inviteCard(root);
     expect(text(members.querySelector('h3'))).toBe('People to ask for (optional)');
@@ -261,6 +376,7 @@ describe('project creation: connecting an existing repository', () => {
     await until(() => inviteCard(root).querySelectorAll('.rows > li').length === 3, 'the other people');
 
     await walkTo(root, 'Review');
+    expect(text(answersOf(root, WHERE))).not.toContain('Saving');
     click(root, 'Connect and start');
     await until(() => starts.length === 1, 'the grilling agent to start');
 
@@ -277,263 +393,329 @@ describe('project creation: connecting an existing repository', () => {
     expect(starts[0]).toMatchObject({ firstMessage: '/grillo-wayfinder .grillo/sources/S1.md', title: 'Interview · Sample project 1' });
   });
 
-  it('offers to open a repository that already holds a Grillo project instead of starting a second one', async () => {
-    const context = app();
-    const { store, starts, root, navigate } = context;
-    await store.createProject({ connectRepository: { owner: 'example-org', name: 'team-code' } });
-    await connectForm(context, 'example-org/team-code');
-    await walkTo(root, 'Review');
-
-    click(root, 'Connect and start');
-    await until(() => buttonNamed(root, 'Open it') !== undefined, 'the repository problem');
-
-    expect(text(root.querySelector('.rows .badge.info'))).toBe('Already holds a Grillo project');
-    expect(await store.listSources('example-org/team-code')).toEqual([]);
-    click(root, 'Open it');
-    await until(() => navigate.mock.calls.length > 0, 'the project to open');
-    expect(navigate).toHaveBeenCalledWith('home', { project: 'example-org/team-code' });
-    expect(starts).toEqual([]);
-  });
-
-  it('shows why a repository cannot be connected, with Check again', async () => {
-    const context = app({
-      seed: {
-        repositories: [
-          { repository: { owner: 'example-org', name: 'sample-repo-4' }, permission: 'admin', issuesEnabled: false },
-        ],
-      },
-    });
-    const { root } = context;
-    await connectForm(context, 'example-org/sample-repo-4');
-    await walkTo(root, 'Review');
-
-    click(root, 'Connect and start');
-    await until(() => root.querySelector('.badge.err') !== null, 'the repository problem');
-
-    expect(text(root.querySelector('.badge.err'))).toBe('Cannot connect');
-    expect(text(root.querySelector('.rows p'))).toContain('Issues are turned off in example-org/sample-repo-4');
-    click(root, 'Check again');
-    await until(() => pageNow(root) === WHERE && buttonNamed(root, 'Next')?.disabled === false, 'the form again');
-    openStep(root, 'Idea');
-    expect(value(root, THE_IDEA)).toBe(IDEA);
-  });
-});
-
-describe('project creation: the repository list', () => {
-  const seed: MemoryStoreOptions['seed'] = {
-    repositories: [
-      { repository: { owner: 'example-org', name: 'sample-repo-1' }, permission: 'write', issuesEnabled: true },
-      { repository: { owner: 'example-org', name: 'sample-repo-2' }, permission: 'admin', issuesEnabled: true },
-      { repository: { owner: 'example-org', name: 'other-repo' }, permission: 'read', issuesEnabled: true },
-    ],
-  };
-  const repositoryRows = (root: HTMLElement) => [...stepCard(root).querySelectorAll('.rows > li')];
-  const radio = (root: HTMLElement, label: string) =>
-    repositoryRows(root).find((row) => text(row.querySelector('label')) === label)?.querySelector<HTMLInputElement>('input[type="radio"]');
-  const listed = (context: App) => atWhere(context, CONNECT);
-
-  it('lists the member\'s repositories with their access, narrows them as you search, and keeps the search box focused', async () => {
-    const context = app({ seed });
-    const { root } = context;
-    await listed(context);
-
-    expect(repositoryRows(root).map((row) => [text(row.querySelector('label')), text(row.querySelector('.badge'))])).toEqual([
-      ['example-org/other-repo', 'Read access only'],
-      ['example-org/sample-repo-1', 'Write access'],
-      ['example-org/sample-repo-2', 'Admin access'],
-    ]);
-
-    type(root, SEARCH, 'SAMPLE');
-
-    expect(repositoryRows(root).map((row) => text(row.querySelector('label')))).toEqual(['example-org/sample-repo-1', 'example-org/sample-repo-2']);
-    expect(document.activeElement).toBe(root.querySelector(SEARCH));
-
-    type(root, SEARCH, 'no-such-thing');
-    expect(repositoryRows(root)).toEqual([]);
-    expect(text(stepCard(root))).toContain('No repository of yours matches this search.');
-  });
-
-  describe('a public repository', () => {
-    const OPEN = 'example-org/open-repo';
-    const openSeed: MemoryStoreOptions['seed'] = {
-      repositories: [...(seed?.repositories ?? []), { repository: { owner: 'example-org', name: 'open-repo' }, permission: 'write', issuesEnabled: true, isPublic: true }],
-    };
-    const warningOn = (part: Element | null) => [...(part?.querySelectorAll('.note.warn') ?? [])].map(text);
-
-    it('warns on "Where it is kept" and on the review when it is picked, and takes the warning away for a private one', async () => {
-      const context = app({ seed: openSeed });
-      const { root } = context;
-      await listed(context);
-      expect(warningOn(stepCard(root))).toEqual([]);
-
-      (radio(root, OPEN) as HTMLInputElement).click();
-      expect(warningOn(stepCard(root))).toEqual([PUBLIC_WARNING]);
-
-      await walkTo(root, 'Review');
-      expect(warningOn(root.querySelector('.review'))).toEqual([PUBLIC_WARNING]);
-
-      root.querySelector<HTMLButtonElement>('[aria-label="Change where it is kept"]')?.click();
-      (radio(root, 'example-org/sample-repo-1') as HTMLInputElement).click();
-      expect(warningOn(stepCard(root))).toEqual([]);
-      click(root, 'Back to review');
-      expect(warningOn(root.querySelector('.review'))).toEqual([]);
-    });
-
-    it('warns once Check access has read a public repository typed in full, and says nothing of a private one', async () => {
-      const context = app({ seed: openSeed });
-      const { root, store } = context;
-      vi.spyOn(store, 'listRepositories').mockResolvedValue([]);
-      await listed(context);
-
-      type(root, SEARCH, 'example-org/sample-repo-1');
-      click(root, 'Check access');
-      await until(() => root.querySelector('.rows .badge.warn') !== null, 'the access check');
-      expect(warningOn(stepCard(root))).toEqual([]);
-
-      type(root, SEARCH, OPEN);
-      expect(warningOn(stepCard(root))).toEqual([]);
-      click(root, 'Check access');
-      await until(() => warningOn(stepCard(root)).length > 0, 'the warning');
-      expect(warningOn(stepCard(root))).toEqual([PUBLIC_WARNING]);
-    });
-
-    it('still warns on the review page when a repository typed in full was never checked', async () => {
-      const context = app({ seed: openSeed });
-      const { root, store } = context;
-      vi.spyOn(store, 'listRepositories').mockResolvedValue([]);
-      await listed(context);
-
-      type(root, SEARCH, OPEN);
-      await walkTo(root, 'Review');
-
-      await until(() => warningOn(root.querySelector('.review')).length > 0, 'the warning');
-      expect(warningOn(root.querySelector('.review'))).toEqual([PUBLIC_WARNING]);
-    });
-
-    it('warns when GitHub says the access but cannot say whether the repository is public', async () => {
-      const context = app({ seed: openSeed });
-      const { root, store } = context;
-      vi.spyOn(store, 'listRepositories').mockResolvedValue([]);
-      vi.spyOn(store, 'isPublicRepository').mockRejectedValue(new Error('GitHub did not answer'));
-      await listed(context);
-
-      type(root, SEARCH, 'example-org/sample-repo-1');
-      click(root, 'Check access');
-      await until(() => root.querySelector('.rows .badge.warn') !== null, 'the access check');
-      expect(warningOn(stepCard(root))).toEqual([PUBLIC_WARNING]);
-
-      await walkTo(root, 'Review');
-      expect(warningOn(root.querySelector('.review'))).toEqual([PUBLIC_WARNING]);
-    });
-  });
-
-  it('picking a repository selects it with no Check access: an admin may invite, and connecting uses that repository', async () => {
+  it('picking a project an admin may invite in selects it, and connecting uses that project', async () => {
     const context = app({ seed });
     const { store, starts, root } = context;
     await listed(context);
 
-    (radio(root, 'example-org/sample-repo-2') as HTMLInputElement).click();
+    pick(root, SAMPLE_2);
+    await checked(root);
 
-    expect(radio(root, 'example-org/sample-repo-2')?.checked).toBe(true);
-    expect(radio(root, 'example-org/sample-repo-1')?.checked).toBe(false);
-    expect(repositoryRows(root)[2].classList.contains('selected')).toBe(true);
+    expect(radioOf(root, SAMPLE_2)?.checked).toBe(true);
+    expect(radioOf(root, SAMPLE_1)?.checked).toBe(false);
+    expect(projectRow(root, SAMPLE_2)?.classList.contains('selected')).toBe(true);
     click(root, 'Back');
     expect(root.querySelector<HTMLInputElement>(INVITE_LOGIN)?.disabled).toBe(false);
 
     await walkTo(root, 'Review');
     click(root, 'Connect and start');
     await until(() => starts.length === 1, 'the grilling agent to start');
-    expect((await store.getProject('example-org/sample-repo-2')).id).toBe('example-org/sample-repo-2');
+    expect((await store.getProject(SAMPLE_2)).id).toBe(SAMPLE_2);
   });
 
-  it('Check access says Checking… on the picked row, then Access not known with the reason when GitHub gives no answer', async () => {
-    const context = app({ seed });
+  it('shows a project that holds a Grillo project already with Open it, never as one to pick, and opens it', async () => {
+    const context = app();
+    const { store, starts, root, navigate } = context;
+    await store.createProject({ connectRepository: { owner: 'example-org', name: 'team-code' }, projectName: 'Sample team project' });
+    await listed(context);
+
+    const row = projectRow(root, 'example-org/team-code') as HTMLElement;
+    expect(row.querySelector('input[type="radio"]')).toBeNull();
+    expect(badges(row)).toEqual(['Grillo project']);
+    expect(text(row.querySelector('.full'))).toBe('This is already your Grillo project Sample team project, so it cannot be picked for a new one.Open it');
+
+    click(row, 'Open it');
+    await until(() => navigate.mock.calls.length > 0, 'the project to open');
+    expect(navigate).toHaveBeenCalledWith('home', { project: 'example-org/team-code' });
+    expect(await store.listSources('example-org/team-code')).toEqual([]);
+    expect(starts).toEqual([]);
+  });
+
+  it('finds a Grillo project in a picked one, offers Open it and Copy my idea text, and holds Next', async () => {
+    const copied = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: copied } });
+    const context = app();
+    const { store, root } = context;
+    await store.createProject({ connectRepository: { owner: 'example-org', name: 'team-code' } });
+    // Not one of the member's own projects, so the list cannot tell before the check.
+    vi.spyOn(store, 'listProjects').mockResolvedValue([]);
+    await listed(context);
+
+    pick(root, 'example-org/team-code');
+    await checked(root);
+
+    const row = projectRow(root, 'example-org/team-code') as HTMLElement;
+    expect(badges(row)).toEqual(['Grillo project']);
+    expect(text(row.querySelector('.full .fill'))).toBe(
+      'This already holds a Grillo project. Open it to carry on there; the idea you typed here will not be added to it.',
+    );
+    expect(nextReason(root)).toBe('Pick a project that can be used first.');
+    click(row, 'Copy my idea text');
+    expect(copied).toHaveBeenCalledWith(IDEA);
+    expect(buttonNamed(row, 'Open it')).toBeDefined();
+  });
+
+  it('shows one error card with Check again and folded technical details where Issues are switched off, and every answer is kept', async () => {
+    const context = app({
+      seed: {
+        repositories: [
+          {
+            repository: { owner: 'example-org', name: 'sample-repo-4' },
+            permission: 'write',
+            issuesEnabled: false,
+            admins: [{ login: 'dana-example', name: 'Dana Example' }],
+          },
+        ],
+      },
+    });
     const { store, root } = context;
     await listed(context);
-    (radio(root, 'example-org/sample-repo-1') as HTMLInputElement).click();
-    let refuse: (reason: Error) => void = () => undefined;
-    vi.spyOn(store, 'viewerPermission').mockReturnValue(new Promise((_resolve, reject) => (refuse = reject)));
 
-    click(root, 'Check access');
-    await until(() => text(repositoryRows(root)[1].querySelector('.badge')) === 'Checking…', 'the check to run');
-    expect(buttonNamed(root, 'Check access')?.disabled).toBe(true);
-    expect(radio(root, 'example-org/sample-repo-1')?.disabled).toBe(true);
+    pick(root, 'example-org/sample-repo-4');
+    await checked(root);
 
-    refuse(new Error('GitHub did not answer'));
-    await until(() => text(repositoryRows(root)[1].querySelector('.badge')) === 'Access not known', 'the check to end');
-    expect(text(repositoryRows(root)[1].querySelector('p'))).toBe('GitHub did not answer');
-    expect(radio(root, 'example-org/sample-repo-1')?.checked).toBe(true);
-    click(root, 'Back');
-    expect(text(inviteCard(root))).toContain('Grillo could not check whether you may invite here.GitHub did not answer');
-    expect(texts(inviteCard(root).querySelectorAll('button'))).toEqual(['Check again']);
-    expect(inviteCard(root).querySelector(INVITE_LOGIN)).toBeNull();
+    const row = projectRow(root, 'example-org/sample-repo-4') as HTMLElement;
+    expect(badges(row)).toEqual(['Cannot be used yet']);
+    const cards = row.querySelectorAll('.error-card');
+    expect(cards).toHaveLength(1);
+    expect(cards[0].getAttribute('role')).toBe('alert');
+    expect(text(cards[0].querySelector('.error-title'))).toBe('ProblemGrillo cannot use sample-repo-4 yet: a GitHub feature it needs is switched off there.');
+    expect(text(cards[0].querySelectorAll('p')[1])).toBe(
+      'Grillo keeps its tickets with GitHub’s “Issues” feature. An admin of sample-repo-4, such as Dana Example, can switch it on in its settings on GitHub. Then check again, or pick another project.',
+    );
+    const details = cards[0].querySelector<HTMLDetailsElement>('details.tech') as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(text(details.querySelector('pre'))).toContain('GitHub says Issues are switched off in example-org/sample-repo-4.');
+    expect(buttonNamed(root, 'Next')?.disabled).toBe(true);
+    expect(nextReason(root)).toBe('Pick a project that can be used first.');
+
+    // Switched on since: Check again asks GitHub once more.
+    const describe = store.describePlace.bind(store);
+    vi.spyOn(store, 'describePlace').mockImplementationOnce(async (id) => ({ ...(await describe(id)), issuesEnabled: true }));
+    click(cards[0] as HTMLElement, 'Check again');
+    await checked(root);
+    expect(badges(projectRow(root, 'example-org/sample-repo-4'))).toEqual(['Can be used · you cannot invite here']);
+    expect(buttonNamed(root, 'Next')?.disabled).toBe(false);
+    openStep(root, 'Idea');
+    expect(value(root, THE_IDEA)).toBe(IDEA);
+  });
+
+  it('says on the row and on the review that saves may have to wait for approval where the main branch is protected', async () => {
+    const PROTECTED = 'example-org/protected-repo';
+    const context = app({
+      seed: {
+        repositories: [
+          {
+            repository: { owner: 'example-org', name: 'protected-repo' },
+            permission: 'write',
+            issuesEnabled: true,
+            mainProtected: true,
+            admins: [{ login: 'dana-example', name: 'Dana Example' }],
+          },
+        ],
+      },
+    });
+    const { root } = context;
+    await listed(context);
+
+    pick(root, PROTECTED);
+    await checked(root);
+
+    const row = projectRow(root, PROTECTED) as HTMLElement;
+    expect(text(row.querySelector('.row-detail .note.warn'))).toBe(
+      'Grillo saves here may have to wait for someone’s approval on GitHub. This project has a rule on its main branch, so an answer or a new member may not be live until someone approves it. A new place avoids this.',
+    );
+    expect(text(row.querySelector('.row-detail > p'))).toBe(
+      'You can change this project but not manage it, so you cannot invite people here yourself. On the People step Grillo gives you a message for its admin, Dana Example.',
+    );
+    expect(radioOf(root, PROTECTED)?.getAttribute('aria-describedby')).toBe(row.querySelector('.row-detail')?.id);
+
+    await walkTo(root, 'Review');
+    expect(text(root.querySelector('.page-title h3'))).toBe('Check and start');
+    expect(text(root.querySelector('.page-title .sub'))).toBe('Nothing is added to protected-repo until you press Connect and start. Change anything that is not right.');
+    const where = text(answersOf(root, WHERE));
+    expect(where).toContain('Kept inprotected-repo, a project that already exists on GitHub under example-org.');
+    expect(where).toContain('Who can see itPrivate The people who are in protected-repo today.');
+    expect(where).toContain('SavingMay need approval Grillo saves here may have to wait for someone’s approval on GitHub.');
+    expect(text(root.querySelector('.note ol.steps li'))).toBe(
+      'Grillo adds its own items and one folder to protected-repo. Nothing already there is changed. The first save may have to wait for approval on GitHub, like later ones.',
+    );
+    expect(text(answersOf(root, 'People'))).toContain('InvitedNobody: inviting needs admin rights');
+    expect(buttonNamed(root, 'Connect and start')).toBeDefined();
   });
 
   it.each([
-    ['picking a row', (root: HTMLElement) => (radio(root, 'example-org/sample-repo-1') as HTMLInputElement).click()],
-    ['typing a repository in full', (root: HTMLElement) => type(root, SEARCH, 'example-org/sample-repo-1')],
-  ])('takes the "pick a repository" note away on %s', async (_case, choose) => {
-    const context = app({ seed });
+    ['an organisation project whose admin GitHub returned', { owner: 'example-org', admins: [{ login: 'dana-example', name: 'Dana Example' }] }, 'its admin, Dana Example'],
+    ['an organisation project whose admins GitHub did not return', { owner: 'example-org', admins: [] }, 'an admin of example-org/shared-notes'],
+    ['a personal-account project', { owner: 'ben-example', admins: [] }, 'its owner, Ben Example'],
+  ])('names who to ask on the row of %s only as the store answered', async (_case, { owner, admins }, who) => {
+    const address = `${owner}/shared-notes`;
+    const context = app({ seed: { repositories: [{ repository: { owner, name: 'shared-notes' }, permission: 'write', issuesEnabled: true, admins }] } });
     const { root } = context;
     await listed(context);
-    click(root, 'Check access');
-    await flush();
-    expect(text(root.querySelector('.note.err'))).toContain('Pick the repository to connect');
 
-    choose(root);
+    pick(root, address);
+    await checked(root);
 
-    expect(root.querySelector('.note.err')).toBeNull();
+    expect(text(projectRow(root, address)?.querySelector('.row-detail > p'))).toBe(
+      `You can change this project but not manage it, so you cannot invite people here yourself. On the People step Grillo gives you a message for ${who}.`,
+    );
   });
 
-  it('keeps the picked repository while a search hides it, and says it cannot be connected when read access is all there is', async () => {
+  describe('a public project', () => {
+    const OPEN = 'example-org/open-repo';
+    const openSeed: MemoryStoreOptions['seed'] = {
+      repositories: [...(seed?.repositories ?? []), { repository: { owner: 'example-org', name: 'open-repo' }, permission: 'write', issuesEnabled: true, isPublic: true }],
+    };
+    const banner = (root: HTMLElement) => root.querySelector('.banner.warn[role="alert"]');
+
+    it('shows the warning of a new public project, and the review holds Connect public project and start until the box is ticked', async () => {
+      const context = app({ seed: openSeed });
+      const { root, starts } = context;
+      await listed(context);
+      expect(badges(projectRow(root, OPEN))).toEqual(['Public', 'Can be used · you cannot invite here']);
+      expect(banner(root)).toBeNull();
+
+      pick(root, OPEN);
+      await checked(root);
+      expect(text(banner(stepCard(root)))).toContain(
+        'Anyone on the internet will be able to read this project: every meeting transcript, every answer and the PRD. You confirm this once more on the review.',
+      );
+
+      await walkTo(root, 'Review');
+      expect(text(banner(root))).toContain('Anyone on the internet will be able to read this project');
+      expect(text(answersOf(root, WHERE))).toContain('Who can see itPublic Anyone on the internet.');
+      const connect = () => buttonNamed(root, 'Connect public project and start') as HTMLButtonElement;
+      expect(connect().disabled).toBe(true);
+      expect(text(document.getElementById(connect().getAttribute('aria-describedby') ?? ''))).toBe('Tick “I understand this project is public” first.');
+
+      // Another project is another question: the tick does not carry over to it, nor back.
+      click(root, 'Pick another project instead');
+      pick(root, SAMPLE_1);
+      await checked(root);
+      expect(banner(root)).toBeNull();
+      click(root, 'Back to review');
+      expect(buttonNamed(root, 'Connect and start')?.disabled).toBe(false);
+      expect(tickPublic(root)).toBeNull();
+
+      openStep(root, WHERE);
+      pick(root, OPEN);
+      await checked(root);
+      click(root, 'Back to review');
+      expect(connect().disabled).toBe(true);
+      tickPublic(root).click();
+      expect(connect().disabled).toBe(false);
+      connect().click();
+      await until(() => starts.length === 1, 'the grilling agent to start');
+    });
+
+    it('asks for its own tick after one was given for a new public project', async () => {
+      const context = app({ seed: openSeed });
+      const { root } = context;
+      await listed(context);
+      pick(root, OPEN);
+      await checked(root);
+      click(root, '← Create a new place instead');
+      choice(root, KEEP_UNDER, 'ada-example').click();
+      choice(root, WHO_CAN_SEE, 'Public').click();
+      await walkTo(root, 'Review');
+      tickPublic(root).click();
+      expect(buttonNamed(root, 'Create public project')?.disabled).toBe(false);
+
+      // The project on GitHub picked before is still the picked one, and its tick is a question of its own.
+      click(root, 'Make it private instead');
+      click(root, 'Use a project that already exists on GitHub…');
+      expect(radioOf(root, OPEN)?.checked).toBe(true);
+      click(root, 'Back to review');
+
+      expect(tickPublic(root).checked).toBe(false);
+      expect(buttonNamed(root, 'Connect public project and start')?.disabled).toBe(true);
+    });
+
+    it('warns of a public project found by its address, and says nothing of a private one', async () => {
+      const context = app({ seed: openSeed });
+      const { root, store } = context;
+      vi.spyOn(store, 'listRepositories').mockResolvedValue([]);
+      await listed(context);
+
+      findByAddress(root, SAMPLE_1);
+      await checked(root);
+      expect(banner(root)).toBeNull();
+
+      findByAddress(root, OPEN);
+      await checked(root);
+      expect(text(banner(root))).toContain('Anyone on the internet will be able to read this project');
+    });
+  });
+
+  it('finds a project by its address, and says how to type one when the address is not one', async () => {
+    const context = app({ seed });
+    const { store, root } = context;
+    await listed(context);
+    const describe = store.describePlace.bind(store);
+    vi.spyOn(store, 'describePlace').mockImplementation(async (id) =>
+      id === 'example-org/not-listed' ? { ...PROBLEM_FREE, permission: 'admin', createdAt: NOW.toISOString(), managers: [] } : describe(id),
+    );
+    expect(text(addressDetails(root).querySelector('summary'))).toBe('Not in the list? Enter its address');
+    expect(addressDetails(root).open).toBe(false);
+
+    findByAddress(root, 'example-org/not-listed');
+    await checked(root);
+    expect(badges(projectRow(root, 'example-org/not-listed'))).toEqual(['Can be used']);
+    expect(radioOf(root, 'example-org/not-listed')?.checked).toBe(true);
+    expect(buttonNamed(root, 'Next')?.disabled).toBe(false);
+
+    findByAddress(root, 'example-org/');
+    const address = root.querySelector(ADDRESS) as HTMLInputElement;
+    expect(address.getAttribute('aria-invalid')).toBe('true');
+    expect(text(document.getElementById(address.getAttribute('aria-describedby') ?? ''))).toBe(
+      'Type the address as owner/name, for example example-org/booking-notes.',
+    );
+    expect(radioOf(root, 'example-org/not-listed')?.checked).toBe(true);
+
+    findByAddress(root, 'example-org/missing');
+    await checked(root);
+    expect(badges(projectRow(root, 'example-org/missing'))).toEqual(['Not checked']);
+    expect(text(projectRow(root, 'example-org/missing'))).toContain('GitHub has no project example-org/missing that you can reach. Check the address, or pick another project.');
+  });
+
+  it('keeps the picked project while a search hides it, and holds Next on one found read-only by its address', async () => {
     const context = app({ seed });
     const { root } = context;
     await listed(context);
 
-    (radio(root, 'example-org/other-repo') as HTMLInputElement).click();
-    expect(text(repositoryRows(root)[0])).toContain('Connecting needs write access.');
+    pick(root, SAMPLE_1);
+    await checked(root);
+    type(root, SEARCH, 'sample-repo-2');
+    expect(rowWords(root).map(([name]) => name)).toEqual(['sample-repo-2', 'sample-repo-1']);
 
-    type(root, SEARCH, 'sample');
-    expect(repositoryRows(root).map((row) => text(row.querySelector('.strong')))).toContain('example-org/other-repo');
+    findByAddress(root, READ_ONLY);
+    await checked(root);
+    const row = projectRow(root, READ_ONLY) as HTMLElement;
+    expect(badges(row)).toEqual(['Cannot be used · read-only']);
+    expect(text(row.querySelector('.reason'))).toBe('You can only read this project. Ask one of its admins for permission to change it.');
+    expect(nextReason(root)).toBe('Pick a project that can be used first.');
     click(root, 'Back');
     expect(text(inviteCard(root))).toContain('You cannot invite people to other-repo yourself: you can only read that project.');
   });
 
-  it('checks a repository typed in full that the list does not hold, and drops it when the typing no longer names one', async () => {
-    const context = app({ seed });
-    const { root } = context;
-    await listed(context);
-    vi.spyOn(context.store, 'viewerPermission').mockResolvedValue('admin');
-
-    type(root, SEARCH, 'example-org/not-listed');
-    click(root, 'Check access');
-    await until(() => root.querySelector('.rows .badge.ok') !== null, 'the access check');
-    expect(text(repositoryRows(root)[0])).toBe('example-org/not-listedAdmin access');
-
-    type(root, SEARCH, 'example-org/');
-    expect(repositoryRows(root).map((row) => text(row.querySelector('.strong')))).not.toContain('example-org/not-listed');
-    click(root, 'Next');
-    await flush();
-    expect(text(root.querySelector('.note.err'))).toContain('Pick the repository to connect');
-  });
-
-  it('says so when the list cannot be read, and a repository can still be typed in full', async () => {
+  it('says so when the list cannot be read, and a project can still be found by its address', async () => {
     const context = app({ seed });
     const { store, root } = context;
     vi.spyOn(store, 'listRepositories').mockRejectedValue(new Error('gh is signed out'));
     await listed(context);
 
     expect(text(stepCard(root).querySelector('.note.warn'))).toBe(
-      'Grillo could not list your repositories: gh is signed out. Type the repository in full as owner/repository instead.',
+      'Grillo could not list your projects on GitHub: gh is signed out. Enter the address of the one you want below.',
     );
+    expect(addressDetails(root).open).toBe(true);
 
-    type(root, SEARCH, 'example-org/sample-repo-1');
-    click(root, 'Check access');
-    await until(() => root.querySelector('.rows .badge.warn') !== null, 'the access check');
-    expect(text(root.querySelector('.rows .badge.warn'))).toBe('Write access');
+    findByAddress(root, SAMPLE_1);
+    await checked(root);
+    expect(badges(projectRow(root, SAMPLE_1))).toEqual(['Can be used · you cannot invite here']);
   });
 
-  it('ignores list entries it cannot read, and asks for a repository when Check access has none to check', async () => {
+  it('ignores list entries it cannot read, and holds Next until a project is picked', async () => {
     const context = app({ seed });
     const { store, root } = context;
     vi.spyOn(store, 'listRepositories').mockResolvedValue([
@@ -544,27 +726,44 @@ describe('project creation: the repository list', () => {
     ] as never);
     await listed(context);
 
-    expect(repositoryRows(root).map((row) => text(row.querySelector('label')))).toEqual(['example-org/sample-repo-2']);
-
-    click(root, 'Check access');
-    await flush();
-    expect(text(root.querySelector('.note.err'))).toContain('Pick the repository to connect');
+    expect(rowWords(root)).toEqual([['sample-repo-2', 'Can be used']]);
+    expect(nextReason(root)).toBe('Pick a project first.');
   });
-});
 
-describe('project creation: the demo path in the in-memory store', () => {
-  it('Check access on the seeded repository shows its real access level', async () => {
+  it.each([
+    ['a description with no access', { ...PROBLEM_FREE, createdAt: NOW.toISOString(), managers: [] }],
+    ['a description whose flags are not true or false', { ...PROBLEM_FREE, permission: 'write', issuesEnabled: 'yes', createdAt: NOW.toISOString(), managers: [] }],
+    ['a description with no list of managers', { ...PROBLEM_FREE, permission: 'write', createdAt: NOW.toISOString(), managers: null }],
+    ['no description at all', null],
+  ])('counts %s as a check that did not answer, never as a project that can be used', async (_case, answer) => {
+    const context = app({ seed });
+    const { store, root } = context;
+    await listed(context);
+    vi.spyOn(store, 'describePlace').mockResolvedValueOnce(answer as never);
+
+    pick(root, SAMPLE_1);
+    await checked(root);
+
+    expect(badges(projectRow(root, SAMPLE_1))).toEqual(['Not checked']);
+    expect(text(projectRow(root, SAMPLE_1))).toContain('Grillo could not read what GitHub said about this project.');
+    expect(buttonNamed(root, 'Next')?.disabled).toBe(true);
+  });
+
+  it('shows the real access of the seeded projects in the in-memory store', async () => {
     const context = app();
     const { root } = context;
-    await atWhere(context, CONNECT);
+    await listed(context);
 
-    type(root, SEARCH, 'example-org/team-code');
-    click(root, 'Check access');
-    await flush();
-    await until(() => root.querySelector('.rows > li.selected') !== null, 'the access check');
-
-    expect(text(root.querySelector('.rows > li.selected .badge'))).toBe('Write access');
-    expect(root.textContent).not.toContain('Access not known');
+    expect(rowWords(root)).toEqual([
+      ['company-handbook', 'Cannot be used · read-only'],
+      ['open-code', 'Public + Can be used · you cannot invite here'],
+      ['team-code', 'Can be used · you cannot invite here'],
+      ['team-docs', 'Can be used'],
+    ]);
+    pick(root, 'example-org/team-code');
+    await checked(root);
+    expect(badges(projectRow(root, 'example-org/team-code'))).toEqual(['Can be used · you cannot invite here']);
+    expect(root.textContent).not.toContain('Not checked');
   });
 });
 
@@ -845,10 +1044,13 @@ describe('project creation: the guided steps', () => {
     [CONNECT, 'Connect and start'],
   ] as const;
 
-  /** Fills every step in on the way to the review; on "Connect an existing one" a repository is chosen. */
+  /** Fills every step in on the way to the review; for a project that already exists on GitHub, one is found by its address and checked. */
   async function toReview(context: App, way: (typeof WAYS_IN)[number][0] = 'New project'): Promise<void> {
     await atWhere(context, way === CONNECT ? CONNECT : undefined);
-    if (way === CONNECT) type(context.root, SEARCH, 'example-org/team-docs');
+    if (way === CONNECT) {
+      findByAddress(context.root, 'example-org/team-docs');
+      await checked(context.root);
+    }
     await walkTo(context.root, 'Review');
   }
 
@@ -879,14 +1081,28 @@ describe('project creation: the guided steps', () => {
     expect(navigate).toHaveBeenCalledWith('projects');
   });
 
-  it('says Grillo found no repository when the member can reach none, and why when the organisations cannot be read', async () => {
+  it('offers a new place, with every answer kept, when the member can reach no project on GitHub, and says why the organisations cannot be read', async () => {
     const context = app({ seed: { repositories: [] } });
     const { store, root } = context;
     vi.spyOn(store, 'listOrganisations').mockRejectedValue(new Error('gh is signed out'));
     await atWhere(context, CONNECT);
 
-    expect(text(stepCard(root))).toContain('Grillo found no repository of yours.');
+    const empty = stepCard(root).querySelector('.empty') as HTMLElement;
+    expect(empty.getAttribute('role')).toBe('status');
+    expect(text(empty.querySelector('h4'))).toBe('You have no project on GitHub that Grillo can use');
+    expect(text(empty.querySelector('p'))).toBe(
+      'Grillo found none that you may change. It can create a new place for Sample project 1 instead; your idea and your people are kept.',
+    );
+    expect(root.querySelector(SEARCH)).toBeNull();
+    expect(text(root.querySelector(ADDRESS)?.closest('details')?.querySelector('summary'))).toBe('Know the address of one? Enter it');
     expect(text(root.querySelector('.note.err'))).toBe('Grillo could not list your organisations: gh is signed out');
+    expect(document.activeElement).toBe(buttonNamed(empty, 'Create a new place instead'));
+
+    click(empty, 'Create a new place instead');
+    expect(root.querySelector(FOLDER_NAME)).not.toBeNull();
+    openStep(root, 'Idea');
+    expect(value(root, THE_IDEA)).toBe(IDEA);
+    expect(value(root, PROJECT_NAME)).toBe('Sample project 1');
   });
 
   it.each([
@@ -916,7 +1132,7 @@ describe('project creation: the guided steps', () => {
 
     useExisting(root);
     expect(root.textContent).toContain(why);
-    expect(text(stepCard(root))).toContain('Grillo could not list your repositories: gh is signed out');
+    expect(text(stepCard(root))).toContain('Grillo could not list your projects on GitHub: gh is signed out');
   });
 
   it.each(WAYS_IN)('%s walks Idea, People, Where it is kept and Review in that order, the strip and the header saying which step it is', async (way) => {
@@ -928,7 +1144,8 @@ describe('project creation: the guided steps', () => {
       await walkTo(root, page);
       if (page === WHERE && way === CONNECT) {
         useExisting(root);
-        type(root, SEARCH, 'example-org/team-docs');
+        findByAddress(root, 'example-org/team-docs');
+        await checked(root);
       }
       seen.push({ strip: texts(root.querySelectorAll('.stepper li')), step: wizardHeader()?.step });
     }
@@ -1098,14 +1315,16 @@ describe('project creation: the guided steps', () => {
     expect(details()).toBe(`${reason}\nProject: example-org/sample-project-1`);
   });
 
-  it('keeps what was typed for each way in when the switch on "Where it is kept" changes it', async () => {
+  it('keeps what was typed for each way in when "Where it is kept" goes from one to the other', async () => {
     const context = app();
     const { root } = context;
     await atWhere(context);
     changePlace(root);
     type(root, FOLDER_NAME, 'my-own-name');
     useExisting(root);
-    type(root, SEARCH, 'example-org/team-docs');
+    type(root, SEARCH, 'team');
+    projectRow(root, 'example-org/team-docs')?.querySelector<HTMLInputElement>('input[type="radio"]')?.click();
+    await checked(root);
     await walkTo(root, 'Review');
     openSections(root);
     removeSection(root, 0);
@@ -1113,10 +1332,11 @@ describe('project creation: the guided steps', () => {
     expect(sections).toHaveLength(12);
     click(root, 'Save sections');
     openStep(root, WHERE);
-    click(root, 'Create a new repository');
+    click(root, '← Create a new place instead');
     expect(value(root, FOLDER_NAME)).toBe('my-own-name');
     useExisting(root);
-    expect(value(root, SEARCH)).toBe('example-org/team-docs');
+    expect(value(root, SEARCH)).toBe('team');
+    expect(projectRow(root, 'example-org/team-docs')?.querySelector<HTMLInputElement>('input[type="radio"]')?.checked).toBe(true);
     click(root, 'Back to review');
     expect(text(answersOf(root, 'Idea'))).toContain('Sample project 1');
     openSections(root);
@@ -1207,10 +1427,10 @@ describe('project creation: the guided steps', () => {
       'somebody listed',
       ['ben-example'],
       'To ask forBen Example (ben-example)',
-      ['Inviting needs admin rights on example-org/company-handbook, so nobody is invited. Grillo keeps the people to ask for with the project on this laptop.'],
+      ['Inviting needs admin rights on example-org/team-code, so nobody is invited. Grillo keeps the people to ask for with the project on this laptop.'],
     ],
     ['nobody listed', [], 'InvitedNobody: inviting needs admin rights', []],
-  ])('on the review of a connection with %s names the access, says why nobody is invited, and warns of read access', async (_case, listed, people, warnings) => {
+  ])('on the review of a connection with %s says where it is kept, who can see it, and why nobody is invited', async (_case, listed, people, warnings) => {
     const { root, open } = app();
     await open();
     describeProject(root);
@@ -1221,12 +1441,13 @@ describe('project creation: the guided steps', () => {
     }
     await walkTo(root, WHERE);
     useExisting(root);
-    type(root, SEARCH, 'example-org/company-handbook');
+    findByAddress(root, 'example-org/team-code');
+    await checked(root);
     await walkTo(root, 'Review');
 
-    expect(text(answersOf(root, WHERE))).toContain('example-org/company-handbook');
-    expect(text(answersOf(root, WHERE).querySelector('.badge'))).toBe('Read access only');
-    expect(text(answersOf(root, WHERE).querySelector('.reason'))).toContain('Connecting needs write access.');
+    expect(text(answersOf(root, WHERE))).toBe(
+      'Where it is keptKept inteam-code, a project that already exists on GitHub under example-org.Who can see itPrivate The people who are in team-code today.Change',
+    );
     expect(text(answersOf(root, 'People'))).toContain(people);
     expect(texts(answersOf(root, 'People').querySelectorAll('.note.warn'))).toEqual(warnings);
     expect(buttonNamed(root, 'Connect and start')).toBeDefined();
@@ -1274,9 +1495,9 @@ describe('project creation: the guided steps', () => {
   });
 
   it.each([
-    ['already holds a Grillo project', 'Open it'],
-    ['has issues turned off', 'Check again'],
-  ])('offers Pick another repository, with every answer kept, when the repository %s', async (problem, action) => {
+    ['already holds a Grillo project', 'example-org/sample-repo-3', 'Open it', 'This already holds a Grillo project.'],
+    ['has issues turned off', 'example-org/sample-repo-4', 'Check again', 'As an admin of sample-repo-4, you can switch it on in its settings on GitHub.'],
+  ])('stops on "Where it is kept" before the review, with the problem on the row and every answer kept, when the project %s', async (_problem, address, action, words) => {
     const seed: MemoryStoreOptions['seed'] = {
       repositories: [
         { repository: { owner: 'example-org', name: 'sample-repo-3' }, permission: 'write', issuesEnabled: true },
@@ -1286,15 +1507,14 @@ describe('project creation: the guided steps', () => {
     const context = app({ seed });
     const { store, root } = context;
     await store.createProject({ connectRepository: { owner: 'example-org', name: 'sample-repo-3' } });
+    vi.spyOn(store, 'listProjects').mockResolvedValue([]);
     await atWhere(context, CONNECT);
-    type(root, SEARCH, problem === 'has issues turned off' ? 'example-org/sample-repo-4' : 'example-org/sample-repo-3');
-    await walkTo(root, 'Review');
+    findByAddress(root, address);
+    await checked(root);
 
-    click(root, 'Connect and start');
-    await until(() => buttonNamed(root, action) !== undefined, 'the repository problem');
-    expect(pageNow(root)).toBe(WHERE);
-
-    click(root, 'Pick another repository');
+    expect(buttonNamed(projectRow(root, address) as HTMLElement, action)).toBeDefined();
+    expect(text(projectRow(root, address))).toContain(words);
+    click(root, 'Next');
     expect(pageNow(root)).toBe(WHERE);
     expect(root.querySelector(SEARCH)).not.toBeNull();
     openStep(root, 'Idea');
@@ -2158,24 +2378,27 @@ describe('project creation: GitHub is not connected', () => {
     expect(whereRow(root).includes('GitHub no longer offers you ada-example')).toBe(owner !== 'ada-example');
   });
 
-  it('says nothing yet of who can be invited while GitHub is asked for the access', async () => {
+  it('says nothing yet of who can be invited while GitHub is asked about the picked project', async () => {
     const { root, store } = await atPeople(CONNECTED);
     type(root, INVITE_LOGIN, 'ben-example');
     click(root, 'Invite');
     await walkTo(root, WHERE);
     useExisting(root);
-    type(root, SEARCH, 'example-org/not-listed');
-    let allow: (access: 'admin') => void = () => undefined;
-    vi.spyOn(store, 'viewerPermission').mockReturnValue(new Promise((resolve) => (allow = resolve)));
-    click(root, 'Next');
+    const describe = store.describePlace.bind(store);
+    let allow: () => void = () => undefined;
+    vi.spyOn(store, 'describePlace').mockReturnValueOnce(
+      new Promise((resolve) => (allow = () => resolve(describe('example-org/team-docs').then((place) => ({ ...place, permission: 'admin' as const }))))),
+    );
+    findByAddress(root, 'example-org/not-listed');
+    click(root, 'Back');
 
-    expect(pageNow(root)).toBe('Review');
-    expect(whereRow(root)).toContain('Your accessChecking…');
-    expect(text(answersOf(root, 'People'))).toContain('InvitedChecking…');
+    expect(pageNow(root)).toBe('People');
+    expect(text(inviteCard(root))).toContain('Grillo is checking whether you may invite here…');
     expect(root.textContent).not.toContain('will not be invited');
 
-    allow('admin');
-    await until(() => whereRow(root).includes('Admin access'), 'the access');
+    allow();
+    await until(() => text(inviteCard(root)).includes('Will be invited'), 'the check');
+    await walkTo(root, 'Review');
     expect(text(answersOf(root, 'People'))).toContain('InvitedBen Example (ben-example)');
   });
 
@@ -2206,30 +2429,34 @@ describe('project creation: GitHub is not connected', () => {
         click(root, 'Back to review');
       },
     ],
-  ])('asks again for the access to a repository typed in full, on the review, once connected again %s', async (_case, reconnect) => {
+  ])('checks the picked project again, on the review, once connected again %s', async (_case, reconnect) => {
     const OPEN = 'example-org/open-repo';
     const steps = await atPeople(CONNECTED, {
       seed: { repositories: [{ repository: { owner: 'example-org', name: 'open-repo' }, permission: 'admin', issuesEnabled: true, isPublic: true }] },
     });
     const { root, store, starts, connect } = steps;
-    // The member's own list does not hold it, so only a question about this one repository says the access.
+    // The member's own list does not hold it, so only the check of this one project says what may be done there.
     vi.spyOn(store, 'listRepositories').mockResolvedValue([]);
+    const asked = vi.spyOn(store, 'describePlace');
     type(root, INVITE_LOGIN, 'ben-example');
     click(root, 'Invite');
     await walkTo(root, WHERE);
     useExisting(root);
-    type(root, SEARCH, OPEN);
+    findByAddress(root, OPEN);
+    await checked(root);
     connect(SIGNED_OUT);
     await walkTo(root, 'Review');
     await until(() => card(root) !== null && root.querySelector<HTMLButtonElement>('.stepper button')?.disabled === false, 'the card');
 
     await reconnect(steps);
-    await until(() => text(answersOf(root, WHERE)?.querySelector('.badge')) === 'Admin access', 'the access');
+    await until(() => whereRow(root).includes('Who can see itPublic Anyone on the internet.'), 'the check again');
 
-    expect(text(answersOf(root, WHERE).querySelector('.note.warn'))).toBe(PUBLIC_WARNING);
+    expect(asked).toHaveBeenCalledTimes(2);
+    expect(text(root.querySelector('.banner.warn[role="alert"]'))).toContain('Anyone on the internet will be able to read this project');
     expect(text(answersOf(root, 'People'))).toContain('InvitedBen Example (ben-example)');
     expect(texts(answersOf(root, 'People').querySelectorAll('.note.warn'))).toEqual([]);
-    click(root, 'Connect and start');
+    tickPublic(root).click();
+    click(root, 'Connect public project and start');
     await until(() => starts.length === 1, 'the grilling agent to start');
     expect((await store.listMembers(OPEN)).map(({ login }) => login)).toContain('ben-example');
   });

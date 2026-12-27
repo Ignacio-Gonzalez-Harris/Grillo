@@ -2,7 +2,7 @@
  * What the pages of the guided steps share: the state they read and the few actions they call back. Each page builds
  * its elements from a fresh copy of this on every redraw; `form` and `drafts` are the live objects they edit.
  */
-import type { Login, Organisation, Person, Project, RepositoryAccess } from '../../../main/store/types';
+import type { Login, Organisation, Person, Project, ProjectId, RepositoryAccess } from '../../../main/store/types';
 import type { IdeaField, IdeaReasons, ProjectForm } from './form';
 import type { Managers } from './invitees';
 
@@ -13,6 +13,11 @@ export interface Drafts {
   domain: string;
   /** Why the files picked last were not all added; null when they were. */
   filesError: string | null;
+  /** The address of a project on GitHub typed under "Not in the list? Enter its address", and why Find could not use it. */
+  address: string;
+  addressError: string | null;
+  /** True once the member opened the address field themselves. */
+  addressOpen: boolean;
 }
 
 export interface WizardContext {
@@ -26,6 +31,10 @@ export interface WizardContext {
   organisations: Organisation[];
   repositories: RepositoryAccess[] | { error: string };
   earlierProjects: Project[];
+  /** Every Grillo project the member has, by GitHub address and the name people know it by. */
+  grilloProjects: Array<Pick<Project, 'id' | 'name'>>;
+  /** Opens a Grillo project the member already has, instead of making a new one in its place. */
+  openProject(project: ProjectId): Promise<void>;
   myLogin: Login | null;
   drafts: Drafts;
   redraw(): void;
@@ -49,6 +58,6 @@ export interface WizardContext {
   addPerson(person: Person): void;
   /** True while GitHub is asked about the names typed in the people field. */
   checkingNames: boolean;
-  /** Who can add people to the project to connect, once the store said; null while it has not. Asks it when nobody has. */
+  /** Who can add people to the project to connect, from the check of the picked project; null until that check answered. */
   managers(): Managers | null;
 }

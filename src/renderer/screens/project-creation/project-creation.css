@@ -21,12 +21,6 @@
 /* Starts wide, so beside a long domain tag it wraps to a line of its own instead of being squeezed to nothing. */
 .project-creation .domain-input { flex: 1 1 var(--size-side-column); min-width: 0; }
 
-/* ---------- New repository / Connect an existing one ---------- */
-.project-creation .seg { display: inline-flex; justify-self: start; flex-wrap: wrap; padding: var(--space-0); gap: var(--space-0); border-radius: var(--radius-pill); background: var(--color-disabled-fill); }
-.project-creation .seg button { font: inherit; border: 0; background: none; padding: var(--space-1) var(--space-4); border-radius: var(--radius-pill); color: var(--color-text-muted); cursor: pointer; min-height: var(--size-switch-height); }
-.project-creation .seg button[aria-pressed="true"] { background: var(--color-glass-fill-strong-fallback); color: var(--color-text); font-weight: var(--font-weight-strong); box-shadow: 0 var(--border-width) var(--space-1) var(--color-glass-shadow); }
-.project-creation .seg button:disabled { color: var(--color-text-disabled); cursor: not-allowed; }
-
 /* ---------- Domain tags ---------- */
 .project-creation .tag { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-0) var(--space-2); border-radius: var(--radius-pill); font-size: var(--font-size-s); font-weight: var(--font-weight-regular); color: var(--color-text); overflow-wrap: anywhere; }
 .project-creation .tag.d1 { background: var(--color-tag-1); }
@@ -83,6 +77,12 @@
 /* The answer about the folder name goes on in the line of its hint; only the note about a taken name is a block. */
 .project-creation .folder-status { display: inline; }
 .project-creation .folder-status > .note { margin-top: var(--space-3); }
+/* A row of the list of projects on GitHub: what Grillo says about the row sits under it, full width. */
+.project-creation .rows:not(.review) > li { align-items: center; }
+.project-creation .rows > li > .row-detail { flex-basis: 100%; display: grid; gap: var(--space-2); }
+.project-creation .rows > li.unusable .check { color: var(--color-text-muted); cursor: not-allowed; }
+.project-creation details > summary { cursor: pointer; }
+.project-creation details[open] > summary { margin-bottom: var(--space-2); }
 .project-creation .banner summary { cursor: pointer; font-weight: var(--font-weight-strong); }
 .project-creation .banner details[open] > summary { margin-bottom: var(--space-2); }
 

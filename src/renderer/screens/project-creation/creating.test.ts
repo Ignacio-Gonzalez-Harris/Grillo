@@ -5,16 +5,19 @@ import type { Member } from '../../../main/store/types';
 import { StoreError } from '../../../shared/store';
 import {
   app,
+  checked,
   buttonNamed,
   click,
   describeProject,
   fillNewProject,
+  findByAddress,
   flush,
   IDEA,
   onFirstStep,
   openStep,
   pageNow,
   PROJECT_NAME,
+  SEARCH,
   text,
   texts,
   THE_IDEA,
@@ -162,7 +165,7 @@ describe('creating a project: the name was taken in the meantime', () => {
     click(root, 'use the project that exists instead');
 
     expect(pageNow(root)).toBe('Where it is kept');
-    expect(root.querySelector('input[aria-label="Search repositories"]')).not.toBeNull();
+    expect(root.querySelector(SEARCH)).not.toBeNull();
     openStep(root, 'Idea');
     expect(root.querySelector<HTMLTextAreaElement>(THE_IDEA)?.value).toBe(IDEA);
   });
@@ -239,7 +242,7 @@ describe('creating a project: GitHub never answered the try, and the name exists
     click(root, 'use a project that already exists on GitHub');
 
     expect(pageNow(root)).toBe('Where it is kept');
-    expect(root.querySelector('input[aria-label="Search repositories"]')).not.toBeNull();
+    expect(root.querySelector(SEARCH)).not.toBeNull();
   });
 });
 
@@ -413,7 +416,8 @@ describe('creating a project: a failure that may pass', () => {
     await fillNewProject(root);
     openStep(root, 'Where it is kept');
     useExisting(root);
-    type(root, 'input[aria-label="Search repositories"]', 'example-org/team-docs');
+    findByAddress(root, 'example-org/team-docs');
+    await checked(root);
     click(root, 'Back to review');
     vi.spyOn(store, 'createProject').mockRejectedValueOnce(noAnswer());
     click(root, 'Connect and start');

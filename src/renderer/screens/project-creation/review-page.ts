@@ -1,5 +1,5 @@
 /**
- * Step 4, Review (prototype states `review` and `review-public`): each step's answers and the PRD sections, with a way
+ * Step 4, Review (prototype states `review`, `review-public` and `review-existing`): each step's answers and the PRD sections, with a way
  * back to change them, and what pressing the button will do. It reads the same facts the draft is made from, so what
  * it lists is what gets created. A public project leads the page with its warning and the tick that opens the button.
  */
@@ -18,16 +18,7 @@ import {
 } from './form';
 import { listedPeople } from './invitees';
 import { sectionsSummary } from './sections-page';
-import {
-  ACCESS_BADGES,
-  lostOwnerNote,
-  ORGANISATION_MEANS,
-  OWN_ACCOUNT_MEANS,
-  PRIVATE_MEANS,
-  PUBLIC_WARNING,
-  publicMeans,
-  READ_ACCESS_HINT,
-} from './step-where';
+import { lostOwnerNote, ORGANISATION_MEANS, OWN_ACCOUNT_MEANS, PRIVATE_MEANS, publicMeans } from './step-where';
 import type { WizardContext } from './wizard';
 import { answerList, el, note, tag, type Answer, type Content, type PageWords } from './view';
 
@@ -37,35 +28,28 @@ interface StepAnswers {
   extra: HTMLElement[];
 }
 
-function accessAnswer(ctx: WizardContext): Content {
-  const { access } = ctx.form;
-  switch (access.state) {
-    case 'known':
-      return ACCESS_BADGES[access.permission]();
-    case 'checking':
-      return 'Checking…';
-    case 'unknown':
-      return 'Not known';
-    default:
-      return 'Not checked yet';
+/** True once the check of the picked project found a protection rule on its main branch: saves may wait for approval. */
+const savesMayWait = ({ access }: ProjectForm): boolean => access.state === 'known' && access.place.mainProtected;
+
+/** The project on GitHub to use: where it is, who can see it, and how saves reach it, as its check found. */
+function existingAnswers({ form }: WizardContext): StepAnswers {
+  const repository = repositoryToConnect(form.connectTo);
+  const name = repository?.name ?? form.connectTo;
+  const rows: Answer[] = [['Kept in', `${name}, a project that already exists on GitHub under ${repository?.owner ?? ''}.`]];
+  if (form.access.state === 'checking' || form.access.state === 'unchecked') rows.push(['Who can see it', 'Checking…']);
+  else if (form.access.state === 'known') {
+    const open = connectsPublicRepository(form);
+    rows.push(['Who can see it', el('span', '', open ? [badge('Public', 'warn'), ' Anyone on the internet.'] : [badge('Private', 'info'), ` The people who are in ${name} today.`])]);
   }
+  if (savesMayWait(form)) {
+    rows.push(['Saving', el('span', '', [badge('May need approval', 'warn'), ' Grillo saves here may have to wait for someone’s approval on GitHub.'])]);
+  }
+  return { rows, extra: [] };
 }
 
 function whereAnswers(ctx: WizardContext): StepAnswers {
   const { form } = ctx;
-  if (form.mode === 'connect') {
-    const repository = repositoryToConnect(form.connectTo);
-    return {
-      rows: [
-        ['Repository', repository ? `${repository.owner}/${repository.name}` : ''],
-        ['Your access', accessAnswer(ctx)],
-      ],
-      extra: [
-        ...(form.access.state === 'known' && form.access.permission === 'read' ? [el('p', 'reason m0', [READ_ACCESS_HINT])] : []),
-        ...(connectsPublicRepository(form) ? [note(PUBLIC_WARNING, 'warn')] : []),
-      ],
-    };
-  }
+  if (form.mode === 'connect') return existingAnswers(ctx);
   const keptUnder = ownedByMember(form) ? `on GitHub, your own account. ${OWN_ACCOUNT_MEANS}` : `on GitHub. ${ORGANISATION_MEANS}`;
   const whoSees = createsPublicProject(form) ? [badge('Public', 'warn'), ' Anyone on the internet.'] : [badge('Private', 'info'), ` ${PRIVATE_MEANS}`];
   return {
@@ -139,13 +123,16 @@ function ideaAnswers(ctx: WizardContext): StepAnswers {
 
 /** What the button at the bottom says. */
 export function createLabel(form: ProjectForm): string {
-  if (form.mode === 'connect') return 'Connect and start';
+  if (form.mode === 'connect') return connectsPublicRepository(form) ? 'Connect public project and start' : 'Connect and start';
   return createsPublicProject(form) ? 'Create public project' : 'Create project';
 }
 
 export function reviewWords(form: ProjectForm): PageWords {
   const press = `press ${createLabel(form)}`;
-  if (form.mode === 'connect') return { title: 'Does this look right?', lead: `Nothing has been created yet. Check your answers, then ${press}.` };
+  if (form.mode === 'connect') {
+    const name = repositoryToConnect(form.connectTo)?.name ?? form.connectTo;
+    return { title: 'Check and start', lead: `Nothing is added to ${name} until you ${press}. Change anything that is not right.` };
+  }
   return { title: 'Check and create', lead: `Nothing is created until you ${press}. Change anything that is not right.` };
 }
 
@@ -176,8 +163,14 @@ export function reviewList(ctx: WizardContext, change: (page: AnswerPage) => voi
 const UNDERSTOOD = 'I understand this project is public';
 export const TICK_FIRST = `Tick “${UNDERSTOOD}” first.`;
 
-/** The warning that leads the review of a public project, with the tick the button waits for. */
-export function publicWarning({ form, busy }: WizardContext, { onTick, makePrivate }: { onTick: () => void; makePrivate: () => void }): HTMLElement {
+/**
+ * The warning that leads the review of a public project, new or already on GitHub, with the tick the button waits for
+ * and the way out: making a new one private, or picking another project.
+ */
+export function publicWarning(
+  { form, busy }: WizardContext,
+  { onTick, wayOut }: { onTick: () => void; wayOut: { label: string; onClick: () => void } },
+): HTMLElement {
   const tick = el('input', '');
   tick.type = 'checkbox';
   tick.checked = form.publicUnderstood;
@@ -189,7 +182,7 @@ export function publicWarning({ form, busy }: WizardContext, { onTick, makePriva
   const band = banner({
     tone: 'warn',
     message: publicMeans(),
-    actions: [button('Make it private instead', { small: true, disabled: busy, onClick: makePrivate })],
+    actions: [button(wayOut.label, { small: true, disabled: busy, onClick: wayOut.onClick })],
   });
   band.setAttribute('role', 'alert');
   band.querySelector('.fill')?.append(el('label', 'check', [tick, UNDERSTOOD]));
@@ -198,13 +191,18 @@ export function publicWarning({ form, busy }: WizardContext, { onTick, makePriva
 
 /** What GitHub gets, and who hears of it. */
 function creates(form: ProjectForm): string {
+  if (form.mode === 'connect') {
+    const name = repositoryToConnect(form.connectTo)?.name ?? form.connectTo;
+    const wait = savesMayWait(form) ? ' The first save may have to wait for approval on GitHub, like later ones.' : '';
+    return `Grillo adds its own items and one folder to ${name}. Nothing already there is changed.${wait}`;
+  }
   const project = 'Grillo creates the project on GitHub';
   const open = createsPublicProject(form) ? ', open for anyone to read' : '';
   if (form.invites.length === 0) return `${project}${open}. Nobody is invited yet.`;
   return `${project}${open && `${open},`} and invites ${listedPeople(form.invites)}. GitHub sends ${form.invites.length === 1 ? 'them' : 'each of them'} an email.`;
 }
 
-/** What pressing the button will do, in order, for a new project. */
+/** What pressing the button will do, in order, for a new project or one already on GitHub. */
 export function whatHappens(form: ProjectForm): HTMLElement {
   return el('div', 'note', [
     el('h4', '', [`What happens when you press ${createLabel(form)}`]),

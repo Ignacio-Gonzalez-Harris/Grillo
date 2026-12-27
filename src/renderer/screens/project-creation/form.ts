@@ -25,12 +25,25 @@ export const STEP_NAMES: Record<Step, string> = { idea: 'Idea', people: 'People'
 export type AnswerPage = FormStep | 'sections';
 const ANSWER_PAGES: readonly AnswerPage[] = [...FORM_STEPS, 'sections'];
 
-/** What Grillo knows of the member's access to the repository to connect. */
+/** What the check of a picked project on GitHub found besides the access: what stops Grillo there, and who manages it. */
+export interface PlaceFindings {
+  /** True when a person's own account owns it: its owner is the one who manages it. */
+  personal: boolean;
+  issuesEnabled: boolean;
+  archived: boolean;
+  holdsProject: boolean;
+  /** GitHub says the main branch has a protection rule: saves may have to wait for approval, never certainly. */
+  mainProtected: boolean;
+  /** Who manages it, as the store said: the owner of a personal-account project, the admins GitHub returned, or nobody. */
+  managers: Person[];
+}
+
+/** What Grillo knows of the project on GitHub to connect: checked the moment it is picked. */
 export type Access =
   | { state: 'unchecked' }
   | { state: 'checking' }
-  | { state: 'known'; permission: Permission; isPublic: boolean }
-  | { state: 'unknown'; message: string };
+  | { state: 'known'; permission: Permission; isPublic: boolean; place: PlaceFindings }
+  | { state: 'unknown'; message: string; notFound: boolean };
 
 /** The value of "Start from" that means Grillo's shipped default. */
 export const DEFAULT_SECTIONS_CHOICE = 'default';
@@ -157,7 +170,7 @@ function ownerAfter(form: ProjectForm, { organisations, ownAccount }: GitHubAnsw
 
 /**
  * The same answers after GitHub was asked again, which may be under another account by now. What was known of a place or
- * of an access is asked afresh.
+ * of a picked project is asked afresh.
  */
 export function withGitHubAnswers(form: ProjectForm, answers: GitHubAnswers): ProjectForm {
   const place = ownerAfter(form, answers);
@@ -167,11 +180,12 @@ export function withGitHubAnswers(form: ProjectForm, answers: GitHubAnswers): Pr
     publicUnderstood: form.publicUnderstood && place.organisation === form.organisation,
     ownAccount: answers.ownAccount ?? form.ownAccount,
     nameCheck: null,
-    access: form.connectTo === '' ? form.access : accessIn(answers.repositories ?? [], form.connectTo),
+    access: { state: 'unchecked' },
   };
 }
 
-export const NO_REPOSITORY_PICKED = 'Pick the repository to connect from the list, or type it in full as owner/repository.';
+export const NO_REPOSITORY_PICKED = 'Pick a project first.';
+export const PICK_A_USABLE_ONE = 'Pick a project that can be used first.';
 const REPOSITORY_NAME = /^[A-Za-z0-9._-]+$/;
 const REPOSITORY_ID = /^([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)$/;
 /** GitHub's rule for a login: letters, digits and single hyphens, not at either end, at most 39 characters. */
@@ -194,6 +208,12 @@ export function nameProject(form: ProjectForm, projectName: string): void {
   if (placeTaken(form)) form.repositoryNameTyped = false;
   form.projectName = projectName;
   if (!form.repositoryNameTyped) form.repositoryName = suggestedRepositoryName(projectName);
+}
+
+/** Goes to the other way in, every answer kept; the tick that a project is public was for the one of the other way. */
+export function useWay(form: ProjectForm, mode: RepositoryMode): void {
+  form.mode = mode;
+  form.publicUnderstood = false;
 }
 
 /** Keeps the new project under this owner, privately: Public is a choice of its own, and only for the own account. */
@@ -256,12 +276,6 @@ export function listedRepository(repositories: readonly RepositoryAccess[], id: 
   return repositories.find(({ repository }) => placeIdOf(repository).toLowerCase() === id.toLowerCase());
 }
 
-/** The access the member's list gives to a repository; unchecked for one it does not hold. */
-export function accessIn(repositories: readonly RepositoryAccess[], id: ProjectId): Access {
-  const listed = listedRepository(repositories, id);
-  return listed ? { state: 'known', permission: listed.permission, isPublic: listed.isPublic !== false } : { state: 'unchecked' };
-}
-
 /** The repositories whose `owner/name` holds what was searched, whatever the case; all of them for an empty search. */
 export function matchingRepositories(repositories: readonly RepositoryAccess[], search: string): RepositoryAccess[] {
   const wanted = search.trim().toLowerCase();
@@ -287,9 +301,21 @@ export function createsPublicProject(form: ProjectForm): boolean {
   return form.mode === 'new' && ownedByMember(form) && form.visibility === 'public';
 }
 
-/** True unless GitHub has said the repository to connect is private, once its access is known: the member is warned first. */
+/** True once the check of the picked project found that Grillo can use it: it may change it, Issues are on, it is not closed and holds no Grillo project. */
+export function usableAccess(access: Access): boolean {
+  if (access.state !== 'known') return false;
+  const { permission, place } = access;
+  return permission !== 'read' && place.issuesEnabled && !place.archived && !place.holdsProject;
+}
+
+/** True when the picked project can be used and GitHub said anyone can read it: the member is warned and ticks first. */
 export function connectsPublicRepository(form: ProjectForm): boolean {
-  return form.mode === 'connect' && form.access.state === 'known' && form.access.isPublic;
+  return form.mode === 'connect' && usableAccess(form.access) && form.access.state === 'known' && form.access.isPublic;
+}
+
+/** True when the review asks for the tick that says the member understands the project is public. */
+export function needsPublicTick(form: ProjectForm): boolean {
+  return createsPublicProject(form) || connectsPublicRepository(form);
 }
 
 /** Inviting is for repository admins (PRD section 7): in a connected repository, only once admin access is known. */
@@ -319,8 +345,18 @@ export function ideaReasons(form: ProjectForm): IdeaReasons {
   return reasons;
 }
 
+/** Why Next stays off on a picked project on GitHub: none is picked, it is being checked, or it cannot be used; null when it can. */
+function connectReason({ connectTo, access }: ProjectForm): string | null {
+  const repository = repositoryToConnect(connectTo);
+  if (repository === null) return NO_REPOSITORY_PICKED;
+  // Unchecked only for the moment before its check starts, as after GitHub was connected again.
+  if (access.state === 'checking' || access.state === 'unchecked') return `Grillo is still checking ${repository.name}. Wait a moment, or pick another project.`;
+  if (access.state === 'unknown') return `Grillo could not check ${repository.name}. Check again, or pick another project.`;
+  return usableAccess(access) ? null : PICK_A_USABLE_ONE;
+}
+
 function whereReason(form: ProjectForm): string | null {
-  if (form.mode === 'connect') return repositoryToConnect(form.connectTo) === null ? NO_REPOSITORY_PICKED : null;
+  if (form.mode === 'connect') return connectReason(form);
   if (form.organisation === '') return 'Pick where to keep the project.';
   if (!REPOSITORY_NAME.test(form.repositoryName.trim())) {
     return 'Give the folder a name: letters, digits, “.”, “-” and “_” only.';

@@ -134,30 +134,6 @@ export function textInput(options: TextInputOptions): HTMLInputElement {
   return input;
 }
 
-/** A segmented choice, as the prototype's `.seg`: the pressed option is the current one. */
-export function segmented<T extends string>(
-  label: string,
-  options: ReadonlyArray<{ value: T; text: string }>,
-  current: T,
-  onPick: (value: T) => void,
-  disabled = false,
-): HTMLDivElement {
-  const group = el('div', 'seg');
-  group.setAttribute('role', 'group');
-  group.setAttribute('aria-label', label);
-  for (const option of options) {
-    const choice = el('button', '', [option.text]);
-    choice.type = 'button';
-    choice.disabled = disabled;
-    choice.setAttribute('aria-pressed', String(option.value === current));
-    choice.addEventListener('click', () => {
-      if (option.value !== current) onPick(option.value);
-    });
-    group.append(choice);
-  }
-  return group;
-}
-
 export type Answer = [question: string, answer: Content];
 
 /** Answers with what each of them is about, as the prototype's `.answers`. */
