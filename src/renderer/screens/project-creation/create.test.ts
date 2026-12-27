@@ -234,6 +234,38 @@ describe('a first step that stops, with the real store over a made-up GitHub', (
     expect(github.repositories.get(PROJECT)?.files.has('.grillo/members.json')).toBe(true);
   });
 
+  // `gh repo create --add-readme` asks GitHub's REST API, and gh writes its refusal as `HTTP <status>: <message> (<address>)`,
+  // with any further reasons on the lines below (go-gh, pkg/api/errors.go, HTTPError.Error). The 403 is the one gh 2.74.0
+  // printed in the review; the 422 reasons below the first line are made up.
+  const ORG_REPOS = '(https://api.github.com/orgs/example-org/repos)';
+  it.each([
+    ['the organisation lets no member create repositories', `HTTP 403: You need admin access to the organization before adding a repository to it. ${ORG_REPOS}`, 'You may not create repositories under example-org'],
+    ['the name breaks a rule of the organisation', `HTTP 422: Repository creation failed. ${ORG_REPOS}\nSample rule of the organisation`, 'GitHub would not create example-org/sample-project-1: Repository creation failed.\nSample rule of the organisation'],
+    ['the owner is not there for this person', `HTTP 404: Not Found ${ORG_REPOS}`, 'No account or organisation example-org'],
+  ])('says GitHub refused, with its reason, when %s: nothing was made, so the place can still be changed', async (_case, stderr, reason) => {
+    const { github, creation, creations } = await onGithub();
+    github.refuse('repo create', stderr);
+
+    for (let tries = 0; tries < 2; tries++) {
+      await creation.run(() => undefined);
+      expect(creation.steps[0]).toMatchObject({ state: 'failed', failure: { kind: 'retry', refused: true, message: expect.stringContaining(reason) as unknown } });
+      expect(creation.mayBeOnGithub()).toBe(false);
+    }
+
+    expect(creations()).toHaveLength(2);
+    expect(github.repositories.size).toBe(0);
+  });
+
+  it('calls the name taken when gh repo create answers that it already exists', async () => {
+    const { github, creation } = await onGithub();
+    github.refuse('repo create', `HTTP 422: Repository creation failed. ${ORG_REPOS}\nname already exists on this account`);
+
+    await creation.run(() => undefined);
+
+    expect(creation.steps[0]).toMatchObject({ state: 'failed', failure: { kind: 'name-taken' } });
+    expect(creation.mayBeOnGithub()).toBe(false);
+  });
+
   async function leftoverFolder({ folder }: Setting): Promise<void> {
     await mkdir(folder, { recursive: true });
   }
