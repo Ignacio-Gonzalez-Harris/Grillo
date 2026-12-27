@@ -3,7 +3,7 @@ import { createMemorySettings } from '../../memory/settings';
 import { StoreError, type NewTicket, type Store, type StoreErrorKind } from '../../store';
 import type { TicketId } from '../../types';
 import { createIssuesStore } from '.';
-import { formatComment, formatTagsByHand, parseTagsByHand } from './bodies';
+import { formatComment, formatNote, formatTagsByHand, parseTagsByHand } from './bodies';
 import { createFakeIssues } from './fake-issues';
 
 // Every test drives the store through the Store interface; the fake GitHub stands in for `gh`.
@@ -1023,11 +1023,15 @@ describe('GitHub issues backend: lists that survive one damaged ticket', () => {
   const QUESTIONS_DAMAGED = '### Question\n\n### Why it matters\n\n### Assumptions\n\n### Questions\n- Q7.1 x\n\n### Blocked by\n';
 
   it.each([
-    ['a second kind label', (context: Awaited<ReturnType<typeof projectWithTicket>>) => context.issue(3).labels.push('wayfinder:task')],
-    ['a hand-edited section', (context: Awaited<ReturnType<typeof projectWithTicket>>) => (context.issue(3).body = QUESTIONS_DAMAGED)],
+    ['a second kind label', (context: Awaited<ReturnType<typeof projectWithTicket>>) => context.issue(3).labels.push('wayfinder:task'), 'kind'],
+    ['a hand-edited section', (context: Awaited<ReturnType<typeof projectWithTicket>>) => (context.issue(3).body = QUESTIONS_DAMAGED), null],
     ['a damaged marked comment', (context: Awaited<ReturnType<typeof projectWithTicket>>) =>
-      context.github.addComment(PROJECT, 3, OTHER, '<!-- grillo:answer -->\nwho: ben-example\n\nGitHub')],
-  ])('lists every other ticket and flags one with %s, with the reason', async (_case, damage) => {
+      context.github.addComment(PROJECT, 3, OTHER, '<!-- grillo:answer -->\nwho: ben-example\n\nGitHub'), null],
+    ['a second kind label and a hand-edited section', (context: Awaited<ReturnType<typeof projectWithTicket>>) => {
+      context.issue(3).labels.push('wayfinder:task');
+      context.issue(3).body = QUESTIONS_DAMAGED;
+    }, null],
+  ])('lists every other ticket and flags one with %s, with the reason and only a repair that fits', async (_case, damage, repair) => {
     const context = await projectWithTicket();
     const { store, issue } = context;
     await store.createTicket(PROJECT, newTicket({ title: 'Pricing', kind: 'research' }));
@@ -1043,6 +1047,8 @@ describe('GitHub issues backend: lists that survive one damaged ticket', () => {
       [4, 'Hosting', null],
     ]);
     expect(tickets[1]).toMatchObject({ kind: 'research', assignee: OTHER, state: 'open', questions: [] });
+    expect(tickets[1].repair ?? null).toBe(repair);
+    expect([tickets[0], tickets[2]].map((ticket) => 'repair' in ticket)).toEqual([false, false]);
   });
 
   it('reports a close and a merge as done when another ticket or the map turns out damaged afterwards', async () => {
@@ -1152,6 +1158,83 @@ describe('GitHub issues backend: lists that survive one damaged ticket', () => {
     expect(await store.listProjectAnswers(PROJECT)).toEqual([answer]);
     expect((await store.listProjectPickupComments(PROJECT)).map((comment) => comment.id)).toEqual([String(waiting.id)]);
     expect(github.calls.filter((call) => call.includes('/issues/comments?'))).toHaveLength(2 * 102);
+  });
+});
+
+describe('GitHub issues backend: repairing a ticket that carries two kinds', () => {
+  /** The ticket (issue 2) tagged by hand, then given a second kind label outside Grillo. */
+  async function twoKinds() {
+    const context = await projectWithTicket();
+    await context.store.tagTicketByHand(context.ticket, { domains: ['platform'], noDomain: false });
+    context.issue(2).labels.push('wayfinder:task');
+    return context;
+  }
+
+  it('leaves exactly the kind chosen, keeps every other label, and the ticket reads normally again', async () => {
+    const { store, issue, ticket } = await twoKinds();
+    expect((await store.listTickets(PROJECT))[0]).toMatchObject({ damaged: expect.any(String), repair: 'kind' });
+
+    const repaired = await store.repairTicketKind(ticket, 'research');
+
+    expect(issue(2).labels.filter((label) => label.startsWith('wayfinder:')).sort()).toEqual(['wayfinder:research']);
+    expect(issue(2).labels).toContain('domain:platform');
+    expect(repaired).toMatchObject({ kind: 'research', title: 'Login flow', domains: ['platform'], questions: [{ code: 'Q2.1' }, { code: 'Q2.2' }] });
+    expect('damaged' in repaired || 'repair' in repaired).toBe(false);
+    const listed = (await store.listTickets(PROJECT))[0];
+    expect([listed.kind, listed.damaged, listed.repair]).toEqual(['research', undefined, undefined]);
+    expect((await store.getTicket(ticket)).kind).toBe('research');
+  });
+
+  it('reads the issue again before its one write: a ticket another laptop repaired meanwhile is refused, and nothing is written', async () => {
+    const { store, issue, ticket, writes } = await twoKinds();
+    await store.listTickets(PROJECT);
+    issue(2).labels = issue(2).labels.filter((label) => label !== 'wayfinder:grilling');
+    const before = writes().length;
+
+    expect(await refusal(store.repairTicketKind(ticket, 'research'))).toBe('conflict');
+    expect(writes()).toHaveLength(before);
+    expect(issue(2).labels).toContain('wayfinder:task');
+  });
+
+  it.each([
+    ['a ticket that is not damaged', async () => projectWithTicket(), 'conflict'],
+    ['a ticket whose body is damaged but whose kind is not', async () => {
+      const context = await projectWithTicket();
+      context.issue(2).body = 'Just some notes';
+      return context;
+    }, 'conflict'],
+    ['a ticket in a closed project', async () => {
+      const context = await twoKinds();
+      context.repository.archived = true;
+      return context;
+    }, 'read-only'],
+  ] as const)('refuses %s before writing anything', async (_case, prepare, kind) => {
+    const { store, ticket, writes } = await prepare();
+    const before = writes().length;
+
+    expect(await refusal(store.repairTicketKind(ticket, 'research'))).toBe(kind);
+    expect(writes()).toHaveLength(before);
+  });
+
+  it.each([
+    ['an unknown kind', (ticket: TicketId) => [ticket, 'restore']],
+    ['no kind', (ticket: TicketId) => [ticket, null]],
+    ['a ticket number that is no number', (ticket: TicketId) => [{ ...ticket, number: 'two' }, 'research']],
+  ])('refuses %s as invalid before writing anything', async (_case, args) => {
+    const { store, ticket, writes } = await twoKinds();
+    const before = writes().length;
+    const [id, kind] = args(ticket) as [TicketId, 'research'];
+
+    expect(await refusal(store.repairTicketKind(id, kind))).toBe('invalid');
+    expect(writes()).toHaveLength(before);
+  });
+
+  it('refuses an issue that is no ticket as not found', async () => {
+    const { store, github } = await twoKinds();
+    const plain = github.addIssue(PROJECT, { title: 'An issue from before Grillo' });
+
+    expect(await refusal(store.repairTicketKind({ project: PROJECT, number: plain.number }, 'research'))).toBe('not-found');
+    expect(await refusal(store.repairTicketKind({ project: PROJECT, number: 1 }, 'research'))).toBe('not-found');
   });
 });
 
@@ -1420,5 +1503,156 @@ describe('GitHub issues backend: comments in a public repository', () => {
     expect((await store.listAnswers(ticket)).map((answer) => answer.text)).toEqual(['Forged']);
     expect((await store.listPickupComments(ticket)).map((comment) => comment.author)).toEqual([OUTSIDER]);
     expect((await store.listProjectPickupComments(PROJECT)).map((comment) => comment.author)).toEqual([OUTSIDER]);
+  });
+});
+
+describe("GitHub issues backend: can't-answer notes", () => {
+  const NOTE = 'Carla knows what the law asks us to keep.';
+  const when = START.toISOString();
+  const noteBody = (text: string, question = 'Q2.1', who = 'ada-example') => formatNote({ who, when, question, text });
+  const notesOnTicket = (repository: { comments: { issue: number; body: string }[] }) =>
+    repository.comments.filter((comment) => comment.issue === 2 && comment.body.startsWith('<!-- grillo:cant-answer -->')).map((comment) => comment.body);
+
+  it('saves a note as a marked comment, and every read shows it on the question with who wrote it and when', async () => {
+    const { store, repository, ticket } = await projectWithTicket();
+
+    const saved = await store.setQuestionNote(ticket, 'Q2.1', `  ${NOTE}\n`);
+
+    expect(notesOnTicket(repository)).toEqual([`<!-- grillo:cant-answer -->\nwho: ada-example\nwhen: ${when}\nquestion: Q2.1\n\n${NOTE}`]);
+    const note = { text: NOTE, who: 'ada-example', when };
+    expect(saved.questions).toEqual([
+      { code: 'Q2.1', text: 'Which provider?', answered: false, note },
+      { code: 'Q2.2', text: 'Is single sign-on needed?', answered: false },
+    ]);
+    expect((await store.getTicket(ticket)).questions[0].note).toEqual(note);
+    expect((await store.listTickets(PROJECT))[0].questions[0].note).toEqual(note);
+  });
+
+  it('replaces the note on a second save: the older comment is deleted and the latest one counts', async () => {
+    const { store, repository, ticket } = await projectWithTicket();
+    await store.setQuestionNote(ticket, 'Q2.1', 'Ask Ben.');
+    await store.setQuestionNote(ticket, 'Q2.2', 'Ask Cy.');
+
+    const saved = await store.setQuestionNote(ticket, 'Q2.1', NOTE);
+
+    expect(notesOnTicket(repository)).toEqual([noteBody('Ask Cy.', 'Q2.2'), noteBody(NOTE)]);
+    expect(saved.questions.map((question) => question.note?.text)).toEqual([NOTE, 'Ask Cy.']);
+    expect((await store.getTicket(ticket)).questions.map((question) => question.note?.text)).toEqual([NOTE, 'Ask Cy.']);
+  });
+
+  it('reads the latest of two notes on one question, as a save that stopped halfway leaves them', async () => {
+    const { store, github, ticket } = await projectWithTicket();
+    github.addComment(PROJECT, 2, 'ada-example', noteBody('Ask Ben.'));
+    github.addComment(PROJECT, 2, OTHER, noteBody(NOTE, 'Q2.1', OTHER));
+
+    expect((await store.getTicket(ticket)).questions[0].note).toEqual({ text: NOTE, who: OTHER, when });
+  });
+
+  it('clears the note whoever wrote it, and clearing a question with no note writes nothing', async () => {
+    const { store, github, repository, ticket, writes } = await projectWithTicket();
+    github.addComment(PROJECT, 2, OTHER, noteBody(NOTE, 'Q2.1', OTHER));
+
+    const cleared = await store.clearQuestionNote(ticket, 'Q2.1');
+    const before = writes().length;
+    await store.clearQuestionNote(ticket, 'Q2.1');
+
+    expect(cleared.questions[0]).not.toHaveProperty('note');
+    expect(notesOnTicket(repository)).toEqual([]);
+    expect(writes()).toHaveLength(before);
+    expect((await store.getTicket(ticket)).questions[0]).not.toHaveProperty('note');
+  });
+
+  it('removes the note when an answer is recorded through the store, and leaves the other question its note', async () => {
+    const { store, repository, ticket } = await projectWithTicket();
+    await store.setQuestionNote(ticket, 'Q2.1', NOTE);
+    await store.setQuestionNote(ticket, 'Q2.2', 'Ask Cy.');
+
+    await store.createAnswer(ticket, plainAnswer('Q2.1'));
+
+    expect(notesOnTicket(repository)).toEqual([noteBody('Ask Cy.', 'Q2.2')]);
+    expect((await store.getTicket(ticket)).questions.map((question) => question.note?.text)).toEqual([undefined, 'Ask Cy.']);
+  });
+
+  it('hides a note left behind on a question answered outside the store, as an agent answering through GitHub leaves it', async () => {
+    const { store, github, ticket } = await projectWithTicket();
+    github.addComment(PROJECT, 2, 'ada-example', noteBody(NOTE));
+    github.addComment(PROJECT, 2, 'ada-example', formatComment({ kind: 'answer', who: 'ada-example', when, sources: [], via: 'generic-agent', question: 'Q2.1', from: null, text: 'GitHub' }));
+
+    const read = await store.getTicket(ticket);
+
+    expect(read.questions[0]).toEqual({ code: 'Q2.1', text: 'Which provider?', answered: true });
+  });
+
+  it('keeps the answer recorded when the note cannot be deleted afterwards: the note is hidden, the answer saved', async () => {
+    const { store, github, ticket } = await projectWithTicket();
+    const left = github.addComment(PROJECT, 2, 'ada-example', noteBody(NOTE));
+    github.failNext(`DELETE repos/${PROJECT}/issues/comments/${left.id}`);
+
+    await expect(store.createAnswer(ticket, plainAnswer('Q2.1'))).resolves.toMatchObject({ question: 'Q2.1' });
+    expect((await store.getTicket(ticket)).questions[0]).toEqual({ code: 'Q2.1', text: 'Which provider?', answered: true });
+  });
+
+  it.each([
+    ['no empty line after the header', `<!-- grillo:cant-answer -->\nwho: ada-example\nwhen: ${when}\nquestion: Q2.1`],
+    ['a header line missing', `<!-- grillo:cant-answer -->\nwho: ada-example\nquestion: Q2.1\n\n${NOTE}`],
+    ['the header lines in another order', `<!-- grillo:cant-answer -->\nwhen: ${when}\nwho: ada-example\nquestion: Q2.1\n\n${NOTE}`],
+    ['one header line too many', `<!-- grillo:cant-answer -->\nwho: ada-example\nwhen: ${when}\nquestion: Q2.1\nsources:\n\n${NOTE}`],
+    ['who not a login', noteBody(NOTE, 'Q2.1', 'not a login!')],
+    ['when not a moment', `<!-- grillo:cant-answer -->\nwho: ada-example\nwhen: yesterday\nquestion: Q2.1\n\n${NOTE}`],
+    ['question not a code', noteBody(NOTE, 'Q2#1')],
+    ['a question this ticket does not hold', noteBody(NOTE, 'Q2.9')],
+    ['no words', noteBody('   ')],
+  ])('passes over a note with %s: the ticket reads as before and is never flagged as damaged', async (_case, body) => {
+    const { store, github, ticket } = await projectWithTicket();
+    github.addComment(PROJECT, 2, 'ada-example', body);
+
+    const read = await store.getTicket(ticket);
+
+    expect(read.questions.map((question) => 'note' in question)).toEqual([false, false]);
+    expect((await store.listTickets(PROJECT))[0]).toEqual(read);
+    expect(read.damaged).toBeUndefined();
+  });
+
+  it.each([
+    ['an empty note', 'Q2.1', '  \n ', 'invalid'],
+    ['a note that is not text', 'Q2.1', 42 as unknown as string, 'invalid'],
+    ['a note with a line that starts like a line after the header', 'Q2.1', 'Ask Ben\n[//]: # (grillo:who: x)', 'invalid'],
+    ['a question the ticket does not hold', 'Q2.9', NOTE, 'invalid'],
+  ] as const)('refuses %s without writing anything', async (_case, code, text, kind) => {
+    const { store, writes, ticket } = await projectWithTicket();
+    const before = writes().length;
+
+    expect(await refusal(store.setQuestionNote(ticket, code, text))).toBe(kind);
+    expect(writes()).toHaveLength(before);
+  });
+
+  it('refuses a note on an answered question, on a closed ticket and in a closed project, without writing anything', async () => {
+    const { store, repository, writes, ticket } = await projectWithTicket();
+    await store.createAnswer(ticket, plainAnswer('Q2.1'));
+    const before = writes().length;
+
+    expect(await refusal(store.setQuestionNote(ticket, 'Q2.1', NOTE))).toBe('conflict');
+    expect(writes()).toHaveLength(before);
+    await store.closeTicket(ticket);
+    const closed = writes().length;
+    expect(await refusal(store.setQuestionNote(ticket, 'Q2.2', NOTE))).toBe('invalid');
+    repository.archived = true;
+    expect(await refusal(store.clearQuestionNote(ticket, 'Q2.2'))).toBe('read-only');
+    expect(writes()).toHaveLength(closed);
+  });
+
+  it("never reads a note from someone outside a public project, and still reads a member's own", async () => {
+    const { store, github, repository, ticket } = await projectWithTicket();
+    repository.isPublic = true;
+    github.addComment(PROJECT, 2, 'mallory-example', noteBody('Forged', 'Q2.1', 'ada-example'), 'NONE');
+    github.addComment(PROJECT, 2, 'org-stranger-example', noteBody('Forged', 'Q2.2', 'ada-example'), 'MEMBER');
+
+    expect((await store.getTicket(ticket)).questions.map((question) => 'note' in question)).toEqual([false, false]);
+    expect((await store.listTickets(PROJECT))[0].questions.map((question) => 'note' in question)).toEqual([false, false]);
+    await store.setQuestionNote(ticket, 'Q2.1', NOTE);
+    github.addComment(PROJECT, 2, 'ada-example', noteBody(NOTE), 'OWNER');
+    await store.clearQuestionNote(ticket, 'Q2.1');
+    // The outsider's comments are no notes to the store, so clearing never deletes them.
+    expect(notesOnTicket(repository)).toEqual([noteBody('Forged', 'Q2.1'), noteBody('Forged', 'Q2.2')]);
   });
 });

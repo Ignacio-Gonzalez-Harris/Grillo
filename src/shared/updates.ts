@@ -25,8 +25,17 @@ export const AUTO_UPDATE_SETTING = 'autoUpdate';
  */
 export type UpdatePhase = 'none' | 'available' | 'downloading' | 'ready';
 
-/** The offer and the old on/off switch: what the setup screen's update card reads. */
-export interface UpdateState {
+/** Where every published version of Grillo is: the repository electron-builder.yml publishes to. */
+export const RELEASES_URL = 'https://github.com/Ignacio-Gonzalez-Harris/Grillo/releases';
+
+/** Where a member installs an update by hand (an unsigned Mac build cannot install one itself): the latest release. */
+export const RELEASE_PAGE_URL = `${RELEASES_URL}/latest`;
+
+/**
+ * The whole update state, which every updates call answers with: the offer, the Updates choice and the last check.
+ * The header's update pill and the Settings page both read it.
+ */
+export interface UpdatesStatus {
   /** The running version, for "You have 1.0.0". */
   currentVersion: string;
   phase: UpdatePhase;
@@ -34,17 +43,13 @@ export interface UpdateState {
   version: string | null;
   /** Download progress from 0 to 100 while downloading; null otherwise. */
   percent: number | null;
-  /** The old on/off switch: true when the Updates choice is `auto`. */
+  /** True when the Updates choice is `auto`, as the old on/off switch said. */
   autoUpdate: boolean;
   /**
    * True when Grillo cannot install the update itself (a Mac build that is not signed): the member installs by
    * hand, nothing is downloaded, and the choice `auto` behaves as `ask`.
    */
   manualInstall: boolean;
-}
-
-/** The whole update state, which every updates call answers with: the offer, the Updates choice and the last check. */
-export interface UpdatesStatus extends UpdateState {
   choice: UpdatesChoice;
   /** When the last check for a newer version finished, as an ISO time; null before the first one. */
   lastCheckedAt: string | null;
@@ -81,10 +86,6 @@ declare module './ipc' {
     'updates:restart-to-install': { request: void; response: void };
     /** "Later": hides the offer of this version until Grillo starts again. */
     'updates:later': { request: void; response: void };
-    /** The old switch, for the setup screen's update card: true chooses `auto`, false chooses `ask`. */
-    'updates:set-auto-update': { request: boolean; response: UpdatesStatus };
-    /** The old "Download and install", for the setup screen's update card: downloads if needed, then restarts. */
-    'updates:install': { request: void; response: void };
   }
   interface EventChannels {
     'updates:update-available': { version: string };
@@ -104,10 +105,6 @@ export interface UpdatesClient {
   cancelDownload(): Promise<void>;
   restartToInstall(): Promise<void>;
   later(): Promise<void>;
-  /** The old switch; see `updates:set-auto-update`. */
-  setAutoUpdate(enabled: boolean): Promise<UpdatesStatus>;
-  /** The old "Download and install"; see `updates:install`. */
-  install(): Promise<void>;
 }
 
 export function createUpdatesClient(api: GrilloApi): UpdatesClient {
@@ -119,7 +116,5 @@ export function createUpdatesClient(api: GrilloApi): UpdatesClient {
     cancelDownload: () => api.invoke('updates:cancel-download', undefined),
     restartToInstall: () => api.invoke('updates:restart-to-install', undefined),
     later: () => api.invoke('updates:later', undefined),
-    setAutoUpdate: (enabled) => api.invoke('updates:set-auto-update', enabled),
-    install: () => api.invoke('updates:install', undefined),
   };
 }

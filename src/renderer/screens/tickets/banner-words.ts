@@ -1,15 +1,17 @@
 /**
  * The words of the two banners above the ticket list (prototype `screen-ticket-management`, states not-sorted, sorting,
- * sorted-result, comments-waiting and from-github; decision record for the UX redesign, sections 1 and 5): sorting the
- * tickets by subject, and recording the answers colleagues wrote on GitHub.
+ * sorted-result, sort-again, comments-waiting and from-github; decision record for the UX redesign, sections 1 and 5):
+ * sorting the tickets by subject, and recording the answers colleagues wrote on GitHub. Also the line under the page
+ * title that says when the tickets were last sorted.
  *
  * Plain functions: nothing here reads the store or draws anything.
  */
-import type { Member, Ticket } from '../../../main/store/types';
+import type { LastSorting, Member, Ticket } from '../../../main/store/types';
+import { calendarDate, shortDate, wordedDate } from '../../project-summary/dates';
 import { isTagged } from '../map/map-data';
 import { personWords } from './person-words';
 import { progressOf } from './ticket-groups';
-import type { WaitingComment } from './tickets-data';
+import { sameLogin, type WaitingComment } from './tickets-data';
 
 /** A banner's words: the part in bold, then the rest. */
 export interface BannerWords {
@@ -73,6 +75,33 @@ export function sortedWords({ open, sorted, fitMe }: SortCounts, mySubjects: rea
       : `${fitMe} ${verb(fitMe, 'fits', 'fit')} your subjects (${subjects.join(', ')}) or ${verb(fitMe, 'is', 'are')} open to anyone.`;
   const others = sorted - fitMe;
   return { lead, rest: `${fit} ${others} ${verb(others, 'belongs', 'belong')} to other people’s subjects.` };
+}
+
+/**
+ * The line under the page title (prototype state `sort-again`): "Last sorted by subject on 22 Oct, by you.", the day
+ * as Grillo words every date ("today", "3 days ago", the day with the year only when it is another one).
+ */
+export function lastSortedWords({ sortedAt, sortedBy }: LastSorting, member: Member, members: readonly Member[], now: Date = new Date()): string {
+  const worded = wordedDate(sortedAt, now);
+  const day = worded === calendarDate(sortedAt) ? `on ${shortDate(sortedAt, now)}` : worded;
+  const by = sameLogin(sortedBy, member.login) ? 'you' : personWords(sortedBy, members).text;
+  return `Last sorted by subject ${day}, by ${by}.`;
+}
+
+/**
+ * The members who joined since the last sorting: in the members file now with at least one subject, and not among the
+ * members the sorting recorded. A member who only changed their subjects since is not one of them.
+ */
+export function joinedSince({ members: sortedFor }: LastSorting, members: readonly Member[]): Member[] {
+  return members.filter((member) => trimmed(member.domains).size > 0 && !sortedFor.some((login) => sameLogin(login, member.login)));
+}
+
+/** Prototype state `sort-again`. */
+export function sortAgainWords(joined: number): BannerWords {
+  return {
+    lead: `${counted(joined, 'person', 'people')} joined since the tickets were last sorted.`,
+    rest: 'Sort again so they see their own questions first. Subjects that someone set by hand are kept.',
+  };
 }
 
 /** "2 by Carla Example, 1 by Ben Example": each author once, the one with the most comments first. */

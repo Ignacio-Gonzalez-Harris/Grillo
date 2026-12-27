@@ -37,7 +37,6 @@ import {
 } from './fake-app';
 import * as screen from './index';
 import { LAST_MEMBERSHIP_KEY } from './membership';
-import { KEPT_RENAMES_KEY } from './renames';
 
 const PUBLIC_WARNING = 'Public means anyone on the internet can read this project: its transcripts, answers and PRD. Comments from people who are not collaborators are never treated as answers.';
 const WHERE = 'Where it is kept';
@@ -142,18 +141,16 @@ describe('project creation: a new repository', () => {
     ]);
     expect(settings.get(LAST_MEMBERSHIP_KEY, null)).toEqual({ project, role: 'Sample role A', domains: ['product'] });
 
-    await until(() => buttonNamed(root, 'Open the grilling agent') !== undefined, 'the creating state to finish');
-    expect(texts(root.querySelectorAll('.rows.card > li'))).toEqual([
-      "Private repository example-org/sample-project-1 created, with Grillo's labels and folderDone",
+    await until(() => navigate.mock.calls.length > 0, 'the project to open by itself');
+    expect(texts(root.querySelectorAll('.step-list > li'))).toEqual([
+      'Project created on GitHubDone',
       'Your role and subjects savedDone',
-      'Invites sent to ben-exampleDone',
-      'The idea saved as source S1Done',
-      'Grilling agent started; it is building the map and ticketsWorking…',
+      'ben-example invitedDone',
+      'Your idea savedDone',
+      'The agent that writes the questions has startedDone',
     ]);
-    click(root, 'Open the project');
-    expect(navigate).toHaveBeenLastCalledWith('home', { project, justCreated: 'ben-example' });
-    click(root, 'Open the grilling agent');
-    expect(navigate).toHaveBeenLastCalledWith('agent-tab', { agentId: 'agent-1' });
+    expect(await store.isPublicRepository(project)).toBe(false);
+    expect(navigate.mock.calls).toEqual([['home', { project, justCreated: 'ben-example' }]]);
   });
 
   it('pre-fills role and domains from the last project joined, and starts from an earlier project\'s sections on request', async () => {
@@ -193,25 +190,10 @@ describe('project creation: a new repository', () => {
     expect(text(members)).not.toContain('Pre-filled');
   });
 
-  it('shows a failed step with its reason, and Try again resumes there without saving the idea twice', async () => {
-    const { store, starts, root, open } = app({ failAgentStarts: 1 });
-    await open();
-    await fillNewProject(root);
-
-    click(root, 'Create project');
-    await until(() => buttonNamed(root, 'Try again') !== undefined, 'the failed step');
-    expect(text(root.querySelector('.rows.card > li:last-child .badge'))).toBe('Failed');
-    expect(text(root.querySelector('.note.err'))).toBe('Claude Code is not installed on this laptop');
-
-    click(root, 'Try again');
-    await until(() => starts.length === 1, 'the grilling agent to start');
-    expect((await store.listSources('example-org/sample-project-1')).map((source) => source.code)).toEqual(['S1']);
-  });
-
-  it('carries on past an invite GitHub refuses, naming who was not invited and why, then saves S1 and starts the agent', async () => {
+  it('carries on past an invite GitHub refuses, naming who was not invited and why, then saves S1, starts the agent and waits to be read', async () => {
     // The laptop answers another login than the store knows, so the form cannot tell that one of the logins is the
     // member's own; the store refuses it as a member already.
-    const { store, starts, root, open } = app({ identity: () => ({ ok: true, identity: { login: 'other-example', name: null, email: null } }) });
+    const { store, starts, root, open, navigate, wizardHeader } = app({ identity: () => ({ ok: true, identity: { login: 'other-example', name: null, email: null } }) });
     await open();
     describeProject(root);
     await walkTo(root, 'People');
@@ -222,18 +204,24 @@ describe('project creation: a new repository', () => {
     await walkTo(root, 'Review');
 
     click(root, 'Create project');
-    await until(() => starts.length === 1, 'the grilling agent to start');
+    await until(() => buttonNamed(root, 'Open the project') !== undefined, 'the creation to finish');
 
-    const invites = [...root.querySelectorAll('.rows.card > li')][2];
-    expect(text(invites.querySelector('.row'))).toBe('Invites sent to ben-example');
+    const invites = [...root.querySelectorAll('.step-list > li')][2];
+    expect(text(invites.querySelector('.fill'))).toBe('ben-example invited');
     expect(text(invites.querySelector('.badge'))).toBe('Partly done');
-    expect(text(invites.querySelector('p'))).toBe(
-      'Not invited (invite them later from the project): ada-example: ada-example is already a member of example-org/sample-project-1.',
-    );
+    expect(text(invites.querySelector('.detail'))).toBe('Not invited: ada-example (ada-example is already a member of example-org/sample-project-1).');
     expect((await store.listMembers('example-org/sample-project-1')).map((member) => member.login)).toEqual(['ada-example', 'ben-example']);
     expect((await store.listSources('example-org/sample-project-1')).map((source) => source.code)).toEqual(['S1']);
     expect(starts[0]).toMatchObject({ firstMessage: '/grillo-wayfinder .grillo/sources/S1.md' });
     expect(buttonNamed(root, 'Try again')).toBeUndefined();
+
+    expect(text(root.querySelector('.page-title h3'))).toBe('Sample project 1 is created');
+    expect(text(root.querySelector('.page-title .sub'))).toBe('Everything else is done, but GitHub did not invite ada-example.');
+    expect(wizardHeader()).toMatchObject({ step: 'New project · Created', onClose: expect.any(Function) as unknown });
+    expect(texts(root.querySelectorAll('.btn.primary'))).toEqual(['Open the project']);
+    expect(navigate).not.toHaveBeenCalled();
+    click(root, 'Open the project');
+    expect(navigate.mock.calls).toEqual([['home', { project: 'example-org/sample-project-1', justCreated: 'ben-example' }]]);
   });
 });
 
@@ -563,113 +551,17 @@ describe('project creation: the demo path in the in-memory store', () => {
   });
 });
 
-describe('project creation: editing the structure of an existing project', () => {
-  it('opens on the project\'s structure, saves the edits to structure.json and starts /grillo-prd regenerate sections-changed', async () => {
-    const { store, starts, root, navigate, open } = app();
+describe('project creation: an existing project', () => {
+  it('opens the guided steps, never a sections editor, when it is opened with an existing project (that editor is on the PRD page)', async () => {
+    const { store, root, starts, open } = app();
     const project = 'example-org/sample-project-1';
     await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-1' } });
 
-    // Exactly what the PRD view's "Edit structure and regenerate" navigates with.
-    await open({ project, view: 'structure' });
-    expect(sectionNames(root)).toEqual(DEFAULT_PRD_STRUCTURE.sections.map((section) => section.name));
-    click(root, 'Add section');
-    const names = root.querySelectorAll<HTMLInputElement>('input[aria-label="Section name"]');
-    type(names[names.length - 1].parentElement as HTMLElement, 'input[aria-label="Section name"]', 'Sample added section');
-    click(root, 'Save and regenerate');
-    await until(() => navigate.mock.calls.length > 0, 'the PRD view');
-
-    expect((await store.getStructure(project)).sections.at(-1)).toEqual({ name: 'Sample added section', note: '' });
-    expect(starts).toEqual([
-      { kind: 'grilling', folder: '/memory/Grillo/example-org/sample-project-1', firstMessage: '/grillo-prd regenerate sections-changed', title: 'Interview · PRD' },
-    ]);
-    expect(navigate).toHaveBeenCalledWith('prd', { project });
-  });
-
-  it('starts the writer with only the renamed section named, when one was renamed, moved and another added', async () => {
-    const { store, starts, root, navigate, open } = app();
-    const project = 'example-org/sample-project-1';
-    await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-1' } });
     await open({ project, view: 'structure' });
 
-    const rows = () => root.querySelectorAll<HTMLElement>('.rows.structure > li');
-    const last = rows().length - 1;
-    type(rows()[last], 'input[aria-label="Section name"]', 'Assumptions and risks');
-    type(rows()[last], 'input[aria-label="Section note"]', 'What is still unverified, and what could go wrong');
-    click(rows()[last], '↑');
-    click(root, 'Add section');
-    type(rows()[rows().length - 1], 'input[aria-label="Section name"]', 'Sample added section');
-    click(root, 'Save and regenerate');
-    await until(() => navigate.mock.calls.length > 0, 'the PRD view');
-
-    expect((await store.getStructure(project)).sections.map((section) => section.name).slice(-3)).toEqual([
-      'Assumptions and risks',
-      'Release order',
-      'Sample added section',
-    ]);
-    expect(starts).toEqual([
-      expect.objectContaining({ firstMessage: '/grillo-prd regenerate sections-changed renamed: [["Assumptions","Assumptions and risks"]]' }),
-    ]);
-  });
-
-  describe('a rename whose writer could not be started', () => {
-    const project = 'example-org/sample-project-1';
-    const rows = (root: HTMLElement) => root.querySelectorAll<HTMLElement>('.rows.structure > li');
-    const lastRow = (root: HTMLElement) => rows(root)[rows(root).length - 1];
-
-    /** Renames the last section ("Assumptions") and saves while the writer's start is refused. */
-    async function renamedWhileRefused() {
-      const context = app({ failAgentStarts: 1 });
-      const { store, root } = context;
-      await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-1' } });
-      await context.open({ project, view: 'structure' });
-      type(lastRow(root), 'input[aria-label="Section name"]', 'Open risks');
-      click(root, 'Save and regenerate');
-      await until(() => root.querySelector('.note.err') !== null, 'the refusal');
-      return context;
-    }
-
-    it('keeps the pairs for the project after a refused start, and none once a start succeeds', async () => {
-      const { root, settings, starts, navigate } = await renamedWhileRefused();
-      expect(settings.get(KEPT_RENAMES_KEY, [])).toEqual([{ project, renames: [['Assumptions', 'Open risks']] }]);
-
-      click(root, 'Save and regenerate');
-      await until(() => navigate.mock.calls.length > 0, 'the PRD view');
-
-      expect(starts).toEqual([expect.objectContaining({ firstMessage: '/grillo-prd regenerate sections-changed renamed: [["Assumptions","Open risks"]]' })]);
-      expect(settings.get(KEPT_RENAMES_KEY, [])).toEqual([]);
-    });
-
-    it.each([
-      ['no further rename sends the kept pair', null, '/grillo-prd regenerate sections-changed renamed: [["Assumptions","Open risks"]]'],
-      ['a further rename of the same section sends one joined pair', 'Known risks', '/grillo-prd regenerate sections-changed renamed: [["Assumptions","Known risks"]]'],
-      ['a rename back to the first name sends the command with no pair', 'Assumptions', '/grillo-prd regenerate sections-changed'],
-    ])('reopened and saved again: %s', async (_case, renamedAgain, firstMessage) => {
-      const context = await renamedWhileRefused();
-      const { root, starts, navigate } = context;
-
-      root.replaceChildren();
-      await context.open({ project, view: 'structure' });
-      if (renamedAgain !== null) type(lastRow(root), 'input[aria-label="Section name"]', renamedAgain);
-      click(root, 'Save and regenerate');
-      await until(() => navigate.mock.calls.length > 0, 'the PRD view');
-
-      expect(starts).toEqual([expect.objectContaining({ firstMessage })]);
-    });
-  });
-
-  it('keeps an unsaveable structure on screen with the reason, and Cancel goes back to the PRD view unsaved', async () => {
-    const { store, starts, root, navigate, open } = app();
-    const project = 'example-org/sample-project-1';
-    await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-1' } });
-    await open({ project });
-
-    type(root.querySelectorAll('.rows.structure > li')[0], 'input[aria-label="Section name"]', ' ');
-    click(root, 'Save and regenerate');
-    await flush();
-    expect(text(root.querySelector('.note.err'))).toBe('Every section needs a name.');
-
-    click(root, 'Cancel');
-    expect(navigate).toHaveBeenCalledWith('prd', { project });
+    expect(onFirstStep(root)).toBe(true);
+    expect(sectionNames(root)).toEqual([]);
+    expect(buttonNamed(root, 'Save and regenerate')).toBeUndefined();
     expect(await store.getStructure(project)).toEqual(DEFAULT_PRD_STRUCTURE);
     expect(starts).toEqual([]);
   });
@@ -759,7 +651,8 @@ describe('project creation: where a new project is kept', () => {
     await until(() => starts.length === 1, 'the grilling agent to start');
 
     expect(await store.viewerPermission('ada-example/sample-project-1')).toBe('admin');
-    expect(text(root.querySelector('.rows.card > li'))).toContain('Private repository ada-example/sample-project-1 created');
+    expect(await store.isPublicRepository('ada-example/sample-project-1')).toBe(false);
+    expect(text(root.querySelector('.step-list > li .fill'))).toBe('Project created on GitHub');
   });
 
   it('shows the warning at once and only on Public, says public on the Creating row and creates it public', async () => {
@@ -790,7 +683,7 @@ describe('project creation: where a new project is kept', () => {
     await until(() => starts.length === 1, 'the grilling agent to start');
 
     expect(created.mock.calls[0][0]).toMatchObject({ newRepository: { organisation: 'ada-example', name: 'sample-project-1', visibility: 'public' } });
-    expect(text(root.querySelector('.rows.card > li'))).toContain('Public repository ada-example/sample-project-1 created');
+    expect(text(root.querySelector('.step-list > li .fill'))).toBe('Public project created on GitHub');
   });
 
   it('takes the choice away and goes back to Private on moving to an organisation, keeping the project name and the idea', async () => {
@@ -1170,26 +1063,21 @@ describe('project creation: the guided steps', () => {
     }
   });
 
-  it('shows only the reason of a refused agent, not the wrapping Electron adds, after creating, on coming back and in the editor', async () => {
+  it('shows only the reason of a refused agent, not the wrapping Electron adds, after creating and on coming back', async () => {
     const reason = 'Claude Code is not installed on this laptop';
-    const context = app({ failAgentStarts: 3, agentRefusal: `Error invoking remote method 'agents:start': Error: ${reason}` });
+    const context = app({ failAgentStarts: 2, agentRefusal: `Error invoking remote method 'agents:start': Error: ${reason}` });
     const { root } = context;
     await context.open();
     await fillNewProject(root);
+    const details = () => text(root.querySelector('.error-card details.tech pre'));
     click(root, 'Create project');
-    await until(() => buttonNamed(root, 'Try again') !== undefined, 'the failed step');
-    expect(text(root.querySelector('.note.err'))).toBe(reason);
+    await until(() => buttonNamed(root, 'Open Settings') !== undefined, 'the failed step');
+    expect(details()).toBe(`${reason}\nProject: example-org/sample-project-1`);
 
     await context.openProjects();
     click(root, 'Finish set-up');
-    await until(() => buttonNamed(root, 'Try again') !== undefined, 'the failed step again');
-    expect(text(root.querySelector('.note.err'))).toBe(reason);
-
-    root.replaceChildren();
-    await context.open({ project: 'example-org/sample-project-1' });
-    click(root, 'Save and regenerate');
-    await until(() => root.querySelector('.note.err') !== null, 'the refusal');
-    expect(text(root.querySelector('.note.err'))).toBe(reason);
+    await until(() => buttonNamed(root, 'Open Settings') !== undefined, 'the failed step again');
+    expect(details()).toBe(`${reason}\nProject: example-org/sample-project-1`);
   });
 
   it('keeps what was typed for each way in when the switch on "Where it is kept" changes it', async () => {
@@ -1342,19 +1230,17 @@ describe('project creation: the guided steps', () => {
 
   it('offers "Where it is kept" when GitHub refuses the new repository, keeps the answers, and creates once the name is changed', async () => {
     const { store, starts, root, open } = app();
-    // A private project the member cannot see: it looks free until GitHub refuses the name.
-    vi.spyOn(store, 'viewerPermission').mockRejectedValueOnce(new StoreError('not-found', 'No repository example-org/team-code'));
+    vi.spyOn(store, 'createProject').mockRejectedValueOnce(new StoreError('forbidden', 'You may not create repositories under example-org'));
     await open();
-    await fillNewProject(root, 'team-code');
+    await fillNewProject(root, 'team-code-2');
 
     click(root, 'Create project');
-    await until(() => buttonNamed(root, 'Back to Where it is kept') !== undefined, 'the refusal');
-    expect(text(root.querySelector('.note.err'))).toContain('team-code');
-    expect(buttonNamed(root, 'Try again')).toBeDefined();
+    await until(() => buttonNamed(root, 'Try again') !== undefined, 'the refusal');
+    expect(text(root.querySelector('.error-card'))).toContain('You may not create repositories under example-org. Sort that out, then try again.');
 
-    click(root, 'Back to Where it is kept');
+    click(root, 'change where the project is kept');
     expect(pageNow(root)).toBe(WHERE);
-    expect(value(root, FOLDER_NAME)).toBe('team-code');
+    expect(value(root, FOLDER_NAME)).toBe('team-code-2');
     type(root, FOLDER_NAME, 'sample-project-1');
     click(root, 'Back to review');
     await until(() => pageNow(root) === 'Review', 'the review');
@@ -1362,7 +1248,7 @@ describe('project creation: the guided steps', () => {
     click(root, 'Create project');
     await until(() => starts.length === 1, 'the grilling agent to start');
 
-    expect(await store.getProject('example-org/sample-project-1')).toMatchObject({ name: 'team-code' });
+    expect(await store.getProject('example-org/sample-project-1')).toMatchObject({ name: 'team-code-2' });
   });
 
   it.each([

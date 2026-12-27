@@ -1,123 +1,169 @@
 /**
- * The map and its tickets (PRD sections 4.2 item 7, 4.3, 4.8; section 5 screen 3; prototype `screen-map-and-tickets`):
- * destination, settled, fog and out of scope; the ticket list with kinds, domain tags, assignees and blockers, its
- * ticket actions and the tagging round; the Sources list with each source's full text; closing and reopening the
- * project. Opened with `{ project: '<owner>/<repo>' }`, or with nothing for the project opened last on this laptop.
+ * The Map (PRD section 5 screen 3, as the decision record for the UX redesign changes it, sections 1, 2 and 9;
+ * prototype `screen-map-and-tickets`): where the project stands, under the segments Overview and Sources. Tickets are
+ * added, sorted and changed on Tickets, a meeting starts on Meeting, and the project is closed and reopened on People.
+ * The one work done here is on fog and left-out items (fog-actions.ts): "Make it a ticket" opens the add-ticket form of
+ * Tickets in place of the Overview, filled in from the topic, and then opens the new ticket on Tickets; "Leave out of
+ * scope" asks first and leaves a strip offering "Bring back" for ten seconds; "Bring back" on an Out of scope line
+ * reopens its ticket or returns it to Fog. An action that failed says why above the Overview, and its "Try again"
+ * finishes it. Taking the last fog topic off with no ticket open starts the PRD writer (the map-done rule), once.
+ * Opened with `{ project: '<owner>/<repo>' }`, or with nothing for the project opened last on this laptop;
+ * `source: '<code>'` opens Sources with that source open in its side panel (sources.ts), as a source code pressed on
+ * another page does. Sources reads which answers use each source only while it shows.
  *
- * A close or merge from here involves no agent, so a `mapDone` result starts the PRD writer (the map-done rule). The
- * screen reads the store afresh whenever an agent goes quiet, since agents change the map and tickets as they work.
- * A meeting starts from the Meeting page, never from here.
+ * While the first tickets are written, one card stands in place of the Overview (building.ts): the agent at work, the
+ * agent waiting for an answer, or no agent and no ticket, with "Try again" (building-restart.ts). The shared project
+ * summary, read with the map, says which, so the Map always names the stage Home names.
+ *
+ * The page reads the store afresh whenever an agent starts, goes quiet or stops, since agents change the map and tickets
+ * as they work, and every few seconds while the agent that builds the tickets works, so they show as they appear.
  */
 import './map.css';
 import type { Store } from '../../../main/store/store';
-import type { ProjectId, Source, Ticket, TicketKind } from '../../../main/store/types';
-import type { AgentId, AgentInfo } from '../../../shared/agents';
+import type { ProjectId } from '../../../main/store/types';
+import { isRunning, type AgentId, type AgentInfo } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import { asSentence } from '../../../shared/store';
-import { AGENT_SCREEN, noProjectLine } from '../../app/navigation';
+import { AGENT_SCREEN, GENERIC_AGENT_SCREEN, noProjectLine } from '../../app/navigation';
 import type { ScreenParams } from '../../app/screens';
-import { badge, button, dialog } from '../../theme/components';
-import { startPrdWriter, startTaggingRound } from './agents';
+import { button, pageTitle } from '../../theme/components';
+import { openConfirmBox, openUndoStrip } from '../../theme/overlays';
+import { CLOSED_PROJECT } from '../tickets/locks';
+import { subjectChoices } from '../tickets/subjects';
+import { ticketForm, type TicketForm } from '../tickets/ticket-form';
+import { formProblem, type TicketFormValues } from '../tickets/ticket-form-data';
+import { BRING_BACK_LABEL, LEAVE_OUT_LABEL } from '../tickets/way-back-words';
+import { summaryLoaderFor } from '../../project-summary/shared';
+import type { LoadedReading } from '../../project-summary/loader';
+import { readUnstartedAgents } from '../project-creation/unstarted';
+import { startPrdWriter } from './agents';
+import { agentBuilds, buildingCard, buildingFailedCard, buildingMoment, needsYouParts, type BuildingMoment } from './building';
+import { ideaSourceCode, tryBuildingAgain } from './building-restart';
 import {
-  addTicket,
-  closeAsOutOfScope,
-  declaredDomains,
-  editTicket,
-  engineBuilding,
-  inMyDomains,
-  isTagged,
-  mapIsDone,
-  mergeTicket,
-  projectFolder,
-  projectFrom,
-  readMapView,
-  type CloseOutcome,
-  type MapView,
-} from './map-data';
-import {
-  choice,
-  codeChip,
-  DAMAGED_TICKET_HINT,
-  dayOf,
-  domainTags,
-  el,
-  kindBadge,
-  kindChoice,
-  mapCard,
-  messageOf,
-  note,
-  sourceKindLabel,
-  sourcePanel,
-  table,
-  textArea,
-  textField,
-  type Content,
-} from './view';
-
-/** The PRD view's screen id (its item in the navigation row). */
-export const PRD_SCREEN = 'prd';
+  bringBack,
+  leaveFogOut,
+  makeTicketFromFog,
+  MapChanged,
+  newBroughtBack,
+  newFogLeftOut,
+  newFogTicket,
+  type FogLeftOut,
+  type FogTicket,
+} from './fog-actions';
+import { declaredDomains, projectFolder, projectFrom, readMapView, type MapView } from './map-data';
+import { overviewParts, PRD_SCREEN, TICKETS_SCREEN, type FogControls } from './overview';
+import { readSourceUses } from './source-uses';
+import { createSourcesPart, type UsesReading } from './sources';
+import { el, messageOf, note, type Content } from './view';
 
 export interface MapDeps {
   store: Store;
+  /** Starts the PRD writer when an action here gets the map done. */
   grillo: GrilloApi;
   navigate(screenId: string, params?: ScreenParams): void;
   onAgentTabs(listener: (agents: readonly AgentInfo[]) => void): Unsubscribe;
 }
 
+/** How long the strip offering "Bring back" stays after a fog topic was left out (prototype state fog-left-out). */
+export const LEFT_OUT_STRIP_MS = 10_000;
+
+const LEAVE_OUT_TEXT = 'It moves from Fog to Out of scope, so the PRD will not cover it. You can bring it back at any time.';
+const MAKE_TICKET_TEXT =
+  ' It leaves Fog and becomes a ticket: a group of questions that someone can answer. It starts as a free ticket, so anyone can take it. The form is filled in from the fog topic: change it if you know more by now.';
+
+/** A fog action, run again by "Try again" to finish what it left undone. */
+type Action = (project: ProjectId) => Promise<void>;
+
+/** Why the last fog action did not finish, with the one way on: "Try again", or opening the ticket it made. */
+interface Failed {
+  message: string;
+  retry: Action | null;
+  ticket: number | null;
+}
+
+/** "Make it a ticket" with its form open, or unfinished: the ticket made, the topic still under Fog. */
+interface Making {
+  pending: FogTicket;
+  values: TicketFormValues;
+}
+
+/** How often the page reads the project again while the agent writes the first tickets, so they show as they appear. */
+export const BUILDING_READ_EVERY_MS = 5000;
+
 const NO_PROJECT = noProjectLine('to see its map');
-const BUILDING = 'The grilling agent is building the map and tickets from your idea. Tickets appear here as they are created.';
-const ARCHIVED = 'The repository is archived: everything stays readable and nothing can change.';
-const ARCHIVED_REASON = 'Archived: reopen the project to change anything.';
-const CLOSE_HINT = 'Closing archives the repository: everything stays readable and nothing can change. A repository admin can reopen it.';
-const CLOSE_QUESTION = 'Close this project?';
-const CLOSE_CONSEQUENCE = 'It becomes read-only; you can reopen it.';
-const MAP_DONE = 'The map is done: no open tickets and no fog.';
-const WRITING_PRD = 'Grillo is writing the PRD now.';
-const TAGGING_STARTED = 'The tagging round runs in its own tab. The tags appear here when it finishes.';
-const RERUN_HINT = 'Rerun the tagging round when members join.';
+const START_UNDER_WAY = 'Grillo is already starting the agent again; this page shows it as soon as it runs.';
+const GOAL_EXPLAINED = ' (a PRD is the product requirements document: the written plan).';
+const SOURCES_SUB = 'Sources: everything a decision came from, a meeting, an answer, an email or a document. The PRD names them by their code.';
 
 type Phase =
   | { name: 'loading' }
   | { name: 'failed'; message: string }
-  | { name: 'ready'; project: ProjectId; view: MapView };
+  | {
+      name: 'ready';
+      project: ProjectId;
+      view: MapView;
+      /** The shared project summary, read with the view; null when it could not be read. */
+      summary: LoadedReading | null;
+      /** Why the last start of the agent that builds the tickets was refused, as kept on this laptop; null when none was. */
+      refusedStart: string | null;
+    };
 
-type Order = 'mine' | 'all';
+type Segment = 'overview' | 'sources';
 
-/** The card a dialog opens in. */
-type EditorCard = 'tickets' | 'project';
-
-/** A dialog that stays in place across redraws, so what the member typed survives a busy state. */
-interface Editor {
-  el: HTMLElement;
-  /** Every control of the dialog, disabled while an action runs. */
-  controls: Array<HTMLButtonElement | HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>;
-  card: EditorCard;
-}
-
-/** "All 5 tickets are closed.", or "The only ticket is closed." */
-function allClosed(count: number): string {
-  return count === 1 ? 'The only ticket is closed.' : `All ${count} tickets are closed.`;
-}
-
-function adminReason(permission: string, action: string): string {
-  return `Only a repository admin can ${action}; you have ${permission} access.`;
+/** "Goal: a PRD for Sample project 1", from the map's destination; the map not written yet says so. */
+function goalLine(view: MapView): string {
+  const goal = view.map?.destination.trim().replace(/\.$/, '') ?? '';
+  return goal === '' ? 'Goal: not written yet' : `Goal: ${goal}`;
 }
 
 export function mountMap(container: HTMLElement, params: ScreenParams, deps: MapDeps): () => void {
-  const { store, grillo, navigate } = deps;
+  const { store, navigate } = deps;
   const root = el('div', 'map-screen');
   container.replaceChildren(root);
 
   let disposed = false;
   let phase: Phase = { name: 'loading' };
+  let refreshError: string | null = null;
+  /** The source the page was opened on, opened once the sources are read. */
+  let askedSource: string | null = params['source'] ?? null;
+  let segment: Segment = askedSource === null ? 'overview' : 'sources';
+  /** Which answers use each source, read when Sources shows; null before the first read. */
+  let uses: UsesReading | null = null;
+  /** Bumped on every read of the answers, so a slower earlier read never overwrites a later one. */
+  let newestUsesRead = 0;
+  const sources = createSourcesPart({
+    openTicket: (ticket) => {
+      if (phase.name === 'ready') navigate(TICKETS_SCREEN, { project: phase.project, ticket: String(ticket) });
+    },
+    addMaterial: () => {
+      if (phase.name === 'ready') navigate(GENERIC_AGENT_SCREEN, { project: phase.project });
+    },
+  });
+
+  /** A fog action runs: every button waits, so a double press does nothing twice. */
   let busy = false;
-  let actionError: string | null = null;
-  let order: Order = 'mine';
-  let editor: Editor | null = null;
-  let openSource: Source | null = null;
-  let taggingAgent: AgentId | null = null;
+  let failed: Failed | null = null;
+  /** The "Make it a ticket" whose form is open in place of the Overview; null when none is. */
+  let making: { pending: FogTicket; form: TicketForm } | null = null;
+  /** "Make it a ticket" presses whose ticket was made while the topic stayed under Fog, by topic: the next press finishes. */
+  const unfinishedTickets = new Map<string, Making>();
+  /** The fog topic just left out, whose strip offers "Bring back" until it leaves by itself. */
+  let leftOut: FogLeftOut | null = null;
+  let leftOutTimer: ReturnType<typeof setTimeout> | undefined;
   let prdWriter: AgentId | null = null;
-  let prdError: string | null = null;
+
+  /** Bumped on every read, so a slower earlier read never overwrites a later one. */
+  let newestRead = 0;
+  /** The timer that reads the project again while the agent writes the first tickets. */
+  let poll: ReturnType<typeof setInterval> | null = null;
+  /** Whether the read the timer began last is still running. */
+  let tickReading = false;
+  /** The running agents as the shell last told them: whether the agent that builds the tickets still works. */
+  let liveAgents: readonly AgentInfo[] = [];
+  /** "Try again" on the error card runs. */
+  let restarting = false;
+  /** What the last "Try again" left to say on the error card; null before one, and once the card is gone. */
+  let lastTry: string | null = null;
 
   function set(next: Phase): void {
     if (disposed) return;
@@ -125,378 +171,399 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
     draw();
   }
 
-  async function reload(project: ProjectId): Promise<void> {
-    set({ name: 'ready', project, view: await readMapView(store, project) });
+  /** The shared project summary, read afresh with the view, so the Map names the stage Home and the navigation row name. */
+  async function readSummary(project: ProjectId): Promise<LoadedReading | null> {
+    return summaryLoaderFor(deps.grillo, project).readAgain().catch(() => null);
   }
 
-  async function act(work: (project: ProjectId) => Promise<void>): Promise<void> {
-    if (busy || phase.name !== 'ready') return;
-    const { project } = phase;
-    busy = true;
-    actionError = null;
-    draw();
+  /** Why the last start of the agent was refused, for the error card's technical details; unreadable, none is shown. */
+  async function refusedStartOf(project: ProjectId, moment: BuildingMoment | null): Promise<string | null> {
+    if (moment?.kind !== 'failed') return null;
+    const refused = await readUnstartedAgents(deps.grillo).catch(() => []);
+    return refused.find((entry) => entry.project === project)?.error ?? null;
+  }
+
+  /**
+   * Reads which answers use each source, for Sources. Until the first read lands the part says it is reading; a later
+   * read keeps the counts it has until it lands, and a refusal says why without taking the list, search or chips away.
+   */
+  async function readUses(project: ProjectId): Promise<void> {
+    const read = ++newestUsesRead;
+    if (uses === null) uses = { state: 'reading' };
+    let next: UsesReading;
     try {
-      await work(project);
+      next = { state: 'read', uses: await readSourceUses(store, project) };
     } catch (error) {
-      actionError = messageOf(error);
-    } finally {
-      busy = false;
-      if (!disposed) draw();
+      next = { state: 'failed', message: messageOf(error) };
     }
-  }
-
-  /** A close or merge from this screen: the map-done rule's screen path starts the PRD writer. */
-  async function afterClose(project: ProjectId, outcome: CloseOutcome): Promise<void> {
-    editor = null;
-    if (outcome.mapDone) {
-      try {
-        prdWriter = await startPrdWriter(grillo, await projectFolder(store, project));
-        prdError = null;
-      } catch (error) {
-        prdError = messageOf(error);
-      }
-    }
-    await reload(project);
-  }
-
-  function openEditor(build: () => Editor): void {
-    actionError = null;
-    editor = build();
+    if (disposed || read !== newestUsesRead) return;
+    uses = next;
     draw();
   }
 
-  function closeEditor(): void {
-    editor = null;
+  /**
+   * Reads the project again. With Sources showing, the answers are read again too, unless `withUses` is false (the timer
+   * that follows the first tickets), which reads them only when they were never read.
+   */
+  async function reload(project: ProjectId, withUses = true): Promise<void> {
+    const read = ++newestRead;
+    let view: MapView;
+    let summary: LoadedReading | null;
+    let refusedStart: string | null;
+    try {
+      [view, summary] = await Promise.all([readMapView(store, project), readSummary(project)]);
+      refusedStart = await refusedStartOf(project, buildingMoment(summary));
+    } catch (error) {
+      if (read !== newestRead) return;
+      throw error;
+    }
+    if (read !== newestRead) return;
+    refreshError = null;
+    if (buildingMoment(summary)?.kind !== 'failed') lastTry = null;
+    if (segment === 'sources' && (withUses || uses === null)) void readUses(project);
+    set({ name: 'ready', project, view, summary, refusedStart });
+    if (askedSource !== null) {
+      sources.open(askedSource);
+      askedSource = null;
+    }
+    keepReading();
+  }
+
+  /** The agent that builds the tickets works now, as the agent list tells it: the page then reads again every few seconds. */
+  function builderWorks(): boolean {
+    if (phase.name !== 'ready') return false;
+    const moment = buildingMoment(phase.summary);
+    if (!agentBuilds(moment)) return false;
+    const live = liveAgents.find(({ id }) => id === moment.agent.id);
+    return live !== undefined && !live.waiting;
+  }
+
+  /** Starts the timer while the agent writes the first tickets, and stops it once it waits, stops, or the page shows anything else. */
+  function keepReading(): void {
+    const wanted = !disposed && builderWorks();
+    if (wanted && poll === null) poll = setInterval(readOnTick, BUILDING_READ_EVERY_MS);
+    if (!wanted && poll !== null) {
+      clearInterval(poll);
+      poll = null;
+    }
+  }
+
+  /** One tick of the timer: a new read only once the one it began last has landed. */
+  function readOnTick(): void {
+    if (tickReading) return;
+    tickReading = true;
+    void refresh(false).finally(() => {
+      tickReading = false;
+    });
+  }
+
+  /** Overview or Sources. Leaving Sources closes the source open beside it; showing it reads the answers again. */
+  function show(next: Segment): void {
+    if (next === segment) return;
+    segment = next;
+    if (next === 'sources' && phase.name === 'ready') void readUses(phase.project);
+    else sources.close();
     draw();
   }
 
-  function editorActions(confirmLabel: string, onConfirm: () => void, danger = false): HTMLButtonElement[] {
-    return [
-      button('Cancel', { small: true, onClick: closeEditor }),
-      button(confirmLabel, { small: true, variant: danger ? 'danger' : 'primary', onClick: onConfirm }),
-    ];
-  }
-
-  function addEditor(): Editor {
-    const title = textField('Title');
-    const kind = kindChoice('grilling');
-    const question = textArea('Question');
-    const why = textArea('Why it matters');
-    const questions = textArea('Questions, one per line (none: the question above is the only one)');
-    const actions = editorActions('Add ticket', () =>
-      void act(async (project) => {
-        await addTicket(store, project, {
-          title: title.input.value,
-          kind: kind.input.value as TicketKind,
-          question: question.input.value,
-          whyItMatters: why.input.value,
-          questions: questions.input.value,
-        });
-        editor = null;
-        await reload(project);
-      }),
-    );
-    return {
-      el: dialog({ title: 'Add ticket', body: [title.root, kind.root, question.root, why.root, questions.root], actions }),
-      controls: [title.input, kind.input, question.input, why.input, questions.input, ...actions],
-      card: 'tickets',
-    };
-  }
-
-  function editEditor(ticket: Ticket): Editor {
-    const title = textField('Title', ticket.title);
-    const kind = kindChoice(ticket.kind);
-    const question = textArea('Question', ticket.question);
-    const why = textArea('Why it matters', ticket.whyItMatters);
-    const actions = editorActions('Save', () =>
-      void act(async (project) => {
-        await editTicket(store, ticket.id, {
-          title: title.input.value,
-          kind: kind.input.value as TicketKind,
-          question: question.input.value,
-          whyItMatters: why.input.value,
-        });
-        editor = null;
-        await reload(project);
-      }),
-    );
-    return {
-      el: dialog({ title: `Edit ${ticket.title}`, body: [title.root, kind.root, question.root, why.root], actions }),
-      controls: [title.input, kind.input, question.input, why.input, ...actions],
-      card: 'tickets',
-    };
-  }
-
-  function mergeEditor(ticket: Ticket, view: MapView): Editor {
-    const others = view.tickets.filter((other) => other.state === 'open' && other.id.number !== ticket.id.number);
-    const into = choice(
-      'Merge into',
-      others.map((other) => [String(other.id.number), other.title] as const),
-    );
-    const actions = editorActions('Merge', () =>
-      void act(async (project) => afterClose(project, await mergeTicket(store, ticket.id, Number(into.input.value)))),
-    );
-    const body: Content[] =
-      others.length === 0
-        ? [el('p', 'reason', ['There is no other open ticket to merge it into.'])]
-        : [el('p', 'small muted', [`${ticket.title} closes as a duplicate of the ticket you pick.`]), into.root];
-    // Nothing to merge into: Merge stays off whatever the busy state.
-    if (others.length === 0) actions[1].dataset['off'] = 'true';
-    return {
-      el: dialog({ title: `Merge ${ticket.title}`, body, actions }),
-      controls: [into.input, ...actions],
-      card: 'tickets',
-    };
-  }
-
-  function outOfScopeEditor(ticket: Ticket): Editor {
-    const why = textField('Why it is out of scope (optional)');
-    const actions = editorActions(
-      'Close as out of scope',
-      () => void act(async (project) => afterClose(project, await closeAsOutOfScope(store, ticket, why.input.value))),
-      true,
-    );
-    const hint = el('p', 'small muted', [`${ticket.title} closes with no decision and a line under Out of scope.`]);
-    return {
-      el: dialog({ title: `Close ${ticket.title} as out of scope`, body: [hint, why.root], actions }),
-      controls: [why.input, ...actions],
-      card: 'tickets',
-    };
-  }
-
-  function runTaggingRound(): Promise<void> {
-    return act(async (project) => {
-      taggingAgent = await startTaggingRound(grillo, await projectFolder(store, project));
-    });
-  }
-
-  function setArchived(archived: boolean): Promise<void> {
-    return act(async (project) => {
-      await (archived ? store.archiveProject(project) : store.unarchiveProject(project));
-      editor = null;
-      await reload(project);
-    });
-  }
-
-  /** Closing asks first: nothing is archived until the member confirms. */
-  function closeProjectEditor(): Editor {
-    const actions = editorActions('Close project', () => void setArchived(true), true);
-    return {
-      el: dialog({ title: CLOSE_QUESTION, body: [el('p', 'small muted', [CLOSE_CONSEQUENCE])], actions }),
-      controls: actions,
-      card: 'project',
-    };
-  }
-
-  /** The open dialog when it belongs in this card, each control disabled while an action runs; else nothing. */
-  function editorIn(card: EditorCard): HTMLElement[] {
-    if (editor === null || editor.card !== card) return [];
-    editor.controls.forEach((control) => (control.disabled = busy || control.dataset['off'] === 'true'));
-    return [editor.el];
-  }
-
-  function mapCards(view: MapView): HTMLElement {
-    const { map } = view;
-    const titles = new Map(view.tickets.map((ticket) => [ticket.id.number, ticket.title]));
-    const done = mapIsDone(view);
-    return el('div', 'grid-2', [
-      mapCard('Destination', map?.destination ?? 'Not written yet.', ''),
-      mapCard(
-        'Settled',
-        (map?.settled ?? []).map(({ ticket, gist }) => `${titles.get(ticket) ?? `Ticket ${ticket}`}: ${gist}`),
-        'Nothing settled yet.',
-      ),
-      mapCard('Fog', map?.fog ?? [], done ? 'No fog left.' : 'Nothing yet.'),
-      mapCard('Out of scope', map?.outOfScope ?? [], 'Nothing yet.'),
-    ]);
-  }
-
-  function orderSwitch(): HTMLElement {
+  function segmentSwitch(view: MapView): HTMLElement {
     const group = el('div', 'seg');
     group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', 'Filter');
-    const choices: Array<[Order, string]> = [
-      ['all', 'All'],
-      ['mine', 'My domains first'],
+    group.setAttribute('aria-label', 'What to show');
+    const choices: Array<[Segment, string]> = [
+      ['overview', 'Overview'],
+      ['sources', `Sources (${view.sources.length})`],
     ];
     for (const [value, label] of choices) {
       const option = el('button', '', [label]);
       option.type = 'button';
-      option.setAttribute('aria-pressed', String(value === order));
-      option.addEventListener('click', () => {
-        order = value;
-        draw();
-      });
+      option.setAttribute('aria-pressed', String(value === segment));
+      option.addEventListener('click', () => show(value));
       group.append(option);
     }
     return group;
   }
 
-  function ordered(view: MapView, open: Ticket[]): Ticket[] {
-    if (order === 'all') return open;
-    const first = open.filter((ticket) => inMyDomains(ticket, view.member));
-    return [...first, ...open.filter((ticket) => !first.includes(ticket))];
-  }
-
-  function ticketActions(ticket: Ticket, view: MapView): Content {
-    if (view.project.archived) return '';
-    const edit = button('Edit', { small: true, disabled: busy, onClick: () => openEditor(() => editEditor(ticket)) });
-    // A locked ticket (taken or sent) keeps only Edit, as the prototype's rows show.
-    if (ticket.assignee !== null) return edit;
-    return el('span', 'row', [
-      edit,
-      button('Merge', { small: true, disabled: busy, onClick: () => openEditor(() => mergeEditor(ticket, view)) }),
-      button('Close as out of scope', { small: true, disabled: busy, onClick: () => openEditor(() => outOfScopeEditor(ticket)) }),
-    ]);
-  }
-
-  function ticketRow(ticket: Ticket, view: MapView, declared: string[]): Content[] {
-    if (ticket.damaged !== undefined) {
-      // Prototype state `damaged-ticket`: the reason under the title, and no action Grillo could not carry out.
-      const title = el('span', '', [ticket.title, ' ', badge('Damaged', 'warn'), el('br', ''), el('span', 'reason', [`${asSentence(ticket.damaged)} ${DAMAGED_TICKET_HINT}`])]);
-      return [title, kindBadge(ticket.kind), '—', ticket.assignee ?? '—', '—', ''];
-    }
-    const titles = new Map(view.tickets.map((other) => [other.id.number, other.title]));
-    const domains = el('span', 'row', domainTags(ticket, declared));
-    const assignee: Content = ticket.assignee === null ? '—' : el('span', 'row', [ticket.assignee, badge('Locked', 'warn')]);
-    const blockers = ticket.blockers.map((number) => titles.get(number) ?? `Ticket ${number}`).join(', ') || '—';
-    return [ticket.title, kindBadge(ticket.kind), domains, assignee, blockers, ticketActions(ticket, view)];
-  }
-
-  function ticketsCard(view: MapView): HTMLElement {
-    const open = view.tickets.filter((ticket) => ticket.state === 'open');
-    if (engineBuilding(view)) {
-      const rows = el(
-        'ul',
-        'rows',
-        open.map((ticket) => el('li', '', [el('span', '', [ticket.title]), kindBadge(ticket.kind)])),
-      );
-      return el('div', 'card stack', [el('h3', '', ['Tickets']), el('p', 'note small', [BUILDING]), rows]);
-    }
-
+  function titleRow(project: ProjectId, view: MapView): HTMLElement {
     const { archived } = view.project;
-    const tagged = open.some(isTagged);
-    const declared = declaredDomains(view);
-    const head = el('div', 'row', [el('h3', 'm0', ['Tickets']), el('span', 'spacer')]);
-    if (tagged && open.length > 0) head.append(orderSwitch());
-    head.append(button('Add ticket', { disabled: busy || archived, onClick: () => openEditor(addEditor) }));
-    // With every ticket closed there is nothing to tag; an archived project shows the control greyed out instead.
-    if (open.length > 0 || archived) {
-      head.append(
-        button('Run tagging round', {
-          variant: tagged || archived ? undefined : 'primary',
-          disabled: busy || archived,
-          onClick: () => void runTaggingRound(),
-        }),
-      );
-    }
-    const parts: HTMLElement[] = [head];
-    if (archived) parts.push(el('p', 'reason', [ARCHIVED_REASON]));
-    parts.push(...editorIn('tickets'));
-    if (taggingAgent !== null) {
-      const agentId = taggingAgent;
-      const openAgent = button('Open the tagging round', { small: true, onClick: () => navigate(AGENT_SCREEN, { agentId }) });
-      parts.push(note([el('div', 'row', [el('span', 'fill', [TAGGING_STARTED]), openAgent])]));
-    }
-    if (open.length === 0) {
-      parts.push(el('p', 'small muted', [allClosed(view.tickets.length)]));
-      return el('div', 'card stack', parts);
-    }
-    const hint = tagged
-      ? RERUN_HINT
-      : declared.length === 0
-        ? 'An agent gives every open ticket one or more domains from the members’ domains. Nobody has declared a domain yet, so every ticket gets “no domain”.'
-        : `An agent gives every open ticket one or more domains from the members’ domains: ${declared.join(', ')}.`;
-    parts.push(
-      el('p', 'small muted', [hint]),
-      table(
-        ['Ticket', 'Kind', 'Domains', 'Assignee', 'Blocked by', ''],
-        ordered(view, open).map((ticket) => ticketRow(ticket, view, declared)),
-        'tickets',
-      ),
-    );
-    return el('div', 'card stack', parts);
+    const actions: HTMLElement[] = [segmentSwitch(view)];
+    // A closed project's banner belongs to the shell; its PRD stays one press away, as the prototype's closed state shows.
+    if (archived) actions.push(button('Open the PRD', { onClick: () => navigate(PRD_SCREEN, { project }) }));
+    const stands = archived ? 'How the project stood when it was closed. ' : 'Where the project stands. ';
+    const sub: Content[] = segment === 'sources' ? [SOURCES_SUB] : [stands, el('strong', '', [goalLine(view)]), GOAL_EXPLAINED];
+    return pageTitle({ title: 'Map', actions, sub });
   }
 
-  function sourcesCard(view: MapView): HTMLElement {
-    const parts: HTMLElement[] = [
-      el('h3', '', ['Sources']),
-      el('p', 'small muted', ['Every source a decision came from, with its stable code. The PRD cites these codes.']),
+  // ---------- Acting on fog and left-out items ----------
+
+  /** Why nothing on fog or Out of scope can change: a closed project. */
+  const lockedWhy = (view: MapView): string | null => (view.project.archived ? CLOSED_PROJECT : null);
+
+  /**
+   * Runs one fog action, then reads the store again. A refusal stays above the Overview; "Try again" runs the same
+   * action again, which finishes what it left undone, unless the map changed under it, which leaves nothing to finish.
+   */
+  async function act(action: Action): Promise<void> {
+    if (busy || phase.name !== 'ready' || lockedWhy(phase.view) !== null) return;
+    const { project } = phase;
+    busy = true;
+    failed = null;
+    draw();
+    try {
+      await action(project);
+    } catch (error) {
+      failed = { message: messageOf(error), retry: error instanceof MapChanged ? null : action, ticket: null };
+    }
+    busy = false;
+    if (disposed) return;
+    try {
+      await reload(project);
+    } catch (error) {
+      refreshError = messageOf(error);
+      draw();
+    }
+  }
+
+  /**
+   * The map-done rule's screen path: the PRD writer starts. It is the action's last step that can fail, so "Try again"
+   * reaches it again only while it has not started.
+   */
+  async function startPrd(project: ProjectId): Promise<void> {
+    try {
+      prdWriter = await startPrdWriter(deps.grillo, await projectFolder(store, project));
+    } catch (error) {
+      throw new Error(`The map is done, but Grillo could not start the PRD writer: ${asSentence(messageOf(error))}`, { cause: error });
+    }
+  }
+
+  /** "Leave out of scope" asks first, naming the topic, with a reason that may stay empty. */
+  function confirmLeaveOut(topic: string): void {
+    if (phase.name !== 'ready') return;
+    const { project } = phase;
+    const why = el('input', '');
+    why.type = 'text';
+    const field = el('label', 'map-field', [el('span', '', ['Why it is left out ', el('span', 'muted', ['(optional)'])]), why]);
+    openConfirmBox({
+      title: `Leave “${topic}” out of scope?`,
+      text: LEAVE_OUT_TEXT,
+      field,
+      confirmLabel: LEAVE_OUT_LABEL,
+      onConfirm: () => void leaveOut(newFogLeftOut(project, topic, why.value)),
+    });
+  }
+
+  /**
+   * The topic moves to Out of scope, and the strip offers "Bring back" for ten seconds; then the PRD writer starts
+   * when that got the map done. Pressed again, the move is not written twice and still says whether the map is done.
+   */
+  function leaveOut(pending: FogLeftOut): Promise<void> {
+    return act(async (project) => {
+      const { mapDone } = await leaveFogOut(store, pending);
+      showLeftOut(pending);
+      if (mapDone) await startPrd(project);
+    });
+  }
+
+  function showLeftOut(pending: FogLeftOut): void {
+    clearTimeout(leftOutTimer);
+    leftOut = pending;
+    leftOutTimer = setTimeout(() => {
+      if (leftOut !== pending) return;
+      leftOut = null;
+      draw();
+    }, LEFT_OUT_STRIP_MS);
+  }
+
+  /** "Bring back" on a line under Out of scope, or in the strip: its ticket reopened as Free, or the line back to Fog. */
+  function bringBackLine(line: string): void {
+    if (phase.name !== 'ready') return;
+    const pending = newBroughtBack(phase.project, line, phase.view.tickets);
+    void act(async () => {
+      await bringBack(store, pending);
+      if (leftOut?.line === line) leftOut = null;
+    });
+  }
+
+  /** "Make it a ticket": the form in place of the Overview, filled in from the topic; an unfinished one is finished. */
+  function startMaking(topic: string): void {
+    if (busy || phase.name !== 'ready' || lockedWhy(phase.view) !== null) return;
+    const unfinished = unfinishedTickets.get(topic);
+    if (unfinished !== undefined) {
+      void act(() => finishMaking(unfinished));
+      return;
+    }
+    const { project, view } = phase;
+    const choices = subjectChoices(declaredDomains(view), view.project.members, view.member.login);
+    const form = ticketForm({
+      ticket: null,
+      draft: { title: topic, questions: topic },
+      choices,
+      onCancel: () => {
+        making = null;
+        draw();
+      },
+      onSave: () => void saveMaking(),
+    });
+    making = { pending: newFogTicket(project, topic), form };
+    failed = null;
+    draw();
+    form.el.querySelector('input')?.focus();
+  }
+
+  /** The ticket, then the topic off Fog; then the new ticket opens on Tickets, unless its subjects were refused. */
+  async function finishMaking(entry: Making): Promise<void> {
+    const { pending } = entry;
+    let number: number;
+    try {
+      number = (await makeTicketFromFog(store, pending, entry.values)).ticket.number;
+    } catch (error) {
+      if (pending.ticket === null) unfinishedTickets.delete(pending.topic);
+      else unfinishedTickets.set(pending.topic, entry);
+      throw error;
+    }
+    unfinishedTickets.delete(pending.topic);
+    if (pending.subjectsRefused === null) {
+      navigate(TICKETS_SCREEN, { project: pending.project, ticket: String(number) });
+      return;
+    }
+    failed = { message: `The ticket was added and the topic left Fog, but its subjects were not set: ${asSentence(pending.subjectsRefused)}`, retry: null, ticket: number };
+  }
+
+  /** "Add ticket" in the form: until it went through, the form stays open and says why; pressing it again finishes it. */
+  async function saveMaking(): Promise<void> {
+    const current = making;
+    if (current === null || busy || phase.name !== 'ready' || lockedWhy(phase.view) !== null) return;
+    const values = current.form.values();
+    const problem = formProblem(values);
+    current.form.showProblem(problem);
+    if (problem !== null) return;
+    busy = true;
+    failed = null;
+    draw();
+    try {
+      await finishMaking({ pending: current.pending, values });
+      if (making === current) making = null;
+    } catch (error) {
+      const { ticket, topic } = current.pending;
+      if (error instanceof MapChanged) {
+        making = null;
+        failed = { message: messageOf(error), retry: null, ticket: null };
+      } else if (ticket === null) {
+        current.form.showProblem(messageOf(error));
+      } else {
+        const message = `The ticket was added, but “${topic}” is still under Fog: ${asSentence(messageOf(error))} Press “Add ticket” again to take it off Fog.`;
+        failed = { message, retry: null, ticket: ticket.number };
+      }
+    }
+    busy = false;
+    if (disposed) return;
+    draw();
+    if (making === null) await refresh();
+  }
+
+  function fogControls(view: MapView): FogControls {
+    return { locked: lockedWhy(view), busy, makeTicket: startMaking, leaveOut: confirmLeaveOut, bringBack: bringBackLine };
+  }
+
+  /** Why the last fog action did not finish, with "Try again" to finish it or the ticket it made to open. */
+  function failedNote(project: ProjectId, shown: Failed): HTMLElement {
+    const { retry, ticket } = shown;
+    const parts: Content[] = [el('span', 'fill', [shown.message])];
+    if (retry !== null) parts.push(button('Try again', { small: true, onClick: () => void act(retry) }));
+    if (ticket !== null) parts.push(button('Open the ticket', { small: true, onClick: () => navigate(TICKETS_SCREEN, { project, ticket: String(ticket) }) }));
+    return note([el('div', 'row', parts)], 'err');
+  }
+
+  /** Right after a fog topic was left out, while its line is still under Out of scope: "Bring back" undoes it. */
+  function leftOutStrip(view: MapView): HTMLElement[] {
+    const pending = leftOut;
+    if (pending === null || !(view.map?.outOfScope ?? []).includes(pending.line)) return [];
+    const host = el('div', '');
+    const strip = openUndoStrip({
+      within: host,
+      message: `“${pending.topic}” is left out of scope.`,
+      undoLabel: BRING_BACK_LABEL,
+      onUndo: () => bringBackLine(pending.line),
+      onHide: () => {
+        leftOut = null;
+        draw();
+      },
+    });
+    const undo = strip.root.querySelector<HTMLButtonElement>('button.btn');
+    if (undo !== null) undo.disabled = busy;
+    return [host];
+  }
+
+  /** The form in place of the Overview; above it, once its ticket is made, why the topic is still under Fog. */
+  function makingParts(project: ProjectId, current: NonNullable<typeof making>): HTMLElement[] {
+    for (const control of current.form.controls) control.disabled = busy;
+    const intro = note([el('strong', '', [`Make “${current.pending.topic}” a ticket.`]), MAKE_TICKET_TEXT]);
+    return failed === null ? [intro, current.form.el] : [intro, failedNote(project, failed), current.form.el];
+  }
+
+  // ---------- While the first tickets are written ----------
+
+  /**
+   * "Try again" on the error card: the agent that builds the tickets starts once more from the saved idea, at most once
+   * (building-restart.ts); then the page reads the project again, which shows the agent at work, or the card again.
+   */
+  async function tryAgain(): Promise<void> {
+    if (restarting || phase.name !== 'ready') return;
+    const { project, view } = phase;
+    restarting = true;
+    lastTry = null;
+    draw();
+    try {
+      const outcome = await tryBuildingAgain({ store, grillo: deps.grillo }, view, summaryLoaderFor(deps.grillo, project));
+      if (outcome === 'under-way') lastTry = START_UNDER_WAY;
+    } catch (error) {
+      lastTry = `Trying again did not work: ${asSentence(messageOf(error))}`;
+    }
+    restarting = false;
+    if (disposed) return;
+    await refresh();
+  }
+
+  /** One of the three moments of the first tickets, in place of the Overview. */
+  function buildingParts(project: ProjectId, view: MapView, moment: BuildingMoment, refusedStart: string | null): HTMLElement[] {
+    const openAgent = (agentId: string) => () => navigate(AGENT_SCREEN, { agentId });
+    switch (moment.kind) {
+      case 'writing':
+        return [buildingCard(view.tickets, openAgent(moment.agent.id))];
+      case 'needs-you':
+        return needsYouParts(view.tickets, openAgent(moment.agent.id));
+      case 'failed':
+        return [
+          buildingFailedCard({
+            project,
+            ideaCode: ideaSourceCode(view.sources),
+            refused: refusedStart,
+            lastTry,
+            trying: restarting,
+            onTryAgain: () => void tryAgain(),
+          }),
+        ];
+    }
+  }
+
+  function drawReady(project: ProjectId, view: MapView, summary: LoadedReading | null, refusedStart: string | null): HTMLElement[] {
+    const parts: HTMLElement[] = [titleRow(project, view)];
+    if (refreshError !== null) parts.push(note(refreshError, 'err'));
+    if (segment === 'sources') return [...parts, sources.card(view, uses ?? { state: 'reading' })];
+    const moment = buildingMoment(summary);
+    if (moment !== null) return [...parts, ...buildingParts(project, view, moment, refusedStart)];
+    if (making !== null) return [...parts, ...makingParts(project, making)];
+    if (failed !== null) parts.push(failedNote(project, failed));
+    parts.push(...leftOutStrip(view));
+    const writer = prdWriter;
+    return [
+      ...parts,
+      ...overviewParts(view, {
+        open: (screenId, more = {}) => navigate(screenId, { project, ...more }),
+        fog: fogControls(view),
+        openPrdWriter: writer === null ? null : () => navigate(AGENT_SCREEN, { agentId: writer }),
+      }),
     ];
-    if (view.sources.length === 0) {
-      parts.push(el('p', 'small muted', ['No sources yet.']));
-    } else {
-      parts.push(
-        table(
-          ['Code', 'Kind', 'Who', 'When', 'Where', ''],
-          view.sources.map((source) => [
-            codeChip(source.code),
-            sourceKindLabel(source.kind),
-            source.who,
-            dayOf(source.when),
-            source.where,
-            button('Open', {
-              small: true,
-              onClick: () => {
-                openSource = source;
-                draw();
-              },
-            }),
-          ]),
-          'sources',
-        ),
-      );
-    }
-    return el('div', 'card stack', parts);
-  }
-
-  function projectCard(view: MapView): HTMLElement {
-    const admin = view.permission === 'admin';
-    const close = button('Close project', { variant: 'danger', disabled: busy || !admin, onClick: () => openEditor(closeProjectEditor) });
-    const why = admin ? el('span', 'small muted', [CLOSE_HINT]) : el('span', 'reason', [adminReason(view.permission, 'close the project')]);
-    return el('div', 'card stack', [el('h3', '', ['Project']), el('div', 'row', [close, why]), ...editorIn('project')]);
-  }
-
-  function archivedNote(view: MapView): HTMLElement {
-    const admin = view.permission === 'admin';
-    const reopen = button('Reopen', { variant: 'primary', disabled: busy || !admin, onClick: () => void setArchived(false) });
-    const parts: Content[] = [el('span', 'fill', [ARCHIVED]), reopen];
-    if (!admin) parts.push(el('span', 'reason full', [adminReason(view.permission, 'reopen it')]));
-    return note([el('div', 'row', parts)], 'warn');
-  }
-
-  function doneNote(project: ProjectId): HTMLElement {
-    const parts: Content[] = [el('span', 'fill', [prdWriter === null ? MAP_DONE : `${MAP_DONE} ${WRITING_PRD}`])];
-    if (prdWriter !== null) {
-      const agentId = prdWriter;
-      parts.push(button('Open the PRD writer', { small: true, onClick: () => navigate(AGENT_SCREEN, { agentId }) }));
-    }
-    parts.push(button('Open the PRD', { small: true, onClick: () => navigate(PRD_SCREEN, { project }) }));
-    return note([el('div', 'row', parts)], 'ok');
-  }
-
-  function drawReady(project: ProjectId, view: MapView): HTMLElement[] {
-    if (openSource !== null) {
-      const close = button('Close', {
-        small: true,
-        onClick: () => {
-          openSource = null;
-          draw();
-        },
-      });
-      return [sourcePanel(openSource, close)];
-    }
-    const building = engineBuilding(view);
-    const parts: HTMLElement[] = [];
-    if (view.project.archived) parts.push(archivedNote(view));
-    // An archived project says it is archived; whether its map was done is no longer news.
-    if (!building && !view.project.archived && (mapIsDone(view) || prdWriter !== null)) parts.push(doneNote(project));
-    if (prdError !== null) parts.push(note(`The map is done, but Grillo could not start the PRD writer: ${prdError}`, 'err'));
-    if (actionError !== null) parts.push(note(actionError, 'err'));
-    parts.push(mapCards(view), ticketsCard(view));
-    if (!building) parts.push(sourcesCard(view));
-    if (!building && !view.project.archived) parts.push(projectCard(view));
-    return parts;
   }
 
   function draw(): void {
@@ -508,31 +575,44 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
       case 'failed':
         root.replaceChildren(note(phase.message, 'err'));
         return;
-      case 'ready':
-        root.replaceChildren(...drawReady(phase.project, phase.view));
+      case 'ready': {
+        // A field or chip the page keeps across redraws (the Sources search and its chips) keeps the focus and the caret.
+        const focused = document.activeElement instanceof HTMLElement && root.contains(document.activeElement) ? document.activeElement : null;
+        const caret = focused instanceof HTMLInputElement ? [focused.selectionStart, focused.selectionEnd] : null;
+        root.replaceChildren(...drawReady(phase.project, phase.view, phase.summary, phase.refusedStart));
+        if (focused === null || !root.contains(focused) || document.activeElement === focused) return;
+        focused.focus();
+        if (caret !== null && focused instanceof HTMLInputElement) focused.setSelectionRange(caret[0], caret[1]);
+      }
     }
   }
 
-  /** Reads the store again without leaving the screen; a failure shows above the map it had. */
-  async function refresh(): Promise<void> {
-    if (phase.name !== 'ready' || busy) return;
+  /** Reads the store again without leaving the page; a failure shows above the map it had. */
+  async function refresh(withUses = true): Promise<void> {
+    if (phase.name !== 'ready') return;
     const { project } = phase;
     try {
-      await reload(project);
+      await reload(project, withUses);
     } catch (error) {
-      actionError = messageOf(error);
+      refreshError = messageOf(error);
       draw();
     }
   }
 
   let waiting = new Map<AgentId, boolean>();
-  const stopTabs = deps.onAgentTabs((list) => {
+  // Only agents whose Claude Code runs: a stopped one still listed neither builds the tickets nor works on the map.
+  const stopTabs = deps.onAgentTabs((listed) => {
+    const list = listed.filter(isRunning);
     const now = new Map(list.map((agent) => [agent.id, agent.waiting === true]));
-    // An agent that went quiet after working, or that stopped, may have changed the map, the tickets or their tags.
+    // An agent that went quiet after working, or that stopped, may have changed the map, the tickets or their subjects.
     const quieted =
       [...now].some(([id, isWaiting]) => isWaiting && waiting.get(id) === false) || [...waiting.keys()].some((id) => !now.has(id));
+    // An agent that started, here or on another page, may be the one that builds the tickets.
+    const started = [...now.keys()].some((id) => !waiting.has(id));
     waiting = now;
-    if (quieted) void refresh();
+    liveAgents = list;
+    if (quieted || started) void refresh();
+    keepReading();
   });
 
   async function load(): Promise<void> {
@@ -550,6 +630,9 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
 
   return () => {
     disposed = true;
+    clearTimeout(leftOutTimer);
+    if (poll !== null) clearInterval(poll);
     stopTabs();
+    sources.dispose();
   };
 }

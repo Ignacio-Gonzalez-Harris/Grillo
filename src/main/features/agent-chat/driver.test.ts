@@ -129,6 +129,19 @@ describe('chat driver: starting', () => {
     await expect(missing.driver.startChatAgent(request)).rejects.toThrow(ClaudeNotFoundError);
     expect(missing.processes).toHaveLength(0);
   });
+
+  it('starts under the id it is given once that agent has ended, and refuses an id that runs', async () => {
+    const { driver, processes } = setup();
+    const given = 'sample-tab-id';
+
+    await expect(driver.startChatAgent(request, given)).resolves.toBe(given);
+    await expect(driver.startChatAgent(request, given)).rejects.toThrow(`A chat agent with id '${given}' is running already`);
+    expect(processes).toHaveLength(1);
+    processes[0].exit(1);
+
+    await expect(driver.startChatAgent(request, given)).resolves.toBe(given);
+    expect(processes[1].options.env).toMatchObject({ GRILLO_AGENT_ID: given });
+  });
 });
 
 describe('chat driver: the event stream', () => {

@@ -1,13 +1,13 @@
 /**
- * What the PRD view reads through the store: which project it shows, whether it is closed, that project's kept PRD
- * versions, and what is still left on the map while no version exists.
+ * What the PRD view reads through the store: which project it shows, its name and members and whether it is closed,
+ * that project's kept PRD versions, and what is still left on the map while no version exists.
  *
  * Store results are checked before they are drawn. Anything Grillo cannot read is refused with one `StoreError`
  * (`backend`), the only error the screen handles; it shows that error's message.
  */
 import { prdVersionWhyIn } from '../../../main/store/prd-version-why';
 import type { Store } from '../../../main/store/store';
-import type { PrdVersion, ProjectId } from '../../../main/store/types';
+import type { Member, PrdVersion, ProjectId } from '../../../main/store/types';
 import { StoreError } from '../../../shared/store';
 
 const PROJECT_ID = /^[^/\s]+\/[^/\s]+$/;
@@ -41,12 +41,38 @@ export async function projectFolder(store: Store, project: ProjectId): Promise<s
   return folder;
 }
 
+/** What the page says about the project itself. */
+export interface ProjectFacts {
+  /** The name its creator typed. */
+  name: string;
+  /** Closed: its repository is archived, so nothing may change it. */
+  archived: boolean;
+  /** Who is in it, so people are named, never shown by login. */
+  members: Member[];
+}
+
+function isMember(value: unknown): value is Member {
+  const member = value as Partial<Record<keyof Member, unknown>> | null;
+  return typeof member === 'object' && member !== null && isText(member.login) && (member.name === null || isText(member.name));
+}
+
+/**
+ * The project's name, whether it is closed, and its members. A closed flag that cannot be read refuses the whole
+ * project, since a control that changes the PRD must never show on a closed one; a member that cannot be read is only
+ * left out, and a missing name reads as the repository's.
+ */
+export async function readProjectFacts(store: Store, project: ProjectId): Promise<ProjectFacts> {
+  const read = (await store.getProject(project)) as unknown as Partial<Record<keyof ProjectFacts, unknown>> | null;
+  const archived = read?.archived;
+  if (typeof archived !== 'boolean') unreadable(`project ${project}`);
+  const name = isText(read?.name) && read.name.trim() !== '' ? read.name : (project.split('/').pop() ?? project);
+  const members = Array.isArray(read?.members) ? read.members.filter(isMember) : [];
+  return { name, archived, members };
+}
+
 /** Whether the project is closed (its repository archived): then nothing that changes it may start. */
 export async function readArchived(store: Store, project: ProjectId): Promise<boolean> {
-  const read: unknown = await store.getProject(project);
-  const archived = (read as { archived?: unknown } | null)?.archived;
-  if (typeof archived !== 'boolean') unreadable(`project ${project}`);
-  return archived;
+  return (await readProjectFacts(store, project)).archived;
 }
 
 function isVersion(value: unknown): value is PrdVersion {

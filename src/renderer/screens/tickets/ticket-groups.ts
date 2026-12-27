@@ -10,7 +10,7 @@ import { inMyDomains, type MapView } from '../map/map-data';
 import { isMine } from './tickets-data';
 
 /** The groups, in the order the list shows them. */
-export const GROUP_IDS = ['mine', 'freeFits', 'others', 'freeOther', 'waiting', 'settled', 'leftOut'] as const;
+export const GROUP_IDS = ['repair', 'mine', 'freeFits', 'others', 'freeOther', 'waiting', 'settled', 'leftOut'] as const;
 export type GroupId = (typeof GROUP_IDS)[number];
 
 /** Each group's tickets in issue order. A ticket merged into another is in none of them. */
@@ -20,7 +20,7 @@ export type TicketGroups = Readonly<Record<GroupId, Ticket[]>>;
 export type ListFacts = Pick<MapView, 'tickets' | 'member' | 'map'>;
 
 /** `#<number>` as a word of its own: the store's own rule for a left-out line (src/main/store/map-lines.ts). */
-const namesTicket = (line: string, ticket: number): boolean => new RegExp(`(?<![\\w#])#${ticket}(?!\\w)`).test(line);
+export const namesTicket = (line: string, ticket: number): boolean => new RegExp(`(?<![\\w#])#${ticket}(?!\\w)`).test(line);
 
 export const isMerged = (ticket: Ticket): boolean => ticket.state === 'closed' && Number.isInteger(ticket.duplicateOf);
 
@@ -37,8 +37,12 @@ export function openBlockersOf(ticket: Ticket, tickets: readonly Ticket[]): Tick
   return tickets.filter(({ id, state }) => state === 'open' && id.number !== ticket.id.number && ticket.blockers.includes(id.number));
 }
 
-/** Null for a merged ticket. A ticket somebody has is listed with that person, whatever it waits for. */
+/**
+ * Null for a merged ticket. A ticket Grillo cannot read needs repair, whoever has it: nothing else about it could be
+ * read. A ticket somebody has is listed with that person, whatever it waits for.
+ */
 function groupOf(ticket: Ticket, { tickets, member, map }: ListFacts): GroupId | null {
+  if (ticket.damaged !== undefined) return 'repair';
   if (isMerged(ticket)) return null;
   if (ticket.state === 'closed') return isLeftOut(ticket, map) ? 'leftOut' : 'settled';
   if (ticket.assignee !== null) return isMine(ticket, member) ? 'mine' : 'others';
@@ -46,7 +50,8 @@ function groupOf(ticket: Ticket, { tickets, member, map }: ListFacts): GroupId |
   return inMyDomains(ticket, member) ? 'freeFits' : 'freeOther';
 }
 
-function matches(ticket: Ticket, search: string): boolean {
+/** Whether the ticket's title, its own question or one of its questions holds the words searched for. */
+export function matchesSearch(ticket: Ticket, search: string): boolean {
   const words = search.trim().toLowerCase();
   if (words === '') return true;
   const questions = Array.isArray(ticket.questions) ? ticket.questions.map((question) => question?.text) : [];
@@ -55,10 +60,10 @@ function matches(ticket: Ticket, search: string): boolean {
 
 /** The tickets matching the search, each in its group. */
 export function groupTickets(facts: ListFacts, search = ''): TicketGroups {
-  const groups: Record<GroupId, Ticket[]> = { mine: [], freeFits: [], others: [], freeOther: [], waiting: [], settled: [], leftOut: [] };
+  const groups: Record<GroupId, Ticket[]> = { repair: [], mine: [], freeFits: [], others: [], freeOther: [], waiting: [], settled: [], leftOut: [] };
   for (const ticket of facts.tickets) {
     const group = groupOf(ticket, facts);
-    if (group !== null && matches(ticket, search)) groups[group].push(ticket);
+    if (group !== null && matchesSearch(ticket, search)) groups[group].push(ticket);
   }
   return groups;
 }
@@ -74,7 +79,7 @@ export function inScopeCount(groups: TicketGroups): number {
 }
 
 /** How far the ticket's questions are answered. */
-export function progressOf(ticket: Ticket): { answered: number; total: number } {
+export function progressOf(ticket: Pick<Ticket, 'questions'>): { answered: number; total: number } {
   const questions = (Array.isArray(ticket.questions) ? ticket.questions : []).filter((question) => typeof question === 'object' && question !== null);
   return { answered: questions.filter((question) => question.answered === true).length, total: questions.length };
 }

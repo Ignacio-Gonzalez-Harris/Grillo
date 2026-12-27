@@ -7,7 +7,7 @@
  * (`backend`), the only error the screen handles; it shows that error's message.
  */
 import type { Store } from '../../../main/store/store';
-import type { Answer, Discussion, Login, Member, Source, SourceKind, Ticket, TicketId } from '../../../main/store/types';
+import type { Answer, Discussion, LastSorting, Login, Member, Source, SourceKind, Ticket, TicketId } from '../../../main/store/types';
 import { StoreError } from '../../../shared/store';
 import { checkedTicket, readMapView, type MapView } from '../map/map-data';
 import { readTicketView, type QuestionView } from '../own-time/ticket';
@@ -21,9 +21,13 @@ export interface WaitingComment {
   author: Login | null;
 }
 
-/** Everything the list shows: the map screen's reading, plus the GitHub comments waiting to be recorded, each once. */
+/**
+ * Everything the list shows: the map screen's reading, plus the GitHub comments waiting to be recorded, each once, and
+ * the last sorting by subject when it is recorded.
+ */
 export interface TicketsView extends MapView {
   waiting: WaitingComment[];
+  lastSorting: LastSorting | null;
 }
 
 /** The open ticket's questions with their latest answers, and its discussions word for word. */
@@ -72,10 +76,34 @@ async function waitingComments(store: Store, project: string): Promise<WaitingCo
     .filter((comment): comment is WaitingComment => comment !== null && !seen.has(comment.id) && Boolean(seen.add(comment.id)));
 }
 
-/** Reads the project, every ticket and source, and the waiting GitHub comments, fresh from the store. */
+const isLogin = (value: unknown): value is Login => isText(value) && value.trim() !== '';
+
+/** The record as far as the page can trust it; anything else, a moment that is no date included, is not recorded. */
+function checkedSorting(value: unknown): LastSorting | null {
+  const sorting = value as Partial<Record<keyof LastSorting, unknown>> | null;
+  if (typeof sorting !== 'object' || sorting === null) return null;
+  const { sortedAt, sortedBy, members } = sorting;
+  if (!isText(sortedAt) || Number.isNaN(Date.parse(sortedAt)) || !isLogin(sortedBy) || !Array.isArray(members) || !members.every(isLogin)) return null;
+  return { sortedAt, sortedBy, members: [...members] };
+}
+
+/**
+ * The last sorting, or null when it is not recorded. It only adds a line and a prompt, so a refusal to read it is not
+ * recorded either, and never fails the page.
+ */
+async function lastSortingOf(store: Store, project: string): Promise<LastSorting | null> {
+  try {
+    return checkedSorting(await store.getLastSorting(project));
+  } catch (error) {
+    console.warn('Grillo could not read when the tickets were last sorted.', error);
+    return null;
+  }
+}
+
+/** Reads the project, every ticket and source, the waiting GitHub comments and the last sorting, fresh from the store. */
 export async function readTicketsView(store: Store, project: string): Promise<TicketsView> {
-  const [view, waiting] = await Promise.all([readMapView(store, project), waitingComments(store, project)]);
-  return { ...view, waiting };
+  const [view, waiting, lastSorting] = await Promise.all([readMapView(store, project), waitingComments(store, project), lastSortingOf(store, project)]);
+  return { ...view, waiting, lastSorting };
 }
 
 /** The view with one ticket as a write returned it, checked as a list read checks its tickets. */

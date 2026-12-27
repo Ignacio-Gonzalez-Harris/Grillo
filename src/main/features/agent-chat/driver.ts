@@ -82,7 +82,11 @@ export interface ChatDriverDeps {
  * Agent SDK can replace it by implementing this interface in one module.
  */
 export interface ChatDriver {
-  startChatAgent(request: StartChatAgentRequest): Promise<ChatAgentId>;
+  /**
+   * Starts a chat agent under a new id, or under `id` when given (an agent tab started again keeps its id). Refused
+   * for an id that runs already.
+   */
+  startChatAgent(request: StartChatAgentRequest, id?: ChatAgentId): Promise<ChatAgentId>;
   /** Writes one message into the agent's input, as if the member typed it. */
   send(id: ChatAgentId, text: string): ChatActionResult;
   /** Answers a `question` message with the chosen option (or free text). */
@@ -296,12 +300,13 @@ export function createClaudeChatDriver(deps: ChatDriverDeps): ChatDriver {
     }
   }
 
-  async function startChatAgent(request: StartChatAgentRequest): Promise<ChatAgentId> {
+  async function startChatAgent(request: StartChatAgentRequest, id: ChatAgentId = randomUUID()): Promise<ChatAgentId> {
     assertValidRequest(request);
+    if (agents.has(id)) throw new Error(`A chat agent with id '${id}' is running already`);
     const claude = deps.findClaude();
     await deps.shipSkills(request.folder);
+    if (agents.has(id)) throw new Error(`A chat agent with id '${id}' is running already`);
 
-    const id = randomUUID();
     const process = deps.spawnProcess(claude, CHAT_FLAGS, { cwd: request.folder, env: { ...deps.env, [AGENT_ID_VARIABLE]: id } });
     const agent: RunningChatAgent = {
       id,

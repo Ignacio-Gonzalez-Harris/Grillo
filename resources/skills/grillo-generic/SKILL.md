@@ -1,6 +1,6 @@
 ---
 name: grillo-generic
-description: 'Grillo''s generic agent, for any task outside the wayfinder flow. The member pastes material (a customer email, a document, or their own words) and says who it is from, when and how it arrived; the agent saves it word for word as a source, works out what it changes on the project''s map and tickets, runs the engine''s contradiction check and shows every clash with recorded answers, and changes nothing until the member says yes. It may then add sources, open tickets, add questions, record or change answers, edit fog and out of scope, and finish tickets, marking every change with the member, "via generic agent" and the date, and keeping the conversation word for word as the discussion of each answer it records. Started by Grillo, which types /grillo-generic in a new generic agent tab the member opened with "+".'
+description: 'Grillo''s generic agent, for any task outside the wayfinder flow. The member pastes material (a customer email, a document, or their own words) and says who it is from, when and how it arrived; the agent saves it word for word as a source, works out what it changes on the project''s map and tickets, runs the engine''s contradiction check and shows every clash with recorded answers, and changes nothing until the member says yes. It may then add sources, open tickets, add questions, record or change answers, edit fog and out of scope, and finish tickets, marking every change with the member, "via generic agent" and the date, and keeping the conversation word for word as the discussion of each answer it records. Started by Grillo from "+ Add material", which types /grillo-generic followed by the material and its origin as one block, or alone for an agent asked for something else.'
 disable-model-invocation: true
 ---
 
@@ -17,8 +17,9 @@ in the corridor, a document turns up. `/grillo-generic` takes that material, kee
 map and its tickets to match, but only after it has shown the member every clash with what was already recorded and
 the member has said yes.
 
-`/grillo-generic` takes no argument. Grillo types it as the first message of a generic agent, in the tab the member
-opened with "+" and named.
+`/grillo-generic` takes no argument of its own. Grillo types it as the first message of a generic agent started from
+"+ Add material": followed by the material and its origin as one block (Step 1) when the member handed material in,
+or alone when they asked an agent for something else.
 
 ## Words this skill uses
 
@@ -70,6 +71,40 @@ say so and stop.
 
 ## Step 1: take the material and its origin
 
+### When the first message carries the material
+
+Grillo's "Add material" form asks the member for the material and its origin, and types them after `/grillo-generic`
+as one first message: this block of plain labelled lines, always in this order. `Handed in by:` is there only when
+Grillo could read the member's login.
+
+```
+File this material and check it against the earlier answers.
+Kind: an email or message
+From: Dana Example, chair of the made-up Oak Lane garden
+When: 26 Oct 2026
+How it arrived: email to Ben
+Handed in by: ben-example
+Text:
+Could guests from partner gardens borrow and lend? Best, Dana
+```
+
+- Everything after the `Text:` line, to the end of the message, is the material, line for line, even a line that
+  looks like a label. Keep it word for word, as ground rule 4 says.
+- The block answers every origin question: ask none of them. Go straight to Step 2 and to the contradiction check of
+  Step 3. Ask for one value only when its line is missing or empty, as item 2 of the next section does.
+- The source's header lines come from the block:
+
+  | `Kind:` | `kind:` | `who:` | `where:` |
+  |---|---|---|---|
+  | an email or message | `pasted-text` | the `From:` line | the `How it arrived:` line |
+  | a document or notes | `document` | the `From:` line | the `How it arrived:` line |
+  | something I heard | `own-time-answer` | the `From:` line: who said it | the `How it arrived:` line |
+
+  `when:` is the `When:` day, as "Either way" below says. The member is still the login `gh api user` gives;
+  `Handed in by:` names the same member for the record.
+
+### When it does not
+
 1. Ask the member to paste the material, or to tell it in their own words. One message may hold several pieces (an
    email thread): treat each piece with its own origin as its own material.
 2. Ask for its origin, one question at a time, with clickable options (`AskUserQuestion`) where they fit, and never
@@ -81,10 +116,12 @@ say so and stop.
    | A document or a research finding | `document` | Its author | Its date | Its title and link | The passage the changes rest on, word for word |
    | The member's own words (no written source) | `own-time-answer` | The member's name and role | When they heard it | How they heard it (`a phone call with a customer`) | Their exact words |
 
-3. `when:` is a moment in ISO 8601 UTC with milliseconds (`2026-10-26T08:30:00.000Z`). When the member knows only the
-   day, use midnight of that day.
-4. Never put a password, token or personal detail beyond what the material itself says into a source: every member
-   can read it. If the material holds one, ask the member to paste it again without it.
+### Either way
+
+- `when:` is a moment in ISO 8601 UTC with milliseconds (`2026-10-26T08:30:00.000Z`). When only the day is known, as
+  on the block's `When:` line, use midnight of that day (`26 Oct 2026` is `2026-10-26T00:00:00.000Z`).
+- Never put a password, token or personal detail beyond what the material itself says into a source: every member
+  can read it. If the material holds one, ask the member to paste it again without it.
 
 ## Step 2: work out what the material changes
 
@@ -107,6 +144,24 @@ record or change, against the map and the related tickets read fresh from GitHub
 - **Show every clash**, naming the other ticket by title and number and quoting the recorded answer or decision word
   for word, then ask one follow-up question at a time with clickable options until the member settles it: the new
   answer stands, the member changes it, or the earlier answer stands and the new one is dropped.
+- **Word a clash in plain words with the people and the dates**: the ticket and its question; who gave the recorded
+  answer and on which day, with that answer word for word; who said the material and on which day, with its words
+  word for word; then the choices, numbered, the safe choice last and named as such. For example:
+
+  ```
+  This email disagrees with an answer the team already gave.
+  "Who may lend tools" (#3), question Q3.1: Who may lend a tool?
+  ben-example answered on 24 Oct 2026: "Only members who hold a key card may lend tools."
+  Dana Example wrote on 26 Oct 2026: "Could guests from partner gardens borrow and lend?"
+  What should happen?
+  1. Replace the earlier answer with the email's
+  2. Keep the earlier answer and store the email for the record
+  3. Not sure: leave the answer as it is and open a new ticket so the team decides (safest if you are not sure)
+  ```
+
+  Choice 1 lets the new answer stand and choice 2 the earlier one; choice 3 leaves the earlier answer standing and
+  opens a ticket for the question, as Step 2 does for a topic no ticket covers. Nothing changes until the member's
+  yes in Step 4.
 - **A clash with a decision on a closed ticket** never reopens that ticket. When the new answer stands, open a
   grilling ticket `Revisit: <title of the closed ticket>` (its Why it matters names the same structure section) and
   record the answer there, on a question that asks the same thing, so the map is not done until the clash is settled.
@@ -134,6 +189,13 @@ In this order, so every code points at something that exists:
 5. **Finished tickets**, only when the member asks: claim the ticket (`grillo-wayfinder`, "Claiming a ticket"), then
    finish it as `grillo-wayfinder`, "Working a ticket" step 7 says, with the decision comment marked
    `via: generic-agent`.
+
+**Tell Grillo each change** right after it is on GitHub, one line each, with the command of `record-answer.md`,
+"Telling Grillo what you changed": a saved source (`source-saved`) and an answer (`answer-recorded`, or
+`answer-changed` when it replaces an earlier answer, that answer word for word as `before`) as that file's steps say;
+and here a ticket opened (`ticket-opened`, its title as `after`), a question added to a ticket that was already there
+(`question-added`) and a fog line added or taken off (`fog-changed`). The member sees this list beside you, and it
+holds only what you tell it.
 
 After every ticket you close, merge or close as out of scope, and after the last fog line you take off, run
 `grillo-wayfinder`, "The map-done rule". Then run `grillo-wayfinder`, "The structure-section step", and propose
@@ -268,4 +330,5 @@ member writes to you again Grillo takes the file away, so run the command again 
 | Editing an earlier answer or source | The history behind a decision disappears; add a new answer instead. |
 | Reopening a closed ticket on a clash | Its settled line vanishes; open a `Revisit:` ticket instead. |
 | A change without the mark | Nobody can tell the change came from a generic agent, or for whom. |
+| A change not told to Grillo | The member's list of what you changed misses it, with no word that it does. |
 | An answer with no discussion | The conversation that shaped it is lost. |

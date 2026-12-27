@@ -1,13 +1,15 @@
 /**
  * The pills of the navigation row, kept per project so one project's never shows on another. The shell reads two
  * itself: how many tickets are with the member (the project's shared reading, so the pill and Home always show the same
- * number) and whether a meeting is open or being recorded (`session:state`, then every `session:changed`). A page sets
+ * number) and whether a meeting is open, recorded, paused or not recording (`session:state`, then every `session:changed`). A page sets
  * its own through the shell. Every answer is untrusted: anything but the expected shape counts as unknown, and unknown
  * shows no pill.
  */
 import type { GrilloApi, Unsubscribe } from '../../shared/ipc';
+import type { RecordingState } from '../../shared/session';
 import { createSessionClient } from '../../shared/session-ipc';
 import { summaryLoaderFor } from '../project-summary/shared';
+import { readMeeting as meetingOf } from './meeting-state';
 import type { NavPill, ProjectNavItem } from './screens';
 
 export type ProjectPills = ReadonlyMap<ProjectNavItem, NavPill>;
@@ -22,17 +24,22 @@ export interface NavPills {
   dispose(): void;
 }
 
-const LIVE: NavPill = { text: 'Live', tone: 'live' };
-const OPEN: NavPill = { text: 'Open', hiddenText: ', nothing is being recorded', tone: 'plain' };
-
-const fieldsOf = (value: unknown): Record<string, unknown> =>
-  (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
+/** The Meeting pill by what the recording does: the red dot only while it records, as the band and the chip say. */
+const MEETING_PILLS: Record<RecordingState, NavPill> = {
+  recording: { text: 'Live', tone: 'live' },
+  paused: { text: 'Paused', tone: 'plain' },
+  stopped: { text: 'Not recording', tone: 'plain' },
+  'not-started': { text: 'Open', hiddenText: ', nothing is being recorded', tone: 'plain' },
+};
 
 const samePill = (a: NavPill | undefined, b: NavPill | undefined): boolean =>
   a?.text === b?.text && a?.hiddenText === b?.hiddenText && a?.tone === b?.tone;
 
-/** `onChange` runs after any pill of any project changed. */
-export function createNavPills(grillo: GrilloApi, onChange: () => void): NavPills {
+/**
+ * `onChange` runs after any pill of any project changed; `onSession` gets every session state this reads or is told,
+ * unchecked, for the agents row to see who hears the meeting.
+ */
+export function createNavPills(grillo: GrilloApi, onChange: () => void, onSession: (state: unknown) => void = () => undefined): NavPills {
   const session = createSessionClient(grillo);
   const pills = new Map<string, Map<ProjectNavItem, NavPill>>();
   const readListeners = new Set<(project: string) => void>();
@@ -55,11 +62,12 @@ export function createNavPills(grillo: GrilloApi, onChange: () => void): NavPill
   }
 
   function showMeeting(state: unknown): void {
-    const { project, recording } = fieldsOf(state);
-    const next = typeof project === 'string' ? project : null;
+    onSession(state);
+    const meeting = meetingOf(state);
+    const next = meeting?.project ?? null;
     if (meetingProject !== null && meetingProject !== next) set(meetingProject, 'meeting', null);
     meetingProject = next;
-    if (next !== null) set(next, 'meeting', recording === true ? LIVE : OPEN);
+    if (meeting !== null && next !== null) set(next, 'meeting', MEETING_PILLS[meeting.recording]);
   }
 
   function readTickets(project: string): void {

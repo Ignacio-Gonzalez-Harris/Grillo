@@ -245,11 +245,24 @@ export interface OtherComment {
   id: string;
 }
 
+/** A can't-answer note on one question (docs/store-layout.md, "Can't-answer notes"). */
+export interface NoteComment {
+  kind: 'note';
+  id: string;
+  who: Login;
+  when: IsoDateTime;
+  question: QuestionCode;
+  text: string;
+}
+
 export type MarkedComment = AnswerComment | DiscussionComment | DecisionComment;
 
 /** `Omit` taken over each member of a union, so the members stay apart. */
 export type OmitEach<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+/** A comment as the records read it: a can't-answer note is one marker more these readers pass over (`other`). */
 export type IssueComment = MarkedComment | PlainComment | OtherComment;
+/** A comment as a ticket reads it: its questions also carry their can't-answer notes. */
+export type TicketComment = IssueComment | NoteComment;
 
 /** A comment as GitHub hands it over. */
 export interface RawComment {
@@ -337,6 +350,37 @@ export function parseComment(raw: RawComment): IssueComment {
     return { kind, ...header, question, session: orNull(checked(values.session, (value) => value === '' || isSessionFile(value), 'session')), transcript: body };
   });
 }
+
+// Can't-answer notes: a member's note on a question they cannot answer, for the colleague who can.
+
+export const CANT_ANSWER_MARKER = marker('cant-answer');
+const NOTE_HEADERS = ['who', 'when', 'question'] as const;
+
+export function formatNote({ who, when, question, text }: Omit<NoteComment, 'kind' | 'id'>): string {
+  return `${CANT_ANSWER_MARKER}\n${formatHeader([['who', who], ['when', when], ['question', question]], text)}`;
+}
+
+/**
+ * A note as Grillo writes it; null for any other shape. A note only ever adds a line to a question, so one that cannot
+ * be read is passed over: it never damages its ticket, which reads as it did before notes existed.
+ */
+function parseNote({ id, body }: RawComment): NoteComment | null {
+  const lines = unixLines(body).split('\n');
+  if (lines[0] !== CANT_ANSWER_MARKER) {
+    return null;
+  }
+  try {
+    const { values, body: note } = parseHeader(lines.slice(1).join('\n'), NOTE_HEADERS);
+    const text = note.trim();
+    const readable = isLogin(values.who) && !Number.isNaN(Date.parse(values.when)) && parseQuestionCode(values.question) !== null && text !== '';
+    return readable ? { kind: 'note', id, who: values.who, when: values.when, question: values.question, text } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A comment as a ticket reads it: a note that cannot be read stays one more marker passed over, as in `parseComment`. */
+export const parseTicketComment = (raw: RawComment): TicketComment => parseNote(raw) ?? parseComment(raw);
 
 // The tags-by-hand marker: the domain tags a member set by hand, which a tagging round never changes.
 

@@ -5,13 +5,16 @@ import { DEFAULT_HEADERS, DEFAULT_NAV_ITEMS } from './navigation';
 /** What a screen is opened with, such as `{ agentId: 'a1' }` for an agent's tab. */
 export type ScreenParams = Readonly<Record<string, string>>;
 
+/** The pages of Help a screen can open it on. */
+export type HelpTopic = 'how-it-works' | 'words';
+
 /** What the shell hands every screen when it mounts it. */
 export interface ShellContext {
   /** The renderer's only way to reach the main process (`window.grillo`). */
   grillo: GrilloApi;
   /** Opens another screen in the shell's content area. */
   navigate(screenId: string, params?: ScreenParams): void;
-  /** The empty element inside an agent's tab, beside its name and waiting dot, where a header control mounts. */
+  /** The empty element inside an agent's chip in the agents row, beside its name and state, where a header control mounts. */
   agentTabHeader(agentId: AgentId): HTMLElement | undefined;
   /**
    * Calls `listener` with the agent tabs the agents row shows now, then again after every change, once that row has
@@ -44,13 +47,60 @@ export interface ShellContext {
    * none. Optional as `setHeader` is.
    */
   back?: BackLink;
-  /** Opens the Help screen; left out while no such screen exists. Optional as `setHeader` is. */
-  openHelp?(): void;
+  /**
+   * Tells the shell which ticket this screen has open now (its issue number), or null for none, when it opens one in place:
+   * Help names it and hands it to Support. Until the screen says, the `ticket` it was opened with counts; a call after the
+   * member left the screen is ignored. Optional as `setHeader` is.
+   */
+  showTicket?(ticket: number | null): void;
+  /**
+   * Goes on from Settings, opened by a later start that found something not fine, to where the member left off: called
+   * once every row is fine. Does nothing on any other screen, or once the member left this one. Optional as
+   * `setHeader` is.
+   */
+  continueStart?(): void;
+  /**
+   * Opens Help beside the page, on "How Grillo works", or on "What the words mean" when asked for `words`; anything
+   * else it is given (a click event) opens "How Grillo works". Optional as `setHeader` is.
+   */
+  openHelp?(topic?: HelpTopic): void;
   /**
    * Whether a screen is registered under this id: a page leaves out a button to one that does not exist yet, as the
    * navigation row leaves out its item. Optional as `setHeader` is.
    */
   hasScreen?(screenId: string): boolean;
+  /**
+   * Tells the shell this project (`<owner>/<repo>`) was just closed or reopened: the header's pill, the closed-project
+   * banner and the agents row read it again. Optional as `setHeader` is.
+   */
+  projectChanged?(project: string): void;
+  /**
+   * Closes an agent the one way the "×" on its chip and "Close agent" on its page both go: asking first while it is
+   * working or waits for the person, then leaving its page for the one the member came from. Returns, having closed
+   * nothing, the sentence pointing to the Meeting page for an agent of the running meeting. Optional as `setHeader` is.
+   */
+  closeAgent?(agentId: AgentId): string | undefined;
+  /**
+   * Adds to the page title row the shell draws above this screen: the line under the title and the page's own buttons,
+   * until it is called again or the member leaves the screen; a call after that is ignored. Optional as `setHeader` is.
+   */
+  setPageTitle?(parts: PageTitleParts): void;
+  /**
+   * Marks this item of the navigation row as the place the open page belongs to, or with null the screen's own item
+   * again, until the member leaves the screen; a call after that is ignored. An agent's page answering a ticket marks
+   * Tickets. Optional as `setHeader` is.
+   */
+  markNavItem?(item: ProjectNavItem | null): void;
+}
+
+/** What a screen adds to the page title row the shell draws above it. */
+export interface PageTitleParts {
+  /** One line under the title that says what the page is for. */
+  sub?: string;
+  /** The page's own buttons, on the right of the title. */
+  actions?: HTMLElement[];
+  /** The page's own way back, such as "← My tickets", in place of the shell's. */
+  back?: BackLink;
 }
 
 /** A link back to an earlier page: its words, such as "← Map", and what it does. */
@@ -91,8 +141,8 @@ export type HeaderRequest =
       title: string;
       /** "Step 1 of 4". */
       step?: string;
-      /** What Close does; the project list opens when it is left out. */
-      onClose?: () => void;
+      /** What Close does; the project list opens when it is left out. Null takes Close away, while leaving would break the work. */
+      onClose?: (() => void) | null;
     };
 
 /**

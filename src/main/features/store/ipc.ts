@@ -22,7 +22,8 @@ async function settle(store: Store, method: StoreMethod, args: unknown[]): Promi
     return { ok: true, value: await (store[method] as AnyStoreMethod)(...args) };
   } catch (error) {
     if (error instanceof StoreError) {
-      return { ok: false, error: { kind: error.kind, message: error.message } };
+      const { kind, message, repositoryMade } = error;
+      return { ok: false, error: repositoryMade ? { kind, message, repositoryMade } : { kind, message } };
     }
     throw error;
   }

@@ -16,6 +16,8 @@ export interface TicketForm {
   ticket: number | null;
   /** Every control, off while a save runs. */
   controls: Array<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>;
+  /** The button that writes the ticket: the one control greyed while nothing can change, so what was typed stays editable. */
+  save: HTMLButtonElement;
   values(): TicketFormValues;
   /** Says why the form was not saved, right above its buttons; null clears it. */
   showProblem(text: string | null): void;
@@ -24,13 +26,15 @@ export interface TicketForm {
 export interface TicketFormOptions {
   /** The ticket to edit, or null to add one. */
   ticket: Ticket | null;
+  /** What a new ticket's form starts with, such as a fog topic the Map makes a ticket; empty when left out. */
+  draft?: Pick<TicketFormValues, 'title' | 'questions'>;
   choices: readonly SubjectChoice[];
   onCancel(): void;
   onSave(): void;
 }
 
-/** What each kind of ticket needs, in the words of the redesign. */
-const NEEDS: ReadonlyArray<{ value: TicketKind; title: string; text: string }> = [
+/** What each kind of ticket needs, in the words of the redesign: here, and in the repair of a ticket that carries two kinds. */
+export const NEED_CHOICES: ReadonlyArray<{ value: TicketKind; title: string; text: string }> = [
   { value: 'grilling', title: 'Answers from people', text: 'People answer its questions, in a meeting or in their own time.' },
   { value: 'research', title: 'Research', text: 'Something has to be looked up first.' },
   { value: 'prototype', title: 'A prototype', text: 'A quick mock-up will show the answer.' },
@@ -66,17 +70,17 @@ export function ticketForm(options: TicketFormOptions): TicketForm {
 
   const title = el('input', '');
   title.type = 'text';
-  title.value = ticket?.title ?? '';
+  title.value = ticket?.title ?? options.draft?.title ?? '';
   title.required = true;
   const why = el('textarea', '');
   why.value = typeof ticket?.whyItMatters === 'string' ? ticket.whyItMatters : '';
   const questions = el('textarea', '');
-  questions.value = questionTexts(ticket).join('\n');
+  questions.value = ticket === null ? (options.draft?.questions ?? '') : questionTexts(ticket).join('\n');
   questions.required = true;
   const need = radioCards({
     legend: 'What does this ticket need?',
     name: `${id}-need`,
-    choices: NEEDS.map((choice) => ({ ...choice, checked: choice.value === (ticket?.kind ?? 'grilling') })),
+    choices: NEED_CHOICES.map((choice) => ({ ...choice, checked: choice.value === (ticket?.kind ?? 'grilling') })),
   });
   const checks = subjectChecks(options.choices, ticket === null ? [] : ticksOf(ticket), 'Subjects, with the people who have them');
   const subjectsHint = ticket === null ? 'Tick nothing and the next sorting decides.' : 'Sorting again keeps what you set here.';
@@ -117,6 +121,7 @@ export function ticketForm(options: TicketFormOptions): TicketForm {
     el: card,
     ticket: ticket?.id.number ?? null,
     controls: [title, why, questions, ...need.inputs, ...checks.inputs, cancel, save],
+    save,
     values: () => ({
       title: title.value,
       whyItMatters: why.value,

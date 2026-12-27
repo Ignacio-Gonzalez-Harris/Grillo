@@ -32,6 +32,7 @@ export function summaryParts(groups: TicketGroups): Array<readonly [SummaryPart,
 }
 
 export const GROUP_HEADINGS: Readonly<Record<GroupId, string>> = {
+  repair: 'Needs repair',
   mine: 'With you',
   freeFits: 'Free, fits your subjects',
   others: 'With other people',
@@ -40,6 +41,9 @@ export const GROUP_HEADINGS: Readonly<Record<GroupId, string>> = {
   settled: 'Settled',
   leftOut: 'Left out of scope',
 };
+
+/** The pill of a ticket Grillo cannot read, in its row and on its card: nothing else about it could be read. */
+export const CANNOT_BE_READ = 'Can’t be read';
 
 /** Why a ticket is under "Free, fits your subjects". */
 export function fitsNote({ domains }: Member): string {
@@ -100,6 +104,8 @@ function waitsForFact(ticket: Ticket, tickets: readonly Ticket[]): Fact[] {
 /** The facts of a row, in the order they are read; its subjects come after them. */
 export function rowFacts(ticket: Ticket, group: GroupId, facts: RowFacts, now: Date = new Date()): Fact[] {
   switch (group) {
+    case 'repair':
+      return [];
     case 'mine':
       return [...progressFact(ticket), ...claimFact(ticket, facts, now), ...waitsForFact(ticket, facts.tickets)];
     case 'others':

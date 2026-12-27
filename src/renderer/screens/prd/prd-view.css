@@ -1,31 +1,36 @@
 /*
- * The PRD view, ported from the UX prototype's screen-prd-view (docs/ux/prototypes/grillo/index.html).
- * The prototype's helper classes this screen needs, kept under .prd-view so no other screen is touched.
- * Every colour, spacing, radius and size comes from theme/tokens.css.
+ * The PRD page, ported from the UX prototype's screen-prd-view (docs/ux/prototypes/grillo/index.html): the title row
+ * with the version menu, the three views, and the notes under the title row. The Document view's own rules are in
+ * document/document.css, the score's in score/score.css. The prototype's helper classes this page needs are kept under
+ * .prd-view so no other screen is touched. Every colour, spacing, radius and size comes from theme/tokens.css.
  */
 .prd-view { display: grid; gap: var(--space-5); align-content: start; }
 .prd-view .strong { font-weight: var(--font-weight-strong); }
 .prd-view .m0 { margin: 0; }
 .prd-view .card > :last-child { margin-bottom: 0; }
-
-/* ---------- The document on the left, the version list on the right ---------- */
 .prd-view .split { display: grid; gap: var(--space-5); align-items: start; }
-.prd-view .split.rev { grid-template-columns: minmax(0, 1fr) var(--size-side-column); }
 
-/* ---------- Version rows ---------- */
-.prd-view .rows .grow { flex: 1; min-width: 0; }
-.prd-view .rows .full { flex-basis: 100%; }
-.prd-view .rows > li.selected { background: var(--color-accent-soft); border-radius: var(--radius-s); padding-left: var(--space-2); padding-right: var(--space-2); }
+/* ---------- The title row: PRD, the version menu, then the page's own buttons ---------- */
+.prd-view .page-title h3 { flex: none; }
+.prd-view .page-title .spacer { flex: 1; }
+.prd-view .page-title .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+/* The one reason the controls are greyed out, the shared reason line (glass.css), on a line of its own. */
+.prd-view .prd-title-reason { flex-basis: 100%; }
+.prd-view .prd-menu-note { padding: var(--space-1) var(--space-3); color: var(--color-text-muted); font-size: var(--font-size-s); }
+.prd-view .menu .sep { border-top: var(--border-width) solid var(--color-divider); margin: var(--space-1) 0; }
+.prd-view .text-link { font: inherit; padding: 0; border: 0; background: none; color: var(--color-accent-text); text-decoration: underline; cursor: pointer; }
+
+/* ---------- The three views: Document, Score and Sources ---------- */
+.prd-view .prd-views { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
+.prd-view .seg { display: inline-flex; justify-self: start; flex-wrap: wrap; padding: var(--space-0); gap: var(--space-0); border-radius: var(--radius-pill); background: var(--color-disabled-fill); border: var(--border-width) solid var(--color-divider); }
+.prd-view .seg button { font: inherit; display: inline-flex; align-items: center; gap: var(--space-2); border: 0; background: none; padding: 0 var(--space-4); border-radius: var(--radius-pill); color: var(--color-text-muted); cursor: pointer; min-height: var(--size-control-height-s); }
+.prd-view .seg button[aria-pressed="true"] { background: var(--color-glass-fill-strong-fallback); color: var(--color-text); font-weight: var(--font-weight-strong); box-shadow: 0 var(--border-width) var(--space-1) var(--color-glass-shadow); }
+
+/* ---------- Before the first version ---------- */
+.prd-view .empty .prd-progress { width: 100%; max-width: var(--size-doc-measure); display: grid; gap: var(--space-2); text-align: left; }
+.prd-view .empty .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
 
 /* ---------- Notes ---------- */
 .prd-view .note { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-accent-soft); }
 .prd-view .note.warn { background: var(--color-warning-soft); }
 .prd-view .note.err { background: var(--color-danger-soft); }
-/* Why a control is greyed out (the prototype's .reason). */
-.prd-view .reason { margin: 0; font-size: var(--font-size-s); color: var(--color-warning); }
-
-/* ---------- Phone width (breakpoint-narrow in tokens.css) ---------- */
-@media (max-width: 760px) {
-  .prd-view .split.rev { grid-template-columns: minmax(0, 1fr); }
-  .prd-view .rows .grow { flex-basis: 100%; }
-}

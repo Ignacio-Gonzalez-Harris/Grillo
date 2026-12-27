@@ -95,9 +95,21 @@ function markdownRenderer(linked: ReadonlySet<string>): Marked {
   });
 }
 
+/**
+ * A line Grillo hides in what it stores, `[//]: # (grillo:…)`, such as the `answer-from` line an answer starts with
+ * (docs/store-layout.md): on its own it shows nowhere, but a PRD that quotes such an answer inside a list item, a
+ * quote or a paragraph would show it as text. The whole line goes, wherever it sits.
+ */
+const HIDDEN_LINE = /^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)?\[\/\/\]: # \(grillo:[^)\r\n]*\)[ \t]*(?:\r?\n|$)/gm;
+
+/** The Markdown without the lines Grillo hides in what it stores. */
+export function withoutHiddenLines(markdown: string): string {
+  return markdown.replace(HIDDEN_LINE, '');
+}
+
 /** One piece of a PRD version's Markdown as HTML; a chip's code links to the appendix only when `linked` holds it. */
 export function renderPrdMarkdown(markdown: string, linked: ReadonlySet<string> = new Set()): string {
-  return markdownRenderer(linked).parse(markdown, { async: false });
+  return markdownRenderer(linked).parse(withoutHiddenLines(markdown), { async: false });
 }
 
 /** The version's body, then its audit appendix, as the HTML the screen and the exported file show. */

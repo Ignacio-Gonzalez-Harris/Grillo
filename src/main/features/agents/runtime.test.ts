@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_ID_VARIABLE, type AgentInfo, type StartAgentRequest } from '../../../shared/agents';
+import { LAST_LINE_LENGTH, LAST_LINES_KEPT } from './agent-state';
 import { FakePty } from './fake-pty';
 import { finishedFileOf } from './finished-file';
 import {
@@ -11,7 +12,9 @@ import {
   ECHO_WAIT_MS,
   ENTER_AFTER_QUIET_MS,
   findClaude,
+  MENU_ON_SCREEN_REASON,
   WAITING_AFTER_MS,
+  type AgentRuntime,
   type AgentRuntimeDeps,
 } from './runtime';
 
@@ -221,6 +224,7 @@ describe('agent runtime', () => {
       const finishedFile = finishedFileOf(project, id) ?? '';
       return {
         ...started,
+        id,
         pty: started.ptys[0],
         finishedFile,
         /** What the agent's record says, as the list and the latest list-changed event both carry it. */
@@ -238,6 +242,22 @@ describe('agent runtime', () => {
         goQuiet: () => vi.advanceTimersByTime(WAITING_AFTER_MS),
       };
     }
+
+    it('started again, it has to say "finished" again: its finished file from before goes', async () => {
+      const { runtime, ptys, id, pty, says, sayFinished, goQuiet, finishedFile } = await agentIn();
+      pty.print(READY_PROMPT);
+      sayFinished();
+      goQuiet();
+      expect(says().state).toBe('finished');
+      pty.exit(0);
+
+      await runtime.restart(id);
+      ptys[1].print(READY_PROMPT);
+      goQuiet();
+
+      expect(existsSync(finishedFile)).toBe(false);
+      expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+    });
 
     it('is working from the start and while it prints, asking nothing', async () => {
       const { pty, says } = await agentIn();
@@ -323,6 +343,455 @@ describe('agent runtime', () => {
       expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
     });
 
+    describe('when its screen is redrawn after a resize (its tab opened for the first time, the window resized)', () => {
+      /** Claude Code draws its whole screen again at the new size: the same words, nothing asked. */
+      const REDRAW = `\x1b[2J\x1b[H Sample closing words.${READY_PROMPT}`;
+
+      it.each([
+        ['finished', true, { state: 'finished', asks: undefined, waiting: true }],
+        ['needs you', false, { state: 'needs-you', asks: 'text', waiting: true }],
+      ] as const)('still reads %s through the redraw and after it, and a finished file stays', async (_what, finishedFirst, before) => {
+        const { pty, says, sayFinished, goQuiet, finishedFile, runtime, id, lists } = await agentIn();
+        pty.print(READY_PROMPT);
+        if (finishedFirst) sayFinished();
+        goQuiet();
+        expect(says()).toEqual(before);
+        const announced = lists.length;
+
+        runtime.resize(id, 100, 40);
+        pty.print(REDRAW);
+        vi.advanceTimersByTime(WAITING_AFTER_MS - 1);
+        pty.print(READY_PROMPT);
+        expect(says()).toEqual(before);
+        goQuiet();
+
+        expect(says()).toEqual(before);
+        expect(existsSync(finishedFile)).toBe(finishedFirst);
+        expect(lists.length).toBe(announced);
+      });
+
+      it('needs the person once the redrawn screen shows a choice beside its finished file', async () => {
+        const { pty, says, sayFinished, goQuiet, runtime, id } = await agentIn();
+        pty.print(READY_PROMPT);
+        sayFinished();
+        goQuiet();
+
+        runtime.resize(id, 100, 40);
+        pty.print(NUMBERED_LIST);
+        goQuiet();
+
+        expect(says()).toEqual({ state: 'needs-you', asks: 'choice', waiting: true });
+      });
+
+      it.each([
+        ['the redraw has gone quiet', true],
+        ['a resize that drew nothing has been quiet as long', false],
+      ])('works again on output once %s, as on any new output', async (_what, redrawn) => {
+        const { pty, says, sayFinished, goQuiet, finishedFile, runtime, id } = await agentIn();
+        pty.print(READY_PROMPT);
+        sayFinished();
+        goQuiet();
+        runtime.resize(id, 100, 40);
+        if (redrawn) pty.print(REDRAW);
+        goQuiet();
+
+        pty.print('Sample new output.');
+
+        expect(says()).toEqual({ state: 'working', asks: undefined, waiting: false });
+        expect(existsSync(finishedFile)).toBe(false);
+      });
+
+      it.each([
+        ['types a message and sends it', (runtime: AgentRuntime, id: string) => runtime.keystrokes(id, 'Sample next request\r')],
+        ['presses Ctrl+C', (runtime: AgentRuntime, id: string) => runtime.keystrokes(id, '\x03')],
+        ['has Grillo type for them', (runtime: AgentRuntime, id: string) => runtime.write(id, 'Sample control line')],
+      ])('works again on the output that follows when the member %s after the resize', async (_what, act) => {
+        const { pty, says, sayFinished, goQuiet, finishedFile, runtime, id } = await agentIn();
+        pty.print(READY_PROMPT);
+        sayFinished();
+        goQuiet();
+        runtime.resize(id, 100, 40);
+
+        act(runtime, id);
+        pty.print('Sample answer.');
+
+        expect(says()).toEqual({ state: 'working', asks: undefined, waiting: false });
+        expect(existsSync(finishedFile)).toBe(false);
+      });
+
+      /** A whole turn of real work: output that never pauses as long as WAITING_AFTER_MS, as Claude Code's spinner. */
+      function steadyTurn(pty: FakePty, says: () => { state?: string }): Array<string | undefined> {
+        const seen: Array<string | undefined> = [];
+        for (let second = 0; second < 20; second += 1) {
+          pty.print(`Sample work, second ${second}.`);
+          vi.advanceTimersByTime(1000);
+          seen.push(says().state);
+        }
+        return seen;
+      }
+
+      it.each([
+        ['types a message and sends it', async (runtime: AgentRuntime, id: string) => runtime.keystrokes(id, 'Sample next request\r')],
+        ['sends a message', async (runtime: AgentRuntime, id: string) => {
+          const sent = runtime.send(id, 'Sample next request');
+          await vi.advanceTimersByTimeAsync(ECHO_WAIT_MS + ENTER_AFTER_QUIET_MS);
+          await sent;
+        }],
+        ['has Grillo type for them', async (runtime: AgentRuntime, id: string) => runtime.write(id, 'Sample control line\r')],
+      ])(
+        'works through the whole turn when the member %s and the terminal resizes before the first output comes back',
+        async (_what, act) => {
+          const { pty, says, sayFinished, goQuiet, finishedFile, runtime, id } = await agentIn();
+          pty.print(READY_PROMPT);
+          sayFinished();
+          goQuiet();
+          expect(says().state).toBe('finished');
+
+          await act(runtime, id);
+          // The agents row re-wraps, or the member opens the page: the open terminal resizes with nobody typing.
+          runtime.resize(id, 100, 40);
+
+          expect(new Set(steadyTurn(pty, says))).toEqual(new Set(['working']));
+          expect(existsSync(finishedFile)).toBe(false);
+          pty.print(READY_PROMPT);
+          goQuiet();
+          expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+        },
+      );
+
+      it('works through its first turn when its page opened during a slow start, and still owes the follow-up typed then', async () => {
+        const { pty, says, sayFinished, goQuiet, runtime, id } = await agentIn({ firstMessage: 'Sample first message' });
+        pty.echoTyping = true;
+        pty.print('Sample start-up banner.');
+        goQuiet();
+        expect(says().state).toBe('needs-you');
+
+        runtime.resize(id, 100, 40);
+        pty.print(REDRAW);
+        await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+        expect(pty.written).toEqual(['Sample first message', '\r']);
+
+        expect(new Set(steadyTurn(pty, says))).toEqual(new Set(['working']));
+        runtime.keystrokes(id, 'Sample follow-up\r');
+        pty.print('Sample answer still printing.');
+        sayFinished();
+        pty.print(READY_PROMPT);
+        goQuiet();
+
+        expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+      });
+
+      /** The member writes during the turn, the agent says it finished and stops at its plain prompt: it owes them an answer. */
+      async function followUpThenStop(parts: Awaited<ReturnType<typeof agentIn>>) {
+        const { pty, sayFinished, goQuiet, runtime, id } = parts;
+        runtime.keystrokes(id, 'Sample follow-up\r');
+        pty.print('Sample answer still printing.');
+        sayFinished();
+        pty.print(READY_PROMPT);
+        goQuiet();
+      }
+
+      it('works through its first turn when the terminal resizes after Grillo typed the first message and before its Enter', async () => {
+        const parts = await agentIn({ firstMessage: 'Sample first message' });
+        const { pty, says, goQuiet, runtime, id } = parts;
+        pty.print(READY_PROMPT);
+        expect(pty.written).toEqual(['Sample first message']);
+        goQuiet();
+        expect(says().state).toBe('needs-you');
+
+        runtime.resize(id, 100, 40);
+        pty.print('❯ Sample first message');
+        await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+        expect(pty.written).toEqual(['Sample first message', '\r']);
+
+        expect(new Set(steadyTurn(pty, says))).toEqual(new Set(['working']));
+        await followUpThenStop(parts);
+        expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+      });
+
+      it('works through the turn when a message whose echo Grillo does not recognise is sent and the terminal resizes before its Enter', async () => {
+        const parts = await agentIn();
+        const { pty, says, sayFinished, goQuiet, runtime, id } = parts;
+        pty.print(READY_PROMPT);
+        sayFinished();
+        goQuiet();
+
+        const sent = runtime.send(id, 'Sample next request');
+        pty.print('Sample input box drawn in a way Grillo does not recognise.');
+        await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS);
+        expect(says().state).toBe('needs-you');
+        await vi.advanceTimersByTimeAsync(9000 - WAITING_AFTER_MS);
+        runtime.resize(id, 100, 40);
+        await vi.advanceTimersByTimeAsync(ECHO_WAIT_MS + ENTER_AFTER_QUIET_MS - 9000);
+        await sent;
+        expect(pty.written.at(-1)).toBe('\r');
+
+        expect(new Set(steadyTurn(pty, says))).toEqual(new Set(['working']));
+        await followUpThenStop(parts);
+        expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+      });
+
+      it('works on the output after Grillo presses Esc on a menu once the terminal resized', async () => {
+        const { pty, says, goQuiet, runtime, id } = await agentIn();
+        pty.print(READY_PROMPT + NUMBERED_LIST);
+        goQuiet();
+        expect(says()).toEqual({ state: 'needs-you', asks: 'choice', waiting: true });
+
+        runtime.resize(id, 100, 40);
+        const dismissed = runtime.dismissMenu(id);
+        pty.print('Sample work after the menu closed.');
+
+        expect(says().state).toBe('working');
+        await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS);
+        await dismissed;
+      });
+
+      it('takes a resize after the turn that followed input, once the agent is quiet again, as a redraw again', async () => {
+        const { pty, says, sayFinished, goQuiet, runtime, id } = await agentIn();
+        pty.print(READY_PROMPT);
+        goQuiet();
+        runtime.keystrokes(id, 'Sample next request\r');
+        pty.print('Sample answer.');
+        sayFinished();
+        goQuiet();
+        expect(says().state).toBe('finished');
+
+        runtime.resize(id, 100, 40);
+        pty.print(REDRAW);
+        goQuiet();
+
+        expect(says()).toEqual({ state: 'finished', asks: undefined, waiting: true });
+      });
+
+      it('keeps the redraw a redraw when only a focus report or an arrow key reaches it', async () => {
+        const { pty, says, sayFinished, goQuiet, runtime, id } = await agentIn();
+        pty.print(READY_PROMPT);
+        sayFinished();
+        goQuiet();
+
+        runtime.resize(id, 100, 40);
+        runtime.keystrokes(id, '\x1b[I');
+        runtime.keystrokes(id, '\x1b[A');
+        pty.print(REDRAW);
+
+        expect(says()).toEqual({ state: 'finished', asks: undefined, waiting: true });
+      });
+
+      it('changes nothing for a working agent: it goes quiet as usual', async () => {
+        const { pty, says, runtime, id } = await agentIn();
+        pty.print('Sample work.');
+        runtime.resize(id, 100, 40);
+        pty.print(REDRAW);
+        vi.advanceTimersByTime(WAITING_AFTER_MS - 1);
+        expect(says().state).toBe('working');
+        vi.advanceTimersByTime(1);
+
+        expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+      });
+    });
+
+    describe('when the member writes to it while it works', () => {
+      /** The member's follow-up reaches the agent while it prints: typed in its terminal, or sent from the message box. */
+      const followUps = [
+        [
+          'typed in its terminal',
+          (runtime: AgentRuntime, id: string) => {
+            runtime.keystrokes(id, 'Sample follow-up');
+            runtime.keystrokes(id, '\r');
+          },
+        ],
+        [
+          'typed by Grillo for them',
+          (runtime: AgentRuntime, id: string) => {
+            runtime.write(id, 'Sample control line');
+            runtime.write(id, '\r');
+          },
+        ],
+        [
+          'sent as a message',
+          async (runtime: AgentRuntime, id: string) => {
+            const sent = runtime.send(id, 'Sample follow-up');
+            await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+            await sent;
+          },
+        ],
+      ] as const;
+
+      it.each(followUps)(
+        'needs the person, never finished, when a follow-up %s came after its finished file, which goes; its changes file stays',
+        async (_how, followUp) => {
+          const { pty, says, sayFinished, goQuiet, finishedFile, runtime, id } = await agentIn();
+          pty.echoTyping = true;
+          const changesFile = join(dirname(finishedFile), 'changes');
+          pty.print(READY_PROMPT);
+          sayFinished();
+          writeFileSync(changesFile, 'Sample change line\n');
+          pty.print('Sample closing words.');
+
+          await followUp(runtime, id);
+          pty.print('Sample answer still printing.');
+          goQuiet();
+
+          expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+          expect(existsSync(finishedFile)).toBe(false);
+          expect(existsSync(changesFile)).toBe(true);
+        },
+      );
+
+      it.each(followUps)('needs the person, never finished, when a follow-up %s was queued before it wrote its finished file', async (_how, followUp) => {
+        const { pty, says, sayFinished, goQuiet, finishedFile, runtime, id } = await agentIn();
+        pty.echoTyping = true;
+        pty.print(READY_PROMPT);
+
+        await followUp(runtime, id);
+        sayFinished();
+        pty.print('Sample closing words.');
+        goQuiet();
+
+        expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+        expect(existsSync(finishedFile)).toBe(false);
+      });
+
+      it.each(followUps)('can finish again once it went quiet after a follow-up %s: the next message starts new work', async (_how, followUp) => {
+        const { pty, says, sayFinished, goQuiet, runtime, id } = await agentIn();
+        pty.echoTyping = true;
+        pty.print(READY_PROMPT);
+        await followUp(runtime, id);
+        sayFinished();
+        goQuiet();
+        expect(says().state).toBe('needs-you');
+
+        await followUp(runtime, id);
+        pty.print('Sample answer.');
+        sayFinished();
+        goQuiet();
+
+        expect(says()).toEqual({ state: 'finished', asks: undefined, waiting: true });
+      });
+
+      it('finishes as usual after a message the member began while it worked but sent only once it was quiet', async () => {
+        const { pty, says, sayFinished, goQuiet, runtime, id } = await agentIn();
+        pty.echoTyping = true;
+        pty.print(READY_PROMPT);
+        runtime.keystrokes(id, 'Sample next');
+        goQuiet();
+        expect(says().state).toBe('needs-you');
+
+        runtime.keystrokes(id, ' request');
+        runtime.keystrokes(id, '\r');
+        pty.print('Sample answer.');
+        sayFinished();
+        goQuiet();
+
+        expect(says()).toEqual({ state: 'finished', asks: undefined, waiting: true });
+      });
+
+      it.each([
+        [
+          "an option's number key on a choice menu",
+          (pty: FakePty, runtime: AgentRuntime, id: string) => {
+            pty.print(NUMBERED_LIST);
+            vi.advanceTimersByTime(WAITING_AFTER_MS);
+            runtime.keystrokes(id, '2');
+          },
+        ],
+        [
+          'a focus report from the terminal view',
+          (_pty: FakePty, runtime: AgentRuntime, id: string) => {
+            vi.advanceTimersByTime(WAITING_AFTER_MS);
+            runtime.keystrokes(id, '\x1b[I');
+          },
+        ],
+      ])('still sees a follow-up typed while it works after %s sent while it was quiet', async (_what, strayKey) => {
+        const { pty, says, sayFinished, goQuiet, finishedFile, runtime, id } = await agentIn();
+        pty.print(READY_PROMPT);
+        // Neither a menu's number key nor a focus report shows in Claude Code's input box.
+        strayKey(pty, runtime, id);
+        expect(says().state).toBe('needs-you');
+        pty.echoTyping = true;
+
+        pty.print(`${READY_PROMPT}Sample work the agent does.`);
+        runtime.keystrokes(id, 'Sample follow-up');
+        runtime.keystrokes(id, '\r');
+        sayFinished();
+        pty.print('Sample plain question?');
+        goQuiet();
+
+        expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+        expect(existsSync(finishedFile)).toBe(false);
+      });
+
+      it('still owes the follow-up after a choice it asked in between: answering the choice leaves the follow-up queued', async () => {
+        const { pty, says, sayFinished, goQuiet, finishedFile, runtime, id } = await agentIn();
+        pty.echoTyping = true;
+        pty.print(READY_PROMPT);
+        runtime.keystrokes(id, 'Sample follow-up');
+        runtime.keystrokes(id, '\r');
+        pty.print(NUMBERED_LIST);
+        goQuiet();
+        expect(says()).toEqual({ state: 'needs-you', asks: 'choice', waiting: true });
+
+        runtime.keystrokes(id, '\x1b[B');
+        runtime.keystrokes(id, '\r');
+        pty.print(`${READY_PROMPT}Sample work on the choice.`);
+        sayFinished();
+        pty.print('Sample question about the follow-up?');
+        goQuiet();
+
+        expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+        expect(existsSync(finishedFile)).toBe(false);
+      });
+
+      it('finishes as usual after the member picks a menu option with an arrow and Enter right after the menu redrew', async () => {
+        const { pty, says, sayFinished, goQuiet, runtime, id } = await agentIn();
+        pty.print(READY_PROMPT + NUMBERED_LIST);
+        goQuiet();
+        expect(says()).toEqual({ state: 'needs-you', asks: 'choice', waiting: true });
+
+        runtime.keystrokes(id, '\x1b[B');
+        // Claude Code redraws the menu with the highlight moved, so the agent prints again.
+        pty.print(`${RULE}\r\n Which colour should the sample app use?\r\n   1. Red\r\n ❯ 2. Blue\r\n Enter to select · Esc to cancel`);
+        vi.advanceTimersByTime(300);
+        runtime.keystrokes(id, '\r');
+        pty.print(`${READY_PROMPT}Sample work on Blue.`);
+        sayFinished();
+        goQuiet();
+
+        expect(says()).toEqual({ state: 'finished', asks: undefined, waiting: true });
+      });
+
+      it('finishes as usual when the member answered the folder-trust question before its prompt first appeared', async () => {
+        const { pty, says, sayFinished, goQuiet, runtime, id } = await agentIn({ firstMessage: 'Sample first message' });
+        pty.print(TRUST_DIALOG);
+        vi.advanceTimersByTime(1000);
+        runtime.keystrokes(id, '\r');
+        pty.echoTyping = true;
+
+        pty.print(READY_PROMPT);
+        await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+        expect(pty.written.slice(-2)).toEqual(['Sample first message', '\r']);
+        pty.print('Sample answer.');
+        sayFinished();
+        goQuiet();
+
+        expect(says()).toEqual({ state: 'finished', asks: undefined, waiting: true });
+      });
+
+      it('finishes as usual after its first message, which Grillo types and sends while it starts up', async () => {
+        const { pty, says, sayFinished, goQuiet } = await agentIn({ firstMessage: 'Sample first message' });
+        pty.echoTyping = true;
+
+        pty.print(READY_PROMPT);
+        await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+        expect(pty.written).toEqual(['Sample first message', '\r']);
+        pty.print('Sample answer.');
+        sayFinished();
+        goQuiet();
+
+        expect(says()).toEqual({ state: 'finished', asks: undefined, waiting: true });
+      });
+    });
+
     it("repeats a generic agent's purpose in its record, and leaves it out when the request names none", async () => {
       const filing = await agentIn({ kind: 'generic', title: 'Sample customer email', purpose: 'filing' });
       const plain = await agentIn({ kind: 'generic', title: 'Sample note' });
@@ -372,15 +841,223 @@ describe('agent runtime', () => {
     expect(output).toEqual([{ id: third, data: 'third still talks' }]);
   });
 
-  it('drops an agent whose Claude Code ends on its own and reports how it ended', async () => {
+  it('keeps an agent whose Claude Code ends on its own listed as stopped, with its exit code and last lines, and reports how it ended', async () => {
     const { runtime, ptys, exits, lists } = setup();
     const id = await runtime.startAgent(request);
 
-    ptys[0].exit(0);
+    ptys[0].print('\x1b[31mError: made-up failure\x1b[0m\r\n\r\n  at sample step\r\n');
+    ptys[0].exit(3);
+
+    const stopped = {
+      id,
+      kind: 'grilling',
+      title: request.title,
+      folder: request.folder,
+      waiting: false,
+      state: 'stopped',
+      exitCode: 3,
+      lastLines: ['Error: made-up failure', 'at sample step'],
+    };
+    expect(runtime.list()).toEqual([stopped]);
+    expect(lists.at(-1)).toEqual([stopped]);
+    expect(exits).toEqual([{ id, exitCode: 3 }]);
+    // Its Claude Code no longer runs: nothing more reaches it, and no output of the ended one is passed on.
+    expect(() => runtime.write(id, 'x')).toThrow(`The agent '${id}' is not running`);
+    await expect(runtime.send(id, 'x')).rejects.toThrow(`The agent '${id}' is not running`);
+    await expect(runtime.ready(id)).rejects.toThrow(`The agent '${id}' is not running`);
+    expect(() => runtime.resize(id, 80, 24)).toThrow(`The agent '${id}' is not running`);
+    expect(() => runtime.interrupt(id)).toThrow(`The agent '${id}' is not running`);
+    ptys[0].exit(3);
+    expect(exits).toHaveLength(1);
+  });
+
+  it('keeps only the last lines a stopped agent printed, each cut to a length', async () => {
+    const { runtime, ptys } = setup();
+    const id = await runtime.startAgent(request);
+    const lines = Array.from({ length: LAST_LINES_KEPT + 2 }, (_, at) => `line ${at} ${'x'.repeat(LAST_LINE_LENGTH)}`);
+
+    ptys[0].print(lines.join('\r\n'));
+    ptys[0].exit(1);
+
+    const [stopped] = runtime.list();
+    expect(stopped.id).toBe(id);
+    expect(stopped.lastLines).toEqual(lines.slice(-LAST_LINES_KEPT).map((line) => line.slice(0, LAST_LINE_LENGTH)));
+  });
+
+  it('lists an agent whose Claude Code cannot be found as failed, with the reason, and still refuses the start', async () => {
+    const { runtime, lists } = setup({
+      findClaude: () => {
+        throw new ClaudeNotFoundError();
+      },
+    });
+
+    await expect(runtime.startAgent(request)).rejects.toThrow(ClaudeNotFoundError);
+
+    const [failed] = runtime.list();
+    expect(failed).toEqual({
+      id: expect.any(String),
+      kind: 'grilling',
+      title: request.title,
+      folder: request.folder,
+      waiting: false,
+      state: 'failed',
+      lastLines: [new ClaudeNotFoundError().message],
+    });
+    expect(lists.at(-1)).toEqual([failed]);
+  });
+
+  it('lists nothing for a start request it refuses as invalid', async () => {
+    const { runtime, lists } = setup();
+
+    await expect(runtime.startAgent({ ...request, kind: 'wizard' as never })).rejects.toThrow('Invalid agent start request');
 
     expect(runtime.list()).toEqual([]);
+    expect(lists).toEqual([]);
+  });
+
+  describe('starting a stopped agent again', () => {
+    it('starts a new Claude Code under the same id, name, kind, folder and purpose, and sends the first message again', async () => {
+      const { runtime, ptys, steps } = setup();
+      const id = await runtime.startAgent({ ...request, kind: 'generic', title: 'Sample email', purpose: 'filing' });
+      runtime.setTitle(id, 'Sample email, renamed');
+      ptys[0].exit(1);
+      steps.length = 0;
+
+      await runtime.restart(id);
+
+      expect(steps).toEqual([`ship ${request.folder}`, `spawn ${CLAUDE_PATH} in ${request.folder}`]);
+      expect(ptys[1].options.env).toEqual({ PATH: '/opt/made-up/bin', [AGENT_ID_VARIABLE]: id });
+      expect(runtime.list()).toEqual([
+        { id, kind: 'generic', title: 'Sample email, renamed', folder: request.folder, waiting: false, state: 'working', purpose: 'filing' },
+      ]);
+      ptys[1].print(READY_PROMPT);
+      expect(ptys[1].written).toEqual([request.firstMessage]);
+    });
+
+    it('follows only the new Claude Code: the old one’s output and end change nothing', async () => {
+      const { runtime, ptys, output, exits } = setup();
+      const id = await runtime.startAgent(request);
+      ptys[0].exit(1);
+      await runtime.restart(id);
+
+      ptys[0].print('late output of the old process');
+      ptys[0].exit(2);
+      ptys[1].print('new output');
+
+      expect(output).toEqual([{ id, data: 'new output' }]);
+      expect(exits).toEqual([{ id, exitCode: 1 }]);
+      expect(runtime.list()[0].state).toBe('working');
+    });
+
+    it('starts a failed agent again once Claude Code is found, and lists it failed again with the reason when it is not', async () => {
+      let found = false;
+      const { runtime, ptys } = setup({
+        findClaude: () => {
+          if (!found) throw new ClaudeNotFoundError();
+          return CLAUDE_PATH;
+        },
+      });
+      await expect(runtime.startAgent(request)).rejects.toThrow(ClaudeNotFoundError);
+      const [{ id }] = runtime.list();
+
+      await expect(runtime.restart(id)).rejects.toThrow(ClaudeNotFoundError);
+      expect(runtime.list()).toEqual([expect.objectContaining({ id, state: 'failed' })]);
+
+      found = true;
+      await runtime.restart(id);
+      expect(ptys).toHaveLength(1);
+      expect(runtime.list()).toEqual([expect.objectContaining({ id, state: 'working' })]);
+      expect(runtime.list()[0]).not.toHaveProperty('lastLines');
+    });
+
+    it('refuses, with the reason, an agent that runs, one being started again already, and an unknown one', async () => {
+      let shipped: () => void = () => undefined;
+      let slow = false;
+      const { runtime, ptys } = setup({ shipSkills: () => (slow ? new Promise<void>((resolve) => (shipped = resolve)) : Promise.resolve()) });
+      const id = await runtime.startAgent(request);
+
+      await expect(runtime.restart(id)).rejects.toThrow(`The agent '${id}' is running: only a stopped agent can be started again`);
+      expect(ptys).toHaveLength(1);
+
+      ptys[0].exit(1);
+      slow = true;
+      const first = runtime.restart(id);
+      await expect(runtime.restart(id)).rejects.toThrow(`The agent '${id}' is being started again already`);
+      shipped();
+      await first;
+      expect(ptys).toHaveLength(2);
+
+      await expect(runtime.restart('no-such-agent')).rejects.toThrow("No agent with id 'no-such-agent'");
+    });
+
+    it('starts nothing when the agent is closed while it is being started again', async () => {
+      let shipped: () => void = () => undefined;
+      let slow = false;
+      const { runtime, ptys, lists } = setup({ shipSkills: () => (slow ? new Promise<void>((resolve) => (shipped = resolve)) : Promise.resolve()) });
+      const id = await runtime.startAgent(request);
+      ptys[0].exit(1);
+      slow = true;
+
+      const restarting = runtime.restart(id);
+      runtime.stop(id);
+      shipped();
+
+      await expect(restarting).rejects.toThrow(`The agent '${id}' has gone`);
+      expect(ptys).toHaveLength(1);
+      expect(runtime.list()).toEqual([]);
+      expect(lists.at(-1)).toEqual([]);
+    });
+  });
+
+  it('takes a stopped agent off the list when it is stopped, killing nothing', async () => {
+    const { runtime, ptys, lists } = setup();
+    const id = await runtime.startAgent(request);
+    ptys[0].exit(1);
+    ptys[0].killed = false;
+
+    runtime.stop(id);
+
+    expect(ptys[0].killed).toBe(false);
+    expect(runtime.list()).toEqual([]);
     expect(lists.at(-1)).toEqual([]);
-    expect(exits).toEqual([{ id, exitCode: 0 }]);
+  });
+
+  it('ends a running agent and takes stopped ones off the list when everything stops, as Grillo quits', async () => {
+    const { runtime, ptys } = setup();
+    await runtime.startAgent(request);
+    await runtime.startAgent(request);
+    ptys[1].exit(1);
+
+    runtime.stopAll();
+
+    expect(ptys.map((pty) => pty.killed)).toEqual([true, false]);
+    expect(runtime.list()).toEqual([]);
+  });
+
+  describe('telling a working agent to stop what it does', () => {
+    it('presses Esc, and only Esc', async () => {
+      const { runtime, ptys } = setup();
+      const id = await runtime.startAgent({ ...request, firstMessage: '' });
+      ptys[0].print('Working on the sample task…');
+
+      expect(runtime.interrupt(id)).toEqual({ ok: true });
+      expect(ptys[0].written).toEqual(['\x1b']);
+      expect(runtime.list()).toEqual([expect.objectContaining({ id, state: 'working' })]);
+    });
+
+    it('presses nothing while a numbered list is on its screen, and answers with the reason', async () => {
+      const { runtime, ptys } = setup();
+      const id = await runtime.startAgent({ ...request, firstMessage: '' });
+      ptys[0].print(`${RULE}\r\n Pick one\r\n\x1b[1C❯ 1. Postgres\r\n   2. SQLite\r\n Enter to select · Esc to cancel`);
+
+      expect(runtime.interrupt(id)).toEqual({ ok: false, reason: MENU_ON_SCREEN_REASON });
+      expect(ptys[0].written).toEqual([]);
+    });
+
+    it('refuses an unknown agent', () => {
+      const { runtime } = setup();
+      expect(() => runtime.interrupt('no-such-agent')).toThrow("No agent with id 'no-such-agent'");
+    });
   });
 
   it('stops every agent at once', async () => {
@@ -464,6 +1141,22 @@ describe('agent runtime', () => {
     await sending;
 
     expect(pty.written).toEqual([long, '\r']);
+  });
+
+  it('takes the paste placeholder Claude Code shows for a many-line message as its echo, and presses Enter once, long before the time limit', async () => {
+    const { runtime, ptys } = setup();
+    const id = await runtime.startAgent({ ...request, firstMessage: '' });
+    const pty = ptys[0];
+    const tenLines = Array.from({ length: 10 }, (_, at) => `Sample line ${at + 1} of a made-up note`).join('\n');
+
+    const sending = runtime.send(id, tenLines);
+    pty.print(`\x1b[2K${RULE}\r\n❯ \x1b[2m[Pasted text #1 +9 lines]\x1b[22m`);
+    vi.advanceTimersByTime(ENTER_AFTER_QUIET_MS - 1);
+    expect(pty.written).toEqual([tenLines]);
+    vi.advanceTimersByTime(1);
+    await sending;
+
+    expect(pty.written).toEqual([tenLines, '\r']);
   });
 
   it('presses Enter on a sent message anyway when its echo never shows, and refuses a send whose agent ends first', async () => {

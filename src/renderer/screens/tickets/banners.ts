@@ -1,16 +1,18 @@
 /**
  * The two banners above the ticket list (prototype `screen-ticket-management`, states not-sorted, sorting,
- * sorted-result, comments-waiting and from-github): sorting the tickets by subject, and recording the answers
+ * sorted-result, sort-again, comments-waiting and from-github): sorting the tickets by subject, and recording the answers
  * colleagues wrote on GitHub. Each says what is happening and what came of it; the words are in banner-words.ts.
  */
 import type { Ticket } from '../../../main/store/types';
 import { banner, button, type Content } from '../../theme/components';
 import { el } from '../map/view';
+import { lockControl } from './locks';
 import {
   noneRecordedWords,
   notSortedWords,
   recordedWords,
   recordingWords,
+  sortAgainWords,
   sortedWords,
   sortingWords,
   waitingWords,
@@ -20,17 +22,25 @@ import {
 import type { TicketsView, WaitingComment } from './tickets-data';
 
 export const SORT_LABEL = 'Sort tickets by subject';
+const SORT_AGAIN_LABEL = 'Sort again';
 const WATCH_LABEL = 'Watch it work';
 
-/** Where sorting stands: nothing to say, tickets not sorted yet, the agent at work, or its result. */
-export type SortStage = 'none' | 'not-sorted' | 'sorting' | 'sorted';
+/**
+ * Where sorting stands: nothing to say, tickets not sorted yet, the agent at work, its result, or every ticket sorted
+ * while people joined since the last sorting.
+ */
+export type SortStage = 'none' | 'not-sorted' | 'sorting' | 'sorted' | 'sort-again';
 
 /** A closed project and a project with no open ticket show no sorting banner. */
-export function sortStage({ open, sorted }: SortCounts, how: { archived: boolean; working: boolean; resultShown: boolean }): SortStage {
+export function sortStage(
+  { open, sorted }: SortCounts,
+  how: { archived: boolean; working: boolean; resultShown: boolean; joinedSince: number },
+): SortStage {
   if (how.archived || open === 0) return 'none';
   if (how.working) return 'sorting';
   if (how.resultShown) return 'sorted';
-  return sorted < open ? 'not-sorted' : 'none';
+  if (sorted < open) return 'not-sorted';
+  return how.joinedSince > 0 ? 'sort-again' : 'none';
 }
 
 /**
@@ -60,6 +70,12 @@ function hideButton(onHide: () => void): HTMLButtonElement {
   return hide;
 }
 
+/** A button that would change something, greyed with its reason while nothing can change. */
+function lockable(control: HTMLButtonElement, lockedBy: string | null): HTMLButtonElement {
+  if (lockedBy !== null) lockControl(control, lockedBy);
+  return control;
+}
+
 // ---------- Sorting by subject ----------
 
 export interface SortBannerOptions {
@@ -70,8 +86,12 @@ export interface SortBannerOptions {
   /** The person's own subjects. */
   mySubjects: readonly string[];
   busy: boolean;
+  /** The id of the line that says why nothing can change now; null while things can. */
+  lockedBy: string | null;
   /** Whether a free ticket fits the person's subjects, so "See the ones that fit me" has something to show. */
   fitsMe: boolean;
+  /** How many members joined since the last sorting, which "Sort again" names. */
+  joinedSince: number;
   onSort(): void;
   onSetSubjects(): void;
   onWatch(): void;
@@ -88,7 +108,7 @@ export function sortBanner(options: SortBannerOptions): HTMLElement | null {
       const nobody = options.subjects.length === 0;
       const action = nobody
         ? button('Set my subjects', { small: true, onClick: options.onSetSubjects })
-        : button(SORT_LABEL, { small: true, disabled: options.busy, onClick: options.onSort });
+        : lockable(button(SORT_LABEL, { small: true, disabled: options.busy, onClick: options.onSort }), options.lockedBy);
       return banner({ tone: 'warn', message: said(notSortedWords(counts.open - counts.sorted, options.subjects)), actions: [action] });
     }
     case 'sorting':
@@ -98,6 +118,10 @@ export function sortBanner(options: SortBannerOptions): HTMLElement | null {
     case 'sorted': {
       const see = options.fitsMe ? [button('See the ones that fit me', { small: true, onClick: options.onSeeFits })] : [];
       return banner({ tone: 'ok', message: said(sortedWords(counts, options.mySubjects)), actions: [...see, hideButton(options.onHide)] });
+    }
+    case 'sort-again': {
+      const again = lockable(button(SORT_AGAIN_LABEL, { small: true, disabled: options.busy, onClick: options.onSort }), options.lockedBy);
+      return banner({ tone: 'warn', message: said(sortAgainWords(options.joinedSince)), actions: [again] });
     }
   }
 }
@@ -113,6 +137,8 @@ export interface GithubBannerOptions {
   /** Whether its result is read and still shown. */
   resultShown: boolean;
   busy: boolean;
+  /** The id of the line that says why nothing can change now; null while things can. */
+  lockedBy: string | null;
   onRecord(): void;
   /** Opens the recording agent; null when its tab is gone. */
   onWatch: (() => void) | null;
@@ -151,7 +177,7 @@ export function githubBanners(options: GithubBannerOptions): HTMLElement[] {
   }
   const parts = given !== null && options.resultShown ? [resultBanner(options, given)] : [];
   if (view.waiting.length > 0) {
-    const record = button('Record them', { small: true, disabled: options.busy, onClick: options.onRecord });
+    const record = lockable(button('Record them', { small: true, disabled: options.busy, onClick: options.onRecord }), options.lockedBy);
     parts.push(banner({ tone: 'warn', message: said(waitingWords(view.waiting, view.project.members)), actions: [record] }));
   }
   return parts;

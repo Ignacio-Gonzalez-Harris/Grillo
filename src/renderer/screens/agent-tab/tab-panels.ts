@@ -20,7 +20,7 @@
  */
 import { AGENT_KINDS, type AgentId, type AgentInfo, type AgentKind } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
-import type { ShellContext } from '../../app/screens';
+import type { BackLink, ProjectNavItem, ShellContext } from '../../app/screens';
 
 export const PANEL_SLOTS = ['body', 'controls', 'above', 'aside', 'status'] as const;
 export type PanelSlot = (typeof PANEL_SLOTS)[number];
@@ -35,6 +35,20 @@ export interface TabPanelContext {
   shell: ShellContext;
   /** Puts text into the tab's type box (the body panel's `setInput`). */
   setInput(text: string): void;
+  /**
+   * Adds to the agent's page what this panel says the page belongs to: its way back, its buttons before "Close agent"
+   * and the navigation item marked while it is open. They stay while the agent is listed, a stopped one included, so
+   * its page keeps them; null takes them away. Optional only so hand-built contexts in tests need not carry it: the
+   * agent tab always gives it.
+   */
+  setPageParts?(parts: AgentPageParts | null): void;
+}
+
+/** What a panel adds to its agent's page title row and navigation row. */
+export interface AgentPageParts {
+  back?: BackLink;
+  actions?: HTMLElement[];
+  navItem?: ProjectNavItem;
 }
 
 /** What `mount` may return; every member is optional. */

@@ -94,7 +94,7 @@ function checkedSettled(value: unknown): value is SettledLine {
   return isIssueNumber(line?.ticket) && isText(line.gist);
 }
 
-function checkedMap(value: unknown, id: ProjectId): ProjectMap {
+export function checkedMap(value: unknown, id: ProjectId): ProjectMap {
   const map = value as Partial<Record<keyof ProjectMap, unknown>> | null;
   if (
     typeof map !== 'object' ||
@@ -142,7 +142,10 @@ export function checkedTicket(value: unknown, id: ProjectId): Ticket {
   ) {
     unreadable(`the tickets of ${id}`);
   }
-  return { ...(value as Ticket), id: { project: id, number } };
+  // A repair is offered only where the store flagged the damage and named the one repair Grillo knows: anything else offers none.
+  const { repair, ...read } = value as Ticket;
+  const fits = isText(ticket.damaged) && repair === 'kind';
+  return { ...read, ...(fits ? { repair } : {}), id: { project: id, number } };
 }
 
 /** Each issue number once (the first wins), in number order. */

@@ -108,6 +108,14 @@ describe('reading the open project', () => {
     expect((await loader.refresh()).reading.waiting.filter((item) => item.kind === 'agent')).toEqual([]);
   });
 
+  it('leaves out an agent whose Claude Code stopped or never started, although it stays listed, whatever its dot says', async () => {
+    const waiting: AgentInfo = { id: 'agent-1', kind: 'grilling', title: agentTitle('grilling', 'Sample ticket 1'), folder: FOLDER, waiting: true, state: 'needs-you' };
+    const { loader, fake } = await laptop();
+    fake.agents = [waiting, { ...waiting, id: 'agent-2', state: 'stopped', exitCode: 1 }, { ...waiting, id: 'agent-3', state: 'failed' }];
+
+    expect((await loader.refresh()).reading.waiting.filter((item) => item.kind === 'agent')).toEqual([{ kind: 'agent', agent: waiting }]);
+  });
+
   it('shares one read between two refreshes asked at once, and reads again when asked later', async () => {
     const { loader, calls } = await laptop();
     const projectReads = () => calls.filter(({ method }) => method === 'getProject').length;
@@ -253,6 +261,17 @@ describe('what is new since the person last looked', () => {
 
     await markMembersSeen(fake.grillo, PROJECT, ['ada-example', 'ben-example', 'carla-example']);
     expect((await loader.refresh()).reading.newMembers).toEqual([]);
+  });
+
+  it('lists a save that waits for approval on GitHub, and leaves it out at the next read once it is merged', async () => {
+    const { loader, memory } = await laptop();
+    const save = { project: PROJECT, url: 'https://github.com/example-org/sample-project-1/pull/1', title: 'Add a made-up member' };
+    let waiting = [save];
+    memory.listWaitingSaves = async () => waiting;
+
+    expect((await loader.refresh()).reading.waiting).toContainEqual({ kind: 'approval', save });
+    waiting = [];
+    expect((await loader.refresh()).reading.waiting.some(({ kind }) => kind === 'approval')).toBe(false);
   });
 });
 

@@ -35,8 +35,11 @@ function answerAgentChannels(ipc: MainIpc, runtime: AgentRuntime): AgentRuntime 
   ipc.handle('agents:start', (request) => runtime.startAgent(request));
   ipc.handle('agents:write', ({ id, text }) => runtime.keystrokes(id, text));
   ipc.handle('agents:send', ({ id, text }) => runtime.send(id, text));
+  ipc.handle('agents:send-at-prompt', ({ id, text }) => runtime.sendAtPrompt(id, text));
   ipc.handle('agents:resize', ({ id, cols, rows }) => runtime.resize(id, cols, rows));
   ipc.handle('agents:stop', ({ id }) => runtime.stop(id));
+  ipc.handle('agents:restart', ({ id }) => runtime.restart(id));
+  ipc.handle('agents:interrupt', ({ id }) => runtime.interrupt(id));
   ipc.handle('agents:set-title', ({ id, title }) => runtime.setTitle(id, title));
   ipc.handle('agents:list', () => runtime.list());
   return runtime;

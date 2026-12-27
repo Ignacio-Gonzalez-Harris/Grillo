@@ -223,7 +223,8 @@ export function loadingLine(text: string): HTMLParagraphElement {
   return line;
 }
 
-export type StepState = 'waiting' | 'working' | 'done' | 'failed';
+/** `partly` is a step that finished without doing all of its work; its `detail` says what was left. */
+export type StepState = 'waiting' | 'working' | 'done' | 'partly' | 'failed';
 
 export interface Step {
   label: string;
@@ -237,6 +238,7 @@ const STEP_PILLS: Record<StepState, [words: string, tone?: BadgeTone]> = {
   waiting: ['Waiting'],
   working: ['Working…', 'busy'],
   done: ['Done', 'ok'],
+  partly: ['Partly done', 'warn'],
   failed: ['Failed', 'err'],
 };
 

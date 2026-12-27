@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import { formatTagsByHand, isDomainLabel, NO_DOMAIN_LABEL, parseTagsByHand } from '../../../src/main/store/github/issues/bodies';
 import { readCommandCatalogue } from '../catalogue';
-import { checkProjectFixture, type CheckedFixture, readFixtureFolder } from '../fixture-check';
+import { formatSorting, parseSorting } from '../../../src/main/store/github/repo/records';
+import { checkProjectFixture, type CheckedFixture, FixtureError, readFixtureFolder } from '../fixture-check';
 
 /**
  * The tagging round's skill file, checked without the model: the SKILL.md frontmatter and command against the
@@ -20,6 +21,7 @@ const SKILL_NAME = 'grillo-tagging';
 const REPOSITORY_ROOT = join(SKILL_FOLDER, '..', '..', '..');
 const FIXTURES = join(SKILL_FOLDER, 'fixtures');
 const MEMBERS_FILE = '.grillo/members.json';
+const SORTING_FILE = '.grillo/sorting.json';
 const MANIFEST = 'issues.json';
 
 const read = (path: string): Promise<string> => readFile(join(SKILL_FOLDER, path), 'utf8').then((text) => text.replace(/\r\n/g, '\n'));
@@ -45,7 +47,17 @@ function sectionOf(markdown: string, heading: string): string {
   return start === -1 ? '' : markdown.slice(start + 1).split(/\n## /)[0];
 }
 
-const codeSpans = (text: string): string[] => [...text.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+/** The contents of every fenced JSON block, indented ones (inside a list item) included, without their indent. */
+function jsonBlocksOf(markdown: string): string[] {
+  return [...markdown.matchAll(/^( *)```json\n([\s\S]*?)^\1```$/gm)].map(([, indent, body]) =>
+    body
+      .split('\n')
+      .map((line) => (line.startsWith(indent) ? line.slice(indent.length) : line))
+      .join('\n'),
+  );
+}
+
+const codeSpans =(text: string): string[] => [...text.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
 
 /** The header names a section lists as `- \`<name>:\`` bullets, in order. */
 const headerBullets = (section: string): string[] => [...section.matchAll(/^- `([a-z-]+):`/gm)].map((match) => match[1]);
@@ -70,8 +82,19 @@ function tagRoundProblems(beforeFiles: Record<string, string>, afterFiles: Recor
   const after = checkProjectFixture(afterFiles);
 
   for (const path of new Set([...Object.keys(beforeFiles), ...Object.keys(afterFiles)])) {
-    if (path !== MANIFEST && path !== MEMBERS_FILE && beforeFiles[path] !== afterFiles[path]) {
+    if (path !== MANIFEST && path !== MEMBERS_FILE && path !== SORTING_FILE && beforeFiles[path] !== afterFiles[path]) {
       problems.push(`the round changed the file ${path}`);
+    }
+  }
+  // The one file a round writes: a protected main leaves it in a pull request, so main may still hold the earlier one.
+  if (afterFiles[SORTING_FILE] !== beforeFiles[SORTING_FILE]) {
+    const members = (JSON.parse(afterFiles[MEMBERS_FILE]) as { login: string }[]).map(({ login }) => login);
+    if (after.sorting === null) {
+      problems.push(`the round deleted ${SORTING_FILE}`);
+    } else if (JSON.stringify(after.sorting.members) !== JSON.stringify(members)) {
+      problems.push(`${SORTING_FILE} lists [${after.sorting.members.join(', ')}], not the members file the round read [${members.join(', ')}]`);
+    } else if (before.sorting !== null && Date.parse(after.sorting.sortedAt) <= Date.parse(before.sorting.sortedAt)) {
+      problems.push(`${SORTING_FILE} records a round no later than the one before it`);
     }
   }
   const withoutDomains = (fixture: CheckedFixture) =>
@@ -91,6 +114,9 @@ function tagRoundProblems(beforeFiles: Record<string, string>, afterFiles: Recor
   }
   return problems;
 }
+
+/** A fixture as `main` shows it when the round's record waits in a pull request, or was deleted. */
+const withoutRecord = (files: Record<string, string>): Record<string, string> => Object.fromEntries(Object.entries(files).filter(([path]) => path !== SORTING_FILE));
 
 /** A fixture's manifest with the domain labels of one ticket replaced. */
 function relabelled(files: Record<string, string>, number: number, domains: string[]): Record<string, string> {
@@ -179,6 +205,42 @@ describe('the grillo-tagging skill', () => {
       expect(formatTagsByHand(parseTagsByHand(example, 'the marker example'))).toBe(example);
     }
   });
+
+  it('shows the record of a round, in the skill and in the store layout, as the same record the store reads with no field left over', async () => {
+    const examples = [...jsonBlocksOf(sectionOf(await read('SKILL.md'), 'Step 5: record the round')), ...jsonBlocksOf(await readLayout())].filter((block) =>
+      block.includes('"sortedAt"'),
+    );
+
+    expect(examples).toHaveLength(2);
+    const [skillRecord, layoutRecord] = examples.map((example) => parseSorting(example, 'the record example'));
+    expect(skillRecord).toEqual(layoutRecord);
+    for (const example of examples) {
+      expect(JSON.parse(formatSorting(parseSorting(example, 'the record example')))).toEqual(JSON.parse(example));
+    }
+  });
+
+  it('lets a round write no file but its record, and has it save the record on main, or in a pull request on a protected main it reports', async () => {
+    const skill = await read('SKILL.md');
+    const step = sectionOf(skill, 'Step 5: record the round');
+    const report = sectionOf(skill, 'Reporting back');
+
+    expect(sectionOf(skill, 'Ground rules')).toContain('It edits one file only: at its end it replaces `.grillo/sorting.json`');
+    expect(step).toContain('`git add .grillo/sorting.json` (that file only, never `git add -A`)');
+    expect(step).toContain('`git push origin HEAD:main`');
+    expect(step).toContain('**Push refused because `main` is protected:**');
+    expect(step).toContain('`gh pr create --base main --head grillo/save-<ms>');
+    expect(step).toContain('say in your report that\n   the record waits for that pull request, with its address');
+    expect(report).toContain('waiting in a pull request\n   (with its address)');
+  });
+
+  it('has a round whose record cannot be saved still report the tagging as done, and never tag again for it', async () => {
+    const skill = await read('SKILL.md');
+    const step = sectionOf(skill, 'Step 5: record the round');
+
+    expect(step).toContain('if the record cannot be saved, the round still counts as done, and you never tag again');
+    expect(step).toContain('the tickets are sorted but the record of the\n   round could not be saved, and why');
+    expect(sectionOf(skill, 'Reporting back')).toContain('or not saved (with why). The tagging is done in all three cases: say so.');
+  });
 });
 
 describe('the fixtures of a tagging round', () => {
@@ -213,6 +275,50 @@ describe('the fixtures of a tagging round', () => {
     expect(() => tagRoundProblems(fixtures['before-round'], relabelled(fixtures['after-first-round'], 6, ['domain:product']))).toThrow(
       'ticket #6 carries [domain:product] where its latest tags-by-hand marker set [domain:developer] by hand',
     );
+  });
+
+  it('show each round recorded in .grillo/sorting.json: when, by whom, and exactly the members the round read', () => {
+    const records = FIXTURE_NAMES.map((name) => checkProjectFixture(fixtures[name]).sorting);
+    const membersOf = (name: (typeof FIXTURE_NAMES)[number]) => (JSON.parse(fixtures[name][MEMBERS_FILE]) as { login: string }[]).map(({ login }) => login);
+
+    expect(records[0]).toBeNull();
+    expect(records[1]).toEqual({ sortedAt: '2026-10-25T09:00:00.000Z', sortedBy: 'ana-example', members: membersOf('after-first-round') });
+    expect(records[2]).toEqual({ sortedAt: '2026-10-27T10:30:00.000Z', sortedBy: 'carla-example', members: membersOf('after-member-joins') });
+    for (const name of ['after-first-round', 'after-member-joins'] as const) {
+      expect(fixtures[name][SORTING_FILE].replace(/\r\n/g, '\n')).toBe(formatSorting(checkProjectFixture(fixtures[name]).sorting!));
+    }
+  });
+
+  it('show a round on a protected main, whose record waits in a pull request, with nothing else wrong', () => {
+    expect(tagRoundProblems(fixtures['before-round'], withoutRecord(fixtures['after-first-round']))).toEqual([]);
+  });
+
+  it.each([
+    ['that is not JSON', '{ "sortedAt": '],
+    ['with a member who is no login', JSON.stringify({ sortedAt: '2026-10-25T09:00:00.000Z', sortedBy: 'ana-example', members: ['ana example'] })],
+    ['with a moment not as Grillo writes it', JSON.stringify({ sortedAt: '2026-10-25T09:00:00Z', sortedBy: 'ana-example', members: [] })],
+    ['listing a member twice', JSON.stringify({ sortedAt: '2026-10-25T09:00:00.000Z', sortedBy: 'ana-example', members: ['ana-example', 'ANA-example'] })],
+  ])('would refuse a record of the round %s, which Grillo would read as not recorded', (_case, record) => {
+    expect(() => checkProjectFixture({ ...fixtures['after-first-round'], [SORTING_FILE]: record })).toThrow(FixtureError);
+  });
+
+  it.each<[string, (files: Record<string, string>) => Record<string, string>, string]>([
+    [
+      'records members the round did not read',
+      (files) => ({ ...files, [SORTING_FILE]: formatSorting({ sortedAt: '2026-10-25T09:00:00.000Z', sortedBy: 'ana-example', members: ['ana-example'] }) }),
+      'not the members file the round read',
+    ],
+    ['deletes the record of the round before', withoutRecord, `deleted ${SORTING_FILE}`],
+  ])('would flag a second round that %s', (_what, change, mentions) => {
+    const problems = tagRoundProblems(fixtures['after-first-round'], change(fixtures['after-member-joins']));
+
+    expect(problems).toEqual(expect.arrayContaining([expect.stringContaining(mentions)]));
+  });
+
+  it('would flag a second round whose record is no later than the first', () => {
+    const earlier = { ...fixtures['after-member-joins'], [SORTING_FILE]: fixtures['after-member-joins'][SORTING_FILE].replace('2026-10-27T10:30:00.000Z', '2026-10-25T09:00:00.000Z') };
+
+    expect(tagRoundProblems(fixtures['after-first-round'], earlier)).toEqual([`${SORTING_FILE} records a round no later than the one before it`]);
   });
 
   it.each<[string, (files: Record<string, string>) => Record<string, string>, string]>([

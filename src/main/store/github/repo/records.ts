@@ -8,7 +8,7 @@ import { PROJECT_NAME_RULE, projectNameIn } from '../../project-name';
 import { StoreError } from '../../store';
 import { prdVersionWhyOf } from '../../prd-version-why';
 import { isUtcMoment, sessionEndIn } from '../../session-end';
-import type { GrillingSession, PrdStructure, PrdVersion, PrdVersionWhy, Score, ScoreItem, SessionEnd, Source, SourceKind } from '../../types';
+import type { GrillingSession, LastSorting, PrdStructure, PrdVersion, PrdVersionWhy, Score, ScoreItem, SessionEnd, Source, SourceKind } from '../../types';
 import { isLogin } from './names';
 
 /** One line of the members file; name and email come from GitHub. A date not recorded is null here and left out of the file. */
@@ -398,6 +398,44 @@ function scoreItems(value: unknown, field: string): ScoreItem[] {
     }
     return { name: text(item.name, 'name'), mark: finiteNumber(item.mark, 'mark'), comment: text(item.comment, 'comment') };
   });
+}
+
+// sorting.json
+
+/** The file as the sorting agent writes it: the moment, the login of who ran it and the members' logins then. */
+export function formatSorting({ sortedAt, sortedBy, members }: LastSorting): string {
+  return json({ sortedAt, sortedBy, members });
+}
+
+export function parseSorting(content: string, file: string): LastSorting {
+  return reading(file, () => {
+    const parsed: unknown = JSON.parse(content);
+    if (!isObject(parsed)) {
+      malformed("expected an object with 'sortedAt', 'sortedBy' and 'members'");
+    }
+    const members = Array.isArray(parsed.members) ? parsed.members : malformed("'members' must be a list of GitHub logins");
+    return {
+      sortedAt: moment(parsed.sortedAt, 'sortedAt'),
+      sortedBy: loginText(parsed.sortedBy, 'sortedBy'),
+      members: members.map((login) => loginText(login, 'members')),
+    };
+  });
+}
+
+/**
+ * The last sorting a project's `sorting.json` records, as every screen reads it: a file that cannot be read, or that
+ * says it ran later than `now`, reads as not recorded, exactly like a project sorted before the file was kept.
+ */
+export function lastSortingIn(content: string | null, now: Date): LastSorting | null {
+  if (content === null) return null;
+  let sorting: LastSorting;
+  try {
+    sorting = parseSorting(content, 'sorting.json');
+  } catch {
+    // parseSorting refuses anything malformed with a StoreError; here that means "not recorded".
+    return null;
+  }
+  return Date.parse(sorting.sortedAt) > now.getTime() ? null : sorting;
 }
 
 export function formatScore(score: Score): string {

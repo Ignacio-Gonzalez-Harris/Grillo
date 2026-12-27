@@ -1,7 +1,7 @@
 /**
  * People (decision record for the UX redesign, sections 2 and 4; prototype `screen-people`): who is in the project and
- * what each person answers questions about, the person's own role and subjects, inviting later, and the project's
- * settings to read. Opened with `{ project: '<owner>/<repo>' }`.
+ * what each person answers questions about, the person's own role and subjects, inviting later, the project's settings
+ * to read, and closing or reopening the project (section 9). Opened with `{ project: '<owner>/<repo>' }`.
  *
  * Opening the page is what marks the people who joined as seen: the People pill clears, and the project's shared
  * reading, which Home draws, no longer counts them as new.
@@ -21,6 +21,7 @@ import { saveLastMembership, type Membership } from '../project-creation/members
 import { messageOf } from '../project-creation/view';
 import { sameLogin } from '../tickets/tickets-data';
 import { aboutCard } from './about-card';
+import { closeRow } from './close-row';
 import { invitePeople, type InviteAnswer } from './invite';
 import { inviteCard } from './invite-card';
 import { region, subjectColoursOf, subjectTags, unset, type SubjectColours } from './parts';
@@ -36,6 +37,8 @@ export interface PeopleDeps {
   loader: Pick<SummaryLoader, 'readAgain'>;
   navigate(screenId: string, params?: ScreenParams): void;
   clearPill(): void;
+  /** Tells the shell the project was closed or reopened, so its header, banners and agents row read it again. */
+  projectChanged?(project: ProjectId): void;
 }
 
 /** Where the button that sorts the tickets by subject is. */
@@ -148,7 +151,16 @@ export function mountPeople(container: HTMLElement, deps: PeopleDeps): () => voi
       onEditing: (editing) => invitation.setMain(!editing),
     });
     const invitation = inviteCard({ me: facts.me.login, invite, checkAgain: () => void checkPermission() });
-    const settings = settingsCard(project, () => navigate(STRUCTURE_EDITOR.screenId, { project, view: STRUCTURE_EDITOR.view }));
+    const closing = closeRow({
+      project,
+      store,
+      grillo,
+      changed: (archived) => {
+        deps.projectChanged?.(project);
+        update({ archived });
+      },
+    });
+    const settings = settingsCard(project, () => navigate(STRUCTURE_EDITOR.screenId, { project, view: STRUCTURE_EDITOR.view }), closing);
     const table = element('div', []);
 
     function showPlaceAndAccess(): void {

@@ -8,8 +8,11 @@ import {
   formatScore,
   formatSession,
   formatSource,
+  formatSorting,
   formatStructure,
+  lastSortingIn,
   parseMembers,
+  parseSorting,
   parsePrdVersion,
   parseProjectName,
   parseScore,
@@ -460,5 +463,55 @@ describe('Grillo folder records: how a meeting ended', () => {
     expect(session).not.toHaveProperty('end');
     expect(session.transcript).toBe(text);
     expect(formatSession(session)).toBe(`${HEADER}${text}`);
+  });
+});
+
+describe('Grillo folder records: the last sorting', () => {
+  const NOW = new Date('2026-10-24T12:00:00.000Z');
+  const SORTING = { sortedAt: '2026-10-22T09:15:00.000Z', sortedBy: 'ada-example', members: ['ada-example', 'ben-example'] };
+  const file = (fields: object): string => JSON.stringify({ ...SORTING, ...fields });
+
+  it('reads the file the sorting agent writes, as docs/store-layout.md shows it, and writes it back byte for byte', () => {
+    const written = formatSorting(SORTING);
+
+    expect(parseSorting(written, FILE)).toEqual(SORTING);
+    expect(lastSortingIn(written, NOW)).toEqual(SORTING);
+    expect(lastSortingIn(written.replace(/\n/g, '\r\n'), NOW)).toEqual(SORTING);
+  });
+
+  it('reads a sorting that ran this very moment, and keeps fields it does not know out of what it returns', () => {
+    expect(lastSortingIn(file({ sortedAt: NOW.toISOString(), note: 'x' }), NOW)).toEqual({ ...SORTING, sortedAt: NOW.toISOString() });
+  });
+
+  it.each<[string, string | null]>([
+    ['no file', null],
+    ['an empty file', ''],
+    ['text that is not JSON', 'sortedAt: today'],
+    ['a list', JSON.stringify([SORTING])],
+    ['null', 'null'],
+    ['no moment', file({ sortedAt: undefined })],
+    ['a moment that is a number', file({ sortedAt: 1761124500000 })],
+    ['a moment that is no date', file({ sortedAt: 'last Tuesday' })],
+    ['a moment not in UTC', file({ sortedAt: '2026-10-22T09:15:00.000+02:00' })],
+    ['a moment in the future', file({ sortedAt: '2026-10-24T12:00:00.001Z' })],
+    ['no one who ran it', file({ sortedBy: undefined })],
+    ['who ran it as no login', file({ sortedBy: 'ada example' })],
+    ['who ran it as a list', file({ sortedBy: ['ada-example'] })],
+    ['no members', file({ members: undefined })],
+    ['members as text', file({ members: 'ada-example, ben-example' })],
+    ['a member that is null', file({ members: ['ada-example', null] })],
+    ['a member that is no login', file({ members: ['ada-example', '../ben'] })],
+  ])('reads %s as not recorded, and never fails', (_case, content) => {
+    expect(lastSortingIn(content, NOW)).toBeNull();
+  });
+
+  it('refuses a damaged file as a backend error naming it, for the fixture check', () => {
+    expect(() => parseSorting(file({ members: [42] }), FILE)).toThrow(StoreError);
+    expect(() => parseSorting('{', FILE)).toThrow(`${FILE} is not in the format Grillo writes`);
+  });
+
+  it('reads an empty members list and a member listed twice as written: the count of who joined since reads a list', () => {
+    expect(lastSortingIn(file({ members: [] }), NOW)?.members).toEqual([]);
+    expect(lastSortingIn(file({ members: ['ada-example', 'ada-example'] }), NOW)?.members).toEqual(['ada-example', 'ada-example']);
   });
 });

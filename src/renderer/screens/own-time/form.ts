@@ -9,20 +9,28 @@
  * one answer at a time, and a save tried again after a failure first reads what the store already holds.
  */
 import type { Store } from '../../../main/store/store';
-import type { Answer, Member, TicketId } from '../../../main/store/types';
+import type { Answer, Member, QuestionNote, TicketId } from '../../../main/store/types';
 import type { GrilloApi } from '../../../shared/ipc';
 import { badge, button, element, errorCard } from '../../theme/components';
 import { copyButton } from '../../theme/copy-button';
-import { recordedLine } from './page';
+import { popoverHost } from '../../theme/overlays';
+import { sameLogin } from '../tickets/tickets-data';
+import { noteLine, recordedLine } from './page';
 import { saveFailureWords } from './save-failure';
-import { readTicketView, saveAnswer, saveAnswerAgain, type TicketView } from './ticket';
+import { readNote, readTicketView, saveAnswer, saveAnswerAgain, type TicketView } from './ticket';
 import { keepUnsavedAnswer } from './unsaved-answers';
+import { messageOf, note as noteBand } from './view';
 
 /** How long typing pauses before the text is kept on this laptop. */
 export const KEEP_AFTER_MS = 300;
 
 const FORM_HINT =
   'There is no Save button: each answer is saved by itself when you leave its box. Ctrl+Enter saves and goes to the next question that is still to answer.';
+
+const CANT_ANSWER = 'I can’t answer this';
+const NEEDS = 'Needs someone else';
+const NOTE_LABEL = 'Why, or who might know?';
+const NOTE_HINT = 'Your colleagues see this note on the question. The ticket stays with you until you send it or hand it back.';
 
 /** Saves still running, per ticket, also after their page closed: the page opened next waits for them before it reads. */
 const underway = new Map<string, Set<Promise<unknown>>>();
@@ -53,6 +61,8 @@ export interface AnswerFormDeps {
   onContinueLater(): void;
   onHandBack(): void;
   onFinish(): void;
+  /** "Send to someone…", shown once every question left needs someone else; `opener` is the button pressed. */
+  onSend(opener: HTMLButtonElement): void;
 }
 
 export interface AnswerForm {
@@ -92,6 +102,16 @@ interface Question {
   /** The box's words are kept on this laptop. */
   kept: boolean;
   keepTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The can't-answer note on the open question; null when it has none. */
+  note: QuestionNote | null;
+  /** The note field is open: "I can't answer this" or "Change the note" was pressed. */
+  noteOpen: boolean;
+  /** The newest read of the store that already knows the last change of the note; older reads do not undo it. */
+  noteKnownAt: number;
+  /** A note is being saved or taken away. */
+  noteBusy: boolean;
+  /** Why the last save or removal of the note failed; null when it did not. */
+  noteFailure: string | null;
   card: HTMLDivElement;
   meta: HTMLParagraphElement;
   onRecord: HTMLDivElement;
@@ -99,7 +119,10 @@ interface Question {
   box: HTMLTextAreaElement;
   statusRow: HTMLDivElement;
   status: HTMLSpanElement;
+  cantAnswer: HTMLButtonElement;
   cancel: HTMLButtonElement;
+  noteArea: HTMLDivElement;
+  noteBox: HTMLTextAreaElement;
   problem: HTMLDivElement;
   row: HTMLLIElement;
 }
@@ -139,14 +162,19 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
     const status = element('span', ['save-status']);
     status.setAttribute('role', 'status');
     const cancel = button('Cancel the change', { small: true });
-    const statusRow = element('div', ['row'], [status, element('span', ['spacer']), cancel]);
+    const cantAnswer = button(CANT_ANSWER, { small: true, quiet: true });
+    const statusRow = element('div', ['row'], [status, element('span', ['spacer']), cantAnswer, cancel]);
     const meta = element('p', ['q-meta']);
     const onRecord = element('div', ['stack']);
     const field = element('label', ['field'], ['Your answer', box]);
+    const noteBox = element('textarea', []);
+    noteBox.rows = 2;
+    const noteArea = element('div', []);
     const problem = element('div', []);
-    const card = element('div', ['question-card'], [meta, element('p', ['question'], [question.text]), onRecord, field, statusRow, problem]);
+    const card = element('div', ['question-card'], [meta, element('p', ['question'], [question.text]), onRecord, field, statusRow, noteArea, problem]);
     card.dataset['question'] = question.code;
     describedBy(box, status, `own-time-save-${position + 1}`);
+    noteBox.setAttribute('aria-describedby', `own-time-note-hint-${position + 1}`);
     return {
       index: position + 1,
       code: question.code,
@@ -163,6 +191,11 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
       knownAt: 0,
       kept: false,
       keepTimer: undefined,
+      note: question.note,
+      noteOpen: false,
+      noteKnownAt: 0,
+      noteBusy: false,
+      noteFailure: null,
       card,
       meta,
       onRecord,
@@ -170,7 +203,10 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
       box,
       statusRow,
       status,
+      cantAnswer,
       cancel,
+      noteArea,
+      noteBox,
       problem,
       row: element('li', []),
     };
@@ -180,7 +216,9 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
   const recordedWords = (q: Question): string => q.recorded?.text.trim() ?? '';
   /** The box holds words that are not on record yet. */
   const changed = (q: Question): boolean => words(q) !== '' && words(q) !== recordedWords(q);
-  const boxShown = (q: Question): boolean => !q.answered || q.changing;
+  /** An open question this member left a note on: they cannot answer it, so it waits for someone else. */
+  const needsSomeoneElse = (q: Question): boolean => !q.answered && q.note !== null && sameLogin(q.note.who, me.login);
+  const boxShown = (q: Question): boolean => (!q.answered && !needsSomeoneElse(q)) || q.changing;
   const failed = (): Question[] => questions.filter((q) => q.failure !== null);
 
   // ---------- The footer ----------
@@ -195,10 +233,15 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
   const handBackNote = element('p', ['hint']);
   const finish = button('Finish ticket', { variant: 'primary', onClick: () => deps.onFinish() });
   const finishNote = element('p', ['hint']);
+  const send = button('Send to someone…', { variant: 'primary' });
+  send.addEventListener('click', () => deps.onSend(send));
+  const sendHost = popoverHost(send, 'dialog');
+  const sendNote = element('p', ['hint']);
   describedBy(continueLater, continueNote, 'own-time-continue-note');
   describedBy(handBack, handBackNote, 'own-time-hand-back-note');
   describedBy(finish, finishNote, 'own-time-finish-note');
-  const footer = element('div', ['finish'], [summary, continueLater, continueNote, handBack, handBackNote, finish, finishNote]);
+  describedBy(send, sendNote, 'own-time-send-note');
+  const footer = element('div', ['finish'], [summary, continueLater, continueNote, handBack, handBackNote, finish, finishNote, sendHost, sendNote]);
   footer.setAttribute('role', 'group');
   footer.setAttribute('aria-label', 'Leaving this ticket');
 
@@ -222,7 +265,7 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
   }
 
   function drawRow(q: Question): void {
-    const tone = q.failure !== null ? 'failed' : q.answered ? 'answered' : 'open';
+    const tone = q.failure !== null ? 'failed' : q.answered ? 'answered' : needsSomeoneElse(q) ? 'needs' : 'open';
     drawOnChange(q.row, JSON.stringify([tone, q.recorded?.text ?? null, q.recorded?.when ?? null, blocked]), () => {
       const title = `${q.index}. ${q.text} `;
       if (tone === 'answered' && q.recorded !== null) {
@@ -233,7 +276,7 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
           ]),
         ];
       }
-      const pill = tone === 'failed' ? badge('Not saved', 'err') : tone === 'answered' ? badge('Answered', 'ok') : badge('To answer');
+      const pill = tone === 'failed' ? badge('Not saved', 'err') : tone === 'answered' ? badge('Answered', 'ok') : tone === 'needs' ? badge(NEEDS) : badge('To answer');
       return [element('span', ['grow'], [title]), pill];
     });
     if (q.failure !== null) q.row.setAttribute('aria-current', 'step');
@@ -254,7 +297,7 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
     q.card.classList.toggle('later', !shown);
     q.meta.replaceChildren(
       `Question ${q.index} of ${total} `,
-      q.answered ? badge('Answered', 'ok') : badge('To answer'),
+      q.answered ? badge('Answered', 'ok') : needsSomeoneElse(q) ? badge(NEEDS) : badge('To answer'),
       ...(q.answered && q.changing ? [' ', badge('Changing')] : []),
     );
     drawOnChange(q.onRecord, JSON.stringify([q.answered, q.changing, q.recorded?.text ?? null, q.recorded?.when ?? null, blocked]), () => {
@@ -275,7 +318,45 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
     q.statusRow.hidden = !shown && q.savedAt === null;
     q.cancel.hidden = !(q.answered && q.changing);
     q.cancel.disabled = q.saving !== null || blocked;
+    q.cantAnswer.hidden = q.answered || q.noteOpen || needsSomeoneElse(q);
+    q.cantAnswer.disabled = blocked || q.noteBusy;
+    drawNote(q);
     drawProblem(q);
+  }
+
+  /**
+   * The note under an open question (prototype states cant-answer and cant-answer-saved): the field to write it, or the
+   * note on record with who wrote it, and, behind the member's own note, "Change the note" and "I can answer it after all".
+   */
+  function drawNote(q: Question): void {
+    const shown = !q.answered && (q.noteOpen || q.note !== null);
+    q.noteArea.hidden = !shown;
+    const key = JSON.stringify([shown, q.noteOpen, q.note, q.noteBusy, q.noteFailure, blocked, deps.members().length]);
+    drawOnChange(q.noteArea, key, () => {
+      if (!shown) return [];
+      const failure = q.noteFailure === null ? [] : [noteBand(q.noteFailure, 'err')];
+      if (q.noteOpen) return [noteField(q), ...failure];
+      const note = q.note as QuestionNote;
+      const parts: HTMLElement[] = [noteLine(note, me.login, deps.members(), now())];
+      if (needsSomeoneElse(q)) {
+        const busy = blocked || q.noteBusy;
+        const change = button('Change the note', { small: true, disabled: busy, onClick: () => openNote(q) });
+        const canAnswer = button('I can answer it after all', { small: true, disabled: busy, onClick: () => void withdrawNote(q) });
+        parts.push(element('div', ['row'], [change, canAnswer]));
+      }
+      return [element('div', ['stack'], [...parts, ...failure])];
+    });
+  }
+
+  /** The field under "I can't answer this": why, or who might know, then Cancel and Save note. */
+  function noteField(q: Question): HTMLElement {
+    const busy = blocked || q.noteBusy;
+    q.noteBox.readOnly = busy;
+    const hint = element('p', ['hint'], [NOTE_HINT]);
+    hint.id = q.noteBox.getAttribute('aria-describedby') ?? '';
+    const cancelNote = button('Cancel', { small: true, quiet: true, disabled: busy, onClick: () => closeNote(q) });
+    const saveNote = button(q.noteBusy ? 'Saving…' : 'Save note', { small: true, disabled: busy, onClick: () => void keepNote(q) });
+    return element('div', ['note', 'stack'], [element('label', ['field'], [NOTE_LABEL, q.noteBox]), hint, element('div', ['actions'], [cancelNote, saveNote])]);
   }
 
   function drawProblem(q: Question): void {
@@ -315,6 +396,10 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
     listHeading.textContent = `Questions · ${answered} of ${total} answered`;
     const counted = total === 0 ? 'This ticket has no questions.' : all ? `All ${total} questions answered.` : `${answered} of ${total} questions answered.`;
     const failures = notSaved.length;
+    const needing = questions.filter(needsSomeoneElse);
+    const yourNotes = plural(needing.length, 'your note', 'your notes');
+    /** Every question left needs someone else: the ticket goes to a colleague, with the notes on it. */
+    const onlyOthers = !all && needing.length === open;
     const state =
       failures > 0
         ? `${plural(failures, 'Question', 'Questions')} ${numbersOf(notSaved)} ${plural(failures, 'is', 'are')} not saved yet.`
@@ -322,7 +407,9 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
           ? 'Saving…'
           : questions.some(changed)
             ? 'Some words are not saved yet: they save when you leave their box.'
-            : 'Your answers are saved.';
+            : needing.length > 0
+              ? `${needing.length} ${plural(needing.length, 'question needs', 'questions need')} someone else.`
+              : 'Your answers are saved.';
     summary.replaceChildren(element('strong', [], [counted]), ` ${state}`);
     const waitsHere = failures > 0 && notSaved.every((q) => q.kept) ? ` Your unsaved ${plural(failures, 'answer waits', 'answers wait')} on this laptop.` : '';
     const reason =
@@ -337,12 +424,18 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
     handBackNote.hidden = all;
     handBack.textContent = `Hand back with ${open} open ${plural(open, 'question', 'questions')}`;
     handBack.disabled = blocked || reason !== null;
-    setNote(handBackNote, reason ?? 'Anyone can take it. Your answers stay.', reason !== null);
+    setNote(handBackNote, reason ?? (needing.length > 0 ? `Anyone can take it. Your answers and ${yourNotes} stay.` : 'Anyone can take it. Your answers stay.'), reason !== null);
 
     finish.hidden = !all;
     finishNote.hidden = !all;
     finish.disabled = blocked || reason !== null;
     setNote(finishNote, reason ?? 'Settles the ticket and puts its decision on the map.', reason !== null);
+
+    sendHost.hidden = !onlyOthers;
+    sendNote.hidden = !onlyOthers;
+    send.disabled = blocked || reason !== null;
+    const whom = `You pick the colleague who should answer ${plural(needing.length, 'question', 'questions')} ${numbersOf(needing)}.`;
+    setNote(sendNote, reason ?? `${whom} ${plural(needing.length, 'Your note goes', 'Your notes go')} with the ticket.`, reason !== null);
   }
 
   function draw(): void {
@@ -388,6 +481,7 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
       q.answered = latest.answered;
       q.recorded = latest.answer;
       if (!q.answered) q.changing = false;
+      if (read > q.noteKnownAt && !q.noteBusy) q.note = latest.note;
     }
   }
 
@@ -407,6 +501,9 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
     q.readFirst = false;
     q.savedAt = now();
     q.answered = true;
+    // Recording the answer took its note away in the store.
+    q.note = null;
+    q.noteOpen = false;
     // Until the store is read back, the words just saved are the answer on record.
     q.recorded = { id: '', ticket: id, who: me.login, when: q.savedAt.toISOString(), sources: [], via: null, question: q.code, text: text.trim() };
     q.knownAt = reads;
@@ -428,11 +525,13 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
   function nextOpen(q: Question | null): Question | null {
     const start = q === null ? 0 : q.index;
     const order = [...questions.slice(start), ...questions.slice(0, start)];
-    return order.find((candidate) => candidate !== q && !candidate.answered) ?? null;
+    // A question behind my own note has no box: it waits for someone else, so the cursor passes over it.
+    return order.find((candidate) => candidate !== q && !candidate.answered && !needsSomeoneElse(candidate)) ?? null;
   }
 
   function mainButton(): HTMLButtonElement {
-    return finish.hidden ? continueLater : finish;
+    if (!finish.hidden) return finish;
+    return sendHost.hidden ? continueLater : send;
   }
 
   /** After a save the cursor goes on, unless the person already put it somewhere else. */
@@ -502,6 +601,72 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
     void keepNow(q);
   }
 
+  // ---------- The can't-answer note ----------
+
+  /** "I can't answer this" or "Change the note": the field opens with the note on record, the cursor in it. */
+  function openNote(q: Question): void {
+    if (blocked || q.noteBusy) return;
+    q.noteOpen = true;
+    q.noteFailure = null;
+    q.noteBox.value = q.note !== null && needsSomeoneElse(q) ? q.note.text : '';
+    draw();
+    q.noteBox.focus();
+  }
+
+  function closeNote(q: Question): void {
+    if (q.noteBusy) return;
+    q.noteOpen = false;
+    q.noteFailure = null;
+    draw();
+    (needsSomeoneElse(q) ? q.noteArea.querySelector('button') : q.cantAnswer)?.focus();
+  }
+
+  /** Runs one change of the note through the store, then takes in the ticket as the store hands it back. */
+  async function changeNote(q: Question, change: () => Promise<unknown>, failed: string): Promise<boolean> {
+    q.noteBusy = true;
+    q.noteFailure = null;
+    draw();
+    try {
+      const ticket = (await change()) as { questions?: unknown } | null;
+      const fresh = Array.isArray(ticket?.questions) ? (ticket.questions as Array<{ code?: unknown; note?: unknown }>).find((entry) => entry?.code === q.code) : undefined;
+      q.note = readNote(fresh?.note);
+      q.noteKnownAt = reads;
+      return true;
+    } catch (error) {
+      q.noteFailure = `${failed} ${messageOf(error)}`;
+      return false;
+    } finally {
+      q.noteBusy = false;
+      draw();
+    }
+  }
+
+  /** "Save note": the member's own words; a second note replaces the first. Nothing is saved without words. */
+  async function keepNote(q: Question): Promise<void> {
+    if (blocked || q.noteBusy) return;
+    const words = q.noteBox.value.trim();
+    if (words === '') {
+      q.noteFailure = 'Write why you cannot answer, or who might know, before you save the note.';
+      draw();
+      q.noteBox.focus();
+      return;
+    }
+    if (await changeNote(q, () => store.setQuestionNote(id, q.code, words), 'The note was not saved:')) {
+      q.noteOpen = false;
+      draw();
+      // The question now waits for someone else: the cursor goes to the next one still to answer, or the footer.
+      (nextOpen(q)?.box ?? mainButton()).focus();
+    } else {
+      q.noteBox.focus();
+    }
+  }
+
+  /** "I can answer it after all": the note goes, and the box is back with the cursor in it. */
+  async function withdrawNote(q: Question): Promise<void> {
+    if (blocked || q.noteBusy) return;
+    if (await changeNote(q, () => store.clearQuestionNote(id, q.code), 'The note was not taken away:')) q.box.focus();
+  }
+
   // ---------- Wiring ----------
 
   for (const q of questions) {
@@ -537,6 +702,7 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
       else q.box.blur();
     });
     q.cancel.addEventListener('click', () => cancelChange(q));
+    q.cantAnswer.addEventListener('click', () => openNote(q));
   }
   draw();
 

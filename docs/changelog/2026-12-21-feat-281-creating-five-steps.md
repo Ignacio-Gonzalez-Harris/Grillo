@@ -1,0 +1,1 @@
+Creating a project now says in plain words which step it is on, opens the project by itself when it is done, and gives each failure the one button that fixes it, so nobody is left on a page that cannot help them.

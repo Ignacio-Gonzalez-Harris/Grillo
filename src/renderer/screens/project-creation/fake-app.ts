@@ -94,6 +94,7 @@ export function app(options: AppOptions = {}) {
   };
   return {
     store,
+    grillo: recording,
     settings,
     starts,
     asked,

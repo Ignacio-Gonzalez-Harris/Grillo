@@ -1,12 +1,13 @@
 /**
  * "Project settings" on the People page (prototype `screen-people`, state `members`): who can see the project, where it
- * is kept and its PRD sections, to read. Built once and filled in as GitHub answers, so an opened "Technical details"
- * stays open.
+ * is kept and its PRD sections, to read, and closing or reopening the project. Built once and filled in as GitHub
+ * answers, so an opened "Technical details" stays open.
  */
 import type { ProjectId } from '../../../main/store/types';
 import { button, element, type BadgeTone } from '../../theme/components';
 import { copyButton } from '../../theme/copy-button';
 import { outsideLink } from '../settings/outside-link';
+import type { CloseRow } from './close-row';
 import { region } from './parts';
 import type { PeopleFacts, PlaceFacts } from './read';
 import { addressOf, keptWords, technicalLines, visibilityWords } from './words';
@@ -25,7 +26,8 @@ function setting(title: string, about: Node[], control: HTMLElement): HTMLElemen
   return element('li', [], [element('div', ['grow'], [element('strong', [], [title]), ...about]), control]);
 }
 
-export function settingsCard(project: ProjectId, openSections: () => void): SettingsCard {
+/** `closing` is its last row: closing the project, or reopening it. */
+export function settingsCard(project: ProjectId, openSections: () => void, closing: CloseRow): SettingsCard {
   const readers = element('span', []);
   const pill = element('span', ['badge']);
   const kept = element('span', []);
@@ -50,6 +52,7 @@ export function settingsCard(project: ProjectId, openSections: () => void): Sett
         [element('span', [], ['The list of sections the PRD (product requirements document: the written plan) will have, such as Problem, Users and roles, and Flows.'])],
         element('div', ['ctl'], [change, reason]),
       ),
+      closing.el,
     ]),
   );
 
@@ -68,6 +71,7 @@ export function settingsCard(project: ProjectId, openSections: () => void): Sett
       reason.hidden = !archived;
       if (archived) change.setAttribute('aria-describedby', SECTIONS_REASON_ID);
       else change.removeAttribute('aria-describedby');
+      closing.show(facts, place);
     },
   };
 }

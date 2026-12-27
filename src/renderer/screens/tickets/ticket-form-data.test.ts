@@ -71,10 +71,11 @@ describe('the ticket form: what it refuses', () => {
 });
 
 describe('the ticket form on the made-up GitHub', () => {
-  it('adds a ticket with the title as its own question and one question per line; nothing ticked leaves it not sorted, with no mark', async () => {
+  it('adds a ticket with the title, trimmed, as its own question and one question per line; nothing ticked leaves it not sorted, with no mark', async () => {
     const { store, markers, domainLabels } = await madeUpGithub();
 
-    const { ticket, subjectsRefused } = await addFromForm(store, PROJECT, values({ questions: '  Do we show parking information?\n\nWho keeps it up to date?  ' }));
+    const typed = values({ title: '  Parking for sample patients ', questions: '  Do we show parking information?\n\nWho keeps it up to date?  ' });
+    const { ticket, subjectsRefused } = await addFromForm(store, PROJECT, typed);
 
     expect(subjectsRefused).toBeNull();
     const stored = await store.getTicket(ticket.id);

@@ -1,5 +1,5 @@
 // Home, found by the shell's screen discovery (`@screens/*/index.ts`): the page Open, Join and Create land on. Opened
-// with `{ project: '<owner>/<repo>' }`.
+// with `{ project: '<owner>/<repo>' }`, and at most one of the landing notes (./notes.ts).
 import type { ScreenParams, ShellContext } from '../../app/screens';
 import { createStoreClient } from '../../../shared/store';
 import { noProjectLine, PROJECT_ID } from '../../app/navigation';
@@ -7,6 +7,7 @@ import { summaryLoaderFor } from '../../project-summary/shared';
 import { projectFolder } from '../map/map-data';
 import { ownTimeAgents } from '../own-time/agents';
 import { mountHome } from './home';
+import { takeLandingNote } from './notes';
 import { noProjectPage } from './page';
 
 export const id = 'home';
@@ -29,5 +30,7 @@ export function mount(el: HTMLElement, params: ScreenParams, shell: ShellContext
     navigate: shell.navigate,
     hasScreen: (screenId) => shell.hasScreen?.(screenId) ?? false,
     onAgentTabs: shell.onAgentTabs,
+    note: takeLandingNote(params),
+    ...(shell.openHelp ? { openHelp: shell.openHelp } : {}),
   });
 }

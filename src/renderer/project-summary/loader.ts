@@ -9,7 +9,7 @@
  */
 import type { Store } from '../../main/store/store';
 import type { IsoDateTime, ProjectId } from '../../main/store/types';
-import type { AgentInfo } from '../../shared/agents';
+import { isRunning, type AgentInfo } from '../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../shared/ipc';
 import { StoreError } from '../../shared/store';
 import { readMapView } from '../screens/map/map-data';
@@ -72,10 +72,15 @@ function isAgent(value: unknown): value is AgentInfo {
   );
 }
 
-/** The running agents; anything else the list holds is left out. */
-async function runningAgents(grillo: GrilloApi): Promise<AgentInfo[]> {
+/** Every listed agent, stopped and failed ones included; anything else the list holds is left out. */
+export async function listedAgents(grillo: GrilloApi): Promise<AgentInfo[]> {
   const listed: unknown = await grillo.invoke('agents:list', undefined);
   return Array.isArray(listed) ? listed.filter(isAgent) : [];
+}
+
+/** The agents whose Claude Code runs: a stopped or failed one still listed builds, sorts and writes nothing. */
+export async function runningAgents(grillo: GrilloApi): Promise<AgentInfo[]> {
+  return (await listedAgents(grillo)).filter(isRunning);
 }
 
 export function createSummaryLoader(deps: SummaryLoaderDeps, open: OpenProject): SummaryLoader {
@@ -96,15 +101,16 @@ export function createSummaryLoader(deps: SummaryLoaderDeps, open: OpenProject):
   }
 
   async function readFresh(): Promise<LoadedReading> {
-    const [view, versions, agents, folder, prdVersionOpened, membersSeen] = await Promise.all([
+    const [view, versions, agents, folder, prdVersionOpened, membersSeen, waitingSaves] = await Promise.all([
       readMapView(store, project),
       readVersions(store, project),
       runningAgents(grillo),
       folderOrNone(),
       readPrdVersionOpened(grillo, project),
       readMembersSeen(grillo, project),
+      store.listWaitingSaves(project),
     ]);
-    const reading = readingOf({ view, versions, agents, folder, prdVersionOpened, membersSeen });
+    const reading = readingOf({ view, versions, agents, folder, prdVersionOpened, membersSeen, waitingSaves });
     const at = now().toISOString();
     // Keeping the first look and the last reading never fails a reading that was read.
     if (membersSeen === null) {

@@ -122,7 +122,13 @@ const PAGE = `per_page=${PAGE_SIZE}`;
 const MEMBERS_QUESTION =
   'query($organisation: String!, $after: String) { organization(login: $organisation) { ' +
   `membersWithRole(first: ${PAGE_SIZE}, after: $after) { pageInfo { hasNextPage endCursor } nodes { login name } } } }`;
-const HTTP_STATUS = /\(HTTP (\d{3})\)/;
+/**
+ * The status GitHub answered with, as gh writes it: `gh api` ends its line with `(HTTP 403)`, and the other commands
+ * (`gh repo create`, say) start it with `HTTP 403: <message> (<address>)`, or `HTTP 404 (<address>)` with no message.
+ */
+const HTTP_STATUS = /\bHTTP (\d{3})\b/;
+/** gh's first line of a REST refusal, `HTTP 422: <message> (<address>)`: only the message is for the member. */
+const REST_REFUSAL_LINE = /^HTTP \d{3}: (.*) \(https?:\/\/\S*\)$/m;
 const REPOSITORY_MISSING = /Could not resolve to a Repository/i;
 const ALREADY_EXISTS = /already exists/i;
 const NOT_FOUND = 404;
@@ -164,7 +170,7 @@ async function refusing<T>(call: Promise<T>, refusals: Refusals): Promise<T> {
       throw new StoreError('conflict', refusals.conflict);
     }
     if (refusals.invalid && status === UNPROCESSABLE) {
-      throw new StoreError('invalid', `${refusals.invalid}: ${error.stderr.trim()}`);
+      throw new StoreError('invalid', `${refusals.invalid}: ${error.stderr.trim().replace(REST_REFUSAL_LINE, '$1')}`);
     }
     throw error;
   }
@@ -602,8 +608,8 @@ export function createGithubApi(gh: Gh) {
     },
 
     /**
-     * A new repository with a first commit on its default branch, marked as created by Grillo. `description` is the
-     * project's own name in the form Grillo reads back (docs/store-layout.md); null writes none.
+     * A new repository with a first commit on its default branch. `description` is the project's own name in the form
+     * Grillo reads back (docs/store-layout.md); null writes none.
      */
     async createRepository(ref: RepositoryRef, visibility: RepositoryVisibility, description: string | null): Promise<void> {
       const id = projectIdOf(ref);
@@ -612,8 +618,12 @@ export function createGithubApi(gh: Gh) {
         conflict: `Repository ${id} already exists`,
         notFound: `No account or organisation ${ref.owner}, or you cannot create repositories under it`,
         forbidden: `You may not create repositories under ${ref.owner}`,
+        invalid: `GitHub would not create ${id}`,
       });
-      await gh.text(['repo', 'edit', id, '--add-topic', CREATED_BY_GRILLO_TOPIC]);
+    },
+
+    async markCreatedByGrillo(ref: RepositoryRef): Promise<void> {
+      await gh.text(['repo', 'edit', projectIdOf(ref), '--add-topic', CREATED_BY_GRILLO_TOPIC]);
     },
 
     /** Creates Grillo's labels, or refreshes their descriptions when the repository already has them. */

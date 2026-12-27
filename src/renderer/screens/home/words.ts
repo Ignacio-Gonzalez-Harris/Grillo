@@ -4,22 +4,41 @@
  * home.ts acts. Nothing here claims more than the reading knows: an agent is said to work only when it runs on this
  * laptop.
  */
+import type { IsoDateTime, Login, Member } from '../../../main/store/types';
 import type { AgentId, AgentInfo } from '../../../shared/agents';
+import { ASK_FOR_APPROVAL, approvalMessage } from '../../app/approval-banner';
+import type { HelpTopic } from '../../app/screens';
+import { BACK_TO_MEETING } from '../../app/recording-band';
 import { needsPerson } from '../../project-summary/agents';
 import { NOT_RECORDED, wordedDate } from '../../project-summary/dates';
 import type { HeldTicket, LatestPrd, ProjectDetails, ProjectReading, WaitingItem } from '../../project-summary/reading';
 import type { BadgeTone } from '../../theme/components';
+import { listed as inFull } from '../project-creation/create';
+import { sameLogin } from '../tickets/tickets-data';
 
-/** Where a control of Home leads: a page of the project, a ticket to answer, an agent, or the start of the sorting. */
+/** Where a control of Home leads: a page of the project, a ticket to answer, an agent, the start of the sorting, or Help. */
 export type Destination =
   | { page: 'tickets' | 'map' | 'prd' | 'meeting' | 'people' }
   | { page: 'ticket'; number: number }
   | { page: 'agent'; id: AgentId }
-  | { page: 'sort' };
+  | { page: 'sort' }
+  | { page: 'help'; topic: HelpTopic };
 
 export interface Action {
   label: string;
   to: Destination;
+}
+
+/** A button that puts a ready message on the clipboard. */
+export interface CopyAction {
+  label: string;
+  copies: string;
+}
+
+/** The meeting that runs on this laptop in this project. */
+export interface RunningMeeting {
+  /** The GitHub names of everyone ticked present, the host included. */
+  present: readonly Login[];
 }
 
 /** Everything Home's words are worked out from. */
@@ -30,6 +49,8 @@ export interface HomeFacts {
   ticketOf(agentId: AgentId): number | undefined;
   /** Whether a page exists yet: one that does not gets no button. */
   hasScreen(screenId: string): boolean;
+  /** Null when no meeting of this project runs on this laptop. */
+  meeting: RunningMeeting | null;
 }
 
 export interface NextStep {
@@ -47,7 +68,8 @@ export interface WaitingRow {
   title: string;
   pill?: { words: string; tone: BadgeTone };
   text: string;
-  action: Action;
+  /** None when the page it would open does not exist yet. */
+  action?: Action | CopyAction;
 }
 
 /** What the "Waiting for you" card says when nothing waits. */
@@ -61,6 +83,8 @@ const OPEN_MAP: Action = { label: 'Open the Map', to: { page: 'map' } };
 const SORT: Action = { label: 'Sort tickets by subject', to: { page: 'sort' } };
 const ALL_TICKETS: Action = { label: 'See all tickets', to: { page: 'tickets' } };
 const FREE_TICKETS: Action = { label: 'See the free tickets', to: { page: 'tickets' } };
+const SEE_PEOPLE: Action = { label: 'See people', to: { page: 'people' } };
+const CHANGE_SUBJECTS: Action = { label: 'Change my subjects', to: { page: 'people' } };
 
 /** How many titles a sentence names before it only counts the rest. */
 const NAMED_AT_MOST = 2;
@@ -92,6 +116,13 @@ const progressOf = ({ answered, total }: HeldTicket): string => `${answered} of 
 
 /** The person's subjects in brackets, or nothing when they have none. */
 const subjectsOf = ({ member }: ProjectDetails): string => (member.domains.length === 0 ? '' : ` (${member.domains.join(', ')})`);
+
+/** A member's real name, else their GitHub name; a login the project does not list is shown as it is. */
+function nameOf(login: Login, members: readonly Member[]): string {
+  return members.find((member) => sameLogin(member.login, login))?.name?.trim() || login;
+}
+
+const namesOf = (logins: readonly Login[], { members }: ProjectDetails): string[] => logins.map((login) => nameOf(login, members));
 
 // ---------- Next step ----------
 
@@ -260,9 +291,23 @@ function closedStep(prd: LatestPrd | null): NextStep {
   };
 }
 
+/** The meeting on this laptop comes before anything else: the person is its host and left it running. */
+function meetingStep({ present }: RunningMeeting, details: ProjectDetails): NextStep {
+  const others = namesOf(present.filter((login) => !sameLogin(login, details.member.login)), details);
+  const inMeeting = others.length === 0 ? '' : ` ${listed(others)} ${isOrAre(others.length)} in the meeting.`;
+  return {
+    tone: 'main',
+    headline: 'A meeting is running. Go back to it.',
+    text: `You are the host: it runs on this laptop.${inMeeting}`,
+    primary: { label: BACK_TO_MEETING, to: { page: 'meeting' } },
+    others: [],
+  };
+}
+
 export function nextStepOf(facts: HomeFacts): NextStep {
-  const { reading, details } = facts;
+  const { reading, details, meeting } = facts;
   const { stage, prd, counts, agents } = reading;
+  if (meeting !== null && stage !== 'closed') return meetingStep(meeting, details);
   switch (stage) {
     case 'building':
       return buildingStep(reading);
@@ -329,6 +374,13 @@ function rowOf(facts: HomeFacts, item: WaitingItem): WaitingRow {
         text: 'An agent is an AI assistant. This one goes on when you reply.',
         action: agentAction('Open the agent', item.agent),
       };
+    case 'approval':
+      return {
+        title: 'A change waits for approval on GitHub',
+        pill: { words: 'Not final yet', tone: 'warn' },
+        text: `${quoted(item.save.title)}. It reaches the project once someone approves it on GitHub.`,
+        action: { label: ASK_FOR_APPROVAL, copies: approvalMessage(item.save) },
+      };
     case 'free-tickets': {
       const count = item.tickets.length;
       return {
@@ -365,8 +417,24 @@ function stageRows({ reading, details: { fog } }: HomeFacts): WaitingRow[] {
   return [];
 }
 
+/** Who joined since the person last opened the People page, and who is still only invited. */
+function joinedRows({ reading, details, hasScreen }: HomeFacts): WaitingRow[] {
+  const { newMembers, stage } = reading;
+  if (newMembers.length === 0 || stage === 'closed') return [];
+  const invited = namesOf(details.members.filter(({ status }) => status === 'invited').map(({ login }) => login), details);
+  const notYet = invited.length === 0 ? '' : ` ${listed(invited)} ${invited.length === 1 ? 'has' : 'have'} not joined yet.`;
+  return [
+    {
+      title: `${listed(namesOf(newMembers, details))} joined the project`,
+      pill: { words: `${newMembers.length} new`, tone: 'info' },
+      text: `Since you last looked.${notYet}`,
+      ...(hasScreen('people') ? { action: SEE_PEOPLE } : {}),
+    },
+  ];
+}
+
 export function waitingRowsOf(facts: HomeFacts): WaitingRow[] {
-  return [...facts.reading.waiting.map((item) => rowOf(facts, item)), ...stageRows(facts)];
+  return [...facts.reading.waiting.map((item) => rowOf(facts, item)), ...stageRows(facts), ...joinedRows(facts)];
 }
 
 export function nothingWaitingOf({ stage }: ProjectReading): NothingWaiting {
@@ -374,4 +442,52 @@ export function nothingWaitingOf({ stage }: ProjectReading): NothingWaiting {
   if (stage === 'building') return { text: 'When the tickets are built, the ones that need you are listed here.' };
   if (stage === 'writing-prd') return { text: 'When the PRD is ready, it is listed here for you to read.' };
   return { text: 'Tickets appear here when you take one or a colleague sends you one. You can still browse all tickets.', action: ALL_TICKETS };
+}
+
+// ---------- The line a project lands with ----------
+
+/** The note Home was opened with: the project was just created, or this is an invited person's first visit. */
+export type LandingNote = { kind: 'created'; invited: readonly Login[] } | { kind: 'first-visit'; invitedBy: string };
+
+/** The line above the five steps: in bold what happened, then what it means for the person. */
+export interface LandingLine {
+  lead: string;
+  text: string;
+  /** "Change my subjects", on a first visit once the People page exists. */
+  action?: Action;
+}
+
+function createdLine(invited: readonly Login[], details: ProjectDetails): LandingLine {
+  const names = namesOf(invited, details);
+  const text = names.length === 0 ? '' : `${inFull(names)} ${isOrAre(names.length)} invited: each gets an email from GitHub and sees the invitation when they open Grillo.`;
+  return { lead: `${details.name} is created.`, text };
+}
+
+function welcomeLine(invitedBy: string, { member }: ProjectDetails): string {
+  const by = invitedBy.trim() === '' ? [] : [`${invitedBy.trim()} invited you.`];
+  const subjects =
+    member.domains.length === 0
+      ? 'You have no subjects here yet, so no questions come to you first.'
+      : `Your subjects here are ${inFull(member.domains)}, so questions on those come to you first.`;
+  return [...by, subjects].join(' ');
+}
+
+export function landingLineOf(note: LandingNote, { details, hasScreen }: Pick<HomeFacts, 'details' | 'hasScreen'>): LandingLine {
+  if (note.kind === 'created') return createdLine(note.invited, details);
+  return {
+    lead: `Welcome to ${details.name}.`,
+    text: welcomeLine(note.invitedBy, details),
+    ...(hasScreen('people') ? { action: CHANGE_SUBJECTS } : {}),
+  };
+}
+
+// ---------- What this laptop saw last ----------
+
+const twoDigits = (value: number): string => String(value).padStart(2, '0');
+
+/** When a kept reading was read, as a person says it: "yesterday at 16:40". */
+export function seenAt(at: IsoDateTime, now: Date = new Date()): string {
+  const moment = new Date(at);
+  const day = wordedDate(moment, now);
+  return day === NOT_RECORDED ? 'at a time that was not recorded' : `${day} at ${twoDigits(moment.getHours())}:${twoDigits(moment.getMinutes())}`;
 }

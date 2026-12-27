@@ -146,6 +146,10 @@ One comment per item, on **one line**, in plain words a newcomer follows:
 3. `Suggestion: ` and **one concrete change**: the words to add, the question to ask the members, the statement to
    confirm or remove. For a mark of 10, say what holds it there; the suggestion may then be `Suggestion: none.`
 
+**The suggestion ends the comment.** `Suggestion: ` appears exactly once, after what is weak and why, and only the
+suggestion follows it. Grillo's PRD view splits the comment there: what is weak on one line, the suggestion on the
+next, and the suggestion alone where it lists the weakest points.
+
 Never put a Grillo marker (`<!-- grillo:`), a password, a token or a machine path in a comment.
 
 ## Self-check
@@ -157,5 +161,6 @@ Before saving, check the file against every line below, and fix it until it pass
 3. `sections` holds every section of `.grillo/structure.json`, in its order, named exactly as there, each once; a
    section the version does not write is marked 0.
 4. Every mark is a whole number from 0 to 10.
-5. Every comment is one line, holds `Suggestion: `, and cites only codes the version itself cites.
+5. Every comment is one line, holds `Suggestion: ` exactly once with the suggestion after it and nothing else, and
+   cites only codes the version itself cites.
 6. `overall` is what [The overall mark](#the-overall-mark) gives, to one decimal.

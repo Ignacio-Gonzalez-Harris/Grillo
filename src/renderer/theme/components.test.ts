@@ -368,27 +368,29 @@ describe('the shared building blocks of every screen', () => {
     expect(line.textContent).toBe('Loading the tickets of Clinic booking app…');
   });
 
-  it('builds a step list with one row per step, each saying Waiting, Working…, Done or Failed in words', () => {
+  it('builds a step list with one row per step, each saying Waiting, Working…, Done, Partly done or Failed in words', () => {
     const steps = stepList([
       { label: 'Create the project on GitHub', state: 'done' },
       { label: 'Build the tickets from your idea', state: 'working', detail: '9 tickets so far' },
       { label: 'Invite Ben, Carla and Raj', state: 'waiting' },
       { label: 'Send the invitation to Raj', state: 'failed' },
+      { label: 'Ben invited', state: 'partly', detail: 'Not invited: Carla' },
     ]);
 
     expect(steps.tagName).toBe('OL');
     expect(steps.className).toBe('step-list');
     const rows = [...steps.children];
-    expect(rows.map((row) => row.className)).toEqual(['done', 'working', 'waiting', 'failed']);
+    expect(rows.map((row) => row.className)).toEqual(['done', 'working', 'waiting', 'failed', 'partly']);
     expect(rows.map((row) => row.querySelector('.fill')?.textContent)).toEqual([
       'Create the project on GitHub',
       'Build the tickets from your idea',
       'Invite Ben, Carla and Raj',
       'Send the invitation to Raj',
+      'Ben invited',
     ]);
-    expect(rows.map((row) => row.querySelector('.badge')?.className)).toEqual(['badge ok', 'badge busy', 'badge', 'badge err']);
-    expect(rows.map((row) => row.querySelector('.badge')?.textContent)).toEqual(['Done', 'Working…', 'Waiting', 'Failed']);
-    expect(rows.map((row) => row.querySelector('.detail')?.textContent)).toEqual([undefined, '9 tickets so far', undefined, undefined]);
+    expect(rows.map((row) => row.querySelector('.badge')?.className)).toEqual(['badge ok', 'badge busy', 'badge', 'badge err', 'badge warn']);
+    expect(rows.map((row) => row.querySelector('.badge')?.textContent)).toEqual(['Done', 'Working…', 'Waiting', 'Failed', 'Partly done']);
+    expect(rows.map((row) => row.querySelector('.detail')?.textContent)).toEqual([undefined, '9 tickets so far', undefined, undefined, 'Not invited: Carla']);
   });
 
   it.each([
@@ -740,12 +742,7 @@ describe('the shared building blocks of every screen', () => {
 describe('the look of the shared building blocks: every block takes it from glass.css, under the class names of the prototype kit', () => {
   /** The screens that still draw their own, older reason line, each with the stylesheet that draws it. */
   const SCREENS_WITH_THEIR_OWN_REASON: Array<[root: string, stylesheet: string]> = [
-    ['map-screen', 'screens/map/map.css'],
-    ['tickets-screen', 'screens/tickets/tickets.css'],
     ['meeting', 'screens/meeting/meeting.css'],
-    ['prd-view', 'screens/prd/prd-view.css'],
-    ['prd-score', 'screens/prd/score/score.css'],
-    ['setup-check', 'screens/setup-check/setup-check.css'],
   ];
 
   beforeAll(() => {
@@ -999,10 +996,10 @@ describe('the look of the shared building blocks: every block takes it from glas
   });
 
   it("leaves a screen's own status dot as that screen draws it", () => {
-    const dot = withClass('span', 'sdot warn', inside('setup-check'));
+    const dot = withClass('span', 'sdot warn', inside('meeting'));
 
-    // The set-up check has no rule for a warning dot, so its plain dot colour must still win over the shared one.
-    expect(styleOf(dot).backgroundColor).toBe(token('--color-text-disabled'));
+    // The meeting page has no rule for a warning dot, so its plain dot colour must still win over the shared one.
+    expect(styleOf(dot).backgroundColor).toBe(token('--color-text-on-danger'));
     expect(styleOf(withClass('span', 'sdot warn')).backgroundColor).toBe(token('--color-attention-dot'));
   });
 });

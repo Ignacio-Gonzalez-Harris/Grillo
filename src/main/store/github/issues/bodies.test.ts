@@ -3,12 +3,14 @@ import { StoreError } from '../../store';
 import {
   formatComment,
   formatMapBody,
+  formatNote,
   formatTagsByHand,
   formatTicketBody,
   isTagsByHand,
   parseComment,
   parseMapBody,
   parseTagsByHand,
+  parseTicketComment,
   parseTicketBody,
   type MapBody,
   type TicketBody,
@@ -261,5 +263,27 @@ describe('issue bodies: the tags-by-hand marker', () => {
     ['a domain written as its label', '<!-- grillo:tags-by-hand -->\nwho: ada-example\nwhen: x\ndomains: domain:product\n\n'],
   ])('refuses a tags-by-hand marker with %s as a backend error naming the comment', (_case, body) => {
     expect(backendRefusal(() => parseTagsByHand(body, 'comment 42')).message).toContain('comment 42');
+  });
+});
+
+describe("issue bodies: the can't-answer note", () => {
+  const raw = { id: '7', author: 'ada-example', createdAt: '2026-10-25T10:00:00.000Z' };
+  const body = formatNote({ who: 'ada-example', when: '2026-10-25T10:00:00.000Z', question: 'Q12.1', text: 'Carla knows.\nShe kept the records.' });
+
+  it('reads back as the note on its question, its words kept line for line', () => {
+    expect(body).toBe('<!-- grillo:cant-answer -->\nwho: ada-example\nwhen: 2026-10-25T10:00:00.000Z\nquestion: Q12.1\n\nCarla knows.\nShe kept the records.');
+    expect(parseTicketComment({ ...raw, body })).toEqual({
+      kind: 'note',
+      id: '7',
+      who: 'ada-example',
+      when: '2026-10-25T10:00:00.000Z',
+      question: 'Q12.1',
+      text: 'Carla knows.\nShe kept the records.',
+    });
+  });
+
+  it('is a marker the answer, discussion and decision readers pass over, as a Grillo older than notes reads it', () => {
+    expect(parseComment({ ...raw, body })).toEqual({ kind: 'other', id: '7' });
+    expect(parseTicketComment({ ...raw, body: `${body.replace('question: Q12.1', 'question: Q12')}` })).toEqual({ kind: 'other', id: '7' });
   });
 });

@@ -9,7 +9,7 @@ import { createChatEventHub } from '../agent-chat/event-hub';
 import { FakeChatProcess } from '../agent-chat/fake-process';
 import { PERMISSION_REQUEST_ID, QUESTION_REQUEST_ID, recorded } from '../agent-chat/recorded-events';
 import { relay } from '../agent-chat/relay';
-import { createChatAgentRuntime, NO_EXIT_CODE } from './chat-runtime';
+import { CHAT_INTERRUPT_REASON, createChatAgentRuntime, NO_EXIT_CODE } from './chat-runtime';
 import { finishedFileOf } from './finished-file';
 import { ClaudeNotFoundError } from './runtime';
 
@@ -280,6 +280,62 @@ describe('chat agent runtime', () => {
       expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
     });
 
+    it.each([
+      ['the tab', 'runtime'],
+      ['the chat view', 'driver'],
+    ] as const)(
+      'needs the person, never finished, after a turn the member wrote to from %s while it ran; the next turn may finish',
+      async (_from, sender) => {
+        const started = await agentIn();
+        const { claude, says, sayFinished, finishedFile, id } = started;
+        const send = (text: string) => (sender === 'runtime' ? started.runtime.send(id, text) : started.driver.send(id, text));
+        claude.emit(recorded.init, recorded.assistantText('Sample reply'));
+
+        await send('Sample follow-up');
+        sayFinished();
+        claude.emit(recorded.result('Sample closing words.'));
+
+        expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+        expect(existsSync(finishedFile)).toBe(false);
+        await send('Sample answer');
+        claude.emit(recorded.assistantText('Sample answer reply'));
+        sayFinished();
+        claude.emit(recorded.result('Sample answer reply'));
+        expect(says()).toEqual({ state: 'finished', asks: undefined, waiting: true });
+      },
+    );
+
+    it('still owes a message sent during a turn after a question it asked in between: answering leaves the message queued', async () => {
+      const { claude, says, sayFinished, finishedFile, runtime, driver, id } = await agentIn();
+      claude.emit(recorded.init, recorded.assistantText('Sample reply'));
+      await runtime.send(id, 'Sample follow-up');
+      claude.emit(recorded.questionRequest);
+      expect(says()).toEqual({ state: 'needs-you', asks: 'choice', waiting: true });
+
+      driver.answer(QUESTION_REQUEST_ID, 'Blue');
+      claude.emit(recorded.assistantText('Sample work on the answer'));
+      sayFinished();
+      claude.emit(recorded.result('Sample question about the follow-up?'));
+
+      expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+      expect(existsSync(finishedFile)).toBe(false);
+    });
+
+    it('owes a message the member sent instead of answering an open question, which Claude Code queues behind the turn', async () => {
+      const { claude, says, sayFinished, finishedFile, driver, id } = await agentIn();
+      claude.emit(recorded.init, recorded.assistantText('Sample reply'), recorded.questionRequest);
+      expect(says()).toEqual({ state: 'needs-you', asks: 'choice', waiting: true });
+
+      driver.send(id, 'Sample message instead of an answer');
+      driver.answer(QUESTION_REQUEST_ID, 'Blue');
+      claude.emit(recorded.assistantText('Sample work on Blue'));
+      sayFinished();
+      claude.emit(recorded.result('Sample work on Blue'));
+
+      expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+      expect(existsSync(finishedFile)).toBe(false);
+    });
+
     it("repeats a generic agent's purpose in its record, and refuses one that is unknown or on another kind of agent", async () => {
       const { runtime, processes } = await agentIn({ kind: 'generic', title: 'Sample customer email', purpose: 'open' });
 
@@ -303,7 +359,7 @@ describe('chat agent runtime', () => {
     ]);
   });
 
-  it('drops a tab whose Claude Code ends, reporting it once, and an end without a code as NO_EXIT_CODE', async () => {
+  it('keeps a tab whose Claude Code ends listed as stopped, reporting it once, and an end without a code as NO_EXIT_CODE', async () => {
     const { runtime, processes, exits, lists } = setup();
     const first = await runtime.startAgent(request);
     const second = await runtime.startAgent(request);
@@ -316,6 +372,69 @@ describe('chat agent runtime', () => {
       { id: first, exitCode: 0 },
       { id: second, exitCode: NO_EXIT_CODE },
     ]);
+    const { kind, title, folder } = request;
+    expect(runtime.list()).toEqual([
+      { id: first, kind, title, folder, waiting: false, state: 'stopped', runtime: 'chat', exitCode: 0, lastLines: [] },
+      {
+        id: second,
+        kind,
+        title,
+        folder,
+        waiting: false,
+        state: 'stopped',
+        runtime: 'chat',
+        exitCode: NO_EXIT_CODE,
+        lastLines: ['Claude Code could not start, or was ended from outside. It printed no error text.'],
+      },
+    ]);
+    expect(lists.at(-1)).toEqual(runtime.list());
+  });
+
+  it('keeps the last lines of a stopped tab’s error text, and refuses to send to it', async () => {
+    const { runtime, processes } = setup();
+    const id = await runtime.startAgent(request);
+
+    processes[0].printError('Error: made-up failure\n  at sample step\n');
+    processes[0].exit(2);
+
+    expect(runtime.list()[0]).toMatchObject({
+      id,
+      state: 'stopped',
+      exitCode: 2,
+      lastLines: ['Claude Code stopped with exit code 2. The last lines of its error text:', 'Error: made-up failure', 'at sample step'],
+    });
+    await expect(runtime.send(id, 'Sample answer')).rejects.toThrow(`The agent '${id}' is not running`);
+    await expect(runtime.ready(id)).rejects.toThrow(`The agent '${id}' is not running`);
+  });
+
+  it('starts a stopped tab again under its id, name and folder, sending the first message again; refuses a running one', async () => {
+    const { runtime, processes, userLines } = setup();
+    const id = await runtime.startAgent(request);
+    await expect(runtime.restart(id)).rejects.toThrow(`The agent '${id}' is running: only a stopped agent can be started again`);
+    runtime.setTitle(id, 'Grilling · Renamed sample');
+    processes[0].exit(1);
+
+    await runtime.restart(id);
+
+    expect(processes).toHaveLength(2);
+    expect(processes[1].options.env).toMatchObject({ GRILLO_AGENT_ID: id });
+    expect(processes[1].options.cwd).toBe(request.folder);
+    expect(userLines(processes[1])).toEqual([userLine(request.firstMessage)]);
+    expect(runtime.list()).toEqual([
+      { id, kind: request.kind, title: 'Grilling · Renamed sample', folder: request.folder, waiting: false, state: 'working', runtime: 'chat' },
+    ]);
+    await expect(runtime.restart('no-such-tab')).rejects.toThrow("No agent with id 'no-such-tab'");
+  });
+
+  it('takes a stopped tab off the list when it is stopped, and cannot tell a chat agent to stop its step', async () => {
+    const { runtime, processes, lists } = setup();
+    const id = await runtime.startAgent(request);
+
+    expect(runtime.interrupt(id)).toEqual({ ok: false, reason: CHAT_INTERRUPT_REASON });
+    expect(processes[0].stopped).toBe(false);
+    processes[0].exit(1);
+    runtime.stop(id);
+
     expect(runtime.list()).toEqual([]);
     expect(lists.at(-1)).toEqual([]);
   });
@@ -352,17 +471,35 @@ describe('chat agent runtime', () => {
     expect(() => runtime.setTitle('no-such-tab', 'x')).toThrow("No agent with id 'no-such-tab'");
   });
 
-  it('refuses a bad start request, and a missing claude, before starting any process', async () => {
+  it('refuses a bad start request, and a missing claude, before starting any process, listing the second as failed', async () => {
+    let found = false;
     const { runtime, processes } = setup(() => {
-      throw new ClaudeNotFoundError();
+      if (!found) throw new ClaudeNotFoundError();
+      return CLAUDE_PATH;
     });
 
     await expect(runtime.startAgent({ ...request, title: undefined } as unknown as StartAgentRequest)).rejects.toThrow(
       'Invalid agent start request',
     );
+    expect(runtime.list()).toEqual([]);
     await expect(runtime.startAgent(request)).rejects.toThrow(ClaudeNotFoundError);
     expect(processes).toEqual([]);
-    expect(runtime.list()).toEqual([]);
+    const [failed] = runtime.list();
+    expect(failed).toEqual({
+      id: expect.any(String),
+      kind: request.kind,
+      title: request.title,
+      folder: request.folder,
+      waiting: false,
+      state: 'failed',
+      runtime: 'chat',
+      lastLines: [new ClaudeNotFoundError().message],
+    });
+
+    found = true;
+    await runtime.restart(failed.id);
+    expect(processes).toHaveLength(1);
+    expect(runtime.list()).toEqual([expect.objectContaining({ id: failed.id, state: 'working' })]);
   });
 
   describe('untrusted protocol events', () => {

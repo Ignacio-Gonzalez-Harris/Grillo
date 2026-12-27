@@ -25,7 +25,7 @@ import { agentTitle, type AgentKind, type AgentRuntimeChoice } from '../../../sh
 import { registerScreens, type ScreenModule } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
 import { FakeTerminalView } from '../../components/terminal/fake-terminal-view';
-import { createAgentTabs, type AgentTabs } from '../agent-tab/agent-tabs';
+import { CLOSE_AGENT, createAgentTabs, START_AGAIN, STOPPED_HAPPENED, type AgentTabs } from '../agent-tab/agent-tabs';
 import { registerTabPanels } from '../agent-tab/tab-panels';
 import { terminalPanel } from '../agent-tab/terminal-panel';
 import { createChatLog, MAX_RAW_LINES } from './chat-log';
@@ -118,7 +118,7 @@ async function app(choice: AgentRuntimeChoice = 'chat') {
       tabs = createAgentTabs(shellContext, panels);
       return () => tabs?.dispose();
     },
-    mount: (el, params) => (tabs as AgentTabs).show(el, params['agentId'] ?? ''),
+    mount: (el, params, shellContext) => (tabs as AgentTabs).show(el, params['agentId'] ?? '', shellContext),
   };
   const root = document.createElement('div');
   document.body.append(root);
@@ -142,10 +142,10 @@ async function app(choice: AgentRuntimeChoice = 'chat') {
     box,
     sendButton,
     buttonNamed,
-    /** The agent's tab on the tab bar, while it is there. */
+    /** The agent's chip in the agents row, while it is there. */
     tab: (id: string) => root.querySelector<HTMLElement>(`nav [data-agent-id="${id}"]`),
-    /** Whether the agent's tab shows its "waiting for you" dot. */
-    waitingDot: (id: string) => !(root.querySelector<HTMLElement>(`nav [data-agent-id="${id}"] .dot`) as HTMLElement).hidden,
+    /** Whether the agent's chip says it needs the member, in words. */
+    needsYou: (id: string) => root.querySelector<HTMLElement>(`nav [data-agent-id="${id}"] .agent-chip-state`)?.textContent === 'Needs you',
     /** The Use it line under the box, while it shows. */
     hint: () => {
       const hint = hintOf(chat());
@@ -384,21 +384,21 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
 
     process.emit(recorded.questionRequest);
     await flush();
-    expect(view.waitingDot(id)).toBe(true);
+    expect(view.needsYou(id)).toBe(true);
     view.buttonNamed('Blue').click();
     await flush();
-    expect(view.waitingDot(id)).toBe(false);
+    expect(view.needsYou(id)).toBe(false);
 
     process.emit(recorded.toolResult, recorded.permissionRequest);
     await flush();
-    expect(view.waitingDot(id)).toBe(true);
+    expect(view.needsYou(id)).toBe(true);
     view.buttonNamed('Deny').click();
     await flush();
-    expect(view.waitingDot(id)).toBe(false);
+    expect(view.needsYou(id)).toBe(false);
 
     process.emit(recorded.result('Sample turn end'));
     await flush();
-    expect(view.waitingDot(id)).toBe(true);
+    expect(view.needsYou(id)).toBe(true);
   });
 
   it.each([
@@ -417,7 +417,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
 
     expect(labels()).toEqual([]);
     expect(view.chat().querySelector('.msgs')?.textContent).toContain('The agent withdrew this');
-    expect(view.waitingDot(id)).toBe(false);
+    expect(view.needsYou(id)).toBe(false);
   });
 
   it('puts a withdrawn "Something else" answer back to a plain message', async () => {
@@ -440,7 +440,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(view.tab(id)).not.toBeNull();
   });
 
-  it('removes the tab of a chat agent stopped through the agent chat channel', async () => {
+  it('keeps the tab of a chat agent stopped through the agent chat channel, listed as stopped, with its page saying it is not running', async () => {
     const view = await app();
     const { id, process } = await view.startAgent('generic', 'Sample customer email');
 
@@ -448,8 +448,14 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     await flush();
 
     expect(process.stopped).toBe(true);
-    expect(view.tab(id)).toBeNull();
-    expect(view.content().textContent).toBe('This agent is not running.');
+    expect(view.tab(id)).not.toBeNull();
+    expect(await view.grillo.invoke('agents:list', undefined)).toEqual([expect.objectContaining({ id, state: 'stopped' })]);
+    // The chat gives way to the error card with its one way on, and the page keeps its name and "Close agent".
+    expect(view.content().querySelector('.chat-view')).toBeNull();
+    expect(view.content().querySelector('.error-card .error-title')?.textContent).toBe(`Problem${STOPPED_HAPPENED}`);
+    expect([...view.content().querySelectorAll('.error-card .actions button')].map((one) => one.textContent)).toEqual([START_AGAIN]);
+    expect([...document.querySelectorAll('.page-head .page-title .actions button')].map((one) => one.textContent)).toEqual([CLOSE_AGENT]);
+    expect(document.querySelector('.page-head .page-title h3')?.textContent).toBe('Sample customer email');
   });
 
   it("shows the last lines of Claude Code's own error text when it fails to start", async () => {
@@ -465,9 +471,9 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     await flush();
 
     expect(inChat).toEqual([expect.stringContaining("Error: made-up option '--sample' is not known\nSee claude --help.")]);
-    expect(view.tab(id)).toBeNull();
+    expect(await view.grillo.invoke('agents:list', undefined)).toEqual([expect.objectContaining({ id, state: 'stopped', exitCode: 1 })]);
     const shown = view.content().textContent ?? '';
-    expect(shown).toContain('This agent is not running.');
+    expect(shown).toContain(STOPPED_HAPPENED);
     expect(shown).toContain('exit code 1');
     expect(shown).toContain("Error: made-up option '--sample' is not known\nSee claude --help.");
   });

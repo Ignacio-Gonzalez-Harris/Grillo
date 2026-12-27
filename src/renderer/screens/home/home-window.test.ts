@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryStore } from '../../../main/store/memory';
 import type { NewTicket } from '../../../main/store/store';
-import { LANDING_SCREEN } from '../../app/navigation';
+import { firstVisitNote, justCreatedNote, LANDING_SCREEN } from '../../app/navigation';
 import { registerScreens } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
 import { grilloOver, type Refusals } from '../../project-summary/fake-grillo';
@@ -82,12 +82,21 @@ describe('Home in the window', () => {
     expect(root.querySelector('.tickets-screen .tk-summary')?.textContent).toMatch(/^3 with you · /);
   });
 
-  it('shows no number while GitHub refuses one list or the sign-in is gone, and all of them once it answers again', async () => {
+  it('shows no new number while GitHub refuses one list or the sign-in is gone, only the old ones with their time, and all of them once it answers again', async () => {
     const { root, refusals, shell: opened } = await openWindow();
     const signedOut = 'To get started with GitHub CLI, please run:  gh auth login';
     const unreadable = async (reason: string) => {
       await vi.waitFor(() => expect(root.querySelector('.home-page [role="alert"]')?.textContent).toContain(reason));
       expect(root.querySelectorAll('.home-page [role="region"]')).toHaveLength(0);
+      expect(pill(root)).toBeUndefined();
+    };
+    // What the laptop kept: the numbers only, dated, under one problem; nothing that waits and no next step.
+    const old = async (reason: string) => {
+      await vi.waitFor(() => expect(root.querySelector('.home-page [role="alert"]')?.textContent).toContain(reason));
+      expect([...root.querySelectorAll('.home-page [role="region"] h3')].map(({ textContent }) => textContent)).toEqual([
+        expect.stringMatching(/^Where the project stood today at \d\d:\d\d$/),
+      ]);
+      expect(legend(root)).toEqual(['1 settled', '2 with someone (2 with you)', '1 free', '1 waiting on another ticket']);
       expect(pill(root)).toBeUndefined();
     };
 
@@ -104,16 +113,44 @@ describe('Home in the window', () => {
     // Later one list is refused, then all of them: the laptop's kept numbers are not shown as if they were new.
     refusals.set('listPrdVersions', 'HTTP 502: Bad Gateway (https://api.github.com/graphql)');
     opened.navigate(LANDING_SCREEN, { project: PROJECT });
-    await unreadable('HTTP 502: Bad Gateway');
-    for (const method of ['getProject', 'listTickets', 'listSources', 'getMap', 'currentMember', 'viewerPermission', 'openProjectFolder']) refusals.set(method, signedOut);
+    await old('HTTP 502: Bad Gateway');
+    for (const method of ['getProject', 'listTickets', 'listSources', 'getMap', 'currentMember', 'viewerPermission', 'openProjectFolder', 'listWaitingSaves']) {
+      refusals.set(method, signedOut);
+    }
     refusals.set('listPrdVersions', signedOut);
     press(root, 'Try again');
-    await unreadable('gh auth login');
+    await old('gh auth login');
 
     refusals.clear();
     press(root, 'Try again');
     await vi.waitFor(() => expect(pill(root)).toBe('2'));
     expect(root.querySelector('.home-page [role="alert"]')).toBeNull();
+  });
+
+  it('shows the created line once: Refresh and the next visit open Home without it', async () => {
+    const { root, shell: opened } = await openWindow();
+    const line = () => root.querySelector('.home-page .banner.ok')?.textContent;
+    opened.navigate(LANDING_SCREEN, { project: PROJECT, ...justCreatedNote(['ben-example']) });
+    await vi.waitFor(() => expect(line()).toContain('sample-project-1 is created. ben-example is invited'));
+
+    press(root, 'Refresh');
+    await vi.waitFor(() => expect(legend(root)).toHaveLength(4));
+    expect(line()).toBeUndefined();
+    opened.navigate(LANDING_SCREEN, { project: PROJECT });
+    await vi.waitFor(() => expect(legend(root)).toHaveLength(4));
+    expect(line()).toBeUndefined();
+  });
+
+  it('opens Help on the words, or on how Grillo works, from "New here?" on a first visit', async () => {
+    const { root, shell: opened } = await openWindow();
+    const helpTitle = () => document.querySelector('.side-panel.help-panel .side-panel-head h3')?.textContent;
+    opened.navigate(LANDING_SCREEN, { project: PROJECT, ...firstVisitNote('Ben Example') });
+    await vi.waitFor(() => expect(root.querySelector('.home-page .banner.ok')?.textContent).toContain('Ben Example invited you.'));
+
+    press(root, 'What the words mean');
+    expect(helpTitle()).toBe('Words Grillo uses');
+    press(root, 'How Grillo works');
+    expect(helpTitle()).toBe('How Grillo works');
   });
 
   it('asks for a project when it is opened with none', async () => {

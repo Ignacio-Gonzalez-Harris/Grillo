@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -72,6 +72,8 @@ async function setup() {
   };
 }
 
+type Setup = Awaited<ReturnType<typeof setup>>;
+
 async function refusal(promise: Promise<unknown>): Promise<StoreError> {
   const error = await promise.then(
     () => undefined,
@@ -123,8 +125,33 @@ describe('GitHub repository backend: createProject', () => {
     const { store, seed } = await setup();
     seed();
 
-    expect((await refusal(store.createProject({ newRepository: { organisation: 'example-org', name: 'my demo' } }))).kind).toBe('invalid');
-    expect((await refusal(store.createProject({ newRepository: { organisation: 'example-org', name: 'demo' } }))).kind).toBe('conflict');
+    const refused = { repositoryMade: false };
+    expect(await refusal(store.createProject({ newRepository: { organisation: 'example-org', name: 'my demo' } }))).toMatchObject({ kind: 'invalid', ...refused });
+    expect(await refusal(store.createProject({ newRepository: { organisation: 'example-org', name: 'demo' } }))).toMatchObject({ kind: 'conflict', ...refused });
+  });
+
+  it.each([
+    ['GitHub stops answering before the topic is set', 'backend', (context: Setup) => context.github.refuse('repo edit', 'error connecting to api.github.com')],
+    ['GitHub refuses a label', 'backend', (context: Setup) => context.github.refuse('label create', 'gh: Forbidden (HTTP 403)')],
+    ['a folder is in the way', 'conflict', (context: Setup) => void mkdirSync(context.folder(), { recursive: true })],
+    ['a file stands where the folders go', 'backend', (context: Setup) => writeFileSync(join(context.root, 'example-org'), 'Sample text.')],
+  ])('says that the repository was made when, after that, %s', async (_case, kind, stop) => {
+    const context = await setup();
+    stop(context);
+
+    const error = await refusal(context.store.createProject({ newRepository: { organisation: 'example-org', name: 'demo' } }));
+
+    expect(error).toMatchObject({ kind, repositoryMade: true });
+    expect(context.github.repositories.has(PROJECT)).toBe(true);
+  });
+
+  it('does not say so when GitHub never answers whether it made it', async () => {
+    const { store, github } = await setup();
+    github.refuse('repo create', 'error connecting to api.github.com');
+
+    const error = await refusal(store.createProject({ newRepository: { organisation: 'example-org', name: 'demo' } }));
+
+    expect(error).toMatchObject({ kind: 'backend', repositoryMade: false });
   });
 
   it('connects an existing repository with write access, ignoring what it already holds', async () => {
@@ -1355,5 +1382,32 @@ describe("GitHub repository backend: the members' dates", () => {
 
     expect(updated).toMatchObject({ role: 'lead', ...NO_DATES });
     expect(remoteJson(repository, '.grillo/members.json')).toEqual([{ login: 'ada-example', role: 'lead', domains: ['platform'] }]);
+  });
+});
+
+describe('GitHub repository backend: the last sorting', () => {
+  const SORTED = { sortedAt: '2026-10-22T09:15:00.000Z', sortedBy: 'ada-example', members: ['ada-example'] };
+  const SORTING_FILE = '.grillo/sorting.json';
+
+  it('reads when, by whom and the members then from the file the sorting agent saved on main, and a later round from another laptop', async () => {
+    const { store, seed, github } = await setup();
+    seed(PROJECT, {}, undefined, { [SORTING_FILE]: `${JSON.stringify(SORTED, null, 2)}\n` });
+
+    await expect(store.getLastSorting(PROJECT)).resolves.toEqual(SORTED);
+
+    const again = { sortedAt: '2026-10-24T09:00:00.000Z', sortedBy: 'ben-example', members: ['ada-example', 'ben-example'] };
+    github.pushFromElsewhere(PROJECT, SORTING_FILE, JSON.stringify(again));
+    await expect(store.getLastSorting(PROJECT)).resolves.toEqual(again);
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ['no file: a project sorted before the file was kept', {}],
+    ['a file that is not JSON', { [SORTING_FILE]: '{ "sortedAt": ' }],
+  ])('reads %s as not recorded, and fails nothing', async (_case, files) => {
+    const { store, seed } = await setup();
+    seed(PROJECT, {}, undefined, files);
+
+    await expect(store.getLastSorting(PROJECT)).resolves.toBeNull();
+    await expect(store.getProject(PROJECT)).resolves.toMatchObject({ id: PROJECT });
   });
 });

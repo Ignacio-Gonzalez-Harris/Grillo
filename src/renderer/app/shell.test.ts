@@ -47,13 +47,35 @@ function start(screens: ScreenRegistry, grillo: GrilloApi): HTMLElement {
   return root;
 }
 
+/** The agents row as the member reads it: "Agents:", each shown chip's name and state, then "+ Add material". */
 const tabLabels = (root: HTMLElement) =>
-  [...root.querySelectorAll('nav .tab')].map((tab) => tab.querySelector('.tab-name')?.textContent ?? tab.textContent);
+  [...root.querySelectorAll<HTMLElement>('nav.agents-row > :not([hidden]), nav.agents-row .agent-chip:not([hidden]), nav.agents-row .add-material-place > :not([hidden])')]
+    .filter((part) => !part.classList.contains('agent-chips') && !part.classList.contains('add-material-place'))
+    .map((part) =>
+      part.classList.contains('agent-chip')
+        ? `${part.querySelector('.agent-name')?.textContent} [${part.querySelector('.agent-chip-state')?.textContent}]`
+        : part.textContent,
+    );
 const activeTab = (root: HTMLElement) => root.querySelector('nav [aria-current="page"]')?.textContent;
 const content = (root: HTMLElement) => root.querySelector('main') as HTMLElement;
 /** The title of the open screen, in the page title row the shell draws above it. */
 const titlebarContext = (root: HTMLElement) => root.querySelector('.page-head h3')?.textContent;
 const agentTab = (root: HTMLElement, id: string) => root.querySelector<HTMLElement>(`[data-agent-id="${id}"]`);
+/** The Add material form, open over the page; null while it is closed. */
+const addMaterialForm = () => document.querySelector<HTMLElement>('.modal-host [role="dialog"]');
+
+/** Asks for an agent in the Add material form, as the member would: its start asks the store for the project's folder. */
+async function openAgentFromForm(): Promise<void> {
+  const form = addMaterialForm() as HTMLElement;
+  const pressButton = (label: string) => [...form.querySelectorAll('button')].find((one) => one.textContent === label)?.click();
+  pressButton('I want to ask an agent for something else');
+  const name = form.querySelector('input') as HTMLInputElement;
+  name.value = 'Sample request';
+  name.dispatchEvent(new Event('input'));
+  await flush();
+  pressButton('Open agent');
+  await flush();
+}
 
 /** The stylesheets the shell runs under in the app: the tokens, the glass components and its own. */
 const SHELL_STYLESHEETS = ['../theme/tokens.css', '../theme/glass.css', 'shell.css'].map((sheet) => resolve(__dirname, sheet));
@@ -73,11 +95,11 @@ afterEach(() => {
 });
 
 describe('app shell', () => {
-  it('keeps only "+" among the agent tabs when no agent runs, and opens the setup check first', async () => {
+  it('reads "Agents: none running" and "+ Add material" when no agent runs, and opens the setup check first', async () => {
     const root = start(registry(), fakeGrillo().grillo);
     shell?.navigate('map');
 
-    expect(tabLabels(root)).toEqual(['+']);
+    expect(tabLabels(root)).toEqual(['Agents:', 'none running', '+ Add material']);
     shell?.dispose();
     const first = start(registry(), fakeGrillo().grillo);
     await flush();
@@ -128,26 +150,24 @@ describe('app shell', () => {
     expect(activeTab(root)).toBeUndefined();
   });
 
-  it("shows one tab per running agent with its name, the waiting dot and a header mount point that survives updates", async () => {
+  it("shows one chip per running agent with its name, its state in words and a header mount point that survives updates", async () => {
     const { grillo, emit } = fakeGrillo(Promise.resolve([agent('a1', 'Grilling · Map', true), agent('a2', 'Task · Sample ticket 3')]));
     const root = start(registry(), grillo);
     await flush();
 
-    expect(tabLabels(root)).toEqual(['Grilling · Map', 'Task · Sample ticket 3', '+']);
-    expect(agentTab(root, 'a1')?.querySelector('.dot')?.hasAttribute('hidden')).toBe(false);
-    expect(agentTab(root, 'a2')?.querySelector('.dot')?.hasAttribute('hidden')).toBe(true);
+    // A grilling agent's stored title says "Grilling"; its chip says "Interview".
+    expect(tabLabels(root)).toEqual(['Agents:', 'Interview · Map [Needs you]', 'Task · Sample ticket 3 [Working]', '+ Add material']);
     const header = shell?.agentTabHeader('a1');
     expect(header && agentTab(root, 'a1')?.contains(header)).toBe(true);
     header?.append(document.createTextNode('Channel'));
 
     emit('agents:list-changed', [agent('a3', 'Generic · Sample note'), agent('a1', 'Grilling · Sample ticket 4', false)]);
 
-    expect(tabLabels(root)).toEqual(['Generic · Sample note', 'Grilling · Sample ticket 4', '+']);
+    expect(tabLabels(root)).toEqual(['Agents:', 'Generic · Sample note [Working]', 'Interview · Sample ticket 4 [Working]', '+ Add material']);
     expect(agentTab(root, 'a2')).toBeNull();
     expect(shell?.agentTabHeader('a2')).toBeUndefined();
     expect(shell?.agentTabHeader('a1')).toBe(header);
     expect(header?.textContent).toBe('Channel');
-    expect(agentTab(root, 'a1')?.querySelector('.dot')?.hasAttribute('hidden')).toBe(true);
   });
 
   it("opens an agent's tab on the agent-tab screen with its id", async () => {
@@ -156,27 +176,36 @@ describe('app shell', () => {
     const root = start(registry(agentScreen), grillo);
     await flush();
 
-    agentTab(root, 'a1')?.querySelector<HTMLElement>('.tab-name')?.click();
+    agentTab(root, 'a1')?.querySelector<HTMLElement>('.agent-name')?.click();
 
     expect(agentScreen.mount.mock.calls[0][1]).toEqual({ agentId: 'a1' });
     expect(agentTab(root, 'a1')?.classList.contains('active')).toBe(true);
-    expect(titlebarContext(root)).toBe('Grilling · Map');
+    // The title row names the agent as its chip does: "Interview" where the stored title says "Grilling".
+    expect(titlebarContext(root)).toBe('Interview · Map');
 
     emit('agents:list-changed', [agent('a1', 'Grilling · Sample ticket 4')]);
 
-    expect(titlebarContext(root)).toBe('Grilling · Sample ticket 4');
+    expect(titlebarContext(root)).toBe('Interview · Sample ticket 4');
   });
 
-  it('opens the screen registered as generic-agent from "+"', () => {
-    const generic = screen('generic-agent', 'Generic agent');
-    const root = start(registry(generic), fakeGrillo().grillo);
-    const add = root.querySelector<HTMLButtonElement>('nav .add');
+  it('opens the Add material form over the open page from "+ Add material", and a new page closes it', () => {
+    const map = screen('map', 'Map');
+    const tickets = screen('tickets', 'Tickets');
+    const root = start(registry(map, tickets), fakeGrillo().grillo);
+    shell?.navigate('map', { project: 'example-org/sample-project-1' });
+    const add = root.querySelector<HTMLButtonElement>('nav .add-material');
 
     add?.click();
 
-    expect(add?.getAttribute('aria-label')).toBe('Open a generic agent');
-    expect(generic.mount).toHaveBeenCalledTimes(1);
-    expect(add?.getAttribute('aria-pressed')).toBe('true');
+    expect(add?.textContent).toBe('+ Add material');
+    expect(add?.title).toBe('Paste an email, notes or something you heard. An agent (an AI assistant) files it with its source.');
+    expect(add?.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(document.getElementById(addMaterialForm()?.getAttribute('aria-labelledby') ?? '')?.textContent).toBe('Add material to this project');
+    expect(map.mount).toHaveBeenCalledTimes(1);
+    expect(titlebarContext(root)).toBe('Map');
+
+    shell?.navigate('tickets', { project: 'example-org/sample-project-1' });
+    expect(addMaterialForm()).toBeNull();
   });
 
   describe('the current project', () => {
@@ -198,24 +227,25 @@ describe('app shell', () => {
         map: screen('map', 'Map'),
         tickets: screen('tickets', 'Tickets'),
         prd: screen('prd', 'PRD'),
-        generic: screen('generic-agent', 'Generic agent'),
         project: screen('projects', 'Projects'),
         setup: screen('setup-check', 'Setup check'),
       };
       return { ...screens, registry: registry(...Object.values(screens), ...extra) };
     }
 
-    it('opens Map, Tickets, PRD and "+" on the project the member opened, and follows a switch of project', () => {
+    it('opens Map, Tickets, PRD and "+" on the project the member opened, and follows a switch of project', async () => {
       const screens = projectScreens();
-      const root = start(screens.registry, fakeGrillo().grillo);
+      const { grillo } = fakeGrillo();
+      const root = start(screens.registry, grillo);
 
       shell?.navigate('map', { project: PROJECT_A });
       click(root, 'PRD');
       expect(lastParams(screens.prd)).toEqual({ project: PROJECT_A });
       click(root, 'Tickets');
       expect(lastParams(screens.tickets)).toEqual({ project: PROJECT_A });
-      root.querySelector<HTMLElement>('nav .add')?.click();
-      expect(lastParams(screens.generic)).toEqual({ project: PROJECT_A });
+      root.querySelector<HTMLElement>('nav .add-material')?.click();
+      await openAgentFromForm();
+      expect(grillo.invoke).toHaveBeenCalledWith('store:openProjectFolder', [PROJECT_A]);
 
       shell?.navigate('tickets', { project: PROJECT_B, ticket: '4' });
       click(root, 'Map');
@@ -266,7 +296,7 @@ describe('app shell', () => {
 
       shell?.navigate('map', { project: PROJECT_A });
       shell?.navigate('map', { project: PROJECT_B });
-      agentTab(root, 'a1')?.querySelector<HTMLElement>('.tab-name')?.click();
+      agentTab(root, 'a1')?.querySelector<HTMLElement>('.agent-name')?.click();
 
       expect(titlebarContext(root)).toBe('Generic · Sample notes');
       expect(titlebarProject(root)).toBeUndefined();
@@ -274,23 +304,25 @@ describe('app shell', () => {
       expect(titlebarProject(root)).toBe(PROJECT_B);
     });
 
-    it('shows no navigation row and opens "+" with no project before the member has opened one, and ignores a malformed one', () => {
+    it('shows no navigation row and opens "+" with no project before the member has opened one, and ignores a malformed one', async () => {
       const screens = projectScreens();
-      const root = start(screens.registry, fakeGrillo().grillo);
+      const { grillo } = fakeGrillo();
+      const root = start(screens.registry, grillo);
 
       shell?.navigate('map', { project: 'not a project id' });
       expect(root.querySelector<HTMLElement>('nav.app-nav')?.hidden).toBe(true);
-      root.querySelector<HTMLElement>('nav .add')?.click();
+      await flush();
+      vi.mocked(grillo.invoke).mockClear();
+      root.querySelector<HTMLElement>('nav .add-material')?.click();
+      await flush();
 
-      expect(lastParams(screens.generic)).toEqual({});
+      // With no project given, the form looks for the project opened last.
+      expect(vi.mocked(grillo.invoke).mock.calls.filter(([channel]) => channel.startsWith('store:'))).toEqual([['store:listRecentProjects', []]]);
       expect(titlebarProject(root)).toBeUndefined();
     });
   });
 
-  it.each([
-    ['"+"', 'nav .add', 'The generic agent tab'],
-    ['an agent tab', '[data-agent-id] .tab-name', 'The agent tab'],
-  ])('names the screen %s opens while its story has not registered it', async (_case, selector, name) => {
+  it.each([['an agent tab', '[data-agent-id] .agent-name', 'The agent tab']])('names the screen %s opens while its story has not registered it', async (_case, selector, name) => {
     const root = start(registry(), fakeGrillo(Promise.resolve([agent('a1', 'Grilling · Map')])).grillo);
     await flush();
 
@@ -349,7 +381,7 @@ describe('app shell', () => {
     await flush();
     const control = document.createElement('button');
     context?.agentTabHeader('a1')?.append(control);
-    const name = agentTab(root, 'a2')?.querySelector<HTMLButtonElement>('.tab-name') as HTMLButtonElement;
+    const name = agentTab(root, 'a2')?.querySelector<HTMLButtonElement>('.agent-name') as HTMLButtonElement;
 
     for (const focused of [name, control]) {
       focused.focus();
@@ -362,7 +394,7 @@ describe('app shell', () => {
         expect(document.activeElement).toBe(focused);
       }
     }
-    expect(tabLabels(root)).toEqual(expect.arrayContaining(['Grilling · Map', 'Task · Sample ticket 5']));
+    expect(tabLabels(root)).toEqual(expect.arrayContaining(['Interview · Map [Working]', 'Task · Sample ticket 5 [Working]']));
   });
 
   it('tells agent-tab listeners the current tabs at once and after every change, once each tab header exists', async () => {
@@ -439,41 +471,72 @@ describe('app shell', () => {
 
 describe('app shell: a save that became a pull request', () => {
   const NOTICE = { project: 'example-org/sample-project-1', url: 'https://github.com/example-org/sample-project-1/pull/3', title: 'grillo: add member member-b' };
-  const notes = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.save-notices .note')];
+  const banners = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.approval-banners .banner')];
+  const words = (banner: HTMLElement) => [...banner.querySelectorAll('.fill > p')].map((line) => line.textContent);
+  const press = (banner: HTMLElement, label: string) =>
+    ([...banner.querySelectorAll<HTMLButtonElement>('button')].find((candidate) => candidate.textContent === label) as HTMLButtonElement).click();
 
-  it('names the pull request above the open screen, links to it, and Dismiss takes the note away', () => {
+  it('says the change waits for approval, under the header, links to the pull request, and Hide takes the banner away', () => {
     const fake = fakeGrillo();
     const root = start(registry(screen('setup-check', 'Setup')), fake.grillo);
 
     fake.emit('store:pull-request', NOTICE);
     fake.emit('store:pull-request', NOTICE);
 
-    expect(notes(root).map((note) => note.querySelector('.grow')?.textContent)).toEqual([
-      'Saved as pull request #3, "grillo: add member member-b". The main branch of example-org/sample-project-1 is protected, so the change reaches the project once someone merges that pull request.',
+    expect(banners(root).map(words)).toEqual([
+      [
+        'Not final yet: this change waits for approval on GitHub.',
+        'The GitHub settings of example-org/sample-project-1 ask someone to approve each change, so this change reaches the project once someone approves and merges it there.',
+      ],
     ]);
-    expect(notes(root)[0].getAttribute('role')).toBe('status');
-    // Right above the open screen: only its page title row sits between them.
-    const pageHead = root.querySelector('.save-notices')?.nextElementSibling;
-    expect(pageHead?.className).toBe('page-head');
-    expect(pageHead?.nextElementSibling).toBe(content(root));
-    const link = notes(root)[0].querySelector('a') as HTMLAnchorElement;
+    expect(banners(root)[0].className).toBe('banner warn');
+    expect(banners(root)[0].getAttribute('role')).toBe('status');
+    // Folded: the pull request's number, title and project are technical details.
+    const details = banners(root)[0].querySelector('details.tech') as HTMLDetailsElement;
+    expect([details.open, details.querySelector('summary')?.textContent, details.querySelector('pre')?.textContent]).toEqual([
+      false,
+      'Technical details',
+      'Pull request #3 "grillo: add member member-b" on example-org/sample-project-1. The main branch is protected.',
+    ]);
+    // Right under the header, above the navigation row, on any page.
+    const header = root.querySelector('header.app-header') as HTMLElement;
+    expect(header.nextElementSibling?.className).toBe('shell-banners');
+    expect(header.nextElementSibling?.contains(banners(root)[0])).toBe(true);
+    expect(header.nextElementSibling?.nextElementSibling).toBe(root.querySelector('nav.app-nav'));
+    const link = banners(root)[0].querySelector('a') as HTMLAnchorElement;
     expect([link.textContent, link.getAttribute('href'), link.target]).toEqual(['Open on GitHub', NOTICE.url, '_blank']);
 
-    (notes(root)[0].querySelector('button') as HTMLButtonElement).click();
+    press(banners(root)[0], 'Hide');
 
-    expect(notes(root)).toEqual([]);
+    expect(banners(root)).toEqual([]);
   });
 
-  it('keeps a dismissed note away when later saves join the same pull request, and still tells a new one', () => {
+  it('copies a ready sentence with the link to ask for approval', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue({ writeText } as unknown as Clipboard);
     const fake = fakeGrillo();
     const root = start(registry(), fake.grillo);
     fake.emit('store:pull-request', NOTICE);
-    (notes(root)[0].querySelector('button') as HTMLButtonElement).click();
+
+    press(banners(root)[0], 'Copy a message to ask for approval');
+    await flush();
+
+    expect(writeText).toHaveBeenCalledWith(
+      'Could you approve my change "grillo: add member member-b" in example-org/sample-project-1 on GitHub? It waits as pull request #3: https://github.com/example-org/sample-project-1/pull/3',
+    );
+    expect(banners(root)[0].querySelector('.copy-button [role="status"]')?.textContent).toBe('Copied.');
+  });
+
+  it('keeps a hidden banner away when later saves join the same pull request, and still tells a new one', () => {
+    const fake = fakeGrillo();
+    const root = start(registry(), fake.grillo);
+    fake.emit('store:pull-request', NOTICE);
+    press(banners(root)[0], 'Hide');
 
     fake.emit('store:pull-request', NOTICE);
     fake.emit('store:pull-request', { ...NOTICE, url: 'https://github.com/example-org/sample-project-1/pull/4', title: 'grillo: add source S2' });
 
-    expect(notes(root).map((note) => note.querySelector('a')?.getAttribute('href'))).toEqual(['https://github.com/example-org/sample-project-1/pull/4']);
+    expect(banners(root).map((banner) => banner.querySelector('a')?.getAttribute('href'))).toEqual(['https://github.com/example-org/sample-project-1/pull/4']);
   });
 
   it('ignores a notice that is not one, or whose address is not a web address', () => {
@@ -484,7 +547,7 @@ describe('app shell: a save that became a pull request', () => {
       fake.emit('store:pull-request', payload as never);
     }
 
-    expect(notes(root)).toEqual([]);
+    expect(banners(root)).toEqual([]);
   });
 
   it('stops listening for saves when disposed', () => {
@@ -500,7 +563,7 @@ describe('app shell: a save that became a pull request', () => {
 });
 
 describe('app shell: a live session failure outside any call', () => {
-  const notes = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.save-notices .note')];
+  const notes = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.session-notices .note')];
   const FAILED = 'Grillo could not release ticket 4 of example-org/sample-project-1, which a meeting agent held when it stopped: GitHub is down. Release it on the Tickets screen.';
 
   it('shows it above the open screen in red, read out at once, until Dismiss; anything but text is ignored', () => {
@@ -513,11 +576,15 @@ describe('app shell: a live session failure outside any call', () => {
     expect(notes(root).map((note) => [note.querySelector('.grow')?.textContent, note.className, note.getAttribute('role')])).toEqual([
       [FAILED, 'note err row', 'alert'],
     ]);
+    // Right above the open screen: only its page title row sits between them.
+    const pageHead = root.querySelector('.session-notices')?.nextElementSibling;
+    expect(pageHead?.className).toBe('page-head');
+    expect(pageHead?.nextElementSibling).toBe(content(root));
     (notes(root)[0].querySelector('button') as HTMLButtonElement).click();
     expect(notes(root)).toEqual([]);
   });
 
-  it('paints it in the danger colour, not the colour of a pull-request note', () => {
+  it('paints it in the danger colour, not the colour of the approval banner', () => {
     useRealStylesheets();
     const fake = fakeGrillo();
     const root = start(registry(), fake.grillo);
@@ -525,9 +592,10 @@ describe('app shell: a live session failure outside any call', () => {
 
     fake.emit('store:pull-request', { project: 'example-org/sample-project-1', url: 'https://github.com/example-org/sample-project-1/pull/3', title: 'grillo: add source S2' });
     fake.emit('session:notice', FAILED);
-    const [saved, failed] = notes(root).map((note) => getComputedStyle(note).backgroundColor);
+    const failed = getComputedStyle(notes(root)[0]).backgroundColor;
+    const saved = getComputedStyle(root.querySelector('.approval-banners .banner') as HTMLElement).backgroundColor;
 
     expect(failed).toBe(tokens.getPropertyValue('--color-danger-soft').trim());
-    expect(saved).toBe(tokens.getPropertyValue('--color-accent-soft').trim());
+    expect(saved).toBe(tokens.getPropertyValue('--color-warning-soft').trim());
   });
 });

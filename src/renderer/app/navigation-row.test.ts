@@ -57,6 +57,7 @@ function fakeGrillo(overrides: Record<string, Handler> = {}) {
     'store:listPrdVersions': () => stored([]),
     'store:openProjectFolder': (payload) => stored(`/made-up/Grillo/${idOf(payload)}`),
     'store:listTickets': () => stored([]),
+    'store:listWaitingSaves': () => stored([]),
     'session:state': () => stored(null),
     ...overrides,
   };
@@ -227,7 +228,7 @@ describe('the navigation row: outside a project', () => {
     expect(getComputedStyle(row(root)).display).toBe('flex');
   });
 
-  it.each(['map', 'tickets', 'prd', 'setup-check', 'support-agent', 'generic-agent', 'agent-tab'])(
+  it.each(['map', 'tickets', 'prd', 'setup-check', 'support-agent', 'agent-tab'])(
     'leads to the project list from %s, above its title, when no project is open',
     (screenId) => {
       const projects = screen('projects');

@@ -1,6 +1,6 @@
 /**
  * The small "setup finished" setting on this laptop (PRD section 4.1 item 5), kept in the settings store: stored when
- * Continue is pressed with everything green, read when Grillo starts. Anything but the stored value counts as a first
+ * "Open Grillo" is pressed with every row fine, read when Grillo starts. Anything but the stored value counts as a first
  * launch, because Setup is the safe place to land.
  */
 import type { GrilloApi } from '../../../shared/ipc';

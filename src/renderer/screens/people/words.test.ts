@@ -1,7 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import type { Member } from '../../../main/store/types';
 import type { PeopleFacts, PlaceFacts } from './read';
-import { creatorOf, inProjectWords, inviteAccessOf, keptWords, technicalLines, visibilityWords } from './words';
+import { ClosingFailure, type TicketCount } from './closing';
+import {
+  closeAccessOf,
+  closeRowWords,
+  closingFailedWords,
+  creatorOf,
+  inProjectWords,
+  inviteAccessOf,
+  keptWords,
+  technicalLines,
+  ticketsLine,
+  visibilityWords,
+  type CloseAccess,
+} from './words';
 
 // Made-up projects and members only; built from the laptop's own clock parts, so the cases hold in every time zone.
 const PROJECT = 'example-org/sample-project-1';
@@ -114,5 +127,65 @@ describe('the project settings', () => {
     ['still asking', undefined, ''],
   ])('technical details: %s', (_case, where, rest) => {
     expect(technicalLines(PROJECT, where)).toBe(`https://github.com/${PROJECT}${rest}`);
+  });
+});
+
+describe('closing and reopening', () => {
+  const ben = { login: 'ben', name: 'Ben Example' };
+  const mei = { login: 'mei', name: 'Mei Example' };
+
+  it.each<[string, Partial<PeopleFacts>, PlaceFacts | null, CloseAccess]>([
+    ['an admin may', {}, place(), { state: 'allowed' }],
+    ['GitHub did not say', { permission: { error: 'HTTP 502' } }, place(), { state: 'unknown', reason: 'Grillo could not check on GitHub whether you may close this project.' }],
+    [
+      'a personal account: its owner, named',
+      { permission: 'write' },
+      place({ personal: true, managers: [ben] }),
+      { state: 'blocked', reason: 'Only Ben Example can close it.', ask: 'Copy a message for Ben Example', message: 'Please close our Grillo project, Sample project.' },
+    ],
+    [
+      'an organisation: the admins GitHub returned',
+      { permission: 'write' },
+      place({ managers: [ben, mei] }),
+      { state: 'blocked', reason: 'Only an admin of Sample project can close it: Ben Example and Mei Example.', ask: 'Copy a message for an admin', message: 'Please close our Grillo project, Sample project.' },
+    ],
+    [
+      'reopening, before GitHub said where it is kept',
+      { permission: 'read', archived: true },
+      null,
+      { state: 'blocked', reason: 'Only an admin of Sample project can reopen it.', ask: 'Copy a message for an admin', message: 'Please reopen our Grillo project, Sample project.' },
+    ],
+  ])('who may close: %s', (_case, extra, where, access) => {
+    expect(closeAccessOf(facts(extra), where)).toEqual(access);
+  });
+
+  it('tells the owner of a personal account that they can reopen it', () => {
+    expect(closeRowWords(facts(), place({ personal: true, managers: [{ login: 'ada', name: null }] }))).toMatch(/ You can reopen it at any time\.$/);
+  });
+
+  it.each<[string, TicketCount, string]>([
+    ['one open, nobody holds it', { total: 3, open: 1, held: [] }, '1 ticket is still open.'],
+    ['every open one held', { total: 2, open: 2, held: [{ login: 'ben', count: 2 }] }, '2 tickets are still open: 2 with ben.'],
+    ['the only ticket settled', { total: 1, open: 0, held: [] }, 'The only ticket is settled.'],
+    ['none yet', { total: 0, open: 0, held: [] }, 'There are no tickets yet.'],
+  ])('the tickets line: %s', (_case, count, line) => {
+    expect(ticketsLine(count, [member('ada')])).toBe(line);
+  });
+
+  it.each<[string, ClosingFailure, string]>([
+    ['refused with no agent running', new ClosingFailure('close', 0, 0, new Error('x')), 'Grillo could not close the project. It is still open.'],
+    ['refused after one agent stopped', new ClosingFailure('close', 1, 1, new Error('x')), 'Grillo could not close the project. It is still open, and its agent was stopped.'],
+    [
+      'the agents could not be read',
+      new ClosingFailure('agents', 0, null, new Error('x')),
+      'Grillo could not read which agents are running in this project, so it did not close it. The project is still open, and no agent was stopped.',
+    ],
+    [
+      'an agent would not stop',
+      new ClosingFailure('agents', 1, 2, new Error('x')),
+      'Grillo could not stop every agent running in this project, so it did not close it. The project is still open; 1 of its 2 agents was stopped.',
+    ],
+  ])('after a failed close: %s', (_case, failure, words) => {
+    expect(closingFailedWords(failure)).toBe(words);
   });
 });

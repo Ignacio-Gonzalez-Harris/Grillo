@@ -3,7 +3,6 @@ import {
   UPDATES_CHOICE_SETTING,
   UPDATES_CHOICES,
   type CheckRefusal,
-  type UpdateState,
   type UpdatesChoice,
   type UpdatesStatus,
 } from '../../../shared/updates';
@@ -67,7 +66,7 @@ export interface UpdatesFeature {
   stop(): void;
 }
 
-type Offer = Pick<UpdateState, 'phase' | 'version' | 'percent'>;
+type Offer = Pick<UpdatesStatus, 'phase' | 'version' | 'percent'>;
 
 const NO_OFFER: Offer = { phase: 'none', version: null, percent: null };
 
@@ -128,7 +127,6 @@ export function createUpdatesFeature(options: UpdatesFeatureOptions): UpdatesFea
   let cancellation: DownloadCancellation | null = null;
   /** True from a stop until the next check or download, so late progress never brings a stopped download back. */
   let progressIgnored = false;
-  let installWhenReady = false;
   let offer: Offer = NO_OFFER;
   let lastCheckedAt: string | null = null;
   let lastCheckFailed = false;
@@ -166,7 +164,6 @@ export function createUpdatesFeature(options: UpdatesFeatureOptions): UpdatesFea
 
   /** A download that failed puts the offer back, so it can be asked for again. */
   const downloadFailed = (): void => {
-    installWhenReady = false;
     if (offer.phase === 'downloading' && offer.version) {
       announce(offer.version);
     }
@@ -220,7 +217,6 @@ export function createUpdatesFeature(options: UpdatesFeatureOptions): UpdatesFea
   const stopDownload = (): void => {
     const running = cancellation;
     cancellation = null;
-    installWhenReady = false;
     progressIgnored = true;
     running?.cancel();
   };
@@ -249,12 +245,8 @@ export function createUpdatesFeature(options: UpdatesFeatureOptions): UpdatesFea
         return;
       }
       offer = { phase: 'ready', version, percent: null };
-      if (choice() === 'off') {
-        return;
-      }
-      ipc.send('updates:ready-to-install', { version });
-      if (installWhenReady) {
-        active.quitAndInstall(true, true);
+      if (choice() !== 'off') {
+        ipc.send('updates:ready-to-install', { version });
       }
     });
     active.on('error', (error) => {
@@ -378,12 +370,6 @@ export function createUpdatesFeature(options: UpdatesFeatureOptions): UpdatesFea
     }
     return choose(known);
   });
-  ipc.handle('updates:set-auto-update', (enabled) => {
-    if (typeof enabled !== 'boolean') {
-      throw new Error(`autoUpdate must be a boolean, got '${String(enabled)}'`);
-    }
-    return choose(enabled ? 'auto' : 'ask');
-  });
   ipc.handle('updates:check-now', async () => {
     const refused = whyNoCheckNow();
     if (refused === null) {
@@ -415,21 +401,7 @@ export function createUpdatesFeature(options: UpdatesFeatureOptions): UpdatesFea
     }
     active.quitAndInstall(true, true);
   });
-  ipc.handle('updates:install', async () => {
-    const active = installer();
-    if (!active || offer.phase === 'none') {
-      log.info('Install asked with no update Grillo can install itself; nothing done');
-      return;
-    }
-    installWhenReady = true;
-    if (offer.phase === 'ready') {
-      active.quitAndInstall(true, true);
-    } else if (offer.phase === 'available') {
-      await download(active);
-    }
-  });
   ipc.handle('updates:later', () => {
-    installWhenReady = false;
     if (offer.phase === 'available' && offer.version) {
       dismissed.add(offer.version);
       putOff = offer.version;

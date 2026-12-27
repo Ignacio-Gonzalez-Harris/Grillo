@@ -1,15 +1,18 @@
 /**
- * Draws Home (prototype `screen-home`): the goal, the five steps, the Next step card, "Waiting for you", "Where the
- * project stands" and People. It only builds elements from the words of words.ts and progress.ts; home.ts reads and
+ * Draws Home (prototype `screen-home`): the goal, the line a project lands with, the five steps, the Next step card,
+ * "Waiting for you", "Where the project stands", People and "New here?", or what the laptop saw last when GitHub
+ * cannot be read. It only builds elements from the words of words.ts and progress.ts; home.ts reads and
  * acts.
  */
 import type { Member } from '../../../main/store/types';
 import { asSentence } from '../../../shared/store';
-import type { ProjectDetails } from '../../project-summary/reading';
+import type { ProjectDetails, ProjectReading } from '../../project-summary/reading';
 import {
   actionRow,
+  banner,
   badge,
   button,
+  CROSS,
   element,
   emptyState,
   errorCard,
@@ -21,15 +24,35 @@ import {
   type ButtonOptions,
   type Content,
 } from '../../theme/components';
+import { copyButton } from '../../theme/copy-button';
+import type { LoadedReading } from '../../project-summary/loader';
 import { sameLogin } from '../tickets/tickets-data';
 import { standingOf, stepsOf, type Fact, type Standing } from './progress';
-import { nextStepOf, nothingWaitingOf, waitingRowsOf, type Action, type Destination, type HomeFacts, type NextStep, type WaitingRow } from './words';
+import {
+  landingLineOf,
+  nextStepOf,
+  nothingWaitingOf,
+  seenAt,
+  waitingRowsOf,
+  type Action,
+  type CopyAction,
+  type Destination,
+  type HomeFacts,
+  type LandingNote,
+  type NextStep,
+  type WaitingRow,
+} from './words';
 
 export interface HomePage extends HomeFacts {
   /** The sorting agent is being started. */
   starting: boolean;
   /** Why the sorting agent could not be started, as the app said it; null when it was not refused. */
   startProblem: string | null;
+  /** The note whose line shows above the five steps; null once hidden, or when Home was opened with none. */
+  note: LandingNote | null;
+  /** On an invited person's first visit, the "New here?" card; `help` says whether its buttons can open Help. */
+  newHere: { help: boolean } | null;
+  hideNote(): void;
 }
 
 type Go = (to: Destination) => void;
@@ -79,13 +102,45 @@ function sortingRefusedCard(problem: string, go: Go): HTMLElement {
   });
 }
 
+function rowControl(action: Action | CopyAction, go: Go): HTMLElement {
+  if ('copies' in action) return copyButton(action.label, () => action.copies).root;
+  return actionButton(action, go, { small: true });
+}
+
 function waitingRow({ title, pill, text, action }: WaitingRow, go: Go): HTMLElement {
   return element('li', [], [
     element('div', ['grow'], [
       element('span', ['row'], [element('strong', [], [title]), ...(pill ? [badge(pill.words, pill.tone)] : [])]),
       element('span', ['muted'], [text]),
     ]),
-    actionButton(action, go, { small: true }),
+    ...(action === undefined ? [] : [rowControl(action, go)]),
+  ]);
+}
+
+/** The line a project lands with: what happened in bold, then what it means; it can be hidden. */
+function landingBanner(page: HomePage, note: LandingNote, go: Go): HTMLElement {
+  const { lead, text, action } = landingLineOf(note, page);
+  const hide = plainButton(['chip-x'], [CROSS], page.hideNote);
+  hide.setAttribute('aria-label', 'Hide this message');
+  const buttons = action === undefined ? [hide] : [actionButton(action, go, { small: true }), hide];
+  return banner({ tone: 'ok', message: [element('strong', [], [lead]), ...(text === '' ? [] : [' ', text])], actions: buttons });
+}
+
+/** For an invited person's first visit: how Grillo works in three lines, and the way to Help. */
+function newHereCard({ help }: { help: boolean }, go: Go): HTMLElement {
+  const steps = [
+    'The idea was cut into tickets: groups of questions on one topic.',
+    'Each person answers the tickets on the subjects they know.',
+    'When every ticket is settled, Grillo writes the PRD.',
+  ];
+  const links: Action[] = [
+    { label: 'What the words mean', to: { page: 'help', topic: 'words' } },
+    { label: 'How Grillo works', to: { page: 'help', topic: 'how-it-works' } },
+  ];
+  return region('new', 'New here?', ['stack'], (heading) => [
+    heading,
+    element('ol', ['steps'], steps.map((step) => element('li', [], [step]))),
+    ...(help ? [actionRow(links.map((link) => actionButton(link, go, { small: true })))] : []),
   ]);
 }
 
@@ -110,8 +165,8 @@ function progressBlock({ lead, bar }: Standing, go: Go): HTMLElement {
   return element('div', [], [words, segmentedProgress({ summary: bar.summary, parts })]);
 }
 
-function standingCard({ reading }: HomePage, go: Go): HTMLElement {
-  const standing = standingOf(reading);
+/** Where the project stands; a reading kept from earlier says when it was read, in the title and under the numbers. */
+function standingCard(standing: Standing, go: Go): HTMLElement {
   return region('stands', standing.title, ['stack'], (heading) => [
     heading,
     standing.working ? loadingLine(standing.lead) : progressBlock(standing, go),
@@ -146,18 +201,45 @@ function peopleCard({ reading, details, hasScreen }: HomePage, go: Go): HTMLElem
 }
 
 /** The project as the store gave it; `go` is told where a pressed control leads. */
+function journeyOf(reading: ProjectReading, sorted: Pick<ProjectDetails, 'sorted'>, go: Go): HTMLElement {
+  const steps = stepsOf(reading, sorted).map(({ label, state, to }) => ({ label, state, ...(to ? { onClick: () => go(to) } : {}) }));
+  return journey('From idea to PRD: five steps', steps);
+}
+
 export function homePage(page: HomePage, go: Go): HTMLElement[] {
-  const { reading, details, startProblem } = page;
-  const steps = stepsOf(reading, details).map(({ label, state, to }) => ({ label, state, ...(to ? { onClick: () => go(to) } : {}) }));
+  const { reading, details, startProblem, note, newHere } = page;
   return [
     pageTitle({ title: 'Home', sub: `Goal: a PRD (product requirements document: the written plan) for ${details.name}.` }),
-    journey('From idea to PRD: five steps', steps),
+    ...(note === null ? [] : [landingBanner(page, note, go)]),
+    journeyOf(reading, details, go),
     nextStepCard(page, go),
     ...(startProblem === null ? [] : [sortingRefusedCard(startProblem, go)]),
     element('div', ['split'], [
-      element('div', ['col'], [waitingCard(page, go), standingCard(page, go)]),
-      element('div', ['col'], [peopleCard(page, go)]),
+      element('div', ['col'], [waitingCard(page, go), standingCard(standingOf(reading), go)]),
+      element('div', ['col'], [peopleCard(page, go), ...(newHere === null ? [] : [newHereCard(newHere, go)])]),
     ]),
+  ];
+}
+
+/**
+ * GitHub could not be read: one error card, then only what this laptop saw last, dated. The next step, what waits and
+ * the people are left out: the laptop keeps none of them, and they could be wrong by now.
+ */
+export function oldReadingPage({ reading, at }: LoadedReading, problem: string, tryAgain: () => void, go: Go): HTMLElement[] {
+  const when = seenAt(at);
+  const standing = standingOf(reading);
+  // Only a closed project's steps depend on whether its tickets were sorted, which the laptop does not keep.
+  const steps = reading.stage === 'closed' ? [] : [journeyOf(reading, { sorted: false }, go)];
+  return [
+    pageTitle({ title: 'Home' }),
+    errorCard({
+      happened: 'Grillo could not read this project from GitHub, so Home could not be updated.',
+      advice: `Check that this laptop is online and that GitHub is connected under Settings, then try again. Below is what this laptop saw last, ${when}; it may have changed since.`,
+      recovery: button('Try again', { variant: 'primary', onClick: tryAgain }),
+      technicalDetails: asSentence(problem),
+    }),
+    ...steps,
+    standingCard({ ...standing, title: `Where the project stood ${when}`, note: `These numbers are from ${when}. Try again to read the project afresh.` }, go),
   ];
 }
 

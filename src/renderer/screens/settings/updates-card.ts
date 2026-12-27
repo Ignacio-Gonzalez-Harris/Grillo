@@ -3,11 +3,10 @@
  * states): where Grillo stands in words, the one Updates choice as a dropdown, and "Check for updates".
  */
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
-import { createUpdatesClient, UPDATES_CHOICES, type UpdatesChoice, type UpdatesStatus } from '../../../shared/updates';
+import { createUpdatesClient, RELEASES_URL, UPDATES_CHOICES, type UpdatesChoice, type UpdatesStatus } from '../../../shared/updates';
 import { badge, button, element, loadingLine, tickBadge, type Content } from '../../theme/components';
 import { openMenu, popoverHost } from '../../theme/overlays';
 import { readEventVersion, readPercent, readUpdateState } from '../setup-check/answers';
-import { RELEASES_URL } from '../setup-check/update-card';
 import { card, type Card } from './card';
 import { outsideLink } from './outside-link';
 

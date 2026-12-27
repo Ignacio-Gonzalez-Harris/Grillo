@@ -1,0 +1,1 @@
+Agents sit in a row of chips that say in words what each is doing (Working, Needs you, Finished, Hears the meeting), with Close, "+ Add material" and "N need you"; a redraw no longer turns a finished agent into Needs you.

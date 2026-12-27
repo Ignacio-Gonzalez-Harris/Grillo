@@ -42,6 +42,7 @@ import {
   GRILLO_LINE_START,
   holdsGrilloLine,
   holdsWhyLine,
+  lastSortingIn,
   parseMembers,
   parsePrdVersion,
   parseProjectName,
@@ -96,6 +97,7 @@ export const REPO_METHODS = [
   'createPrdVersion',
   'getPrdVersion',
   'listPrdVersions',
+  'getLastSorting',
   'getScore',
   'setScore',
 ] as const satisfies readonly StoreMethod[];
@@ -110,6 +112,12 @@ const VISIBILITIES: readonly unknown[] = ['private', 'public'] satisfies Reposit
 
 function refuse(kind: ConstructorParameters<typeof StoreError>[0], message: string): never {
   throw new StoreError(kind, message);
+}
+
+/** The same failure, carrying that `gh repo create` had succeeded before it. */
+function afterRepositoryMade(error: unknown): StoreError {
+  const message = error instanceof Error ? error.message : String(error);
+  return new StoreError(error instanceof StoreError ? error.kind : 'backend', message, { repositoryMade: true });
 }
 
 /** Every section a name and a note, both text, as `structure.json` must hold them. */
@@ -409,7 +417,12 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
         }
         const ref = { owner: organisation, name };
         await api.createRepository(ref, visibility, projectName === null ? null : projectDescriptionOf(projectName));
-        return startProject(ref, await api.repository(ref), structure, projectName);
+        try {
+          await api.markCreatedByGrillo(ref);
+          return await startProject(ref, await api.repository(ref), structure, projectName);
+        } catch (error) {
+          throw afterRepositoryMade(error);
+        }
       }
       const ref = repositoryOf(projectIdOf(input.connectRepository ?? { owner: '', name: '' }));
       const id = projectIdOf(ref);
@@ -624,6 +637,10 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
         const numbers = numbersIn(await files.list(GRILLO_FILES.prd), 'v', '.md');
         return Promise.all(numbers.map((number) => listedVersionIn(files, number)));
       });
+    },
+
+    async getLastSorting(id) {
+      return lastSortingIn(await read(id, (files) => files.read(GRILLO_FILES.sorting)), now());
     },
 
     async getScore(id, number) {

@@ -7,7 +7,9 @@ import { parse as parseYaml } from 'yaml';
 import { type IssueComment, parseComment } from '../../../src/main/store/github/issues/bodies';
 import { parseSource } from '../../../src/main/store/github/repo/records';
 import { readCommandCatalogue } from '../catalogue';
-import { checkProjectFixture, finishedAgentOf, readFixtureFolder } from '../fixture-check';
+import type { AgentChange } from '../../../src/shared/agent-changes';
+import { BLOCK_HEADING, firstMessage, GENERIC_COMMAND, KIND_WORDS, MATERIAL_KINDS, type Material, type MaterialKind } from '../../../src/renderer/screens/generic-agent/material';
+import { agentChangesIn, changesAgentOf, type CheckedFixture, checkProjectFixture, finishedAgentOf, readFixtureFolder } from '../fixture-check';
 
 /**
  * The generic agent's skill file, checked without the model: the SKILL.md frontmatter and command against the
@@ -56,6 +58,38 @@ const fixtures: Record<(typeof FIXTURE_NAMES)[number], Record<string, string>> =
   ),
 ) as Record<(typeof FIXTURE_NAMES)[number], Record<string, string>>;
 
+/** The message Grillo typed to start the run of the after-block fixture. */
+const FIRST_MESSAGE = 'first-message.txt';
+/**
+ * The same run started from Grillo's Add material form, which put the email and its origin in the first message: the
+ * after-email fixture with the files that run writes differently, the email's source dated by the block's day and a
+ * discussion with no question about the origin. Its first message is kept beside them.
+ */
+const { [FIRST_MESSAGE]: blockMessage, ...blockRunFiles } = Object.fromEntries(
+  Object.entries(await readFixtureFolder(join(FIXTURES, 'after-block'))).map(([path, text]) => [path, unixLines(text)]),
+);
+const afterBlock: Record<string, string> = { ...fixtures['after-email'], ...blockRunFiles };
+
+/** The source kind each `Kind:` line of the block saves (SKILL.md, Step 1). */
+const SOURCE_KIND_OF: Record<MaterialKind, string> = { email: 'pasted-text', notes: 'document', heard: 'own-time-answer' };
+
+/** A first message read back as the skill reads it: the command, the labelled lines, then the text to the end. */
+function readBlock(message: string): { material: Material; member: string | null } {
+  const lines = message.split('\n');
+  const textAt = lines.indexOf('Text:');
+  const labelled = new Map(lines.slice(2, textAt).map((line) => [line.slice(0, line.indexOf(': ') + 1), line.slice(line.indexOf(': ') + 2)] as const));
+  const kind = MATERIAL_KINDS.find((candidate) => KIND_WORDS[candidate].inBlock === labelled.get('Kind:'));
+  if (lines[0] !== GENERIC_COMMAND || lines[1] !== BLOCK_HEADING || textAt < 0 || kind === undefined) throw new Error(`Not a first message Grillo writes: ${message}`);
+  const value = (label: string) => labelled.get(label) ?? '';
+  return {
+    material: { kind, who: value('From:'), when: value('When:'), how: value('How it arrived:'), text: lines.slice(textAt + 1).join('\n') },
+    member: labelled.get('Handed in by:') ?? null,
+  };
+}
+
+/** The agent's own turns in a discussion, in order. */
+const agentTurns = (transcript: string): string[] => transcript.split('\n\n').filter((turn) => turn.startsWith('agent:'));
+
 interface RawCommentEntry {
   id: string;
   author: string;
@@ -80,13 +114,13 @@ function genericRunProblems(beforeFiles: Record<string, string>, afterFiles: Rec
   const after = checkProjectFixture(afterFiles);
   const mark = markOf(member);
 
-  // Files: sources are only added, the run's closing step adds its finished file, and nothing else changes.
+  // Files: sources are only added, the run adds its changes file and its closing step its finished file, and nothing else changes.
   for (const path of new Set([...Object.keys(beforeFiles), ...Object.keys(afterFiles)])) {
     const isRecordFile = path === MANIFEST || path.startsWith('issues/') || path.startsWith('comments/');
     if (isRecordFile || beforeFiles[path] === afterFiles[path]) {
       continue;
     }
-    const mayBeAdded = path.startsWith(SOURCES_FOLDER) || finishedAgentOf(path, afterFiles) !== undefined;
+    const mayBeAdded = path.startsWith(SOURCES_FOLDER) || finishedAgentOf(path, afterFiles) !== undefined || changesAgentOf(path) !== undefined;
     if (beforeFiles[path] !== undefined || !mayBeAdded) {
       problems.push(`the run changed or removed the file ${path}`);
     }
@@ -175,8 +209,62 @@ function genericRunProblems(beforeFiles: Record<string, string>, afterFiles: Rec
       problems.push(`the fog line '${line}' was taken off with no Notes line saying so`);
     }
   }
+  return [...problems, ...toldChangesProblems(before, after, afterFiles, member)];
+}
+
+/** The longest start of a saved source's text a change line holds (record-answer.md, "Telling Grillo what you changed"). */
+const SOURCE_TEXT_TOLD = 2000;
+
+/**
+ * Every way the run's changes file (record-answer.md, "Telling Grillo what you changed") differs from what the run
+ * changed, in the order Step 5 writes: each new source, each new ticket, each question added to an earlier ticket,
+ * each new answer (changed when the question had one, with that answer word for word before), then each fog line added
+ * or taken off; every line as the member, an answer's at its comment's `when:`.
+ */
+function toldChangesProblems(before: CheckedFixture, after: CheckedFixture, afterFiles: Record<string, string>, member: string): string[] {
+  const told = Object.values(agentChangesIn(afterFiles)).flat();
+  const keyOf = (change: Pick<AgentChange, 'kind' | 'ticket' | 'question' | 'source' | 'before' | 'after'>): string =>
+    JSON.stringify([change.kind, change.ticket, change.question, change.source, change.before, change.after]);
+  const none = { ticket: null, question: null, source: null, before: '' };
+  const answersIn = (fixture: CheckedFixture) => fixture.tickets.flatMap((ticket) => ticket.comments).flatMap((comment) => (comment.kind === 'answer' ? [comment] : []));
+  const earlierAnswers = answersIn(before);
+  const newAnswers = answersIn(after).filter((answer) => !earlierAnswers.some((earlier) => earlier.id === answer.id));
+  const earlierTicket = (number: number) => before.tickets.find((ticket) => ticket.number === number);
+  const expected = [
+    ...after.sources
+      .filter((source) => !before.sources.some((earlier) => earlier.code === source.code))
+      .map((source) => keyOf({ ...none, kind: 'source-saved', source: source.code, after: source.text.trim().slice(0, SOURCE_TEXT_TOLD) })),
+    ...after.tickets.filter((ticket) => earlierTicket(ticket.number) === undefined).map((ticket) => keyOf({ ...none, kind: 'ticket-opened', ticket: ticket.number, after: ticket.title })),
+    ...after.tickets.flatMap((ticket) =>
+      ticket.body.questions
+        .filter((line) => earlierTicket(ticket.number) !== undefined && !earlierTicket(ticket.number)?.body.questions.some((old) => old.k === line.k))
+        .map((line) => keyOf({ ...none, kind: 'question-added', ticket: ticket.number, question: `Q${ticket.number}.${line.k}`, after: line.text ?? '' })),
+    ),
+    ...newAnswers.map((answer) => {
+      const replaced = earlierAnswers.filter((earlier) => earlier.question === answer.question).at(-1);
+      const ticket = Number(/^Q(\d+)\./.exec(answer.question)?.[1]);
+      return keyOf({ ...none, kind: replaced ? 'answer-changed' : 'answer-recorded', ticket, question: answer.question, before: replaced?.text.trim() ?? '', after: answer.text.trim() });
+    }),
+    ...before.map.fog.filter((line) => !after.map.fog.includes(line)).map((line) => keyOf({ ...none, kind: 'fog-changed', before: line, after: '' })),
+    ...after.map.fog.filter((line) => !before.map.fog.includes(line)).map((line) => keyOf({ ...none, kind: 'fog-changed', after: line })),
+  ];
+  const problems: string[] = [];
+  const toldDescribed = told.map(keyOf);
+  if (JSON.stringify(toldDescribed) !== JSON.stringify(expected)) {
+    problems.push(`the run told Grillo of the changes ${toldDescribed.join('; ')}, not of ${expected.join('; ')}`);
+  }
+  for (const change of told.filter((candidate) => candidate.who !== member)) {
+    problems.push(`the change ${keyOf(change)} is not told as ${member}'s`);
+  }
+  for (const answer of newAnswers) {
+    const line = told.find((change) => change.question === answer.question && change.kind.startsWith('answer-'));
+    if (line !== undefined && line.at !== answer.when) problems.push(`the change to ${answer.question} is not told at its answer's when`);
+  }
   return problems;
 }
+
+/** The changes file of the run's agent in the after-email fixture. */
+const CHANGES = 'dot-git/grillo-agents/00000000-0000-4000-8000-000000000001/changes';
 
 /** A fixture with one file's text changed, or added when it was missing. */
 const withFile = (files: Record<string, string>, path: string, change: (text: string) => string): Record<string, string> => ({ ...files, [path]: change(files[path] ?? '') });
@@ -263,6 +351,45 @@ describe('the grillo-generic skill', () => {
   });
 });
 
+describe('the block Grillo types after /grillo-generic', () => {
+  it('is written into the skill line for line as Grillo writes it, each kind mapped to a source kind', async () => {
+    const skill = await read('SKILL.md');
+    const [example] = codeBlocksOf(skill).filter((block) => block.startsWith(BLOCK_HEADING));
+    const message = `${GENERIC_COMMAND}\n${example.replace(/\n$/, '')}`;
+    const { material, member } = readBlock(message);
+
+    expect(firstMessage(material, member)).toBe(message);
+    for (const kind of MATERIAL_KINDS) {
+      expect(skill, kind).toContain(`| ${KIND_WORDS[kind].inBlock} | \`${SOURCE_KIND_OF[kind]}\` |`);
+    }
+  });
+
+  it('starts a run that asks nothing about the origin and goes straight to the disagreement, worded with the people, the dates and the safe choice', () => {
+    const message = blockMessage.replace(/\n$/, '');
+    const { material } = readBlock(message);
+    const after = checkProjectFixture(afterBlock);
+    const email = after.sources.find((source) => source.code === 'S4');
+    const discussionOf = (fixture: CheckedFixture) =>
+      fixture.tickets.flatMap((ticket) => ticket.comments).find((comment) => comment.kind === 'discussion' && comment.via === 'generic-agent');
+    const turns = (fixture: CheckedFixture) => {
+      const discussion = discussionOf(fixture);
+      return discussion?.kind === 'discussion' ? agentTurns(discussion.transcript) : [];
+    };
+    const earlierAnswer = '"Only members who hold a key card may lend tools."';
+
+    expect(firstMessage(material, MEMBER)).toBe(message);
+    expect(genericRunProblems(fixtures['before-email'], afterBlock, MEMBER)).toEqual([]);
+    expect(email).toMatchObject({ kind: SOURCE_KIND_OF[material.kind], who: material.who, where: material.how, when: '2026-10-26T00:00:00.000Z' });
+    expect(email?.text.trim()).toBe(material.text);
+    // The agent's first words are the disagreement; started without a block, it first asks where the email came from.
+    expect(turns(after)[0]).toContain(earlierAnswer);
+    expect(turns(checkProjectFixture(fixtures['after-email']))[0]).not.toContain(earlierAnswer);
+    for (const words of ['ben-example answered on 24 Oct 2026', 'Dana Example wrote on 26 Oct 2026', '"Could guests from partner gardens borrow and lend?"', '(safest if you are not sure)']) {
+      expect(turns(after)[0], words).toContain(words);
+    }
+  });
+});
+
 describe('the fixtures of a generic agent run: a pasted email that clashed with a recorded answer', () => {
   it('follow the store layout before the email and after the run', () => {
     for (const name of FIXTURE_NAMES) {
@@ -294,6 +421,14 @@ describe('the fixtures of a generic agent run: a pasted email that clashed with 
     expect(discussion?.kind === 'discussion' && discussion.transcript).toContain(ownWords?.text.trim());
   });
 
+  it('show the run telling Grillo of a saved source, an opened ticket and a changed answer, one line each, as record-answer.md says', () => {
+    const [told] = Object.values(agentChangesIn(fixtures['after-email']));
+
+    expect(told.map((change) => change.kind)).toEqual(['source-saved', 'source-saved', 'ticket-opened', 'answer-changed', 'fog-changed']);
+    expect(told.find((change) => change.kind === 'answer-changed')).toMatchObject({ ticket: 3, question: 'Q3.1', before: 'Only members who hold a key card may lend tools.' });
+    expect(agentChangesIn(fixtures['before-email'])).toEqual({});
+  });
+
   it('show the fog line the email made precise turned into a marked ticket, the line noted as taken off', () => {
     const before = checkProjectFixture(fixtures['before-email']);
     const after = checkProjectFixture(fixtures['after-email']);
@@ -322,6 +457,10 @@ describe('the fixtures of a generic agent run: a pasted email that clashed with 
       'was taken off with no Notes line',
     ],
     ['rewords an earlier question', (files) => withFile(files, 'issues/3.md', (text) => text.replace('Who may lend a tool?', 'Who may lend tools?')), 'reworded Q3.1'],
+    ['does not tell Grillo of the ticket it opened', (files) => withFile(files, CHANGES, (text) => text.replace(/^.*"ticket-opened".*\n/m, '')), 'the run told Grillo of the changes'],
+    ['tells a changed answer without the answer it replaced', (files) => withFile(files, CHANGES, (text) => text.replace('"before":"Only members', '"before":"Members')), 'the run told Grillo of the changes'],
+    ['tells a change as someone else', (files) => withFile(files, CHANGES, (text) => text.replace('"who":"ben-example"', '"who":"ada-example"')), "is not told as ben-example's"],
+    ['tells a changed answer at another moment', (files) => withFile(files, CHANGES, (text) => text.replace('"at":"2026-10-26T10:07:00.000Z"', '"at":"2026-10-26T11:07:00.000Z"')), 'is not told at its answer'],
   ])('would flag a run that %s', (_what, change, mentions) => {
     const problems = genericRunProblems(fixtures['before-email'], change(fixtures['after-email']), MEMBER);
 

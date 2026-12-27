@@ -1,4 +1,7 @@
 import type { TerminalSize, TerminalView } from './terminal-view';
+import { START_FONT_SIZE_TOKEN } from './text-size';
+
+const FAKE_FONT_SIZES: Record<string, number> = { '--font-size-s': 13, '--font-size-m': 15, '--font-size-l': 17 };
 
 /** A stand-in for the xterm.js terminal, for tests: records what it shows and lets the test type and resize. */
 export class FakeTerminalView implements TerminalView {
@@ -37,6 +40,22 @@ export class FakeTerminalView implements TerminalView {
     this.cols = size.cols;
     this.rows = size.rows;
     this.resizeListeners.forEach((listener) => listener({ ...size }));
+  }
+
+  /** The text size token the terminal draws with. */
+  fontSizeToken = START_FONT_SIZE_TOKEN;
+  /** How often the terminal fitted itself again after its text size changed. */
+  refitsAfterFontSize = 0;
+
+  /** Made-up sizes, so a test can tell the steps apart: the token's name sets it. */
+  get fontSize(): number {
+    return FAKE_FONT_SIZES[this.fontSizeToken] ?? Number.NaN;
+  }
+
+  setFontSizeToken(name: string): void {
+    this.fontSizeToken = name;
+    this.refitsAfterFontSize += 1;
+    this.fit();
   }
 
   focus(): void {

@@ -22,6 +22,16 @@ describe('xterm.js terminal view', () => {
     });
   });
 
+  it('draws its text at the size another token names, and keeps its size when the page does not define that token', () => {
+    const view = createXtermView((name) => ({ ...tokens, '--font-size-l': '17px' })[name] ?? '');
+
+    view.setFontSizeToken('--font-size-l');
+    expect(view.fontSize).toBe(17);
+    view.setFontSizeToken('--font-size-sample-undefined');
+    expect(view.fontSize).toBe(17);
+    view.dispose();
+  });
+
   it('keeps output written before it is drawn, draws inside the element and moves when opened again', () => {
     const view = createXtermView(readToken);
     const first = document.createElement('div');

@@ -181,14 +181,20 @@ function holdFocus(layer: HTMLElement, box: HTMLElement): void {
 export interface ConfirmBoxOptions {
   /** Names the thing: "Close Clinic booking app?". */
   title: string;
-  /** The real consequence, in words. */
-  text: Line;
+  /** The real consequence, in words; several consequences as `points`, one item each of a list. */
+  text: Line | { points: readonly string[] };
   /** The verb on the main button: "Close project". */
   confirmLabel: string;
   /** The way out; "Cancel" when left out. */
   cancelLabel?: string;
   /** Draws the verb as a danger button, for something hard to take back. */
   danger?: boolean;
+  /** A field the box asks for under its words, such as an optional reason; `onConfirm` reads it before the box goes. */
+  field?: HTMLElement;
+  /** The field comes before the words, which then say what picking in it does. */
+  fieldFirst?: boolean;
+  /** The wider box, for a list of choices of two lines. */
+  wide?: boolean;
   onConfirm: () => void;
   /** Cancel or Escape. */
   onCancel?: () => void;
@@ -200,12 +206,15 @@ export interface ConfirmBoxOptions {
  * another is open stacks over it, and closing it gives the first one back.
  */
 export function openConfirmBox(options: ConfirmBoxOptions): OverlayHandle<HTMLDivElement> {
-  const trail = focusTrail();
   const titleId = uniqueId('confirm-title');
   const textId = uniqueId('confirm-text');
   const title = element('h3', [], [options.title]);
   title.id = titleId;
-  const text = element('p', [], contentOf(options.text));
+  const { text: words } = options;
+  const text =
+    typeof words === 'object' && 'points' in words
+      ? element('ul', [], words.points.map((point) => element('li', [], [point])))
+      : element('p', [], contentOf(words));
   text.id = textId;
   const cancel = button(options.cancelLabel ?? 'Cancel', { onClick: () => cancelBox() });
   const verb = button(options.confirmLabel, {
@@ -216,11 +225,40 @@ export function openConfirmBox(options: ConfirmBoxOptions): OverlayHandle<HTMLDi
       handle.close();
     },
   });
-  const box = element('div', ['modal', 'card'], [title, text, element('div', ['actions'], [cancel, verb])]);
-  box.setAttribute('role', 'dialog');
-  box.setAttribute('aria-modal', 'true');
+  const field = options.field === undefined ? [] : [options.field];
+  const middle = options.fieldFirst ? [...field, text] : [text, ...field];
+  const box = element('div', ['modal', options.wide && 'wide', 'card'], [title, ...middle, element('div', ['actions'], [cancel, verb])]);
   box.setAttribute('aria-labelledby', titleId);
   box.setAttribute('aria-describedby', textId);
+
+  const cancelBox = (): void => {
+    if (!handle.isOpen()) return;
+    handle.close();
+    options.onCancel?.();
+  };
+  const handle = openModal(box, { onEscape: cancelBox, focus: cancel });
+  return handle;
+}
+
+// ---------- A box over the page: the confirm box's frame, for a form of its own ----------
+
+export interface ModalOptions {
+  /** Escape pressed in the box: the caller's way out, which closes it. */
+  onEscape: () => void;
+  /** The control that takes focus as the box opens. */
+  focus: HTMLElement;
+}
+
+/**
+ * Opens `box`, a `.modal` the caller built and named (`aria-labelledby`, `aria-describedby`), the way the confirm box
+ * opens: near the top of the window over a dimmed page, as a modal dialog that holds focus while the rest of the window
+ * is inert, stacked over a box already open. Closing it gives focus back to the control that opened it. The caller may
+ * change what the box holds while it is open, such as a form that turns into another.
+ */
+export function openModal(box: HTMLElement, options: ModalOptions): OverlayHandle<HTMLDivElement> {
+  const trail = focusTrail();
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-modal', 'true');
   const layer = element('div', ['modal-host'], [element('div', ['scrim'], [box])]);
   // A click on the words or the dim layer gives focus to the layer, not the page, so Escape and Tab still reach it.
   layer.tabIndex = -1;
@@ -232,18 +270,13 @@ export function openConfirmBox(options: ConfirmBoxOptions): OverlayHandle<HTMLDi
       refreshInertPage();
     },
   });
-  const cancelBox = (): void => {
-    if (!handle.isOpen()) return;
-    handle.close();
-    options.onCancel?.();
-  };
-  closeOnEscape(layer, cancelBox);
+  closeOnEscape(layer, options.onEscape);
   holdFocus(layer, box);
 
   document.body.append(layer);
   modalLayers.push(layer);
   refreshInertPage();
-  cancel.focus();
+  options.focus.focus();
   return handle;
 }
 
@@ -474,7 +507,8 @@ export interface UndoStripOptions {
   within: HTMLElement;
   /** What just happened: "“Design system” is removed." */
   message: string;
-  onUndo: () => void;
+  /** Left out for a strip that only says what happened, with nothing left to take back: it has no Undo. */
+  onUndo?: () => void;
   /** The person hid the strip: the change stays, and Undo is not offered any more. */
   onHide?: () => void;
   /** The word on the button; "Undo" when left out. */
@@ -491,20 +525,26 @@ const stripIn = new WeakMap<HTMLElement, OverlayHandle>();
 export function openUndoStrip(options: UndoStripOptions): OverlayHandle<HTMLDivElement> {
   const { within } = options;
   stripIn.get(within)?.close();
-  const undo = button(options.undoLabel ?? 'Undo', {
-    small: true,
-    onClick: () => {
-      if (!handle.isOpen()) return;
-      handle.close();
-      options.onUndo();
-    },
-  });
+  const { onUndo } = options;
+  const undo =
+    onUndo === undefined
+      ? []
+      : [
+          button(options.undoLabel ?? 'Undo', {
+            small: true,
+            onClick: () => {
+              if (!handle.isOpen()) return;
+              handle.close();
+              onUndo();
+            },
+          }),
+        ];
   const hide = plainButton(['chip-x'], [CROSS], () => {
     handle.close();
     options.onHide?.();
   });
   hide.setAttribute('aria-label', 'Hide this message');
-  const root = element('div', ['undo-strip'], [element('span', ['fill'], [options.message]), undo, hide]);
+  const root = element('div', ['undo-strip'], [element('span', ['fill'], [options.message]), ...undo, hide]);
   root.setAttribute('role', 'status');
   const handle = handleFor(root, { trail: () => [...nearestControl(root), ...trailFrom(within)], afterRemove: () => stripIn.delete(within), onlyFromInside: true });
   within.append(root);

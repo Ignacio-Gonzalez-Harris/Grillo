@@ -7,7 +7,7 @@
  * when the answer is recorded; a typed answer is a message of its own. The session tells each meeting agent itself
  * whether the room talks (listen, while it records) or types (otherwise).
  */
-import type { AgentId } from '../../../shared/agents';
+import { isRunning, type AgentId } from '../../../shared/agents';
 import { type AudioSlice, type CaptureSource, isCaptureSource, SLICE_SECONDS } from '../../../shared/audio';
 import type { Unsubscribe } from '../../../shared/ipc';
 import {
@@ -393,6 +393,9 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
   const channels: AgentId[] = [];
   const now = deps.now ?? (() => new Date());
 
+  /** The agents whose Claude Code runs: one listed as stopped or failed hears nothing and holds nothing. */
+  const runningAgents = () => deps.agents.list().filter(isRunning);
+
   /** Set exactly while the session's recording state is `recording`. */
   let stopListening: Unsubscribe | undefined;
   let heardThisRecording = new Set<string>();
@@ -456,7 +459,7 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
    * before a session, or when the session ended while they were read. An outcome read for the first time is announced.
    */
   async function handOverOf(agentId: AgentId): Promise<HandOver | undefined> {
-    const agent = deps.agents.list().find(({ id }) => id === agentId);
+    const agent = runningAgents().find(({ id }) => id === agentId);
     if (agent === undefined) throw new SessionError('unknown-agent', `No running agent with id '${String(agentId)}'`);
     const { holds } = deps;
     const current = session;
@@ -499,7 +502,7 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
   }
 
   function knownBox(agentId: AgentId): AgentBox {
-    if (typeof agentId !== 'string' || !deps.agents.list().some((agent) => agent.id === agentId)) {
+    if (typeof agentId !== 'string' || !runningAgents().some((agent) => agent.id === agentId)) {
       throw new SessionError('unknown-agent', `No running agent with id '${String(agentId)}'`);
     }
     let box = boxes.get(agentId);
@@ -699,7 +702,7 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
       if (!box) continue;
       void inBox(box, () => {
         if (!box.open) return;
-        if (deps.agents.list().some((agent) => agent.id === box.id)) setHeld(box, [...box.held, line]);
+        if (runningAgents().some((agent) => agent.id === box.id)) setHeld(box, [...box.held, line]);
         else closeChannel(box);
       });
     }
@@ -794,6 +797,7 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
   async function releaseLeftTickets(current: RunningSession): Promise<void> {
     const { holds, releaseTickets } = deps;
     if (!holds || !releaseTickets) return;
+    // Every listed agent's folder, stopped ones included: a hold a stop failed to let go of is released here too.
     const folders = new Set(deps.agents.list().map((agent) => agent.folder));
     const tickets: number[] = [];
     for (const folder of folders) {
