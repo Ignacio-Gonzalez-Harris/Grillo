@@ -7,7 +7,7 @@
  */
 import './project-creation.css';
 import type { Store } from '../../../main/store/store';
-import type { Organisation, Project, ProjectId, RepositoryAccess } from '../../../main/store/types';
+import type { Organisation, Person, Project, ProjectId, RepositoryAccess } from '../../../main/store/types';
 import type { GrilloApi } from '../../../shared/ipc';
 import type { IdentityFailure } from '../../../shared/tools';
 import { justCreatedNote, LANDING_SCREEN, NEW_PROJECT_SCREEN, PROJECT_SCREEN, SETTINGS_SCREEN } from '../../app/navigation';
@@ -15,6 +15,7 @@ import type { ScreenParams, ShellContext } from '../../app/screens';
 import { actionRow, badge, button, pageTitle } from '../../theme/components';
 import type { OverlayHandle } from '../../theme/overlays';
 import { identityOf } from '../projects/read';
+import { sameLogin } from '../tickets/tickets-data';
 import { resumeCreation, startCreation, type Creation } from './create';
 import { creatingPage, creatingWords, isFinished, isRunning, type CreatingActions, type CreatingPage, type CreatingSubject } from './creating-page';
 import {
@@ -41,6 +42,7 @@ import {
   type ProjectForm,
   type Step,
 } from './form';
+import { managersIn, matchingPeople, NOBODY_NAMED, peopleTyped, type Managers } from './invitees';
 import { readLastMembership } from './membership';
 import { checkPlace, placeIdOf, takenPlace, type NameCheck } from './name-check';
 import { NAME_CONTROL, NAME_TAKEN_REASON, refreshNameStatus, type NameStep } from './name-status';
@@ -49,7 +51,7 @@ import { createLabel, publicWarning, reviewList, reviewWords, TICK_FIRST, whatHa
 import { sectionsProblem } from './section-edits';
 import { SECTIONS_EDIT_WORDS, sectionsCard, sectionsEditor, sectionsWords, type SectionsDraft } from './sections-page';
 import { IDEA_WORDS, ideaCard } from './step-idea';
-import { PEOPLE_WORDS, peopleCard } from './step-people';
+import { NAMES_FIELD_ID, peopleCard, peopleWords } from './step-people';
 import { modeSwitch, whereCard, whereWords } from './step-where';
 import { isProject, isText, listOrError } from './store-lists';
 import { checkedStructure } from './structure';
@@ -154,6 +156,11 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   let earlierProjects: Project[] = [];
   let myLogin: string | null = null;
   let drafts: Drafts = { invite: '', inviteError: null, domain: '', filesError: null };
+  /** The checks of typed GitHub names, one after the other; a press while one runs waits for it. */
+  let nameChecks: Promise<void> = Promise.resolve();
+  let pendingNameChecks = 0;
+  /** Who can add people to the repository to connect, as the store said, or null while it is being asked. */
+  let managersOf: { project: ProjectId; managers: Managers | null } | null = null;
 
   function show(next: View): void {
     if (disposed) return;
@@ -393,8 +400,102 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     revealReason();
   }
 
+  // ---------- The people ----------
+
+  /** The page is People: what changed there is drawn again, and the keyboard goes back to the names when it was on that card. */
+  function redrawPeople(): void {
+    if (disposed || view.name !== 'form' || formPage !== 'people') return;
+    const wasOnCard = root.querySelector('.invite-card')?.contains(document.activeElement) ?? false;
+    draw();
+    if (wasOnCard) namesInput()?.focus();
+  }
+
+  const namesInput = (): HTMLInputElement | null => root.querySelector<HTMLInputElement>(`#${NAMES_FIELD_ID}`);
+
+  /**
+   * Checks the GitHub names in the field on GitHub and lists the ones it knows; the rest stay in the field with the reason.
+   * Each check takes what was typed when it was asked for, and runs after the ones asked for before it.
+   */
+  function addTyped(): Promise<void> {
+    pendingNameChecks += 1;
+    const typed = drafts.invite;
+    const check = async (): Promise<void> => {
+      if (typed.trim() === '') return;
+      const answer = await peopleTyped(store, typed, form.invites, myLogin);
+      if (disposed) return;
+      form.invites = [...form.invites, ...answer.added.filter((person) => !form.invites.some(({ login }) => sameLogin(login, person.login)))];
+      const left = answer.left.join(', ');
+      // Typed on while GitHub was asked: that stays, after the names that could not be listed.
+      drafts.invite = drafts.invite === typed ? left : [left, drafts.invite].filter((part) => part.trim() !== '').join(', ');
+      drafts.inviteError = answer.reason;
+    };
+    nameChecks = nameChecks
+      .then(check)
+      .catch((error: unknown) => {
+        drafts.inviteError = messageOf(error);
+      })
+      .finally(() => {
+        pendingNameChecks -= 1;
+        redrawPeople();
+      });
+    redrawPeople();
+    return nameChecks;
+  }
+
+  function addPerson(person: Person): void {
+    if (!form.invites.some(({ login }) => sameLogin(login, person.login))) form.invites = [...form.invites, person];
+    drafts.invite = '';
+    drafts.inviteError = null;
+    redrawPeople();
+    namesInput()?.focus();
+  }
+
+  /**
+   * Runs `go` once the names typed on the People step are listed: at once when nothing is typed; otherwise after GitHub
+   * was asked, or back on People, the keyboard on the names and the reason under them, when some cannot be listed.
+   */
+  function withTypedNames(go: () => void): void {
+    if (drafts.invite.trim() === '' && pendingNameChecks === 0) {
+      go();
+      return;
+    }
+    void addTyped().then(() => {
+      if (disposed) return;
+      if (drafts.invite.trim() === '') {
+        go();
+        return;
+      }
+      if (formPage !== 'people') {
+        formPage = 'people';
+        show({ name: 'form' });
+      }
+      namesInput()?.focus();
+    });
+  }
+
+  /** Who can add people to the repository to connect; asks the store once per repository, and names nobody when it cannot say. */
+  function managers(): Managers | null {
+    const repository = repositoryToConnect(form.connectTo);
+    if (repository === null) return null;
+    const project = placeIdOf(repository);
+    if (managersOf?.project.toLowerCase() === project.toLowerCase()) return managersOf.managers;
+    const asking: { project: ProjectId; managers: Managers | null } = { project, managers: null };
+    managersOf = asking;
+    void store.describePlace(project).then(managersIn, () => NOBODY_NAMED).then((found) => {
+      if (managersOf !== asking) return;
+      asking.managers = found;
+      redrawPeople();
+    });
+    return null;
+  }
+
   /** Goes on from this page unless something on it stops the member; a name nobody asked about yet is asked about first. */
   function leave(page: AnswerPage, go: () => void): void {
+    if (page === 'people') withTypedNames(() => leaveNow(page, go));
+    else leaveNow(page, go);
+  }
+
+  function leaveNow(page: AnswerPage, go: () => void): void {
     if (isBlocked(form, page)) {
       stopAt(page);
       return;
@@ -412,6 +513,10 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
 
   /** The review, unless some page has a problem by now: then that page, saying why. */
   function toReview(): void {
+    withTypedNames(toReviewNow);
+  }
+
+  function toReviewNow(): void {
     // A repository typed in full and never checked: the review must still warn when it is public.
     void askAccess();
     const page = firstBlockedPage(form);
@@ -582,6 +687,11 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
       },
       // Not at once: a page being redrawn takes the focus from the field too, and must be whole before it changes again.
       nameLeft: () => void Promise.resolve().then(checkName),
+      findPeople: (organisation, text) => matchingPeople(store, organisation, text),
+      addTyped,
+      addPerson,
+      checkingNames: pendingNameChecks > 0,
+      managers,
     };
   }
 
@@ -601,7 +711,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
 
   function stepPage(step: FormStep): HTMLElement[] {
     const ctx = wizard();
-    const words = { idea: IDEA_WORDS, people: PEOPLE_WORDS, where: whereWords(form) }[step];
+    const words = { idea: IDEA_WORDS, people: peopleWords(form), where: whereWords(form) }[step];
     const at = FORM_STEPS.indexOf(step);
     const changing = beforeChange !== null;
     const cancel = { start: button('Cancel change', { disabled: busy, onClick: cancelChange }) };

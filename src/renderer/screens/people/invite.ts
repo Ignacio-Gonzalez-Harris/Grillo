@@ -44,7 +44,8 @@ function isCheck(value: unknown): value is AccountCheck {
   return check.account === null || (typeof check.account?.login === 'string' && check.account.login !== '');
 }
 
-async function checkedAccounts(store: Store, names: string[]): Promise<AccountCheck[]> {
+/** What GitHub says of each name, in the order asked; an answer of any other shape is refused as `backend`. */
+export async function checkedAccounts(store: Store, names: string[]): Promise<AccountCheck[]> {
   const answer: unknown = await store.checkAccounts(names);
   if (!Array.isArray(answer) || answer.length !== names.length || !answer.every(isCheck)) {
     throw new StoreError('backend', 'Grillo could not read what GitHub said about these names.');

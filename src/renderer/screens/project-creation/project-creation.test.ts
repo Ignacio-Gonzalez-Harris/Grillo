@@ -36,6 +36,7 @@ import {
   type Page,
 } from './fake-app';
 import * as screen from './index';
+import { PEOPLE_TO_ASK_FOR_KEY } from './ask-for';
 import { LAST_MEMBERSHIP_KEY } from './membership';
 
 const PUBLIC_WARNING = 'Public means anyone on the internet can read this project: its transcripts, answers and PRD. Comments from people who are not collaborators are never treated as answers.';
@@ -49,11 +50,13 @@ afterEach(() => {
 /** The names in the sections editor on screen: the one of a new project, or the one of an existing project. */
 const sectionNames = (root: ParentNode) =>
   [...root.querySelectorAll<HTMLInputElement>('input[aria-label="Section name"], input[aria-label^="Name of section"]')].map((input) => input.value);
-/** The one card of the step on screen, which holds that step's fields. */
+/** The one card of the step on screen, which holds that step's fields; on People, the card about the member. */
 const stepCard = (root: HTMLElement) => root.querySelector('.card') as HTMLElement;
+/** On People: the card of the teammates, to invite or to ask for. */
+const inviteCard = (root: HTMLElement) => root.querySelector('.invite-card') as HTMLElement;
 const value = (root: ParentNode, selector: string) => root.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)?.value;
 const SEARCH = 'input[aria-label="Search repositories"]';
-const INVITE_LOGIN = 'input[aria-label="GitHub login to invite"]';
+const INVITE_LOGIN = '#new-project-people-names';
 const SUBJECT = 'input[aria-label="Add a subject"]';
 const COVERS = 'input[aria-label^="What section"]';
 /** The way in that uses a project already on GitHub instead of making a new one. */
@@ -167,7 +170,7 @@ describe('project creation: a new repository', () => {
     const members = stepCard(root);
     expect(members.querySelector<HTMLInputElement>('.field input')?.value).toBe('Sample role A');
     expect(texts(members.querySelectorAll('.tag'))).toEqual(['product×']);
-    expect(text(members)).toContain('Pre-filled from the last project you joined, example-org/sample-project-0.');
+    expect(text(members)).toContain('Filled in from your last project, sample-project-0.');
 
     await walkTo(root, 'Review');
     openSections(root);
@@ -187,7 +190,7 @@ describe('project creation: a new repository', () => {
 
     const members = stepCard(root);
     expect(members.querySelector<HTMLInputElement>('.field input')?.value).toBe('');
-    expect(text(members)).not.toContain('Pre-filled');
+    expect(text(members)).not.toContain('Filled in from');
   });
 
   it('carries on past an invite GitHub refuses, naming who was not invited and why, then saves S1, starts the agent and waits to be read', async () => {
@@ -231,9 +234,9 @@ describe('project creation: connecting an existing repository', () => {
     type(context.root, SEARCH, repository);
   }
 
-  it('greys out inviting with the reason once the repository gives no admin rights, invites nobody, and still starts the agent', async () => {
+  it('turns the invites into people to ask for once the repository gives no admin rights, invites nobody, keeps them in the settings, and still starts the agent', async () => {
     const context = app();
-    const { store, starts, root } = context;
+    const { store, starts, root, settings } = context;
     const invited = vi.spyOn(store, 'addMember');
     await connectForm(context, 'example-org/team-code');
     // Listed before the place was chosen, when nothing said yet that they could not be invited.
@@ -247,16 +250,27 @@ describe('project creation: connecting an existing repository', () => {
     click(root, 'Check access');
     await until(() => root.querySelector('.badge.warn') !== null, 'the access check');
     click(root, 'Back');
-    const members = stepCard(root);
-    expect(members.querySelector<HTMLInputElement>(INVITE_LOGIN)?.disabled).toBe(true);
-    expect(buttonNamed(members, 'Invite')?.disabled).toBe(true);
-    expect(text(members.querySelector('.reason'))).toContain('Inviting needs admin rights on example-org/team-code');
+    const members = inviteCard(root);
+    expect(text(members.querySelector('h3'))).toBe('People to ask for (optional)');
+    expect(members.querySelector<HTMLInputElement>(INVITE_LOGIN)?.disabled).toBe(false);
+    expect(buttonNamed(members, 'Add')?.disabled).toBe(false);
+    expect(texts(members.querySelectorAll('.rows > li'))).toEqual(['Ben Example · ben-exampleTo ask forRemove']);
+    // The field stays live: another person goes on the list to ask for.
+    type(root, INVITE_LOGIN, 'carla-example');
+    click(root, 'Add');
+    await until(() => inviteCard(root).querySelectorAll('.rows > li').length === 2, 'the second person');
 
     await walkTo(root, 'Review');
     click(root, 'Connect and start');
     await until(() => starts.length === 1, 'the grilling agent to start');
 
     expect(invited).not.toHaveBeenCalled();
+    expect(settings.get(PEOPLE_TO_ASK_FOR_KEY, null)).toEqual({
+      'example-org/team-code': [
+        { login: 'ben-example', name: 'Ben Example' },
+        { login: 'carla-example', name: 'Carla Example' },
+      ],
+    });
     expect(await store.listSources('example-org/team-code')).toEqual([expect.objectContaining({ code: 'S1', text: IDEA })]);
     expect((await store.getProject('example-org/team-code')).name).toBe('Sample project 1');
     expect(starts[0]).toMatchObject({ firstMessage: '/grillo-wayfinder .grillo/sources/S1.md', title: 'Interview · Sample project 1' });
@@ -449,7 +463,9 @@ describe('project creation: the repository list', () => {
     expect(text(repositoryRows(root)[1].querySelector('p'))).toBe('GitHub did not answer');
     expect(radio(root, 'example-org/sample-repo-1')?.checked).toBe(true);
     click(root, 'Back');
-    expect(text(stepCard(root).querySelector('.reason'))).toContain('Grillo has not confirmed your access yet');
+    expect(text(inviteCard(root))).toContain('Grillo could not check whether you may invite here.GitHub did not answer');
+    expect(texts(inviteCard(root).querySelectorAll('button'))).toEqual(['Check again']);
+    expect(inviteCard(root).querySelector(INVITE_LOGIN)).toBeNull();
   });
 
   it.each([
@@ -479,7 +495,7 @@ describe('project creation: the repository list', () => {
     type(root, SEARCH, 'sample');
     expect(repositoryRows(root).map((row) => text(row.querySelector('.strong')))).toContain('example-org/other-repo');
     click(root, 'Back');
-    expect(text(stepCard(root))).toContain('Inviting needs admin rights on example-org/other-repo');
+    expect(text(inviteCard(root))).toContain('You cannot invite people to other-repo yourself: you can only read that project.');
   });
 
   it('checks a repository typed in full that the list does not hold, and drops it when the typing no longer names one', async () => {
@@ -1010,7 +1026,8 @@ describe('project creation: the guided steps', () => {
     await walkTo(root, 'People');
     type(root, INVITE_LOGIN, 'ben-example');
     click(root, 'Invite');
-    type(root, INVITE_LOGIN, 'half-typed');
+    // Left in the field: Next lists it first.
+    type(root, INVITE_LOGIN, 'carla-example');
     type(stepCard(root), '.field input', 'Sample role A');
     type(root, SUBJECT, 'half-a-domain');
     await walkTo(root, WHERE);
@@ -1030,8 +1047,8 @@ describe('project creation: the guided steps', () => {
     expect(value(root, FOLDER_NAME)).toBe('my-own-name');
     click(root, 'Back');
     expect(pageNow(root)).toBe('People');
-    expect(value(root, INVITE_LOGIN)).toBe('half-typed');
-    expect(text(stepCard(root))).toContain('ben-example');
+    expect(value(root, INVITE_LOGIN)).toBe('');
+    expect(texts(inviteCard(root).querySelectorAll('.rows > li .grow'))).toEqual(['Ben Example · ben-example', 'Carla Example · carla-example']);
     expect(value(stepCard(root), '.field input')).toBe('Sample role A');
     expect(value(root, SUBJECT)).toBe('half-a-domain');
     click(root, 'Back');
@@ -1162,7 +1179,7 @@ describe('project creation: the guided steps', () => {
     expect(texts(root.querySelectorAll('.field-error'))).toEqual(['Describe the idea in a few sentences, or add a file that holds it.']);
   });
 
-  it('leads the review of a public project with the warning, and says when a login or a domain was typed but never added', async () => {
+  it('leads the review of a public project with the warning, lists a name left in the field, and says when a domain was typed but never added', async () => {
     const { root, open } = app();
     await open();
     describeProject(root);
@@ -1179,16 +1196,20 @@ describe('project creation: the guided steps', () => {
       'Anyone on the internet will be able to read this project: every meeting transcript, every answer and the PRD.',
     );
     expect(text(answersOf(root, WHERE))).toContain('Public Anyone on the internet.');
-    expect(texts(answersOf(root, 'People').querySelectorAll('.note.warn'))).toEqual([
-      'You typed ben-example but did not press Invite, so ben-example will not be invited.',
-      'You typed platform but did not press Add subject, so it will not be saved.',
-    ]);
+    // Next took the name left in the field: the old warning about a name typed but not invited is gone.
+    expect(text(answersOf(root, 'People'))).toContain('Will be invitedBen Example (ben-example)');
+    expect(texts(answersOf(root, 'People').querySelectorAll('.note.warn'))).toEqual(['You typed platform but did not press Add subject, so it will not be saved.']);
   });
 
   it.each([
-    ['somebody listed', ['ben-example'], ['ben-example will not be invited: inviting needs admin rights on example-org/company-handbook.']],
-    ['nobody listed', [], []],
-  ])('on the review of a connection with %s names the access, says why nobody is invited, and warns of read access', async (_case, listed, warnings) => {
+    [
+      'somebody listed',
+      ['ben-example'],
+      'To ask forBen Example (ben-example)',
+      ['Inviting needs admin rights on example-org/company-handbook, so nobody is invited. Grillo keeps the people to ask for with the project on this laptop.'],
+    ],
+    ['nobody listed', [], 'InvitedNobody: inviting needs admin rights', []],
+  ])('on the review of a connection with %s names the access, says why nobody is invited, and warns of read access', async (_case, listed, people, warnings) => {
     const { root, open } = app();
     await open();
     describeProject(root);
@@ -1205,7 +1226,7 @@ describe('project creation: the guided steps', () => {
     expect(text(answersOf(root, WHERE))).toContain('example-org/company-handbook');
     expect(text(answersOf(root, WHERE).querySelector('.badge'))).toBe('Read access only');
     expect(text(answersOf(root, WHERE).querySelector('.reason'))).toContain('Connecting needs write access.');
-    expect(text(answersOf(root, 'People'))).toContain('InvitedNobody: inviting needs admin rights');
+    expect(text(answersOf(root, 'People'))).toContain(people);
     expect(texts(answersOf(root, 'People').querySelectorAll('.note.warn'))).toEqual(warnings);
     expect(buttonNamed(root, 'Connect and start')).toBeDefined();
     expect(buttonNamed(root, 'Create project')).toBeUndefined();
@@ -1307,13 +1328,14 @@ describe('project creation: the review of a new project', () => {
 
   it.each([
     [[], 'Grillo creates the project on GitHub. Nobody is invited yet.', 'Nobody yet'],
-    [['ben-example'], 'Grillo creates the project on GitHub and invites ben-example. GitHub sends them an email.', 'ben-example'],
+    [['ben-example'], 'Grillo creates the project on GitHub and invites Ben Example (ben-example). GitHub sends them an email.', 'Ben Example (ben-example)'],
     [
+      // raj-example has no real name on GitHub: the GitHub name stands alone.
       ['ben-example', 'carla-example', 'raj-example'],
-      'Grillo creates the project on GitHub and invites ben-example, carla-example and raj-example. GitHub sends each of them an email.',
-      'ben-example, carla-example and raj-example',
+      'Grillo creates the project on GitHub and invites Ben Example (ben-example), Carla Example (carla-example) and raj-example. GitHub sends each of them an email.',
+      'Ben Example (ben-example), Carla Example (carla-example) and raj-example',
     ],
-  ])('says what Create project will do and who is invited, %j, and creates nothing before it is pressed', async (invites, first, names) => {
+  ])('says what Create project will do and who is invited by name, %j, and creates nothing before it is pressed', async (invites, first, names) => {
     const { root, created, starts } = await atReview({ invites });
 
     expect(text(root.querySelector('.page-title .sub'))).toBe('Nothing is created until you press Create project. Change anything that is not right.');
@@ -1335,7 +1357,7 @@ describe('project creation: the review of a new project', () => {
 
     expect(create().disabled).toBe(true);
     expect(text(document.getElementById(create().getAttribute('aria-describedby') ?? ''))).toBe('Tick “I understand this project is public” first.');
-    expect(text(happens(root))).toContain('Grillo creates the project on GitHub, open for anyone to read, and invites ben-example.');
+    expect(text(happens(root))).toContain('Grillo creates the project on GitHub, open for anyone to read, and invites Ben Example (ben-example).');
 
     const tick = tickPublic(root);
     tick.focus();
@@ -2153,7 +2175,7 @@ describe('project creation: GitHub is not connected', () => {
 
     allow('admin');
     await until(() => whereRow(root).includes('Admin access'), 'the access');
-    expect(text(answersOf(root, 'People'))).toContain('Invitedben-example');
+    expect(text(answersOf(root, 'People'))).toContain('InvitedBen Example (ben-example)');
   });
 
   it.each<[string, (steps: Steps) => Promise<void>]>([
@@ -2204,7 +2226,7 @@ describe('project creation: GitHub is not connected', () => {
     await until(() => text(answersOf(root, WHERE)?.querySelector('.badge')) === 'Admin access', 'the access');
 
     expect(text(answersOf(root, WHERE).querySelector('.note.warn'))).toBe(PUBLIC_WARNING);
-    expect(text(answersOf(root, 'People'))).toContain('Invitedben-example');
+    expect(text(answersOf(root, 'People'))).toContain('InvitedBen Example (ben-example)');
     expect(texts(answersOf(root, 'People').querySelectorAll('.note.warn'))).toEqual([]);
     click(root, 'Connect and start');
     await until(() => starts.length === 1, 'the grilling agent to start');

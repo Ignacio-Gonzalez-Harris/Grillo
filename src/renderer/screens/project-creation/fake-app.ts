@@ -19,7 +19,16 @@ import * as newProject from './index';
 export const NOW = new Date('2026-10-22T10:00:00.000Z');
 export const IDEA = 'Sample idea: a short description of the product, written in the member\'s own words.';
 
-const IDENTITY: IdentityResult = { ok: true, identity: { login: 'ada-example', name: 'Ada Example', email: null } };
+/** The people GitHub knows in these tests: three of example-org, besides the member, and one of no organisation. */
+export const PEOPLE: NonNullable<MemoryStoreOptions['seed']>['people'] = [
+  { login: 'ada-example', name: 'Ada Example', organisation: 'example-org' },
+  { login: 'ben-example', name: 'Ben Example', organisation: 'example-org' },
+  { login: 'carla-example', name: 'Carla Example', organisation: 'example-org' },
+  { login: 'oscar-example', name: 'Oscar Carmo', organisation: 'example-org' },
+  { login: 'raj-example', name: null, organisation: null },
+];
+
+const IDENTITY: IdentityResult ={ ok: true, identity: { login: 'ada-example', name: 'Ada Example', email: null } };
 
 export const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -43,7 +52,7 @@ export interface AppOptions {
 export function app(options: AppOptions = {}) {
   const fake = createFakeIpc();
   const ipc = createMainIpc(fake.main, () => [fake.window]);
-  const store: MemoryStore = createMemoryStore({ now: () => NOW, seed: options.seed });
+  const store: MemoryStore = createMemoryStore({ now: () => NOW, seed: { people: PEOPLE, ...options.seed } });
   const settings = createMemorySettings();
   registerStoreIpc(ipc, store, settings);
   const starts: StartAgentRequest[] = [];

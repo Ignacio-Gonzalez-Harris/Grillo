@@ -1,6 +1,7 @@
 /**
  * Creating a project (PRD section 4.2 items 1-6), as the steps the Creating state lists: the repository (new or
- * connected) with Grillo's labels and folder, the member's own role and domains, the invites, the idea saved as
+ * connected) with Grillo's labels and folder, the member's own role and domains (with the people to ask an admin for,
+ * where the member may not invite, kept in the settings file), the invites, the idea saved as
  * source S1 (and each further file as a source of its own), then the grilling agent started in the project folder
  * with `/grillo-wayfinder <path to the idea's source file>` (resources/skills/README.md, Commands).
  *
@@ -9,10 +10,11 @@
  * invited and why, and the idea and the grilling agent follow.
  */
 import type { Store } from '../../../main/store/store';
-import type { Login, Member, PrdStructure, PrdVersionReason, ProjectId, RepositoryRef, RepositoryVisibility, SourceKind } from '../../../main/store/types';
+import type { Login, Member, Person, PrdStructure, PrdVersionReason, ProjectId, RepositoryRef, RepositoryVisibility, SourceKind } from '../../../main/store/types';
 import { agentTitle } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
 import { StoreError } from '../../../shared/store';
+import { savePeopleToAskFor } from './ask-for';
 import { saveLastMembership, type Membership } from './membership';
 import { forgetUnstartedAgent, rememberUnstartedAgent, type FinishedStep, type UnstartedAgent } from './unstarted';
 
@@ -64,6 +66,8 @@ export interface ProjectDraft {
   projectName: string;
   structure: PrdStructure;
   invites: string[];
+  /** The people to ask an admin for, where the member may not invite: kept in the laptop's settings under the project. */
+  askFor?: Person[];
   membership: Membership;
   /** The first source, which the grilling agent starts from. */
   idea: IdeaPart;
@@ -320,6 +324,7 @@ export function startCreation(deps: CreationDeps, draft: ProjectDraft): Creation
         me = { ...(member as Member), login: textOf((member as { login?: unknown } | null)?.login, 'who you are') };
         await store.updateMember(id, me.login, { role: draft.membership.role, domains: [...draft.membership.domains] });
         await saveLastMembership(grillo, { project: id, ...draft.membership });
+        if (draft.askFor !== undefined && draft.askFor.length > 0) await savePeopleToAskFor(grillo, id, draft.askFor);
       },
     },
   ];
