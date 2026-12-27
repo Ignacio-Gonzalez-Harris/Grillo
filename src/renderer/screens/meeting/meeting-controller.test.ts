@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import type { CaptureEndReason, StartCaptureResult } from '../../../shared/audio';
+import { registerAudioChannels } from '../../../main/features/audio/channels';
+import { createMainIpc } from '../../../main/ipc/bridge';
+import { createFakeIpc } from '../../../main/ipc/fake-ipc';
+import { createMemorySettings } from '../../../main/store/memory/settings';
+import { createGrilloApi } from '../../../preload/bridge';
+import { createAudioCapture } from '../../audio/capture';
+import type { AudioSlice, CaptureEndReason, StartCaptureResult } from '../../../shared/audio';
 import type { GrilloApi } from '../../../shared/ipc';
 import type { SessionState } from '../../../shared/session';
 import { createSessionClient, type SessionResult } from '../../../shared/session-ipc';
-import type { AudioCapture } from '../../audio';
+import type { SoundCapture } from '../../audio';
 import { createMeetingAgents } from './meeting-agents';
 import { createMeetingController } from './meeting-controller';
 
@@ -60,7 +66,7 @@ function fakeMain(answers: Record<string, () => Promise<SessionResult<unknown>> 
   return { grillo, calls, announce: (state: SessionState | null) => changed?.(state) };
 }
 
-class FakeCapture implements AudioCapture {
+class FakeCapture implements SoundCapture {
   readonly calls: string[] = [];
   private ended?: (message: string, reason: CaptureEndReason) => void;
   async startCapture({ source }: { source: string }): Promise<StartCaptureResult> {
@@ -80,6 +86,14 @@ class FakeCapture implements AudioCapture {
   listInputDevices = async () => [];
   selectInputDevice = async () => undefined;
   selectedInputDevice = async () => null;
+  async startSoundCheck({ source }: { source: string }): Promise<StartCaptureResult> {
+    this.calls.push(`sound check ${source}`);
+    return { ok: true };
+  }
+  async stopSoundCheck(): Promise<void> {
+    this.calls.push('sound check stop');
+  }
+  onLevel = () => () => undefined;
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -175,5 +189,103 @@ describe('the meeting controller', () => {
     const refused = fakeMain({ 'session:endSession': () => ({ ok: false, error: { kind: 'store', message: 'The transcript could not be saved.' } }) });
     await expect(controller.endMeeting(refused.grillo, PROJECT)).rejects.toThrow('The transcript could not be saved.');
     expect(refused.calls.some(([channel]) => channel === 'agents:stop')).toBe(false);
+  });
+});
+
+/** A fake microphone stream: one audio track that records whether it was stopped. */
+class FakeStream {
+  stopped = false;
+  private readonly track = {
+    stop: () => {
+      this.stopped = true;
+    },
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  };
+  getTracks = () => [this.track];
+  getAudioTracks = () => [this.track];
+  getVideoTracks = () => [];
+}
+
+/**
+ * The real capture (`../../audio/capture.ts`) behind the controller, wired through a fake IPC to the real main-side
+ * audio channels: every slice that reaches main is kept, and every microphone stream opened can be counted.
+ */
+function controllerWithRealCapture() {
+  const slices: AudioSlice[] = [];
+  const fake = createFakeIpc();
+  registerAudioChannels(createMainIpc(fake.main, () => [fake.window]), {
+    settings: createMemorySettings(),
+    microphoneAccess: async () => ({ granted: true, instruction: 'Turn on the microphone in settings.' }),
+    callAudioSupport: () => ({ supported: true }),
+    deliverSlice: (slice) => slices.push(slice),
+    alertRecordingStopped: () => undefined,
+  });
+  const streams: FakeStream[] = [];
+  const open = async () => {
+    const stream = new FakeStream();
+    streams.push(stream);
+    return stream;
+  };
+  const capture = createAudioCapture<FakeStream>({
+    grillo: createGrilloApi(fake.renderer),
+    mediaDevices: { getUserMedia: open, getDisplayMedia: open, enumerateDevices: async () => [] },
+    // A recording hears a little sound and cuts one slice; a sound check only hears it.
+    openSliceSource: async (_stream, onSlice, onLevel) => {
+      onLevel(0.5);
+      onSlice(Int16Array.of(1, 2, 3));
+      return { stop: async () => undefined };
+    },
+    openLevelSource: async (_stream, onLevel) => {
+      onLevel(0.5);
+      return { stop: async () => undefined };
+    },
+  });
+  const controller = createMeetingController({ agents: createMeetingAgents(), capture: () => capture });
+  const main = fakeMain({ 'session:captureStopped': () => ({ ok: true, value: undefined }) });
+  return { controller, slices, session: createSessionClient(main.grillo), openStreams: () => streams.filter(({ stopped }) => !stopped).length };
+}
+
+describe('the meeting controller: one capture for the sound check and the recording', () => {
+  it('measures the sound check without sending any sound to main', async () => {
+    const { controller, slices, openStreams } = controllerWithRealCapture();
+    const levels: number[] = [];
+    controller.onLevel((level) => levels.push(level));
+
+    expect(await controller.startSoundCheck('microphone')).toEqual({ ok: true });
+    await flush();
+
+    expect([controller.soundChecking(), openStreams(), levels]).toEqual(['microphone', 1, [0.5]]);
+    expect(slices).toEqual([]);
+    await controller.stopSoundCheck();
+    expect([controller.soundChecking(), openStreams()]).toEqual([null, 0]);
+  });
+
+  it('never runs a sound check beside a recording: refused while recording, and a recording takes the device over from it', async () => {
+    const { controller, slices, session, openStreams } = controllerWithRealCapture();
+
+    await controller.startSoundCheck('microphone');
+    expect(await controller.startCapture('microphone', session)).toEqual({ ok: true });
+    await flush();
+    // The sound check was closed before the recording opened its own stream.
+    expect([controller.soundChecking(), controller.capturing(), openStreams()]).toEqual([null, 'microphone', 1]);
+    expect(slices).toHaveLength(1);
+
+    const refused = await controller.startSoundCheck('microphone');
+    expect(refused).toMatchObject({ ok: false, reason: 'already-capturing' });
+    expect([controller.soundChecking(), openStreams()]).toEqual([null, 1]);
+
+    await controller.stopCapture();
+    expect(openStreams()).toBe(0);
+  });
+
+  it('stops a sound check still opening its source, so no microphone is left open', async () => {
+    const { controller, openStreams } = controllerWithRealCapture();
+
+    const starting = controller.startSoundCheck('microphone');
+    await controller.stopSoundCheck();
+    await starting;
+
+    expect([controller.soundChecking(), openStreams()]).toEqual([null, 0]);
   });
 });
