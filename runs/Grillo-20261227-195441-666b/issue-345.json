@@ -1,0 +1,40 @@
+{
+  "run_id": "Grillo-20261227-195441-666b",
+  "issue": 345,
+  "title": "Undo a change an agent made",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-27T19:54:41Z",
+  "finished_at": "2026-12-27T22:01:07Z",
+  "outcome": "merged",
+  "pr": 444,
+  "summary": "The 'What this agent changed' card now has Undo on 'Answer changed' and 'Ticket opened' rows: it records the earlier answer again with an undo mark, or leaves the opened ticket out of scope with a map line and closes it; it re-reads GitHub first and refuses in one sentence when someone changed the same thing; nothing is deleted; undone rows stay 'Undone'.",
+  "agents": [
+    {
+      "name": "dev-345",
+      "model": "opus",
+      "tokens_total": 260652,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-345-r1",
+      "model": "opus",
+      "tokens_total": 158118,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 7263,
+    "review_seconds": 287,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [
+    "The issue names src/main/store/github/repo/fake-github.ts for store tests, but that fake models no issues or comments; the dev used src/main/store/github/issues/fake-issues.ts. Future tickets touching answers or tickets should name the issues fake."
+  ],
+  "lessons_learned": [],
+  "deferred": []
+}

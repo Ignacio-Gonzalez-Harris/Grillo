@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261227-195441-666b",
+  "issue": 345,
+  "title": "Undo a change an agent made",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 444,
+  "merged_at": "2026-12-27T22:01:00Z",
+  "merge_commit": "54be44ea5e17992d5204a2e0d380eaa70dc9f3b4",
+  "seam": "src/renderer/screens/agent-changes/",
+  "story": "On a generic agent's page, the card 'What this agent changed' now has Undo beside Open ticket on 'Answer changed' and 'Ticket opened' rows. Undo records the earlier answer again with a mark line, or leaves the opened ticket out of scope with a map line; it never deletes anything. If someone changed the same thing meanwhile, the row says why in one sentence and nothing is written. An undone row reads 'Undone', and the line under the list now says only you see Undo, on this laptop; before, the card had no Undo and no such line.",
+  "checks": [
+    {
+      "key": "agent-changes/undo-changed-answer",
+      "criterion": "Undo of 'Answer changed' leaves three answers: the first, the agent's, and the first again marked '(<login>, undo, <date>)'.",
+      "steps": "Start Grillo with a made-up project and a ticket whose question has an answer. Start a filing agent that changes that answer and reports it. On the agent's page, click Undo on the 'Answer changed' row. Open the ticket and read the question's answers.",
+      "expected": "The row reads 'Undone' and keeps its Was and Now text. The ticket shows three answers: the first, the agent's, and the first again ending with the line '(<your login>, undo, <today's date>)'."
+    },
+    {
+      "key": "agent-changes/undo-opened-ticket",
+      "criterion": "Undo of 'Ticket opened' leaves the ticket out of scope with a map line that says it was undone and by whom; the ticket is closed and nothing is deleted.",
+      "steps": "With a filing agent that opened a new made-up ticket, click Undo on its 'Ticket opened' row. Open the Map's out-of-scope list and the Tickets page.",
+      "expected": "The row reads 'Undone'. Out of scope lists '<title>: opened by an agent, then undone (<your login>, undo, <date>) (#<number>)'. The ticket is closed and still exists."
+    },
+    {
+      "key": "agent-changes/undo-refused",
+      "criterion": "When the opened ticket has an answer, or the latest answer is no longer the agent's, Undo is refused with one sentence and writes nothing.",
+      "steps": "With a filing agent that opened a made-up ticket, record an answer on that ticket from the Tickets page. Go back to the agent's page and click Undo on its 'Ticket opened' row.",
+      "expected": "The row shows 'Nothing was undone: this ticket has an answer now.'. The ticket stays open, the map is unchanged, and Undo is still offered."
+    },
+    {
+      "key": "agent-changes/undo-not-on-source",
+      "criterion": "A 'source saved' row has no Undo, and the line under the list says nothing is deleted and that only you see Undo on this laptop.",
+      "steps": "With a filing agent that saved a made-up source, look at its row and at the line under the list.",
+      "expected": "The source row has only 'Open source'. The line reads 'Undo never deletes: it records the earlier answer again, or leaves the ticket out of scope, and says on the ticket that you did. Only you see Undo, on this laptop.' The words 'Anyone in the project can undo a change' are not on screen."
+    },
+    {
+      "key": "agent-changes/undone-stays",
+      "criterion": "After an undo the row still reads 'Undone' when the page is opened again.",
+      "steps": "Undo a change, leave the agent page for Projects, then come back through the agent's chip.",
+      "expected": "The undone row still reads 'Undone' and offers no Undo."
+    }
+  ],
+  "no_qa_reason": null
+}
