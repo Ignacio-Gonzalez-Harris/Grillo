@@ -1,0 +1,52 @@
+{
+  "run_id": "Grillo-20261227-223254-b970",
+  "issue": 282,
+  "title": "Invite teammates by name in the steps, and say what you know with suggested subjects",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-27T22:32:54Z",
+  "finished_at": "2026-12-27T23:12:58Z",
+  "outcome": "merged",
+  "pr": 445,
+  "summary": "On the People step of New project the member says what they do, picks subjects from suggestions, and names teammates by searching the organisation's people or typing full GitHub names; unknown names stay in the field with the reason. Where the member cannot invite, the same field lists people to ask for, with a message for an admin, kept in the settings under the project.",
+  "agents": [
+    {
+      "name": "dev-282",
+      "model": "opus",
+      "tokens_total": 150374,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-282-r1",
+      "model": "opus",
+      "tokens_total": 190651,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-282-r2",
+      "model": "opus",
+      "tokens_total": 145742,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1670,
+    "review_seconds": 654,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/project-creation/ (creation steps) and the Home just-created note",
+      "what": "While a project is being created, and on Home afterwards, invited people are still named by GitHub login only (for example 'ben-example'), not by their real name.",
+      "why": "Breaks the rule that a bare login is never shown where a name is known; issue #281's runner and tests own that text.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

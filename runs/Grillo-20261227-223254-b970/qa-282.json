@@ -1,0 +1,56 @@
+{
+  "run_id": "Grillo-20261227-223254-b970",
+  "issue": 282,
+  "title": "Invite teammates by name in the steps, and say what you know with suggested subjects",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 445,
+  "merged_at": "2026-12-27T23:12:50Z",
+  "merge_commit": "da8298a8e29853a369b8bb125352c407cf7a60ec",
+  "seam": "src/renderer/screens/project-creation/",
+  "story": "On the People step of New project, the member says what they do, picks subjects from suggestions, and names teammates by searching the organisation's people or typing full GitHub names. Unknown names stay in the field with the reason. Where the member cannot invite, the same field lists people to ask for, with a message for an admin; those people are kept in the settings under the project after creation.",
+  "checks": [
+    {
+      "key": "people-typing",
+      "criterion": "Typing part of a name lists the matching people of the organisation; Enter or a click adds one",
+      "steps": "New project, fill Idea, Next. Make sure the project will be kept under an organisation. In 'Invite a teammate' type the first letters of a colleague's name and wait.",
+      "expected": "A list under the field shows the matching people of that organisation with their real names, ending with 'Someone else? Type their GitHub name in full.'. Enter adds the marked one as 'Will be invited', the field empties and keeps the keyboard."
+    },
+    {
+      "key": "people-not-found",
+      "criterion": "Several names with commas add the known people; an unknown name shows the reason tied to the field and stops Next",
+      "steps": "Type 'a-known-name, nobody-xyz-123' and press Invite, then press Next.",
+      "expected": "The known person is listed with their real name. The field keeps 'nobody-xyz-123' with 'No GitHub account is called nobody-xyz-123. Correct the name, or empty the field to go on without this person.' Next stays on People."
+    },
+    {
+      "key": "next-adds-typed",
+      "criterion": "Next adds a valid name left in the field, and the review has no warning about a name typed but not invited",
+      "steps": "Type a valid full GitHub name without pressing Invite, press Next, then go to Review.",
+      "expected": "Step 3 opens. The review People row lists that person by real name, with no 'did not press Invite' warning."
+    },
+    {
+      "key": "people-cannot-invite",
+      "criterion": "Where inviting is not allowed the field stays live, rows read 'To ask for', and the message names the people and the project (an admin only when GitHub returned one)",
+      "steps": "On Where it is kept, choose an existing project with write access only, go Back to People, and add a person.",
+      "expected": "Card 'People to ask for (optional)', rows 'To ask for', and a message that names the listed people and the project. It names an admin by name only when GitHub returned one; otherwise it says 'an admin of <project>'."
+    },
+    {
+      "key": "check-again",
+      "criterion": "A failed permission check shows a card with exactly one button, 'Check again'",
+      "steps": "With an existing project picked, make the access check fail (for example, go offline briefly), then open People.",
+      "expected": "'Grillo could not check whether you may invite here.' with the reason and one button 'Check again', which recovers once GitHub answers."
+    },
+    {
+      "key": "ask-for-saved",
+      "criterion": "After creation, the people to ask for are in the settings under that project",
+      "steps": "Create a project connected to a repository you cannot manage, with people listed to ask for.",
+      "expected": "The settings file has 'peopleToAskFor' with an entry '<owner>/<repo>' listing those people (GitHub name and real name)."
+    },
+    {
+      "key": "subjects",
+      "criterion": "Suggested subjects can be clicked; role and subjects may stay empty",
+      "steps": "On People click '+ design', then remove it, and press Next with role and subjects empty.",
+      "expected": "'design' becomes a chosen subject and leaves the suggestions. Next works with both left empty."
+    }
+  ],
+  "no_qa_reason": null
+}
