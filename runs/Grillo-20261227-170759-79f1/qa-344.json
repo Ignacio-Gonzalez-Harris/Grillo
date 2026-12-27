@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261227-170759-79f1",
+  "issue": 344,
+  "title": "A card beside the agent lists every change it made, with a button to open each one",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 443,
+  "merged_at": "2026-12-27T19:54:15Z",
+  "merge_commit": "10ecf4b5d7f72630d544268854b386975a95c71c",
+  "seam": "src/renderer/screens/agent-changes/",
+  "story": "A generic agent's page (the filing agent, or one opened for an open task) now has a card 'What this agent changed' in its right-hand column. It lists what the agent reported, newest first, and each row has 'Open ticket' or 'Open source'. When the agent has finished, its status line above the terminal says how many things it changed instead of the plain 'It says it is done.' sentence. Before this, no screen showed the list of changes; other kinds of agent still have no card.",
+  "checks": [
+    {
+      "key": "agent-changes/empty-card",
+      "criterion": "With no changes the card shows the empty sentence; other kinds of agent have no card",
+      "steps": "Start Grillo with GRILLO_STORE=memory and a made-up claude stand-in on PATH. Create a made-up project. Use '+ Add material' to start a filing agent, and open its page. Then open the page of an interview or task agent of the same project.",
+      "expected": "On the filing agent's page, the right-hand column shows 'What this agent changed' and 'Nothing changed yet. The agent always asks before it changes anything.' The other agent's page has no such card."
+    },
+    {
+      "key": "agent-changes/rows-live",
+      "criterion": "Reported changes show as rows, newest first, with 'just now', 'N min ago' or a date, and a new change appears as the first row while the page is open",
+      "steps": "On the filing agent's page, have the made-up agent report a saved source S2, then a changed answer on a question of ticket 2, waiting for it to go quiet after each. Stay on the page for two minutes.",
+      "expected": "Each change appears as a new first row without reopening the page: first 'Answer changed · just now', then 'Source S2 saved · just now'. After two minutes both read '2 min ago'."
+    },
+    {
+      "key": "agent-changes/was-now-names",
+      "criterion": "A changed answer shows Was and Now with the member's name from the members file, never a bare login when a name is known",
+      "steps": "Read the 'Answer changed' row from the previous check. The made-up agent reported it for the signed-in made-up member, whose name is set.",
+      "expected": "The row reads 'Was: “old text”', then 'Now: “new text”', then '(<member name>, <day>)'. The GitHub login is not shown."
+    },
+    {
+      "key": "agent-changes/open-buttons",
+      "criterion": "Open ticket opens that ticket on the Tickets page; Open source opens the Map with the project and that source's code",
+      "steps": "Press 'Open ticket' on a row about ticket 2. Go back to the agent's page and press 'Open source' on the 'Source S2 saved' row; the project must have a saved source S2.",
+      "expected": "Open ticket shows the Tickets page with ticket 2 selected. Open source shows the Map's Sources segment with the side panel of source S2 open."
+    },
+    {
+      "key": "agent-changes/finished-count",
+      "criterion": "A finished generic agent's status line names the number of changes",
+      "steps": "After the agent reported two changes, have it say it has finished (the finished file).",
+      "expected": "The status line reads 'Finished' and 'It changed 2 things; they are listed on the right. Close it, or write to it to go on.'"
+    }
+  ],
+  "no_qa_reason": null
+}

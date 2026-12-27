@@ -1,0 +1,40 @@
+{
+  "run_id": "Grillo-20261227-170759-79f1",
+  "issue": 344,
+  "title": "A card beside the agent lists every change it made, with a button to open each one",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-27T17:08:00Z",
+  "finished_at": "2026-12-27T19:54:22Z",
+  "outcome": "merged",
+  "pr": 443,
+  "summary": "A generic agent's page (filing agent, or one opened for an open task) now shows a card 'What this agent changed' in its right-hand column: each reported change newest first, live, with 'Open ticket' or 'Open source'; names from the members file; a finished agent's status line says how many things it changed.",
+  "agents": [
+    {
+      "name": "dev-344",
+      "model": "opus",
+      "tokens_total": 234029,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-344-r1",
+      "model": "opus",
+      "tokens_total": 132872,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 9641,
+    "review_seconds": 278,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [
+    "The card's chat view was not tried in the app: it needs the chat start-up setting and a real Claude Code, which this run forbids; a test proves the panel is not tied to the view."
+  ],
+  "lessons_learned": [],
+  "deferred": []
+}
