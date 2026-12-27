@@ -28,7 +28,7 @@ export const PEOPLE: NonNullable<MemoryStoreOptions['seed']>['people'] = [
   { login: 'raj-example', name: null, organisation: null },
 ];
 
-const IDENTITY: IdentityResult ={ ok: true, identity: { login: 'ada-example', name: 'Ada Example', email: null } };
+const IDENTITY: IdentityResult = { ok: true, identity: { login: 'ada-example', name: 'Ada Example', email: null } };
 
 export const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
