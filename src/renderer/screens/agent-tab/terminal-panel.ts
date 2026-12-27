@@ -9,6 +9,7 @@ import { createTerminalPreferences, type TerminalPreferences } from '../../compo
 import { createXtermView, type TerminalView } from '../../components/terminal/terminal-view';
 import { START_FONT_SIZE_TOKEN, stepTextSize, textSizeToken } from '../../components/terminal/text-size';
 import { createTypeBox } from '../../components/terminal/type-box';
+import { CHANGES_SHOWN_FOR, watchAgentChanges } from '../agent-changes/watch';
 import { slotPart, type TabPanel } from './tab-panels';
 
 /** The priority of the built-in body; release 2's chat view registers a body panel above it. */
@@ -118,6 +119,10 @@ function buildTerminalPanels(createView: () => TerminalView): TabPanel[] {
         const now = list.find((each) => each?.id === agent.id);
         if (now) follow(now);
       });
+      // An agent whose page lists its changes names how many in its finished sentence.
+      const stopCounting = CHANGES_SHOWN_FOR.includes(agent.kind)
+        ? watchAgentChanges(grillo, agent.id, (changes) => status.showChanges(changes.length))
+        : () => undefined;
 
       let fontToken = START_FONT_SIZE_TOKEN;
       let loaded = false;
@@ -150,6 +155,7 @@ function buildTerminalPanels(createView: () => TerminalView): TabPanel[] {
         dispose() {
           disposed = true;
           stopFollowing();
+          stopCounting();
           stopPreferences();
           terminal.dispose();
           view.dispose();
