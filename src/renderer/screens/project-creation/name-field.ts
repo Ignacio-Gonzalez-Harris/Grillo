@@ -114,7 +114,8 @@ export function nameField(options: NameFieldOptions): HTMLElement[] {
     listbox.replaceChildren(...shown.map(optionOf));
     const lines: HTMLElement[] = [];
     if (found === null) lines.push(el('p', 'menu-line', [`Grillo could not list the people of ${organisation ?? ''}.`]));
-    else if (shown.length === 0) lines.push(el('p', 'menu-line', [`Nobody in ${organisation ?? ''} matches “${text.trim()}”.`]));
+    else if (found.length === 0) lines.push(el('p', 'menu-line', [`Nobody in ${organisation ?? ''} matches “${text.trim()}”.`]));
+    else if (shown.length === 0) lines.push(el('p', 'menu-line', ['Everyone who matches is listed already, or is you.']));
     const separator = el('div', 'sep');
     separator.setAttribute('aria-hidden', 'true');
     menu.replaceChildren(listbox, ...lines, ...(shown.length > 0 ? [separator] : []), el('p', 'menu-line', [SOMEONE_ELSE]));

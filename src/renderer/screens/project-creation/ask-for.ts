@@ -12,7 +12,8 @@ export const PEOPLE_TO_ASK_FOR_KEY = 'peopleToAskFor';
 
 export type PeopleToAskFor = Record<ProjectId, Person[]>;
 
-const isPerson = (value: unknown): value is Person => {
+/** A person as GitHub or the settings file gives one: a GitHub name, and a real name or null. */
+export const isPerson = (value: unknown): value is Person => {
   const person = value as { login?: unknown; name?: unknown } | null;
   return typeof person?.login === 'string' && person.login !== '' && (person.name === null || typeof person.name === 'string');
 };

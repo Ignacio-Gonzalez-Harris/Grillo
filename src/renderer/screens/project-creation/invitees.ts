@@ -7,6 +7,7 @@ import type { Store } from '../../../main/store/store';
 import type { Login, Organisation, Person, ProjectId } from '../../../main/store/types';
 import { asSentence, StoreError } from '../../../shared/store';
 import { checkedAccounts, typedNames } from '../people/invite';
+import { isPerson } from './ask-for';
 import { nameOf } from '../people/words';
 import { sameLogin } from '../tickets/tickets-data';
 import { inviteProblem, repositoryToConnect, type ProjectForm } from './form';
@@ -32,11 +33,6 @@ export function searchOrganisation(form: ProjectForm, organisations: readonly Or
   const owner = form.mode === 'new' ? form.organisation : (repositoryToConnect(form.connectTo)?.owner ?? '');
   return organisations.find(({ login }) => sameLogin(owner, login))?.login ?? null;
 }
-
-const isPerson = (value: unknown): value is Person => {
-  const person = value as { login?: unknown; name?: unknown } | null;
-  return typeof person?.login === 'string' && person.login !== '' && (person.name === null || typeof person.name === 'string');
-};
 
 /** The people of the organisation the typed text matches, as the store answered; a malformed row is left out. */
 export async function matchingPeople(store: Store, organisation: Login, typed: string): Promise<Person[]> {

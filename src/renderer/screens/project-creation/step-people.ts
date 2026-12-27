@@ -114,6 +114,8 @@ function peopleRows(ctx: WizardContext, label: string, words: string, removable:
   const remove = (person: Person) => () => {
     form.invites = form.invites.filter((entry) => entry !== person);
     ctx.redraw();
+    // The pressed button is gone: the keyboard goes to the field, where the next name is typed.
+    ctx.root.querySelector<HTMLInputElement>(`#${NAMES_FIELD_ID}`)?.focus();
   };
   const rows = el('ul', 'rows', form.invites.map((person) => personRow(person, words, removable ? remove(person) : null, busy)));
   rows.setAttribute('aria-label', label);
@@ -190,7 +192,9 @@ function permissionCard(ctx: WizardContext): HTMLElement {
   const { form, busy } = ctx;
   const { access } = form;
   const parts: HTMLElement[] = [el('h3', 'm0', ['Invite teammates'])];
-  if (access.state === 'checking') parts.push(el('p', 'm0', ['Grillo is checking whether you may invite here…']));
+  if (repositoryToConnect(form.connectTo) === null) {
+    parts.push(el('p', 'm0', ['Pick the project on GitHub on the step Where it is kept: Grillo then checks whether you may invite there.']));
+  } else if (access.state === 'checking') parts.push(el('p', 'm0', ['Grillo is checking whether you may invite here…']));
   else if (access.state === 'unknown') {
     parts.push(el('p', 'm0', ['Grillo could not check whether you may invite here.']), el('p', 'small muted m0', [plainReason(access.message)]));
     parts.push(el('div', 'row', [button('Check again', { disabled: busy, onClick: () => void ctx.checkAccess() })]));

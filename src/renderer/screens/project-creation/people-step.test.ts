@@ -107,6 +107,15 @@ describe('step 2, People: naming teammates', () => {
     expect(options(root).map((option) => option.split('·')[0])).toEqual(['Carla Examplecarla-example ', 'Oscar Carmooscar-example ']);
     press(root, 'Escape');
     expect(menu(root).hidden).toBe(true);
+
+    typeName(root, 'carla-example, oscar-example');
+    click(root, 'Invite');
+    await until(() => rows(root).length === 3, 'the check');
+    typeName(root, 'ex');
+    await pause();
+    await until(() => !menu(root).hidden, 'the list');
+    expect(options(root)).toEqual([]);
+    expect(texts(menu(root).querySelectorAll('.menu-line'))).toEqual(['Everyone who matches is listed already, or is you.', SOMEONE_ELSE]);
   });
 
   it('says so in the list when the organisation cannot be read, and the full GitHub name still works', async () => {
@@ -152,12 +161,15 @@ describe('step 2, People: naming teammates', () => {
     await until(() => rows(root).length === 2, 'the check');
     expect(rows(root)).toEqual(['Ben Example · ben-exampleWill be invitedRemove', 'Carla Example · carla-exampleWill be invitedRemove']);
     expect(buttonNamed(card(root), 'Remove')?.getAttribute('aria-label')).toBe('Remove Ben Example');
+    click(card(root), 'Remove');
+    expect(rows(root)).toEqual(['Carla Example · carla-exampleWill be invitedRemove']);
+    expect(document.activeElement).toBe(field(root));
 
     typeName(root, 'raj-patel');
     press(root, 'Enter');
     await until(() => error(root) !== null, 'the reason');
     expect(text(error(root))).toBe('No GitHub account is called raj-patel. Correct the name, or empty the field to go on without this person.');
-    expect(rows(root)).toHaveLength(2);
+    expect(rows(root)).toHaveLength(1);
     expect(field(root).value).toBe('raj-patel');
     expect(field(root).getAttribute('aria-invalid')).toBe('true');
     expect(field(root).getAttribute('aria-describedby')?.split(' ')).toContain(error(root)?.id);
@@ -325,6 +337,21 @@ describe('step 2, People: where the member may not invite', () => {
     click(card(root), 'Check again');
     await until(() => buttonNamed(card(root), 'Invite') !== undefined, 'the access');
     expect(rows(root)).toEqual(['Ben Example · ben-exampleWill be invitedRemove']);
+  });
+
+  it('says to pick the project on GitHub first when none is picked yet, with no button, and keeps the people listed', async () => {
+    const context = await atPeople();
+    const { root } = context;
+    typeName(root, 'ben-example');
+    click(root, 'Invite');
+    await until(() => rows(root).length === 1, 'the check');
+    await walkTo(root, 'Where it is kept');
+    useExisting(root);
+    click(root, 'Back');
+
+    expect(text(card(root))).toContain('Pick the project on GitHub on the step Where it is kept: Grillo then checks whether you may invite there.');
+    expect(texts(card(root).querySelectorAll('button'))).toEqual([]);
+    expect(rows(root)).toEqual(['Ben Example · ben-exampleWaiting for the check']);
   });
 
   it('keeps the people to ask for in the settings under the project once it is created', async () => {
