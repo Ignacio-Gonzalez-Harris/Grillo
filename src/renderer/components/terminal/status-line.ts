@@ -29,6 +29,15 @@ export const STATE_WORDS: Record<AgentState, { words: string; tone?: BadgeTone; 
   failed: { words: 'Stopped', sentence: 'It no longer runs.' },
 };
 
+/**
+ * A finished agent's sentence once it reported changes (prototype screen-generic-agent-tab, state changed): how many,
+ * and that the card on the right lists them.
+ */
+export function changedSentence(count: number): string {
+  const changed = count === 1 ? 'It changed 1 thing; it is listed on the right.' : `It changed ${count} things; they are listed on the right.`;
+  return `${changed} Close it, or write to it to go on.`;
+}
+
 export function kindWords({ kind, purpose }: Pick<AgentInfo, 'kind' | 'purpose'>): string {
   return kind === 'generic' && purpose === 'filing' ? FILING_AGENT : KIND_WORDS[kind];
 }
@@ -39,6 +48,8 @@ export interface StatusLine {
   follow(agent: Pick<AgentInfo, 'state'>): void;
   /** Shows the text size chosen now: A− is off at the smallest, A+ at the largest. */
   showTextSize(size: TextSize): void;
+  /** How many changes the agent reported, which a finished agent's sentence names; only for an agent with the changes card. */
+  showChanges(count: number): void;
 }
 
 /**
@@ -58,16 +69,26 @@ export function createStatusLine(agent: Pick<AgentInfo, 'kind' | 'purpose'>, onT
   ]);
   el.setAttribute('role', 'status');
   let drawn: AgentState | undefined;
+  let changes = 0;
+
+  function showSentence(): void {
+    // A state this version does not know reads as work going on, never as an empty line.
+    const { sentence: text } = STATE_WORDS[drawn ?? 'working'] ?? STATE_WORDS.working;
+    sentence.textContent = drawn === 'finished' && changes > 0 ? changedSentence(changes) : text;
+  }
 
   return {
     el,
     follow({ state = 'working' }) {
       if (state === drawn) return;
       drawn = state;
-      // A state this version does not know reads as work going on, never as an empty line.
-      const { words, tone, sentence: text } = STATE_WORDS[state] ?? STATE_WORDS.working;
+      const { words, tone } = STATE_WORDS[state] ?? STATE_WORDS.working;
       pill.replaceChildren(badge(words, tone));
-      sentence.textContent = text;
+      showSentence();
+    },
+    showChanges(count) {
+      changes = count;
+      showSentence();
     },
     showTextSize(size) {
       smaller.disabled = stepTextSize(size, -1) === size;

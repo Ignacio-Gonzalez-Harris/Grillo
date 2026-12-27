@@ -1026,7 +1026,8 @@ Each agent has its own page: click its name on its chip in the agents row (see A
 - **What each agent changed:** an agent that saves a source, records or changes an answer (any skill, through the
   engine's `record-answer.md`), or, as the filing agent, opens a ticket, adds a question or changes a fog line, adds
   one line for it to `.git/grillo-agents/<agent id>/changes` in the project folder. Grillo reads the file each time
-  the agent goes quiet and keeps the list for the screens; no screen shows it yet. It holds only what the agent
+  the agent goes quiet and keeps the list for the screens; a generic agent's page shows it in the card "What this
+  agent changed" (see The agent tab, below). It holds only what the agent
   reported. The file stays on this laptop (inside `.git`, so never committed or pushed) and is deleted when the agent
   is closed, also when Grillo quits. A line Grillo cannot read is left out with a warning in the log naming the agent
   and the line's number (`Grillo left out line 3 of the changes agent … reported: …`); the other lines still count.
@@ -1076,7 +1077,19 @@ Each agent has its own page: click its name on its chip in the agents row (see A
   agent, Task agent, Support agent, Filing agent, or Agent for a generic agent with no material), its state in words
   (Working…, Needs you, Finished) and one fixed sentence for that state. It follows the agent without the page being
   reopened. Claude Code's own folder question gets no sentence of its own: the agent reads Needs you, and the
-  first-use card explains that question.
+  first-use card explains that question. A finished generic agent that reported changes names how many instead: "It
+  changed 3 things; they are listed on the right. Close it, or write to it to go on." ("It changed 1 thing; it is
+  listed on the right." for one).
+- **What this agent changed**, the card in the right-hand column of a generic agent's page (the filing agent, or an
+  agent opened for an open task), beside its terminal or its chat alike; no other kind of agent has it. It lists what
+  the agent reported it changed (see Agents, What each agent changed), newest first, and adds nothing of its own. Each
+  row says what happened (Source S2 saved, Ticket opened, Answer recorded, Answer changed, Question added, Fog
+  changed) and when ("just now", "4 min ago", then the day, "21 Oct 2026"; worded again each minute), the ticket and
+  question it names, the text before and after ("Was:" and "Now:" when there was a text before), and who it was for
+  and the day, by the name in the members file (the GitHub login when the member set no name or the members cannot be
+  read). **Open ticket** opens that ticket on the Tickets page; **Open source** opens the Map's sources on that source.
+  With nothing reported yet it says "Nothing changed yet. The agent always asks before it changes anything." A change
+  the agent reports while the page is open appears as a new first row once the agent goes quiet.
 - **Quick reply** under the terminal: **1**, **2**, **3** and **4** press that number in the agent's terminal and work
   only while it shows a numbered list; **Yes** and **No** go as one message whenever the agent waits for you at its
   prompt (Needs you or Finished). While a numbered list shows, Yes and No are greyed out with "Press a number to
