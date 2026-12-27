@@ -125,7 +125,6 @@ async function app(setup: Setup = {}) {
   const ticketsOpens: ScreenParams[] = [];
   const prdOpens: ScreenParams[] = [];
   const peopleOpens: ScreenParams[] = [];
-  const materialOpens: ScreenParams[] = [];
   const root = document.createElement('div');
   document.body.append(root);
   shell = createShell(root, {
@@ -135,7 +134,6 @@ async function app(setup: Setup = {}) {
       '/src/renderer/screens/tickets/index.ts': standIn('tickets', 'Tickets', ticketsOpens),
       '/src/renderer/screens/prd/index.ts': standIn('prd', 'PRD', prdOpens),
       '/src/renderer/screens/people/index.ts': standIn('people', 'People', peopleOpens),
-      '/src/renderer/screens/generic-agent/index.ts': standIn('generic-agent', 'Add material', materialOpens),
     }),
   });
 
@@ -151,7 +149,6 @@ async function app(setup: Setup = {}) {
     ticketsOpens,
     prdOpens,
     peopleOpens,
-    materialOpens,
     async open(params: ScreenParams = { project }) {
       shell?.navigate('map', params);
       await settle();
@@ -1432,16 +1429,26 @@ describe('the Map: Sources', () => {
     expect(status(page())).toBe('Showing 1 of 3 · “cancel” found in 2 places');
   });
 
-  it('"+ Add material" under the list opens the add-material page; in a closed project it stays, greyed, with the reason', async () => {
-    const { store, project, page, open, materialOpens } = await withSources();
+  it('"+ Add material" under the list opens the Add material form over the Map, on its project; in a closed project it stays, greyed, with the reason', async () => {
+    const { store, project, page, open, starts } = await withSources();
     await open();
     await showSources(page());
 
     expect(text(part(page()).querySelector('p.fill'))).toBe(
       'Have an email, a document or something you heard? Add it, and an agent (an AI assistant) files it as a new source.',
     );
-    await click(part(page()), '+ Add material');
-    expect(materialOpens).toEqual([{ project }]);
+    const map = page();
+    await click(part(map), '+ Add material');
+    const form = document.querySelector('.modal-host [role="dialog"]') as HTMLElement;
+    expect(text(form.querySelector('h3'))).toBe('Add material to this project');
+    expect(page()).toBe(map);
+    // An agent asked for from the form works in the Map's project.
+    await click(form, 'I want to ask an agent for something else');
+    const name = form.querySelector('input') as HTMLInputElement;
+    name.value = 'Sample request';
+    name.dispatchEvent(new Event('input'));
+    await click(form, 'Open agent');
+    expect(starts.map(({ folder, purpose }) => [folder, purpose])).toEqual([[FOLDER, 'open']]);
 
     await store.archiveProject(project);
     await open();

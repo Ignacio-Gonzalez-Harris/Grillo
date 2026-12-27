@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { createMemoryStore } from '../../main/store/memory';
 import type { Store } from '../../main/store/store';
-import type { AgentInfo, AgentState } from '../../shared/agents';
+import type { AgentInfo, AgentState, StartAgentRequest } from '../../shared/agents';
 import type { GrilloApi } from '../../shared/ipc';
 import { createFakeGrillo, grilloOver } from '../project-summary/fake-grillo';
 import { MAX_SHOWN_CHIPS } from './agents-row';
@@ -35,12 +35,17 @@ async function openWindow(agents: AgentInfo[], options: { closed?: boolean } = {
   if (options.closed === true) await store.archiveProject(id);
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
   const stops: unknown[] = [];
+  const starts: StartAgentRequest[] = [];
   const base = grilloOver(store as Store, new Map(), createFakeGrillo(agents));
   const grillo = {
     async invoke(channel: string, payload: unknown) {
       if (channel === 'agents:stop') {
         stops.push((payload as { id: unknown }).id);
         return undefined;
+      }
+      if (channel === 'agents:start') {
+        starts.push(payload as StartAgentRequest);
+        return 'agent-new';
       }
       if (channel === 'updates:get-state') return new Promise(() => undefined);
       return base.invoke(channel as 'agents:list', payload as undefined);
@@ -51,7 +56,7 @@ async function openWindow(agents: AgentInfo[], options: { closed?: boolean } = {
       return () => set.delete(listener);
     },
   } as unknown as GrilloApi;
-  const screens = { map: screen('map'), agent: screen('agent-tab'), generic: screen('generic-agent') };
+  const screens = { map: screen('map'), agent: screen('agent-tab') };
   const root = document.createElement('div');
   document.body.append(root);
   shell = createShell(root, { grillo, screens: registerScreens(Object.fromEntries(Object.values(screens).map((s) => [`/src/renderer/screens/${s.id}/index.ts`, s]))) });
@@ -61,6 +66,7 @@ async function openWindow(agents: AgentInfo[], options: { closed?: boolean } = {
   return {
     root,
     stops,
+    starts,
     screens,
     shell: opened,
     emit: (channel: string, payload: unknown) => listeners.get(channel)?.forEach((listener) => listener(payload)),
@@ -233,21 +239,33 @@ describe('the agents row: closing an agent', () => {
 });
 
 describe('the agents row: "+ Add material"', () => {
-  it('opens the add-material screen on the current project', async () => {
-    const { root, screens } = await openWindow([]);
+  it('opens the Add material form over the page, on the current project', async () => {
+    const { root, screens, starts } = await openWindow([]);
     const add = root.querySelector<HTMLButtonElement>('nav .add-material') as HTMLButtonElement;
     await vi.waitFor(() => expect(text(root.querySelector('.app-header .project-name'))).toBe('sample-project-1'));
 
     expect(add.disabled).toBe(false);
+    expect(add.getAttribute('aria-haspopup')).toBe('dialog');
     add.click();
 
-    expect(screens.generic.mount.mock.calls[0][1]).toEqual({ project: PROJECT_A });
+    const form = dialog() as HTMLElement;
+    expect(text(document.getElementById(form.getAttribute('aria-labelledby') ?? ''))).toBe('Add material to this project');
+    expect(screens.map.mount).toHaveBeenCalledTimes(1);
     expect([text(root.querySelector('.agents-label')), text(root.querySelector('.agents-none'))]).toEqual(['Agents:', 'none running']);
     expect(shown(root.querySelector('.agents-none') as HTMLElement)).toBe(true);
+
+    // The agent it starts works in the current project's folder.
+    dialogButton('I want to ask an agent for something else').click();
+    const name = form.querySelector('input') as HTMLInputElement;
+    name.value = 'Sample request';
+    name.dispatchEvent(new Event('input'));
+    await vi.waitFor(() => expect(dialogButton('Open agent').disabled).toBe(false));
+    dialogButton('Open agent').click();
+    await vi.waitFor(() => expect(starts.map(({ folder }) => folder)).toEqual([`${FOLDER_ROOT}/${PROJECT_A}`]));
   });
 
   it('is greyed out with the reason "Closed project" in a closed project', async () => {
-    const { root, screens } = await openWindow([], { closed: true });
+    const { root } = await openWindow([], { closed: true });
     const add = root.querySelector<HTMLButtonElement>('nav .add-material') as HTMLButtonElement;
 
     await vi.waitFor(() => expect(add.disabled).toBe(true));
@@ -255,7 +273,7 @@ describe('the agents row: "+ Add material"', () => {
     expect(text(reason)).toBe('Closed project');
     expect(shown(reason)).toBe(true);
     add.click();
-    expect(screens.generic.mount).not.toHaveBeenCalled();
+    expect(dialog()).toBeNull();
   });
 });
 

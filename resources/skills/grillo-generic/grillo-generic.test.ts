@@ -8,6 +8,7 @@ import { type IssueComment, parseComment } from '../../../src/main/store/github/
 import { parseSource } from '../../../src/main/store/github/repo/records';
 import { readCommandCatalogue } from '../catalogue';
 import type { AgentChange } from '../../../src/shared/agent-changes';
+import { BLOCK_HEADING, firstMessage, GENERIC_COMMAND, KIND_WORDS, MATERIAL_KINDS, type Material, type MaterialKind } from '../../../src/renderer/screens/generic-agent/material';
 import { agentChangesIn, changesAgentOf, type CheckedFixture, checkProjectFixture, finishedAgentOf, readFixtureFolder } from '../fixture-check';
 
 /**
@@ -56,6 +57,38 @@ const fixtures: Record<(typeof FIXTURE_NAMES)[number], Record<string, string>> =
     FIXTURE_NAMES.map(async (name) => [name, Object.fromEntries(Object.entries(await readFixtureFolder(join(FIXTURES, name))).map(([path, text]) => [path, unixLines(text)]))] as const),
   ),
 ) as Record<(typeof FIXTURE_NAMES)[number], Record<string, string>>;
+
+/** The message Grillo typed to start the run of the after-block fixture. */
+const FIRST_MESSAGE = 'first-message.txt';
+/**
+ * The same run started from Grillo's Add material form, which put the email and its origin in the first message: the
+ * after-email fixture with the files that run writes differently, the email's source dated by the block's day and a
+ * discussion with no question about the origin. Its first message is kept beside them.
+ */
+const { [FIRST_MESSAGE]: blockMessage, ...blockRunFiles } = Object.fromEntries(
+  Object.entries(await readFixtureFolder(join(FIXTURES, 'after-block'))).map(([path, text]) => [path, unixLines(text)]),
+);
+const afterBlock: Record<string, string> = { ...fixtures['after-email'], ...blockRunFiles };
+
+/** The source kind each `Kind:` line of the block saves (SKILL.md, Step 1). */
+const SOURCE_KIND_OF: Record<MaterialKind, string> = { email: 'pasted-text', notes: 'document', heard: 'own-time-answer' };
+
+/** A first message read back as the skill reads it: the command, the labelled lines, then the text to the end. */
+function readBlock(message: string): { material: Material; member: string | null } {
+  const lines = message.split('\n');
+  const textAt = lines.indexOf('Text:');
+  const labelled = new Map(lines.slice(2, textAt).map((line) => [line.slice(0, line.indexOf(': ') + 1), line.slice(line.indexOf(': ') + 2)] as const));
+  const kind = MATERIAL_KINDS.find((candidate) => KIND_WORDS[candidate].inBlock === labelled.get('Kind:'));
+  if (lines[0] !== GENERIC_COMMAND || lines[1] !== BLOCK_HEADING || textAt < 0 || kind === undefined) throw new Error(`Not a first message Grillo writes: ${message}`);
+  const value = (label: string) => labelled.get(label) ?? '';
+  return {
+    material: { kind, who: value('From:'), when: value('When:'), how: value('How it arrived:'), text: lines.slice(textAt + 1).join('\n') },
+    member: labelled.get('Handed in by:') ?? null,
+  };
+}
+
+/** The agent's own turns in a discussion, in order. */
+const agentTurns = (transcript: string): string[] => transcript.split('\n\n').filter((turn) => turn.startsWith('agent:'));
 
 interface RawCommentEntry {
   id: string;
@@ -315,6 +348,45 @@ describe('the grillo-generic skill', () => {
       expect(comment.kind !== 'plain' && comment.kind !== 'other' && comment.via).toBe('generic-agent');
     }
     expect(sources.map((source) => source.kind)).toEqual(['pasted-text', 'own-time-answer']);
+  });
+});
+
+describe('the block Grillo types after /grillo-generic', () => {
+  it('is written into the skill line for line as Grillo writes it, each kind mapped to a source kind', async () => {
+    const skill = await read('SKILL.md');
+    const [example] = codeBlocksOf(skill).filter((block) => block.startsWith(BLOCK_HEADING));
+    const message = `${GENERIC_COMMAND}\n${example.replace(/\n$/, '')}`;
+    const { material, member } = readBlock(message);
+
+    expect(firstMessage(material, member)).toBe(message);
+    for (const kind of MATERIAL_KINDS) {
+      expect(skill, kind).toContain(`| ${KIND_WORDS[kind].inBlock} | \`${SOURCE_KIND_OF[kind]}\` |`);
+    }
+  });
+
+  it('starts a run that asks nothing about the origin and goes straight to the disagreement, worded with the people, the dates and the safe choice', () => {
+    const message = blockMessage.replace(/\n$/, '');
+    const { material } = readBlock(message);
+    const after = checkProjectFixture(afterBlock);
+    const email = after.sources.find((source) => source.code === 'S4');
+    const discussionOf = (fixture: CheckedFixture) =>
+      fixture.tickets.flatMap((ticket) => ticket.comments).find((comment) => comment.kind === 'discussion' && comment.via === 'generic-agent');
+    const turns = (fixture: CheckedFixture) => {
+      const discussion = discussionOf(fixture);
+      return discussion?.kind === 'discussion' ? agentTurns(discussion.transcript) : [];
+    };
+    const earlierAnswer = '"Only members who hold a key card may lend tools."';
+
+    expect(firstMessage(material, MEMBER)).toBe(message);
+    expect(genericRunProblems(fixtures['before-email'], afterBlock, MEMBER)).toEqual([]);
+    expect(email).toMatchObject({ kind: SOURCE_KIND_OF[material.kind], who: material.who, where: material.how, when: '2026-10-26T00:00:00.000Z' });
+    expect(email?.text.trim()).toBe(material.text);
+    // The agent's first words are the disagreement; started without a block, it first asks where the email came from.
+    expect(turns(after)[0]).toContain(earlierAnswer);
+    expect(turns(checkProjectFixture(fixtures['after-email']))[0]).not.toContain(earlierAnswer);
+    for (const words of ['ben-example answered on 24 Oct 2026', 'Dana Example wrote on 26 Oct 2026', '"Could guests from partner gardens borrow and lend?"', '(safest if you are not sure)']) {
+      expect(turns(after)[0], words).toContain(words);
+    }
   });
 });
 

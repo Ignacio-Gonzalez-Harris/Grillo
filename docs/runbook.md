@@ -92,7 +92,7 @@ and the screen below it.
   loses its agent. **An agent of the running meeting itself is never closed here**: "×" closes nothing and a box says
   the meeting is ended on the Meeting page, where "End meeting" keeps its summary, with **Open the Meeting page** and
   Keep it open.
-- **"+ Add material"** opens the add-material screen (today's generic agent screen) on the current project. In a
+- **"+ Add material"** opens the Add material form over the page you are on, for the current project. In a
   closed project it is greyed out, with "Closed project" beside it.
 - **"N need you"** in the header ("1 needs you", "2 need you") counts the agents that read "Needs you" (not the
   finished ones, and not the one hearing the meeting). Press it for the list: each waiting agent's name with one fixed
@@ -692,7 +692,7 @@ Its title row reads "Map" with two segments,
     to it on Tickets; the full text with **Find in this text** (filled in with the list's search) and **Copy the text**.
     The panel's × and Escape close it, and the focus goes back to the source's code in the list. Leaving Sources
     closes it.
-  - **+ Add material** under the table opens the same add-material page as the agents row; in a closed project it
+  - **+ Add material** under the table opens the same Add material form as the agents row, over the Map; in a closed project it
     stays, greyed, with the reason "Closed project".
   - A source code pressed on Tickets opens the Map on Sources with that source open in the panel.
 - **A closed project:** the banner under the header is the only place that says so. The Map shows how the project
@@ -1100,7 +1100,7 @@ Each agent has its own page: click its name on its chip in the agents row (see A
   an agent of the running meeting, which is ended with the meeting on the Meeting page.
 - **Close agent** asks the same question as the "×" on the agent's chip (see App shell). Keep it open or Escape
   leaves the agent running and puts the focus back on the button that asked. Once closed, the agent leaves the list
-  and you land on the page you came from, passing over "+ Add material" and the Support page (they would start an
+  and you land on the page you came from, passing over the Support page (it would start an
   agent again) and the pages of agents no longer listed; with none, on the project's Home, or the project list. Tickets
   it held are let go of the usual way, as on any close.
 - **When an agent's Claude Code ends**, its page shows the error card with **Start it again** (see Agents, An agent
@@ -1751,17 +1751,20 @@ one system notification, "Tickets waiting for your answer", naming each ticket a
 
 ## Generic agent
 
-The generic agent is the skill `grillo-generic`, shipped into the project folder beside `grillo-wayfinder`. "+" on
-the tab bar starts it; the generic agent tab screen arrives with its own story, and until then a developer can run it
-by hand.
+The generic agent is the skill `grillo-generic`, shipped into the project folder beside `grillo-wayfinder`. "+ Add
+material" starts it (see Generic agent tab, below); on screen it is the filing agent.
 
-- **What it does:** `/grillo-generic` asks you to paste the material (a customer email, a document) or tell it in
-  your own words, then asks who it is from, when, and how it reached you. It saves the material word for word as a
-  source `.grillo/sources/S<n>.md`; with no written source, your own words are the source (your name, the date, how
-  you heard it, your exact words).
+- **What it does:** started from the Add material form, `/grillo-generic` reads the material and its origin from the
+  block in its first message and asks nothing about them. Started with nothing handed in, it asks you to paste the
+  material (a customer email, a document) or tell it in your own words, then asks who it is from, when, and how it
+  reached you. It saves the material word for word as a source `.grillo/sources/S<n>.md`: an email is `pasted-text`,
+  a document or notes `document`, something heard `own-time-answer` (who said it, the day, how you heard it, their
+  words as you remember them).
 - **Every clash first:** before changing anything, it runs the contradiction check and shows every clash with a
-  recorded answer or decision, quoting it, and asks you how to settle it. Your words that settle a clash become a
-  source of their own.
+  recorded answer or decision, in plain words: the ticket and question, who answered and on which day with that
+  answer, who said the material and on which day with its words, then numbered choices, the safe one last ("Not
+  sure: … open a new ticket so the team decides (safest if you are not sure)"). Your words that settle a clash become
+  a source of their own.
 - **Nothing changes without your yes:** it lists the changes (sources, new tickets or questions, answers recorded or
   changed, fog and out-of-scope lines, finished tickets) and writes only the ones you say yes to.
 - **Every change is marked** "<login>, via generic agent, <date>": answers, discussions and decisions carry
@@ -1777,25 +1780,59 @@ by hand.
 - **Developers:** `npx vitest run resources/skills/grillo-generic` checks the skill's frontmatter and command against
   the catalogue, the records it teaches against the store's own parsers, and two fixtures (before a pasted email that
   clashed with a recorded answer, and after the run) against the store layout and the generic agent's rules: every
-  change marked, every answer followed by its discussion, nothing earlier rewritten.
+  change marked, every answer followed by its discussion, nothing earlier rewritten. A third, `after-block`, is the
+  same run started from the Add material form: its first message is exactly what Grillo writes, the source is dated
+  by the block's day, and the agent's first words are the disagreement, with no question about the origin.
 
 ## Generic agent tab
 
-"+ Add material" in the agents row opens the "New generic agent" dialog: you name the tab, and Grillo starts a generic agent
-(`/grillo-generic`, above) in the project folder.
+"+ Add material" in the agents row (and under the Map's Sources) opens the **Add material** form over the page you
+are on; the page stays as it was under it. Grillo writes the agent's first message from the form, so the filing agent
+(the generic agent, `/grillo-generic`, above) starts working at once instead of asking for each fact in turn.
 
-- **Name the tab:** type a name in "Tab name" (for example "Sample customer email"). "Open agent" stays locked
-  while the name is empty or only spaces. Enter in the field does the same as "Open agent".
-- **Open agent** starts the agent in the folder of the current project (see App shell, above; with none, the
-  project opened last on this laptop), in a tab named exactly what you typed, and opens that tab. From there it is an ordinary agent tab: the
-  agent's terminal and the message box under it ("Write to the agent…"); paste the material and say where it came from.
-- **No project open:** the dialog says "No project is open. Choose one under Projects to start a generic agent in it." and
-  "Open agent" stays locked.
-- **The agent did not start** (for example Claude Code is not installed): the dialog says why in red, keeps the
-  name, and "Open agent" can be pressed again.
-- **Cancel** goes back to the project's map, or to Projects when no project is open. Nothing is started.
-- **Developers:** the screen is `src/renderer/screens/generic-agent/`, registered as `generic-agent`;
-  `npx vitest run src/renderer/screens/generic-agent` checks it.
+- **What is it?** An email or message (chosen at first), A document or notes, or Something I heard. The field words
+  follow the choice: "Paste it here" or "Their words, as exactly as you remember"; "Who is it from?", "Who wrote it?"
+  or "Who said it?"; "How did it reach you?" or "How did you hear it?".
+- **When?** holds today ("21 Oct 2026") until you change it. Your own name is never asked: the form says "Grillo adds
+  by itself that you, <your name>, handed it in." and adds your GitHub login to the message.
+- **Name for this agent** is filled in from the fields, "Email from <who>", "Notes from <who>" or "Heard from <who>",
+  and follows them until you type in it; after that it stays as you typed it. The agent's chip shows exactly that
+  name, with no "Generic ·" in front.
+- **Give it to the agent** waits, with its reason in words under it, until the text, who, when, how and the name are
+  filled, in that order: for example "Paste the text first." or, for something heard, "Say how you heard it first."
+  Enter in a one-line field does the same as the button; in the text it starts a new line.
+- **The first message** is `/grillo-generic` followed by a fixed block of labelled lines, the text last and line for
+  line (the block is in the skill, Step 1):
+
+  ```
+  /grillo-generic
+  File this material and check it against the earlier answers.
+  Kind: an email or message
+  From: Dana Example, chair of the sample garden
+  When: 21 Oct 2026
+  How it arrived: sent to me by email
+  Handed in by: sam-example
+  Text:
+  Could the sample shed open on Sundays?
+  ```
+
+  For something heard, `Kind: something I heard`. When Grillo cannot read your GitHub login, the `Handed in by:` line
+  is left out and the agent asks GitHub itself. A long text reaches a terminal agent as one paste
+  (`[Pasted text #1 +29 lines]` in Claude Code's box) and is sent with one Enter.
+- **I want to ask an agent for something else** turns the form into one that asks only for a name; **Open agent**
+  waits with "Give the agent a name first." until it has one, and opens an agent with nothing handed in
+  (`/grillo-generic` alone). **← Back to Add material** returns to the form with everything you typed.
+- Started from the form, the agent carries the purpose `filing`; from the name-only form, `open`. Grillo opens its page
+  in the folder of the current project (see App shell, above; with none, the project opened last on this laptop).
+- **No project open:** the buttons wait with "No project is open. Choose one under Projects to hand material to an
+  agent."
+- **The agent did not start** (for example Claude Code is not installed): the form says why in red, keeps what you
+  typed, and the button can be pressed again.
+- **Cancel** and **Escape** close the form; nothing is started and the page under it is not left or reloaded. The
+  focus goes back to the button that opened the form. Opening another page closes the form too.
+- **Developers:** the form is `src/renderer/screens/generic-agent/` (`add-material.ts`, the message in `material.ts`),
+  opened by the shell for `generic-agent`; `npx vitest run src/renderer/screens/generic-agent` checks it. The text is
+  the member's own material and is never logged.
 
 ## Help
 

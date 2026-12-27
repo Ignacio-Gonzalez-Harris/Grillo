@@ -608,8 +608,8 @@ describe("an agent's own page: its name, what kind it is, and 'Close agent'", ()
     const { grillo, startAgent } = runtime();
     // Started before the window opens, so the window's first page is the one this test opens.
     const { id, pty } = await startAgent('generic', 'Sample customer email');
-    const root = open(screenWith([fakeTerminalBody().panel]), grillo, ['generic-agent', 'home']);
-    shell?.navigate('generic-agent', { project: PROJECT });
+    const root = open(screenWith([fakeTerminalBody().panel]), grillo, ['support-agent', 'home']);
+    shell?.navigate('support-agent', { project: PROJECT });
     shell?.navigate('agent-tab', { agentId: id });
     pty.exit(1);
 

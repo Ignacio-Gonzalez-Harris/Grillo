@@ -75,7 +75,10 @@ export function isFailedStart(params: ScreenParams): boolean {
 /** The screen an agent's tab opens, with `{ agentId }`. */
 export const AGENT_SCREEN = 'agent-tab';
 
-/** The screen "+" opens. */
+/**
+ * What "+ Add material" opens, with `{ project }` or nothing: not a page but the Add material form, which the shell
+ * opens over the page open now.
+ */
 export const GENERIC_AGENT_SCREEN = 'generic-agent';
 
 /**
@@ -112,5 +115,4 @@ export const UNBUILT_SCREEN_NAMES: ReadonlyMap<string, string> = new Map([
   [PROJECT_SCREEN, 'Projects'],
   [SETUP_CHECK_SCREEN, 'Settings'],
   [AGENT_SCREEN, 'The agent tab'],
-  [GENERIC_AGENT_SCREEN, 'The generic agent tab'],
 ]);
