@@ -1,0 +1,55 @@
+{
+  "run_id": "Grillo-20261223-190358-1eba",
+  "issue": 343,
+  "title": "'+ Add material' opens a form over your page, and Grillo writes the agent's first message",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-23T19:03:58Z",
+  "finished_at": "2026-12-27T17:07:35Z",
+  "outcome": "merged",
+  "pr": 442,
+  "summary": "'+ Add material' in the agents row and under the Map's Sources opens a form over the page: email, notes or something heard, with who, when and how; Grillo names the agent ('Email from <who>' and so on) until the person edits it, and writes the filing agent's first message as a fixed block of labelled lines plus the text line for line; a name-only form opens an agent for something else.",
+  "agents": [
+    {
+      "name": "dev-343",
+      "model": "opus",
+      "tokens_total": 169063,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-343-r1",
+      "model": "opus",
+      "tokens_total": 201357,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-343-r2",
+      "model": "opus",
+      "tokens_total": 94219,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 11718,
+    "review_seconds": 600,
+    "ci_seconds": 190
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "The session ended while dev-343 was building; its commit survived in the worktree and the same agent was resumed to finish, gate and open the pull request.",
+    "The issue asked for a real-agent trial; this run forbids starting real agents, so whether Claude Code still runs '/grillo-generic' when the whole first message arrives as a paste is unchecked. If it does not, the filing agent works without its skill's rules."
+  ],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/app/agents-row.ts (agents:start path)",
+      "what": "If agents:start fails after the agent is already listed (for example the project folder is missing), a 'Finished' chip stays in the agents row while the form says 'The agent did not start'. Same root as the failed interview start in issue #339.",
+      "why": "The person is told a dead start succeeded.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261223-190358-1eba",
+  "issue": 343,
+  "title": "'+ Add material' opens a form over your page, and Grillo writes the agent's first message",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 442,
+  "merged_at": "2026-12-27T17:07:27Z",
+  "merge_commit": "12fc1441d326e24cb8ac73461cc4a9f317f7addb",
+  "seam": "src/renderer/screens/generic-agent/",
+  "story": "'+ Add material' in the agents row and under the Map's Sources now opens a form over the page instead of a page. The person picks email, notes or something heard and fills in text, who, when and how. Grillo builds the agent name ('Email from <who>', 'Notes from <who>', 'Heard from <who>') and writes the filing agent's first message: /grillo-generic, a fixed block of labelled lines with the signed-in member added, then the text line for line. The agent starts with purpose filing. A name-only form ('I want to ask an agent for something else') opens an agent with purpose open. The grillo-generic skill reads the block and asks no origin question.",
+  "checks": [
+    {
+      "key": "form-over-page",
+      "criterion": "Cancel and Escape close the form without starting an agent and without leaving or reloading the page underneath",
+      "steps": "Open a project, go to Tickets, type in the ticket search, press '+ Add material' in the agents row, type some text, press Cancel; open it again and press Escape",
+      "expected": "The form opens over Tickets; after each close the Tickets page is still there with the search text kept, focus is back on '+ Add material', and no agent chip appears"
+    },
+    {
+      "key": "heard-reason",
+      "criterion": "With 'Something I heard' chosen and 'How did you hear it?' empty, the button is disabled and described by 'Say how you heard it first.'",
+      "steps": "Open the form, choose 'Something I heard', fill their words, who and when, leave 'How did you hear it?' empty",
+      "expected": "'Give it to the agent' is disabled and the line under it reads 'Say how you heard it first.'"
+    },
+    {
+      "key": "name-follows",
+      "criterion": "The agent's name follows the fields until the person edits it",
+      "steps": "In the heard form type 'Dana Example' as who, then change who to 'Dana Example and Lee Example', then type your own name in 'Name for this agent', then change who again",
+      "expected": "The name reads 'Heard from Dana Example', then 'Heard from Dana Example and Lee Example', and after your edit it keeps your text"
+    },
+    {
+      "key": "first-message",
+      "criterion": "The first message holds the pasted text line for line plus kind, who, when, how and the signed-in member; purpose filing; no 'Generic ·' prefix",
+      "steps": "From the Map's Sources press '+ Add material', paste a made-up multi-line email, fill who and how, press 'Give it to the agent'",
+      "expected": "The agent page opens; its chip shows 'Email from <who>' with no 'Generic ·'; the agent receives /grillo-generic, the heading line, Kind/From/When/How it arrived/Handed in by/Text lines, then the email exactly as pasted, sent with one Enter"
+    },
+    {
+      "key": "name-only",
+      "criterion": "In the name-only form 'Open agent' is disabled without a name and described by 'Give the agent a name first.'; the agent carries purpose open",
+      "steps": "Open the form, press 'I want to ask an agent for something else', leave the name empty, then press '← Back to Add material' and return, type a name and press Open agent",
+      "expected": "Open agent is disabled with 'Give the agent a name first.' under it; Back shows the fields as typed; with a name it opens an agent that receives /grillo-generic alone"
+    }
+  ],
+  "no_qa_reason": null
+}
