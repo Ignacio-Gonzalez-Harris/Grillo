@@ -61,7 +61,7 @@ async function create({ root, open }: App, { invites = [], name }: { invites?: s
   describeProject(root, name);
   await walkTo(root, 'People');
   for (const login of invites) {
-    type(root, 'input[aria-label="GitHub login to invite"]', login);
+    type(root, '#new-project-people-names', login);
     click(root, 'Invite');
   }
   await walkTo(root, 'Review');

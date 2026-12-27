@@ -4,7 +4,7 @@
  */
 import { DEFAULT_PRD_STRUCTURE } from '../../../main/store/defaults';
 import { PROJECT_NAME_MAX_LENGTH, projectNameIn } from '../../../main/store/project-name';
-import type { Login, Permission, ProjectId, RepositoryAccess, RepositoryRef, RepositoryVisibility } from '../../../main/store/types';
+import type { Login, Permission, Person, ProjectId, RepositoryAccess, RepositoryRef, RepositoryVisibility } from '../../../main/store/types';
 import type { AddedFile } from './added-files';
 import { IDEA_WHERE, type IdeaPart, type ProjectDraft, type RepositoryChoice } from './create';
 import { cleanDomains, prefilledFrom, type LastMembership } from './membership';
@@ -68,11 +68,14 @@ export interface ProjectForm {
   /** `default`, or the id of the earlier project whose PRD sections the member started from. */
   sectionsFrom: string;
   sections: SectionEdits;
-  invites: Login[];
+  /** The people listed on step 2: invited when the project is created, or, where the member may not invite, the people to ask for. */
+  invites: Person[];
   role: string;
   domains: string[];
   /** The project the role and domains were pre-filled from; null when nothing was pre-filled. */
   prefilledFrom: ProjectId | null;
+  /** The subjects of the last project, offered again among the suggestions. */
+  lastDomains: string[];
   ideaText: string;
   files: AddedFile[];
 }
@@ -114,6 +117,7 @@ export function newProjectForm(organisations: readonly Login[], last: LastMember
     role: last?.role ?? '',
     domains: [...(last?.domains ?? [])],
     prefilledFrom: prefilledFrom(last),
+    lastDomains: [...(last?.domains ?? [])],
     ideaText: '',
     files: [],
   };
@@ -293,6 +297,14 @@ export function canInvite(form: ProjectForm): boolean {
   return form.mode === 'new' || (form.access.state === 'known' && form.access.permission === 'admin');
 }
 
+/**
+ * True when the People step shows the field for names: to invite, or to list the people to ask for once the access is
+ * known. Until then names typed earlier wait in the draft, unchecked.
+ */
+export function namesFieldShown(form: ProjectForm): boolean {
+  return canInvite(form) || form.access.state === 'known';
+}
+
 /** The two things step 1 asks for. */
 export type IdeaField = 'name' | 'idea';
 export type IdeaReasons = Partial<Record<IdeaField, string>>;
@@ -353,7 +365,8 @@ export function draftOf(form: ProjectForm): ProjectDraft {
     repository,
     projectName: form.projectName.trim(),
     structure: keptSections(form.sections),
-    invites: canInvite(form) ? [...form.invites] : [],
+    invites: canInvite(form) ? form.invites.map(({ login }) => login) : [],
+    askFor: canInvite(form) ? [] : form.invites.map(({ login, name }) => ({ login, name })),
     membership: { role: form.role.trim(), domains: cleanDomains(form.domains) },
     idea,
     files: others,

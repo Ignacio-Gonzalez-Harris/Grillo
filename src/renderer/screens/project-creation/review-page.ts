@@ -5,17 +5,18 @@
  */
 import { badge, banner, button } from '../../theme/components';
 import { FILE_KIND_WORDS } from './added-files';
-import { listed } from './create';
 import {
   canInvite,
   connectsPublicRepository,
   createsPublicProject,
+  namesFieldShown,
   ownedByMember,
   repositoryToConnect,
   STEP_NAMES,
   type AnswerPage,
   type ProjectForm,
 } from './form';
+import { listedPeople } from './invitees';
 import { sectionsSummary } from './sections-page';
 import {
   ACCESS_BADGES,
@@ -84,9 +85,11 @@ function aboutYou({ role, domains }: ProjectForm): Content {
 }
 
 function invitedAnswer({ form }: WizardContext, allowed: boolean, asking: boolean): Answer {
-  const names = listed(form.invites) || 'Nobody yet';
+  const names = listedPeople(form.invites) || 'Nobody yet';
   if (form.mode === 'new') return ['Will be invited', names];
-  return ['Invited', allowed ? names : asking ? 'Checking…' : 'Nobody: inviting needs admin rights'];
+  if (allowed) return ['Invited', names];
+  if (asking) return ['Invited', 'Checking…'];
+  return form.invites.length > 0 ? ['To ask for', names] : ['Invited', 'Nobody: inviting needs admin rights'];
 }
 
 function peopleAnswers(ctx: WizardContext): StepAnswers {
@@ -95,10 +98,16 @@ function peopleAnswers(ctx: WizardContext): StepAnswers {
   // While GitHub is asked for the access, nothing is said about what it allows.
   const asking = form.mode === 'connect' && form.access.state === 'checking';
   const extra: HTMLElement[] = [];
-  const login = drafts.invite.trim();
-  if (allowed && login !== '') extra.push(note(`You typed ${login} but did not press Invite, so ${login} will not be invited.`, 'warn'));
   // People are listed before the place is chosen, and the chosen one may not let the member invite.
-  if (!allowed && !asking && form.invites.length > 0) extra.push(note(`${form.invites.join(', ')} will not be invited: inviting needs admin rights on ${form.connectTo}.`, 'warn'));
+  if (!allowed && !asking && form.invites.length > 0) {
+    const why = form.access.state === 'known' ? `Inviting needs admin rights on ${form.connectTo}` : `Grillo could not check whether you may invite on ${form.connectTo}`;
+    extra.push(note(`${why}, so nobody is invited. Grillo keeps the people to ask for with the project on this laptop.`, 'warn'));
+  }
+  const typed = drafts.invite.trim();
+  if (typed !== '' && !namesFieldShown(form)) {
+    const where = form.connectTo === null ? 'there' : `on ${form.connectTo}`;
+    extra.push(note(`You typed ${typed} on People, but it is not listed: Grillo checks names once it knows whether you may invite ${where}.`, 'warn'));
+  }
   const domain = drafts.domain.trim();
   if (domain !== '') extra.push(note(`You typed ${domain} but did not press Add subject, so it will not be saved.`, 'warn'));
   return { rows: [['You', aboutYou(form)], invitedAnswer(ctx, allowed, asking)], extra };
@@ -192,7 +201,7 @@ function creates(form: ProjectForm): string {
   const project = 'Grillo creates the project on GitHub';
   const open = createsPublicProject(form) ? ', open for anyone to read' : '';
   if (form.invites.length === 0) return `${project}${open}. Nobody is invited yet.`;
-  return `${project}${open && `${open},`} and invites ${listed(form.invites)}. GitHub sends ${form.invites.length === 1 ? 'them' : 'each of them'} an email.`;
+  return `${project}${open && `${open},`} and invites ${listedPeople(form.invites)}. GitHub sends ${form.invites.length === 1 ? 'them' : 'each of them'} an email.`;
 }
 
 /** What pressing the button will do, in order, for a new project. */
