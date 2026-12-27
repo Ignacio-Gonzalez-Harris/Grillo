@@ -99,7 +99,8 @@ function peopleAnswers(ctx: WizardContext): StepAnswers {
   const extra: HTMLElement[] = [];
   // People are listed before the place is chosen, and the chosen one may not let the member invite.
   if (!allowed && !asking && form.invites.length > 0) {
-    extra.push(note(`Inviting needs admin rights on ${form.connectTo}, so nobody is invited. Grillo keeps the people to ask for with the project on this laptop.`, 'warn'));
+    const why = form.access.state === 'known' ? `Inviting needs admin rights on ${form.connectTo}` : `Grillo could not check whether you may invite on ${form.connectTo}`;
+    extra.push(note(`${why}, so nobody is invited. Grillo keeps the people to ask for with the project on this laptop.`, 'warn'));
   }
   const domain = drafts.domain.trim();
   if (domain !== '') extra.push(note(`You typed ${domain} but did not press Add subject, so it will not be saved.`, 'warn'));
