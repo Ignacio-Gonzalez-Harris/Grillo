@@ -202,6 +202,11 @@ function permissionCard(ctx: WizardContext): HTMLElement {
     parts.push(el('p', 'm0', ['Grillo has not checked yet whether you may invite here.']));
     parts.push(el('div', 'row', [button('Check now', { disabled: busy, onClick: () => void ctx.checkAccess() })]));
   }
+  // A name typed before the access went unknown has no field here: it waits, said, until the field is back.
+  const typed = ctx.drafts.invite.trim();
+  if (typed !== '') parts.push(el('p', 'small m0', [`Typed, not listed yet: ${typed}. Grillo checks it once it knows whether you may invite here.`]));
+  const { inviteError } = ctx.drafts;
+  if (typed !== '' && inviteError !== null) parts.push(el('p', 'field-error m0', [inviteError]));
   parts.push(...peopleRows(ctx, 'People listed so far', 'Waiting for the check', false));
   return el('div', `card stack ${INVITE_CARD}`, parts);
 }

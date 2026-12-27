@@ -255,10 +255,10 @@ describe('project creation: connecting an existing repository', () => {
     expect(members.querySelector<HTMLInputElement>(INVITE_LOGIN)?.disabled).toBe(false);
     expect(buttonNamed(members, 'Add')?.disabled).toBe(false);
     expect(texts(members.querySelectorAll('.rows > li'))).toEqual(['Ben Example · ben-exampleTo ask forRemove']);
-    // The field stays live: another person goes on the list to ask for.
-    type(root, INVITE_LOGIN, 'carla-example');
+    // The field stays live: more people go on the list to ask for, one with no real name on GitHub.
+    type(root, INVITE_LOGIN, 'carla-example, raj-example');
     click(root, 'Add');
-    await until(() => inviteCard(root).querySelectorAll('.rows > li').length === 2, 'the second person');
+    await until(() => inviteCard(root).querySelectorAll('.rows > li').length === 3, 'the other people');
 
     await walkTo(root, 'Review');
     click(root, 'Connect and start');
@@ -269,6 +269,7 @@ describe('project creation: connecting an existing repository', () => {
       'example-org/team-code': [
         { login: 'ben-example', name: 'Ben Example' },
         { login: 'carla-example', name: 'Carla Example' },
+        { login: 'raj-example', name: null },
       ],
     });
     expect(await store.listSources('example-org/team-code')).toEqual([expect.objectContaining({ code: 'S1', text: IDEA })]);

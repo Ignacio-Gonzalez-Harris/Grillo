@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StoreError } from '../../../shared/store';
-import { PEOPLE_TO_ASK_FOR_KEY } from './ask-for';
-import { app, buttonNamed, click, describeProject, pageNow, text, texts, type, until, useExisting, walkTo, type App, type AppOptions } from './fake-app';
+import { app, buttonNamed, click, describeProject, openStep, pageNow, text, texts, type, until, useExisting, walkTo, type App, type AppOptions } from './fake-app';
 import { LAST_MEMBERSHIP_KEY } from './membership';
 import { SEARCH_PAUSE_MS, SOMEONE_ELSE } from './name-field';
 
@@ -339,6 +338,32 @@ describe('step 2, People: where the member may not invite', () => {
     expect(rows(root)).toEqual(['Ben Example · ben-exampleWill be invitedRemove']);
   });
 
+  it('leaves a typed name unchecked while the card has no names field, shows it there, and reaches the review that says so', async () => {
+    const context = await atPeople();
+    const { root, store } = context;
+    await walkTo(root, 'Review');
+    const peopleRow = () => [...root.querySelectorAll('.review > li')].find((row) => text(row.querySelector('.strong')) === 'People') as HTMLElement;
+    click(peopleRow(), 'Change');
+    typeName(root, 'raj-patel');
+    const accounts = vi.spyOn(store, 'checkAccounts');
+    vi.spyOn(store, 'viewerPermission').mockRejectedValueOnce(new StoreError('backend', 'gh api repos/example-org/team-code failed (HTTP 502)'));
+    openStep(root, 'Where it is kept');
+    useExisting(root);
+    type(root, SEARCH, TEAM_CODE);
+    click(root, 'Check access');
+    await until(() => root.querySelector('.rows .badge')?.textContent === 'Access not known', 'the failed check');
+    click(root, 'Back to review');
+    await until(() => pageNow(root) === 'Review', 'the review');
+
+    expect(accounts).not.toHaveBeenCalled();
+    expect(texts(root.querySelectorAll('.review .note.warn'))).toContain(
+      'You typed raj-patel on People, but it is not listed: Grillo checks names once it knows whether you may invite on example-org/team-code.',
+    );
+    click(peopleRow(), 'Change');
+    expect(text(card(root))).toContain('Typed, not listed yet: raj-patel. Grillo checks it once it knows whether you may invite here.');
+    expect(texts(card(root).querySelectorAll('button'))).toEqual(['Check again']);
+  });
+
   it('says to pick the project on GitHub first when none is picked yet, with no button, and keeps the people listed', async () => {
     const context = await atPeople();
     const { root } = context;
@@ -352,22 +377,5 @@ describe('step 2, People: where the member may not invite', () => {
     expect(text(card(root))).toContain('Pick the project on GitHub on the step Where it is kept: Grillo then checks whether you may invite there.');
     expect(texts(card(root).querySelectorAll('button'))).toEqual([]);
     expect(rows(root)).toEqual(['Ben Example · ben-exampleWaiting for the check']);
-  });
-
-  it('keeps the people to ask for in the settings under the project once it is created', async () => {
-    const context = await atPeople();
-    const { root, settings, starts, store } = context;
-    const invited = vi.spyOn(store, 'addMember');
-    typeName(root, 'raj-example');
-    click(root, 'Invite');
-    await until(() => rows(root).length === 1, 'the check');
-    await backFromExisting(context, TEAM_CODE);
-    await walkTo(root, 'Review');
-    expect(text(root.querySelector('.review'))).toContain('To ask forraj-example');
-    click(root, 'Connect and start');
-    await until(() => starts.length === 1, 'the agent to start');
-
-    expect(invited).not.toHaveBeenCalled();
-    expect(settings.get(PEOPLE_TO_ASK_FOR_KEY, null)).toEqual({ [TEAM_CODE]: [{ login: 'raj-example', name: null }] });
   });
 });

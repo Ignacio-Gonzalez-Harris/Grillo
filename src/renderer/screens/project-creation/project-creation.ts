@@ -29,6 +29,7 @@ import {
   isBlocked,
   nameCheckDue,
   nameCheckOf,
+  namesFieldShown,
   newProjectForm,
   pageReason,
   placeOf,
@@ -455,7 +456,8 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
    * was asked, or back on People, the keyboard on the names and the reason under them, when some cannot be listed.
    */
   function withTypedNames(go: () => void): void {
-    if (drafts.invite.trim() === '' && pendingNameChecks === 0) {
+    // With no names field on People there is nowhere to show a reason: the typed names wait, unchecked, and are said.
+    if ((drafts.invite.trim() === '' || !namesFieldShown(form)) && pendingNameChecks === 0) {
       go();
       return;
     }

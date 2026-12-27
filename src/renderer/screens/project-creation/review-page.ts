@@ -9,6 +9,7 @@ import {
   canInvite,
   connectsPublicRepository,
   createsPublicProject,
+  namesFieldShown,
   ownedByMember,
   repositoryToConnect,
   STEP_NAMES,
@@ -101,6 +102,11 @@ function peopleAnswers(ctx: WizardContext): StepAnswers {
   if (!allowed && !asking && form.invites.length > 0) {
     const why = form.access.state === 'known' ? `Inviting needs admin rights on ${form.connectTo}` : `Grillo could not check whether you may invite on ${form.connectTo}`;
     extra.push(note(`${why}, so nobody is invited. Grillo keeps the people to ask for with the project on this laptop.`, 'warn'));
+  }
+  const typed = drafts.invite.trim();
+  if (typed !== '' && !namesFieldShown(form)) {
+    const where = form.connectTo === null ? 'there' : `on ${form.connectTo}`;
+    extra.push(note(`You typed ${typed} on People, but it is not listed: Grillo checks names once it knows whether you may invite ${where}.`, 'warn'));
   }
   const domain = drafts.domain.trim();
   if (domain !== '') extra.push(note(`You typed ${domain} but did not press Add subject, so it will not be saved.`, 'warn'));

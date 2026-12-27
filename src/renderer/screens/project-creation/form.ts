@@ -297,6 +297,14 @@ export function canInvite(form: ProjectForm): boolean {
   return form.mode === 'new' || (form.access.state === 'known' && form.access.permission === 'admin');
 }
 
+/**
+ * True when the People step shows the field for names: to invite, or to list the people to ask for once the access is
+ * known. Until then names typed earlier wait in the draft, unchecked.
+ */
+export function namesFieldShown(form: ProjectForm): boolean {
+  return canInvite(form) || form.access.state === 'known';
+}
+
 /** The two things step 1 asks for. */
 export type IdeaField = 'name' | 'idea';
 export type IdeaReasons = Partial<Record<IdeaField, string>>;
