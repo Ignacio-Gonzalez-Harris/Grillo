@@ -620,17 +620,31 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     if (again instanceof HTMLInputElement && caret !== null) again.setSelectionRange(caret, caret);
   }
 
-  function create(): Promise<void> {
+  async function create(): Promise<void> {
+    if (form.mode === 'connect' && firstBlockedPage(form) === null) await act(checkAgainBeforeConnecting);
+    if (disposed) return;
     const page = firstBlockedPage(form);
     if (page !== null) {
       stopAt(page);
-      return Promise.resolve();
+      return;
     }
     const draft = draftOf(form);
     return act(async () => {
       const { projectName, repository } = draft;
       await runCreation({ creation: startCreation({ store, grillo, now: deps.now }, draft), projectName, repository });
     });
+  }
+
+  /**
+   * Checks the picked project once more before anything is added to it: since the first check a colleague may have made
+   * it a Grillo project (the store would then hand back theirs), or it may have changed on GitHub. A project that can no
+   * longer be used stops the creation on "Where it is kept", with the problem on its row.
+   */
+  async function checkAgainBeforeConnecting(): Promise<void> {
+    const repository = repositoryToConnect(form.connectTo);
+    if (repository === null) return;
+    placeChecks += 1;
+    form.access = await checkedPlace(store, placeIdOf(repository));
   }
 
   async function runCreation(subject: CreatingSubject): Promise<void> {

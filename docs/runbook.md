@@ -523,8 +523,9 @@ opened with a project, this screen just starts the steps.
     or look at it on GitHub and, if it is yours, connect it with "Use a project that already exists on GitHub…".
 - **A repository that already holds a Grillo project** is not connected twice: its row on "Where it is kept" offers
   "Open it" instead. There is no separate page after the last button any more: whatever stops a project on GitHub
-  shows on its row when it is picked. Should GitHub refuse the connection anyway (something changed on GitHub since
-  the check), the step stops like any other, with GitHub's reason and **Try again**.
+  shows on its row when it is picked. **Connect and start checks the project once more** before anything is added: if
+  it became a Grillo project in the meantime (a colleague connected it), or can no longer be used, or GitHub does not
+  answer, nothing is added and "Where it is kept" opens with the problem on its row.
 - **Your last role and subjects** are kept in the app data folder's `settings.json` under `lastMembership`.
   Joining or creating a project and "Save my role and subjects" on the People page all write them; the next project
   you join or create starts from them.

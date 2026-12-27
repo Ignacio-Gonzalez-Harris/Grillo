@@ -431,6 +431,40 @@ describe('project creation: a project that already exists on GitHub', () => {
     expect(starts).toEqual([]);
   });
 
+  it.each([
+    [
+      'became a Grillo project',
+      (store: App['store']) => store.createProject({ connectRepository: { owner: 'example-org', name: 'team-docs' } }).then(() => undefined),
+      'Grillo project',
+    ],
+    [
+      'no longer answers',
+      (store: App['store']) => {
+        vi.spyOn(store, 'describePlace').mockRejectedValue(new StoreError('backend', 'gh api repos/example-org/team-docs failed (HTTP 502)'));
+      },
+      'Not checked',
+    ],
+  ])('checks the project again on Connect and start, and goes back to "Where it is kept" with the problem on its row when it %s', async (_case, meanwhile, badge) => {
+    const context = app();
+    const { store, starts, root } = context;
+    vi.spyOn(store, 'listProjects').mockResolvedValue([]);
+    await listed(context);
+    pick(root, 'example-org/team-docs');
+    await checked(root);
+    await walkTo(root, 'Review');
+
+    // A colleague connects it, or GitHub stops answering, while this review is open.
+    await meanwhile(store);
+    click(root, 'Connect and start');
+    await until(() => pageNow(root) === WHERE && root.querySelector('.rows .badge.busy') === null, 'the way back to the project');
+
+    expect(badges(projectRow(root, 'example-org/team-docs') as HTMLElement)).toEqual([badge]);
+    expect(buttonNamed(root, 'Next')?.disabled).toBe(true);
+    // Nothing of this member's is saved there: no idea as a source, and no agent.
+    expect(await store.listSources('example-org/team-docs').catch(() => [])).toEqual([]);
+    expect(starts).toEqual([]);
+  });
+
   it('finds a Grillo project in a picked one, offers Open it and Copy my idea text, and holds Next', async () => {
     const copied = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: copied } });
@@ -2459,5 +2493,36 @@ describe('project creation: GitHub is not connected', () => {
     click(root, 'Connect public project and start');
     await until(() => starts.length === 1, 'the grilling agent to start');
     expect((await store.listMembers(OPEN)).map(({ login }) => login)).toContain('ben-example');
+  });
+
+  it('says on the review that nobody is invited when the check made there, once connected again, gets no answer', async () => {
+    const steps = await atPeople(CONNECTED);
+    const { root, store, connect } = steps;
+    type(root, INVITE_LOGIN, 'ben-example');
+    click(root, 'Invite');
+    await until(() => text(inviteCard(root)).includes('Ben Example'), 'the listed name');
+    await walkTo(root, WHERE);
+    useExisting(root);
+    findByAddress(root, 'example-org/team-docs');
+    await checked(root);
+    await walkTo(root, 'Review');
+    await signOutOnReview(steps);
+
+    // Connected again, but GitHub does not answer the check of the project made on the review.
+    vi.spyOn(store, 'describePlace').mockRejectedValue(new StoreError('backend', 'gh api repos/example-org/team-docs failed (HTTP 502)'));
+    openStep(root, 'People');
+    connect(CONNECTED);
+    click(root, 'Back to review');
+    await until(() => pageNow(root) === 'Review' && card(root) === null && !whereRow(root).includes('Checking…'), 'the failed check');
+
+    expect(text(answersOf(root, 'People'))).toContain('To ask forBen Example (ben-example)');
+    expect(texts(answersOf(root, 'People').querySelectorAll('.note.warn'))).toEqual([
+      'Grillo could not check whether you may invite on example-org/team-docs, so nobody is invited. Grillo keeps the people to ask for with the project on this laptop.',
+    ]);
+    // Nothing is connected to a project that was never checked: the button leads back to it.
+    click(root, 'Connect and start');
+    await until(() => pageNow(root) === WHERE, 'the way back to the project');
+    expect(texts(projectRow(root, 'example-org/team-docs')?.querySelectorAll('.badge') ?? [])).toEqual(['Not checked']);
+    expect(steps.starts).toEqual([]);
   });
 });
