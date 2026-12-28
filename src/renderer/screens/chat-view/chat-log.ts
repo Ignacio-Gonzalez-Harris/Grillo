@@ -11,7 +11,7 @@ import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 
 /** The start of the error a message that cannot be read becomes. */
 export const UNREADABLE_MESSAGE = 'Grillo could not read a message from the agent';
-/** Raw lines kept per agent for the "show terminal" switch; older ones drop off, as a terminal's scrollback does. */
+/** Raw lines kept per agent for the technical log; older ones drop off, as a terminal's scrollback does. */
 export const MAX_RAW_LINES = 2000;
 
 export interface ChatLogListener {

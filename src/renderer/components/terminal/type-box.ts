@@ -9,10 +9,16 @@ export const STOP_HINT = 'Stop ends what the agent is doing now. It keeps what i
 
 export interface TypeBox {
   el: HTMLElement;
+  /** The text field, for a view that keeps text of its own in it (the chat view's held meeting words). */
+  input: HTMLTextAreaElement;
+  /** The button: Send, or Stop while the agent works. */
+  action: HTMLButtonElement;
   /** Replaces the text in the box, as the session feature does with the live transcript. */
   setValue(text: string): void;
   /** While the agent works the button reads Stop and stops it; otherwise it reads Send. Enter sends either way. */
   setWorking(working: boolean): void;
+  /** What the button reads while the agent does not work, such as "Reply to Support"; undefined gives "Send" back. */
+  setSendLabel(label: string | undefined): void;
   /** Says why the last Stop or message did nothing, under the box; an empty text takes it away. */
   say(text: string): void;
   /** Puts a message that was not sent back in the box and says why, unless the person has started another one. */
@@ -46,6 +52,7 @@ export function createTypeBox(options: TypeBoxOptions): TypeBox {
   note.setAttribute('role', 'status');
   note.hidden = true;
   let working = false;
+  let sendLabel = SEND;
 
   function send(): void {
     const text = input.value;
@@ -72,13 +79,19 @@ export function createTypeBox(options: TypeBoxOptions): TypeBox {
 
   return {
     el: element('div', ['terminal-box'], [element('form', ['msgbox'], [input, action]), hint, note]),
+    input,
+    action,
     setValue(text) {
       input.value = text;
+    },
+    setSendLabel(label) {
+      sendLabel = label ?? SEND;
+      if (!working) action.textContent = sendLabel;
     },
     setWorking(now) {
       if (now === working) return;
       working = now;
-      action.textContent = working ? STOP : SEND;
+      action.textContent = working ? STOP : sendLabel;
       action.classList.toggle('primary', !working);
       // A reason already said stays: a list that stopped a message still waits once the agent goes quiet on it.
       hint.textContent = working ? STOP_HINT : SEND_HINT;
