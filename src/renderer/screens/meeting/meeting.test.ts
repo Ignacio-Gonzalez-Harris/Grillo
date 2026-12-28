@@ -3349,6 +3349,29 @@ describe('meeting screen: who is here and the consent given stay one press away 
     expect(herePopover().querySelector('[role="alert"]')).toBeNull();
   });
 
+  it('a refused change followed by a tick made before the refusal came back: the later save carries both and goes through, so no refusal stays on show', async () => {
+    const harness = await app();
+    const { host, store, startMeeting } = harness;
+    benJoined(store);
+    await startMeeting();
+    let refuse: () => void = () => undefined;
+    vi.spyOn(host, 'setPresent').mockImplementationOnce(
+      () => new Promise<void>((_resolve, reject) => void (refuse = () => reject(new SessionError('store', 'A made-up refusal from the store.')))),
+    );
+
+    await click(barChip(HERE_TIP));
+    await flip(hereBox(BEN), true);
+    // Ada leaves while Ben's save still waits for the store.
+    await flip(hereBox(HOST), false);
+    refuse();
+    await settle();
+
+    expect(host.state()?.present).toEqual([BEN]);
+    expect(text(barChip(HERE_TIP))).toBe('Here: Ben');
+    expect([hereBox(HOST).checked, hereBox(BEN).checked]).toEqual([false, true]);
+    expect(herePopover().querySelector('[role="alert"]')).toBeNull();
+  });
+
   it.each([
     ['a private project', false, PRIVATE_SCRIPT, WHERE_IT_GOES],
     ['a public project', true, PUBLIC_SCRIPT, `${WHERE_IT_GOES} Because this project is public, anyone on the internet can read it.`],

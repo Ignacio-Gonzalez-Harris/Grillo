@@ -94,10 +94,14 @@ export function createBarChips(deps: BarChipsDeps): BarChips {
       );
   }
 
-  /** A save ended: the ticks show the meeting's own list again once the last change asked for is in. */
+  /**
+   * A save ended: the ticks show the meeting's own list again once the last change asked for is in. Saves end in the
+   * order they were asked for, so the last one to end says whether the meeting holds what was ticked: a refusal shows
+   * until a later save goes through, and only while none has.
+   */
   function settled(next: Login[], failed: string | null): void {
     if (pending === next) pending = null;
-    if (failed !== null) problem = failed;
+    problem = failed;
     draw();
   }
 
