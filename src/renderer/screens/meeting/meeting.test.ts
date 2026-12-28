@@ -487,6 +487,24 @@ describe('the meeting bar: its four looks', () => {
     sheet.remove();
   });
 
+  it('keeps every part that is not on show out of sight by the real stylesheets: the paste field, the sound test and the no-speech message', async () => {
+    const { startMeeting } = await app();
+    await startMeeting();
+    const sheets = ['meeting.css', 'get-ready/get-ready.css'].map((file) => {
+      const sheet = document.createElement('style');
+      sheet.textContent = readFileSync(resolve(__dirname, file), 'utf8');
+      document.head.append(sheet);
+      return sheet;
+    });
+    const shown = (selector: string) => getComputedStyle(livePage().querySelector(selector) as HTMLElement).display;
+
+    expect([shown('.paste-pane'), shown('.sound-test'), shown('.banner.warn[role="alert"]')]).toEqual(['none', 'none', 'none']);
+    await click(buttonNamed(answerRow(), PASTE_TRANSCRIPT));
+    expect(shown('.paste-pane')).not.toBe('none');
+    expect(getComputedStyle(buttonNamed(answerRow(), PASTE_TRANSCRIPT)).display).toBe('none');
+    sheets.forEach((sheet) => sheet.remove());
+  });
+
   it('"Start recording…" opens the steps at "Read aloud" while nobody ticked: nothing records before the tick, then "Start" records and the page comes back red', async () => {
     const harness = await app();
     const { grillo, host, captureCalls, modelAsked, startMeeting } = harness;
