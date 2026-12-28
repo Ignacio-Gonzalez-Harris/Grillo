@@ -1045,8 +1045,8 @@ Each agent has its own page: click its name on its chip in the agents row (see A
   logs a warning naming the variable. The choice applies to every agent tab until Grillo restarts.
 - **Messages from the screens are one chat message each.** The meeting's `record:` and `typed answer:`, own-time's
   "use it" and Done, and the meeting's control lines (`session:`, `mode:`, `present:`, `skip`, `jump`) each reach a chat agent as one
-  message. While the agent hears the meeting, the live transcript goes into the chat view's message box; how Use it
-  and the other control lines send that box is under Chat view, Hears the meeting, below.
+  message. While the agent hears the meeting, what was heard for the question takes the place of the chat view's
+  message box until "Record this answer"; see Chat view, Hears the meeting, below.
 - **Claude Code must be installed and on PATH.** Each agent is your own `claude`, started in the project folder
   (a terminal agent with no extra flags). Without it, starting an agent fails with "Claude Code was not found:
   there is no `claude` command on PATH".
@@ -1297,8 +1297,9 @@ label is in English.
   one pick: a click, Enter on the option, or the option's number key while an option has focus. The arrow keys only
   move between options, Tab reaches the group once, and a press, a double click or a held key sends the answer once:
   exactly the option's label, through Claude Code's own answer path, never as a key press. "Something else" lets you
-  type your own answer in the message box; Send then answers with it (transcript words the box holds go with that
-  answer and are no longer held), and the options stay off while it is on its way. Picking it with a key puts focus
+  write your own answer in the message box (in a meeting the box comes back in the place of what was heard); Send
+  then answers with exactly what you wrote (words heard stay held for "Record this answer"), and the options stay off
+  while it is on its way. Picking it with a key puts focus
   in the box, but that key's repeats while held neither type nor send there, even when another key held with it
   (such as Shift) is let go first: what the box holds goes only on a fresh Enter or Send. A pick with the mouse leaves
   the keys alone. A prompt with several questions,
@@ -1376,17 +1377,24 @@ label is in English.
   start-up line, then one JSON line per event, as Claude Code printed it) as plain text, read-only: a chat agent has
   no terminal to type into. **Copy log** puts the whole log on the clipboard; **Close** hides it and gives focus back
   to "⋯". Only the newest 2000 lines are kept, on screen as in memory.
-- **Hears the meeting:** while the session holds live transcript words for the agent, they are added to the end of
-  the message box as they are spoken. On a grilling agent the line "Use it sends what the message box shows, your edits included,
-  as one message…" shows under the box; other agents have no Use it, so they show no such line. The box stays yours
-  on every agent tab: edit it and press **Send** to send all of it as one message, and the words it showed are no
-  longer held (words spoken since stay held for the next message). On the meeting's grilling agent, **Use it**
-  sends exactly what the box shows, your edits included, with `record:` on its own last line, as one chat message;
-  then the box is empty and none of those words are held any more. Skip, jump and a typed answer empty the box and
-  send their own line alone; presence, session and mode lines go alone and leave the box as it is. Words spoken
-  after your last edit are added to the box and go with it. Line breaks between transcript slices show as spaces in
-  the box and are sent as line breaks. Turning "Hears the meeting" off keeps any held words in the box,
-  ready to send or delete; ending the session drops them (they stay in the transcript).
+- **Hears the meeting** (issue #352, prototype state meeting): while an agent hears a recorded meeting (only once
+  the host ticked consent), **Heard so far for this question** takes the place of the message box: each line the
+  session holds for this agent with the time it was heard, how long the talk is and how many lines ("0:42 of
+  conversation · 6 lines"), or "Nothing has been written down for this question yet." Each line is a field: correct a
+  wrongly heard word there, and keep typing as new words arrive (the line keeps the keyboard); the correction is saved
+  when you leave the line (and before an answer is recorded, so Record pressed straight after typing records it) and
+  replaces the heard line in the meeting's transcript, marked "corrected" on the Meeting page, as a correction made
+  there. **Record this answer** (the largest button; Ctrl+Enter anywhere in the chat view but a menu) is the Meeting
+  page's own: every held line, as corrected, with `record:` and the "Answer from" the Meeting page holds for this
+  agent, as one chat message, once; a double click, a held Enter or a held Ctrl+Enter sends nothing more. It is
+  blocked, with the Meeting page's reason under it, exactly when that page's button is (the meeting paused or
+  stopped, Grillo behind, the agent writing down an answer, an answer shown back until the next question), and off
+  while nothing is held. A refusal says "The answer was not recorded: …" and keeps the lines; a refused correction
+  says "The correction was not saved: …", keeps what you typed and records nothing. After recording the list empties
+  and new words start a fresh one. **Or type the answer** brings the message box back, with the keyboard in it, and
+  keeps the heard lines held; **Back to what was heard**, under the box, shows them again. Send then sends only what
+  you wrote. Words heard are never sent as an answer without a press of Record this answer. Turning "Hears the
+  meeting" off keeps the held lines; ending the meeting drops them (they stay in the transcript).
 
 ### Agent chat protocol (release 2)
 
@@ -1394,10 +1402,10 @@ The chat view's engine, and what every agent tab runs on under the chat runtime.
 tab's id, since the tab and its chat agent share it; `agents:stop` ends a tab and takes it off the tab bar, while
 `agent-chat:stop` only ends its Claude Code and reports the end on `agent-chat:exited` with no exit code, so the tab
 stays listed as stopped (exit code -1), as after any other end. While a chat agent hears the meeting and the session holds transcript words for it, main sends them on `session:held` (`''` once sent);
-`session:sendBox` sends the message box with the held words it showed, so they are never sent twice;
-`session:editBox` keeps a grilling agent's box as the member edits it, so a meeting control sends what the box shows
-(`session:held` then carries `sent: true` and the view empties the box); `session:releaseHeld` forgets the box when
-an answer took it.
+the chat view then reads their places and times with `session:heardForQuestion` (the last lines of it are the ones
+held) and records them with `session:recordAnswer`. A grilling agent's Send goes through `session:sendBox` with no
+held words, in line with its recorded answers. `session:editBox` and `session:releaseHeld` are no longer called by
+the chat view, whose box no longer shows held words.
 
 - **A chat agent is your own `claude` with no terminal**, started in the project folder with fixed flags:
   `claude -p --input-format stream-json --output-format stream-json --verbose --permission-prompt-tool stdio

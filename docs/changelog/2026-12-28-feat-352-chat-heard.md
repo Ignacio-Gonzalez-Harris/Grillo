@@ -1,0 +1,1 @@
+In a meeting the chat view shows what was heard for the question in place of the message box, with corrections and one big "Record this answer" that is the Meeting page's own, so "Use it" is gone and heard words are never sent without a press.

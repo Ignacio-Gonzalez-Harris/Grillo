@@ -15,8 +15,8 @@
  * it is started again. An interview agent's "⋯" menu also opens the answering form.
  *
  * Everything goes through the agent chat protocol's channels (`agent-chat:*`) with the tab's id, which the chat
- * agent shares. While the session holds live transcript words for an agent that hears the meeting, the box shows
- * them and the meeting's "Use it" sends them (the session holds them in main and sends them as one message).
+ * agent shares. While the agent hears a recorded meeting, what was heard for the question takes the place of the
+ * message box, with "Record this answer" (issue #352, `heard-area.ts`); "Or type the answer" brings the box back.
  */
 import './chat-view.css';
 import {
@@ -45,6 +45,7 @@ import type { MountedPanel, TabPanel, TabPanelContext } from '../agent-tab/tab-p
 import { OWN_TIME_SCREEN } from '../own-time/agent-panel';
 import { ownTimeAgents, type OwnTimeAgents } from '../own-time/agents';
 import { el } from '../own-time/view';
+import { meetingController, type MeetingController } from '../meeting/meeting-controller';
 import { renderPrdMarkdown } from '../prd/render';
 import {
   ANSWER_IN_A_FORM,
@@ -79,6 +80,7 @@ import {
 } from './cannot-go-on';
 import { followChatCards, sendLabelOf } from './chat-cards';
 import { appChatLog, MAX_RAW_LINES, type ChatLog } from './chat-log';
+import { createHeardArea, type HeardArea } from './heard-area';
 import { AGENT_STOPPED, permissionCard, type PermissionCard, type PermissionRequest } from './permission-card';
 import {
   ANSWER_HINT,
@@ -102,8 +104,6 @@ import {
 
 /** Above the built-in terminal (priority 0), so every chat agent's tab shows the chat view. */
 export const CHAT_VIEW_PRIORITY = 10;
-export const USE_IT_SENDS_THE_BOX =
-  "Use it sends what the message box shows, your edits included, as one message; the agent distils the answer and keeps the whole talk as the question's discussion.";
 /** The line a turn the member stopped ends with, in place of an error: the stop was theirs. */
 export const STOPPED_STEP = 'You stopped this step. Write to the agent to go on.';
 /** The "⋯" menu (prototype screen-chat-view, state agent-menu). */
@@ -123,7 +123,7 @@ export const WAITS_FOR_PERMISSION = 'It asks your permission for one step.';
 export const WAITS_FOR_MESSAGE = 'It waits for your message: write it below.';
 /** The support agent's kind in words (prototype screen-support-agent-tab). */
 const SUPPORT = 'Support';
-const OWN_ANSWER_PLACEHOLDER = 'Type your own answer, then Send…';
+const OWN_ANSWER_PLACEHOLDER = 'Write your own answer, then Send…';
 const MEMBER = 'You';
 /** The working bubble's words while no step says what it does. */
 const WORKING = 'Working…';
@@ -134,7 +134,6 @@ const OPTION_NUMBER = /^[1-9]$/;
 const QUESTION_WITHDRAWN = 'The agent withdrew this question.';
 /** The separator of several picks for one question, as Claude Code's own question prompt joins them. */
 const PICK_SEPARATOR = ', ';
-const LINE_BREAKS = /\r?\n/g;
 /** The messages after which the agent's turn runs on: Grillo wrote to it, or it said something. */
 const TURN_RUNS: ReadonlySet<ChatMessage['type']> = new Set(['user', 'init', 'assistant', 'working']);
 /** The messages that end the agent's turn. */
@@ -155,6 +154,8 @@ export interface ChatViewOptions {
   terminal?: TabPanel;
   /** Which ticket an interview agent answers; the answering screens' own record by default. */
   answering?: Pick<OwnTimeAgents, 'ticketOf'>;
+  /** The meeting the agent may hear; the window's own meeting controller by default. */
+  meeting?: MeetingController;
 }
 
 function messageOf(error: unknown): string {
@@ -232,6 +233,7 @@ function mountChatView(
   { agent, grillo, shell }: TabPanelContext,
   log: ChatLog,
   answering: Pick<OwnTimeAgents, 'ticketOf'>,
+  meeting: MeetingController,
 ): MountedPanel {
   const name = agentName(agent);
   const stops: Unsubscribe[] = [];
@@ -253,8 +255,7 @@ function mountChatView(
   // The message box of the terminal view: Send, or Stop while a step runs.
   const typeBox = createTypeBox({ onSend: (value) => void sendBox(value), onStop: () => void stopStep() });
   const { input, action: send } = typeBox;
-  const hint = el('p', 'chat-hint small muted', [USE_IT_SENDS_THE_BOX]);
-  hint.hidden = true;
+
   // Why the box is off while the agent cannot go on, in words (prototype screen-chat-view, agent-stopped).
   const boxReason = el('p', 'reason');
   boxReason.id = `chat-box-reason-${mountCount}`;
@@ -277,7 +278,7 @@ function mountChatView(
   technicalLog.setAttribute('aria-labelledby', logTitleId);
   technicalLog.hidden = true;
 
-  root.append(el('div', 'chat-view', [el('div', 'card chat', [head, msgs, typeBox.el, boxReason, hint]), technicalLog]));
+  root.append(el('div', 'chat-view', [el('div', 'card chat', [head, msgs, typeBox.el, boxReason]), technicalLog]));
 
   const logShown = (): boolean => technicalLog.hidden !== true;
 
@@ -406,8 +407,9 @@ function mountChatView(
     boxReason.hidden = blocked === undefined;
     input.setAttribute('aria-describedby', blocked === undefined ? describedBy.input : `${describedBy.input} ${boxReason.id}`.trim());
     send.setAttribute('aria-describedby', blocked === undefined ? describedBy.send : `${describedBy.send} ${boxReason.id}`.trim());
-    // While the held words' Use it is the main action, Send is not.
-    send.classList.toggle('primary', !stepRuns && hint.hidden === true && blocked === undefined);
+    send.classList.toggle('primary', !stepRuns && blocked === undefined);
+    // What was heard in a meeting stands in the box's place until the member chooses to type.
+    typeBox.el.hidden = heard.shown();
     drawWorking(stepRuns);
     wakeAtReset();
   }
@@ -435,6 +437,7 @@ function mountChatView(
 
   function draw(): void {
     drawHead();
+    heard.draw();
     drawBox();
   }
 
@@ -465,6 +468,21 @@ function mountChatView(
   let restartPressed = false;
   /** The agent was started again from its card: the box takes the focus once it is drawn open. */
   let focusBoxOnDraw = false;
+
+  // What was heard in a meeting, in the box's place (issue #352); it guards the box with the keys followed below.
+  const heard: HeardArea = createHeardArea({
+    agentId: agent.id,
+    grillo,
+    controller: meeting,
+    keys: root,
+    box: input,
+    available: () => boxBlocked() === undefined,
+    focusBox: () => focusBoxGuarded(),
+    changed: () => drawBox(),
+  });
+  // Never shown with the box's own reason: the area shows only while the box could be written to.
+  boxReason.after(heard.el);
+  typeBox.el.append(heard.back);
 
   stops.push(
     shell.onAgentTabs((list) => {
@@ -666,6 +684,13 @@ function mountChatView(
     },
     true,
   );
+
+  /** Gives the message box the keyboard: a key down now (it moved the focus) must not type or send there. */
+  function focusBoxGuarded(): void {
+    keysDown.forEach((key) => keysOfThePick.add(key));
+    input.focus();
+  }
+
   /** How to take away the buttons of each question and permission shown, should Claude Code withdraw it. */
   const withdrawals = new Map<string, () => void>();
   /** How to take away the buttons of each question and permission still waiting, should the agent stop. */
@@ -798,9 +823,10 @@ function mountChatView(
             dropped: () => check([]),
           };
           input.placeholder = OWN_ANSWER_PLACEHOLDER;
-          // The key that picked it may still be down: its repeats must not type or send in the box.
-          keysDown.forEach((key) => keysOfThePick.add(key));
-          input.focus();
+          // The answer is typed in the box, which comes back in the place of what was heard; the heard words stay
+          // held. The key that picked it may still be down: its repeats must not type or send in the box.
+          if (heard.shown()) heard.typeInstead();
+          else focusBoxGuarded();
         });
         choices.push(own);
       }
@@ -961,7 +987,8 @@ function mountChatView(
             ' You can also ',
             textLink(WRITE_NOW, () => {
               writeAnyway = true;
-              drawBox();
+              // The whole view: in a meeting, what was heard may now take the box's place.
+              draw();
               input.focus();
             }),
             '.',
@@ -1174,113 +1201,46 @@ function mountChatView(
     }),
   );
 
-  /**
-   * The live transcript words the session holds for this agent, as last put into the box. The box stays the
-   * member's: new words are added to the end of whatever it holds, and Send sends all of it as one message.
-   */
-  let shownHeld = '';
-  const shownText = (words: string) => words.replace(LINE_BREAKS, ' ').trim();
+  /** A grilling agent's messages go through the session, in line with the answers recorded for it. */
+  const throughSession = agent.kind === 'grilling';
+  const session = createSessionClient(grillo);
   const joined = (...parts: string[]) => parts.filter((part) => part !== '').join(' ');
 
-  /** Only a grilling agent's tab has the meeting's Use it, so only there does the box say what Use it sends. */
-  const hasUseIt = agent.kind === 'grilling';
-
-  function setShownHeld(words: string): void {
-    shownHeld = words;
-    hint.hidden = words === '' || !hasUseIt;
-    drawBox();
-  }
-
-  function hold(words: string): void {
-    if (words.startsWith(shownHeld)) {
-      input.value = joined(input.value, shownText(words.slice(shownHeld.length)));
-    } else {
-      // The held words went out another way (the meeting's Use it): they leave the box, the member's text stays.
-      input.value = joined(input.value.replace(shownText(shownHeld), '').trim(), shownText(words));
-    }
-    setShownHeld(words);
-  }
-
-  /** A protocol message (Use it, skip, …) took what the box showed: on a grilling tab that is the whole box. */
-  function boxSent(): void {
-    if (!hasUseIt) {
-      hold('');
-      return;
-    }
-    input.value = '';
-    setShownHeld('');
-    // An edit reported while the message was on its way described a box that has gone: the box is empty now.
-    reportEdit();
-  }
-
-  stops.push(
-    grillo.on('session:held', (payload: unknown) => {
-      const { agentId, text: words, sent } = (payload ?? {}) as { agentId?: unknown; text?: unknown; sent?: unknown };
-      if (agentId !== agent.id || typeof words !== 'string') return;
-      if (sent === true) boxSent();
-      else hold(words);
-    }),
-  );
-
-  const session = createSessionClient(grillo);
-
-  /** On a grilling tab the session keeps the box as the member edits it, so Use it sends what the box shows. */
-  function reportEdit(): void {
-    if (!hasUseIt) return;
-    session.editBox(agent.id, input.value, shownHeld).catch((error: unknown) => {
-      console.warn(`Grillo could not keep agent ${agent.id}'s message box for Use it.`, error);
-    });
-  }
-  input.addEventListener('input', reportEdit);
-
-  /** Sends the box through the session when it holds transcript words, so they are never held and sent again. */
-  async function sendWithHeld(value: string, shown: string): Promise<ChatActionResult> {
+  /**
+   * Sends one message through the session, after whatever it is still sending to the agent. The box holds only what
+   * the member wrote: words heard in a meeting stay held until "Record this answer" (`heard-area.ts`).
+   */
+  async function sendThroughSession(value: string): Promise<ChatActionResult> {
     try {
-      await session.sendBox(agent.id, value, shown);
+      await session.sendBox(agent.id, value, '');
       return { ok: true };
     } catch (error) {
       return { ok: false, reason: messageOf(error) };
     }
   }
 
-  async function releaseHeld(shown: string): Promise<void> {
-    try {
-      await session.releaseHeld(agent.id, shown);
-    } catch (error) {
-      console.warn(`Grillo could not release the transcript words held for agent ${agent.id}.`, error);
-    }
-  }
-
-  /** Sends what the box held; the box has already emptied, so words spoken meanwhile land in an empty box. */
+  /** Sends what the box held; the box has already emptied, so the member can write the next message meanwhile. */
   async function sendBox(value: string): Promise<void> {
     if (value.trim() === '') {
       input.value = value;
       return;
     }
     const target = ownAnswer;
-    const shown = shownHeld;
-    setShownHeld('');
     sending = true;
     // What the member writes is theirs, never a start-up line.
     startLineDue = false;
     drawBox();
     // While a typed answer is on its way, the question's options send nothing.
     target?.sending();
-    // An answer made from held words takes them: the meeting's Use it must not send them again.
-    // The session must forget the box (held words, the member's edit) that went out here, or Use it sends it again.
-    const sessionKnowsTheBox = hasUseIt || shown !== '';
-    if (target && sessionKnowsTheBox) await releaseHeld(shown);
     const result = target
       ? await act(() => grillo.invoke('agent-chat:answer', { id: target.id, option: value }))
-      : sessionKnowsTheBox
-        ? await sendWithHeld(value, shown)
+      : throughSession
+        ? await sendThroughSession(value)
         : await act(() => grillo.invoke('agent-chat:send', { id: agent.id, text: value }));
     sending = false;
     drawBox();
     if (!result.ok) {
       input.value = joined(value, input.value);
-      // The session forgot the box when it went out; it shows text again, which Use it must send.
-      reportEdit();
       if (target) target.failed(result.reason);
       else show(errorNote(`Not sent: ${result.reason}`));
       return;
@@ -1301,13 +1261,13 @@ function mountChatView(
     },
     setInput(value) {
       input.value = value;
-      reportEdit();
     },
     endNote: () => failure,
     // The view itself says that the agent stopped, under the conversation it keeps until the agent is closed.
     showsEnd: true,
     dispose() {
       clearTimeout(pauseTimer);
+      heard.dispose();
       stops.forEach((stop) => stop());
       log.forget(agent.id);
     },
@@ -1319,13 +1279,14 @@ export function chatViewPanel(options: ChatViewOptions = {}): TabPanel {
   const terminal = options.terminal ?? terminalPanel();
   const logFor = options.log ?? appChatLog;
   const answering = options.answering ?? ownTimeAgents;
+  const meeting = options.meeting ?? meetingController;
   return {
     kinds: 'all',
     slot: 'body',
     priority: CHAT_VIEW_PRIORITY,
     mount(el, context) {
       if (context.agent.runtime !== 'chat') return terminal.mount(el, context);
-      return mountChatView(el, context, logFor(context.grillo), answering);
+      return mountChatView(el, context, logFor(context.grillo), answering, meeting);
     },
   };
 }

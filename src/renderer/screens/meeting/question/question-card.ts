@@ -19,6 +19,7 @@ import type { AgentReport, AtHand, LivePageMemory } from '../meeting-controller'
 import { heardRows, questionTalk, talkWords } from '../live/heard-panel';
 import { clockText } from '../live/times';
 import { createAnswerBack, type AnswerStore } from './answer-back';
+import { answerFromOf } from './heard-answer';
 import { createPastePane } from './paste-pane';
 import {
   ANSWER_FROM,
@@ -204,10 +205,7 @@ export function createQuestionCard(deps: QuestionCardDeps): QuestionCard {
   let drawnFailed = '';
   let drawnWriting = '';
 
-  const answerFrom = (): Login[] => {
-    const login = shown?.memory.answerFrom ?? null;
-    return login !== null && shown?.state.present.includes(login) ? [login] : [];
-  };
+  const answerFrom = (): Login[] => (shown === null ? [] : answerFromOf(shown.memory, shown.state));
 
   function talkOf(view: QuestionCardView) {
     return questionTalk(heardRows(view.state, view.atHand?.asked ?? null, false));
