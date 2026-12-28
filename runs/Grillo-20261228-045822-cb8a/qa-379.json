@@ -1,0 +1,13 @@
+{
+  "run_id": "Grillo-20261228-045822-cb8a",
+  "issue": 379,
+  "title": "A comment by a GitHub App or a company-managed account no longer makes Grillo refuse a ticket or a list",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 452,
+  "merged_at": "2026-12-28T05:20:29Z",
+  "merge_commit": "decbd3210d4aa0f3e7e27a8b864e1dcbeb557856",
+  "seam": "src/main/store/github/issues/",
+  "story": "When a GitHub App (an account named like example-app[bot]) had commented on a ticket, the map or a pull request, Grillo refused to read that ticket, and the Tickets screen could fail to open. Now such comments are read and left out: they never count as an answer, never show up as a comment waiting to be turned into one, and never mark a ticket as damaged, in private projects too. A company-managed login with an underscore counts like any other member.",
+  "checks": [],
+  "no_qa_reason": "The change is inside the store's comment reader. Testing it by hand needs a real GitHub App commenting on a real repository, and QA must never write to real GitHub. Every case is covered on the made-up GitHub."
+}
