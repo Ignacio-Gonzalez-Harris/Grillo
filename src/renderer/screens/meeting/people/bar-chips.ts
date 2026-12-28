@@ -24,6 +24,12 @@ export const CONSENT_TIP = 'Show the line that was read aloud';
 export const CONSENT_TITLE = 'Consent';
 export const DONE = 'Done';
 
+/** The page's line for a change of who is here that did not go through while the pop-over was closed. */
+export function refusedWords(reason: string): string {
+  const said = /[.!?]$/.test(reason.trim()) ? reason.trim() : `${reason.trim()}.`;
+  return `The last change to who is here did not go through: ${said} The “Here” chip shows who the meeting holds; open it to try again.`;
+}
+
 /** "Who is here (3 of 4)": the pop-over's title. */
 export function hereTitle(members: readonly Member[], present: readonly Login[]): string {
   return `Who is here (${tickedCount(members, present)} of ${members.length})`;
@@ -42,6 +48,8 @@ export interface BarChipsView {
 export interface BarChipsDeps {
   /** Saves who is here to the meeting and tells the meeting agents. */
   savePresent(next: Login[]): Promise<void>;
+  /** What `refusal()` gives has changed: the page draws its notes again. */
+  refusalChanged(): void;
 }
 
 export interface BarChips {
@@ -49,6 +57,11 @@ export interface BarChips {
   update(view: BarChipsView): void;
   /** Opens the "Here" pop-over, as its chip does; focus goes back to the chip when it closes. */
   openHere(): void;
+  /**
+   * The last change to who is here that the meeting refused, for the page to say under the bar while the pop-over is
+   * closed (`refusedWords`); null while the pop-over is open, which says it itself, or once a later save went through.
+   */
+  refusal(): string | null;
   dispose(): void;
 }
 
@@ -83,26 +96,29 @@ export function createBarChips(deps: BarChipsDeps): BarChips {
   function tick(login: Login, on: boolean): void {
     if (view === null) return;
     const next = presentAfter(view.members, presentNow(), login, on);
+    const meeting = view.state.id;
     pending = next;
     problem = null;
     draw();
     saving = saving
       .then(() => deps.savePresent(next))
       .then(
-        () => settled(next, null),
-        (error: unknown) => settled(next, messageOf(error)),
+        () => settled(meeting, next, null),
+        (error: unknown) => settled(meeting, next, messageOf(error)),
       );
   }
 
   /**
    * A save ended: the ticks show the meeting's own list again once the last change asked for is in. Saves end in the
    * order they were asked for, so the last one to end says whether the meeting holds what was ticked: a refusal shows
-   * until a later save goes through, and only while none has.
+   * until a later save goes through, and only while none has. A save for a meeting that has since ended says nothing.
    */
-  function settled(next: Login[], failed: string | null): void {
+  function settled(meeting: string, next: Login[], failed: string | null): void {
+    if (disposed || view?.state.id !== meeting) return;
     if (pending === next) pending = null;
     problem = failed;
     draw();
+    deps.refusalChanged();
   }
 
   function drawRows(current: BarChipsView, present: readonly Login[]): void {
@@ -160,10 +176,19 @@ export function createBarChips(deps: BarChipsDeps): BarChips {
     // Focus goes back to the chip, whichever way the pop-over was opened.
     hereChip.focus();
     rowsFor = '';
-    problem = null;
+    // A refusal kept from before is said here again, in place of under the bar.
     const present = presentNow();
     drawHere(view, present);
-    here = openPopover(hereChip, { title: hereTitle(view.members, present), wide: true, body: [hereBody], onClose: () => (here = null) });
+    here = openPopover(hereChip, {
+      title: hereTitle(view.members, present),
+      wide: true,
+      body: [hereBody],
+      onClose: () => {
+        here = null;
+        if (problem !== null && !disposed) deps.refusalChanged();
+      },
+    });
+    if (problem !== null) deps.refusalChanged();
   }
 
   /** The chip opens its pop-over, and a second press closes it. */
@@ -192,10 +217,17 @@ export function createBarChips(deps: BarChipsDeps): BarChips {
   return {
     el: root,
     update(next) {
+      // Each meeting starts with the meeting's own list and no refusal left from another.
+      if (view !== null && view.state.id !== next.state.id) {
+        pending = null;
+        problem = null;
+        rowsFor = '';
+      }
       view = next;
       draw();
     },
     openHere,
+    refusal: () => (here?.isOpen() || problem === null ? null : problem),
     dispose() {
       disposed = true;
       here?.close();

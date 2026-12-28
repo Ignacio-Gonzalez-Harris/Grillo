@@ -60,7 +60,7 @@ import {
   RESUME,
   SHOW_WHOLE_SO_FAR,
 } from './live/meeting-bar';
-import { CONSENT_TIP, CONSENT_TITLE, DONE, HERE_TIP } from './people/bar-chips';
+import { CONSENT_TIP, CONSENT_TITLE, DONE, HERE_TIP, refusedWords } from './people/bar-chips';
 import {
   ALL_ANSWERED,
   CHANGE_WHO,
@@ -3338,6 +3338,8 @@ describe('meeting screen: who is here and the consent given stay one press away 
     await flip(hereBox(BEN), true);
 
     expect(text(herePopover().querySelector('[role="alert"]'))).toBe('A made-up refusal from the store.');
+    // Said where the host is looking, once: not on the page under the open pop-over as well.
+    expect(liveNote('err')).toBeNull();
     expect(hereBox(BEN).checked).toBe(false);
     expect(text(barChip(HERE_TIP))).toBe('Here: Ada');
     expect(host.state()?.present).toEqual([HOST]);
@@ -3369,6 +3371,63 @@ describe('meeting screen: who is here and the consent given stay one press away 
     expect(host.state()?.present).toEqual([BEN]);
     expect(text(barChip(HERE_TIP))).toBe('Here: Ben');
     expect([hereBox(HOST).checked, hereBox(BEN).checked]).toEqual([false, true]);
+    expect(herePopover().querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('a refusal that comes back after "Done" shows on the page under the bar, and in the pop-over when it opens again, until the next save goes through; a new meeting starts without it', async () => {
+    const harness = await app();
+    const { host, store, startMeeting } = harness;
+    benJoined(store);
+    await startMeeting();
+    let refuse: () => void = () => undefined;
+    vi.spyOn(host, 'setPresent').mockImplementationOnce(
+      () => new Promise<void>((_resolve, reject) => void (refuse = () => reject(new SessionError('store', 'A made-up refusal from the store.')))),
+    );
+    const said = refusedWords('A made-up refusal from the store.');
+
+    await click(barChip(HERE_TIP));
+    await flip(hereBox(BEN), true);
+    await click(buttonNamed(herePopover(), DONE));
+    expect(text(barChip(HERE_TIP))).toBe('Here: Ada, Ben');
+    refuse();
+    await settle();
+
+    expect(chipPopover(HERE_TIP)).toBeNull();
+    expect(text(barChip(HERE_TIP))).toBe('Here: Ada');
+    expect(text(liveNote('err'))).toBe(said);
+    // Other work on the page does not take it away.
+    await click(buttonNamed(liveBar(), MORE));
+    await escape(moreItem(SHOW_WHOLE_SO_FAR));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(text(liveNote('err'))).toBe(said);
+
+    // Opened again, the pop-over says it, once: not on the page as well.
+    await click(barChip(HERE_TIP));
+    expect(text(herePopover().querySelector('[role="alert"]'))).toBe('A made-up refusal from the store.');
+    expect(liveNote('err')).toBeNull();
+    await click(buttonNamed(herePopover(), DONE));
+    expect(text(liveNote('err'))).toBe(said);
+
+    // The next save goes through: it is gone everywhere.
+    await click(barChip(HERE_TIP));
+    await flip(hereBox(BEN), true);
+    expect(host.state()?.present).toEqual([HOST, BEN]);
+    expect(herePopover().querySelector('[role="alert"]')).toBeNull();
+    await click(buttonNamed(herePopover(), DONE));
+    expect(liveNote('err')).toBeNull();
+
+    // A refusal left from one meeting never shows in the next.
+    vi.spyOn(host, 'setPresent').mockRejectedValueOnce(new SessionError('store', 'A made-up refusal from the store.'));
+    await click(barChip(HERE_TIP));
+    await flip(hereBox(BEN), false);
+    await click(buttonNamed(herePopover(), DONE));
+    expect(text(liveNote('err'))).toBe(said);
+    await click(buttonNamed(liveBar(), END_MEETING));
+    await click(buttonNamed(document.querySelector<HTMLElement>('.modal') as HTMLElement, END_MEETING));
+    expect(host.state()).toBeNull();
+    await startMeeting();
+    expect(liveNote('err')).toBeNull();
+    await click(barChip(HERE_TIP));
     expect(herePopover().querySelector('[role="alert"]')).toBeNull();
   });
 

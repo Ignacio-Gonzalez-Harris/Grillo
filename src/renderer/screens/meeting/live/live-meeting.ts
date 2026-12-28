@@ -29,7 +29,7 @@ import { sendUseIt } from '../../own-time/agents';
 import { HEARD_LEVEL, LEVEL_BARS } from '../get-ready/get-ready-view';
 import { beginGetReady } from '../get-ready/progress';
 import type { Steps } from '../get-ready/steps';
-import { createBarChips } from '../people/bar-chips';
+import { createBarChips, refusedWords } from '../people/bar-chips';
 import { savePresent } from '../people/who-is-here';
 import { startMeetingAgent } from '../meeting-agents';
 import type { LivePageMemory, MeetingController } from '../meeting-controller';
@@ -155,6 +155,7 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     savePresent: async (next) => {
       if (facts !== null) await savePresent(session, controller, facts.project, next);
     },
+    refusalChanged: () => draw(),
   });
   const bar = createMeetingBar({
     controller,
@@ -582,7 +583,12 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     noSpeechBanner.hidden = !noSpeech;
     noSpeechWords.replaceChildren(el('strong', '', [NO_SPEECH]), ` ${NO_SPEECH_ADVICE[state.source]}`);
     soundTest.hidden = !noSpeech || !testing;
-    notes.replaceChildren(...(message === null ? [] : [note(message.text, message.error ? 'err' : 'ok')]));
+    // A refused change to who is here stays under the bar until a later save goes through, whatever else the page says.
+    const refused = chips.refusal();
+    notes.replaceChildren(
+      ...(refused === null ? [] : [note(refusedWords(refused), 'err')]),
+      ...(message === null ? [] : [note(message.text, message.error ? 'err' : 'ok')]),
+    );
     const declared = [...new Set(facts.members.flatMap((member) => member.domains))];
     const running = runningAgents();
     // Each agent's wait for its answer ends at its own report, whichever agent the page shows.

@@ -1614,7 +1614,9 @@ any corrections.
     "Who is here (3 of 4)" with the ticks of the get-ready step: invited members cannot be ticked, and the counts of
     the tickets that fit follow each tick. A tick or an untick is saved to the meeting at once and typed as
     `present: …` into every meeting agent already told the meeting; the agent goes by it from its next ticket. A save
-    the meeting refuses says why in the pop-over, and the ticks show the list the meeting holds. Ticking someone after
+    the meeting refuses says why in the pop-over, and the ticks show the list the meeting holds. A refusal that comes
+    back after the pop-over closed shows under the bar instead ("The last change to who is here did not go through:
+    …"), and in the pop-over when it opens again, until a later save goes through; a new meeting starts without it. Ticking someone after
     consent asks nothing and stores nothing about consent. **Done** or Esc closes it, and focus goes back to the chip.
   - **Consent** opens a pop-over that only shows: who ticked and when, the line read aloud for this project (with the
     public addition on a public project), and where sound and text go. Nothing in it changes consent; there is no
