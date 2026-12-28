@@ -64,6 +64,8 @@ const HISTORY_TIMELINE_PAGES = 10;
 const MEMBERS_FILE = '.grillo/members.json';
 /** GitHub's name for an account that no longer exists. */
 const GHOST = 'ghost';
+/** What GitHub puts after the name of a GitHub App's own account. */
+const APP_SUFFIX = '[bot]';
 const HTTP_STATUS = /\(HTTP (\d{3})\)/;
 const NOT_FOUND = 404;
 const GONE = 410;
@@ -202,19 +204,44 @@ export function parseIssue(value: unknown): IssueData {
 
 const parseIssues = (value: unknown): IssueData[] => list(value, 'issues').map(parseIssue);
 
-export function parseRawComment(value: unknown): RawComment {
+/**
+ * A GitHub App's own account, as GitHub names it: a name as GitHub lists it, then `[bot]` (`example-app[bot]`). It is
+ * no login: never a member, an assignee or anyone Grillo writes to or names.
+ */
+function isAppName(value: unknown): boolean {
+  return typeof value === 'string' && value.endsWith(APP_SUFFIX) && isListedLogin(value.slice(0, -APP_SUFFIX.length));
+}
+
+/**
+ * A comment as GitHub lists it, every field checked; null for one a GitHub App wrote, which is checked the same way
+ * and then left out: an App is never a member, so its comment never counts, in a private repository too
+ * (docs/store-layout.md, "Comments by a GitHub App"). Any other author that is no GitHub login is refused.
+ */
+function parseListedComment(value: unknown): RawComment | null {
   const comment = object(value, 'a comment');
   const user = comment.user === null || comment.user === undefined ? null : object(comment.user, 'the comment author');
-  return {
+  const read = {
     id: String(positiveInteger(comment.id, 'the comment id')),
     body: comment.body === null || comment.body === undefined ? '' : text(comment.body, 'the comment body'),
-    author: user === null ? GHOST : login(user.login, 'the comment author'),
     createdAt: text(comment.created_at, 'the comment date'),
     association: typeof comment.author_association === 'string' ? comment.author_association : null,
   };
+  if (user !== null && isAppName(user.login)) {
+    return null;
+  }
+  return { ...read, author: user === null ? GHOST : login(user.login, 'the comment author') };
 }
 
-const parseComments = (value: unknown): RawComment[] => list(value, 'comments').map(parseRawComment);
+/** A comment the signed-in member just wrote: its author is always a GitHub login. */
+export function parseRawComment(value: unknown): RawComment {
+  const comment = parseListedComment(value);
+  if (comment === null) {
+    throw new Error('expected the comment author to be a GitHub login');
+  }
+  return comment;
+}
+
+const parseComments = (value: unknown): RawComment[] => list(value, 'comments').flatMap((entry) => parseListedComment(entry) ?? []);
 
 /** A comment of the repository-wide listing, with the number of the issue it is on. */
 export interface RepositoryComment extends RawComment {
@@ -224,13 +251,14 @@ export interface RepositoryComment extends RawComment {
 const ISSUE_URL_NUMBER = /\/issues\/([1-9]\d*)$/;
 
 function parseRepositoryComments(value: unknown): RepositoryComment[] {
-  return list(value, 'comments').map((entry) => {
+  return list(value, 'comments').flatMap((entry) => {
     const issueUrl = object(entry, 'a comment').issue_url;
     const number = typeof issueUrl === 'string' ? ISSUE_URL_NUMBER.exec(issueUrl)?.[1] : undefined;
     if (number === undefined) {
       throw new Error('expected every comment to name its issue');
     }
-    return { ...parseRawComment(entry), issue: Number(number) };
+    const comment = parseListedComment(entry);
+    return comment === null ? [] : [{ ...comment, issue: Number(number) }];
   });
 }
 

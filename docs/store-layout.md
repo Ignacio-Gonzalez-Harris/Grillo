@@ -452,6 +452,17 @@ comment read in a shipped skill). Which command to run is still the agent's to f
 another `gh` command of its own, and PRD section 8, Risks, names what else can reach it. An outsider's issue is no ticket:
 GitHub drops the labels of someone with no push access, and Grillo reads only labelled issues.
 
+### Comments by a GitHub App
+
+A GitHub App comments under its own account, which GitHub names `<name>[bot]` (as in `example-app[bot]`); a
+company-managed account's login carries an underscore (`ben_example`) and is a login like any other. The store reads an
+App's comment, checks it like every comment, and then leaves it out, **in a private repository too** and whatever its
+`author_association` says: an App is never a member, so its comment is no answer, discussion, decision, tags-by-hand
+marker, can't-answer note, question options or plain comment waiting to be turned into an answer, and it never makes a
+ticket or a list refuse. Its name is never kept, shown or written anywhere. An author that is neither a GitHub login, an
+App's name (a name as GitHub lists it, then `[bot]`) nor missing (an account that no longer exists, read as `ghost`)
+still refuses the read, as any comment of the wrong shape does.
+
 ## Tags set by hand
 
 A tagging round (`/grillo-tagging`) gives every open ticket its domain labels, and is run again as members
