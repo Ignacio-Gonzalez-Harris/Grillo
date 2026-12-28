@@ -126,8 +126,8 @@ export interface CannotGoOnCardOptions {
   wayOn?: CardWayOn;
   /** Claude Code's own last lines, or the failed step: shown only once "Technical details" is opened. */
   details: string;
-  /** The Copy button under the details. */
-  copy: HTMLElement;
+  /** Makes the Copy button under the details; it copies the details as they read when pressed. */
+  copy(details: () => string): HTMLElement;
 }
 
 export interface CannotGoOnCard {
@@ -136,6 +136,8 @@ export interface CannotGoOnCard {
   say(words: string): void;
   /** The card is history: no button, no alert, and the line that says how it ended, if any. */
   settle(words?: string): void;
+  /** More of Claude Code's own words on the same cause: they join the technical details, never a second note. */
+  addDetails(lines: string): void;
 }
 
 /**
@@ -158,13 +160,14 @@ export function cannotGoOnCard(options: CannotGoOnCardOptions): CannotGoOnCard {
         });
   const actions = action === undefined ? undefined : element('div', ['actions'], [action]);
   const advice = element('p', [], options.advice);
-  const text = element('pre', [], [options.details]);
+  let details = options.details;
+  const text = element('pre', [], [details]);
   const card = element('div', ['error-card'], [
     element('p', ['error-title'], [badge('Problem', 'err'), options.happened]),
     advice,
     ...(actions === undefined ? [] : [actions]),
     outcome,
-    element('details', ['tech'], [element('summary', [], ['Technical details']), text, options.copy]),
+    element('details', ['tech'], [element('summary', [], ['Technical details']), text, options.copy(() => details)]),
   ]);
   card.setAttribute('role', 'alert');
   card.tabIndex = -1;
@@ -220,6 +223,10 @@ export function cannotGoOnCard(options: CannotGoOnCardOptions): CannotGoOnCard {
       actions?.remove();
       say(words ?? '');
       if (focusWasInside) card.focus();
+    },
+    addDetails(lines) {
+      details = `${details}\n${lines}`;
+      text.textContent = details;
     },
   };
 }

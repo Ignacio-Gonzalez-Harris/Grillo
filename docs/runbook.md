@@ -1354,7 +1354,10 @@ label is in English.
   answering form on its ticket); any other agent gets no button ("The agent can go on at 14:00."). Without a reset
   time the card also offers the text link "try writing to it now", which opens the box. The head reads **Paused**
   ("It can go on at 14:00." / "later today"), and the box is greyed out with "The agent can read new messages again
-  at 14:00." until that time has passed. Technical details hold Claude Code's own usage line and **Copy**.
+  at 14:00." until that time has passed (a clock set back meanwhile only delays it to the real time). Technical
+  details hold Claude Code's own usage line and **Copy**. While this card or the GitHub card below shows, a turn
+  Claude Code ends with an error adds its words to that card's Technical details instead of a second red note; an
+  error turn end with no words of its own reads "The agent's turn ended with an error."
 - **GitHub unreachable** (issue #351): a red card "Grillo cannot reach GitHub, where the project is kept, so the
   agent cannot read or save there now." (true whether the failed step read or saved), what is saved, "Nothing you
   wrote is lost: it is still in this conversation. What the agent had not saved yet is not saved yet. Check that

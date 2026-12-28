@@ -178,6 +178,11 @@ function writtenLine(text: string): string {
 
 let mountCount = 0;
 
+/** The note for a turn that ended with an error, with Claude Code's own words when it gave any. */
+function turnError(text: string): string {
+  return text.trim() === '' ? "The agent's turn ended with an error." : `The agent's turn ended with an error: ${text}`;
+}
+
 function errorNote(text: string): HTMLElement {
   return el('p', 'note err small', [text]);
 }
@@ -365,10 +370,15 @@ function mountChatView(
     const at = state === 'paused' ? pausedBack().time?.getTime() : undefined;
     if (at === pauseTimerAt) return;
     clearTimeout(pauseTimer);
-    pauseTimerAt = at;
+    pauseTimerAt = undefined;
     const wait = at === undefined ? undefined : at - Date.now();
     if (wait === undefined || wait <= 0 || wait > LONGEST_TIMER_MS) return;
-    pauseTimer = setTimeout(draw, wait);
+    pauseTimerAt = at;
+    // Armed again on the redraw it causes: a clock set back meanwhile makes it fire before the time has come.
+    pauseTimer = setTimeout(() => {
+      pauseTimerAt = undefined;
+      draw();
+    }, wait);
   }
 
   /** Why the member cannot write to the agent now, or undefined when they can. */
@@ -866,7 +876,7 @@ function mountChatView(
     if (!replaying && document.activeElement === input) card.focus();
   }
 
-  const copyOf = (details: string) => copyButton('Copy', () => details).root;
+  const copyOf = (details: () => string) => copyButton('Copy', details).root;
 
   /** The stopped card shown now, and the facts it was drawn from, so it is drawn again only when they change. */
   let endCard: { card: CannotGoOnCard; drawn: string } | undefined;
@@ -896,7 +906,7 @@ function mountChatView(
       advice: [`${savedSentence(reported)} ${failed ? FAILED_AGAIN_ADVICE : START_AGAIN_ADVICE}`, ...help],
       wayOn: { label: START_AGAIN, run: () => startAgain(card) },
       details,
-      copy: copyOf(details),
+      copy: copyOf,
     });
     return card;
   }
@@ -962,7 +972,7 @@ function mountChatView(
       advice: [`${savedSentence(reported)} ${goesOn}`, ...anyway],
       wayOn: ticket === undefined ? undefined : { label: ANSWER_IN_A_FORM, run: openForm },
       details: message.details,
-      copy: copyOf(message.details),
+      copy: copyOf,
     });
     usageCard = card;
     return card.el;
@@ -1005,7 +1015,7 @@ function mountChatView(
       advice: [`${savedSentence(reported)} ${NOTHING_LOST} ${CHECK_ONLINE}`, ...settings],
       wayOn: { label: TRY_AGAIN, run: () => tryAgain(card) },
       details,
-      copy: copyOf(details),
+      copy: copyOf,
     });
     unreachableCard = card;
     return card.el;
@@ -1040,7 +1050,12 @@ function mountChatView(
         const stopped = stoppedByMember;
         stoppedByMember = false;
         if (stopped) return plainNote(STOPPED_STEP);
-        return message.isError ? errorNote(`The agent's turn ended with an error: ${message.text}`) : undefined;
+        if (!message.isError) return undefined;
+        // A card that says why the agent cannot go on is the one problem shown: the turn's error joins its details.
+        const live = usageCard ?? unreachableCard;
+        if (live === undefined) return errorNote(turnError(message.text));
+        if (message.text.trim() !== '') live.addDetails(message.text);
+        return undefined;
       }
       case 'interrupted':
         stoppedByMember = true;

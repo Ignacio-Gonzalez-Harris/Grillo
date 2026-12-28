@@ -826,8 +826,8 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
       note.querySelector('.error-title')?.textContent ?? note.textContent,
     ]);
     expect(shown).toEqual([
+      // The error turn end after the usage card is that card's cause again: no second red note (issue #351).
       ['error-card', `Problem${usageTitle(usageBack(new Date(1_800_000_000_000).toISOString(), new Date()))}`],
-      ['note err small', "The agent's turn ended with an error: "],
       ['error-card', `Problem${CANNOT_GO_ON.unreachable.text}`],
       ['note small chat-text', STOPPED_STEP],
     ]);
@@ -1810,5 +1810,64 @@ describe('chat view: when an agent cannot go on, the chat says why and offers on
     expect(card.hasAttribute('role')).toBe(false);
     expect(card.textContent).toContain(ASKED_TO_REPEAT);
     expect(view.box().disabled).toBe(false);
+  });
+
+  it.each([
+    ['usage used up', { type: 'usage', text: CANNOT_GO_ON.usage.text, resetsAt: new Date(2026, 11, 28, 14, 0).toISOString(), details: "Claude Code: usage status 'rejected'" }],
+    ['GitHub out of reach', { type: 'unreachable', text: CANNOT_GO_ON.unreachable.text, command: 'gh issue view 5', details: 'error connecting to api.github.com' }],
+  ] as const)(
+    'keeps the %s card last when Claude Code then ends its turn with an error: its words go into the card, not a second red note',
+    async (_name, cannotGoOn) => {
+      const writeText = vi.fn(async (_text: string) => undefined);
+      vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue({ writeText } as unknown as Clipboard);
+      const view = await app();
+      const { id } = await view.startAgent('generic', 'Sample customer email');
+
+      view.ipc.send('agent-chat:message', { id, message: cannotGoOn });
+      view.ipc.send('agent-chat:message', { id, message: { type: 'result', isError: true, text: 'Made-up limit reached' } });
+      await flush();
+      const card = lastCard(view.chat());
+      [...card.querySelectorAll<HTMLButtonElement>('details.tech button')].find((one) => one.textContent === 'Copy')?.click();
+      await flush();
+
+      expect(view.chat().querySelector('.msgs > :last-child')).toBe(card);
+      expect(view.chat().querySelector('.msgs .note.err')).toBeNull();
+      expect(card.querySelector('details.tech pre')?.textContent).toMatch(/\nMade-up limit reached$/);
+      expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/\nMade-up limit reached$/));
+    },
+  );
+
+  it('opens the box at the reset time even when the timer fires early because the clock was set back meanwhile', async () => {
+    const view = await app();
+    const { process } = await view.startAgent('generic', 'Sample customer email');
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(new Date(2026, 11, 28, 12, 0));
+    process.emit(recorded.usage('rejected', new Date(2026, 11, 28, 14, 0).getTime() / 1000));
+    await vi.advanceTimersByTimeAsync(0);
+
+    // The clock goes back an hour: the timer set for two hours from noon fires while it still reads 13:00.
+    vi.setSystemTime(new Date(2026, 11, 28, 11, 0));
+    await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000);
+    const early = view.box().disabled;
+    await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+
+    expect(early).toBe(true);
+    expect(view.box().disabled).toBe(false);
+  });
+});
+
+describe('chat view: an error turn end', () => {
+  it('says the turn ended with an error in a full sentence when Claude Code gave no words', async () => {
+    const view = await app();
+    const { id } = await view.startAgent('generic', 'Sample customer email');
+
+    view.ipc.send('agent-chat:message', { id, message: { type: 'result', isError: true, text: '' } });
+    view.ipc.send('agent-chat:message', { id, message: { type: 'result', isError: true, text: '  ' } });
+    await flush();
+
+    expect([...view.chat().querySelectorAll('.msgs .note.err')].map((note) => note.textContent)).toEqual([
+      "The agent's turn ended with an error.",
+      "The agent's turn ended with an error.",
+    ]);
   });
 });
