@@ -1,0 +1,62 @@
+{
+  "run_id": "Grillo-20261228-052055-811c",
+  "issue": 330,
+  "title": "A meeting bar that is always there, what was heard under the question, the terminal folded",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 453,
+  "merged_at": "2026-12-28T06:41:32Z",
+  "merge_commit": "155dc79f9b97320ccd2bf8a8bd768dc8299f7e82",
+  "seam": "src/renderer/screens/meeting/live/",
+  "story": "#330 A meeting bar that is always there, what was heard under the question, the terminal folded",
+  "checks": [
+    {
+      "key": "bar-typed-only",
+      "criterion": "Typed-answers-only look",
+      "steps": "Start a meeting, go through the steps, press Begin without recording",
+      "expected": "Meeting page shows a light bar 'Not recording · typed answers only' with Start recording…, More ▾ and End meeting; the paste field and the sound test stay hidden"
+    },
+    {
+      "key": "consent-gate",
+      "criterion": "Nothing records before the tick",
+      "steps": "From the typed-only bar press Start recording…, then press Continue to Start without ticking",
+      "expected": "Steps open at Read aloud; nothing happens and nothing records until the tick; after the tick, Start recording and begin returns to the Meeting page with a red bar and a running clock"
+    },
+    {
+      "key": "pause-resume",
+      "criterion": "Pause and resume by button and Ctrl+Shift+P, a held chord counting once",
+      "steps": "While recording press Ctrl+Shift+P, then Resume recording; then hold Ctrl+Shift+P down for two seconds",
+      "expected": "Dark bar 'Not recording · paused' with a 'Paused at' divider; red again on resume; holding the chord pauses once and stays paused; each change is announced once"
+    },
+    {
+      "key": "heard-panel",
+      "criterion": "What was heard sits under the question",
+      "steps": "Record while speaking, then use Show the whole meeting / Show this question only and Correct what was heard",
+      "expected": "Lines with clock times under the question divider, earlier lines muted, lost slices noted; a correction shows 'corrected' and is what Record this answer sends"
+    },
+    {
+      "key": "fold-note",
+      "criterion": "Folded terminal and guarded note",
+      "steps": "Open Agent terminal, send a note; then, with a numbered list on the agent's screen, send another",
+      "expected": "The first note arrives as one message; the second is not typed, stays in the box with the reason, and no Esc is pressed"
+    },
+    {
+      "key": "agents-card",
+      "criterion": "Grilling agents card keeps the pick and the keyboard",
+      "steps": "Open another grilling agent, pick it, tab to Open its page and wait while recording; open Tickets, come back, press Record this answer",
+      "expected": "The keyboard stays on Open its page through the redraws; after coming back the second agent is still picked and Record this answer types record: into it, not the first"
+    },
+    {
+      "key": "page-as-left",
+      "criterion": "The page keeps what was opened and typed",
+      "steps": "Unfold the terminal, type a note, open the pasted transcript and type, show the whole meeting, start correcting a line; open Tickets and come back",
+      "expected": "All of it is shown as left; once sent, saved or cancelled, nothing comes back"
+    },
+    {
+      "key": "end-meeting",
+      "criterion": "End meeting confirm",
+      "steps": "Press End meeting, then Cancel; press End meeting, then End meeting in the box",
+      "expected": "Cancel keeps recording; confirming ends the meeting and its agents, and the start page comes back"
+    }
+  ],
+  "no_qa_reason": null
+}

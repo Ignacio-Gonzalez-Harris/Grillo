@@ -1,0 +1,63 @@
+{
+  "run_id": "Grillo-20261228-052055-811c",
+  "issue": 330,
+  "title": "A meeting bar that is always there, what was heard under the question, the terminal folded",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-28T05:20:55Z",
+  "finished_at": "2026-12-28T06:41:39Z",
+  "outcome": "merged",
+  "pr": 453,
+  "summary": "The Meeting page now has a bar that is always there (recording, paused, or typed answers only, with Start recording..., More and End meeting), what was heard sits under the question with corrections, the agent terminal is folded with a guarded note box, and a grilling-agents card picks the agent; the pick and page state live in the meeting controller and reset per meeting.",
+  "agents": [
+    {
+      "name": "dev-330",
+      "model": "opus",
+      "tokens_total": 234995,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-330-r1",
+      "model": "opus",
+      "tokens_total": 270696,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-330-r2",
+      "model": "opus",
+      "tokens_total": 259638,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 3347,
+    "review_seconds": 1406,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "Heard lines, corrections, the lost-line note and a recording that stops by itself could not be produced in the app trial (no speech model, fake microphone); the suite covers them."
+  ],
+  "lessons_learned": [
+    "Any per-meeting choice (picked agent, notes, corrections) belongs in the meeting controller from the start; a view rebuild silently resets view state and sends answers to the wrong agent."
+  ],
+  "deferred": [
+    {
+      "severity": "high",
+      "area": "meeting session controls (main's agents seam)",
+      "what": "Record this answer, Skip, Switch ticket and the pasted transcript still dismiss a numbered list (Esc) and press a delayed Enter in the session, as the old panel did; with the terminal now folded the host no longer sees a list before pressing Record this answer.",
+      "why": "Grillo can answer a permission prompt the member never saw.",
+      "owner": "issue #438"
+    },
+    {
+      "severity": "medium",
+      "area": "Switch ticket picker",
+      "what": "On Windows the first arrow key on the closed native picker jumps to a ticket at once.",
+      "why": "A keyboard user switches the meeting's ticket by accident.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
