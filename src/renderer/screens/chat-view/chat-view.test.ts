@@ -32,6 +32,7 @@ import { registerTabPanels } from '../agent-tab/tab-panels';
 import { terminalPanel } from '../agent-tab/terminal-panel';
 import { placeChatCard } from './chat-cards';
 import { createChatLog, MAX_RAW_LINES } from './chat-log';
+import { ALLOW_ONCE, ALLOWED_ONCE, ANSWERED_ELSEWHERE, ASKS_PERMISSION, DONT_ALLOW, KIND_WORDS, NOT_ALLOWED } from './permission-card';
 import {
   chatViewPanel,
   CLOSE_AGENT_ASKS,
@@ -51,6 +52,7 @@ const PROJECT = 'example-org/chat-view-demo';
 const HOST = 'ada-example';
 const FOLDER = '/memory/chat-view-demo';
 const OTHER_QUESTION_ID = '33333333-3333-4333-8333-333333333333';
+const OTHER_PERMISSION_ID = '44444444-4444-4444-8444-444444444444';
 
 /** The stylesheets the app loads for the chat view, read from disk: tests import stylesheets empty. */
 const GLASS_CSS = resolve(__dirname, '../../theme/glass.css');
@@ -304,7 +306,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     process.emit(recorded.permissionRequest);
     await flush();
     const permission = view.head();
-    view.buttonNamed('Deny').click();
+    view.buttonNamed(DONT_ALLOW).click();
     process.emit(recorded.result('Sample turn end'));
     await flush();
     const message = view.head();
@@ -457,23 +459,29 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
   });
 
   it.each([
-    ['Allow', { behavior: 'allow', updatedInput: WRITE_INPUT }],
-    ['Deny', { behavior: 'deny', message: 'The member said no.' }],
-  ])('answers a permission prompt with %s', async (choice, response) => {
+    [ALLOW_ONCE, { behavior: 'allow', updatedInput: WRITE_INPUT }, ALLOWED_ONCE],
+    [DONT_ALLOW, { behavior: 'deny', message: 'The member said no.' }, NOT_ALLOWED],
+  ])('answers a permission card with "%s" for that request only, and the next request of its kind gets a new card', async (choice, response, said) => {
     const view = await app();
     const { process } = await view.startAgent('task', 'Sample export');
 
     process.emit(recorded.permissionRequest);
-    expect(view.chat().querySelector('.msgs')?.textContent).toContain('Asks permission');
+    await flush();
+    expect(view.chat().querySelector('.msgs .perm-card')?.textContent).toContain(ASKS_PERMISSION);
     view.buttonNamed(choice).click();
     await flush();
+    const answered = answersWritten(process);
+    process.emit(recorded.permissionRequest.replace(PERMISSION_REQUEST_ID, OTHER_PERMISSION_ID));
+    await flush();
+    const [first, next] = [...view.chat().querySelectorAll('.msgs .perm-card')];
+    const buttonsOf = (card: Element) => [...card.querySelectorAll('button')].map((one) => one.textContent).sort();
 
-    expect(view.writtenAfterStart(process).at(-1)).toEqual({
-      type: 'control_response',
-      response: { subtype: 'success', request_id: PERMISSION_REQUEST_ID, response },
-    });
-    expect(view.buttonNamed('Allow').disabled).toBe(true);
-    expect(view.buttonNamed('Deny').disabled).toBe(true);
+    expect(answered).toEqual([{ type: 'control_response', response: { subtype: 'success', request_id: PERMISSION_REQUEST_ID, response } }]);
+    expect(buttonsOf(first)).toEqual([]);
+    expect(first.textContent).toContain(said);
+    expect(next.querySelector('.badge')?.textContent).toBe(first.querySelector('.badge')?.textContent);
+    expect(buttonsOf(next)).toEqual([ALLOW_ONCE, DONT_ALLOW].sort());
+    expect(answersWritten(process)).toHaveLength(1);
   });
 
   it('shows the agent working, not waiting for you, once the member answers, until it next waits', async () => {
@@ -490,7 +498,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     process.emit(recorded.toolResult, recorded.permissionRequest);
     await flush();
     expect(view.needsYou(id)).toBe(true);
-    view.buttonNamed('Deny').click();
+    view.buttonNamed(DONT_ALLOW).click();
     await flush();
     expect(view.needsYou(id)).toBe(false);
 
@@ -501,7 +509,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
 
   it.each([
     ['question', recorded.questionRequest, QUESTION_REQUEST_ID, ['Red', 'Blue', 'Something else']],
-    ['permission', recorded.permissionRequest, PERMISSION_REQUEST_ID, ['Allow', 'Deny']],
+    ['permission', recorded.permissionRequest, PERMISSION_REQUEST_ID, [ALLOW_ONCE, DONT_ALLOW]],
   ])('takes away the buttons of a %s Claude Code withdraws, and says so', async (_kind, line, requestId, buttons) => {
     const view = await app();
     const { id, process } = await view.startAgent('generic', 'Sample customer email');
@@ -1252,8 +1260,8 @@ describe('chat view: messages read like a conversation, and answers are a number
   });
 
   it.each([
-    ['Deny', false],
-    ['Allow', true],
+    [DONT_ALLOW, false],
+    [ALLOW_ONCE, true],
   ])('counts a step that waits for permission only once it is allowed: %s', async (choice, counted) => {
     const view = await app();
     const { process } = await view.startAgent('task', 'Sample export');
@@ -1408,5 +1416,117 @@ describe('chat view: messages read like a conversation, and answers are a number
       'Steps: reading the tickets and files of this project (2).',
       expect.stringContaining('Sample finding.'),
     ]);
+  });
+});
+
+/** A permission request for the `Read` tool on a file of the project, with its own request id: a step that only reads. */
+function readRequest(requestId: string): string {
+  return JSON.stringify({
+    type: 'control_request',
+    request_id: requestId,
+    request: { subtype: 'can_use_tool', tool_name: 'Read', input: { file_path: 'sample.md' }, tool_use_id: `toolu_${requestId}` },
+  });
+}
+
+/** A command no table of Grillo's knows, so its request is sorted as "runs something on your laptop". */
+const UNKNOWN_COMMAND = 'made-up-tool --sample <b>bold</b>';
+
+describe('chat view: permission is a card that names the kind of step in plain words (issue #350)', () => {
+  it('names the kind Grillo sorted the request into, with the command folded away as plain text', async () => {
+    const view = await app();
+    const { process } = await view.startAgent('generic', 'Sample customer email');
+
+    process.emit(readRequest('p-read'), recorded.commandRequest('p-run', UNKNOWN_COMMAND, 'Run the sample tool'));
+    await flush();
+    const [read, run] = [...view.chat().querySelectorAll<HTMLElement>('.msgs .perm-card')];
+
+    expect(read.querySelector('.badge')?.textContent).toBe(KIND_WORDS.reads.label);
+    expect(run.querySelector('.badge')?.textContent).toBe(`⚠${KIND_WORDS.runs.label}`);
+    expect(run.querySelector('p.strong')?.textContent).toBe('Run the sample tool');
+    expect(run.querySelector('details.tech pre')?.textContent).toBe(UNKNOWN_COMMAND);
+    expect(run.querySelector('b')).toBeNull();
+  });
+
+  it('on a "runs" card Enter in the message box allows nothing: it sends the message, or nothing when the box is empty', async () => {
+    const view = await app();
+    const { process } = await view.startAgent('generic', 'Sample customer email');
+    process.emit(recorded.commandRequest('p-run', UNKNOWN_COMMAND));
+    await flush();
+
+    view.box().focus();
+    view.box().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    view.box().value = 'A made-up message';
+    view.box().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await flush();
+
+    expect(answersWritten(process)).toEqual([]);
+    expect(messagesWritten(process)).toEqual(['A made-up message']);
+    expect(view.chat().querySelectorAll('.msgs .perm-card button')).toHaveLength(2);
+  });
+
+  it('takes the keyboard focus for a new card when its page is shown and the member is not typing', async () => {
+    const view = await app();
+    const { process } = await view.startAgent('generic', 'Sample customer email');
+    view.box().blur();
+
+    process.emit(readRequest('p-read'));
+    await flush();
+
+    expect(document.activeElement).toBe(view.chat().querySelector('.msgs .perm-card'));
+    expect(document.activeElement?.getAttribute('role')).toBe('alert');
+  });
+
+  it('leaves the focus in the message box while the member is typing, and on the page shown for another agent', async () => {
+    const view = await app();
+    const other = await view.startAgent('generic', 'Sample other email');
+    const shown = await view.startAgent('generic', 'Sample customer email');
+    view.box().focus();
+
+    shown.process.emit(readRequest('p-read'));
+    other.process.emit(readRequest('p-other'));
+    await flush();
+    const whileTyping = document.activeElement;
+    view.box().blur();
+    other.process.emit(readRequest('p-other-2'));
+    await flush();
+
+    expect(whileTyping).toBe(view.box());
+    expect(document.activeElement).toBe(document.body);
+    expect(view.chat().querySelectorAll('.msgs .perm-card')).toHaveLength(1);
+  });
+
+  it('draws a request that waited before its page opened as an alert, without taking the focus; an answered one is no alert', async () => {
+    const view = await app();
+    const id = await view.grillo.invoke('agents:start', { kind: 'generic', folder: FOLDER, firstMessage: '', title: agentTitle('generic', 'Sample customer email') });
+    const process = view.processes.at(-1) as FakeChatProcess;
+    process.emit(readRequest('p-answered'));
+    await flush();
+    await view.grillo.invoke('agent-chat:allow', { id: 'p-answered' });
+    process.emit(readRequest('p-waits'));
+    await flush();
+
+    shell?.navigate('agent-tab', { agentId: id });
+    await flush();
+    const [answered, waits] = [...view.chat().querySelectorAll<HTMLElement>('.msgs .perm-card')];
+
+    expect(answered.hasAttribute('role')).toBe(false);
+    expect(waits.getAttribute('role')).toBe('alert');
+    expect(document.activeElement).not.toBe(waits);
+    expect(view.chat().querySelectorAll('.msgs [role="alert"]')).toHaveLength(1);
+  });
+
+  it('takes the buttons away when the request was answered elsewhere, so a press can never answer it twice', async () => {
+    const view = await app();
+    const { process } = await view.startAgent('generic', 'Sample customer email');
+    process.emit(readRequest('p-read'));
+    await flush();
+
+    await view.grillo.invoke('agent-chat:deny', { id: 'p-read' });
+    await flush();
+
+    const card = view.chat().querySelector('.msgs .perm-card') as HTMLElement;
+    expect(card.querySelectorAll('button')).toHaveLength(0);
+    expect(card.textContent).toContain(ANSWERED_ELSEWHERE);
+    expect(answersWritten(process)).toHaveLength(1);
   });
 });

@@ -2,7 +2,8 @@
  * The chat view (prototype `screen-chat-view`; PRD section 4.6 item 1, 4.5 item 5): the body of every chat agent's
  * tab. A head with the agent's kind, its state in words and one sentence, and a "⋯" menu; a conversation of message
  * bubbles with who and when, day lines, one line for the steps between messages and a working bubble (issue #349),
- * answers as a numbered single-choice list, permission prompts with Allow and Deny; the message box of the terminal view, whose Send
+ * answers as a numbered single-choice list, permission cards that name the kind of step with "Allow once" and "Don't
+ * allow" (issue #350, `permission-card.ts`); the message box of the terminal view, whose Send
  * reads Stop while a step runs; and, opened from the menu, the technical log under it: the agent's raw event stream,
  * read-only (a chat agent has no terminal). A terminal agent's tab (`GRILLO_AGENT_RUNTIME=terminal`) keeps the
  * built-in terminal body.
@@ -36,6 +37,7 @@ import { el } from '../own-time/view';
 import { renderPrdMarkdown } from '../prd/render';
 import { followChatCards, sendLabelOf } from './chat-cards';
 import { appChatLog, MAX_RAW_LINES, type ChatLog } from './chat-log';
+import { permissionCard, type PermissionCard, type PermissionRequest } from './permission-card';
 import {
   ANSWER_HINT,
   CHANGE_THIS_ANSWER,
@@ -88,7 +90,6 @@ const OPTION_MOVES: Readonly<Record<string, number>> = { ArrowDown: 1, ArrowRigh
 /** The number keys that pick an option, one to nine. */
 const OPTION_NUMBER = /^[1-9]$/;
 const QUESTION_WITHDRAWN = 'The agent withdrew this question.';
-const PERMISSION_WITHDRAWN = 'The agent withdrew this request.';
 /** The separator of several picks for one question, as Claude Code's own question prompt joins them. */
 const PICK_SEPARATOR = ', ';
 const LINE_BREAKS = /\r?\n/g;
@@ -129,14 +130,6 @@ let mountCount = 0;
 
 function errorNote(text: string): HTMLElement {
   return el('p', 'note err small', [text]);
-}
-
-/** What a permission prompt would run, in one line: the command, the file, or the input itself. */
-function toolSummary(input: Record<string, unknown>): string {
-  for (const key of ['command', 'file_path', 'url', 'path']) {
-    if (typeof input[key] === 'string') return input[key];
-  }
-  return JSON.stringify(input);
 }
 
 /** Asks main and turns a rejected call into a refusal, so every action has one way to fail. */
@@ -678,39 +671,36 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
     return bubble([name], [...blocks, answerRow, problem], at);
   }
 
-  function permissionBubble(id: string, toolName: string, input: Record<string, unknown>, description: string, at: Date) {
-    const outcome = el('div', '');
-    const decide = async (channel: 'agent-chat:allow' | 'agent-chat:deny', done: string) => {
-      allow.disabled = true;
-      deny.disabled = true;
-      const result = await act(() => grillo.invoke(channel, { id }));
-      if (result.ok) {
-        settleAskedStep(id, channel === 'agent-chat:allow');
-        outcome.replaceChildren(el('p', 'small muted', [done]));
-        return;
-      }
-      allow.disabled = false;
-      deny.disabled = false;
-      outcome.replaceChildren(errorNote(`Not sent: ${result.reason}`));
-    };
-    const allow = button('Allow', { small: true, variant: 'primary', onClick: () => void decide('agent-chat:allow', 'Allowed.') });
-    const deny = button('Deny', { small: true, onClick: () => void decide('agent-chat:deny', 'Denied.') });
-    const choices = el('div', 'row', [allow, deny]);
+  /** The permission cards shown, by request id, so the agent's word that one was answered reaches it. */
+  const permissionCards = new Map<string, PermissionCard>();
+  let permissionCount = 0;
+
+  /** A permission request as its card (issue #350); `allow` and `deny` answer this one request only. */
+  function permissionCardOf(request: PermissionRequest): HTMLElement {
+    permissionCount += 1;
+    const { id } = request;
+    const card = permissionCard(request, {
+      sentenceId: `chat-permission-${mountCount}-${permissionCount}`,
+      answer: (channel) => act(() => grillo.invoke(channel, { id })),
+      answered: (allowed) => settleAskedStep(id, allowed),
+    });
+    permissionCards.set(id, card);
     withdrawals.set(id, () => {
       settleAskedStep(id, false);
-      choices.remove();
-      outcome.replaceChildren(el('p', 'small muted', [PERMISSION_WITHDRAWN]));
+      card.withdraw();
     });
-    return bubble(
-      [name, badge('Asks permission', 'warn')],
-      [
-        el('p', 'chat-text', [`${toolName}: `, el('code', '', [toolSummary(input)])]),
-        ...(description !== '' ? [el('p', 'small muted', [description])] : []),
-        choices,
-        outcome,
-      ],
-      at,
-    );
+    return card.el;
+  }
+
+  /**
+   * A card shown live takes the keyboard focus, so a screen reader and the keyboard land on it, only while its page is
+   * on screen and the member is not typing: focus in a text field stays there.
+   */
+  function offerFocus(card: HTMLElement): void {
+    if (replaying || !root.isConnected) return;
+    const active = document.activeElement;
+    const typing = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || (active as HTMLElement | null)?.isContentEditable === true;
+    if (!typing) card.focus();
   }
 
   function render(message: ChatMessage, at: Date): HTMLElement | undefined {
@@ -726,7 +716,7 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
       case 'question':
         return questionBubble(message.id, message.questions, at);
       case 'permission':
-        return permissionBubble(message.id, message.toolName, message.input, message.description, at);
+        return permissionCardOf(message);
       case 'result': {
         const stopped = stoppedByMember;
         stoppedByMember = false;
@@ -747,8 +737,11 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
       case 'cancelled':
         withdrawals.get(message.id)?.();
         withdrawals.delete(message.id);
+        permissionCards.delete(message.id);
         return undefined;
       case 'answered':
+        permissionCards.get(message.id)?.answeredElsewhere();
+        permissionCards.delete(message.id);
         withdrawals.delete(message.id);
         return undefined;
       case 'working':
@@ -801,6 +794,7 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
           const node = render(message, at);
           if (node) showAt(node, at);
           else if (TURN_ENDS.has(message.type)) showSteps();
+          if (node && message.type === 'permission') offerFocus(node);
         }
         draw();
       },
