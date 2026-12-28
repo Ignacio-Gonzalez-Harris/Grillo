@@ -41,7 +41,9 @@ import {
   RECORD_TIP,
   RESUME_RECORDING,
   SAVE_TYPED,
+  recordedQuestion,
   shownQuestion,
+  type ShownQuestion,
   SKIP_QUESTION,
   SKIP_TEXT,
   SKIP_TIP,
@@ -264,14 +266,13 @@ export function createQuestionCard(deps: QuestionCardDeps): QuestionCard {
   }
 
   // ---------- Drawing ----------
-  function drawMeta(view: QuestionCardView, answered: boolean): void {
-    const atHand = view.atHand;
-    meta.hidden = atHand === null;
-    if (atHand === null) {
+  function drawMeta(view: QuestionCardView, shownNow: ShownQuestion | null, answered: boolean): void {
+    meta.hidden = shownNow === null;
+    if (shownNow === null) {
       meta.replaceChildren();
       return;
     }
-    const { ticket, place, question: asked } = shownQuestion(atHand);
+    const { ticket, place, question: asked } = shownNow;
     const count = place === null ? [] : [' · ', el('span', 'question-count', [place])];
     const state = answered ? [' ', badge('Answered', 'ok')] : asked === null ? [] : [' ', badge('To answer')];
     meta.replaceChildren(el('strong', '', [ticket.title]), ' ', ...domainTags(ticket, [...view.declared]), ...count, ...state);
@@ -404,10 +405,20 @@ export function createQuestionCard(deps: QuestionCardDeps): QuestionCard {
     const { button: state, back: outcome } = at;
     const recorded = outcome?.kind === 'recorded' ? outcome : null;
     const off = view.busy || view.writing;
-    const shownAsked = view.atHand === null ? null : shownQuestion(view.atHand).question;
+    if (recorded !== null) {
+      back.update({ project: view.project, question: recorded.question, at: recorded.at, members: view.members, busy: view.busy, memory: view.memory });
+    }
+    // An answer shown names the question it answers, never the one the agent asked after it in the same turn.
+    const shownNow =
+      recorded !== null
+        ? recordedQuestion(recorded.question, [back.ticket(), view.atHand?.ticket, ...view.tickets].filter((each): each is Ticket => each != null))
+        : view.atHand === null
+          ? null
+          : shownQuestion(view.atHand);
+    const shownAsked = shownNow?.question ?? null;
 
-    drawMeta(view, recorded !== null);
-    question.hidden = shownAsked === null || recorded !== null;
+    drawMeta(view, shownNow, recorded !== null);
+    question.hidden = shownAsked === null;
     question.textContent = shownAsked?.text ?? '';
     why.hidden = question.hidden || shownAsked?.why === null;
     why.textContent = shownAsked?.why ? `Why it matters: ${shownAsked.why}` : '';
@@ -419,13 +430,12 @@ export function createQuestionCard(deps: QuestionCardDeps): QuestionCard {
     drawTickets(view.tickets);
 
     back.el.hidden = recorded === null;
-    if (recorded !== null) {
-      back.update({ project: view.project, question: recorded.question, at: recorded.at, members: view.members, busy: view.busy, memory: view.memory });
-      // A new answer shown takes the keyboard once, so the room's screen reader reads it.
-      if (focusedBack !== recorded.at) {
-        focusedBack = recorded.at;
-        back.focus();
-      }
+    if (recorded !== null && focusedBack !== recorded.at) {
+      focusedBack = recorded.at;
+      // A new answer shown takes the keyboard once, so the room's screen reader reads it; never from someone typing
+      // elsewhere on the page (a correction of what was heard, a note to the agent), which would lose what they type.
+      const focused = document.activeElement;
+      if (focused === null || focused === document.body || root.contains(focused)) back.focus();
     }
     live.hidden = recorded !== null;
     drawOptions(shownAsked?.options ?? [], off);

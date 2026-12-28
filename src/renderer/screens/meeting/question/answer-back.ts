@@ -36,8 +36,8 @@ export function unchangedAnswer(reason: string): string {
   return `The answer was not changed: ${reason}`;
 }
 
-/** The recorded answer as read back: its ticket's question place and the newest answer to it. */
-type Read = { status: 'reading' } | { status: 'read'; place: number | null; answer: Answer | null } | { status: 'failed'; message: string };
+/** The recorded answer as read back: its ticket, the question's place on it and the newest answer to it. */
+type Read = { status: 'reading' } | { status: 'read'; ticket: Ticket; place: number | null; answer: Answer | null } | { status: 'failed'; message: string };
 
 export interface AnswerBackView {
   project: ProjectId;
@@ -63,6 +63,8 @@ export interface AnswerBack {
   update(view: AnswerBackView): void;
   /** Gives the keyboard to the answer, so the room's screen reader reads it. */
   focus(): void;
+  /** The answered question's ticket as read with the answer; null until it is read. */
+  ticket(): Ticket | null;
 }
 
 function newestAnswer(answers: readonly Answer[], code: string): Answer | null {
@@ -110,7 +112,7 @@ export function createAnswerBack(deps: AnswerBackDeps): AnswerBack {
         : Promise.all([deps.store.getTicket({ project: view.project, number }), deps.store.listAnswers({ project: view.project, number })]);
     reading.then(
       ([ticket, answers]) => {
-        entry.result = { status: 'read', place: placeOf(ticket, view.question), answer: newestAnswer(answers, view.question) };
+        entry.result = { status: 'read', ticket, place: placeOf(ticket, view.question), answer: newestAnswer(answers, view.question) };
         if (read === entry) deps.redraw();
       },
       (error: unknown) => {
@@ -200,5 +202,6 @@ export function createAnswerBack(deps: AnswerBackDeps): AnswerBack {
       draw(view);
     },
     focus: () => recorded.focus(),
+    ticket: () => (read?.result.status === 'read' ? read.result.ticket : null),
   };
 }

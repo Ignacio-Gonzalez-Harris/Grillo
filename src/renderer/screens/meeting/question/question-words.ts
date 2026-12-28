@@ -79,6 +79,27 @@ export function shownQuestion({ ticket, asked }: AtHand): ShownQuestion {
   return { ticket, place: placeWords(asked), question: { code: found.code, text: found.text, why: why === '' ? null : why, options: asked.options } };
 }
 
+/**
+ * The question an answer was recorded for, found by its code on the first of `tickets` that has it, answered or not:
+ * the agent hands over its next question in the same turn as it records, so the answer shown never names that one.
+ */
+export function recordedQuestion(code: string, tickets: readonly Ticket[]): ShownQuestion | null {
+  const number = ticketOfCode(code);
+  for (const ticket of tickets) {
+    if (ticket.id.number !== number) continue;
+    const at = ticket.questions.findIndex((question) => question.code === code);
+    const found = ticket.questions[at];
+    if (found === undefined) continue;
+    const why = (found.why ?? ticket.whyItMatters).trim();
+    return {
+      ticket,
+      place: placeWords({ at: at + 1, of: ticket.questions.length }),
+      question: { code, text: found.text, why: why === '' ? null : why, options: [] },
+    };
+  }
+  return null;
+}
+
 /** Why the main button cannot be pressed now, or that it can. */
 export type MainButton =
   | { kind: 'ready' }

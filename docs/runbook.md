@@ -1624,7 +1624,9 @@ any corrections.
     **Record now anyway** records at once. Pressing an option, or **Save typed answer** under "Or type the answer",
     sends the words with `typed answer:` and whose answer it is; what people said stays in the transcript only.
   - **After a press** the card waits in place ("Writing down the answer from the 00:42 that was said…") until the
-    agent goes quiet. A recorded answer shows in green with whose answer it was, read from the ticket, with **Change
+    agent goes quiet, even when its hold folder cannot be read then; picking another agent frees the card. A recorded
+    answer shows in green under the question it answers (its place, words and why), with whose answer it was, read
+    from the ticket, and takes the keyboard unless someone is typing elsewhere on the page. It offers **Change
     the answer** (saved on the ticket) and **Next question**; the card also moves on by itself when the agent asks the
     next question. An answer not written shows the agent's reason with **Try again with the same words**, which sends
     the same lines again (only after an answer from what was said: a typed answer is typed again); every other

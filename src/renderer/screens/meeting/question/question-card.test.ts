@@ -291,6 +291,20 @@ describe('the question card', () => {
     expect(buttonNamed(RECORD_ANSWER).disabled).toBe(false);
   });
 
+  it('a new answer takes the keyboard only from the card or from nowhere, never from someone typing elsewhere on the page', () => {
+    const { redraw } = setup();
+    const elsewhere = document.createElement('textarea');
+    document.body.append(elsewhere);
+    elsewhere.focus();
+
+    redraw({ report: report({ kind: 'recorded', question: 'Q5.2', at: LATER }) });
+    expect(document.activeElement).toBe(elsewhere);
+
+    buttonNamed(NEXT_QUESTION).focus();
+    redraw({ report: report({ kind: 'recorded', question: 'Q5.2', at: '2026-10-24T09:22:00.000Z' }) });
+    expect(document.activeElement).toBe(card().querySelector('.note.ok'));
+  });
+
   it('puts the answer away by itself once the agent asks a question after it; one older than the question in hand never shows', () => {
     const { redraw } = setup({ report: report({ kind: 'recorded', question: 'Q5.2', at: ASKED_AT }) });
     expect(shows(card().querySelector('.note.ok'))).toBe(true);

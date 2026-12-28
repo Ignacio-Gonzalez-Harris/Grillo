@@ -102,11 +102,12 @@ export function meetingAgentPanel({ controller, createView }: MeetingAgentPanelO
       async function followTicket(): Promise<void> {
         if (project === undefined) return;
         const readAt = new Date().toISOString();
+        const outcome = await lastOutcome();
+        if (disposed) return;
+        // Kept first, whatever else cannot be read: the Meeting page's wait for an answer ends at this report.
+        controller.setReport(agent.id, { readAt, outcome });
         try {
           const number = await session.ticketAtHand(agent.id);
-          const outcome = await lastOutcome();
-          if (disposed) return;
-          controller.setReport(agent.id, { readAt, outcome });
           const asked = number === null ? null : await askedQuestion();
           const find = () => tickets.find((ticket) => ticket.id.number === number);
           const knowsQuestion = () => asked?.code === undefined || find()?.questions.some(({ code }) => code === asked.code) === true;

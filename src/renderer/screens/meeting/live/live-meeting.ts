@@ -386,7 +386,8 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
       tickets: facts.tickets,
       canAnswer: agent !== null,
       busy,
-      writing: kept.writing !== null,
+      // The card waits only for the agent it acts for: picking another one frees it, picking back waits again.
+      writing: kept.writing !== null && kept.writing.agent === agent,
       memory: kept,
     });
     heard.update({ state, asked: atHand?.asked ?? null, corrected: controller.corrected(state.id), busy, noSpeech, memory: kept });
