@@ -85,6 +85,8 @@ export interface SessionHostDeps {
   sliceHeard?(): void;
   /** The tickets the session's grilling agents hold in a project folder (`readTicketHolds`); none when left out. */
   holds?(folder: string, sessionId: string): Promise<readonly TicketHold[]>;
+  /** The tickets the session's grilling agents left with questions open in a project folder (`readLeftTickets`); none when left out. */
+  left?(folder: string, sessionId: string): Promise<readonly number[]>;
   /** A meeting agent's outcomes file in the session, as written so far (`readOutcomes`); nothing when left out. */
   outcomes?(folder: string, sessionId: string, agentId: AgentId): Promise<string | undefined>;
   /** Told each outcome once, the first time the host reads it, for the screens to show. */
@@ -209,6 +211,11 @@ export interface SessionHost {
    * that everything for them is answered. Null before a session or until it has said.
    */
   lastOutcome(agentId: AgentId): Promise<SeenOutcome | null>;
+  /**
+   * The tickets the running meeting's grilling agents left with questions still open, lowest number first, read in
+   * the project folder of every running agent (`grillo-meeting`, "Leaving a ticket"). None before a meeting.
+   */
+  leftTickets(): Promise<number[]>;
 }
 
 interface RunningSession {
@@ -1111,6 +1118,16 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     },
     async lastOutcome(agentId) {
       return (await handOverOf(agentId))?.outcome ?? null;
+    },
+    async leftTickets() {
+      const { left } = deps;
+      const current = session;
+      if (!current || !left) return [];
+      const folders = [...new Set(runningAgents().map(({ folder }) => folder))];
+      const read = await fromStore('Grillo could not read the tickets this meeting left', () => Promise.all(folders.map((folder) => left(folder, current.id))));
+      // A meeting that ended while they were read left nothing in the one running now.
+      if (session !== current) return [];
+      return [...new Set(read.flat())].sort((a, b) => a - b);
     },
   };
 }

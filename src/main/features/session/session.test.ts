@@ -370,6 +370,38 @@ describe("grilling session: each meeting agent's ticket at hand", () => {
   });
 });
 
+describe('grilling session: the tickets this meeting left', () => {
+  it('are the tickets left in the running meeting, read once per project folder, each once and lowest first; none before a meeting or after it', async () => {
+    const asked: string[] = [];
+    const setup = await rig({
+      left: async (folder, sessionId) => {
+        asked.push(`${folder} ${sessionId}`);
+        return [9, 4];
+      },
+    });
+    setup.agents.add('tab-1', 'tab-2');
+    expect(await setup.host.leftTickets()).toEqual([]);
+    expect(asked).toEqual([]);
+
+    const { id } = await setup.host.startSession(PROJECT);
+
+    expect(await setup.host.leftTickets()).toEqual([4, 9]);
+    expect(asked).toEqual([`/memory/Grillo ${id}`]);
+    const ending = setup.host.endSession();
+    await settle();
+    await ending;
+    expect(await setup.host.leftTickets()).toEqual([]);
+  });
+
+  it('refuses a left folder Grillo cannot read as a SessionError', async () => {
+    const setup = await rig({ left: () => Promise.reject(new Error('EACCES: permission denied')) });
+    setup.agents.add('tab-1');
+    await setup.host.startSession(PROJECT);
+
+    expect(await refusal(setup.host.leftTickets())).toBe('store');
+  });
+});
+
 describe('grilling session: what each meeting agent hands the screen', () => {
   const WHY = 'The talk did not say who decides.';
 

@@ -23,6 +23,8 @@ export const TAB_FILE = 'tab';
 export const QUESTION_FILE = 'question';
 /** The folder in a session's hold folder with one file per agent, named by its tab id: what happened, a line each. */
 export const OUTCOMES_FOLDER = 'outcomes';
+/** The folder in a session's hold folder with one folder per ticket the session left with questions open. */
+export const LEFT_FOLDER = 'left';
 const TICKET_NUMBER = /^[1-9]\d*$/;
 /** A tab id that is safe as a file name: Grillo's own are UUIDs. */
 const TAB_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
@@ -204,6 +206,21 @@ export async function readOutcomes(projectFolder: string, sessionId: string, age
   if (!isSessionId(sessionId)) throw new Error(`'${sessionId}' is not a session id`);
   if (typeof agentId !== 'string' || !TAB_ID.test(agentId)) return undefined;
   return writtenByAgent(join(projectFolder, MEETING_HOLDS_FOLDER, sessionId, OUTCOMES_FOLDER, agentId), MAX_OUTCOMES_BYTES);
+}
+
+/**
+ * The tickets the session's grilling agents left with questions still open, lowest number first: one folder each
+ * under `left/` in the session's hold folder (`grillo-meeting`, "Leaving a ticket"). None when the session left none.
+ */
+export async function readLeftTickets(projectFolder: string, sessionId: string): Promise<number[]> {
+  if (!isSessionId(sessionId)) throw new Error(`'${sessionId}' is not a session id`);
+  const leftFolder = join(projectFolder, MEETING_HOLDS_FOLDER, sessionId, LEFT_FOLDER);
+  const entries = (await readIfThere(() => readdir(leftFolder, { withFileTypes: true }))) ?? [];
+  return entries
+    .filter((entry) => entry.isDirectory() && TICKET_NUMBER.test(entry.name))
+    .map((entry) => Number(entry.name))
+    .filter(Number.isSafeInteger)
+    .sort((a, b) => a - b);
 }
 
 /** One hold let go of: the session folder it was in (`no-session` outside a session) and its ticket. */
