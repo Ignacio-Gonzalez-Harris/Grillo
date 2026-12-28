@@ -1381,7 +1381,8 @@ label is in English.
   the host ticked consent), **Heard so far for this question** takes the place of the message box: each line the
   session holds for this agent with the time it was heard, how long the talk is and how many lines ("0:42 of
   conversation · 6 lines"), or "Nothing has been written down for this question yet." Each line is a field: correct a
-  wrongly heard word there; the correction is saved when you leave the line (and before an answer is recorded) and
+  wrongly heard word there, and keep typing as new words arrive (the line keeps the keyboard); the correction is saved
+  when you leave the line (and before an answer is recorded, so Record pressed straight after typing records it) and
   replaces the heard line in the meeting's transcript, marked "corrected" on the Meeting page, as a correction made
   there. **Record this answer** (the largest button; Ctrl+Enter anywhere in the chat view but a menu) is the Meeting
   page's own: every held line, as corrected, with `record:` and the "Answer from" the Meeting page holds for this
