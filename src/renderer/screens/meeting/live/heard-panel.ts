@@ -88,13 +88,30 @@ export function heardRows(state: SessionState, asked: QuestionAtHand | null, who
   return [...rows, ...haltRow(state)];
 }
 
+/** What was said for the question: how long, from its first line to the end of its last, and how many lines. */
+export interface QuestionTalk {
+  ms: number;
+  lines: number;
+}
+
+/** The talk of the question in `rows` (the lines from before it left out); null while nothing was said for it. */
+export function questionTalk(rows: readonly HeardRow[]): QuestionTalk | null {
+  const lines = rows.filter((row): row is Extract<HeardRow, { kind: 'line' }> => row.kind === 'line' && !row.before);
+  if (lines.length === 0) return null;
+  const span = new Date(lines[lines.length - 1].at).getTime() - new Date(lines[0].at).getTime() + SLICE_MS;
+  return { ms: span, lines: lines.length };
+}
+
+/** "0:42 of conversation · 6 lines". */
+export function talkWords(talk: QuestionTalk): string {
+  return `${clockText(talk.ms)} of conversation · ${talk.lines} ${talk.lines === 1 ? 'line' : 'lines'}`;
+}
+
 /** "0:42 of conversation · 6 lines": from the first line of the question to the end of its last. */
 function countLine(rows: readonly HeardRow[], noSpeech: boolean): string {
-  const lines = rows.filter((row): row is Extract<HeardRow, { kind: 'line' }> => row.kind === 'line' && !row.before);
-  if (lines.length === 0) return noSpeech ? 'nothing new for 20 seconds' : '';
-  const span = new Date(lines[lines.length - 1].at).getTime() - new Date(lines[0].at).getTime() + SLICE_MS;
-  const words = `${clockText(span)} of conversation · ${lines.length} ${lines.length === 1 ? 'line' : 'lines'}`;
-  return noSpeech ? `${words} · nothing new for 20 seconds` : words;
+  const talk = questionTalk(rows);
+  if (talk === null) return noSpeech ? 'nothing new for 20 seconds' : '';
+  return noSpeech ? `${talkWords(talk)} · nothing new for 20 seconds` : talkWords(talk);
 }
 
 export interface HeardView {

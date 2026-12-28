@@ -1,8 +1,9 @@
 /**
  * The running meeting on the Meeting page (prototype `screen-meeting`, states live, more-menu, paused,
  * capture-stopped, behind, no-speech and typed-only): the meeting's name, the meeting bar, plain messages ("Grillo
- * hears no speech…" with "Test the sound"), today's answer row, "Heard for this question", the agent's terminal folded
- * and the meeting's agents. Ctrl+Shift+P pauses and resumes while the page is open.
+ * hears no speech…" with "Test the sound"), the question card (../question/), "Heard for this question", the agent's
+ * terminal folded and the meeting's agents. While the page is open Ctrl+Shift+P pauses and resumes, Ctrl+Enter records
+ * the answer and Ctrl+Right goes to the next question.
  *
  * The view holds nothing a meeting needs: the capture, the clocks, what each agent works on, the corrected lines and
  * the page as the member left it (the agent picked, what is open, what is typed and not sent) live in the meeting
@@ -31,7 +32,9 @@ import { startMeetingAgent } from '../meeting-agents';
 import type { LivePageMemory, MeetingController } from '../meeting-controller';
 import { createAgentFold } from './agent-fold';
 import { createAgentsCard } from './agents-card';
-import { createAnswerRow, TRANSCRIPT_SENT } from './answer-row';
+import { TRANSCRIPT_SENT } from '../question/paste-pane';
+import { createQuestionCard } from '../question/question-card';
+import { stillWriting } from '../question/question-words';
 import { createHeardPanel } from './heard-panel';
 import { createMeetingBar } from './meeting-bar';
 import { msSince } from './times';
@@ -66,6 +69,13 @@ export function hearsNoSpeech(state: SessionState, now: Date): boolean {
   if (state.recordingState !== 'recording') return false;
   const since = [state.recordingSince, state.lastSpeechAt].filter((at): at is string => at !== null).sort().at(-1) ?? null;
   return since !== null && msSince(since, now) >= NO_SPEECH_AFTER_MS;
+}
+
+/** True where the keyboard types text, or in a box over the page: the question card's shortcuts leave those alone. */
+export function typesText(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target.closest('[role="dialog"], [contenteditable]:not([contenteditable="false"]), textarea, select') !== null) return true;
+  return target instanceof HTMLInputElement && !['radio', 'checkbox', 'button', 'submit', 'reset'].includes(target.type);
 }
 
 export interface LiveMeetingDeps {
@@ -141,15 +151,23 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
   noSpeechBanner.setAttribute('role', 'alert');
   const notes = el('div', 'stack');
 
-  const answers = createAnswerRow({
-    record: () => void actFor((agent) => session.recordAnswer(agent, [])),
+  const card = createQuestionCard({
+    store,
+    record: (answerFrom, talk) => void answer((agent) => session.recordAnswer(agent, answerFrom), talk),
+    saveTyped: (text, answerFrom) => answer((agent) => session.saveTypedAnswer(agent, text, answerFrom), null),
+    retry: () => void answer((agent) => session.retryRecord(agent), null),
     skip: () => void actFor((agent) => session.skip(agent)),
     jump: (ticket) => void actFor((agent) => session.jump(agent, ticket)),
-    useTranscript: (text) => actFor((agent) => sendUseIt(grillo, agent, text), TRANSCRIPT_SENT),
+    useTranscript: (text) => answer((agent) => sendUseIt(grillo, agent, text), null, TRANSCRIPT_SENT),
     failed: (text) => {
       message = { text, error: true };
       draw();
     },
+    resume: () => {
+      if (facts !== null) void resume(shownState(facts.state).source);
+    },
+    startRecording: () => startRecording(),
+    redraw: () => draw(),
   });
   const heard = createHeardPanel({ correct: (edits) => correct(edits) });
   const fold = createAgentFold({ grillo, controller });
@@ -164,7 +182,7 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     },
     open: (agentId) => deps.navigate(AGENT_SCREEN, { agentId }),
   });
-  const root = el('div', 'meeting stack live-meeting', [head, bar.el, noSpeechBanner, soundTest, notes, answers.el, heard.el, fold.el, agentsCard.el]);
+  const root = el('div', 'meeting stack live-meeting', [head, bar.el, noSpeechBanner, soundTest, notes, card.el, heard.el, fold.el, agentsCard.el]);
 
   const stopLevels = controller.onLevel((value) => {
     const lit = Math.round(Math.min(1, Math.max(0, value)) * LEVEL_BARS);
@@ -179,8 +197,22 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     bar.tick();
     if (facts !== null && hearsNoSpeech(facts.state, now()) !== noSpeech) draw();
   }, SECOND_MS);
+  /**
+   * Ctrl+Enter records the answer and Ctrl+Right goes to the next question, wherever the keyboard is but in a field
+   * being typed in or a box over the page.
+   */
+  function onCardKey(event: KeyboardEvent): void {
+    if (!event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || facts === null) return;
+    const press = event.key === 'Enter' ? card.pressRecord : event.key === 'ArrowRight' ? card.pressNext : null;
+    if (press === null || typesText(event.target)) return;
+    event.preventDefault();
+    // A held key repeats its keydown: only the press itself records or moves on, so nothing is sent twice.
+    if (!event.repeat) press();
+  }
+
   /** Ctrl+Shift+P pauses a recording, and resumes one paused or stopped by itself. */
   function onKey(event: KeyboardEvent): void {
+    onCardKey(event);
     if (!event.ctrlKey || !event.shiftKey || event.altKey || event.key.toLowerCase() !== 'p' || facts === null) return;
     event.preventDefault();
     // A held chord repeats its keydown: only the press itself pauses or resumes.
@@ -228,6 +260,23 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
   function actFor(work: (agent: AgentId) => Promise<unknown>, done?: string): Promise<boolean> {
     const agent = meetingAgent();
     return agent === null ? Promise.resolve(false) : act(() => work(agent), done);
+  }
+
+  /**
+   * Sends an answer to the agent the page acts for. Once it went, the card waits for that agent to write it down: the
+   * wait, kept with the meeting, ends at the first report read after the answer was sent.
+   */
+  async function answer(work: (agent: AgentId) => Promise<unknown>, talk: string | null, done?: string): Promise<boolean> {
+    const agent = meetingAgent();
+    const kept = memory();
+    if (agent === null || kept === null) return false;
+    const since = now().toISOString();
+    const worked = await act(() => work(agent), done);
+    if (worked) {
+      kept.writing = { agent, since, talk };
+      draw();
+    }
+    return worked;
   }
 
   function pause(): Promise<boolean> {
@@ -319,7 +368,21 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     notes.replaceChildren(...(message === null ? [] : [note(message.text, message.error ? 'err' : 'ok')]));
     const declared = [...new Set(facts.members.flatMap((member) => member.domains))];
     const kept = controller.livePage(state.id);
-    answers.update({ atHand, tickets: facts.tickets, declared, canAnswer: agent !== null, busy, memory: kept });
+    const { writing } = kept;
+    if (writing !== null && !stillWriting(writing, controller.report(writing.agent), runningAgents().includes(writing.agent))) kept.writing = null;
+    card.update({
+      project: facts.project,
+      atHand,
+      report: agent === null ? null : controller.report(agent),
+      state,
+      members: facts.members,
+      declared,
+      tickets: facts.tickets,
+      canAnswer: agent !== null,
+      busy,
+      writing: kept.writing !== null,
+      memory: kept,
+    });
     heard.update({ state, asked: atHand?.asked ?? null, corrected: controller.corrected(state.id), busy, noSpeech, memory: kept });
     fold.update(agent, kept);
     const tabs = facts.tabs;

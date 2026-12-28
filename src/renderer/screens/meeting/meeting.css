@@ -63,8 +63,36 @@
 .meeting-page .live-meeting { gap: var(--space-4); }
 /* A part not on show stays out of sight, whatever display its own class gives it. */
 .meeting-page .live-meeting [hidden] { display: none; }
-.meeting-page .question-at-hand { font-size: var(--font-size-l); }
 .meeting-page .paste-pane { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); border: var(--border-width) solid var(--color-accent); background: var(--color-glass-fill-strong); }
+
+/* The question card: the ticket line with Skip and Switch ticket apart at the far right, the options as large buttons,
+   one large main button that keeps its place, the typed answer under it (prototype screen-meeting, live to typed-only). */
+.meeting-page .question-card .fill { flex: 1; min-width: 0; }
+.meeting-page .question-card .field { display: grid; gap: var(--space-1); font-weight: var(--font-weight-strong); color: var(--color-text); }
+.meeting-page .q-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.meeting-page .q-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(var(--size-side-column) * 0.6), 1fr)); gap: var(--space-2); }
+.meeting-page .q-options .opt { font: inherit; text-align: left; display: grid; align-content: center; min-height: var(--size-control-height-l); padding: var(--space-2) var(--space-4); font-size: var(--font-size-l); border-radius: var(--radius-m); border: var(--border-width) solid var(--color-input-border); background: var(--color-glass-fill-strong); color: var(--color-text); cursor: pointer; }
+.meeting-page .q-options .opt:hover { border-color: var(--color-accent); }
+.meeting-page .q-options .opt:disabled { background: var(--color-disabled-fill); border-color: var(--color-divider); color: var(--color-text-muted); cursor: not-allowed; }
+.meeting-page .from { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.meeting-page .from label.chip { cursor: pointer; }
+.meeting-page .from label.chip:hover { border-color: var(--color-accent); }
+.meeting-page .from label.chip:has(input:checked) { background: var(--color-accent-soft); border-color: var(--color-accent); color: var(--color-accent-text); font-weight: var(--font-weight-strong); }
+.meeting-page .from label.chip:has(input:checked)::before { content: "\2713"; content: "\2713" / ""; }
+.meeting-page .from label.chip:has(input:focus-visible) { outline: var(--focus-ring-width) solid var(--color-focus-ring); outline-offset: var(--space-0); }
+.meeting-page .from label.chip:has(input:disabled) { background: var(--color-disabled-fill); border-color: var(--color-divider); color: var(--color-text-muted); cursor: not-allowed; }
+.meeting-page .listening { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+/* The listening dot is red on its pale badge, not white as on the red bar. */
+.meeting-page .listening .sdot { background: var(--color-danger); }
+.meeting-page .record-btn { width: 100%; justify-content: center; min-height: var(--size-control-height-l); font-size: var(--font-size-l); }
+/* The shortcut shows on the button; it is not part of the button's name. */
+.meeting-page .record-btn[data-shortcut]:not(:disabled)::after { content: attr(data-shortcut); content: attr(data-shortcut) / ""; padding: 0 var(--space-2); border: var(--border-width) solid currentColor; border-radius: var(--radius-s); font-size: var(--font-size-s); font-weight: var(--font-weight-regular); opacity: 0.85; }
+.meeting-page .typed { display: grid; gap: var(--space-2); padding-top: var(--space-3); border-top: var(--border-width) solid var(--color-divider); }
+.meeting-page .typed textarea { min-height: var(--size-control-height-l); }
+.meeting-page .question-card .note, .meeting-page .question-card .error-card { display: grid; gap: var(--space-2); }
+.meeting-page .question-card .note p { margin: 0; }
+/* The answer the agent wrote down, shown back to the room that gave it. */
+.meeting-page .answer-text { font-size: var(--font-size-l); font-weight: var(--font-weight-strong); line-height: 1.4; }
 
 /* "Heard for this question": the words Grillo is writing down, directly under the question. */
 .meeting-page .heard-lines > .before, .meeting-page .heard-lines > .lost { color: var(--color-text-muted); }

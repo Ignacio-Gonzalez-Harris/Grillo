@@ -8,11 +8,11 @@
  * Meeting screen's start hook asks it to, so any page can tell whether a meeting runs, in which project, and for how
  * long it has recorded.
  */
-import type { Ticket } from '../../../main/store/types';
+import type { Login, Ticket } from '../../../main/store/types';
 import type { AgentId } from '../../../shared/agents';
 import type { CaptureSource, InputDevice, StartCaptureResult } from '../../../shared/audio';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
-import { SessionError, type QuestionAtHand, type SessionState } from '../../../shared/session';
+import { SessionError, type QuestionAtHand, type SeenOutcome, type SessionState } from '../../../shared/session';
 import { createSessionClient, type SessionClient } from '../../../shared/session-ipc';
 import { createBrowserAudioCapture, type SoundCapture } from '../../audio';
 import type { TerminalView } from '../../components/terminal/terminal-view';
@@ -84,6 +84,10 @@ export interface MeetingController {
   atHand(agentId: AgentId): AtHand | null;
   /** Keeps what a meeting agent works on now and tells every `onChange` listener; null forgets it. */
   setAtHand(agentId: AgentId, next: AtHand | null): void;
+  /** What a meeting agent reported when Grillo last read it, holding a ticket or not; null before the first read, or once it stopped. */
+  report(agentId: AgentId): AgentReport | null;
+  /** Keeps what a meeting agent reported and tells every `onChange` listener; null forgets it. */
+  setReport(agentId: AgentId, next: AgentReport | null): void;
   /** The places in the running meeting's line list (`SessionState.lines`) of the lines a person corrected. */
   corrected(meetingId: string): ReadonlySet<number>;
   /** Marks a line of the meeting as corrected; the marks go with the meeting. */
@@ -117,6 +121,33 @@ export interface LivePageMemory {
   paste: string | null;
   /** While correcting what was heard: each line's text as typed, by its place in the line list; null otherwise. */
   corrections: Map<number, string> | null;
+  /** The typed answer not yet saved. */
+  typed: string;
+  /** Whose answer it is: the login picked under "Answer from", or null for the whole room. */
+  answerFrom: Login | null;
+  /** An answer sent and not yet reported on by its agent; null while none is. */
+  writing: WritingAnswer | null;
+  /** The moment of the outcome the room moved on from with "Next question"; null while it has not. */
+  movedOn: string | null;
+  /** While "Change the answer" is open: the answer's id and its text as typed; null otherwise. */
+  changing: { answerId: string; text: string } | null;
+}
+
+/** An answer sent to a meeting agent, which writes it down and then reports what happened. */
+export interface WritingAnswer {
+  agent: AgentId;
+  /** The ISO moment it was sent: only a report read after it says how it went. */
+  since: string;
+  /** For an answer from what was said, how long the talk was ("0:42"); null for a typed answer, an option or a transcript. */
+  talk: string | null;
+}
+
+/** What a meeting agent reported when Grillo last read it, each time it went quiet. */
+export interface AgentReport {
+  /** The ISO moment the read started. */
+  readAt: string;
+  /** The last thing it says happened, as main first saw it; null until it said, or when that could not be read. */
+  outcome: SeenOutcome | null;
 }
 
 /** A meeting agent's ticket at hand and the question it says it asks on it (null until it says). */
@@ -133,6 +164,7 @@ export function createMeetingController({ agents, capture, now = () => new Date(
   let checksOpening = 0;
   let getReady: GetReady | null = null;
   const atHand = new Map<AgentId, AtHand>();
+  const reports = new Map<AgentId, AgentReport>();
   const terminals = new Map<AgentId, TerminalView>();
   /** The corrected lines of the meeting running now, under its id: the marks go when another meeting runs. */
   let corrected: { meetingId: string; lines: Set<number> } | null = null;
@@ -321,6 +353,12 @@ export function createMeetingController({ agents, capture, now = () => new Date(
       else atHand.set(agentId, next);
       tell();
     },
+    report: (agentId) => reports.get(agentId) ?? null,
+    setReport(agentId, next) {
+      if (next === null) reports.delete(agentId);
+      else reports.set(agentId, next);
+      tell();
+    },
     corrected: (meetingId) => (corrected?.meetingId === meetingId ? corrected.lines : new Set<number>()),
     markCorrected(meetingId, line) {
       if (corrected?.meetingId !== meetingId) corrected = { meetingId, lines: new Set() };
@@ -329,7 +367,19 @@ export function createMeetingController({ agents, capture, now = () => new Date(
     },
     livePage(meetingId) {
       if (page?.meetingId !== meetingId) {
-        const memory = { picked: null, wholeMeeting: false, terminalOpen: false, notes: new Map(), paste: null, corrections: null };
+        const memory: LivePageMemory = {
+          picked: null,
+          wholeMeeting: false,
+          terminalOpen: false,
+          notes: new Map(),
+          paste: null,
+          corrections: null,
+          typed: '',
+          answerFrom: null,
+          writing: null,
+          movedOn: null,
+          changing: null,
+        };
         page = { meetingId, memory };
       }
       return page.memory;

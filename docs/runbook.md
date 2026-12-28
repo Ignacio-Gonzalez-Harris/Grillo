@@ -1480,9 +1480,9 @@ drive it by typing the protocol messages (`resources/skills/README.md`).
   Tickets screen. The skill's own release on Done, Skip and Jump is unchanged.
 - **The question at hand:** just before each question the agent writes three things into the `question` file of its
   hold folder: the question's code (`Q3.2`), its place `<n> of <m>` and up to four short answers the room can pick
-  from, one per line. The answer row of the running meeting shows the place (see The running meeting, below); the code, the answers
-  and the moment Grillo first saw the question reach the window too, for the question card of the redesigned Meeting
-  page. The older one-line file, `<n> of <m>` alone, is still read.
+  from, one per line. The question card of the running meeting shows the place, the question found by its code and the answers (see
+  The running meeting, below); the moment Grillo first saw the question starts "Heard for this question". The
+  older one-line file, `<n> of <m>` alone, is still read: it gives the place only.
 - **What happened:** right after it records an answer, cannot record one, skips a question, or finds no ticket to
   take, the agent adds one line to its own file `meeting-holds/<session id>/outcomes/<its tab id>` inside `.git`:
   `recorded Q3.2`, `not recorded: <one sentence why>`, `skipped Q3.2`, `nothing fits` or `everything answered`. The
@@ -1594,7 +1594,7 @@ A sound check and a recording never run together: both use the meeting's one cap
 ### The running meeting
 
 While a project's meeting runs, its Meeting page is the meeting: "Meeting 1 · 21 Oct" (its place among the project's
-meetings by start, and its day), the meeting bar, today's answer row, what was heard, the agent's terminal folded and
+meetings by start, and its day), the meeting bar, the question card, what was heard, the agent's terminal folded and
 the meeting's agents. A meeting agent's own tab shows its terminal only: the Present, Consent and Recording cards and
 the old meeting panel are gone. Leaving the page and coming back keeps the recording, its clock, what was heard and
 any corrections.
@@ -1610,11 +1610,30 @@ any corrections.
   "Recording paused" or "Recording stopped: the microphone was unplugged" once per change.
 - **Start recording…** opens the get-ready steps at "Read aloud" while nobody ticked, else at "Start" (see Getting
   ready for a meeting, above). Nothing records before the tick.
-- **The answer row** keeps today's words: the ticket at hand with its subjects and "Question 2 of 3" once the agent
-  has said which question it asks; **Record this answer** sends everything heard for the question (held while the
-  agent hears the meeting) with `record:` as one message; **Skip question** and **Switch ticket…** type `skip` and
-  `jump <number>`; **Answer from a pasted transcript…** pastes or uploads a text file and sends it with `use it`, only
-  at the agent's prompt.
+- **The question card** shows the ticket at hand with its subjects and "question 2 of 3", then the question in large
+  type, as the ticket words it, with "Why it matters" (the question's own line, else the ticket's), and the answers
+  the agent offers as large buttons with **Something else…** (which goes to the typed answer). A question code the
+  agent gives that is not one of the ticket's open questions counts as nothing said: no question, no count and no
+  answer buttons. With no options, only typing and the main button show. Everything the agent wrote shows as plain text.
+  - **Answer from:** "The whole room" or one of the people ticked as here; the answer then names that member's login.
+  - **Record this answer** (Ctrl+Enter) is one full-width button that keeps its place: it sends everything heard for
+    the question, as corrected, to the agent picked under Grilling agents, with `record:` and whose answer it is, as
+    one message. Above it, "Listening · 00:42 of conversation · 6 lines for this question". Blocked, it says why with
+    the one button that fixes it: paused (**Resume recording**), stopped by itself (**Resume recording**) or typed
+    answers only (**Start recording**). While Grillo is behind it reads "Catching up… 15 s" and comes back by itself;
+    **Record now anyway** records at once. Pressing an option, or **Save typed answer** under "Or type the answer",
+    sends the words with `typed answer:` and whose answer it is; what people said stays in the transcript only.
+  - **After a press** the card waits in place ("Writing down the answer from the 00:42 that was said…") until the
+    agent goes quiet. A recorded answer shows in green with whose answer it was, read from the ticket, with **Change
+    the answer** (saved on the ticket) and **Next question**; the card also moves on by itself when the agent asks the
+    next question. An answer not written shows the agent's reason with **Try again with the same words**, which sends
+    the same lines again; every other control still works.
+  - **Skip question** (Ctrl+Right) acts at once with nothing said for the question; with words heard it asks first
+    ("Skip without recording the 00:42 just said?", **Keep listening** or **Skip question**). **Switch ticket…** types
+    `jump <number>`. Ctrl+Right on a recorded answer is **Next question**. The two shortcuts do nothing while typing in
+    a field, and a key held down counts once.
+  - **Answer from a pasted transcript…** pastes or uploads a text file (.txt, .md, .vtt or .srt; any other file is
+    refused with a plain sentence) and sends it with `use it`, only at the agent's prompt.
 - **Heard for this question** sits under the question: each line with its clock time, the last three lines from before
   the question muted, the divider "Question 2 asked at 10:13", "About 5 seconds could not be written down." where a
   piece of sound was lost, "Paused 10:15 to 10:17" and "10:15 to 10:17 not recorded" stretches, and, while paused or
@@ -1636,9 +1655,9 @@ any corrections.
   page stays.
 - **The page stays as you left it** for as long as the meeting runs, after another page or after Start recording…:
   the agent picked, the terminal opened or folded, the whole meeting or the question, and what you typed and did not
-  send (each agent's note, the pasted transcript, corrections not yet saved). A new meeting starts from nothing.
+  send (each agent's note, the pasted transcript, the typed answer, "Answer from", corrections and a changed answer not yet saved), and a card waiting for its answer keeps waiting. A new meeting starts from nothing.
 - **Behind the scenes, for as long as each meeting agent runs:** once it is ready it is told `session: <file>` and
-  `present: <logins>`; each time it goes quiet Grillo reads its ticket and question for the answer row and names its
+  `present: <logins>`; each time it goes quiet Grillo reads its ticket, its question and what it says happened for the question card and names its
   tab after the ticket ("Interview · Sample ticket 3", back to "Interview · Live session" while it holds none); the
   title bar names the meeting's project while its tab is open. Stopping the last meeting agent ends the meeting, its
   transcript saved; while another runs, the meeting goes on.
