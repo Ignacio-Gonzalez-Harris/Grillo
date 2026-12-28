@@ -1,7 +1,8 @@
 /**
  * The chat view (prototype `screen-chat-view`; PRD section 4.6 item 1, 4.5 item 5): the body of every chat agent's
- * tab. A head with the agent's kind, its state in words and one sentence, and a "⋯" menu; message bubbles,
- * clickable answer buttons, permission prompts with Allow and Deny; the message box of the terminal view, whose Send
+ * tab. A head with the agent's kind, its state in words and one sentence, and a "⋯" menu; a conversation of message
+ * bubbles with who and when, day lines, one line for the steps between messages and a working bubble (issue #349),
+ * answers as a numbered single-choice list, permission prompts with Allow and Deny; the message box of the terminal view, whose Send
  * reads Stop while a step runs; and, opened from the menu, the technical log under it: the agent's raw event stream,
  * read-only (a chat agent has no terminal). A terminal agent's tab (`GRILLO_AGENT_RUNTIME=terminal`) keeps the
  * built-in terminal body.
@@ -523,7 +524,8 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
       const result = await act(() => grillo.invoke('agent-chat:answer', { id, option }));
       if (result.ok) {
         finish(chosen);
-        if (focusWasHere) input.focus();
+        // Focus stays on the answered question, never in the message box: a key still held must not type or send there.
+        if (focusWasHere) chosen[0]?.parentElement?.focus();
         return;
       }
       answering = false;
@@ -601,6 +603,8 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
       const group = el('div', 'options', choices);
       group.setAttribute('role', multiSelect ? 'group' : 'radiogroup');
       group.setAttribute('aria-labelledby', named.id);
+      // Out of the Tab order: focus lands here once the question is answered.
+      group.tabIndex = -1;
       chooseByKeys(group, choices);
       return [named, group];
     });

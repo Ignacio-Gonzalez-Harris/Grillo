@@ -1158,6 +1158,8 @@ describe('chat view: messages read like a conversation, and answers are a number
       [true, 'true'],
       [true, 'false'],
     ]);
+    // Focus stays on the answered question, never in the box, where a key still held would type or send.
+    expect(document.activeElement?.getAttribute('role')).toBe('radiogroup');
     // No change was reported, so there is no green note.
     expect(view.chat().querySelector('.msgs .note.ok')).toBeNull();
   });

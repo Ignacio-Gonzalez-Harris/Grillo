@@ -1263,20 +1263,42 @@ label is in English.
   with Enter or Space, moves with the arrow keys, and closes on Escape with focus back on "⋯". Nothing in it is about
   how agents are shown: the chat view is turned on with the start-up setting only.
 - **Bubbles:** what the agent says on the left, what was written to it on the right as "You": your own messages,
-  the meeting's and own-time's messages, and relays from the Support agent. The start-up line the agent was started
-  with (such as `/grillo-answer 4`) is not a bubble: it is the first line of the technical log, as Grillo wrote it
-  into Claude Code. Nothing is lost: a tab shows its agent's messages from the very first one, even those sent
-  before the tab appeared.
+  the meeting's and own-time's messages, and relays from the Support agent. Each bubble names who wrote it ("You" or
+  the agent's kind) and the time the window received it ("09:41"); a line marks each new day ("Today", "Yesterday",
+  then the day, as in "21 Dec 2026"), worded again when you come back to the tab on another day. What the agent writes
+  keeps its lists, bold text and line breaks (drawn as the PRD page draws text: raw HTML and script tags show as
+  text, and a link keeps its target only for the web, mail or a place in the page). A message of yours of more than
+  ten lines shows its first line and "Show all N lines", which opens the whole message in place. The start-up line
+  the agent was started with (such as `/grillo-answer 4`) is not a bubble: it is the first line of the technical log,
+  as Grillo wrote it into Claude Code. When it is the Add material form's block, the conversation shows the material
+  as you handed it in ("An email or message from …, of …. How it arrived: …") with its text, folded past ten lines
+  behind "Show the email (11 lines)" ("the notes", "what was said" for the other kinds); the command stays in the
+  log. Nothing is lost: a tab shows its agent's messages from the very first one, even those sent before the tab
+  appeared.
+- **What the agent did, and what it does now:** the steps the agent took between two messages show as one plain
+  line, by kind and count ("Steps: reading the tickets and files of this project (3), saving to the project (1).").
+  While a step runs, the last bubble is a working bubble with a spinner that says what it does ("Working… Reading the
+  tickets and files of this project."); it goes once the agent waits or its turn ends.
+- **A saved answer:** when the agent reports that it recorded an answer (its list of changes, read when it goes
+  quiet), a green note says "Saved your answer to question 1: “…”" with **Change this answer**, which sends the agent
+  one message asking it to open that question again ("Please open question Q4.1 again: I want to change my answer.");
+  pressing it again sends nothing more. No report, no note: Grillo never works out a saved answer by itself.
 - **Grillo's own cards:** another part of Grillo can place a card of its own in the conversation
   (`placeChatCard` in `src/renderer/screens/chat-view/chat-cards.ts`, for "Pass this message on?"). It shows in
   order with the messages, and while it is there Send reads the label it asks for (such as "Reply to Support");
   once it is removed, Send reads "Send" again.
-- **Clickable options:** a question shows one button per option, with its description. One click answers a
-  single question. "Something else" lets you type your own answer in the message box; Send then answers with it
-  (transcript words the box holds go with that answer and are no longer held). A prompt with several questions, or
-  one that takes several picks, is answered with **Send answers** once each question has a pick (several picks go as
-  one answer, joined with commas). While an answer is on its way, its buttons are greyed out; once answered, they
-  stay greyed out and your pick stays highlighted.
+- **Clickable options:** a question's options are a numbered list ("1. …", "2. …"), with their descriptions: one
+  radio group named by the question (check boxes for a question that takes several picks). A single question ends
+  with "4. Something else" and reads "Press an option to answer, or press its number." under it; it is answered by
+  one pick: a click, Enter on the option, or the option's number key while an option has focus. The arrow keys only
+  move between options, Tab reaches the group once, and a press, a double click or a held key sends the answer once:
+  exactly the option's label, through Claude Code's own answer path, never as a key press. "Something else" lets you
+  type your own answer in the message box; Send then answers with it (transcript words the box holds go with that
+  answer and are no longer held), and the options stay off while it is on its way. A prompt with several questions,
+  or one that takes several picks, is answered with **Send answers** once each question has a pick (several picks go
+  as one answer, joined with commas). While an answer is on its way, its options are greyed out; once answered, they
+  stay greyed out, your pick stays checked (for screen readers too), and focus stays on the answered question, never
+  in the message box, so a key still held does not type there.
 - **Permission prompts** ("Asks permission") show the tool and what it would run, with **Allow** and **Deny**. A
   question or prompt Claude Code repeats is shown, and answered, once.
 - **Withdrawn questions:** when Claude Code withdraws a question or permission prompt before you answer it, its
