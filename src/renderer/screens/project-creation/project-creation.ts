@@ -351,9 +351,10 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     if (disposed) return;
     revealPage();
     // The people listed in a draft are checked on GitHub again, as when they were first typed.
-    if (continued !== null && drafts.invite !== '') void addTyped();
+    const listing = continued !== null && drafts.invite !== '' ? addTyped() : Promise.resolve();
     void checkName();
-    await askAccess();
+    // The page is drawn again once they are listed: the keyboard goes back to its title after that.
+    await Promise.all([askAccess(), listing]);
     if (!disposed && (kept !== null || continued !== null)) revealPage();
   }
 

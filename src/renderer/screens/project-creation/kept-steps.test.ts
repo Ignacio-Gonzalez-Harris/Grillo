@@ -118,6 +118,7 @@ describe('kept steps: Close asks whether to keep a draft', () => {
 
     click(draftRow(root, 'Sample project 1') as HTMLElement, 'Continue');
     await until(() => pageNow(root) === 'People' && listed(root).length === 2, 'the draft on People, its people listed again');
+    await until(() => document.activeElement === root.querySelector('.page-title h3, .page-head h3'), 'the keyboard on the title of People');
     expect(value(root, ROLE)).toBe('Sample role A');
     expect(listed(root)).toEqual(['Ben Example · ben-exampleWill be invitedRemove', 'Carla Example · carla-exampleWill be invitedRemove']);
     click(root, 'Back');
