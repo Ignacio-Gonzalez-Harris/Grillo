@@ -987,7 +987,8 @@ function mountChatView(
             ' You can also ',
             textLink(WRITE_NOW, () => {
               writeAnyway = true;
-              drawBox();
+              // The whole view: in a meeting, what was heard may now take the box's place.
+              draw();
               input.focus();
             }),
             '.',

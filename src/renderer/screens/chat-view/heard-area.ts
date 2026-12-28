@@ -213,6 +213,21 @@ export function createHeardArea(options: HeardAreaOptions): HeardArea {
     return row.item;
   }
 
+  /**
+   * Puts the rows in the list in order, moving only what is out of place: a row already where it belongs never leaves
+   * the page, so the line being corrected keeps the keyboard while new words arrive.
+   */
+  function placeRows(items: HTMLElement[]): void {
+    const wanted = new Set(items);
+    [...list.children].forEach((child) => {
+      if (!wanted.has(child as HTMLElement)) child.remove();
+    });
+    items.forEach((item, at) => {
+      const there = list.children[at] ?? null;
+      if (there !== item) list.insertBefore(item, there);
+    });
+  }
+
   function draw(): void {
     const state = meeting();
     const isShown = shown();
@@ -233,7 +248,7 @@ export function createHeardArea(options: HeardAreaOptions): HeardArea {
       }
     }
     const atBottom = list.scrollTop + list.clientHeight >= list.scrollHeight;
-    list.replaceChildren(...lines.map(rowOf));
+    placeRows(lines.map(rowOf));
     if (atBottom) list.scrollTop = list.scrollHeight;
     list.hidden = lines.length === 0;
     empty.hidden = lines.length > 0;

@@ -1042,6 +1042,28 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(view.messagesTo(process)).toEqual(['Words zero, as corrected.\nWords 1.\nrecord:']);
   });
 
+  it('keeps the keyboard, and a half-typed correction, in the line being corrected while new words are heard and the agent writes', async () => {
+    const view = await app();
+    const { id, process } = await view.startAgent('grilling', 'Sample ticket 3');
+    await hearMeeting(view, id);
+    await view.hear(0);
+    const field = view.heardField(0);
+
+    field.focus();
+    field.value = 'Words ze';
+    field.dispatchEvent(new Event('input'));
+    await view.hear(1);
+    const afterWords = document.activeElement === field;
+    process.emit(recorded.assistantText('Sample message while the member corrects.'));
+    await flush();
+
+    expect(afterWords).toBe(true);
+    expect(document.activeElement).toBe(field);
+    expect(view.heardField(0)).toBe(field);
+    expect(field.value).toBe('Words ze');
+    expect(view.heardLines().map(({ words }) => words)).toEqual(['Words ze', 'Words 1.']);
+  });
+
   it('"Or type the answer" brings the message box back and keeps what was heard, which "Back to what was heard" shows again', async () => {
     const view = await app();
     const { id, process } = await view.startAgent('grilling', 'Sample ticket 3');
@@ -1878,6 +1900,24 @@ describe('chat view: when an agent cannot go on, the chat says why and offers on
     expect(await view.grillo.invoke('agents:list', undefined)).toEqual([expect.objectContaining({ id, state: 'paused' })]);
     expect(view.box().disabled).toBe(false);
     expect(view.head().sentence).toBe('Its usage was due back at 14:00: write to it to go on.');
+  });
+
+  it('shows what was heard at once when "write to it now" opens a usage-paused agent that hears the meeting', async () => {
+    const view = await app();
+    const { id, process } = await view.startAgent('grilling', 'Sample ticket 3');
+    await hearMeeting(view, id);
+    await view.hear(0);
+
+    process.emit(recorded.usage('rejected'));
+    await flush();
+    const paused = { area: view.heardArea() !== null, box: view.boxShown() };
+    const card = lastCard(view.chat());
+    [...card.querySelectorAll<HTMLButtonElement>('.text-link')].find((link) => link.textContent === WRITE_NOW)?.click();
+
+    expect(paused).toEqual({ area: false, box: true });
+    expect(view.boxShown()).toBe(false);
+    expect(view.heardLines().map(({ words }) => words)).toEqual(['Words 0.']);
+    expect(view.recordButton().disabled).toBe(false);
   });
 
   it("says 'later today' without a reset time, and an interview agent's card opens the answering form on its ticket", async () => {
