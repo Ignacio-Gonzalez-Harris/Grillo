@@ -1,0 +1,1 @@
+The People page lists the organisation's people by real name while you type, gives someone who may not invite a live list of people to ask for with a message to copy, and marks a newly invited person "Waiting for approval" while their save waits on a protected main.

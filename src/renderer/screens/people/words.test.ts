@@ -3,6 +3,8 @@ import type { Member } from '../../../main/store/types';
 import type { PeopleFacts, PlaceFacts } from './read';
 import { ClosingFailure, type TicketCount } from './closing';
 import {
+  askForButton,
+  askForLead,
   closeAccessOf,
   closeRowWords,
   closingFailedWords,
@@ -13,6 +15,7 @@ import {
   technicalLines,
   ticketsLine,
   visibilityWords,
+  waitingWords,
   type CloseAccess,
 } from './words';
 
@@ -75,21 +78,39 @@ describe('the last column of the table', () => {
   ])('%s', (_case, members, words) => {
     expect(members.map((one) => inProjectWords(one, creatorOf(members), NOW))).toEqual(words);
   });
+
+  it('says when the others see a person whose line waits for approval, by their real name when it is known', () => {
+    const ben = { ...member('ben-o', { invitedAt: at(23, 9) }), name: 'Ben Example' };
+    expect(waitingWords(ben, null, NOW)).toBe('Invited today. Others see Ben Example here once the change is approved.');
+    expect(waitingWords(member('raj-p', { invitedAt: at(23, 10) }), null, NOW)).toBe('Invited just now. Others see raj-p here once the change is approved.');
+  });
 });
 
 describe('whether the person may invite', () => {
-  it('needs an admin, and names the ones GitHub told', () => {
+  it('needs an admin; anyone else lists the people to ask for, with who can invite as GitHub told', () => {
     expect(inviteAccessOf(facts(), null)).toEqual({ state: 'allowed' });
     expect(inviteAccessOf(facts({ permission: { error: 'HTTP 502: Bad Gateway' } }), null)).toEqual({ state: 'unknown', problem: 'HTTP 502: Bad Gateway' });
-    expect(inviteAccessOf(facts({ permission: 'write' }), place())).toEqual({
-      state: 'blocked',
-      reason: 'Only an admin of this project on GitHub can invite people. Ask one of them to invite your teammate.',
-    });
+    expect(inviteAccessOf(facts({ permission: 'write' }), place())).toEqual({ state: 'ask', permission: 'write', managers: { people: [], personal: false } });
+    expect(inviteAccessOf(facts({ permission: 'write' }), null)).toEqual({ state: 'ask', permission: 'write', managers: null });
     const managers = [{ login: 'ben', name: 'Ben Example' }, { login: 'cleo', name: null }];
-    expect(inviteAccessOf(facts({ permission: 'read' }), place({ managers }))).toEqual({
-      state: 'blocked',
-      reason: 'Only an admin of this project can invite people: Ben Example and cleo.',
-    });
+    expect(inviteAccessOf(facts({ permission: 'read' }), place({ managers, personal: true }))).toEqual({ state: 'ask', permission: 'read', managers: { people: managers, personal: true } });
+    expect(inviteAccessOf(facts({ permission: 'write', archived: true }), place({ managers }))).toEqual({ state: 'blocked', reason: 'Closed project. Reopen it to invite people.' });
+  });
+
+  it.each<[string, 'write' | 'read', string]>([
+    ['may change it', 'write', 'You cannot invite people to this project yourself: you can change it but not manage it. Its admin can: Ben Example. List the people you want, then send the message.'],
+    ['may only read it', 'read', 'You cannot invite people to this project yourself: you can only read it. Its admin can: Ben Example. List the people you want, then send the message.'],
+  ])('says why a person who %s cannot invite', (_case, permission, words) => {
+    expect(askForLead(permission, 'Its admin can: Ben Example.')).toBe(words);
+  });
+
+  it.each([
+    ['the one person who can invite, by name', { people: [{ login: 'ben', name: 'Ben Example' }], personal: true }, 'Copy a message for Ben Example'],
+    ['an admin, when there are several', { people: [{ login: 'ben', name: 'Ben Example' }, { login: 'cleo', name: null }], personal: false }, 'Copy a message for an admin'],
+    ['an admin, when GitHub named nobody', { people: [], personal: false }, 'Copy a message for an admin'],
+    ['an admin, while it is not known', null, 'Copy a message for an admin'],
+  ])('the message is copied for %s', (_case, managers, label) => {
+    expect(askForButton(managers)).toBe(label);
   });
 });
 
@@ -115,6 +136,11 @@ describe('the project settings', () => {
     ['in a personal account', place({ personal: true }), 'On GitHub, in the personal account example-org.'],
     ['in a project that was there before', place({ createdByGrillo: false }), `On GitHub, inside the existing project ${NAME} of the organisation example-org.`],
     ['when GitHub did not say', null, 'On GitHub, under example-org.'],
+    [
+      'where changes may wait for approval',
+      place({ createdByGrillo: false, mainProtected: true }),
+      `On GitHub, inside the existing project ${NAME} of the organisation example-org. Its GitHub rules can ask someone to approve each change, so a change made in Grillo may wait there until it is approved.`,
+    ],
   ])('where it is kept: %s', (_case, where, words) => {
     expect(keptWords(PROJECT, where)).toBe(`${words} Every ticket, answer and PRD version is saved there, so nothing lives only on this laptop.`);
   });
