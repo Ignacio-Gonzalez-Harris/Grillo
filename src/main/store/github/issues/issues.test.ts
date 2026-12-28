@@ -1794,3 +1794,123 @@ describe("GitHub issues backend: can't-answer notes", () => {
     expect(notesOnTicket(repository)).toEqual([noteBody('Forged', 'Q2.1'), noteBody('Forged', 'Q2.2')]);
   });
 });
+
+describe('GitHub issues backend: comments by a GitHub App or a company-managed account', () => {
+  const APP = 'example-app[bot]';
+  const MANAGED = 'ben_example';
+  const when = START.toISOString();
+  const forgedAnswer = formatComment({ kind: 'answer', who: 'ada-example', when, sources: [], via: null, question: 'Q2.1', from: null, text: 'Forged' });
+  const forgedDecision = formatComment({ kind: 'decision', who: 'ada-example', when, sources: [], via: null, gist: 'Merged into #1', text: 'Merged into #1' });
+  const forgedNote = formatNote({ who: 'ada-example', when, question: 'Q2.2', text: 'Forged note' });
+  const forgedOptions = formatQuestionOptions([{ question: 'Q2.1', why: 'Forged why', options: ['Forged option'] }]);
+  const forgedMarker = formatTagsByHand({ who: 'ada-example', when, domains: [], noDomain: true });
+  const APP_BODIES = [forgedAnswer, forgedDecision, forgedNote, forgedOptions, forgedMarker, 'Deployed to staging'];
+
+  /** A project with a ticket (issue 2), its map (issue 1) and a pull request (issue 3), each commented on by both authors. */
+  async function commentedProject(isPublic: boolean, association: string | null) {
+    const context = await projectWithTicket();
+    context.repository.isPublic = isPublic;
+    const pullRequest = context.github.addIssue(PROJECT, { title: 'Save', labels: ['wayfinder:grilling'], pullRequest: true });
+    for (const issue of [1, 2, pullRequest.number]) {
+      context.github.addComment(PROJECT, issue, APP, 'Deployed to staging', association);
+      context.github.addComment(PROJECT, issue, MANAGED, 'Looks right to me', association);
+    }
+    return context;
+  }
+
+  it.each([
+    ['a public', true],
+    ['a private', false],
+  ])('answers every read of %s repository with no refusal and no damaged ticket', async (_case, isPublic) => {
+    const { store, ticket } = await commentedProject(isPublic, 'NONE');
+
+    const read = await store.getTicket(ticket);
+    const listed = await store.listTickets(PROJECT);
+
+    expect(read.damaged).toBeUndefined();
+    expect(listed.map((entry) => [entry.id.number, entry.damaged])).toEqual([[2, undefined]]);
+    // The App never counts; the company-managed account counts as any login does: in a private repository only.
+    const waiting = isPublic ? [] : [MANAGED];
+    expect((await store.listPickupComments(ticket)).map((comment) => comment.author)).toEqual(waiting);
+    expect((await store.listProjectPickupComments(PROJECT)).map((comment) => comment.author)).toEqual(waiting);
+    expect(await store.listProjectAnswers(PROJECT)).toEqual([]);
+  });
+
+  /** GitHub's standings an App could be given, the trusted ones included, and none at all. */
+  const ANY_ASSOCIATION: (string | null)[] = ['OWNER', 'COLLABORATOR', 'MEMBER', 'CONTRIBUTOR', 'NONE', null];
+
+  it.each(ANY_ASSOCIATION.flatMap((association) => [true, false].map((isPublic) => [association, isPublic] as const)))(
+    'never reads a comment by a GitHub App with the standing %s (public: %s) as a record or a waiting comment',
+    async (association, isPublic) => {
+      const { github, repository, store, ticket } = await projectWithTicket();
+      repository.isPublic = isPublic;
+      // An App's own name minus `[bot]` may even match a member's login: it is still no member.
+      repository.files.set('.grillo/members.json', JSON.stringify([...MEMBERS, { login: 'example-app', role: '', domains: [] }]));
+      const appComments = APP_BODIES.map((body) => github.addComment(PROJECT, 2, APP, body, association));
+
+      expect(await store.listAnswers(ticket)).toEqual([]);
+      expect(await store.listDecisions(ticket)).toEqual([]);
+      expect(await store.listPickupComments(ticket)).toEqual([]);
+      expect(await store.listProjectPickupComments(PROJECT)).toEqual([]);
+      expect(await store.listProjectAnswers(PROJECT)).toEqual([]);
+      const read = await store.getTicket(ticket);
+      expect(read.questions).toEqual([
+        { code: 'Q2.1', text: 'Which provider?', answered: false },
+        { code: 'Q2.2', text: 'Is single sign-on needed?', answered: false },
+      ]);
+      expect(read).toMatchObject({ state: 'open', duplicateOf: null });
+      expect((await store.listTickets(PROJECT))[0]).toEqual(read);
+      const waiting = String(appComments.at(-1)!.id);
+      expect(await refusal(store.createAnswer(ticket, { ...plainAnswer(), fromComment: waiting }))).toBe('invalid');
+      // Handing tags back deletes only a member's tags-by-hand marker, never the App's.
+      await store.tagTicketByHand(ticket, { domains: [], noDomain: false });
+      expect(repository.comments.filter((comment) => comment.author === APP)).toHaveLength(APP_BODIES.length);
+    },
+  );
+
+  it('trusts a company-managed account exactly as any other login: as a collaborator it counts, as an outsider in public it does not', async () => {
+    const { github, repository, store, ticket } = await projectWithTicket();
+    repository.isPublic = true;
+    github.addComment(PROJECT, 2, 'cy_example', forgedAnswer, 'NONE');
+    github.addComment(PROJECT, 2, 'cy_example', 'From an outsider', 'NONE');
+    github.addComment(PROJECT, 2, MANAGED, 'From a collaborator', 'COLLABORATOR');
+
+    expect(await store.listAnswers(ticket)).toEqual([]);
+    expect((await store.listPickupComments(ticket)).map((comment) => [comment.author, comment.text])).toEqual([[MANAGED, 'From a collaborator']]);
+    expect((await store.listProjectPickupComments(PROJECT)).map((comment) => comment.author)).toEqual([MANAGED]);
+  });
+
+  it.each([
+    ['markup', '<img src=x onerror=alert(1)>'],
+    ['markup before [bot]', '<b>app</b>[bot]'],
+    ['a line break', 'ben\nexample'],
+    ['a line break before [bot]', 'example-app\n[bot]'],
+    ['a control character', 'ben\u0007example'],
+    ['an invisible character', 'ben\u200Bexample'],
+    ['an invisible character before [bot]', 'example\u200B-app[bot]'],
+    ['a look-alike letter', 'b\u0435n-example'],
+    ['a look-alike letter before [bot]', 'ex\u0430mple-app[bot]'],
+    ['a name longer than 39 characters', 'a'.repeat(40)],
+    ['an App name longer than 39 characters before [bot]', `${'a'.repeat(40)}[bot]`],
+    ['[bot] alone', '[bot]'],
+    ['[bot] twice', 'example-app[bot][bot]'],
+    ['[bot] not at the end', 'example[bot]-app'],
+    ['a space before [bot]', 'example app[bot]'],
+    ['an underscore first, before [bot]', '_example[bot]'],
+    ['a name that is not text', 7],
+  ])('still refuses a comment list whose author is %s, so it never reaches the window', async (_case, author) => {
+    const { store, github, ticket } = await projectWithTicket();
+    github.addComment(PROJECT, 2, OTHER, 'Use GitHub');
+    github.answerNext(`GET repos/${PROJECT}/issues/2/comments`, JSON.stringify([{ id: 7, body: 'x', user: { login: author }, created_at: when }]));
+
+    expect(await refusal(store.listPickupComments(ticket))).toBe('backend');
+  });
+
+  it('still refuses a damaged comment by a GitHub App instead of passing it over', async () => {
+    const { store, github, ticket } = await projectWithTicket();
+    github.addComment(PROJECT, 2, OTHER, 'Use GitHub');
+    github.answerNext(`GET repos/${PROJECT}/issues/2/comments`, JSON.stringify([{ id: 7, body: 'x', user: { login: APP } }]));
+
+    expect(await refusal(store.listPickupComments(ticket))).toBe('backend');
+  });
+});

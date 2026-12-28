@@ -818,6 +818,9 @@ says the interview agent has not built the map.
 - **Keyboard.** The list is one stop for Tab: the arrow keys, Home and End move through the unfolded rows and open
   each ticket; Enter opens it and goes on with **Answer now** on your own or a free ticket (only opens it otherwise).
   "/" jumps to the search, except while you type in a field.
+- **Comments by a GitHub App** (an account named `<name>[bot]`, such as a deploy or chat bot) never stop the tickets
+  from opening and never count: they are no answer and never wait to be turned into one, in a private project too.
+  A company-managed account (a login with an underscore, such as `ben_example`) counts like any other member.
 
 - **Sort tickets by subject** sits in the title row beside **Add ticket**. While an open ticket has no subject yet, a
   banner says so instead: "30 tickets are not sorted by subject yet. Sorting reads each ticket and marks whose subject
