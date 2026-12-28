@@ -101,6 +101,13 @@ export const supportPlaces = {
     places.set(agentId, { ...place, ...facts });
     tell(agentId);
   },
+  /** A reused support agent's page leads back to where the member came from this time; what the agent was told stays. */
+  leadBack(agentId: AgentId, back: BackLink | undefined): void {
+    const told: SupportPlace = { ...(places.get(agentId) ?? NO_PLACE) };
+    delete told.back;
+    places.set(agentId, back ? { ...told, back } : told);
+    tell(agentId);
+  },
   forget(agentId: AgentId): void {
     if (places.delete(agentId)) tell(agentId);
   },

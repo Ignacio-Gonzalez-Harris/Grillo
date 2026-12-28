@@ -5,9 +5,10 @@
  * saying where the member came from (`support-place.ts`), and opens the agent's own page, where the page panel
  * (`support-page.ts`) shows that line, a greeting and four questions to start with.
  *
- * A support agent that runs is opened instead, and a second one is never started, however often Help asks. One that
- * stopped or could not start counts as not running: it is taken off the list and a fresh one is started, which knows
- * where the member is now. If the start fails, this page shows the agent page's error card with one button: "Open
+ * A support agent that runs in the member's project is opened instead, and a second one is never started there, however
+ * often Help asks; its page then leads back to where the member came from this time. Another project's support agent
+ * is left as it is. One that stopped or could not start counts as not running: it is taken off the list and a fresh one
+ * is started, which knows where the member is now. If the start fails, this page shows the agent page's error card with one button: "Open
  * Settings" when the laptop check says Claude is signed out, "Start it again" otherwise. The title row keeps the two
  * plain-text help pages within reach.
  */
@@ -59,13 +60,20 @@ function openOnce(run: () => Promise<Opened>): Promise<Opened> {
   return opening;
 }
 
+interface ListedSupportAgent {
+  id: AgentId;
+  running: boolean;
+  /** The project folder it runs in, which tells whose project it serves. */
+  folder: string | undefined;
+}
+
 /** Every listed support agent, whether it runs; an answer of the wrong shape counts as none. */
-async function listedSupportAgents(grillo: GrilloApi): Promise<Array<{ id: AgentId; running: boolean }>> {
+async function listedSupportAgents(grillo: GrilloApi): Promise<ListedSupportAgent[]> {
   const agents: unknown = await grillo.invoke('agents:list', undefined);
   if (!Array.isArray(agents)) return [];
   return (agents as Array<Partial<AgentInfo> | null>)
     .filter((agent): agent is Partial<AgentInfo> & { id: AgentId } => agent?.kind === 'support' && typeof agent.id === 'string')
-    .map((agent) => ({ id: agent.id, running: isRunning(agent) }));
+    .map((agent) => ({ id: agent.id, running: isRunning(agent), folder: agent.folder }));
 }
 
 /** Adds the ticket's title and whether the project is closed to the agent's place, once the store says them. */
@@ -99,18 +107,25 @@ export function mountSupportAgent(container: HTMLElement, params: ScreenParams, 
     status.replaceChildren(...parts);
   }
 
-  /** The running support agent, or a fresh one started where the member is, once any stopped one is off the list. */
+  /**
+   * The support agent that runs in the member's project, or a fresh one started where the member is, once any stopped
+   * one of that project is off the list. Another project's support agents are left as they are.
+   */
   async function supportAgent(): Promise<Opened> {
     const listed = await listedSupportAgents(grillo);
-    const running = listed.find((agent) => agent.running);
-    if (running) return { agentId: running.id };
     const project = await projectToShow(store, params);
-    if (project === null) return { noProject: true };
-    for (const { id } of listed) {
+    if (project === null) {
+      const running = listed.find((agent) => agent.running);
+      return running ? { agentId: running.id } : { noProject: true };
+    }
+    const folder = await projectFolder(store, project);
+    const ofThisProject = listed.filter((agent) => agent.folder === folder);
+    const running = ofThisProject.find((agent) => agent.running);
+    if (running) return { agentId: running.id };
+    for (const { id } of ofThisProject) {
       await grillo.invoke('agents:stop', { id });
       supportPlaces.forget(id);
     }
-    const folder = await projectFolder(store, project);
     const agentId = await grillo.invoke('agents:start', { kind: 'support', folder, firstMessage, title: SUPPORT_TITLE });
     supportPlaces.set(agentId, place);
     learnFacts(store, project, agentId, place);
@@ -144,8 +159,12 @@ export function mountSupportAgent(container: HTMLElement, params: ScreenParams, 
     try {
       const opened = await openOnce(supportAgent);
       if (disposed) return;
-      if ('noProject' in opened) show(note(NO_PROJECT, 'warn'));
-      else shell.navigate(AGENT_SCREEN, { agentId: opened.agentId });
+      if ('noProject' in opened) {
+        show(note(NO_PROJECT, 'warn'));
+        return;
+      }
+      supportPlaces.leadBack(opened.agentId, place.back);
+      shell.navigate(AGENT_SCREEN, { agentId: opened.agentId });
     } catch (error) {
       if (!disposed) await failed(error);
     }

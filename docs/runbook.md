@@ -2326,8 +2326,9 @@ there. It is where you talk to the support agent (above).
 - **Ask a question:** Grillo starts the support agent in the project's folder with `/grillo-support` and one line
   naming the page and ticket you came from, adds the chip **Support** first among the agents, and opens its page.
   While it starts, the page says "Starting the support agent…". Pressing Ask a question again (twice in a row, or
-  later from another page) opens the support agent that runs; Grillo never starts a second one. It keeps knowing the
-  page it was first opened from.
+  later from another page) opens the support agent that runs in this project; Grillo never starts a second one there.
+  Its page then leads back to the page you just came from, while "Opened from" keeps the page the agent was first
+  told about. On another project, Ask a question starts that project's own Support and leaves the first one running.
 - **Its page** (the same in the terminal view and the chat view): in the title row the way back to the page you came
   from ("← Tickets"), **How Grillo works** and **Words Grillo uses** (they open Help's plain-text pages) and **Close
   agent**. Above the agent: the line "Opened from Tickets · “Who may cancel a booking?”" (the ticket by number until

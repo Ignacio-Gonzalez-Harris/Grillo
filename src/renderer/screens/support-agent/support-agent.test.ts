@@ -160,9 +160,9 @@ async function app(options: AppOptions = {}) {
     fixStart() {
       startFails = undefined;
     },
-    /** Another agent appears in the agents row, as the runtime announces it. */
-    run(id: string, kind: AgentKind, title: string) {
-      running = [...running, { id, kind, title, folder: folderOf(PROJECT), waiting: false }];
+    /** Another agent appears in the agents row, as the runtime announces it; in the sample project unless told. */
+    run(id: string, kind: AgentKind, title: string, folder = folderOf(PROJECT)) {
+      running = [...running, { id, kind, title, folder, waiting: false }];
       announce();
     },
     stop(id: string) {
@@ -270,6 +270,47 @@ describe('support agent: reached through Help', () => {
     expect(starts).toEqual([]);
     expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'support-1' } });
     expect(agentTabLabels(root)[0]).toBe(SUPPORT_TITLE);
+  });
+
+  it("leads a reused support agent's page back to the page the member came from this time, and keeps what the agent was told", async () => {
+    const { root, starts, visited } = await app();
+    shell?.navigate('tickets', { project: PROJECT, ticket: '7' });
+    await flush();
+    askAQuestion(root);
+    await flush();
+
+    shell?.navigate('map', { project: PROJECT });
+    await flush();
+    askAQuestion(root);
+    await flush();
+
+    expect(starts).toHaveLength(1);
+    const place = supportPlaces.get('agent-1');
+    expect(place).toMatchObject({ page: 'Tickets', ticket: 7 });
+    expect(place?.back?.label).toBe('← map');
+    place?.back?.onClick();
+    await flush();
+    expect(visited.at(-1)).toEqual({ screenId: 'map', params: { project: PROJECT } });
+  });
+
+  it("starts Support for the project the member is in, and keeps another project's support agent as it is", async () => {
+    const { store, starts, stops, visited, run, end } = await app();
+    const other = 'example-org/sample-project-2';
+    await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-2' } });
+    run('support-other', 'support', SUPPORT_TITLE, folderOf(other));
+    run('support-other-ended', 'support', SUPPORT_TITLE, folderOf(other));
+    end('support-other-ended');
+    await flush();
+
+    await openSupport();
+
+    expect(starts).toEqual([{ kind: 'support', folder: folderOf(PROJECT), firstMessage: FIRST_MESSAGE, title: SUPPORT_TITLE }]);
+    expect(stops).toEqual([]);
+    expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'agent-1' } });
+
+    await openSupport({ project: other, page: 'Map' });
+    expect(starts).toHaveLength(1);
+    expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'support-other' } });
   });
 
   it('counts a stopped support agent as not running: takes it off the list and starts a fresh one where the member is now', async () => {
