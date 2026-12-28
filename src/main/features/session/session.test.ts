@@ -413,15 +413,18 @@ describe('grilling session: what each meeting agent hands the screen', () => {
     const held: TicketHold[] = [];
     const written = new Map<string, string>();
     const announced: [string, SeenOutcome][] = [];
+    /** How often the host said the session changed outside a call. */
+    const changes = { count: 0 };
     const setup = await rig({
       holds: async () => [...held],
       outcomes: async (_folder, _sessionId, agentId) => written.get(agentId),
       outcomeSeen: (agentId, outcome) => void announced.push([agentId, outcome]),
+      changed: () => void (changes.count += 1),
     });
     setup.agents.add(...agentIds);
     /** The agent adds lines to its outcomes file, as the skill's command does. */
     const writes = (agentId: string, ...lines: string[]) => void written.set(agentId, `${written.get(agentId) ?? ''}${lines.map((line) => `${line}\n`).join('')}`);
-    return { ...setup, held, written, announced, writes };
+    return { ...setup, held, written, announced, writes, changes };
   }
 
   it('gives the question at hand with its code, its options and the moment it first saw it; the older form gives the place alone', async () => {
@@ -530,7 +533,7 @@ describe('grilling session: what each meeting agent hands the screen', () => {
   });
 
   it('counts the questions answered and skipped as the outcomes say, each question once, from zero in every meeting', async () => {
-    const { host, held, writes } = await handOvers('tab-1', 'tab-2');
+    const { host, held, writes, changes } = await handOvers('tab-1', 'tab-2');
     held.push({ ticket: 5, agentId: 'tab-1', heldAt: 1 }, { ticket: 8, agentId: 'tab-2', heldAt: 1 });
     const counted = async (agentId: string, line: string) => {
       writes(agentId, line);
@@ -548,6 +551,10 @@ describe('grilling session: what each meeting agent hands the screen', () => {
     expect(await counted('tab-1', 'recorded Q5.2')).toEqual({ answered: 2, skipped: 1 });
     expect(await counted('tab-1', 'skipped Q5.1')).toEqual({ answered: 2, skipped: 1 });
     expect(await counted('tab-2', 'nothing fits')).toEqual({ answered: 2, skipped: 1 });
+    // The screens hear of each reading that saw something new, so the day's counts show without waiting for a slice.
+    expect(changes.count).toBe(7);
+    await host.ticketAtHand('tab-1');
+    expect(changes.count).toBe(7);
 
     await host.endSession();
     moveTo(3600);

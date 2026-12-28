@@ -483,6 +483,8 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
       if (outcome.kind === 'not-recorded') markNotRecorded(agentId);
       deps.outcomeSeen?.(agentId, outcome);
     }
+    // The meeting's counts of answered and skipped questions changed with them.
+    if (handOver.newOutcomes.length > 0) deps.changed?.();
     return handOver;
   }
 
