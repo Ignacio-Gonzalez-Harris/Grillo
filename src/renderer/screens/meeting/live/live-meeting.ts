@@ -40,6 +40,7 @@ import { createMapDoneBanner, createMomentCard } from '../moments/moment-card';
 import { cardMoment, ENDED_BY_ITSELF, nameOnScreen, progressWords, restartLine, SECOND_RUNS } from '../moments/moment';
 import { createSecondNotice, createTicketsInProgress, type InProgressRow } from '../moments/tickets-in-progress';
 import { createAgentFold } from './agent-fold';
+import { correctHeardLines, recordHeardAnswer, sendAnswer, shownState as shownStateOf, type AnswerSent } from '../question/heard-answer';
 import { TRANSCRIPT_SENT } from '../question/paste-pane';
 import { createQuestionCard } from '../question/question-card';
 import { stillWriting } from '../question/question-words';
@@ -192,7 +193,7 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
 
   const card = createQuestionCard({
     store,
-    record: (answerFrom, talk) => void answer((agent) => session.recordAnswer(agent, answerFrom), { talk, fromTalk: true }),
+    record: (answerFrom, talk) => void recordFor(answerFrom, talk),
     saveTyped: (text, answerFrom) => answer((agent) => session.saveTypedAnswer(agent, text, answerFrom), { talk: null, fromTalk: false }),
     retry: () => void answer((agent) => session.retryRecord(agent), { talk: null, fromTalk: true }),
     skip: () => void actFor((agent) => session.skip(agent)),
@@ -345,23 +346,20 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
    * wait, kept with the meeting, ends at the first report read after the answer was sent. `fromTalk`: the answer is
    * what was said, so it can be tried again with the same words.
    */
-  async function answer(
-    work: (agent: AgentId) => Promise<unknown>,
-    sent: { talk: string | null; fromTalk: boolean },
-    done?: string,
-  ): Promise<boolean> {
+  function answer(work: (agent: AgentId) => Promise<unknown>, sent: AnswerSent, done?: string): Promise<boolean> {
     const agent = meetingAgent();
     // The wait goes with the agent the answer went to, even when the host goes to another agent meanwhile.
     const kept = placeOf(agent);
-    if (agent === null || kept === null) return false;
-    const since = now().toISOString();
-    const worked = await act(() => work(agent), done);
-    if (worked) {
-      kept.writing = { agent, since, talk: sent.talk };
-      kept.fromTalk = sent.fromTalk;
-      draw();
-    }
-    return worked;
+    if (agent === null || kept === null) return Promise.resolve(false);
+    return act(() => sendAnswer(kept, agent, () => work(agent), sent, now), done);
+  }
+
+  /** "Record this answer": the function a chat agent's view calls too (`../question/heard-answer.ts`). */
+  function recordFor(answerFrom: Login[], talk: string | null): Promise<boolean> {
+    const agent = meetingAgent();
+    const place = placeOf(agent);
+    if (agent === null || place === null) return Promise.resolve(false);
+    return act(() => recordHeardAnswer({ session, place, agent, answerFrom, talk, now }));
   }
 
   function pause(): Promise<boolean> {
@@ -504,12 +502,7 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
   function correct(edits: ReadonlyArray<{ line: number; text: string }>): Promise<boolean> {
     const meeting = facts?.state.id;
     if (meeting === undefined) return Promise.resolve(false);
-    return act(async () => {
-      for (const { line, text } of edits) {
-        await session.correctLine(line, text);
-        controller.markCorrected(meeting, line);
-      }
-    });
+    return act(() => correctHeardLines(session, controller, meeting, edits));
   }
 
   // ---------- What is left ----------
@@ -586,9 +579,7 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
    * itself still waits for the last words before it says so.
    */
   function shownState(state: SessionState): SessionState {
-    const ended = controller.stoppedByItself();
-    if (ended === null || state.recordingState !== 'recording') return state;
-    return { ...state, recordingState: 'stopped', recording: false, recordingSince: ended.at, stopReason: ended.source };
+    return shownStateOf(state, controller.stoppedByItself());
   }
 
   /**

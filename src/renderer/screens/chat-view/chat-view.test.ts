@@ -31,6 +31,14 @@ import { firstMessage } from '../generic-agent/material';
 import { CLOSE_AGENT, createAgentTabs, START_AGAIN, type AgentTabs } from '../agent-tab/agent-tabs';
 import { OWN_TIME_SCREEN } from '../own-time/agent-panel';
 import { createOwnTimeAgents } from '../own-time/agents';
+import { createMeetingAgents } from '../meeting/meeting-agents';
+import { createMeetingController } from '../meeting/meeting-controller';
+import { NOTHING_YET, talkWords } from '../meeting/live/heard-panel';
+import { secondsOf } from '../meeting/live/times';
+import { PAUSED_REASON, RECORD_ANSWER, TYPE_ANSWER, WRITING_REASON } from '../meeting/question/question-words';
+import { createSessionClient } from '../../../shared/session-ipc';
+import { SLICE_SECONDS } from '../../../shared/audio';
+import { BACK_TO_HEARD, HEARD_SO_FAR, notCorrected, notRecorded } from './heard-area';
 import { registerTabPanels } from '../agent-tab/tab-panels';
 import { terminalPanel } from '../agent-tab/terminal-panel';
 import { placeChatCard } from './chat-cards';
@@ -61,7 +69,6 @@ import {
   SHOW_TECHNICAL_LOG,
   STOPPED_STEP,
   TECHNICAL_LOG_LINE,
-  USE_IT_SENDS_THE_BOX,
   WAITS_FOR_ANSWER,
   WAITS_FOR_MESSAGE,
   WAITS_FOR_PERMISSION,
@@ -147,12 +154,27 @@ async function app(choice: AgentRuntimeChoice = 'chat') {
   registerSessionChannels(ipc, host);
 
   const grillo = createGrilloApi(fake.renderer);
+  // The session calls the test makes main refuse, by channel, with the refusal's words, as the session channels send it.
+  const refusals = new Map<string, string>();
+  const invoke = grillo.invoke;
+  grillo.invoke = ((channel: string, payload: unknown) =>
+    refusals.has(channel)
+      ? Promise.resolve({ ok: false, error: { kind: 'invalid', message: refusals.get(channel) } })
+      : (invoke as (channel: string, payload: unknown) => Promise<unknown>)(channel, payload)) as typeof grillo.invoke;
   // As the chat view's index.ts does when the shell starts: the log hears every agent from its first message.
   const log = createChatLog(grillo);
   const answering = createOwnTimeAgents();
+  // The window's meeting controller, as the Meeting screen's start hook sets it following the meeting in main.
+  const meeting = createMeetingController({
+    agents: createMeetingAgents(),
+    capture: () => {
+      throw new Error('No sound is captured in these tests: the slices are published on the bus.');
+    },
+  });
+  meeting.follow(grillo);
   const panels = registerTabPanels({}, [
     terminalPanel(() => new FakeTerminalView()),
-    chatViewPanel({ log: () => log, terminal: terminalPanel(() => new FakeTerminalView()), answering }),
+    chatViewPanel({ log: () => log, terminal: terminalPanel(() => new FakeTerminalView()), answering, meeting }),
   ]);
   let tabs: AgentTabs | undefined;
   const agentTabScreen: ScreenModule = {
@@ -180,14 +202,46 @@ async function app(choice: AgentRuntimeChoice = 'chat') {
   const sendButton = () => chat().querySelector<HTMLButtonElement>('.msgbox button') as HTMLButtonElement;
   const buttonNamed = (name: string) =>
     [...chat().querySelectorAll<HTMLButtonElement>('button')].find((button) => withoutNumber(button.textContent ?? '').startsWith(name)) as HTMLButtonElement;
+  /** "Heard so far for this question", while it stands in the place of the message box. */
+  const heardArea = () => {
+    const area = chat().querySelector<HTMLElement>('.chat-heard');
+    return area && !area.hidden ? area : null;
+  };
   return {
     ipc,
+    refusals,
     githubCheck,
     formsOpened,
     answering,
     grillo,
     host,
+    /** The live session through its channels, as the screens call it: each change is announced to the window. */
+    session: createSessionClient(grillo),
+    meeting,
     bus,
+    heardArea,
+    /** The heard lines as shown: each line's time and its words, as in its field. */
+    heardLines: () =>
+      [...(heardArea()?.querySelectorAll('.heard-lines > li') ?? [])].map((item) => ({
+        time: item.querySelector('time')?.textContent,
+        words: item.querySelector('input')?.value,
+      })),
+    heardField: (at: number) => heardArea()?.querySelectorAll<HTMLInputElement>('.heard-lines input')[at] as HTMLInputElement,
+    recordButton: () => chat().querySelector<HTMLButtonElement>(`.chat-heard button.record`) as HTMLButtonElement,
+    /** Whether the message box shows (it does not while what was heard stands in its place). */
+    boxShown: () => chat().querySelector<HTMLElement>('.terminal-box')?.hidden !== true,
+    /** One piece of sound with speech, heard by the meeting: it becomes the line "Words <index>.". */
+    async hear(index: number) {
+      bus.publish({ source: 'microphone', index, pcm: Int16Array.of(index) });
+      await flush();
+    },
+    /** The chat messages Grillo sent the agent after its start, as their text, without the line naming the meeting's file. */
+    messagesTo: (process: FakeChatProcess) =>
+      process.writtenEvents
+        .slice(1)
+        .filter((event) => (event as { type: string }).type === 'user')
+        .map((event) => (event as { message: { content: string } }).message.content)
+        .filter((content) => !content.startsWith('session: ')),
     processes,
     ptys,
     content,
@@ -214,11 +268,6 @@ async function app(choice: AgentRuntimeChoice = 'chat') {
     menuItems: () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')],
     /** The technical log panel. */
     techLog: () => chat().querySelector<HTMLElement>('.tech-log') as HTMLElement,
-    /** The Use it line under the box, while it shows. */
-    hint: () => {
-      const hint = hintOf(chat());
-      return hint && !hint.hidden ? hint.textContent : undefined;
-    },
     bubbles: () =>
       [...chat().querySelectorAll('.msgs .bubble')].map((bubble) => ({
         me: bubble.classList.contains('me'),
@@ -245,8 +294,17 @@ function endTurn(process: FakeChatProcess): void {
   process.emit(recorded.result('Sample turn end'));
 }
 
+/** A recorded meeting the host consented to, which agent `id` hears, started through the session's channels. */
+async function hearMeeting(view: Awaited<ReturnType<typeof app>>, id: string): Promise<void> {
+  await view.session.startSession(PROJECT);
+  await view.session.setPresent([HOST]);
+  await view.session.tickConsent(HOST);
+  await view.session.setRecording(true);
+  await view.session.setChannel(id, true);
+  await flush();
+}
+
 let shell: Shell | undefined;
-const hintOf =(chat: HTMLElement) => chat.querySelector<HTMLElement>('.chat-hint');
 /** A button's words without the number an answer option starts with: "2. Blue" reads "Blue". */
 const withoutNumber = (words: string) => words.replace(/^\d+\. /, '');
 
@@ -833,44 +891,14 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     ]);
   });
 
-  it('fills the message box with the live transcript while the channel is open, and Use it sends it as one message', async () => {
-    const view = await app();
-    const { id, process } = await view.startAgent('grilling', 'Sample ticket 3');
-    await view.host.startSession(PROJECT);
-    await view.host.tickConsent(HOST);
-    await view.host.setRecording(true);
-    await view.host.setChannel(id, true);
-    await flush();
-
-    for (const index of [0, 1]) view.bus.publish({ source: 'microphone', index, pcm: Int16Array.of(index) });
-    await flush();
-    const whileHeld = { value: view.box().value, sendable: !view.box().readOnly && !view.sendButton().disabled, hint: view.hint() };
-    await view.host.recordAnswer(id, []);
-    await flush();
-
-    expect(whileHeld.value).toBe('Words 0. Words 1.');
-    expect(whileHeld.sendable).toBe(true);
-    expect(whileHeld.hint).toBe(USE_IT_SENDS_THE_BOX);
-    expect(view.writtenAfterStart(process).filter((event) => (event as { type: string }).type === 'user').at(-1)).toEqual({
-      type: 'user',
-      message: { role: 'user', content: 'Words 0.\nWords 1.\nrecord:' },
-    });
-    expect(view.box().value).toBe('');
-    expect(view.box().readOnly).toBe(false);
-  });
-
-  it('lets the member write again on a tab with no Use it once the channel closes and the session ends', async () => {
+  it('gives the member the message box back once the channel closes and the meeting ends, the words heard dropped', async () => {
     const view = await app();
     const { id, process } = await view.startAgent('generic', 'Sample customer email');
-    await view.host.startSession(PROJECT);
-    await view.host.tickConsent(HOST);
-    await view.host.setRecording(true);
-    await view.host.setChannel(id, true);
-    await flush();
-    view.bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(0) });
-    await flush();
-    await view.host.setChannel(id, false);
-    await view.host.endSession();
+    await hearMeeting(view, id);
+    await view.hear(0);
+    const whileHeard = { area: view.heardArea() !== null, box: view.boxShown() };
+    await view.session.setChannel(id, false);
+    await view.session.endSession();
     await flush();
     endTurn(process);
 
@@ -878,189 +906,303 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     view.sendButton().click();
     await flush();
 
+    expect(whileHeard).toEqual({ area: true, box: false });
     expect(view.writtenAfterStart(process).at(-1)).toEqual({ type: 'user', message: { role: 'user', content: 'Sample note' } });
     expect(view.box().value).toBe('');
     expect(view.box().readOnly).toBe(false);
     expect(view.sendButton().disabled).toBe(false);
-    expect(view.hint()).toBeUndefined();
+    expect(view.heardArea()).toBeNull();
+    expect(view.boxShown()).toBe(true);
   });
 
-  it('makes Use it send exactly what the box shows, the member\'s edits included, once, with no word lost', async () => {
+  it('shows nothing heard before the host ticked consent, then what was heard in the place of the message box: each line with its time, the talk and the count', async () => {
+    const view = await app();
+    const { id } = await view.startAgent('grilling', 'Sample ticket 3');
+    await view.session.startSession(PROJECT);
+    await flush();
+    const beforeConsent = { area: view.heardArea() !== null, box: view.boxShown() };
+    await view.session.tickConsent(HOST);
+    await view.session.setRecording(true);
+    await view.session.setChannel(id, true);
+    await flush();
+    const nothingYet = view.heardArea()?.querySelector('.heard-list > p')?.textContent;
+
+    await view.hear(0);
+    await view.hear(1);
+
+    const heard = (view.host.state()?.lines ?? []).map((line) => (line.kind === 'line' ? { time: secondsOf(line.at), words: line.text } : null));
+    expect(beforeConsent).toEqual({ area: false, box: true });
+    expect(nothingYet).toBe(NOTHING_YET);
+    expect(view.boxShown()).toBe(false);
+    expect(view.heardArea()?.querySelector('.strong')?.textContent).toBe(HEARD_SO_FAR);
+    expect(view.heardLines()).toEqual(heard);
+    expect(view.heardLines().map(({ words }) => words)).toEqual(['Words 0.', 'Words 1.']);
+    const lines = view.host.state()?.lines ?? [];
+    const span = new Date(lines[1]?.kind === 'line' ? lines[1].at : '').getTime() - new Date(lines[0]?.kind === 'line' ? lines[0].at : '').getTime();
+    expect(view.heardArea()?.querySelector('.row .muted')?.textContent).toBe(talkWords({ ms: span + SLICE_SECONDS * 1000, lines: 2 }));
+    expect(view.recordButton().textContent).toBe(RECORD_ANSWER);
+    expect(view.recordButton().disabled).toBe(false);
+  });
+
+  it('never shows the words "Use it", "Listen" or "Type" in the chat view, in a meeting or out of it', async () => {
+    const view = await app();
+    const { id } = await view.startAgent('grilling', 'Sample ticket 3');
+    const words = () => {
+      const chat = view.chat();
+      const labels = [...chat.querySelectorAll('button, [placeholder], [aria-label], [title]')].flatMap((node) => [
+        node.getAttribute('placeholder') ?? '',
+        node.getAttribute('aria-label') ?? '',
+        node.getAttribute('title') ?? '',
+      ]);
+      return [chat.textContent ?? '', ...labels].join('\n');
+    };
+    const outside = words();
+    await hearMeeting(view, id);
+    await view.hear(0);
+    const inside = words();
+    view.buttonNamed(TYPE_ANSWER).click();
+
+    for (const shown of [outside, inside, words()]) {
+      expect(shown).not.toMatch(/Use it|Listen|\bType\b/);
+    }
+  });
+
+  it('records what was heard with one press of "Record this answer", as the Meeting page does, with the "Answer from" that page holds; then the list starts afresh', async () => {
     const view = await app();
     const { id, process } = await view.startAgent('grilling', 'Sample ticket 3');
-    await view.host.startSession(PROJECT);
-    await view.host.tickConsent(HOST);
-    await view.host.setRecording(true);
-    await view.host.setChannel(id, true);
-    await flush();
-    const hear = async (index: number) => {
-      view.bus.publish({ source: 'microphone', index, pcm: Int16Array.of(index) });
-      await flush();
-    };
-    const sent = () =>
-      view
-        .writtenAfterStart(process)
-        .filter((event) => (event as { type: string }).type === 'user')
-        .map((event) => (event as { message: { content: string } }).message.content);
-    await hear(0);
-    await hear(1);
+    await hearMeeting(view, id);
+    await view.hear(0);
+    await view.hear(1);
+    const meetingId = view.host.state()?.id as string;
+    // "Answer from" is picked on the Meeting page, in this agent's place.
+    view.meeting.livePage(meetingId, id).answerFrom = HOST;
 
-    view.box().value = 'Words 0, as the member corrected them.';
-    view.box().dispatchEvent(new Event('input'));
+    view.recordButton().click();
+    view.recordButton().click();
     await flush();
-    await hear(2);
-    const shownBeforeUseIt = view.box().value;
-    await view.host.recordAnswer(id, []);
-    await flush();
-    const afterUseIt = sent();
-    endTurn(process);
-    view.sendButton().click();
-    await flush();
-    await hear(3);
-    await view.host.recordAnswer(id, []);
-    await flush();
+    const afterRecord = { lines: view.heardLines(), empty: view.heardArea()?.querySelector('.heard-list > p')?.textContent };
+    await view.hear(2);
 
-    expect(shownBeforeUseIt).toBe('Words 0, as the member corrected them. Words 2.');
-    expect(afterUseIt.at(-1)).toBe('Words 0, as the member corrected them.\nWords 2.\nrecord:');
-    expect(sent().slice(-2)).toEqual(['Words 0, as the member corrected them.\nWords 2.\nrecord:', 'Words 3.\nrecord:']);
-    expect(view.box().value).toBe('');
+    expect(view.messagesTo(process)).toEqual(['Words 0.\nWords 1.\nrecord: ada-example']);
+    expect(afterRecord).toEqual({ lines: [], empty: NOTHING_YET });
+    expect(view.heardLines().map(({ words }) => words)).toEqual(['Words 2.']);
+    // The Meeting page's place waits for this agent to write the answer down, as after its own button.
+    expect(view.meeting.livePage(meetingId, id).writing).toMatchObject({ agent: id, talk: expect.stringMatching(/^\d\d:\d\d$/) });
+    expect(view.meeting.livePage(meetingId, id).fromTalk).toBe(true);
   });
 
-  it('sends the held words with Send as the one message, without sending them again later', async () => {
+  it('records with Ctrl+Enter, once: a key held down, or the held Enter on the button, records nothing more', async () => {
     const view = await app();
-    const { id, process } = await view.startAgent('task', 'Sample export');
-    await view.host.startSession(PROJECT);
-    await view.host.tickConsent(HOST);
-    await view.host.setRecording(true);
-    await view.host.setChannel(id, true);
-    await flush();
-    view.bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(0) });
-    await flush();
-    endTurn(process);
+    const { id, process } = await view.startAgent('grilling', 'Sample ticket 3');
+    await hearMeeting(view, id);
+    await view.hear(0);
+    const ctrlEnter = (target: Element, repeat: boolean) => {
+      const event = new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, repeat, bubbles: true, cancelable: true });
+      target.dispatchEvent(event);
+      return event;
+    };
 
-    view.box().value = `${view.box().value} Please note this.`;
-    view.sendButton().click();
+    const held = [ctrlEnter(view.heardField(0), true), ctrlEnter(view.chat(), true)];
+    const heldOnButton = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true });
+    view.recordButton().dispatchEvent(heldOnButton);
     await flush();
-    await view.host.skip(id);
+    const afterHeld = view.messagesTo(process);
+    ctrlEnter(view.heardField(0), false);
+    ctrlEnter(view.heardField(0), false);
     await flush();
 
-    const sent = view
-      .writtenAfterStart(process)
-      .filter((event) => (event as { type: string }).type === 'user')
-      .map((event) => (event as { message: { content: string } }).message.content);
-    expect(sent.slice(-2)).toEqual(['Words 0. Please note this.', 'skip']);
-    expect(view.box().value).toBe('');
+    expect(afterHeld).toEqual([]);
+    expect(held.map((event) => event.defaultPrevented)).toEqual([true, true]);
+    expect(heldOnButton.defaultPrevented).toBe(true);
+    expect(view.messagesTo(process)).toEqual(['Words 0.\nrecord:']);
   });
 
-  it('says "Use it sends…" under the box only on a grilling agent, the one tab with a Use it', async () => {
+  it.each([
+    ['once the member leaves the line', (field: HTMLInputElement) => field.dispatchEvent(new Event('change'))],
+    ['when Ctrl+Enter is pressed in the line', (field: HTMLInputElement) => field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }))],
+  ])('records a correction saved %s, and the corrected line replaces the heard one in the transcript', async (_when, save) => {
+    const view = await app();
+    const { id, process } = await view.startAgent('grilling', 'Sample ticket 3');
+    await hearMeeting(view, id);
+    await view.hear(0);
+    await view.hear(1);
+    const field = view.heardField(0);
+
+    field.focus();
+    field.value = 'Words zero, as corrected.';
+    field.dispatchEvent(new Event('input'));
+    save(field);
+    await flush();
+    if (view.messagesTo(process).length === 0) view.recordButton().click();
+    await flush();
+
+    const meetingId = view.host.state()?.id as string;
+    expect(view.host.state()?.lines[0]).toMatchObject({ kind: 'line', text: 'Words zero, as corrected.' });
+    expect([...view.meeting.corrected(meetingId)]).toEqual([0]);
+    expect(view.messagesTo(process)).toEqual(['Words zero, as corrected.\nWords 1.\nrecord:']);
+  });
+
+  it('"Or type the answer" brings the message box back and keeps what was heard, which "Back to what was heard" shows again', async () => {
+    const view = await app();
+    const { id, process } = await view.startAgent('grilling', 'Sample ticket 3');
+    await hearMeeting(view, id);
+    await view.hear(0);
+    endTurn(process);
+
+    view.buttonNamed(TYPE_ANSWER).click();
+    const typing = { area: view.heardArea() !== null, box: view.boxShown(), focused: document.activeElement === view.box() };
+    view.box().value = 'Sample typed remark';
+    view.sendButton().click();
+    await flush();
+    await view.hear(1);
+    const stillTyping = view.boxShown();
+    view.buttonNamed(BACK_TO_HEARD).click();
+
+    expect(typing).toEqual({ area: false, box: true, focused: true });
+    expect(stillTyping).toBe(true);
+    expect(view.messagesTo(process)).toEqual(['Sample typed remark']);
+    expect(view.boxShown()).toBe(false);
+    expect(view.heardLines().map(({ words }) => words)).toEqual(['Words 0.', 'Words 1.']);
+    view.recordButton().click();
+    await flush();
+    expect(view.messagesTo(process).at(-1)).toBe('Words 0.\nWords 1.\nrecord:');
+  });
+
+  it('shows what was heard on any agent that hears the meeting, not only an interview agent', async () => {
     const view = await app();
     const { id } = await view.startAgent('task', 'Sample export');
-    await view.host.startSession(PROJECT);
-    await view.host.tickConsent(HOST);
-    await view.host.setRecording(true);
-    await view.host.setChannel(id, true);
-    await flush();
+    await hearMeeting(view, id);
 
-    view.bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(0) });
-    await flush();
+    await view.hear(0);
 
-    expect(view.box().value).toBe('Words 0.');
-    expect(view.hint()).toBeUndefined();
+    expect(view.heardLines().map(({ words }) => words)).toEqual(['Words 0.']);
+    expect(view.boxShown()).toBe(false);
   });
 
-  it('answers with "Something else" from held words without the meeting\'s Use it sending them again', async () => {
+  it('blocks "Record this answer" exactly while the Meeting page would: while the agent writes an answer down, and while the meeting is paused', async () => {
     const view = await app();
     const { id, process } = await view.startAgent('grilling', 'Sample ticket 3');
-    await view.host.startSession(PROJECT);
-    await view.host.tickConsent(HOST);
-    await view.host.setRecording(true);
-    await view.host.setChannel(id, true);
+    view.meeting.agents.remember(id, PROJECT);
+    await hearMeeting(view, id);
+    await view.hear(0);
+    view.recordButton().click();
     await flush();
-    view.bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(0) });
+    await view.hear(1);
+    const reason = () => {
+      const why = view.heardArea()?.querySelector<HTMLElement>('.reason');
+      return why && !why.hidden ? why.textContent : '';
+    };
+    const writing = { disabled: view.recordButton().disabled, why: reason() };
+    view.recordButton().click();
     await flush();
+    const sentWhileWriting = view.messagesTo(process).length;
+
+    // The agent went quiet after the answer was sent: its report ends the wait, as on the Meeting page.
+    view.meeting.setReport(id, { readAt: new Date(Date.now() + 1000).toISOString(), outcome: null });
+    const written = { disabled: view.recordButton().disabled, why: reason() };
+    await view.session.pause();
+    await flush();
+
+    expect(writing).toEqual({ disabled: true, why: WRITING_REASON });
+    expect(sentWhileWriting).toBe(1);
+    expect(written).toEqual({ disabled: false, why: '' });
+    expect({ disabled: view.recordButton().disabled, why: reason() }).toEqual({ disabled: true, why: PAUSED_REASON });
+  });
+
+  it('answers with "Something else" from the message box only: the words heard stay held for "Record this answer"', async () => {
+    const view = await app();
+    const { id, process } = await view.startAgent('grilling', 'Sample ticket 3');
+    await hearMeeting(view, id);
+    await view.hear(0);
     process.emit(questionLine(OTHER_QUESTION_ID, QUESTION_INPUT));
 
     view.buttonNamed('Something else').click();
+    const typing = { box: view.boxShown(), focused: document.activeElement === view.box(), value: view.box().value };
+    view.box().value = 'A sample typed answer';
     view.sendButton().click();
     await flush();
-    await view.host.recordAnswer(id, []);
+    view.buttonNamed(BACK_TO_HEARD).click();
+    view.recordButton().click();
     await flush();
 
     const written = view.writtenAfterStart(process);
     const answer = written.find((event) => (event as { type: string }).type === 'control_response') as {
       response: { response: { updatedInput: { answers: unknown } } };
     };
-    expect(answer.response.response.updatedInput.answers).toEqual({ 'Which colour?': 'Words 0.' });
-    expect(written.filter((event) => (event as { type: string }).type === 'user').at(-1)).toEqual({
-      type: 'user',
-      message: { role: 'user', content: 'record:' },
-    });
-    expect(view.box().value).toBe('');
+    expect(typing).toEqual({ box: true, focused: true, value: '' });
+    expect(answer.response.response.updatedInput.answers).toEqual({ 'Which colour?': 'A sample typed answer' });
+    expect(view.messagesTo(process).at(-1)).toBe('Words 0.\nrecord:');
   });
 
-  it('answers with "Something else" from an edited box, and Use it then sends neither the edit nor the held words', async () => {
+  it('keeps a refused "Something else" answer in the box, and the words heard are recorded without it', async () => {
     const view = await app();
     const { id, process } = await view.startAgent('grilling', 'Sample ticket 3');
-    await view.host.startSession(PROJECT);
-    await view.host.tickConsent(HOST);
-    await view.host.setRecording(true);
-    await view.host.setChannel(id, true);
-    await flush();
-    view.bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(0) });
-    await flush();
-    process.emit(questionLine(OTHER_QUESTION_ID, QUESTION_INPUT));
-
-    view.box().value = 'A sample corrected answer';
-    view.box().dispatchEvent(new Event('input'));
-    view.buttonNamed('Something else').click();
-    view.sendButton().click();
-    await flush();
-    await view.host.recordAnswer(id, []);
-    await flush();
-
-    const written = view.writtenAfterStart(process);
-    const answer = written.find((event) => (event as { type: string }).type === 'control_response') as {
-      response: { response: { updatedInput: { answers: unknown } } };
-    };
-    expect(answer.response.response.updatedInput.answers).toEqual({ 'Which colour?': 'A sample corrected answer' });
-    expect(written.filter((event) => (event as { type: string }).type === 'user').at(-1)).toEqual({
-      type: 'user',
-      message: { role: 'user', content: 'record:' },
-    });
-  });
-
-  it('keeps a refused "Something else" answer in the box, and Use it then sends it', async () => {
-    const view = await app();
-    const { id, process } = await view.startAgent('grilling', 'Sample ticket 3');
-    await view.host.startSession(PROJECT);
-    await view.host.tickConsent(HOST);
-    await view.host.setRecording(true);
-    await view.host.setChannel(id, true);
-    await flush();
-    view.bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(0) });
-    await flush();
+    await hearMeeting(view, id);
+    await view.hear(0);
     process.emit(questionLine(OTHER_QUESTION_ID, QUESTION_INPUT));
     // The question is dismissed before the member answers it, so Claude Code refuses the answer.
     await view.grillo.invoke('agent-chat:deny', { id: OTHER_QUESTION_ID });
 
-    view.box().value = 'A sample typed answer';
-    view.box().dispatchEvent(new Event('input'));
     view.buttonNamed('Something else').click();
+    view.box().value = 'A sample typed answer';
     view.sendButton().click();
     await flush();
     const refilled = view.box().value;
-    await view.host.recordAnswer(id, []);
+    view.buttonNamed(BACK_TO_HEARD).click();
+    view.recordButton().click();
     await flush();
 
     expect(refilled).toBe('A sample typed answer');
-    expect(view.writtenAfterStart(process).filter((event) => (event as { type: string }).type === 'user').at(-1)).toEqual({
-      type: 'user',
-      message: { role: 'user', content: 'A sample typed answer\nrecord:' },
-    });
-    expect(view.box().value).toBe('');
+    expect(view.messagesTo(process).at(-1)).toBe('Words 0.\nrecord:');
   });
 
-  it('keeps what it hides hidden under the real stylesheets: the technical log and the Use it line; the channel badge has gone', async () => {
+  it('says a refused "Record this answer" in words, waits for nothing, and records the same words once it is pressed again', async () => {
+    const view = await app();
+    const { id, process } = await view.startAgent('grilling', 'Sample ticket 3');
+    view.meeting.agents.remember(id, PROJECT);
+    await hearMeeting(view, id);
+    await view.hear(0);
+    const meetingId = view.host.state()?.id as string;
+
+    view.refusals.set('session:recordAnswer', 'Sample refusal');
+    view.recordButton().click();
+    await flush();
+    const refused = {
+      said: view.heardArea()?.querySelector('[role="alert"]')?.textContent,
+      writing: view.meeting.livePage(meetingId, id).writing,
+      lines: view.heardLines().map(({ words }) => words),
+      off: view.recordButton().disabled,
+    };
+    view.refusals.clear();
+    view.recordButton().click();
+    await flush();
+
+    expect(refused).toEqual({ said: notRecorded('Sample refusal'), writing: null, lines: ['Words 0.'], off: false });
+    expect(view.messagesTo(process)).toEqual(['Words 0.\nrecord:']);
+    expect(view.heardArea()?.querySelector<HTMLElement>('[role="alert"]')?.hidden).toBe(true);
+  });
+
+  it('records nothing while a correction is refused, and keeps what the member typed in its line', async () => {
+    const view = await app();
+    const { id, process } = await view.startAgent('grilling', 'Sample ticket 3');
+    await hearMeeting(view, id);
+    await view.hear(0);
+    const field = view.heardField(0);
+
+    view.refusals.set('session:correctLine', 'Sample refusal');
+    field.value = 'Words zero, as corrected.';
+    field.dispatchEvent(new Event('input'));
+    view.recordButton().click();
+    await flush();
+
+    expect(view.heardArea()?.querySelector('[role="alert"]')?.textContent).toBe(notCorrected('Sample refusal'));
+    expect(view.messagesTo(process)).toEqual([]);
+    expect(view.heardField(0).value).toBe('Words zero, as corrected.');
+    expect(view.host.state()?.lines[0]).toMatchObject({ kind: 'line', text: 'Words 0.' });
+    expect(view.recordButton().disabled).toBe(false);
+  });
+
+  it('keeps what it hides hidden under the real stylesheets: the technical log, what was heard and the box in its place; the channel badge has gone', async () => {
     for (const sheet of [GLASS_CSS, CHAT_VIEW_CSS]) {
       const style = document.createElement('style');
       style.textContent = readFileSync(sheet, 'utf8');
@@ -1070,7 +1212,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     const { id } = await view.startAgent('grilling', 'Sample ticket 3');
     const display = (selector: string) =>
       getComputedStyle(view.chat().querySelector(selector) as HTMLElement).display;
-    const closed = ['.tech-log', '.chat-hint'].map(display);
+    const closed = ['.tech-log', '.chat-heard', '.terminal-box'].map(display);
 
     // An agent is turned on to hear a meeting only while it is recorded.
     await view.host.startSession(PROJECT);
@@ -1078,13 +1220,14 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     await view.host.setRecording(true);
     await view.host.setChannel(id, true);
     // The session channels announce a change after each call; the test called the host directly, so it announces.
-    view.ipc.send('session:changed', null);
+    view.ipc.send('session:changed', view.host.state());
     await flush();
     view.more().click();
     view.menuItems().find((item) => item.textContent === SHOW_TECHNICAL_LOG)?.click();
 
-    expect(closed).toEqual(['none', 'none']);
+    expect(closed).toEqual(['none', 'none', 'block']);
     expect(display('.tech-log')).toBe('grid');
+    expect([display('.chat-heard'), display('.terminal-box')]).toEqual(['grid', 'none']);
     // "Hears the meeting" sits in the page's status row, not in the chat head.
     expect(view.chat().querySelector('.chat-head')?.textContent).not.toMatch(/Hears the meeting|Channel/);
   });
