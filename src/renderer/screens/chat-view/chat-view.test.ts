@@ -1495,6 +1495,26 @@ describe('chat view: permission is a card that names the kind of step in plain w
     expect(view.chat().querySelectorAll('.msgs .perm-card')).toHaveLength(1);
   });
 
+  it('draws a request that waited before its page opened as an alert, without taking the focus; an answered one is no alert', async () => {
+    const view = await app();
+    const id = await view.grillo.invoke('agents:start', { kind: 'generic', folder: FOLDER, firstMessage: '', title: agentTitle('generic', 'Sample customer email') });
+    const process = view.processes.at(-1) as FakeChatProcess;
+    process.emit(readRequest('p-answered'));
+    await flush();
+    await view.grillo.invoke('agent-chat:allow', { id: 'p-answered' });
+    process.emit(readRequest('p-waits'));
+    await flush();
+
+    shell?.navigate('agent-tab', { agentId: id });
+    await flush();
+    const [answered, waits] = [...view.chat().querySelectorAll<HTMLElement>('.msgs .perm-card')];
+
+    expect(answered.hasAttribute('role')).toBe(false);
+    expect(waits.getAttribute('role')).toBe('alert');
+    expect(document.activeElement).not.toBe(waits);
+    expect(view.chat().querySelectorAll('.msgs [role="alert"]')).toHaveLength(1);
+  });
+
   it('takes the buttons away when the request was answered elsewhere, so a press can never answer it twice', async () => {
     const view = await app();
     const { process } = await view.startAgent('generic', 'Sample customer email');

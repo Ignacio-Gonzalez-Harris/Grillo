@@ -172,6 +172,11 @@ export function permissionCard(request: PermissionRequest, options: PermissionCa
    */
   function close(words: string, focusWasOnAChoice = isChoice(document.activeElement)): void {
     settled = true;
+    // An alert only while the request waits: the chat is taken out and put back each time its page is left and shown
+    // again, and every alert drawn is read out, so a settled card would sound like a new request. The outcome line is
+    // still read out through the conversation's log.
+    card.removeAttribute('role');
+    card.removeAttribute('aria-labelledby');
     choices.remove();
     ifNot.remove();
     outcome.replaceChildren(el('p', 'small muted', [words]));

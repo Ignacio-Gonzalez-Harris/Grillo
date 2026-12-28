@@ -226,6 +226,32 @@ describe('permission card: the kind of step in plain words, "Allow once" and "Do
     expect(own.outcome()).toBe(NOT_ALLOWED);
   });
 
+  it.each([
+    ['answered here', (view: ReturnType<typeof shown>) => view.named(ALLOW_ONCE).click()],
+    ['withdrawn', (view: ReturnType<typeof shown>) => view.card.withdraw()],
+    ['answered elsewhere', (view: ReturnType<typeof shown>) => view.card.answeredElsewhere()],
+  ])('is an alert only while it waits: once %s it is not read out again when the chat is drawn again', async (_case, settle) => {
+    const view = shown(READS);
+    const waiting = view.card.el.getAttribute('role');
+
+    settle(view);
+    await flush();
+
+    expect(waiting).toBe('alert');
+    expect(view.card.el.hasAttribute('role')).toBe(false);
+    // A plain container may not carry a name (ARIA prohibits it on a generic element): the name goes with the role.
+    expect(view.card.el.hasAttribute('aria-labelledby')).toBe(false);
+  });
+
+  it('stays an alert after a refused answer: the request still waits', async () => {
+    const view = shown(READS, async () => ({ ok: false, reason: 'Sample refusal' }));
+
+    view.named(ALLOW_ONCE).click();
+    await flush();
+
+    expect(view.card.el.getAttribute('role')).toBe('alert');
+  });
+
   it('on a "runs" card Enter allows nothing, on either button or on the card', () => {
     const view = shown(RUNS);
     const click = vi.fn();
