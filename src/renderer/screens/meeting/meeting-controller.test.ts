@@ -344,6 +344,28 @@ describe('the meeting controller: places, a restart and who hears (issue #333)',
     expect([controller.firstAgent(MEETING), controller.moments(MEETING).stopped?.agentId]).toEqual(['tab-2', 'tab-2']);
   });
 
+  it('a restarted agent that stops by itself before it took a ticket keeps the ticket it was sent back to, for the next restart', async () => {
+    const { controller, agents } = controllerAt({ now: START });
+    const main = fakeMain({ 'session:state': () => ({ ok: true, value: null }) });
+    controller.follow(main.grillo);
+    await flush();
+    main.announce(sessionState({}));
+    const stop = (agentId: string, atHand: { ticket: Ticket; asked: null } | null) =>
+      controller.agentStopped({ agentId, folder: '/made-up/folder', atHand, wasWriting: false, at: '2026-10-24T09:17:00.000Z', exitCode: 1, lastLines: [] });
+    agents.remember('tab-1', PROJECT);
+    stop('tab-1', { ticket, asked: null });
+    agents.forget('tab-1');
+    agents.remember('tab-2', PROJECT);
+    // Sent back, then stopped before it said which ticket it holds.
+    expect(controller.takeJump('tab-2')).toBe(5);
+    stop('tab-2', null);
+    agents.forget('tab-2');
+
+    expect(controller.moments(MEETING).stopped?.atHand?.ticket).toBe(ticket);
+    agents.remember('tab-3', PROJECT);
+    expect(controller.takeJump('tab-3')).toBe(5);
+  });
+
   it('a second agent beside a first one that stopped by itself keeps its own switch: turned off, it stays off while recording', async () => {
     const { controller, agents } = controllerAt({ now: START });
     let channels: string[] = [];

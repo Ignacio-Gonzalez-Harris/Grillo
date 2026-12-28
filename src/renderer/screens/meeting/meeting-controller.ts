@@ -628,8 +628,11 @@ export function createMeetingController({ agents, capture, now = () => new Date(
       if (state === null) return;
       const moments = momentsOf(state.id);
       if (moments.first !== stopped.agentId) return;
-      moments.stopped = stopped;
-      if (moments.restart?.agent === stopped.agentId) moments.restart = null;
+      const { restart } = moments;
+      // A restarted agent that stopped before it took a ticket still owes the one it was sent back to.
+      const owed = restart?.agent === stopped.agentId && restart.landed === null && stopped.atHand === null ? restart.ticket : null;
+      moments.stopped = owed === null ? stopped : { ...stopped, atHand: { ticket: owed, asked: null } };
+      if (restart?.agent === stopped.agentId) moments.restart = null;
       tell();
     },
     takeJump(agentId) {

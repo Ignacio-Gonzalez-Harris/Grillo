@@ -1685,6 +1685,7 @@ any corrections.
     ("Restarting returns to “…”."), with folded technical details (exit code, time, ticket, question, last lines) and
     **Copy**. **Restart the agent** starts a new meeting agent, tells it the meeting and who is here, and once it is
     ready types `jump <number>` to take the stopped agent's ticket back (the stopped agent's ticket is freed first).
+    A restarted agent that stops again before it took a ticket keeps that ticket for the next restart.
     What was typed for the stopped agent carries over. If it lands on another ticket, one line says "The restarted
     agent took “…”, not “…”." until it moves on. Beside a second agent, the stopped one stays in Tickets in progress
     as "Its Claude Code ended by itself" with a Stopped pill, and the second keeps its own **Hears the meeting**
