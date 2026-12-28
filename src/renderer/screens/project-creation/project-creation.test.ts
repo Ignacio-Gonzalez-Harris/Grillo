@@ -1277,7 +1277,10 @@ describe('project creation: the guided steps', () => {
     expect(wizardHeader()).toMatchObject({ title: 'Sample project 1', step: 'New project · Step 1 of 4' });
     expect(buttonNamed(root, 'Cancel')).toBeUndefined();
 
+    // Something was typed, so Close asks first (issue 284); Discard is the way that forgets the answers.
     wizardHeader()?.onClose?.();
+    click(document.body, 'Discard');
+    await until(() => navigate.mock.lastCall?.[0] === 'projects', 'Projects to open');
     expect(navigate).toHaveBeenLastCalledWith('projects');
     await open();
     expect(value(root, PROJECT_NAME)).toBe('');
