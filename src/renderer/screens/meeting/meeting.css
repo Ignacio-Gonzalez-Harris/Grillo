@@ -8,6 +8,9 @@
 .meeting [hidden], .meeting .file-input { display: none; }
 .meeting .reason { font-size: var(--font-size-s); color: var(--color-warning); }
 
+/* A status dot inside the meeting sits on the red or dark band: white, as the band's words. */
+.meeting .sdot { display: inline-block; width: var(--size-dot); height: var(--size-dot); border-radius: var(--radius-pill); background: var(--color-text-on-danger); flex: none; }
+
 /* ---------- The meeting's agents, its own agent selected ---------- */
 .meeting .rows > li.selected { background: var(--color-accent-soft); border-radius: var(--radius-s); padding-left: var(--space-2); padding-right: var(--space-2); }
 
@@ -39,6 +42,7 @@
 .meeting-page .m0 { margin: 0; }
 .meeting-page .session-bar { align-items: center; }
 .meeting-page .session-bar.idle { background: var(--color-glass-fill-strong); border-color: var(--color-divider); border-left-color: var(--color-text-muted); }
+.meeting-page .session-bar.idle .sdot { background: var(--color-text-muted); }
 .meeting-page .session-bar .fill > p { font-size: var(--font-size-l); }
 .meeting-page .session-bar strong { font-weight: var(--font-weight-strong); }
 .meeting-page .session-bar .bar-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
