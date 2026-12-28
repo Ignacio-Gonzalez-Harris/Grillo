@@ -249,6 +249,14 @@ describe('the grillo-support skill', () => {
     expect(answers).toEqual(expect.arrayContaining(['relayed: <tab name>', CHOSE_NOT_TO, 'not relayed: <reason>']));
   });
 
+  it('is described in the catalogue’s README as Grillo asks it: the member’s card first, then the three answers', async () => {
+    const readme = unixLines(await readFile(join(SKILLS_ROOT, 'README.md'), 'utf8')).replace(/\s+/g, ' ');
+    const relayNote = /The relay of release 2[^]*?"Grillo's answer to a relay request"\)\./.exec(readme)?.[0] ?? '';
+
+    expect(relayNote).toMatch(/Pass this message on\?/);
+    expect(codeSpans(relayNote)).toEqual(expect.arrayContaining(['relayed: <tab name>', CHOSE_NOT_TO, 'not relayed: <reason>']));
+  });
+
   it('never teaches the support agent to ask for the yes itself', async () => {
     const skill = await readSkill();
 

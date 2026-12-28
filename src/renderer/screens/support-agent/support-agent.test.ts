@@ -625,7 +625,7 @@ describe('support agent tab: Relay waiting for Send, then Relayed', () => {
     await press(cards, `Send to ${TARGET_CHIP}`);
 
     expect(relays).toEqual([{ targetAgentId: 'grilling-1', member: MEMBER, text: 'Please also ask about the sample edge case.' }]);
-    expect(sent).toEqual([{ id: 'agent-1', text: `relayed: ${TARGET}` }]);
+    expect(sent).toEqual([{ id: 'agent-1', text: `relayed: ${TARGET_CHIP}` }]);
     expect(cards.querySelector('.relay-card')).toBeNull();
     expect(sendLabelOf('agent-1')).toBeUndefined();
     const note = cards.querySelector('.note.ok') as HTMLElement;
@@ -768,7 +768,7 @@ describe('support agent tab: Relay waiting for Send, then Relayed', () => {
     await flush();
 
     expect(relays).toHaveLength(1);
-    expect(sent).toEqual([{ id: 'agent-1', text: `relayed: ${TARGET}` }]);
+    expect(sent).toEqual([{ id: 'agent-1', text: `relayed: ${TARGET_CHIP}` }]);
   });
 
   it('takes the question away and sends nothing when Support stops before the member chose', async () => {
@@ -783,6 +783,38 @@ describe('support agent tab: Relay waiting for Send, then Relayed', () => {
     expect(text(cards)).toBe(`Not sent. ${SUPPORT_STOPPED}`);
     expect(relays).toEqual([]);
     expect(sent).toEqual([]);
+  });
+
+  it('asks about none of the other requests of a message once Support stopped during the first', async () => {
+    const { relays, sent, says, end, run } = await withSupport();
+    run('task-1', 'task', 'Task · Sample ticket 9');
+    const cards = chatCardsOf('agent-1');
+    await says('agent-1', { type: 'assistant', text: [relayRequest(TARGET, 'Sample one.'), relayRequest('Task · Sample ticket 9', 'Sample two.')].join('\n') });
+
+    end('agent-1');
+    await flush();
+
+    expect(cards.querySelectorAll('.relay-card')).toHaveLength(0);
+    expect(buttonsIn(cards).filter((candidate) => candidate.textContent?.startsWith('Send to'))).toEqual([]);
+    expect(text(cards)).toBe(`Not sent. ${SUPPORT_STOPPED}`);
+    expect(relays).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
+  it('draws no card for "Choose another agent" once Support stopped', async () => {
+    const { relays, sent, says, end, stop } = await withSupport();
+    const cards = chatCardsOf('agent-1');
+    await says('agent-1', { type: 'assistant', text: relayRequest(TARGET, 'Sample one.') });
+    stop('grilling-1');
+    await press(cards, `Send to ${TARGET_CHIP}`);
+
+    end('agent-1');
+    await flush();
+    await press(cards, CHOOSE_ANOTHER);
+
+    expect(cards.querySelectorAll('.relay-card')).toHaveLength(0);
+    expect(relays).toEqual([]);
+    expect(sent).toEqual([{ id: 'agent-1', text: `not relayed: The agent tab '${TARGET_CHIP}' is no longer open` }]);
   });
 
   it('draws no card and posts nothing with terminal agents, whatever the agent writes', async () => {
@@ -825,11 +857,11 @@ describe('support agent tab: Relay waiting for Send, then Relayed', () => {
     await press(cards, 'Send to Interview · Sample ticket 4');
 
     expect(relays.map((relay) => relay.targetAgentId)).toEqual(['grilling-1', 'grilling-2']);
-    expect(sent.map((answer) => answer.text)).toEqual([`relayed: ${TARGET}`, 'relayed: Grilling · Sample ticket 4']);
+    expect(sent.map((answer) => answer.text)).toEqual([`relayed: ${TARGET_CHIP}`, 'relayed: Interview · Sample ticket 4']);
   });
 
   it.each([
-    ['an unknown tab, listing the open tabs', relayRequest('Grilling · No such ticket', 'Sample.'), `not relayed: No open agent tab is named 'Grilling · No such ticket'. Open tabs: ${TARGET}`],
+    ['an unknown tab, listing the open tabs', relayRequest('Grilling · No such ticket', 'Sample.'), `not relayed: No open agent tab is named 'Grilling · No such ticket'. Open tabs: ${TARGET_CHIP}`],
     ['the support tab itself', relayRequest(SUPPORT_TITLE, 'Sample.'), 'not relayed: The target is the support tab itself; name another agent tab'],
     ['a request that writes the mark itself', relayRequest(TARGET, '[from Support, for someone] Sample.'), 'not relayed: The message writes the mark [from Support, for …] itself; Grillo adds the mark, so leave it out'],
     ['a block that is never closed', ['```grillo-relay', `to: ${TARGET}`, '', 'Sample.'].join('\n'), 'not relayed: A relay request block is not closed with ``` on a line of its own'],

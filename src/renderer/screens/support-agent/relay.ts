@@ -16,7 +16,7 @@ import type { ChatActionResult, ChatMessage } from '../../../shared/agent-chat';
 import { isRunning, type AgentId, type AgentInfo } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import { createSessionClient } from '../../../shared/session-ipc';
-import { shownTitle } from '../../app/agents-row';
+import { tabName } from '../../app/agents-row';
 import { readMeeting, type MeetingFacts } from '../../app/meeting-state';
 import { AGENT_SCREEN } from '../../app/navigation';
 import type { ShellContext } from '../../app/screens';
@@ -85,7 +85,7 @@ export function watchRelays(grillo: GrilloApi, shell: ShellContext): Unsubscribe
   const hears = (id: AgentId): boolean => meeting?.recording === 'recording' && meeting.channels.includes(id);
   const choiceOf = (agent: AgentInfo): RelayChoice => ({
     id: agent.id,
-    title: shownTitle(agent),
+    title: tabName(agent),
     state: (STATE_WORDS[agent.state ?? 'working'] ?? STATE_WORDS.working).words,
     hears: isRunning(agent) && hears(agent.id),
   });
@@ -172,7 +172,7 @@ export function watchRelays(grillo: GrilloApi, shell: ShellContext): Unsubscribe
       }
       if (result.ok) {
         const goTo = () => shell.navigate(AGENT_SCREEN, { agentId: targetId });
-        return { answer: relayed(target.title), outcome: sentNote({ title, text, memberName: proposal.member.name, goTo }) };
+        return { answer: relayed(tabName(target)), outcome: sentNote({ title, text, memberName: proposal.member.name, goTo }) };
       }
       problem = `“${title}” did not take it.`;
       reason = result.reason;
@@ -187,6 +187,9 @@ export function watchRelays(grillo: GrilloApi, shell: ShellContext): Unsubscribe
    */
   function ask(proposal: Proposal): Promise<string | undefined> {
     const { supportId } = proposal;
+    // A support agent that stopped or was closed is asked nothing more: its other requests and "Choose another agent"
+    // draw no card, so nothing it proposed can be sent once it no longer runs.
+    if (!supportRuns(supportId)) return Promise.resolve(undefined);
     const choices = targets().map(choiceOf);
     const titleOf = (id: AgentId | undefined) => choices.find((choice) => choice.id === id)?.title;
     return new Promise((resolve) => {
@@ -227,7 +230,7 @@ export function watchRelays(grillo: GrilloApi, shell: ShellContext): Unsubscribe
   async function answerTo(supportId: AgentId, request: RelayRequest): Promise<string | undefined> {
     if (!request.ok) return notRelayed(request.reason);
     const to = oneLine(request.to);
-    const named = (agent: AgentInfo) => oneLine(agent.title) === to || oneLine(shownTitle(agent)) === to;
+    const named = (agent: AgentInfo) => oneLine(agent.title) === to || oneLine(tabName(agent)) === to;
     if (agents.some((agent) => agent.kind === 'support' && named(agent))) {
       return notRelayed('The target is the support tab itself; name another agent tab');
     }
@@ -235,7 +238,7 @@ export function watchRelays(grillo: GrilloApi, shell: ShellContext): Unsubscribe
     const matching = offered.filter(named);
     if (matching.length !== 1) {
       const problem = matching.length === 0 ? `No open agent tab is named '${to}'` : `${matching.length} open tabs are named '${to}'`;
-      return notRelayed(`${problem}. Open tabs: ${offered.length > 0 ? offered.map((agent) => agent.title).join(', ') : 'none'}`);
+      return notRelayed(`${problem}. Open tabs: ${offered.length > 0 ? offered.map(tabName).join(', ') : 'none'}`);
     }
     let member: Member;
     try {

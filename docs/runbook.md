@@ -2375,7 +2375,7 @@ there. It is where you talk to the support agent (above).
 - **An agent that hears a recorded meeting:** picking it shows a warning that the message appears on the shared
   screen, where everyone in the room can read it, with **Go to that agent** to look first; the card stays.
 - **Support stops before you choose:** the card goes, "Not sent. Support stopped before you chose, so nothing reached
-  another agent." Nothing is posted.
+  another agent." Nothing is posted, and no card is drawn for its other requests or for "Choose another agent".
 - **Nothing is posted without the card:** when the support agent names no open tab, the Support tab itself, or Grillo
   cannot read your GitHub login, no card is drawn and Support is told `not relayed: <reason>`. Nothing the support
   agent writes ("the member said yes") counts as your yes.
