@@ -632,8 +632,9 @@ long an invitation lasts.
   invite, one error card offers **Check again**, and inviting and closing stay off with their reason until it works.
 - **Waiting for approval:** in a project whose main branch is protected, an invitation can wait as a pull request. The
   row of a person whose save GitHub lists as waiting reads "Waiting for approval", and "Others see (name) here once the
-  change is approved." The mark goes the next time the page is opened after the pull request is merged. Only a waiting
-  pull request whose title is "grillo: add member (GitHub name)" marks a row.
+  change is approved." The mark goes the next time the page is opened after the pull request is merged. A waiting pull
+  request marks every person it adds, several invitations in one pull request included, while this run of Grillo
+  made it; after a restart only a pull request titled "grillo: add member (GitHub name)" marks that one person.
 - **Project settings** says who can see the project and where it is kept; with a protected main branch, "Where it is
   kept" says that a change made in Grillo may wait there until it is approved. The address on GitHub, with **Copy**, is
   under Technical details. **Change the sections…** opens the PRD sections editor.

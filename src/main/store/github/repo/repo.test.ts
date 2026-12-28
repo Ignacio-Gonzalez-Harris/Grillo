@@ -755,6 +755,23 @@ describe('GitHub repository backend: saves to a protected main', () => {
     await expect(restarted.listWaitingSaves(PROJECT)).resolves.toEqual([waiting(2, 'grillo: add source S2')]);
   });
 
+  it('names every member a waiting pull request adds, a second invitation that joined it under the first title included, and none once it is merged', async () => {
+    const { store, github, seed } = await setup();
+    seed(PROJECT, { protected: true });
+    github.users.set('mei-example', { login: 'mei-example', name: 'Mei Example', email: null });
+
+    await store.updateMember(PROJECT, 'ada-example', { role: 'Product lead' });
+    await store.addMember(PROJECT, { login: 'ben-example', role: '', domains: [] });
+    await store.addMember(PROJECT, { login: 'mei-example', role: '', domains: [] });
+
+    await expect(store.listWaitingSaves(PROJECT)).resolves.toEqual([{ ...waiting(1, 'grillo: update member ada-example'), addsMembers: ['ben-example', 'mei-example'] }]);
+
+    github.settlePullRequest(PROJECT, 1, 'merge');
+    await expect(store.listWaitingSaves(PROJECT)).resolves.toEqual([]);
+    await store.createSource(PROJECT, SOURCE);
+    await expect(store.listWaitingSaves(PROJECT)).resolves.toEqual([waiting(2, 'grillo: add source S1')]);
+  });
+
   it('lists only the open pull requests that hold Grillo saves, with one question that names its host and without opening the project folder', async () => {
     const { store, github, seed } = await setup();
     const repository = seed();

@@ -78,6 +78,18 @@ function isPerson(value: unknown): value is Person {
  * opened it, and the store saves a new member's line as "grillo: add member <GitHub name>".
  */
 const ADD_MEMBER_SAVE = /^grillo: add member ([A-Za-z0-9-]+)$/;
+const GITHUB_NAME = /^[A-Za-z0-9-]+$/;
+
+/**
+ * Who one waiting save adds: every member the store names when it knows (later saves join a pull request under its
+ * first title), and otherwise the one its title names.
+ */
+function addedBy(save: unknown): Login[] {
+  const { title, addsMembers } = (save ?? {}) as { title?: unknown; addsMembers?: unknown };
+  const fromTitle = isText(title) ? ADD_MEMBER_SAVE.exec(title)?.[1] : undefined;
+  const named = Array.isArray(addsMembers) ? addsMembers.filter((login): login is Login => isText(login) && GITHUB_NAME.test(login)) : [];
+  return [...new Set([...named, ...(fromTitle === undefined ? [] : [fromTitle])])];
+}
 
 /**
  * The GitHub names whose new line in the project waits for approval, from the saves GitHub lists as waiting. Null when
@@ -86,11 +98,7 @@ const ADD_MEMBER_SAVE = /^grillo: add member ([A-Za-z0-9-]+)$/;
 export async function readWaitingMembers(store: Store, project: ProjectId): Promise<Login[] | null> {
   const answer: unknown = await store.listWaitingSaves(project).catch(() => null);
   if (!Array.isArray(answer)) return null;
-  return answer.flatMap((save: unknown) => {
-    const title = (save as { title?: unknown } | null)?.title;
-    const login = isText(title) ? ADD_MEMBER_SAVE.exec(title)?.[1] : undefined;
-    return login === undefined ? [] : [login];
-  });
+  return answer.flatMap(addedBy);
 }
 
 /** Null when GitHub did not answer: the page then says less, and nothing is guessed. */

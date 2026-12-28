@@ -606,6 +606,18 @@ describe('changes waiting for approval', () => {
     expect(rows(root)[1][3]).toBe('Invited just now');
   });
 
+  it('marks every person a waiting pull request adds, also when it holds several invitations under the title of another save', async () => {
+    const { id, root, store, open } = await openWindow();
+    await store.addMember(id, { login: 'raj-p', role: '', domains: [] });
+    await store.addMember(id, { login: 'mei-t', role: '', domains: [] });
+    store.listWaitingSaves = async () => [{ project: id, url: WAITING_URL, title: 'grillo: update member ada-example', addsMembers: ['raj-p', 'mei-t'] }];
+    await open();
+
+    await vi.waitFor(() =>
+      expect(rows(root).map(([person]) => person)).toEqual(['Ada ExampleYou', 'raj-pWaiting for approval', 'mei-tWaiting for approval', 'Ben Example']),
+    );
+  });
+
   it('marks someone just invited once GitHub lists the save as waiting, and keeps the marks it had when GitHub does not answer', async () => {
     const { id, root, store, refusals, open } = await openWindow();
     const waiting: { project: string; url: string; title: string }[] = [];

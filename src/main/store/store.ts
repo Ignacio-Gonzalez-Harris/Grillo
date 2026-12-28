@@ -154,6 +154,11 @@ export interface PullRequestNotice {
   url: string;
   /** The pull request's title: the message of the save that opened it. */
   title: string;
+  /**
+   * The GitHub names whose line in the members file this pull request adds, every save that joined it included. Only
+   * `listWaitingSaves` gives it, and only for a save this run of Grillo made; left out whenever that is not known.
+   */
+  addsMembers?: Login[];
 }
 
 /** What closing or merging a ticket leaves behind: the map is done when no ticket is open and no fog is left. */

@@ -9,7 +9,7 @@ import { checkSessionEnd } from '../../session-end';
 import { checkProjectName, projectDescriptionOf } from '../../project-name';
 import { readRecentProjects, recordRecentProject } from '../../recent-projects';
 import { StoreError, type NewMember, type Store, type StoreMethod } from '../../store';
-import type { Member, PrdStructure, PrdVersion, Project, ProjectId, RepositoryRef, RepositoryVisibility, Score } from '../../types';
+import type { Login, Member, PrdStructure, PrdVersion, Project, ProjectId, RepositoryRef, RepositoryVisibility, Score } from '../../types';
 import type { GithubDeps } from '..';
 import { damageOf } from '../damage';
 import { findProjects } from './find-projects';
@@ -230,6 +230,31 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
     return parseMembers((await files.read(GRILLO_FILES.members)) ?? noGrilloProject(id), GRILLO_FILES.members);
   }
 
+  /** Lines of a members file, or none when there is no file or it cannot be read. */
+  function linesIn(content: string | null): MemberLine[] {
+    if (content === null) return [];
+    try {
+      return parseMembers(content, GRILLO_FILES.members);
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * By pull request address, the members that a save of this run still waiting for approval adds: lines in its
+   * members file that main does not hold. Empty when that cannot be read: the list of saves never fails for it.
+   */
+  async function membersAddedByWaitingSaves(ref: RepositoryRef): Promise<Map<string, Login[]>> {
+    const versions = await folders.waitingVersions(ref, GRILLO_FILES.members).catch(() => []);
+    return new Map(
+      versions.map(({ url, waiting, main }) => {
+        const onMain = linesIn(main);
+        const adds = linesIn(waiting).filter(({ login }) => !onMain.some((line) => sameLogin(line.login, login)));
+        return [url, adds.map(({ login }) => login)];
+      }),
+    );
+  }
+
   async function structureOf(files: FolderReader, id: ProjectId): Promise<PrdStructure> {
     return parseStructure((await files.read(GRILLO_FILES.structure)) ?? noGrilloProject(id), GRILLO_FILES.structure);
   }
@@ -352,8 +377,18 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
     },
     /** Only reads GitHub: no project folder is opened for it. */
     describePlace: async (id) => describePlace(api, repositoryOf(id)),
-    /** Read from GitHub on every call: the saves this run remembers are only those it made itself. */
-    listWaitingSaves: async (id) => api.waitingSaves(repositoryOf(id)),
+    /**
+     * Read from GitHub on every call: the saves this run remembers are only those it made itself. Of those, a pull
+     * request that holds the members file names every member it adds, since a later save joins it under its first title.
+     */
+    async listWaitingSaves(id) {
+      const ref = repositoryOf(id);
+      const [notices, added] = await Promise.all([api.waitingSaves(ref), membersAddedByWaitingSaves(ref)]);
+      return notices.map((notice) => {
+        const logins = added.get(notice.url);
+        return logins === undefined ? notice : { ...notice, addsMembers: logins };
+      });
+    },
     async findPeople(organisation, text) {
       if (!isLogin(organisation)) {
         refuse('invalid', `'${String(organisation)}' is not an organisation`);
