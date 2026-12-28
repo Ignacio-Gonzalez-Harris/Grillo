@@ -70,6 +70,14 @@ answers.
    delete every note on that question** with `gh api -X DELETE repos/{owner}/{repo}/issues/comments/<id>`, in the same
    step: Grillo's screens remove a note when they record an answer, and you record yours through GitHub instead. Never
    delete a note on a question you did not answer.
+9. **A question may carry stored answer options.** They are in a comment, among those rule 7 lets you read, whose first
+   line is `<!-- grillo:question-options -->` (`grillo-wayfinder`, "The records", under Answer options): the
+   question's code on a `- ` line, then its `- why:` line and its `- option:` lines. When you ask a question that has
+   options, **offer exactly those**, in their order, as clickable options (`AskUserQuestion`), with your
+   recommendation marked; never invent other options for it, and use its why when you say why the question matters.
+   The runner may still answer in their own words. A question with no stored options is asked as before. Leave the
+   options comment as it is, except as `grillo-wayfinder`, "The records", under Answer options, says for a question
+   you remove.
 
 ## The two commands
 
@@ -98,8 +106,9 @@ one line that the command takes a ticket number or `pickup`, and stop.
    them alone.
 5. **Walk the open questions one at a time**, in order, skipping each one whose note the runner wrote (they said they
    cannot answer it; it stays open for the colleague who can), grilling as grillo-wayfinder does (`grillo-wayfinder`, "The
-   four kinds of ticket"). Ask **follow-up questions** until the answer is firm enough to build on: ask why, name the
-   cost of each option, and say so when you disagree or when the answer leaves part of the question open.
+   four kinds of ticket"). A question with stored answer options is offered those options (Ground rules, rule 9). Ask
+   **follow-up questions** until the answer is firm enough to build on: ask why, name the cost of each option, and say
+   so when you disagree or when the answer leaves part of the question open.
 6. **Record each answer the moment it is firm**, through record-answer.md:
    - Step 1, the contradiction check, exactly as written there.
    - Step 2, the source: `kind: own-time-answer`; `who:` the runner's name and role (`gh api user --jq .name`, and

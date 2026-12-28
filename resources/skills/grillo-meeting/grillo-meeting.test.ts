@@ -5,7 +5,7 @@ import { dirname, join, normalize, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
-import { domainOf, isDomainLabel, NO_DOMAIN_LABEL, parseComment } from '../../../src/main/store/github/issues/bodies';
+import { domainOf, isDomainLabel, NO_DOMAIN_LABEL, parseComment, parseQuestionOptions } from '../../../src/main/store/github/issues/bodies';
 import { parseMembers, parseSession, parseSource } from '../../../src/main/store/github/repo/records';
 import { sameLogin } from '../../../src/main/store/github/repo/names';
 import { MEETING_HOLDS_FOLDER, outcomeFrom, OUTCOMES_FOLDER, QUESTION_FILE, readOutcomes, readTicketHolds, TAB_FILE } from '../../../src/main/features/session/holds';
@@ -625,6 +625,27 @@ describe('holding a ticket in a live session', () => {
     const skill = await read('SKILL.md');
     expect(sectionOf(skill, 'Picking the next ticket')).toContain(QUESTION_LINK);
     expect(sectionOf(skill, 'Recording an answer')).toContain(QUESTION_LINK);
+  });
+
+  it('hands the screen exactly the answer options a question stores, and the screen reads every one back as stored', async () => {
+    const { hold } = await holdCommands();
+    const { question } = await tellCommands();
+    const comment = readFileSync(join(SKILLS_ROOT, 'grillo-wayfinder', 'fixtures', 'after-first-answers', 'comments', '3000.md'), 'utf8');
+    const [stored] = parseQuestionOptions(comment, 'the wayfinder fixture');
+    const project = mkdtempSync(join(tmpdir(), 'grillo-hold-'));
+    mkdirSync(join(project, '.git'));
+    try {
+      await runInProject(`export ${AGENT_ID_VARIABLE}=tab-1; ${fill(hold, SESSION, 3)}`, project);
+      await runInProject(asking(question, SESSION, 3, 1, '1 of 2', stored.options), project);
+
+      const [held] = await readTicketHolds(project, SESSION);
+      expect(held.question).toEqual({ at: 1, of: 2, code: stored.question, options: stored.options });
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
+    const told = sectionOf(await read('SKILL.md'), QUESTION_AT_HAND).replace(/\s+/g, ' ');
+    expect(told).toContain('`<!-- grillo:question-options -->`');
+    expect(told).toContain('hand the screen **exactly those**, in their order, and offer the room those and no others');
   });
 
   it('tells the screen what happened with a command Grillo reads back: a line added each time, each agent in a file of its own', async () => {

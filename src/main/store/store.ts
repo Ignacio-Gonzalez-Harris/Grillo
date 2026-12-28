@@ -76,8 +76,20 @@ export interface NewTicket {
   assumptions: string[];
   kind: TicketKind;
   blockers: number[];
-  /** The questions' texts, in order; each gets the code `Q<issue number>.<k>`. */
-  questions: string[];
+  /**
+   * The questions, in order; each gets the code `Q<issue number>.<k>`. A question is its text alone, or its text with
+   * its own why and its answer options (docs/store-layout.md, "Question options").
+   */
+  questions: (string | NewQuestion)[];
+}
+
+/** A new question with what it stores beside its words. */
+export interface NewQuestion {
+  text: string;
+  /** Why this question matters, in one line; left out or null when it has no reason of its own. */
+  why?: string | null;
+  /** The answers offered for it, in order, each once, at most four; left out or empty when it has none. */
+  options?: string[];
 }
 
 export type TicketPatch = Partial<

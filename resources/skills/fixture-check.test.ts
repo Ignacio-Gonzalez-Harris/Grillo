@@ -346,6 +346,41 @@ describe('checkProjectFixture', () => {
     expect(() => checkProjectFixture(files)).toThrow(mentions);
   });
 
+  it("reads a ticket's question options, the latest entry for each question, and a ticket without them as before", () => {
+    const files = withOptionsComment(['<!-- grillo:question-options -->', '- Q3.1', '  - why: It decides the screens.', '  - option: Members and keepers', '  - option: Members only'].join('\n'));
+    files['comments/3002.md'] = ['<!-- grillo:question-options -->', '- Q3.1', '  - option: Everyone'].join('\n');
+    files['issues.json'] = files['issues.json'].replace(
+      '"body":"comments/3001.md"}]',
+      '"body":"comments/3001.md"},{"id":"3002","author":"ada-example","createdAt":"2026-10-25T11:00:00.000Z","body":"comments/3002.md"}]',
+    );
+
+    const fixture = checkProjectFixture(files);
+
+    expect(fixture.tickets[1].options).toEqual([{ question: 'Q3.1', why: null, options: ['Everyone'] }]);
+    expect(fixture.tickets[0].options).toEqual([]);
+    expect(checkProjectFixture(withOptionsComment(files['comments/3001.md'])).tickets[1].options).toEqual([
+      { question: 'Q3.1', why: 'It decides the screens.', options: ['Members and keepers', 'Members only'] },
+    ]);
+  });
+
+  it.each<[string, Record<string, string>, string]>([
+    ['a question-options comment the store cannot read', withOptionsComment('<!-- grillo:question-options -->\n- Q3.1\n  - colour: red'), 'comment 3001'],
+    ['options for a question of another ticket', withOptionsComment('<!-- grillo:question-options -->\n- Q2.1\n  - option: Yes'), 'does not hold'],
+    ['options for a question the ticket does not hold', withOptionsComment('<!-- grillo:question-options -->\n- Q3.9\n  - option: Yes'), 'does not hold'],
+    [
+      'options for a removed question',
+      (() => {
+        const files = withOptionsComment('<!-- grillo:question-options -->\n- Q3.2\n  - option: Yes');
+        files['issues/3.md'] = files['issues/3.md'].replace('- Q3.1 Which roles do members have?\n', '- Q3.1 Which roles do members have?\n- Q3.2 (removed)\n');
+        return files;
+      })(),
+      'a removed question',
+    ],
+  ])('refuses %s', (_what, files, mentions) => {
+    expect(() => checkProjectFixture(files)).toThrow(FixtureError);
+    expect(() => checkProjectFixture(files)).toThrow(mentions);
+  });
+
   it('reports the map done when no ticket is open and no fog is left', () => {
     const files = withManifest((m) => {
       m.tickets = [ticket(m, 0)];
@@ -441,6 +476,15 @@ function handTagged(labels: string[], marker: string): Record<string, string> {
     ticket(m, 1).comments = [{ id: '3001', author: 'ada-example', createdAt: '2026-10-25T10:00:00.000Z', body: 'comments/3001.md' }];
   });
   files['comments/3001.md'] = marker;
+  return files;
+}
+
+/** The valid fixture with one question-options comment, comment 3001, on open ticket #3. */
+function withOptionsComment(body: string): Record<string, string> {
+  const files = withManifest((m) => {
+    ticket(m, 1).comments = [{ id: '3001', author: 'ada-example', createdAt: '2026-10-25T10:00:00.000Z', body: 'comments/3001.md' }];
+  });
+  files['comments/3001.md'] = body;
   return files;
 }
 

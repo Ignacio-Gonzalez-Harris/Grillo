@@ -3,7 +3,7 @@ import { createMemorySettings } from '../../memory/settings';
 import { StoreError, type NewTicket, type Store, type StoreErrorKind } from '../../store';
 import type { TicketId } from '../../types';
 import { createIssuesStore } from '.';
-import { formatComment, formatNote, formatTagsByHand, parseTagsByHand } from './bodies';
+import { formatComment, formatNote, formatQuestionOptions, formatTagsByHand, parseTagsByHand } from './bodies';
 import { createFakeIssues } from './fake-issues';
 
 // Every test drives the store through the Store interface; the fake GitHub stands in for `gh`.
@@ -894,6 +894,144 @@ describe('GitHub issues backend: questions', () => {
     const { store, ticket } = await projectWithTicket();
 
     expect(await refusal(store.updateQuestion(ticket, code, 'text'))).toBe('invalid');
+  });
+});
+
+describe('GitHub issues backend: question options', () => {
+  const WHY = 'It decides who can join.';
+  const OPTIONS = ['GitHub only', 'GitHub and Google'];
+  const withOptions = () =>
+    newTicket({ questions: [{ text: 'Which provider?', why: WHY, options: OPTIONS }, 'Is single sign-on needed?', { text: 'Who hosts it?', options: ['We do', 'GitHub'] }] });
+  const optionsOnTicket = (repository: { comments: { issue: number; body: string }[] }) =>
+    repository.comments.filter((comment) => comment.issue === 2 && comment.body.startsWith('<!-- grillo:question-options -->')).map((comment) => comment.body);
+  const STORED = [
+    { code: 'Q2.1', text: 'Which provider?', answered: false, why: WHY, options: OPTIONS },
+    { code: 'Q2.2', text: 'Is single sign-on needed?', answered: false },
+    { code: 'Q2.3', text: 'Who hosts it?', answered: false, options: ['We do', 'GitHub'] },
+  ];
+
+  async function ticketWithOptions() {
+    const context = setup();
+    await context.store.createMap(PROJECT, { destination: 'A PRD', notes: '', fog: [], outOfScope: [] });
+    const created = await context.store.createTicket(PROJECT, withOptions());
+    return { ...context, created, ticket: created.id };
+  }
+
+  it('writes the options and whys of a new ticket in one marked comment, and every read shows them on their questions', async () => {
+    const { store, repository, issue, created, ticket } = await ticketWithOptions();
+
+    expect(optionsOnTicket(repository)).toEqual([formatQuestionOptions([
+      { question: 'Q2.1', why: WHY, options: OPTIONS },
+      { question: 'Q2.3', why: null, options: ['We do', 'GitHub'] },
+    ])]);
+    expect(issue(2).body).toContain('### Questions\n- Q2.1 Which provider?\n- Q2.2 Is single sign-on needed?\n- Q2.3 Who hosts it?\n\n');
+    expect(created.questions).toEqual(STORED);
+    const read = await store.getTicket(ticket);
+    expect(read.damaged).toBeUndefined();
+    expect(read.questions).toEqual(STORED);
+    expect((await store.listTickets(PROJECT))[0].questions).toEqual(STORED);
+  });
+
+  it('writes no options comment for a ticket whose questions have none, and reads such a ticket as before', async () => {
+    const { store, repository, ticket } = await projectWithTicket();
+
+    expect(repository.comments).toEqual([]);
+    expect((await store.getTicket(ticket)).questions).toEqual([
+      { code: 'Q2.1', text: 'Which provider?', answered: false },
+      { code: 'Q2.2', text: 'Is single sign-on needed?', answered: false },
+    ]);
+  });
+
+  it("keeps a question's options and why when its words change, and takes them away with the question", async () => {
+    const { store, repository, ticket } = await ticketWithOptions();
+
+    const changed = await store.updateQuestion(ticket, 'Q2.1', 'Which sign-in provider?');
+    const removed = await store.removeQuestion(ticket, 'Q2.3');
+    const added = await store.addQuestion(ticket, 'Where is it hosted?');
+
+    expect(changed.questions[0]).toEqual({ ...STORED[0], text: 'Which sign-in provider?' });
+    expect(optionsOnTicket(repository)).toEqual([formatQuestionOptions([{ question: 'Q2.1', why: WHY, options: OPTIONS }])]);
+    expect(removed.questions.map((question) => question.code)).toEqual(['Q2.1', 'Q2.2']);
+    expect(added.questions.at(-1)).toEqual({ code: 'Q2.4', text: 'Where is it hosted?', answered: false });
+    expect((await store.getTicket(ticket)).questions).toEqual([
+      { ...STORED[0], text: 'Which sign-in provider?' },
+      STORED[1],
+      { code: 'Q2.4', text: 'Where is it hosted?', answered: false },
+    ]);
+  });
+
+  it('deletes the options comment once its last question is removed', async () => {
+    const { store, repository, ticket } = await ticketWithOptions();
+
+    await store.removeQuestion(ticket, 'Q2.1');
+    await store.removeQuestion(ticket, 'Q2.3');
+
+    expect(optionsOnTicket(repository)).toEqual([]);
+    expect((await store.getTicket(ticket)).questions).toEqual([STORED[1]]);
+  });
+
+  it('removes the question even when its options cannot be taken off the comment, and never shows them again', async () => {
+    const { store, github, repository, ticket } = await ticketWithOptions();
+    github.failNext(`PATCH repos/${PROJECT}/issues/comments/`);
+
+    const removed = await store.removeQuestion(ticket, 'Q2.3');
+
+    expect(removed.questions.map((question) => question.code)).toEqual(['Q2.1', 'Q2.2']);
+    expect(optionsOnTicket(repository)[0]).toContain('- Q2.3');
+    expect((await store.getTicket(ticket)).questions).toEqual([STORED[0], STORED[1]]);
+  });
+
+  it('reads the latest entry for a question when two comments name it, and passes over one it cannot read', async () => {
+    const { store, github, ticket } = await ticketWithOptions();
+    github.addComment(PROJECT, 2, 'ada-example', formatQuestionOptions([{ question: 'Q2.3', why: 'Hosting costs money.', options: [] }]));
+    github.addComment(PROJECT, 2, 'ada-example', '<!-- grillo:question-options -->\n- Q2.2\n  - colour: red');
+
+    const read = await store.getTicket(ticket);
+
+    expect(read.damaged).toBeUndefined();
+    expect(read.questions).toEqual([STORED[0], STORED[1], { code: 'Q2.3', text: 'Who hosts it?', answered: false, why: 'Hosting costs money.' }]);
+  });
+
+  it.each([
+    ['a fifth option', { text: 'Which provider?', options: ['a', 'b', 'c', 'd', 'e'] }],
+    ['an option offered twice', { text: 'Which provider?', options: ['GitHub', ' GitHub '] }],
+    ['an empty option', { text: 'Which provider?', options: ['GitHub', ' \n '] }],
+    ['options that are not a list of text', { text: 'Which provider?', options: 'GitHub' as unknown as string[] }],
+    ['an option that is not text', { text: 'Which provider?', options: [42 as unknown as string] }],
+    ['a why that is not text', { text: 'Which provider?', why: 42 as unknown as string }],
+    ['a question that is not text', { text: 42 as unknown as string, options: ['GitHub'] }],
+  ])('refuses a new question with %s and writes nothing', async (_case, question) => {
+    const { store, writes } = setup();
+    await store.createMap(PROJECT, { destination: 'A PRD', notes: '', fog: [], outOfScope: [] });
+    const before = writes().length;
+
+    expect(await refusal(store.createTicket(PROJECT, newTicket({ questions: [question] })))).toBe('invalid');
+    expect(writes()).toHaveLength(before);
+  });
+
+  it('keeps each option and why on one line, without the spaces around it', async () => {
+    const { store } = setup();
+    await store.createMap(PROJECT, { destination: 'A PRD', notes: '', fog: [], outOfScope: [] });
+
+    const created = await store.createTicket(PROJECT, newTicket({ questions: [{ text: 'Which provider?', why: ' Two\nlines ', options: [' Git\r\nHub '] }] }));
+
+    expect(created.questions[0]).toMatchObject({ why: 'Two lines', options: ['Git Hub'] });
+  });
+
+  it.each([
+    ['writing the options', `POST repos/${PROJECT}/issues/2/comments`],
+    ['the sub-issue link, after the options were written', `POST repos/${PROJECT}/issues/1/sub_issues`],
+  ])('a retry of a create that failed at %s writes the options once', async (_case, step) => {
+    const { store, github, repository } = setup();
+    await store.createMap(PROJECT, { destination: 'A PRD', notes: '', fog: [], outOfScope: [] });
+    github.failNext(step);
+
+    expect(await refusal(store.createTicket(PROJECT, withOptions()))).toBe('backend');
+    const created = await store.createTicket(PROJECT, withOptions());
+
+    expect(created.id.number).toBe(2);
+    expect(optionsOnTicket(repository)).toHaveLength(1);
+    expect(created.questions).toEqual(STORED);
   });
 });
 

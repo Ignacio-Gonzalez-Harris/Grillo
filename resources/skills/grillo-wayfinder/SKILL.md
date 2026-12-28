@@ -158,6 +158,31 @@ Flows: borrowing is the app's main flow.
 - Write a body as a file **without a byte-order mark**, in a temporary folder outside the project folder, and pass it
   with `--body-file`.
 
+**Answer options**: a question with natural choices (yes or no, one of a few ways, a short list a member picks from)
+stores up to four short answers to offer, and may store its own one-line why. They live in **one comment on the
+ticket**, never in its body: a body with extra lines under a question would make an older Grillo show the ticket as
+damaged. The comment's first line is `<!-- grillo:question-options -->`; then, per question that has any, its code
+alone on a `- ` line, then indented by two spaces at most one `- why: <text>` line first and up to four
+`- option: <text>` lines, each on one line:
+
+```
+<!-- grillo:question-options -->
+- Q2.1
+  - why: It decides who is let into the shed.
+  - option: Any member with a key card
+  - option: Only members who signed the rules
+- Q2.3
+  - option: One week
+  - option: Two weeks
+```
+
+- Offer only answers a member could pick as their whole answer, in plain words (80 characters at most); never write
+  "Something else" or "Other": the screens add it themselves. A question with no natural choices gets no lines.
+- Changing a question's words leaves its options as they are. A removed question takes its entry off the comment:
+  rewrite the comment without it (`gh api -X PATCH repos/{owner}/{repo}/issues/comments/<id> -F body=@<file>`), or
+  delete the comment when no question is left in it (`gh api -X DELETE repos/{owner}/{repo}/issues/comments/<id>`).
+  Should a question appear in two such comments, the later one counts.
+
 **Comments** (answers, discussions, decisions) and **source files** follow
 [`references/record-answer.md`](references/record-answer.md).
 
@@ -170,7 +195,9 @@ Run every command from the project folder; `gh` fills `{owner}/{repo}` from it.
 - **List tickets** of one kind (repeat for each of the four): `gh issue list --label wayfinder:<kind> --state all
   --limit 1000 --json number,title,state,labels,assignees`.
 - **Create a ticket:** `gh issue create --title '<title>' --label wayfinder:<kind> --body-file <file>` with an empty
-  Questions section; then write the questions with their codes (`gh issue edit <N> --body-file <file>`). `<title>` is
+  Questions section; then write the questions with their codes (`gh issue edit <N> --body-file <file>`); then, when any
+  question has natural choices, post their answer options in one comment (`gh issue comment <N> --body-file <file>`,
+  in the format "Answer options" under [The records](#the-records) gives). `<title>` is
   one line, with no line break, and stays inside the single quotes, with a `'` inside it written `'\''`: a title comes
   from what people wrote, and in double quotes a command hidden in it would run. `<kind>` is one of the four kinds
   and `<file>` a file name you choose yourself, never a person's words.
@@ -264,7 +291,10 @@ the map, the tickets and their questions **alone**: no conversation is needed be
 3. **Claim it** before doing anything on it ([Claiming a ticket](#claiming-a-ticket)).
 4. **Read it in full**, with its comments. Walk its open questions one at a time, in order, grilling as
    [The four kinds of ticket](#the-four-kinds-of-ticket) says. Open the full body and decision of a related ticket
-   whenever you need it.
+   whenever you need it. A question with stored answer options (its entry in the `<!-- grillo:question-options -->`
+   comment, "Answer options" under [The records](#the-records)) is asked with **exactly those options**, in their
+   order, and its stored why when you explain it; never invent others for it. The member may still answer in their own
+   words.
 5. **Record every answer** through [`references/record-answer.md`](references/record-answer.md), the moment the member
    gives it.
 6. **Drift**: answer the question at hand; what else was said may add a question to this ticket (the next `k`), a new

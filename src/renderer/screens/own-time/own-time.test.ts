@@ -1912,3 +1912,433 @@ describe("own-time answering: sending a ticket that needs someone else, when the
     expect(buttonNamed(outcome(content()), 'Send to someone…')).toBeDefined();
   });
 });
+
+describe("own-time answering: a question's answer options", () => {
+  const WHY = 'a late cancellation leaves a slot nobody can fill.';
+  const OPTIONS = ['Yes, up to 2 hours before', 'Yes, at any time', 'No, only the clinic'];
+
+  /** The app with a second ticket in the pool: its first question offers options and a why, its second is plain. */
+  async function withOptions() {
+    const context = await app();
+    const created = await context.store.createTicket(PROJECT, {
+      ...ticketInput('Sample ticket with options'),
+      questions: [{ text: 'Sample question: can a patient cancel on the day?', why: WHY, options: OPTIONS }, 'Sample question: a plain one.'],
+    });
+    const code = (k: number) => `Q${created.id.number}.${k}`;
+    return { ...context, id: created.id, code, openIt: () => context.open({ project: PROJECT, ticket: String(created.id.number) }) };
+  }
+
+  const choicesIn = (card: HTMLElement) => [...card.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+  const choiceNamed = (card: HTMLElement, label: string) =>
+    choicesIn(card).find((choice) => text(choice.closest('label')) === label) ?? (() => { throw new Error(`No choice '${label}'`); })();
+  const fieldLabel = (card: HTMLElement) => text(card.querySelector('label.field')?.firstChild as Element);
+  interface Press {
+    /** A finger tap: Chrome sends the release before the mouse events, the focus change and the click. */
+    touch?: boolean;
+    /** Runs once the cursor has left the control that held it, before the press ends: the page must not change yet. */
+    meanwhile?: () => void | Promise<void>;
+  }
+  /**
+   * A press on something on the page, as the browser does it: the press takes the cursor off the box or choice holding
+   * it, to the control pressed when that can hold the cursor (a radio dot) or else to nothing (words), and then the
+   * click lands. With a finger the release comes first.
+   */
+  async function pressOn(target: HTMLElement, { touch = false, meanwhile }: Press = {}): Promise<void> {
+    const send = (type: string) => target.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+    send('pointerdown');
+    if (touch) {
+      send('pointerup');
+      // Chrome sends the tap's mouse events and click once it has seen the tap end, in a later task.
+      await flush();
+    }
+    send('mousedown');
+    if (target instanceof HTMLInputElement) target.focus();
+    else (document.activeElement as HTMLElement | null)?.blur();
+    await meanwhile?.();
+    if (!touch) send('pointerup');
+    send('mouseup');
+    target.click();
+    await idle();
+  }
+  /** Picks a choice as a person does with the mouse: a press on the choice's words. */
+  const pick = (card: HTMLElement, label: string) => pressOn(choiceNamed(card, label).closest('label') as HTMLElement);
+  const sourceWords = async (store: Store) => (await store.listSources(PROJECT)).map(({ text: words }) => words);
+  const answersTo = async (store: Store, id: TicketId, code: string) =>
+    (await store.listAnswers(id)).filter(({ question }) => question === code).map(({ text: words }) => words);
+
+  it('offers the options as choices with Something else and the reasons box, and the why; a question with none keeps the plain box', async () => {
+    const { content, code, openIt } = await withOptions();
+    await openIt();
+
+    const card = cardFor(content(), code(1));
+    expect(choicesIn(card).map((choice) => text(choice.closest('label')))).toEqual([...OPTIONS, 'Something else']);
+    expect(choicesIn(card).every((choice) => !choice.checked && choice.name === choicesIn(card)[0].name)).toBe(true);
+    expect(text(card.querySelector('legend.visually-hidden'))).toBe('Your answer to question 1');
+    expect(text(card.querySelector('.question + p.muted'))).toBe(`Why it matters: ${WHY}`);
+    expect(fieldLabel(card)).toBe('Add your reasons (optional)');
+    expect(text(card.querySelector('.save-status'))).toBe('Saved by itself when you pick an answer or leave the box.');
+    const plain = cardFor(content(), code(2));
+    expect(plain.querySelector('fieldset')).toBeNull();
+    expect(plain.textContent).not.toContain('Why it matters');
+    expect(fieldLabel(plain)).toBe('Your answer');
+    expect(text(content().querySelector('.answer-form > .hint'))).toContain('when you pick an option or leave its box');
+  });
+
+  it('records a picked option by itself as the answer, citing an own-time source with its words, and keeps the card open for reasons', async () => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await openIt();
+
+    await pick(cardFor(content(), code(1)), OPTIONS[1]);
+
+    expect(await answersTo(store, id, code(1))).toEqual([OPTIONS[1]]);
+    expect((await store.listSources(PROJECT)).map(({ kind, text: words, recordedBy }) => ({ kind, words, recordedBy }))).toEqual([
+      { kind: 'own-time-answer', words: OPTIONS[1], recordedBy: 'ada-example' },
+    ]);
+    expect(cardBadges(content())).toEqual(['Answered', 'To answer']);
+    expect(choiceNamed(cardFor(content(), code(1)), OPTIONS[1]).checked).toBe(true);
+    expect(shownField(content(), code(1))).not.toBeNull();
+  });
+
+  it('records the reasons after the picked option, one empty line between, in place of the answer without them', async () => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await openIt();
+    const card = cardFor(content(), code(1));
+    await pick(card, OPTIONS[0]);
+
+    await answer(content(), code(1), '  Later than that, the clinic does it.  ');
+
+    expect(await answersTo(store, id, code(1))).toEqual([`${OPTIONS[0]}\n\nLater than that, the clinic does it.`]);
+    expect(text(card.querySelector('.stack > p'))).toBe(`“${OPTIONS[0]}\n\nLater than that, the clinic does it.”`);
+  });
+
+  it('records what was typed under Something else, which puts the cursor in the box', async () => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await openIt();
+    const card = cardFor(content(), code(1));
+
+    await pick(card, 'Something else');
+    expect(document.activeElement).toBe(answerField(content(), code(1)));
+    expect(fieldLabel(card)).toBe('Your answer');
+    expect(await store.listAnswers(id)).toEqual([]);
+    await answer(content(), code(1), 'Only with a note from a doctor.');
+
+    expect(await answersTo(store, id, code(1))).toEqual(['Only with a note from a doctor.']);
+  });
+
+  it('takes words typed with nothing ticked as an answer of their own, under Something else', async () => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await openIt();
+
+    typeInto(answerField(content(), code(1)), 'Typed straight away.');
+    expect(choiceNamed(cardFor(content(), code(1)), 'Something else').checked).toBe(true);
+    expect(fieldLabel(cardFor(content(), code(1)))).toBe('Your answer');
+    await answer(content(), code(1), 'Typed straight away.');
+
+    expect(await answersTo(store, id, code(1))).toEqual(['Typed straight away.']);
+  });
+
+  it.each([
+    ['the option alone', OPTIONS[2], OPTIONS[2], ''],
+    ['the option with reasons after one empty line', `${OPTIONS[2]}\n\nThe clinic decides.`, OPTIONS[2], 'The clinic decides.'],
+    ['words no option opens', 'Only on weekdays.', 'Something else', 'Only on weekdays.'],
+    ['an option followed by a single line break', `${OPTIONS[2]}\nThe clinic decides.`, 'Something else', `${OPTIONS[2]}\nThe clinic decides.`],
+    ['an option that only opens a longer word', `${OPTIONS[1]}s`, 'Something else', `${OPTIONS[1]}s`],
+  ])('opens an answer with %s again with the right choice ticked, and leaving it unchanged writes nothing', async (_case, recorded, choice, box) => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await store.createAnswer(id, answerFrom(code(1), recorded));
+    await openIt();
+    const card = cardFor(content(), code(1));
+    const before = (await store.listAnswers(id)).map(({ id: answerId }) => answerId);
+
+    await click(card, 'Change this answer');
+
+    expect(choicesIn(card).filter((each) => each.checked).map((each) => text(each.closest('label')))).toEqual([choice]);
+    expect(answerField(content(), code(1))?.value).toBe(box);
+    answerField(content(), code(1))?.blur();
+    await idle();
+    expect((await store.listAnswers(id)).map(({ id: answerId }) => answerId)).toEqual(before);
+    expect(shownField(content(), code(1))).toBeNull();
+  });
+
+  it('changes an answer by picking another option: the new one is recorded, then the old one deleted', async () => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await store.createAnswer(id, answerFrom(code(1), OPTIONS[0]));
+    await openIt();
+    const card = cardFor(content(), code(1));
+    await click(card, 'Change this answer');
+
+    await pick(card, OPTIONS[2]);
+
+    expect(await answersTo(store, id, code(1))).toEqual([OPTIONS[2]]);
+  });
+
+  const wordsOf = (choice: HTMLInputElement) => choice.closest('label') as HTMLElement;
+  /** The ways a person presses a choice: the mouse on its words or on its dot, or a finger on its words. */
+  const PRESSES: [string, (choice: HTMLInputElement) => HTMLElement, Press][] = [
+    ['the mouse on its words', wordsOf, {}],
+    ['the mouse on its dot', (choice) => choice, {}],
+    ['a finger on its words', wordsOf, { touch: true }],
+  ];
+
+  it.each(
+    PRESSES.flatMap(([way, where, how]) =>
+      (
+        [
+          ['an answer under Something else being changed', 'Reasons first.', null, OPTIONS[2], `${OPTIONS[2]}\n\nReasons first.`],
+          ['an option being changed, with reasons typed', OPTIONS[0], 'Some reasons.', OPTIONS[2], `${OPTIONS[2]}\n\nSome reasons.`],
+          ['an unanswered question with reasons typed first', null, 'Reasons first.', OPTIONS[1], `${OPTIONS[1]}\n\nReasons first.`],
+        ] as const
+      ).map(([name, ...rest]) => [way, name, where, how, ...rest] as const),
+    ),
+  )('records the option pressed with %s while the cursor is in the box, once, on %s', async (_way, _case, where, how, recorded, typed, option, expected) => {
+    const { store, content, code, id, openIt } = await withOptions();
+    if (recorded !== null) await store.createAnswer(id, answerFrom(code(1), recorded));
+    await openIt();
+    const card = cardFor(content(), code(1));
+    if (recorded !== null) await click(card, 'Change this answer');
+    const box = answerField(content(), code(1)) as HTMLTextAreaElement;
+    box.focus();
+    if (typed !== null) typeInto(box, typed);
+
+    await pressOn(where(choiceNamed(card, option)), how);
+
+    expect(choiceNamed(card, option).checked).toBe(true);
+    expect(await answersTo(store, id, code(1))).toEqual([expected]);
+    expect(await sourceWords(store)).toEqual([expected]);
+    expect(shownField(content(), code(1))).not.toBeNull();
+  });
+
+  it.each(PRESSES)(
+    'records an option of the next question pressed with %s while the card above is open, and the card above keeps its place until the click lands',
+    async (_way, where, how) => {
+      const { store, content, open } = await app();
+      const created = await store.createTicket(PROJECT, {
+        ...ticketInput('Sample ticket with two option questions'),
+        questions: [
+          { text: 'Sample question: which colour?', options: ['Red', 'Green'] },
+          { text: 'Sample question: is it shared?', options: ['Yes', 'No'] },
+        ],
+      });
+      const code = (k: number) => `Q${created.id.number}.${k}`;
+      await open({ project: PROJECT, ticket: String(created.id.number) });
+      await pick(cardFor(content(), code(1)), 'Green');
+      expect(shownField(content(), code(1))).not.toBeNull();
+      const below = cardFor(content(), code(2));
+      let openWhilePressed: boolean | null = null;
+
+      await pressOn(where(choiceNamed(below, 'No')), {
+        ...how,
+        meanwhile: () => {
+          openWhilePressed = shownField(content(), code(1)) !== null;
+        },
+      });
+
+      expect(openWhilePressed).toBe(true);
+      expect(choiceNamed(below, 'No').checked).toBe(true);
+      expect(await answersTo(store, created.id, code(2))).toEqual(['No']);
+      expect(await sourceWords(store)).toEqual(['Green', 'No']);
+      expect(shownField(content(), code(1))).toBeNull();
+    },
+  );
+
+  it.each(PRESSES)('keeps the page as it is when a save ends during a press with %s, and records the option pressed', async (_way, where, how) => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await openIt();
+    const card = cardFor(content(), code(1));
+    let finishSave = () => {};
+    const saved = new Promise<void>((resolve) => {
+      finishSave = resolve;
+    });
+    const createAnswer = store.createAnswer.bind(store);
+    vi.spyOn(store, 'createAnswer').mockImplementationOnce(async (...args) => {
+      await saved;
+      return createAnswer(...args);
+    });
+    await pick(card, OPTIONS[0]);
+    const page = card.outerHTML;
+    let unchangedWhilePressed: boolean | null = null;
+
+    await pressOn(where(choiceNamed(card, OPTIONS[1])), {
+      ...how,
+      meanwhile: async () => {
+        finishSave();
+        await idle();
+        unchangedWhilePressed = card.outerHTML === page;
+      },
+    });
+
+    expect(unchangedWhilePressed).toBe(true);
+    expect(await answersTo(store, id, code(1))).toEqual([OPTIONS[1]]);
+    expect(card.outerHTML).not.toBe(page);
+  });
+
+  it.each([
+    ['a right press, which opens a menu instead of clicking', 2, () => {}],
+    ['a press whose release never comes, as the window loses the focus', 0, () => window.dispatchEvent(new Event('blur'))],
+  ])('saves the words of a question left by %s', async (_case, button, after) => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await openIt();
+    const box = answerField(content(), code(2)) as HTMLTextAreaElement;
+    box.focus();
+    typeInto(box, 'Saved all the same.');
+
+    // A press on the form's hint, outside every card: the question was left.
+    content().querySelector('.answer-form > .hint')?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button }));
+    box.blur();
+    after();
+    await idle();
+
+    expect(await answersTo(store, id, code(2))).toEqual(['Saved all the same.']);
+  });
+
+  it('saves the words in a box when the page is left with a press on My tickets', async () => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await openIt();
+    const box = answerField(content(), code(2)) as HTMLTextAreaElement;
+    box.focus();
+    typeInto(box, 'Left with a press.');
+
+    await pressOn(content().querySelector('.back') as HTMLElement);
+
+    expect(await answersTo(store, id, code(2))).toEqual(['Left with a press.']);
+  });
+
+  it('keeps the question open when the mouse presses its other words, and saves once the question is left', async () => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await openIt();
+    const card = cardFor(content(), code(1));
+    const box = answerField(content(), code(1)) as HTMLTextAreaElement;
+    box.focus();
+    typeInto(box, 'Only on weekdays.');
+
+    await pressOn(card.querySelector('.question') as HTMLElement);
+
+    expect(await store.listAnswers(id)).toEqual([]);
+    expect(document.activeElement).toBe(box);
+    answerField(content(), code(2))?.focus();
+    await idle();
+    expect(await answersTo(store, id, code(1))).toEqual(['Only on weekdays.']);
+  });
+
+  it('puts the cursor back where it was when the mouse presses the question\'s own words: in the reasons box under a picked option', async () => {
+    const { content, code, openIt } = await withOptions();
+    await openIt();
+    const card = cardFor(content(), code(1));
+    await pick(card, OPTIONS[0]);
+    const box = answerField(content(), code(1)) as HTMLTextAreaElement;
+    box.focus();
+    typeInto(box, 'Typed first.');
+
+    await pressOn(card.querySelector('.question') as HTMLElement);
+
+    expect(document.activeElement).toBe(box);
+  });
+
+  it('saves nothing for an arrow key just after a press that got no click (the scrollbar, a finger that scrolled)', async () => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await openIt();
+    const card = cardFor(content(), code(1));
+    await pick(card, OPTIONS[0]);
+    document.documentElement.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    document.documentElement.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+
+    const next = choiceNamed(card, OPTIONS[1]);
+    next.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    next.focus();
+    next.checked = true;
+    next.dispatchEvent(new Event('change', { bubbles: true }));
+    await idle();
+
+    expect(await answersTo(store, id, code(1))).toEqual([OPTIONS[0]]);
+    expect(await sourceWords(store)).toEqual([OPTIONS[0]]);
+  });
+
+  it('with the keyboard, moving through the options saves nothing; leaving the question records the last one once', async () => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await openIt();
+    const card = cardFor(content(), code(1));
+    // The arrow keys move the cursor to the next choice and tick it; Space ticks the one the cursor is on.
+    const keyTo = async (label: string) => {
+      const choice = choiceNamed(card, label);
+      choice.focus();
+      choice.checked = true;
+      choice.dispatchEvent(new Event('change', { bubbles: true }));
+      await idle();
+    };
+    await keyTo(OPTIONS[0]);
+    await keyTo(OPTIONS[1]);
+    await keyTo(OPTIONS[2]);
+    expect(await store.listAnswers(id)).toEqual([]);
+
+    const box = answerField(content(), code(1)) as HTMLTextAreaElement;
+    box.focus();
+    typeInto(box, 'The clinic decides.');
+    answerField(content(), code(2))?.focus();
+    await idle();
+
+    expect(await answersTo(store, id, code(1))).toEqual([`${OPTIONS[2]}\n\nThe clinic decides.`]);
+    expect(await sourceWords(store)).toEqual([`${OPTIONS[2]}\n\nThe clinic decides.`]);
+  });
+
+  it('with the keyboard, a change that passes Cancel the change on its way out of the question is saved once', async () => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await store.createAnswer(id, answerFrom(code(1), OPTIONS[0]));
+    await openIt();
+    const card = cardFor(content(), code(1));
+    await click(card, 'Change this answer');
+    const box = answerField(content(), code(1)) as HTMLTextAreaElement;
+    box.focus();
+    typeInto(box, 'Tabbed past Cancel.');
+
+    buttonNamed(card, 'Cancel the change')?.focus();
+    await idle();
+    expect(await answersTo(store, id, code(1))).toEqual([OPTIONS[0]]);
+    answerField(content(), code(2))?.focus();
+    await idle();
+
+    expect(await answersTo(store, id, code(1))).toEqual([`${OPTIONS[0]}\n\nTabbed past Cancel.`]);
+    expect(await sourceWords(store)).toEqual([`${OPTIONS[0]}\n\nTabbed past Cancel.`]);
+  });
+
+  it('shows option words from the ticket as plain text, never as markup', async () => {
+    const { store, content, open } = await app();
+    const hostile = ['<img src=x onerror="window.hacked=1">', '<b>bold</b> & "quoted"'];
+    const created = await store.createTicket(PROJECT, { ...ticketInput('Sample ticket with markup'), questions: [{ text: 'Sample question?', why: '<i>why</i>', options: hostile }] });
+
+    await open({ project: PROJECT, ticket: String(created.id.number) });
+
+    const card = cardFor(content(), `Q${created.id.number}.1`);
+    expect(choicesIn(card).map((choice) => text(choice.closest('label')))).toEqual([...hostile, 'Something else']);
+    expect(text(card.querySelector('.question + p.muted'))).toBe('Why it matters: <i>why</i>');
+    expect(card.querySelector('img, b, i')).toBeNull();
+  });
+
+  it('keeps the picked option and the reasons when the save fails, on this laptop too, and Try again records them once', async () => {
+    const { store, settings, content, code, id, openIt } = await withOptions();
+    await openIt();
+    const card = cardFor(content(), code(1));
+    vi.spyOn(store, 'createAnswer').mockRejectedValueOnce(new StoreError('backend', OFFLINE_GH));
+
+    await pick(card, OPTIONS[0]);
+
+    expect(text(card.querySelector('.save-status'))).toBe('Not saved · kept on this laptop');
+    expect(choiceNamed(card, OPTIONS[0]).checked).toBe(true);
+    expect(unsavedOnLaptop(settings)).toEqual({ [PROJECT]: { [String(id.number)]: { [code(1)]: OPTIONS[0] } } });
+    await click(card, 'Try again');
+    expect(await answersTo(store, id, code(1))).toEqual([OPTIONS[0]]);
+    expect((await store.listSources(PROJECT)).map(({ text: words }) => words)).toEqual([OPTIONS[0]]);
+    expect(choiceNamed(card, OPTIONS[0]).checked).toBe(true);
+  });
+
+  it('brings back a picked option with its reasons that were kept on this laptop, ready to save', async () => {
+    const { settings, content, code, id, openIt } = await withOptions();
+    settings.set('unsavedAnswers', { [PROJECT]: { [String(id.number)]: { [code(1)]: `${OPTIONS[1]}\n\nKept words.` } } });
+
+    await openIt();
+
+    const card = cardFor(content(), code(1));
+    expect(choiceNamed(card, OPTIONS[1]).checked).toBe(true);
+    expect(answerField(content(), code(1))?.value).toBe('Kept words.');
+    expect(text(card.querySelector('.save-status'))).toBe('Not saved yet · kept on this laptop. It saves when you leave the box.');
+  });
+});

@@ -6,7 +6,7 @@ import { dirname, join, normalize, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
-import { formatMapBody, formatTicketBody, parseComment, parseMapBody, parseTicketBody } from '../../../src/main/store/github/issues/bodies';
+import { formatMapBody, formatQuestionOptions, formatTicketBody, parseComment, parseMapBody, parseQuestionOptions, parseTicketBody } from '../../../src/main/store/github/issues/bodies';
 import { parseSource } from '../../../src/main/store/github/repo/records';
 import { MEETING_HOLDS_FOLDER, releaseHoldsOf } from '../../../src/main/features/session/holds';
 import { AGENT_ID_VARIABLE } from '../../../src/shared/agents';
@@ -143,10 +143,12 @@ describe('the grillo-wayfinder skill', () => {
     const blocks = [...codeBlocksOf(await read('SKILL.md')), ...codeBlocksOf(await read('references/record-answer.md'))];
     const maps = blocks.filter((block) => block.startsWith('### Destination\n'));
     const tickets = blocks.filter((block) => block.startsWith('### Question\n'));
-    const comments = blocks.filter((block) => block.startsWith('<!-- grillo:'));
+    const options = blocks.filter((block) => block.startsWith('<!-- grillo:question-options -->\n'));
+    const comments = blocks.filter((block) => block.startsWith('<!-- grillo:') && !options.includes(block));
     const sources = blocks.filter((block) => block.startsWith('kind: '));
 
-    expect([maps.length, tickets.length, comments.length, sources.length]).toEqual([1, 1, 4, 1]);
+    expect([maps.length, tickets.length, comments.length, sources.length, options.length]).toEqual([1, 1, 4, 1, 1]);
+    expect(formatQuestionOptions(parseQuestionOptions(options[0], 'the options example'))).toBe(options[0].trim());
     expect(formatMapBody(parseMapBody(maps[0], 'the map example')).trim()).toBe(maps[0].trim());
     expect(formatTicketBody(parseTicketBody(tickets[0], 2, 'the ticket example'), 2).trim()).toBe(tickets[0].trim());
     for (const [index, body] of comments.entries()) {
@@ -164,6 +166,17 @@ describe('the fixture of a session: the map, its tickets and the first answers',
     expect(fixture.sources[0]).toMatchObject({ code: 'S1', kind: 'pasted-text' });
     expect(fixture.tickets.map((ticket) => ticket.kind)).toEqual(['grilling', 'grilling', 'research', 'grilling']);
     expect(fixture.mapDone).toBe(false);
+  });
+
+  it('stores answer options with the questions that have natural choices, and none with the ones that have not', async () => {
+    const fixture = checkProjectFixture(await readFixtureFolder(FIXTURE));
+
+    expect(fixture.tickets.map((ticket) => ticket.options.map(({ question }) => question))).toEqual([[], ['Q3.1', 'Q3.2'], [], []]);
+    expect(fixture.tickets[1].options[0]).toEqual({
+      question: 'Q3.1',
+      why: 'The lending screen shows its button only to those who may lend.',
+      options: ['Any member', 'Only the shed keeper', 'Members the shed keeper approved'],
+    });
   });
 
   it('cites, for an answer from a live session, a meeting source pointing at the session its discussion was cut from', async () => {

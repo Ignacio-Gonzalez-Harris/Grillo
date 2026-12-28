@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createMemorySettings } from '../memory/settings';
 import { createIssuesStore } from './issues';
-import { formatComment, parseComment } from './issues/bodies';
+import { formatComment, formatQuestionOptions, parseComment, parseQuestionOptions } from './issues/bodies';
 import { createFakeIssues } from './issues/fake-issues';
 import { createRepoStore } from './repo';
 import { createFakeGithub } from './repo/fake-github';
@@ -123,6 +123,61 @@ describe('a Grillo older than the answer-from line and the end facts', () => {
   });
 });
 
+// A question's answer options and its own why live in a marked comment on the ticket (docs/store-layout.md,
+// "Question options"), not under its line in the body: a body with indented lines under a question line made the
+// reader as it stood before them refuse the ticket as damaged (issue #341, first test). This block was first run
+// against the store as it stood before the options comment, and passed.
+
+/** The options comment of ticket 2, as Grillo writes it. */
+const QUESTION_OPTIONS = [
+  '<!-- grillo:question-options -->',
+  '- Q2.1',
+  '  - why: It decides who can join.',
+  '  - option: GitHub only',
+  '  - option: GitHub and Google',
+  '- Q2.2',
+  '  - option: Yes',
+  '  - option: No',
+].join('\n');
+
+describe('a Grillo older than question options', () => {
+  it('passes the options comment over, as a Grillo marker it does not know', () => {
+    expect(parseComment({ id: '2412345701', body: QUESTION_OPTIONS, author: 'ada-example', createdAt: '2026-10-24T09:00:00.000Z' })).toEqual({
+      kind: 'other',
+      id: '2412345701',
+    });
+  });
+
+  it('reads the ticket, not damaged, its questions as they were, through the GitHub issues backend', async () => {
+    const github = createFakeIssues();
+    github.addRepository(PROJECT);
+    const store = createIssuesStore({ gh: github.gh, settings: createMemorySettings() });
+    await store.createMap(PROJECT, { destination: 'A PRD', notes: '', fog: [], outOfScope: [] });
+    const ticket = await store.createTicket(PROJECT, {
+      title: 'Login flow',
+      question: 'How do members sign in?',
+      whyItMatters: 'Every screen needs a member',
+      assumptions: [],
+      kind: 'grilling',
+      blockers: [],
+      questions: ['Which provider?', 'Is single sign-on needed?'],
+    });
+    github.addComment(PROJECT, ticket.id.number, 'ada-example', QUESTION_OPTIONS);
+
+    const read = await store.getTicket(ticket.id);
+    const [listed] = await store.listTickets(PROJECT);
+
+    expect(read.damaged).toBeUndefined();
+    expect(listed.damaged).toBeUndefined();
+    expect(read.questions).toMatchObject([
+      { code: 'Q2.1', text: 'Which provider?', answered: false },
+      { code: 'Q2.2', text: 'Is single sign-on needed?', answered: false },
+    ]);
+    await expect(store.listAnswers(ticket.id)).resolves.toEqual([]);
+    await expect(store.listDecisions(ticket.id)).resolves.toEqual([]);
+  });
+});
+
 describe('the samples the older Grillo read', () => {
   it('are exactly what this Grillo writes, and read back as whose answer it is and how the meeting ended', () => {
     const answer = {
@@ -149,5 +204,15 @@ describe('the samples the older Grillo read', () => {
     expect(formatSession(session)).toBe(SESSION_WITH_END);
     expect(parseComment({ id: '2412345700', body: ANSWER_WITH_ANSWER_FROM, author: 'ada-example', createdAt: answer.when })).toEqual({ id: '2412345700', ...answer });
     expect(parseSession(SESSION_WITH_END, SESSION_ID, SESSION_PATH)).toEqual(session);
+  });
+
+  it('are exactly what this Grillo writes for question options, and read back as them', () => {
+    const entries = [
+      { question: 'Q2.1', why: 'It decides who can join.', options: ['GitHub only', 'GitHub and Google'] },
+      { question: 'Q2.2', why: null, options: ['Yes', 'No'] },
+    ];
+
+    expect(formatQuestionOptions(entries)).toBe(QUESTION_OPTIONS);
+    expect(parseQuestionOptions(QUESTION_OPTIONS, 'comment 2412345701')).toEqual(entries);
   });
 });
