@@ -691,9 +691,14 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
     }
   }
 
-  /** A box or choice of the question lost the cursor: to one of its own controls, to a press inside its card, or away. */
+  /** The controls the person answers with, and Cancel the change: moving between them is not leaving the question. */
+  const withinAnswer = (q: Question, target: EventTarget | null): boolean => target === q.cancel || answering(q, target);
+
+  /**
+   * The box, a choice or Cancel the change lost the cursor: to another of them, to a press inside the card, or away.
+   */
   function losing(q: Question, event: FocusEvent): void {
-    if (event.relatedTarget === q.cancel || answering(q, event.relatedTarget)) return;
+    if (withinAnswer(q, event.relatedTarget)) return;
     // A press on the card's words takes the cursor to nothing before its click lands: wait for the click.
     if (event.relatedTarget === null && q.pressed) {
       q.leftWhilePressed = true;
@@ -714,7 +719,7 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
     if (!q.leftWhilePressed) return;
     q.leftWhilePressed = false;
     const active = document.activeElement;
-    if (answering(q, active)) return;
+    if (withinAnswer(q, active)) return;
     if (active === null || active === document.body) {
       const choice = ticked(q);
       const target = choice !== undefined && choice.value !== ELSE_VALUE && usable(choice) ? choice : q.box;
@@ -854,6 +859,7 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
       else q.box.blur();
     });
     q.cancel.addEventListener('click', () => cancelChange(q));
+    q.cancel.addEventListener('blur', (event: FocusEvent) => losing(q, event));
     q.cantAnswer.addEventListener('click', () => openNote(q));
   }
   // A press may end anywhere, even outside the card it began in.

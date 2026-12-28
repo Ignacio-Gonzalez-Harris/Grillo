@@ -2121,6 +2121,26 @@ describe("own-time answering: a question's answer options", () => {
     expect(await sourceWords(store)).toEqual([`${OPTIONS[2]}\n\nThe clinic decides.`]);
   });
 
+  it('with the keyboard, a change that passes Cancel the change on its way out of the question is saved once', async () => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await store.createAnswer(id, answerFrom(code(1), OPTIONS[0]));
+    await openIt();
+    const card = cardFor(content(), code(1));
+    await click(card, 'Change this answer');
+    const box = answerField(content(), code(1)) as HTMLTextAreaElement;
+    box.focus();
+    typeInto(box, 'Tabbed past Cancel.');
+
+    buttonNamed(card, 'Cancel the change')?.focus();
+    await idle();
+    expect(await answersTo(store, id, code(1))).toEqual([OPTIONS[0]]);
+    answerField(content(), code(2))?.focus();
+    await idle();
+
+    expect(await answersTo(store, id, code(1))).toEqual([`${OPTIONS[0]}\n\nTabbed past Cancel.`]);
+    expect(await sourceWords(store)).toEqual([`${OPTIONS[0]}\n\nTabbed past Cancel.`]);
+  });
+
   it('shows option words from the ticket as plain text, never as markup', async () => {
     const { store, content, open } = await app();
     const hostile = ['<img src=x onerror="window.hacked=1">', '<b>bold</b> & "quoted"'];
