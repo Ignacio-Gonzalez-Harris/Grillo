@@ -9,6 +9,7 @@ import { NOT_RECORDED, wordedDate } from '../../project-summary/dates';
 import { actionRow, badge, button, element, emptyState, errorCard, loadingLine, pageTitle, type ButtonOptions, type Content } from '../../theme/components';
 import { copyButton } from '../../theme/copy-button';
 import { findButton, lookUpBlock, WHAT_IT_DOES, type LookUp } from './look-up';
+import type { KeptSteps } from '../project-creation/kept-steps';
 import type { ProjectRow, ProjectsReading } from './read';
 
 export type InvitationAnswer = 'join' | 'decline';
@@ -37,6 +38,8 @@ export interface PageState {
   isPublic: ReadonlyMap<ProjectId, boolean>;
   closedUnfolded: boolean;
   lookUp: LookUp;
+  /** The New project steps closed before the end and kept on this laptop, the one changed last first. */
+  drafts: readonly KeptSteps[];
 }
 
 export interface PageActions {
@@ -54,6 +57,10 @@ export interface PageActions {
   unfoldClosed(unfolded: boolean): void;
   /** Looks on GitHub, once per press, for projects that are not on this laptop. */
   find(): void;
+  /** Opens the New project steps where this draft was left. */
+  continueDraft(draft: KeptSteps): void;
+  /** Deletes the draft at once, with a short time to undo it. */
+  deleteDraft(draft: KeptSteps): void;
 }
 
 type ConnectedReading = Extract<ProjectsReading, { connected: true }>;
@@ -317,6 +324,25 @@ function projectRow(row: ProjectRow, state: PageState, main: MainAction, actions
   return item;
 }
 
+/** The name a draft goes by: the project's name once one was typed. */
+export function draftName({ form }: KeptSteps): string {
+  const name = form.projectName.trim();
+  return name === '' ? 'New project' : name;
+}
+
+/** A draft of a new project: only on this laptop, so it says so and how long ago it last changed. */
+function draftRow(draft: KeptSteps, actions: PageActions): HTMLElement {
+  const name = draftName(draft);
+  const head = element('span', ['row'], [element('span', ['project-name'], [name]), badge('Draft')]);
+  const status = element('p', ['project-status'], [
+    'Not created yet: you closed the steps before the end. Only you can see it ',
+    element('span', ['muted'], [`· kept on this laptop · last changed ${wordedDate(draft.changedAt)}`]),
+  ]);
+  const remove = named(`Delete the draft ${name}`, button('Delete draft', { quiet: true, onClick: () => actions.deleteDraft(draft) }));
+  const goOn = named(`Continue the draft ${name}`, button('Continue', { onClick: () => actions.continueDraft(draft) }));
+  return element('li', [], [element('div', ['grow'], [head, status]), actionRow([remove, goOn])]);
+}
+
 function closedProjects(rows: ProjectRow[], state: PageState, actions: PageActions): HTMLElement {
   // Folded away, so nothing in here may take the page's one filled button.
   const plain: MainAction = () => undefined;
@@ -355,8 +381,9 @@ function projectsCard(rows: ProjectRow[], login: string, state: PageState, main:
   ]);
   const closed = rows.filter((row) => row.closed === true);
   const running = rows.filter((row) => row.closed !== true);
+  const drafts = state.drafts.map((draft) => draftRow(draft, actions));
   if (rows.length === 0) card.append(element('p', ['muted'], ['No project on this laptop yet.']));
-  if (running.length > 0) card.append(element('ul', ['rows'], running.map((row) => projectRow(row, state, main, actions))));
+  if (running.length + drafts.length > 0) card.append(element('ul', ['rows'], [...running.map((row) => projectRow(row, state, main, actions)), ...drafts]));
   if (closed.length > 0) card.append(closedProjects(closed, state, actions));
   card.append(
     element('div', ['row'], [findButton(state.lookUp, actions.find), element('span', ['muted'], [WHAT_IT_DOES])]),
@@ -415,7 +442,8 @@ function nothingYet(login: string, state: PageState, main: MainAction, actions: 
 function connectedPage(reading: ConnectedReading, state: PageState, actions: PageActions): HTMLElement[] {
   const { login, projects, invitations } = reading;
   const main = oneMainAction();
-  if (Array.isArray(projects) && Array.isArray(invitations) && projects.length === 0 && invitations.length === 0) {
+  const nothing = Array.isArray(projects) && Array.isArray(invitations) && projects.length === 0 && invitations.length === 0;
+  if (nothing && state.drafts.length === 0) {
     return [titleRow([]), ...nothingYet(login, state, main, actions)];
   }
   const cards: HTMLElement[] = [];

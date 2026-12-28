@@ -120,7 +120,9 @@ describe('projects: your projects', () => {
     await context.openProjects();
     await visibilityRead(context.root);
 
+    // The second settings read is the drafts kept on this laptop (issue 284), which never leave it.
     expect([...context.asked].sort()).toEqual([
+      'settings:get',
       'settings:get',
       'store:isPublicRepository',
       'store:isPublicRepository',

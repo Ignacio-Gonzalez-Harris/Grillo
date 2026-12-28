@@ -1,7 +1,8 @@
 /**
  * The New project steps, with the PRD structure (PRD sections 4.2 and 7, section 5 screen 2; prototype
  * `screen-project-creation`). Opened with no params it starts the four guided steps (Idea, People, Where it is kept,
- * Review), or goes on at the step that was left through "Open Settings". Opened with
+ * Review), or goes on at the step that was left through "Open Settings". Opened with `{ continue: '<id>' }` (from
+ * Projects) it goes on with that draft kept on this laptop, where it was left; Close asks whether to keep one. Opened with
  * `{ unfinished: '<owner>/<repo>' }` (from Projects) it starts that project's refused agent again. The sections of a
  * project already running are changed on the PRD page (`prd/sections/`), not here.
  */
@@ -14,8 +15,10 @@ import { justCreatedNote, LANDING_SCREEN, NEW_PROJECT_SCREEN, PROJECT_SCREEN, SE
 import type { ScreenParams, ShellContext } from '../../app/screens';
 import { actionRow, button, pageTitle } from '../../theme/components';
 import type { OverlayHandle } from '../../theme/overlays';
+import { typedNames } from '../people/invite';
 import { identityOf } from '../projects/read';
 import { sameLogin } from '../tickets/tickets-data';
+import { askToClose, somethingTyped, typedAnswers } from './close-steps';
 import { resumeCreation, startCreation, type Creation } from './create';
 import { creatingPage, creatingWords, isFinished, isRunning, type CreatingActions, type CreatingPage, type CreatingSubject } from './creating-page';
 import {
@@ -44,7 +47,8 @@ import {
   type ProjectForm,
   type Step,
 } from './form';
-import { matchingPeople, peopleTyped, type Managers } from './invitees';
+import { listedPeople, matchingPeople, peopleTyped, type Managers } from './invitees';
+import { CONTINUE_PARAM, forgetKeptSteps, formOfKept, keepSteps, keptFormOf, newKeptStepsId, readKeptSteps, type KeptSteps } from './kept-steps';
 import { readLastMembership } from './membership';
 import { checkPlace, placeIdOf, takenPlace, type NameCheck } from './name-check';
 import { NAME_CONTROL, NAME_TAKEN_REASON, refreshNameStatus, type NameStep } from './name-status';
@@ -104,6 +108,12 @@ interface KeptAnswers extends Answers {
   organisations: Organisation[];
   earlierProjects: Project[];
   grilloProjects: GrilloProject[];
+  /** The draft on this laptop these answers go on with; null for answers never kept. */
+  keptId: string | null;
+  /** The answers as the steps opened with them, to tell whether something was typed since. */
+  atStart: string;
+  /** The people of a continued draft GitHub has not answered for yet. */
+  uncheckedPeople: Person[];
 }
 
 type GrilloProject = Pick<Project, 'id' | 'name'>;
@@ -179,6 +189,19 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   let pendingNameChecks = 0;
   /** Counts the checks of picked projects: only the answer to the last one asked is taken. */
   let placeChecks = 0;
+  /** The draft on this laptop the steps go on with, kept again under the same id; null until the answers are kept. */
+  let keptId: string | null = null;
+  /** The answers as the steps opened with them: Close asks only once something was typed since. */
+  let atStart = typedAnswers(form);
+  /** The question Close asks, while it is open. */
+  let closeBox: OverlayHandle | null = null;
+  /** The people of a continued draft GitHub has not answered for yet: they wait in the names field, and a draft keeps them. */
+  let uncheckedPeople: Person[] = [];
+  /** The control of the steps the keyboard was on last: "Go back" takes it there again. */
+  let lastFocused: HTMLElement | null = null;
+  root.addEventListener('focusin', (event) => {
+    if (event.target instanceof HTMLElement) lastFocused = event.target;
+  });
 
   function show(next: View): void {
     if (disposed) return;
@@ -312,21 +335,53 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   }
 
   async function openForm(): Promise<void> {
-    const kept = keptAnswers;
+    // "Continue" on another draft than the one left through "Open Settings" goes on with that draft.
+    const continueId = params[CONTINUE_PARAM];
+    const kept = continueId === undefined || keptAnswers?.keptId === continueId ? keptAnswers : null;
     keptAnswers = null;
-    if (kept !== null) ({ form, drafts, beforeChange, formPage, reviewSeen, organisations, earlierProjects, grilloProjects } = kept);
+    if (kept !== null) ({ form, drafts, beforeChange, formPage, reviewSeen, organisations, earlierProjects, grilloProjects, keptId, atStart, uncheckedPeople } = kept);
     // What GitHub said of the name before it was disconnected, if it said anything, is asked again.
     form.nameCheck = null;
     show({ name: 'loading', text: 'Loading your organisations…', steps: true });
-    const [answers, last] = await Promise.all([readGitHub(), readLastMembership(grillo).catch(() => null)]);
-    if (kept === null) form = newProjectForm(answers.organisations ?? [], last, answers.ownAccount);
+    const [answers, last, continued] = await Promise.all([
+      readGitHub(),
+      readLastMembership(grillo).catch(() => null),
+      kept === null && continueId !== undefined ? keptToContinue(continueId) : null,
+    ]);
+    if (continued !== null) goOnWith(continued);
+    if (kept === null && continued === null) form = newProjectForm(answers.organisations ?? [], last, answers.ownAccount);
     else takeGitHubAnswers(answers);
+    if (kept === null) atStart = typedAnswers(form);
     show({ name: 'form' });
     if (disposed) return;
     revealPage();
+    // The people listed in a draft are checked on GitHub again, as when they were first typed.
+    const listing = continued !== null && drafts.invite !== '' ? addTyped() : Promise.resolve();
     void checkName();
-    await askAccess();
-    if (!disposed && kept !== null) revealPage();
+    // The page is drawn again once they are listed: the keyboard goes back to its title after that.
+    await Promise.all([askAccess(), listing]);
+    if (!disposed && (kept !== null || continued !== null)) revealPage();
+  }
+
+  /** The draft "Continue" was pressed for on Projects; null when it is gone, and the steps start afresh. */
+  async function keptToContinue(id: string): Promise<KeptSteps | null> {
+    const all = await readKeptSteps(grillo).catch(() => []);
+    return all.find((entry) => entry.id === id) ?? null;
+  }
+
+  /**
+   * Takes the answers of a draft, where they were left. Nothing GitHub said is in it: the place, the picked project and
+   * the people listed are checked again, the people by going back into the names field to be listed again.
+   */
+  function goOnWith(continued: KeptSteps): void {
+    keptId = continued.id;
+    form = formOfKept(continued.form);
+    formPage = continued.step;
+    reviewSeen = continued.reviewSeen;
+    drafts.invite = form.invites.map(({ login }) => login).join(', ');
+    // They stay the draft's until GitHub has answered for them.
+    uncheckedPeople = form.invites;
+    form.invites = [];
   }
 
   /** The answers after GitHub was asked again; the ones "Cancel change" goes back to must hold for what it said too. */
@@ -371,8 +426,63 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
 
   /** Leaves for the Settings page; the steps open again where they were left, with every answer. */
   function openSettings(): void {
-    keptAnswers = { form, drafts, beforeChange, formPage, reviewSeen, organisations, earlierProjects, grilloProjects };
+    keptAnswers = { form, drafts, beforeChange, formPage, reviewSeen, organisations, earlierProjects, grilloProjects, keptId, atStart, uncheckedPeople };
     navigate(SETTINGS_SCREEN);
+  }
+
+  // ---------- Close: keep the answers as a draft on this laptop ----------
+
+  /** Close in the header: straight to Projects with nothing typed; otherwise asks whether to keep the answers as a draft. */
+  function closeSteps(): void {
+    if (view.name !== 'form' || (keptId === null && !somethingTyped(form, drafts, atStart))) {
+      toProjects();
+      return;
+    }
+    if (closeBox?.isOpen()) return;
+    const focusedBefore = lastFocused;
+    closeBox = askToClose({ ...form, invites: peopleToKeep() }, {
+      keep: () => void leaveSteps(keepAnswers),
+      discard: () => void leaveSteps(discardAnswers),
+      goBack: () => {
+        if (focusedBefore?.isConnected) focusedBefore.focus();
+      },
+    });
+  }
+
+  /** Does `work`, then leaves for Projects; when it fails, the steps stay with the reason on the page. */
+  async function leaveSteps(work: () => Promise<void>): Promise<void> {
+    let done = false;
+    await act(async () => {
+      await work();
+      done = true;
+    });
+    if (done) toProjects();
+  }
+
+  async function keepAnswers(): Promise<void> {
+    const kept: KeptSteps = {
+      id: keptId ?? newKeptStepsId(),
+      changedAt: (deps.now?.() ?? new Date()).toISOString(),
+      step: isStep(formPage) ? formPage : 'review',
+      reviewSeen,
+      form: keptFormOf({ ...form, invites: peopleToKeep() }),
+    };
+    try {
+      await keepSteps(grillo, kept);
+    } catch (error) {
+      throw new Error(`Grillo could not keep the draft on this laptop: ${messageOf(error)}`, { cause: error });
+    }
+    keptId = kept.id;
+  }
+
+  async function discardAnswers(): Promise<void> {
+    if (keptId === null) return;
+    try {
+      await forgetKeptSteps(grillo, keptId);
+    } catch (error) {
+      throw new Error(`Grillo could not delete the draft on this laptop: ${messageOf(error)}`, { cause: error });
+    }
+    keptId = null;
   }
 
   // ---------- The name ----------
@@ -446,6 +556,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
       if (typed.trim() === '') return;
       const answer = await peopleTyped(store, typed, form.invites, myLogin);
       if (disposed) return;
+      uncheckedPeople = uncheckedPeople.filter(({ login }) => answer.unanswered?.some((name) => sameLogin(name, login)) === true);
       form.invites = [...form.invites, ...answer.added.filter((person) => !form.invites.some(({ login }) => sameLogin(login, person.login)))];
       const left = answer.left.join(', ');
       // Typed on while GitHub was asked: that stays, after the names that could not be listed.
@@ -459,10 +570,25 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
       })
       .finally(() => {
         pendingNameChecks -= 1;
-        redrawPeople();
+        redrawNames();
       });
-    redrawPeople();
+    redrawNames();
     return nameChecks;
+  }
+
+  /** The names are being checked, or were: People draws its card again, and the review, which says who is invited, too. */
+  function redrawNames(): void {
+    if (formPage === 'review') drawKeepingFocus();
+    else redrawPeople();
+  }
+
+  /** The people a draft keeps: the listed ones, and those of a draft GitHub has not answered for that are still in the field. */
+  function peopleToKeep(): Person[] {
+    const typed = typedNames(drafts.invite);
+    const waiting = uncheckedPeople.filter(
+      ({ login }) => typed.some((name) => sameLogin(name, login)) && !form.invites.some((listed) => sameLogin(listed.login, login)),
+    );
+    return [...form.invites, ...waiting];
   }
 
   function addPerson(person: Person): void {
@@ -481,6 +607,13 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     // With no names field on People there is nowhere to show a reason: the typed names wait, unchecked, and are said.
     if ((drafts.invite.trim() === '' || !namesFieldShown(form)) && pendingNameChecks === 0) {
       go();
+      return;
+    }
+    // A check is running: its answer changes the field, so what is left is decided once it is in, never checked twice.
+    if (pendingNameChecks > 0) {
+      void nameChecks.then(() => {
+        if (!disposed) withTypedNames(go);
+      });
       return;
     }
     void addTyped().then(() => {
@@ -628,7 +761,22 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     if (again instanceof HTMLInputElement && caret !== null) again.setSelectionRange(caret, caret);
   }
 
-  async function create(): Promise<void> {
+  /** Create waits for the names being checked: a name that cannot be listed takes the member to People, where it is. */
+  function create(): void {
+    const reviewed = [...form.invites];
+    withTypedNames(() => {
+      // GitHub confirmed someone the review did not show: the review shows them first, and the next press creates.
+      const confirmed = form.invites.filter(({ login }) => !reviewed.some((person) => sameLogin(person.login, login)));
+      if (confirmed.length === 0) {
+        void createNow();
+        return;
+      }
+      changedOnGitHub = `GitHub has just confirmed ${listedPeople(confirmed)}, so the review now lists ${confirmed.length === 1 ? 'them' : 'each of them'}. Read it again, then press the button.`;
+      drawKeepingFocus();
+    });
+  }
+
+  async function createNow(): Promise<void> {
     changedOnGitHub = null;
     const reviewed = form.access;
     if (form.mode === 'connect' && firstBlockedPage(form) === null) await act(checkAgainBeforeConnecting);
@@ -679,7 +827,17 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     });
     if (disposed) return;
     const project = creation.project();
+    if (project !== null) await forgetDraftOnceCreated();
+    if (disposed) return;
     if (project !== null && isFinished(creation) && creation.notInvited().length === 0) openCreated(creation, project);
+  }
+
+  /** The project exists now, so the draft it was created from leaves Projects; one that cannot be deleted is only reported. */
+  async function forgetDraftOnceCreated(): Promise<void> {
+    if (keptId === null) return;
+    const id = keptId;
+    keptId = null;
+    await forgetKeptSteps(grillo, id).catch((error: unknown) => console.warn('Grillo could not delete the draft of the project it created.', error));
   }
 
   function openCreated(creation: Creation, project: ProjectId): void {
@@ -794,7 +952,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     if (unconnected !== null) return [title, unconnected, actionRow([], back)];
     const ctx = wizard();
     const list = reviewList(ctx, (page) => (page === 'sections' ? goTo(page) : changeStep(page)));
-    const createButton = button(createLabel(form), { variant: 'primary', disabled: busy, onClick: () => void create() });
+    const createButton = button(createLabel(form), { variant: 'primary', disabled: busy, onClick: create });
     const happens = [whatHappens(form)];
     if (!needsPublicTick(form)) return [title, ...errorNote(), ...changedNote(), list, ...happens, actionRow([createButton], back)];
 
@@ -871,7 +1029,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
       variant: 'wizard',
       title: name === '' ? NEW_PROJECT : name,
       step: name === '' ? place : `${NEW_PROJECT} · ${place}`,
-      onClose: closable ? toProjects : null,
+      onClose: closable ? closeSteps : null,
     });
   }
 
@@ -957,5 +1115,6 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   return () => {
     disposed = true;
     question?.close();
+    closeBox?.close();
   };
 }

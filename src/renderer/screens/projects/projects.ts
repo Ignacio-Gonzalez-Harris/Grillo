@@ -13,12 +13,13 @@ import { agoText, MINUTE_MS } from '../../app/ago';
 import { firstVisitNote, LANDING_SCREEN, NEW_PROJECT_SCREEN, PROJECT_SCREEN, SETTINGS_SCREEN } from '../../app/navigation';
 import type { ProjectNavItem, ScreenParams } from '../../app/screens';
 import { element } from '../../theme/components';
-import { openConfirmBox, type OverlayHandle } from '../../theme/overlays';
+import { openConfirmBox, openUndoStrip, type OverlayHandle } from '../../theme/overlays';
+import { CONTINUE_PARAM, forgetKeptSteps, keepSteps, readKeptSteps, type KeptSteps } from '../project-creation/kept-steps';
 import { readLastMembership } from '../project-creation/membership';
 import { UNFINISHED_PARAM, unstartedAgentOf } from '../project-creation/unstarted';
 import { messageOf } from '../project-creation/view';
 import { LOOK_UP_CLASS, type LookUp } from './look-up';
-import { projectsPage, showVisibility, type InvitationProblem, type PageActions, type PageState } from './page';
+import { draftName, projectsPage, showVisibility, type InvitationProblem, type PageActions, type PageState } from './page';
 import { findProjects, readProjects, type ProjectRow, type ProjectsReading } from './read';
 import { showWelcomePage } from './welcome-page';
 
@@ -29,6 +30,8 @@ export interface ProjectsDeps {
 }
 
 const MAP_SCREEN: ProjectNavItem = 'map';
+/** How long a deleted draft can be brought back (the issue's decision): it is held in memory only that long. */
+export const DRAFT_UNDO_MS = 10_000;
 const FOCUSABLE = 'button, summary';
 /** The invitation was taken back or answered elsewhere: no later try can work. */
 const isGone = (error: unknown): boolean => error instanceof StoreError && error.kind === 'not-found';
@@ -53,6 +56,11 @@ export function mountProjects(container: HTMLElement, { store, grillo, navigate 
   let closedUnfolded = false;
   /** Lives only as long as the page does: it is never written anywhere. */
   let lookUp: LookUp = null;
+  /** The drafts kept on this laptop; read with the lists, never sent anywhere. */
+  let drafts: KeptSteps[] = [];
+  /** The undo strip of the draft deleted last, while it is offered. */
+  let undoStrip: OverlayHandle | null = null;
+  let undoTimer: ReturnType<typeof setTimeout> | undefined;
 
   const listsShown = (): boolean => !disposed && !joined;
 
@@ -77,6 +85,8 @@ export function mountProjects(container: HTMLElement, { store, grillo, navigate 
       closedUnfolded = unfolded;
     },
     find: () => void find(),
+    continueDraft: ({ id }) => navigate(NEW_PROJECT_SCREEN, { [CONTINUE_PARAM]: id }),
+    deleteDraft: (draft) => void deleteDraft(draft),
   };
 
   /** Draws the page afresh; the keyboard stays on the control it was on, or goes to the title when that one is gone. */
@@ -87,8 +97,10 @@ export function mountProjects(container: HTMLElement, { store, grillo, navigate 
     const onLookUp = active?.classList.contains(LOOK_UP_CLASS) === true;
     const checkedText = agoText(checkedAt);
     root.replaceChildren(
-      ...projectsPage({ reading, answering, invitationProblems, opening, openProblem, checking, checkedText, isPublic, closedUnfolded, lookUp }, actions),
+      ...projectsPage({ reading, answering, invitationProblems, opening, openProblem, checking, checkedText, isPublic, closedUnfolded, lookUp, drafts }, actions),
     );
+    // The undo strip outlives a redraw, under the title as in the prototype.
+    if (undoStrip?.isOpen()) root.querySelector('.page-title')?.after(undoStrip.root);
     if (onLookUp && focusLookUp()) return;
     if (focused === null) return;
     const same = [...root.querySelectorAll<HTMLButtonElement>(FOCUSABLE)].find((control) => nameOf(control) === focused && !control.disabled);
@@ -111,9 +123,11 @@ export function mountProjects(container: HTMLElement, { store, grillo, navigate 
   }
 
   async function load(): Promise<void> {
-    const answer = await readProjects(store, grillo);
+    const [answer, kept] = await Promise.all([readProjects(store, grillo), readKeptSteps(grillo).catch(() => null)]);
     if (!listsShown()) return;
     reading = answer;
+    // A file that cannot be read leaves the drafts shown as they were.
+    if (kept !== null) drafts = kept;
     checking = false;
     checkedAt = Date.now();
     draw();
@@ -201,6 +215,49 @@ export function mountProjects(container: HTMLElement, { store, grillo, navigate 
     reading = { ...reading, invitations: reading.invitations.filter((invitation) => invitation.id !== id) };
   }
 
+  /**
+   * Takes the draft out of the settings file at once and holds it in memory only while the undo strip shows: Undo writes
+   * it back; once the strip goes (its time is up, it is hidden, the page or Grillo closes), nothing can bring it back.
+   */
+  async function deleteDraft(draft: KeptSteps): Promise<void> {
+    const name = draftName(draft);
+    drafts = drafts.filter(({ id }) => id !== draft.id);
+    draw();
+    try {
+      await forgetKeptSteps(grillo, draft.id);
+    } catch (error) {
+      drafts = [...drafts, draft].sort((a, b) => b.changedAt.localeCompare(a.changedAt));
+      showStrip({ within: root, message: `Grillo could not delete the draft “${name}”: ${messageOf(error)}` });
+      return;
+    }
+    showStrip({
+      within: root,
+      message: `The draft “${name}” is deleted.`,
+      onUndo: () => void bringBack(draft),
+    });
+    undoTimer = setTimeout(() => undoStrip?.close(), DRAFT_UNDO_MS);
+  }
+
+  async function bringBack(draft: KeptSteps): Promise<void> {
+    try {
+      await keepSteps(grillo, draft);
+    } catch (error) {
+      showStrip({ within: root, message: `Grillo could not bring the draft “${draftName(draft)}” back: ${messageOf(error)}` });
+      return;
+    }
+    if (!listsShown()) return;
+    drafts = [...drafts.filter(({ id }) => id !== draft.id), draft].sort((a, b) => b.changedAt.localeCompare(a.changedAt));
+    draw();
+  }
+
+  /** One strip at a time: a new one ends the time to undo the one before. */
+  function showStrip(options: Parameters<typeof openUndoStrip>[0]): void {
+    clearTimeout(undoTimer);
+    if (!listsShown()) return;
+    undoStrip = openUndoStrip(options);
+    draw();
+  }
+
   async function find(): Promise<void> {
     if (lookUp === 'running') return;
     lookUp = 'running';
@@ -244,6 +301,8 @@ export function mountProjects(container: HTMLElement, { store, grillo, navigate 
   return () => {
     disposed = true;
     clearInterval(clock);
+    clearTimeout(undoTimer);
+    undoStrip?.close();
     declineBox?.close();
   };
 }

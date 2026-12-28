@@ -395,6 +395,20 @@ The first page once set-up is done, and the one shown whenever no project is ope
   If the project has a map by now, the row still says "Set-up not finished", because drawing the page does not look for
   a map; pressing **Finish set-up** once opens its Home, and the row is an ordinary one from then on. The refusals are kept in the app data folder's `settings.json` under
   `unstartedGrillingAgents`.
+- **"Draft"** is a new project whose steps were closed with **Keep as draft**: "Not created yet: you closed the steps
+  before the end. Only you can see it · kept on this laptop · last changed 3 days ago", after the projects. Several drafts
+  are several rows. **Continue** opens the steps where they were left, with every answer; what GitHub said is never
+  kept, so the name's place, a picked existing project and the people listed are checked on GitHub again, and a person
+  GitHub no longer knows goes back into the names field with the reason. The public tick is asked again too. On
+  Review, the People row says "Checking…" until GitHub answered, a person it no longer knows (or could not check) is
+  named there with the reason, and **Create project** waits for the check and then takes you to People when a name is
+  left. When that check confirms someone the review did not show, the review lists them with a note ("GitHub has just
+  confirmed …") instead of creating; the next press creates. While GitHub cannot answer, keeping the draft again keeps those people.
+  **Delete draft** deletes it at once and shows "The draft “(name)” is deleted." with **Undo** for 10 seconds; after
+  that, or after hiding the strip, leaving the page or closing Grillo, it cannot be brought back. A draft goes by itself
+  only once its project is created; never because of its age. Nothing of a draft is sent to GitHub. Drafts are kept in
+  plain text in the app data folder's `settings.json` under `keptNewProjectSteps` (the idea and the text of added files
+  included), and are not shown while GitHub is not connected.
 - **Nothing yet:** the page explains Grillo in three steps and shows your GitHub name with **Copy**, for the person who
   will invite you. **Check again** looks for an invitation. **Find my projects** is there too, for a project you used on
   another laptop.
@@ -410,8 +424,12 @@ opened with a project, this screen just starts the steps.
 
 - **Moving around.** The strip at the top shows the four steps; a finished one is a link back to it. Back and Next keep
   everything typed. Next is stopped only by that step's own problem, said beside the field that caused it, with the
-  cursor in the first such field on Idea; the reason goes as soon as the field changes. **Close** in the header goes back
-  to Projects and forgets the answers, without a question.
+  cursor in the first such field on Idea; the reason goes as soon as the field changes. **Close** in the header goes
+  straight back to Projects while nothing is typed. Once something is typed (or when you went on with a draft) it asks
+  first, in one box: "Stop creating (name)?", saying what a draft keeps. **Keep as draft** (the green button) keeps every
+  answer and the step on this laptop and opens Projects; **Discard** throws the answers away, the draft too when you
+  went on with one; **Go back** and Escape return to the step with the cursor where it was. Text typed in a field but not
+  added yet (a name not yet listed, a subject, an address) is not kept.
   1. **Idea.** The project's name and the idea in your own words, both needed. **Add files** adds text files (`.txt`,
      `.md`, `.vtt`, `.srt`); each one is marked **Notes** or **A transcript** (`.vtt` and `.srt` start as a transcript).
      A file alone is enough: with nothing typed, the first file is the idea. Word and PDF files, and empty ones, are

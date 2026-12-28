@@ -9,6 +9,7 @@ import { createFakeIpc } from '../../../main/ipc/fake-ipc';
 import { createMemoryStore, type MemoryStore, type MemoryStoreOptions } from '../../../main/store/memory';
 import { createMemorySettings } from '../../../main/store/memory/settings';
 import { createGrilloApi } from '../../../preload/bridge';
+import type { Settings } from '../../../main/app/settings';
 import type { StartAgentRequest } from '../../../shared/agents';
 import type { IdentityResult } from '../../../shared/tools';
 import type { HeaderRequest, ScreenParams, ShellContext } from '../../app/screens';
@@ -47,13 +48,15 @@ export interface AppOptions {
   identity?: () => IdentityResult;
   /** What a refused agent start says; the default is a plain reason, with none of Electron's wrapping. */
   agentRefusal?: string;
+  /** The laptop's settings, to start Grillo again over the ones an earlier run wrote; empty ones by default. */
+  settings?: Settings;
 }
 
 export function app(options: AppOptions = {}) {
   const fake = createFakeIpc();
   const ipc = createMainIpc(fake.main, () => [fake.window]);
   const store: MemoryStore = createMemoryStore({ now: () => NOW, seed: { people: PEOPLE, ...options.seed } });
-  const settings = createMemorySettings();
+  const settings = options.settings ?? createMemorySettings();
   registerStoreIpc(ipc, store, settings);
   const starts: StartAgentRequest[] = [];
   let failures = options.failAgentStarts ?? 0;
@@ -70,10 +73,13 @@ export function app(options: AppOptions = {}) {
   const grillo = createGrilloApi(fake.renderer);
   /** Every channel the screens have called, in order. */
   const asked: string[] = [];
+  /** The same calls, each with what it sent. */
+  const calls: Array<{ channel: string; payload: unknown }> = [];
   const recording = {
     ...grillo,
     invoke: ((channel: string, payload: unknown) => {
       asked.push(channel);
+      calls.push({ channel, payload });
       return (grillo.invoke as (channel: string, payload: unknown) => Promise<unknown>)(channel, payload);
     }) as typeof grillo.invoke,
   };
@@ -107,6 +113,7 @@ export function app(options: AppOptions = {}) {
     settings,
     starts,
     asked,
+    calls,
     navigate,
     root,
     /** The slim header the open screen asked for: its title, where the member is, and its Close; null when it asked for none. */

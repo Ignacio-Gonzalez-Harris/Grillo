@@ -1,0 +1,1 @@
+Closing the New project steps now offers to keep the answers as a draft on this laptop, listed on Projects with Continue and Delete draft (Undo for 10 seconds), so half-written ideas are no longer lost.
