@@ -1,0 +1,56 @@
+{
+  "run_id": "Grillo-20261228-001242-747b",
+  "issue": 284,
+  "title": "Close the steps without losing your work: keep it as a draft on this laptop",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 447,
+  "merged_at": "2026-12-28T01:00:03Z",
+  "merge_commit": "d6f9ed3c83ff7c87cfcd79be4f7a416826552efd",
+  "seam": "src/renderer/screens/project-creation/",
+  "story": "Closing the New project steps after typing something now asks 'Stop creating (name)?' with Keep as draft, Discard and Go back, instead of dropping the answers without asking. A kept draft is a 'Draft' row on the Projects page, kept only on this laptop, with Continue (back to the step it was left on, every answer there, checked on GitHub again) and Delete draft (gone at once, with Undo for 10 seconds). On Review, a continued draft's people show 'Checking…' until GitHub answers, a person GitHub no longer knows is named there, and Create waits for the check; if that check confirms someone the review did not show, the review lists them first and the next press creates. Creating the project from a draft removes the draft. Close with nothing typed still goes straight to Projects.",
+  "checks": [
+    {
+      "key": "project-creation/close-nothing-typed",
+      "criterion": "With nothing typed, Close goes straight to Projects",
+      "steps": "Open Grillo, press New project, type nothing, press Close in the header.",
+      "expected": "The Projects page opens at once; no question box appears and no Draft row is added."
+    },
+    {
+      "key": "project-creation/close-keep-draft",
+      "criterion": "Closing on step 2 with a typed idea and 'Keep as draft' shows the draft on Projects; Continue restores the idea, the files, the role and the listed people on step 2",
+      "steps": "Press New project, type the name 'Sample draft', type a made-up idea, add one .txt file, press Next, type 'Sample role' under What you do, invite a teammate GitHub knows, then press Close in the header and press Keep as draft. On Projects press Continue on the 'Sample draft' row, then open the Idea step from the strip.",
+      "expected": "The box says 'Stop creating Sample draft?' and names the idea, the file, the role and the person listed; Go back has the focus. Projects shows 'Sample draft' with a Draft pill and 'Not created yet: you closed the steps before the end. Only you can see it · kept on this laptop · last changed today', plus Delete draft and Continue. Continue opens step 2 with the role and the person listed again; Idea holds the name, the idea and the file."
+    },
+    {
+      "key": "project-creation/close-go-back-discard",
+      "criterion": "'Discard' leaves no draft; 'Go back' returns to the step with the focus where it was",
+      "steps": "Press New project, type a project name, click into the idea field, press Close, press Go back. Press Close again and press Discard.",
+      "expected": "Go back closes the box, stays on Idea and puts the cursor back in the idea field. Discard opens Projects with no Draft row; pressing New project again shows empty fields."
+    },
+    {
+      "key": "project-creation/draft-continued-on-review",
+      "criterion": "A draft continued on Review shows the people GitHub confirms, names one it no longer knows, and Create never invites someone the review did not show",
+      "steps": "Press New project, type a name and a made-up idea, press Next, invite a teammate GitHub knows, press Next twice to reach Review, press Close and Keep as draft. On Projects press Continue on that row and look at the People row of the review, then press Create project.",
+      "expected": "Review lists that person under 'Will be invited' once GitHub has answered (the row says 'Checking…' meanwhile). If a listed name is no longer known to GitHub, Review says '(name) is on People but not listed: …' and Create project opens People with that name in the field once, instead of creating. If GitHub confirms someone only when Create is pressed, the review shows them with 'GitHub has just confirmed …' and the next press creates."
+    },
+    {
+      "key": "project-creation/draft-survives-restart",
+      "criterion": "A draft survives a restart of Grillo",
+      "steps": "Keep a draft as above, quit Grillo completely, start it again and open Projects.",
+      "expected": "The Draft row is still listed, and Continue opens it with its answers."
+    },
+    {
+      "key": "projects/delete-draft-undo",
+      "criterion": "Deleting a draft removes it at once; Undo within 10 seconds brings it back, and after that it cannot be brought back",
+      "steps": "With a Draft row on Projects, press Delete draft, then press Undo in the strip. Press Delete draft again and wait 11 seconds.",
+      "expected": "The row goes at once and a strip under the title says 'The draft “(name)” is deleted.' with Undo and a × button. Undo brings the row back. After the second delete the strip disappears after 10 seconds, no Undo is left, and the row stays gone after leaving and reopening Projects."
+    },
+    {
+      "key": "projects/draft-created-removes",
+      "criterion": "Creating the project from a draft removes the draft",
+      "steps": "Keep a draft that has a name and an idea, press Continue, press Next until the Review, press Create project, then open Projects.",
+      "expected": "The project is created and the Draft row is no longer listed."
+    }
+  ],
+  "no_qa_reason": null
+}

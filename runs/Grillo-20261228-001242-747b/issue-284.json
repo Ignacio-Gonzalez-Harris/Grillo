@@ -1,0 +1,54 @@
+{
+  "run_id": "Grillo-20261228-001242-747b",
+  "issue": 284,
+  "title": "Close the steps without losing your work: keep it as a draft on this laptop",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-28T00:12:42Z",
+  "finished_at": "2026-12-28T01:00:10Z",
+  "outcome": "merged",
+  "pr": 447,
+  "summary": "Closing the New project steps after typing asks 'Stop creating (name)?' with Keep as draft, Discard and Go back; a kept draft is a 'Draft' row on Projects, only on this laptop, with Continue (back to its step, every answer checked on GitHub again) and Delete draft (10-second Undo); Review always matches what Create will do, and creating removes the draft.",
+  "agents": [
+    {
+      "name": "dev-284",
+      "model": "opus",
+      "tokens_total": 358271,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-284-r1",
+      "model": "opus",
+      "tokens_total": 175416,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-284-r2",
+      "model": "opus",
+      "tokens_total": 149745,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-284-r3",
+      "model": "opus",
+      "tokens_total": 136786,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1930,
+    "review_seconds": 858,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 3,
+    "ci": 1
+  },
+  "friction": [
+    "Three review rounds went to one gap: what Review shows for a continued draft's people versus what Create then does, when GitHub's re-check is slow, fails, or answers only on Create."
+  ],
+  "lessons_learned": [
+    "A restored draft that re-checks data asynchronously needs the confirming screen redrawn on every answer and the final button gated on the same state the screen shows."
+  ],
+  "deferred": []
+}
