@@ -16,6 +16,7 @@ import './support-agent.css';
 import type { Store } from '../../../main/store/store';
 import { isRunning, type AgentId, type AgentInfo } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
+import { projectOfFolder } from '../../app/agents-row';
 import { AGENT_SCREEN, noProjectLine, SETTINGS_SCREEN, SETUP_CHECK_SCREEN } from '../../app/navigation';
 import type { ScreenParams, ShellContext } from '../../app/screens';
 import { button, errorCard, loadingLine } from '../../theme/components';
@@ -118,14 +119,16 @@ export function mountSupportAgent(container: HTMLElement, params: ScreenParams, 
       const running = listed.find((agent) => agent.running);
       return running ? { agentId: running.id } : { noProject: true };
     }
-    const folder = await projectFolder(store, project);
-    const ofThisProject = listed.filter((agent) => agent.folder === folder);
+    // Told from the agent's own folder, never by asking the store: opening the folder fetches from GitHub and refuses
+    // local changes, which must not stop a support agent that already runs.
+    const ofThisProject = listed.filter((agent) => agent.folder !== undefined && projectOfFolder(agent.folder) === project);
     const running = ofThisProject.find((agent) => agent.running);
     if (running) return { agentId: running.id };
     for (const { id } of ofThisProject) {
       await grillo.invoke('agents:stop', { id });
       supportPlaces.forget(id);
     }
+    const folder = await projectFolder(store, project);
     const agentId = await grillo.invoke('agents:start', { kind: 'support', folder, firstMessage, title: SUPPORT_TITLE });
     supportPlaces.set(agentId, place);
     learnFacts(store, project, agentId, place);

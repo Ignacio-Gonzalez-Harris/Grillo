@@ -8,6 +8,7 @@ import { createMemorySettings } from '../../../main/store/memory/settings';
 import { createGrilloApi } from '../../../preload/bridge';
 import type { ChatActionResult, ChatMessage } from '../../../shared/agent-chat';
 import { AGENT_KINDS, type AgentInfo, type AgentKind, type StartAgentRequest } from '../../../shared/agents';
+import { StoreError } from '../../../shared/store';
 import type { IdentityResult, LaptopReport } from '../../../shared/tools';
 import { registerScreens, type ScreenModule, type ShellContext } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
@@ -291,6 +292,26 @@ describe('support agent: reached through Help', () => {
     place?.back?.onClick();
     await flush();
     expect(visited.at(-1)).toEqual({ screenId: 'map', params: { project: PROJECT } });
+  });
+
+  it('opens the running support agent without reading the project folder, so a folder the store refuses does not stop it', async () => {
+    const { root, store, starts, visited } = await app();
+    shell?.navigate('tickets', { project: PROJECT, ticket: '7' });
+    await flush();
+    askAQuestion(root);
+    await flush();
+    store.openProjectFolder = async () => {
+      throw new StoreError('conflict', 'The sample folder has local changes that are not on GitHub.');
+    };
+
+    shell?.navigate('map', { project: PROJECT });
+    await flush();
+    askAQuestion(root);
+    await flush();
+
+    expect(starts).toHaveLength(1);
+    expect(screenContent(root).querySelector('.support-agent .error-card, .support-agent [role="alert"]')).toBeNull();
+    expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'agent-1' } });
   });
 
   it("starts Support for the project the member is in, and keeps another project's support agent as it is", async () => {
