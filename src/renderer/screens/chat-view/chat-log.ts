@@ -104,7 +104,16 @@ function checked(value: unknown): ChatMessage | string {
       break;
     case 'permission':
       if (isText(m['id']) && m['id'] !== '' && isText(m['toolName']) && isObject(m['input']) && isText(m['description'])) {
-        return { type: 'permission', id: m['id'], toolName: m['toolName'], input: m['input'], description: m['description'] };
+        const reach = m['reach'];
+        return {
+          type: 'permission',
+          id: m['id'],
+          toolName: m['toolName'],
+          input: m['input'],
+          description: m['description'],
+          // Grillo's own sorting of the step, when it is one of the three kinds: the chat view counts the step by it.
+          ...(isReach(reach) ? { reach } : {}),
+        };
       }
       break;
     case 'result':

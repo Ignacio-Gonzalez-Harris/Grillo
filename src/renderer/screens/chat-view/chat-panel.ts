@@ -368,21 +368,43 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
     show(line);
   }
 
-  /** The steps the agent took since the last thing shown, by kind, and when the last one came. */
-  const steps = new Map<PermissionReach, number>();
+  /** The kinds of the steps the agent took since the last thing shown, in order, and when the last one came. */
+  const steps: PermissionReach[] = [];
   let lastStepAt = new Date();
+  /**
+   * The steps that wait for the member's permission, by request id. Claude Code names a step before it asks to run it,
+   * so the step leaves the count when the request comes, and is counted again only once the member allows it: a step
+   * refused or withdrawn never ran.
+   */
+  const stepsAsked = new Map<string, PermissionReach>();
 
-  function countStep(message: Extract<ChatMessage, { type: 'working' }>, at: Date): void {
-    if (message.step === undefined) return;
-    steps.set(message.step, (steps.get(message.step) ?? 0) + 1);
+  function countStep(step: PermissionReach, at: Date): void {
+    steps.push(step);
     lastStepAt = at;
+  }
+
+  /** Takes the step a permission request asks about out of the count; the driver sorts both the same way. */
+  function holdAskedStep({ id, reach = 'runs' }: Extract<ChatMessage, { type: 'permission' }>): void {
+    const at = steps.lastIndexOf(reach);
+    if (at === -1) return;
+    steps.splice(at, 1);
+    stepsAsked.set(id, reach);
+  }
+
+  /** The member answered permission request `id`: an allowed step counts from now on, a refused one never. */
+  function settleAskedStep(id: string, allowed: boolean): void {
+    const step = stepsAsked.get(id);
+    stepsAsked.delete(id);
+    if (step !== undefined && allowed) countStep(step, new Date());
   }
 
   /** The one plain line for the steps taken since the last message, once something follows them. */
   function showSteps(): void {
-    if (steps.size === 0) return;
-    const line = el('p', 'chat-event', [stepsLine(steps)]);
-    steps.clear();
+    if (steps.length === 0) return;
+    const counts = new Map<PermissionReach, number>();
+    steps.forEach((step) => counts.set(step, (counts.get(step) ?? 0) + 1));
+    const line = el('p', 'chat-event', [stepsLine(counts)]);
+    steps.length = 0;
     markDay(lastStepAt);
     show(line);
   }
@@ -465,6 +487,31 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
   let ownAnswer: { id: string; sending(): void; done(): void; failed(reason: string): void; dropped(): void } | undefined;
   /** The questions drawn so far, so each question's text has an id of its own to name its options by. */
   let questionCount = 0;
+  /**
+   * "Something else" moved focus to the box while the key that picked it may still be down. Until that key is let go
+   * or a fresh key is pressed, its repeats do nothing: a held Enter must never send what the box holds as the answer.
+   */
+  let pickKeyMayBeHeld = false;
+  root.addEventListener(
+    'keydown',
+    (event) => {
+      if (!pickKeyMayBeHeld) return;
+      if (!event.repeat) {
+        pickKeyMayBeHeld = false;
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+    },
+    true,
+  );
+  root.addEventListener(
+    'keyup',
+    () => {
+      pickKeyMayBeHeld = false;
+    },
+    true,
+  );
   /** How to take away the buttons of each question and permission shown, should Claude Code withdraw it. */
   const withdrawals = new Map<string, () => void>();
   /** Why Claude Code ended, when it ended badly: the tab says it once the chat has gone. */
@@ -594,6 +641,8 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
             dropped: () => check([]),
           };
           input.placeholder = OWN_ANSWER_PLACEHOLDER;
+          // The key that picked it may still be down: its repeats must not type or send in the box.
+          pickKeyMayBeHeld = true;
           input.focus();
         });
         choices.push(own);
@@ -626,6 +675,7 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
       deny.disabled = true;
       const result = await act(() => grillo.invoke(channel, { id }));
       if (result.ok) {
+        settleAskedStep(id, channel === 'agent-chat:allow');
         outcome.replaceChildren(el('p', 'small muted', [done]));
         return;
       }
@@ -637,6 +687,7 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
     const deny = button('Deny', { small: true, onClick: () => void decide('agent-chat:deny', 'Denied.') });
     const choices = el('div', 'row', [allow, deny]);
     withdrawals.set(id, () => {
+      settleAskedStep(id, false);
       choices.remove();
       outcome.replaceChildren(el('p', 'small muted', [PERMISSION_WITHDRAWN]));
     });
@@ -733,8 +784,10 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
           addRaw(writtenLine(message.text));
           const block = readFilingBlock(message.text);
           if (block) showAt(filingBubble(block, at), at);
-        } else if (message.type === 'working') countStep(message, at);
-        else {
+        } else if (message.type === 'working') {
+          if (message.step !== undefined) countStep(message.step, at);
+        } else {
+          if (message.type === 'permission') holdAskedStep(message);
           const node = render(message, at);
           if (node) showAt(node, at);
           else if (TURN_ENDS.has(message.type)) showSteps();

@@ -1180,6 +1180,57 @@ describe('chat view: messages read like a conversation, and answers are a number
     expect(view.buttonNamed('Red').getAttribute('aria-checked')).toBe('false');
   });
 
+  it('lets no repeat of the key that picked "Something else" type or send in the box: only a fresh Enter sends it', async () => {
+    const view = await app();
+    const { process } = await view.startAgent('grilling', 'Sample ticket 4');
+    process.emit(recorded.questionRequest);
+    view.box().value = 'Half-written words already in the box';
+    const own = view.buttonNamed('Something else');
+    own.focus();
+
+    press(own, 'Enter');
+    const focusAfterPick = document.activeElement;
+    const repeats = ['Enter', '3'].map((key) => new KeyboardEvent('keydown', { key, repeat: true, bubbles: true, cancelable: true }));
+    repeats.forEach((repeat) => document.activeElement?.dispatchEvent(repeat));
+    await flush();
+    const afterRepeats = { answers: answersWritten(process).length, box: view.box().value, held: repeats.map((repeat) => repeat.defaultPrevented) };
+    press(view.box(), 'Enter');
+    await flush();
+
+    expect(focusAfterPick).toBe(view.box());
+    expect(afterRepeats).toEqual({ answers: 0, box: 'Half-written words already in the box', held: [true, true] });
+    expect(answersWritten(process)).toEqual([
+      {
+        type: 'control_response',
+        response: {
+          subtype: 'success',
+          request_id: QUESTION_REQUEST_ID,
+          response: { behavior: 'allow', updatedInput: { ...QUESTION_INPUT, answers: { 'Which colour?': 'Half-written words already in the box' } } },
+        },
+      },
+    ]);
+  });
+
+  it.each([
+    ['Deny', false],
+    ['Allow', true],
+  ])('counts a step that waits for permission only once it is allowed: %s', async (choice, counted) => {
+    const view = await app();
+    const { process } = await view.startAgent('task', 'Sample export');
+    const stepLines = () => [...view.chat().querySelectorAll('.msgs > .chat-event:not(.day)')].map((line) => line.textContent);
+
+    process.emit(recorded.init, recorded.toolUse('toolu_made_up_2', 'Write', WRITE_INPUT), recorded.permissionRequest);
+    await flush();
+    const whileAsked = stepLines();
+    view.buttonNamed(choice).click();
+    await flush();
+    process.emit(recorded.assistantText('Sample after the decision.'), recorded.result('Sample turn end'));
+    await flush();
+
+    expect(whileAsked).toEqual([]);
+    expect(stepLines()).toEqual(counted ? [expect.stringMatching(/^Steps: .* \(1\)\.$/)] : []);
+  });
+
   it("says who wrote each bubble and when it came, and puts a day line above each day's first message", async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2026, 11, 27, 16, 20));
