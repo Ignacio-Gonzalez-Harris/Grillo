@@ -19,7 +19,6 @@ import type { CaptureSource } from '../../../../shared/audio';
 import type { GrilloApi } from '../../../../shared/ipc';
 import type { SessionState } from '../../../../shared/session';
 import { createSessionClient, type SessionClient } from '../../../../shared/session-ipc';
-import { AGENT_SCREEN } from '../../../app/navigation';
 import type { ScreenParams } from '../../../app/screens';
 import { button } from '../../../theme/components';
 import { openConfirmBox, type OverlayHandle } from '../../../theme/overlays';
@@ -28,11 +27,13 @@ import { el, messageOf, note } from '../../map/view';
 import { sendUseIt } from '../../own-time/agents';
 import { HEARD_LEVEL, LEVEL_BARS } from '../get-ready/get-ready-view';
 import { beginGetReady } from '../get-ready/progress';
-import type { Steps } from '../get-ready/steps';
+import type { StepNumber, Steps } from '../get-ready/steps';
 import { startMeetingAgent } from '../meeting-agents';
 import type { LivePageMemory, MeetingController } from '../meeting-controller';
+import { createMapDoneBanner, createMomentCard } from '../moments/moment-card';
+import { cardMoment, ENDED_BY_ITSELF, nameOnScreen, progressWords, restartLine, SECOND_RUNS } from '../moments/moment';
+import { createSecondNotice, createTicketsInProgress, type InProgressRow } from '../moments/tickets-in-progress';
 import { createAgentFold } from './agent-fold';
-import { createAgentsCard } from './agents-card';
 import { TRANSCRIPT_SENT } from '../question/paste-pane';
 import { createQuestionCard } from '../question/question-card';
 import { stillWriting } from '../question/question-words';
@@ -56,6 +57,10 @@ const NO_SPEECH_ADVICE = {
 const END_TITLE = 'End the meeting?';
 const END_TEXT = 'Recording stops and the meeting agents are stopped. What was said so far stays in the project’s transcript.';
 const SECOND_MS = 1000;
+/** The PRD page, which "End meeting and open the PRD" opens. */
+const PRD_SCREEN = 'prd';
+/** How many meeting agents work at once: the meeting's first and one for a second ticket. */
+const MOST_AGENTS = 2;
 
 /** The steps the get-ready checklist opens at for "Start recording…": "Read aloud" until someone ticked, then "Start". */
 export function stepsToRecord(state: SessionState): Steps {
@@ -103,6 +108,10 @@ export interface LiveFacts {
   me: Login;
   /** The running agent tabs. */
   tabs: readonly AgentInfo[];
+  /** True once the project has no open ticket and no fog left on its map: the last ticket was answered. */
+  mapDone: boolean;
+  /** The project's name, as its pages show it. */
+  projectName: string;
 }
 
 export interface LiveMeeting {
@@ -131,8 +140,10 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
   let message: { text: string; error: boolean } | null = null;
   let noSpeech = false;
   let testing = false;
-  /** The page as the member left it, kept with the running meeting; null before the first drawing. */
+  /** The page as the member left it, kept with the running meeting (the agent picked); null before the first drawing. */
   const memory = (): LivePageMemory | null => (facts === null ? null : controller.livePage(facts.state.id));
+  /** One agent's place on the page, kept with the running meeting: its question, what was heard and typed for it. */
+  const placeOf = (agent: AgentId | null): LivePageMemory | null => (facts === null ? null : controller.livePage(facts.state.id, agent));
 
   const title = el('h3', '');
   // The page title row (`pageTitle`) with a name that changes in place.
@@ -144,6 +155,7 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     resume: (source) => void resume(source),
     startRecording: () => startRecording(),
     showWholeMeeting: () => heard.showWhole(),
+    secondTicket: () => void openSecond(),
     end: () => confirmEnd(),
   });
 
@@ -178,16 +190,31 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
   });
   const heard = createHeardPanel({ correct: (edits) => correct(edits) });
   const fold = createAgentFold({ grillo, controller });
-  const agentsCard = createAgentsCard({
-    agents: controller.agents,
-    openAnother: () => void openAnother(),
-    select: (agentId) => {
-      const kept = memory();
-      if (kept === null) return;
-      kept.picked = agentId;
+  const moment = createMomentCard({
+    end: () => confirmEnd(),
+    changeWho: () => changeWho(),
+    pickTicket: () => openSwitch(),
+    restart: () => void restart(),
+  });
+  const mapDone = createMapDoneBanner({
+    keepOpen: () => {
+      if (facts === null) return;
+      controller.moments(facts.state.id).keptOpen = true;
       draw();
     },
-    open: (agentId) => deps.navigate(AGENT_SCREEN, { agentId }),
+    endAndOpenPrd: () => confirmEnd(() => deps.navigate(PRD_SCREEN, { project: facts?.project ?? '' })),
+  });
+  const inProgress = createTicketsInProgress({ goTo: (agentId) => goTo(agentId), setHearing: (agentId, on) => void setHearing(agentId, on) });
+  const secondNotice = createSecondNotice({
+    goTo: () => {
+      const second = facts === null ? null : controller.moments(facts.state.id).second;
+      if (second !== null) goTo(second);
+    },
+    hide: () => {
+      if (facts === null) return;
+      controller.moments(facts.state.id).second = null;
+      draw();
+    },
   });
   const questions = createQuestionsPanel({ store, redraw: () => draw() });
   const upNextCard = createUpNext((ticket) => openSwitch(ticket));
@@ -197,10 +224,10 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
   let leftReadFor = '';
   // The question comes first in the reading order; the side column with what is left is drawn on its left.
   const split = el('div', 'split live-split', [
-    el('div', 'meet-main', [card.el, heard.el, fold.el, agentsCard.el]),
-    el('div', 'meet-side', [questions.el, upNextCard.el]),
+    el('div', 'meet-main', [moment.el, card.el, heard.el, fold.el]),
+    el('div', 'meet-side', [inProgress.el, questions.el, upNextCard.el]),
   ]);
-  const root = el('div', 'meeting stack live-meeting', [head, bar.el, noSpeechBanner, soundTest, notes, split]);
+  const root = el('div', 'meeting stack live-meeting', [head, bar.el, noSpeechBanner, soundTest, notes, mapDone.el, secondNotice.el, split]);
 
   const stopLevels = controller.onLevel((value) => {
     const lit = Math.round(Math.min(1, Math.max(0, value)) * LEVEL_BARS);
@@ -220,7 +247,8 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
    * being typed in or a box over the page.
    */
   function onCardKey(event: KeyboardEvent): void {
-    if (!event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || facts === null) return;
+    // A moment in place of the question card has no question to record or skip.
+    if (!event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || facts === null || card.el.hidden) return;
     const press = event.key === 'Enter' ? card.pressRecord : event.key === 'ArrowRight' ? card.pressNext : null;
     if (press === null || typesText(event.target)) return;
     event.preventDefault();
@@ -248,11 +276,23 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     return controller.agents.of(facts.project).filter((id) => running.has(id));
   }
 
-  /** The agent the page acts for: the one picked, else the meeting's first agent still running. */
+  /**
+   * The agent the page acts for: the one picked, else the meeting's first agent still running. While that first agent
+   * stopped by itself and no other is picked, none: the page then offers to start it again.
+   */
   function meetingAgent(): AgentId | null {
     const agents = runningAgents();
     const picked = memory()?.picked;
-    return agents.find((id) => id === picked) ?? agents[0] ?? null;
+    const chosen = agents.find((id) => id === picked);
+    if (chosen !== undefined) return chosen;
+    if (stoppedAgent() !== null) return null;
+    const first = facts === null ? null : controller.firstAgent(facts.state.id);
+    return agents.find((id) => id === first) ?? agents[0] ?? null;
+  }
+
+  /** The meeting's first agent that stopped by itself and was not started again; null when none did. */
+  function stoppedAgent() {
+    return facts === null ? null : controller.moments(facts.state.id).stopped;
   }
 
   // ---------- Acting ----------
@@ -291,7 +331,8 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     done?: string,
   ): Promise<boolean> {
     const agent = meetingAgent();
-    const kept = memory();
+    // The wait goes with the agent the answer went to, even when the host goes to another agent meanwhile.
+    const kept = placeOf(agent);
     if (agent === null || kept === null) return false;
     const since = now().toISOString();
     const worked = await act(() => work(agent), done);
@@ -327,16 +368,82 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     beginGetReady(facts.project, { store, grillo, controller }, { steps: stepsToRecord(facts.state), joined: true });
   }
 
-  function confirmEnd(): void {
+  /** Every way to end the meeting asks first, as the bar's "End meeting" does; `then` runs once it ended. */
+  function confirmEnd(then?: () => void): void {
     const project = facts?.project;
-    if (project === undefined) return;
+    if (project === undefined || busy) return;
     openConfirmBox({
       title: END_TITLE,
       text: END_TEXT,
       confirmLabel: 'End meeting',
       danger: true,
-      onConfirm: () => void act(() => controller.endMeeting(grillo, project)),
+      onConfirm: () =>
+        void act(() => controller.endMeeting(grillo, project)).then((ended) => {
+          if (ended) then?.();
+        }),
     });
+  }
+
+  /** "Change who is here": the get-ready step where the host ticks who is here, until the meeting gets its own pop-over. */
+  function changeWho(): void {
+    if (facts === null || busy) return;
+    const done: StepNumber[] = facts.state.consent === null ? [2] : [2, 3];
+    beginGetReady(facts.project, { store, grillo, controller }, { steps: { open: 1, done: new Set(done) }, joined: true });
+  }
+
+  /** Shows an agent's place on the page: its question, what was heard and typed for it; null for the first agent. */
+  function goTo(agentId: AgentId | null): void {
+    const kept = memory();
+    if (kept === null || facts === null || busy) return;
+    kept.picked = agentId;
+    const moments = controller.moments(facts.state.id);
+    if (agentId !== null && moments.second === agentId) moments.second = null;
+    draw();
+  }
+
+  function setHearing(agentId: AgentId, on: boolean): Promise<boolean> {
+    return act(() => controller.setHearing(agentId, on));
+  }
+
+  /** The folder a new meeting agent works in: the one of an agent of the meeting, running or stopped. */
+  function meetingFolder(): string | null {
+    if (facts === null) return null;
+    const running = new Set(runningAgents());
+    return facts.tabs.find(({ id }) => running.has(id))?.folder ?? stoppedAgent()?.folder ?? null;
+  }
+
+  /** Why "Work on a second ticket at the same time" cannot be chosen now; null while it can. */
+  function noSecond(): string | null {
+    // A first agent stopped by itself still holds its place: restarting it must not make a third.
+    if (runningAgents().length + (stoppedAgent() === null ? 0 : 1) >= MOST_AGENTS) return SECOND_RUNS;
+    return meetingFolder() === null ? 'No meeting agent runs to work beside.' : null;
+  }
+
+  /**
+   * One more meeting agent for a second group in the room, which takes a ticket of its own: the host stays on the
+   * question in hand, and a notice offers to go to it.
+   */
+  function openSecond(): Promise<boolean> {
+    const folder = meetingFolder();
+    const project = facts?.project;
+    const meetingId = facts?.state.id;
+    if (folder === null || project === undefined || meetingId === undefined || noSecond() !== null) return Promise.resolve(false);
+    return act(async () => {
+      const agentId = await startMeetingAgent(grillo, controller.agents, { project, folder, extra: true });
+      controller.moments(meetingId).second = agentId;
+    });
+  }
+
+  /**
+   * "Restart the agent": a new meeting agent in place of the stopped one. Its tab tells it the meeting and who is here
+   * once it is ready, then sends it to the ticket the stopped one held (`MeetingController.takeJump`).
+   */
+  function restart(): Promise<boolean> {
+    const stopped = stoppedAgent();
+    const project = facts?.project;
+    if (stopped === null || project === undefined) return Promise.resolve(false);
+    // A meeting agent that is not a second ticket's takes the stopped one's role, place and ticket (the controller).
+    return act(() => startMeetingAgent(grillo, controller.agents, { project, folder: stopped.folder }));
   }
 
   function correct(edits: ReadonlyArray<{ line: number; text: string }>): Promise<boolean> {
@@ -347,18 +454,6 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
         await session.correctLine(line, text);
         controller.markCorrected(meeting, line);
       }
-    });
-  }
-
-  /** One more meeting agent, in its own tab: it joins the running meeting and takes its own ticket. */
-  function openAnother(): Promise<boolean> {
-    const agent = meetingAgent();
-    const folder = facts?.tabs.find(({ id }) => id === agent)?.folder;
-    const project = facts?.project;
-    if (folder === undefined || project === undefined) return Promise.resolve(false);
-    return act(async () => {
-      const agentId = await startMeetingAgent(grillo, controller.agents, { project, folder, extra: true });
-      if (!disposed) deps.navigate(AGENT_SCREEN, { agentId });
     });
   }
 
@@ -391,7 +486,7 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
   /** True while a switch can be asked for: an agent to ask, nothing under way, and no answer waiting to be written. */
   function canSwitch(agent: AgentId | null): boolean {
     if (facts === null || agent === null || busy) return false;
-    const { writing } = controller.livePage(facts.state.id);
+    const { writing } = controller.livePage(facts.state.id, agent);
     return writing === null || writing.agent !== agent;
   }
 
@@ -441,6 +536,29 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     return { ...state, recordingState: 'stopped', recording: false, recordingSince: ended.at, stopReason: ended.source };
   }
 
+  /**
+   * "Tickets in progress": the meeting's first agent (or the one that stopped in its place), then each second one,
+   * with what it is at and whether it hears the meeting.
+   */
+  function inProgressRows(state: SessionState, running: readonly AgentId[]): InProgressRow[] {
+    const { first, stopped, muted } = controller.moments(state.id);
+    const recording = state.recordingState === 'recording';
+    const row = (agentId: AgentId): InProgressRow => {
+      const isFirst = agentId === first;
+      const atHand = controller.atHand(agentId);
+      const writing = controller.livePage(state.id, agentId).writing !== null;
+      // While nothing records, the first agent hears nothing; a second one's switch says whether it will.
+      const hears = recording ? state.channels.includes(agentId) : !isFirst && !muted.has(agentId);
+      return { agentId, name: nameOnScreen(isFirst, atHand?.ticket ?? null), words: progressWords(atHand, writing), first: isFirst, stopped: false, hears };
+    };
+    const stoppedRow: InProgressRow[] =
+      stopped === null
+        ? []
+        : [{ agentId: stopped.agentId, name: nameOnScreen(true, stopped.atHand?.ticket ?? null), words: ENDED_BY_ITSELF, first: true, stopped: true, hears: false }];
+    const ordered = first === null || !running.includes(first) ? running : [first, ...running.filter((id) => id !== first)];
+    return [...stoppedRow, ...ordered.map(row)];
+  }
+
   // ---------- Drawing ----------
   function draw(): void {
     if (disposed || facts === null) return;
@@ -449,19 +567,49 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     const atHand = agent === null ? null : controller.atHand(agent);
     noSpeech = hearsNoSpeech(state, now());
     title.textContent = meetingTitle(facts.meetings, state);
-    bar.update({ state, isPublic: facts.isPublic, busy });
+    bar.update({ state, isPublic: facts.isPublic, busy, noSecond: noSecond() });
     noSpeechBanner.hidden = !noSpeech;
     noSpeechWords.replaceChildren(el('strong', '', [NO_SPEECH]), ` ${NO_SPEECH_ADVICE[state.source]}`);
     soundTest.hidden = !noSpeech || !testing;
     notes.replaceChildren(...(message === null ? [] : [note(message.text, message.error ? 'err' : 'ok')]));
     const declared = [...new Set(facts.members.flatMap((member) => member.domains))];
-    const kept = controller.livePage(state.id);
-    const { writing } = kept;
-    if (writing !== null && !stillWriting(writing, controller.report(writing.agent), runningAgents().includes(writing.agent))) kept.writing = null;
+    const running = runningAgents();
+    // Each agent's wait for its answer ends at its own report, whichever agent the page shows.
+    for (const each of new Set([...running, agent])) {
+      const place = controller.livePage(state.id, each);
+      const { writing } = place;
+      if (writing !== null && !stillWriting(writing, controller.report(writing.agent), running.includes(writing.agent))) place.writing = null;
+    }
+    const kept = controller.livePage(state.id, agent);
+    const moments = controller.moments(state.id);
+    const stopped = moments.stopped;
+    const report = agent === null ? null : controller.report(agent);
+    const restarted = agent !== null && moments.restart?.agent === agent;
+    const shownMoment = cardMoment({ stopped: agent === null && stopped !== null, restarted, atHand, report });
+    const lastTicket = facts.mapDone && !moments.keptOpen;
+    moment.update({
+      moment: lastTicket && (shownMoment === 'all-done' || shownMoment === 'no-tickets') ? null : shownMoment,
+      project: facts.project,
+      state,
+      members: facts.members,
+      tickets: facts.tickets,
+      stopped,
+      restartTicket: moments.restart?.ticket ?? null,
+      busy,
+    });
+    mapDone.update({ shown: lastTicket, projectName: facts.projectName, busy });
+    // A moment takes the question card's place; with the last ticket answered, the card stays only while it shows an answer.
+    card.el.hidden = shownMoment !== null || (lastTicket && atHand === null && report?.outcome?.kind !== 'recorded');
+    // Said only while the restarted agent is still on the ticket it took first.
+    const landed = moments.restart?.landed ?? null;
+    if (restarted && landed !== null && atHand?.ticket.id.number === landed.id.number) {
+      const line = restartLine(moments.restart?.ticket ?? null, atHand);
+      if (line !== null) notes.append(note(line, 'warn'));
+    }
     card.update({
       project: facts.project,
       atHand,
-      report: agent === null ? null : controller.report(agent),
+      report,
       state,
       members: facts.members,
       declared,
@@ -474,8 +622,14 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     });
     heard.update({ state, asked: atHand?.asked ?? null, corrected: controller.corrected(state.id), busy, noSpeech, memory: kept });
     fold.update(agent, kept);
-    const tabs = facts.tabs;
-    agentsCard.update({ agents: runningAgents().flatMap((id) => tabs.filter((tab) => tab.id === id)), selected: agent, hearing: state.channels, busy });
+    inProgress.update({ rows: inProgressRows(state, running), shown: agent ?? (stopped === null ? null : stopped.agentId), busy });
+    const second = moments.second === null ? null : running.includes(moments.second) ? moments.second : null;
+    secondNotice.update({
+      shown: second !== null && second !== agent,
+      second: second === null ? null : (controller.atHand(second)?.ticket ?? null),
+      inHand: atHand?.ticket ?? null,
+      busy,
+    });
     readLeft(state.id);
     const known = leftFacts(agent);
     const progress = controller.progress(state.id);

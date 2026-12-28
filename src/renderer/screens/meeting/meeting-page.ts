@@ -20,7 +20,7 @@ import type { ScreenParams } from '../../app/screens';
 import { button, pageTitle } from '../../theme/components';
 import { openConfirmBox } from '../../theme/overlays';
 import { startTaggingRound } from '../map/agents';
-import { projectFolder, projectFrom, readMapView, type MapView } from '../map/map-data';
+import { mapIsDone, projectFolder, projectFrom, readMapView, type MapView } from '../map/map-data';
 import { el, messageOf, note, type Content } from '../map/view';
 import type { MeetingController } from './meeting-controller';
 import { beginGetReady } from './get-ready/progress';
@@ -405,6 +405,8 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
       isPublic: loaded.isPublic,
       me: loaded.view.member.login,
       tabs,
+      mapDone: mapIsDone(loaded.view),
+      projectName: loaded.view.project.name,
     });
     if (root.firstElementChild !== live.el || root.childElementCount !== 1) root.replaceChildren(live.el);
   }

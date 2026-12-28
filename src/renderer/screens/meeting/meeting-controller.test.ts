@@ -277,6 +277,167 @@ function controllerWithRealCapture() {
   return { controller, slices, session: createSessionClient(main.grillo), openStreams: () => streams.filter(({ stopped }) => !stopped).length };
 }
 
+describe('the meeting controller: places, a restart and who hears (issue #333)', () => {
+  const MEETING = '2026-10-24-091500';
+  const ticket = { id: { project: PROJECT, number: 5 }, title: 'Sample ticket 5' } as unknown as Ticket;
+
+  it('keeps one place per agent beside the page\'s own memory; a restart moves the stopped agent\'s place to the new one, and its ticket is given once', async () => {
+    const { controller, agents } = controllerAt({ now: START });
+    const main = fakeMain({ 'session:state': () => ({ ok: true, value: null }) });
+    controller.follow(main.grillo);
+    await flush();
+    main.announce(sessionState({}));
+    agents.remember('tab-1', PROJECT);
+    agents.remember('tab-2', PROJECT, { extra: true });
+
+    controller.livePage(MEETING).picked = 'tab-2';
+    controller.livePage(MEETING, 'tab-1').typed = 'Sample words typed for the first group.';
+    controller.livePage(MEETING, 'tab-1').writing = { agent: 'tab-1', since: '2026-10-24T09:16:00.000Z', talk: null };
+    expect(controller.livePage(MEETING, 'tab-2').typed).toBe('');
+    expect(controller.livePage(MEETING, 'tab-1').typed).toBe('Sample words typed for the first group.');
+
+    controller.agentStopped({ agentId: 'tab-1', folder: '/made-up/folder', atHand: { ticket, asked: null }, wasWriting: true, at: '2026-10-24T09:17:00.000Z', exitCode: 1, lastLines: [] });
+    agents.forget('tab-1');
+    expect(controller.moments(MEETING).stopped?.agentId).toBe('tab-1');
+    // Started by "Restart the agent" or by the get-ready steps alike: a meeting agent that is not a second ticket's.
+    agents.remember('tab-3', PROJECT);
+
+    expect(controller.firstAgent(MEETING)).toBe('tab-3');
+    expect(controller.moments(MEETING)).toMatchObject({ stopped: null, restart: { agent: 'tab-3', ticket, landed: null } });
+    expect(controller.livePage(MEETING, 'tab-3')).toMatchObject({ typed: 'Sample words typed for the first group.', writing: null });
+    expect(controller.takeJump('tab-2')).toBeNull();
+    expect(controller.takeJump('tab-3')).toBe(5);
+    expect(controller.takeJump('tab-3')).toBeNull();
+    controller.setAtHand('tab-3', { ticket, asked: null });
+    expect(controller.moments(MEETING).restart?.landed).toBe(ticket);
+    // Another meeting starts from nothing.
+    main.announce(sessionState({ id: '2026-10-24-101500' }));
+    expect(controller.livePage('2026-10-24-101500', 'tab-3').typed).toBe('');
+    expect(controller.moments('2026-10-24-101500').restart).toBeNull();
+  });
+
+  it('gives the first-agent role to the meeting\'s own agent, passes it on when a person closes that agent, and never to a second ticket\'s agent while the first one stopped by itself', async () => {
+    const { controller, agents } = controllerAt({ now: START });
+    const main = fakeMain({ 'session:state': () => ({ ok: true, value: null }) });
+    controller.follow(main.grillo);
+    await flush();
+    main.announce(sessionState({}));
+    const stop = (agentId: string) =>
+      controller.agentStopped({ agentId, folder: '/made-up/folder', atHand: null, wasWriting: false, at: '2026-10-24T09:17:00.000Z', exitCode: 1, lastLines: [] });
+
+    agents.remember('tab-2', PROJECT, { extra: true });
+    agents.remember('tab-1', PROJECT);
+    expect(controller.firstAgent(MEETING)).toBe('tab-1');
+
+    // A second ticket's agent that stops by itself is no first agent: nothing is kept.
+    stop('tab-2');
+    expect(controller.moments(MEETING).stopped).toBeNull();
+
+    // Closed by a person: the earliest agent still running takes the role.
+    agents.forget('tab-1');
+    expect(controller.firstAgent(MEETING)).toBe('tab-2');
+
+    // That one stops by itself, a new second ticket starts: the role stays with the stopped agent.
+    agents.remember('tab-4', PROJECT, { extra: true });
+    stop('tab-2');
+    agents.forget('tab-2');
+    expect([controller.firstAgent(MEETING), controller.moments(MEETING).stopped?.agentId]).toEqual(['tab-2', 'tab-2']);
+  });
+
+  it('a restarted agent that stops by itself before it took a ticket keeps the ticket it was sent back to, for the next restart', async () => {
+    const { controller, agents } = controllerAt({ now: START });
+    const main = fakeMain({ 'session:state': () => ({ ok: true, value: null }) });
+    controller.follow(main.grillo);
+    await flush();
+    main.announce(sessionState({}));
+    const stop = (agentId: string, atHand: { ticket: Ticket; asked: null } | null) =>
+      controller.agentStopped({ agentId, folder: '/made-up/folder', atHand, wasWriting: false, at: '2026-10-24T09:17:00.000Z', exitCode: 1, lastLines: [] });
+    agents.remember('tab-1', PROJECT);
+    stop('tab-1', { ticket, asked: null });
+    agents.forget('tab-1');
+    agents.remember('tab-2', PROJECT);
+    // Sent back, then stopped before it said which ticket it holds.
+    expect(controller.takeJump('tab-2')).toBe(5);
+    stop('tab-2', null);
+    agents.forget('tab-2');
+
+    expect(controller.moments(MEETING).stopped?.atHand?.ticket).toBe(ticket);
+    agents.remember('tab-3', PROJECT);
+    expect(controller.takeJump('tab-3')).toBe(5);
+  });
+
+  it('a second agent beside a first one that stopped by itself keeps its own switch: turned off, it stays off while recording', async () => {
+    const { controller, agents } = controllerAt({ now: START });
+    let channels: string[] = [];
+    const recording = () => sessionState({ recordingState: 'recording', recording: true, recordingSince: '2026-10-24T09:16:00.000Z', channels: [...channels] });
+    const main = fakeMain({
+      'session:state': () => ({ ok: true, value: recording() }),
+      'session:setChannel': () => {
+        const [, [agentId, open]] = main.calls.at(-1) as [string, [string, boolean]];
+        channels = open ? [...new Set([...channels, agentId])] : channels.filter((id) => id !== agentId);
+        return { ok: true, value: undefined };
+      },
+    });
+    agents.remember('tab-1', PROJECT);
+    agents.remember('tab-2', PROJECT, { extra: true });
+    controller.follow(main.grillo);
+    await flush();
+    await flush();
+    expect(channels.sort()).toEqual(['tab-1', 'tab-2']);
+
+    controller.agentStopped({ agentId: 'tab-1', folder: '/made-up/folder', atHand: null, wasWriting: false, at: '2026-10-24T09:17:00.000Z', exitCode: 1, lastLines: [] });
+    agents.forget('tab-1');
+    // Main stops holding words for an agent that is gone.
+    channels = channels.filter((id) => id !== 'tab-1');
+    await controller.setHearing('tab-2', false);
+    main.announce(recording());
+    await flush();
+    main.announce(recording());
+    await flush();
+
+    expect(channels).toEqual([]);
+    expect(controller.firstAgent(MEETING)).toBe('tab-1');
+  });
+
+  it('while recording, lets the first agent hear and each second one too, unless a person turned it off; refused once, it is not asked again for that recording', async () => {
+    const { controller, agents } = controllerAt({ now: START });
+    let channels: string[] = [];
+    const recording = () => sessionState({ recordingState: 'recording', recording: true, recordingSince: '2026-10-24T09:16:00.000Z', channels: [...channels] });
+    let refuse = false;
+    const main = fakeMain({
+      'session:state': () => ({ ok: true, value: recording() }),
+      'session:setChannel': () => {
+        const [, [agentId, open]] = main.calls.at(-1) as [string, [string, boolean]];
+        if (refuse) return { ok: false, error: { kind: 'not-recording', message: 'A made-up refusal.' } };
+        channels = open ? [...new Set([...channels, agentId])] : channels.filter((id) => id !== agentId);
+        return { ok: true, value: undefined };
+      },
+    });
+    agents.remember('tab-1', PROJECT);
+    agents.remember('tab-2', PROJECT, { extra: true });
+    controller.follow(main.grillo);
+    await flush();
+    await flush();
+    expect(channels.sort()).toEqual(['tab-1', 'tab-2']);
+
+    await controller.setHearing('tab-2', false);
+    main.announce(recording());
+    await flush();
+    expect(channels).toEqual(['tab-1']);
+    expect(controller.moments(MEETING).muted).toEqual(new Set(['tab-2']));
+
+    // The first agent's channel closed elsewhere is opened again; one refused is not asked again.
+    refuse = true;
+    channels = [];
+    main.announce(recording());
+    await flush();
+    main.announce(recording());
+    await flush();
+    const asked = main.calls.filter(([channel, payload]) => channel === 'session:setChannel' && (payload as [string, boolean])[0] === 'tab-1');
+    expect(asked).toHaveLength(2);
+  });
+});
+
 describe('the meeting controller: one capture for the sound check and the recording', () => {
   it('measures the sound check without sending any sound to main', async () => {
     const { controller, slices, openStreams } = controllerWithRealCapture();

@@ -253,11 +253,14 @@ export function createQuestionCard(deps: QuestionCardDeps): QuestionCard {
   }
 
   async function saveTyped(text: string): Promise<void> {
-    if (text.trim() === '') return;
+    if (text.trim() === '' || shown === null) return;
     const sentFromField = text === typed.value;
-    if ((await deps.saveTyped(text, answerFrom())) && sentFromField && shown !== null) {
+    // The place the answer was typed in: the page may show another agent's place by the time it went.
+    const place = shown.memory;
+    if ((await deps.saveTyped(text, answerFrom())) && sentFromField) {
+      place.typed = '';
+      if (shown?.memory !== place) return;
       typed.value = '';
-      shown.memory.typed = '';
       draw(shown);
     }
   }

@@ -11,7 +11,7 @@
 /* A status dot inside the meeting sits on the red or dark band: white, as the band's words. */
 .meeting .sdot { display: inline-block; width: var(--size-dot); height: var(--size-dot); border-radius: var(--radius-pill); background: var(--color-text-on-danger); flex: none; }
 
-/* ---------- The meeting's agents, its own agent selected ---------- */
+/* ---------- "Tickets in progress": the agent the page shows, selected ---------- */
 .meeting .rows > li.selected { background: var(--color-accent-soft); border-radius: var(--radius-s); padding-left: var(--space-2); padding-right: var(--space-2); }
 
 /* ---------- Domain tags ---------- */
@@ -119,6 +119,8 @@
 .meeting-page .meet-side .rows details { flex: 1; min-width: 0; }
 .meeting-page .meet-side .rows summary { cursor: pointer; font-weight: var(--font-weight-regular); }
 .meeting-page .meet-side .rows details[open] { display: grid; gap: var(--space-2); justify-items: start; }
+/* "Tickets in progress": a long ticket name wraps inside the side column instead of widening it. */
+.meeting-page .in-progress .rows button[data-control="go"] { white-space: normal; text-align: left; max-width: 100%; }
 /* The switch list opens over the page: its folded second group. */
 .switch-list .switch-other > summary { cursor: pointer; font-weight: var(--font-weight-strong); }
 .switch-list .switch-other[open] { display: grid; gap: var(--space-2); }

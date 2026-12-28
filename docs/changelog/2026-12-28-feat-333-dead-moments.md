@@ -1,0 +1,1 @@
+The Meeting page now shows a card with a way forward when no ticket fits, everything is answered, the agent stops (restart it on the same ticket, recording on) or the last ticket is done, and a second ticket can run beside the first without losing your place.

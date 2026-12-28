@@ -3,8 +3,8 @@
  * a meeting runs, it says in words whether Grillo records. Four looks: red "Recording 12:40 · People in this room" with
  * the sound level; dark "Not recording · paused 10:15 · 02:10" with "Resume recording"; dark "Not recording ·
  * microphone unplugged 10:15 · 1:32 missed" with "Resume recording" and the other source; and "Not recording · typed
- * answers only" with "Start recording…". A "Public project" pill stays on it for the whole meeting. "More" and "End
- * meeting" are always there.
+ * answers only" with "Start recording…". A "Public project" pill stays on it for the whole meeting. "More" (a second
+ * ticket at the same time, the whole meeting so far) and "End meeting" are always there.
  *
  * The dark bar's clock counts what is being missed since the pause or the stop. Each change of the recording state is
  * said once to screen readers, by a live line of its own: the bar's words, which change every second, are not.
@@ -16,6 +16,7 @@ import { openMenu, popoverHost } from '../../../theme/overlays';
 import { el, type Content } from '../../map/view';
 import { HEARD_LEVEL, LEVEL_BARS } from '../get-ready/get-ready-view';
 import type { MeetingController } from '../meeting-controller';
+import { SECOND_TICKET, SECOND_TICKET_TEXT } from '../moments/moment';
 import { clockText, minutesOf, msSince } from './times';
 
 export const PAUSE = 'Pause';
@@ -54,6 +55,8 @@ export interface MeetingBarDeps {
   /** Opens the get-ready steps for a meeting that began with typed answers only. */
   startRecording(): void;
   showWholeMeeting(): void;
+  /** "Work on a second ticket at the same time": one more meeting agent, while the host stays on the question in hand. */
+  secondTicket(): void;
   end(): void;
 }
 
@@ -61,6 +64,8 @@ export interface MeetingBarView {
   state: SessionState;
   isPublic: boolean;
   busy: boolean;
+  /** Why a second ticket cannot be opened now; null while it can. */
+  noSecond: string | null;
 }
 
 export interface MeetingBar {
@@ -159,9 +164,18 @@ export function createMeetingBar(deps: MeetingBarDeps): MeetingBar {
 
   function moreButton(busy: boolean): HTMLElement {
     const more = button(MORE, { small: true, disabled: busy });
-    more.addEventListener('click', () =>
-      openMenu(more, { name: 'More actions', align: 'right', items: [{ label: SHOW_WHOLE_SO_FAR, onSelect: () => deps.showWholeMeeting() }] }),
-    );
+    more.addEventListener('click', () => {
+      const noSecond = shown?.noSecond ?? null;
+      openMenu(more, {
+        name: 'More actions',
+        align: 'right',
+        wide: true,
+        items: [
+          { label: SECOND_TICKET, text: noSecond ?? SECOND_TICKET_TEXT, disabled: noSecond !== null, onSelect: () => deps.secondTicket() },
+          { label: SHOW_WHOLE_SO_FAR, onSelect: () => deps.showWholeMeeting() },
+        ],
+      });
+    });
     return popoverHost(more, 'menu');
   }
 

@@ -96,8 +96,39 @@ export interface MeetingController {
    * What the member picked, opened and typed on the running meeting's page and has not sent, kept with the meeting: a
    * page drawn anew (after another page, after "Start recording…") shows it as the member left it. Another meeting
    * starts from nothing. The page changes it in place.
+   *
+   * Each meeting agent has a place of its own (`agentId`): the question card, what was heard and what is typed for one
+   * agent never show for, nor go to, another, and going back to an agent finds its place as it was left. Without an
+   * agent it is the page's own memory, which holds the agent picked (`picked`).
    */
-  livePage(meetingId: string): LivePageMemory;
+  livePage(meetingId: string, agentId?: AgentId | null): LivePageMemory;
+  /**
+   * The dead moments of the running meeting and the second ticket (`./moments/`), kept with the meeting: the agent
+   * that stopped by itself, a restart under way, the notice of a second ticket and who hears the meeting. Another
+   * meeting starts from nothing.
+   */
+  moments(meetingId: string): MeetingMoments;
+  /**
+   * The meeting's first agent: the one that hears whenever recording is on, has no switch, and whose stop by itself
+   * the page offers to restart; every other agent of the meeting is a second ticket's. The role is decided here only:
+   * the meeting's own agent takes it; when a person closes it, the earliest agent still running does; when it stops by
+   * itself, it keeps the role, stopped, until a meeting agent that is not a second ticket's is started (by "Restart the
+   * agent" or by the get-ready steps): that agent takes the role, its place and its ticket. Null while none runs.
+   */
+  firstAgent(meetingId: string): AgentId | null;
+  /**
+   * The meeting's first agent stopped by itself (its Claude Code ended, the agent still listed): kept for the running
+   * meeting, so the Meeting page says so and offers to start it again. Nothing is kept for any other agent, nor while
+   * no meeting runs.
+   */
+  agentStopped(stopped: StoppedAgent): void;
+  /** The ticket a restarted agent goes back to, once: null for any other agent, and after the first call. */
+  takeJump(agentId: AgentId): number | null;
+  /**
+   * Turns "Hears the meeting" on or off for a second meeting agent: one turned off stays off until turned on again,
+   * and one turned on hears the meeting each time recording is on. Rejects with the session's refusal.
+   */
+  setHearing(agentId: AgentId, on: boolean): Promise<void>;
   /**
    * What the running meeting got through so far, kept with the meeting: the questions its agents said they answered
    * or skipped, the tickets they held, and the tickets it left. Another meeting starts from nothing.
@@ -114,7 +145,7 @@ export interface MeetingController {
 
 /** The running meeting's page as the member left it (`MeetingController.livePage`). */
 export interface LivePageMemory {
-  /** The agent the page answers for; null for the meeting's own agent. */
+  /** In the page's own memory: the agent the page answers for; null for the meeting's first agent. Unused in an agent's place. */
   picked: AgentId | null;
   /** True while "Heard" shows the whole meeting rather than the question at hand. */
   wholeMeeting: boolean;
@@ -174,6 +205,42 @@ export interface WritingAnswer {
   talk: string | null;
 }
 
+/** What the running meeting's page shows beside its question (`MeetingController.moments`). */
+export interface MeetingMoments {
+  /** The agent holding the first-agent role (`MeetingController.firstAgent`), running or stopped; null while none does. */
+  first: AgentId | null;
+  /** The meeting's first agent that stopped by itself and was not started again; null otherwise. */
+  stopped: StoppedAgent | null;
+  /**
+   * The agent started in place of a stopped one, the ticket it goes back to, and the first ticket it then took (null
+   * until it took one); null when none was.
+   */
+  restart: { agent: AgentId; ticket: Ticket | null; landed: Ticket | null } | null;
+  /** The second meeting agent whose notice "Opened a second ticket" shows; null once hidden or followed. */
+  second: AgentId | null;
+  /** True once the host chose "Keep the meeting open" after the last open ticket was answered. */
+  keptOpen: boolean;
+  /** The second meeting agents the host turned "Hears the meeting" off for. */
+  muted: Set<AgentId>;
+}
+
+/** A meeting agent whose Claude Code ended by itself, as the Meeting page tells it. */
+export interface StoppedAgent {
+  agentId: AgentId;
+  /** Its project folder, where the agent started in its place works. */
+  folder: string;
+  /** The ticket it held and the question it asked when it stopped; null while it held none. */
+  atHand: AtHand | null;
+  /** True when an answer sent to it had not been reported on yet. */
+  wasWriting: boolean;
+  /** The ISO moment Grillo saw it stop. */
+  at: string;
+  /** How its Claude Code ended; null when not known. */
+  exitCode: number | null;
+  /** The last lines it printed before it ended. */
+  lastLines: string[];
+}
+
 /** What a meeting agent reported when Grillo last read it, each time it went quiet. */
 export interface AgentReport {
   /** The ISO moment the read started. */
@@ -188,6 +255,25 @@ export interface AtHand {
   asked: QuestionAtHand | null;
 }
 
+/** A place on the running meeting's page with nothing picked, opened or typed. */
+function freshPlace(): LivePageMemory {
+  return {
+    picked: null,
+    wholeMeeting: false,
+    terminalOpen: false,
+    notes: new Map(),
+    paste: null,
+    corrections: null,
+    typed: '',
+    answerFrom: null,
+    writing: null,
+    movedOn: null,
+    changing: null,
+    fromTalk: false,
+    listed: { open: new Set(), changing: null },
+  };
+}
+
 export function createMeetingController({ agents, capture, now = () => new Date() }: MeetingControllerOptions): MeetingController {
   let audio: SoundCapture | undefined;
   let capturing: CaptureSource | null = null;
@@ -200,10 +286,20 @@ export function createMeetingController({ agents, capture, now = () => new Date(
   const terminals = new Map<AgentId, TerminalView>();
   /** The corrected lines of the meeting running now, under its id: the marks go when another meeting runs. */
   let corrected: { meetingId: string; lines: Set<number> } | null = null;
-  /** The running meeting's page as the member left it, under the meeting's id. */
-  let page: { meetingId: string; memory: LivePageMemory } | null = null;
+  /** The running meeting's page as the member left it, under the meeting's id: its own memory, and each agent's place. */
+  let page: { meetingId: string; own: LivePageMemory; places: Map<AgentId, LivePageMemory> } | null = null;
+  /** The running meeting's dead moments and second ticket, under the meeting's id. */
+  let shown: { meetingId: string; moments: MeetingMoments } | null = null;
+  /** Who hears the running meeting, under the meeting's id: the agents seen hearing it, and the asks under way or refused. */
+  let hearing: { meetingId: string; heard: Set<AgentId>; asking: Set<AgentId>; refused: Set<string> } | null = null;
+  /** The session client of the `follow` running, through which the first agent is made to hear the meeting. */
+  let followed: SessionClient | null = null;
+  /** Counts the reads and the announcements: an answer older than the newest announcement is dropped. */
+  let news = 0;
   /** What the running meeting got through so far, under the meeting's id. */
   let got: { meetingId: string; progress: MeetingProgress } | null = null;
+  /** The restarted agents already sent back to their ticket: each is sent once. */
+  const jumped = new Set<AgentId>();
   let since: number | null = null;
   let endedBy: { source: CaptureSource; at: string } | null = null;
   /** The session client of the last capture started, through which a capture that stopped by itself is reported. */
@@ -222,7 +318,102 @@ export function createMeetingController({ agents, capture, now = () => new Date(
     receivedAt = now().getTime();
     if (next?.recordingState !== 'recording') endedBy = null;
     if (getReady !== null && meetingGone(getReady, next)) getReady = null;
+    settleFirst();
+    hearMeeting();
     tell();
+  }
+
+  /**
+   * Who holds the running meeting's first-agent role (`MeetingController.firstAgent`), each time its agents or the
+   * meeting change: the only place the role is given or moved.
+   */
+  function settleFirst(): void {
+    const current = state;
+    if (current === null) return;
+    const moments = momentsOf(current.id);
+    const running = agents.of(current.project);
+    const ownAgent = running.find((id) => !agents.isExtra(id));
+    if (moments.first !== null && moments.stopped?.agentId === moments.first) {
+      // Stopped by itself, it keeps the role until a meeting agent that is not a second ticket's starts in its place.
+      if (ownAgent !== undefined) restarted(current.id, moments.first, ownAgent);
+      return;
+    }
+    // The meeting's own agent; once a person closed it, the agent holding the role, else the earliest still running.
+    const holder = moments.first !== null && running.includes(moments.first) ? moments.first : undefined;
+    moments.first = ownAgent ?? holder ?? running[0] ?? null;
+  }
+
+  /**
+   * `to` was started in place of the stopped first agent `from`: it takes the role and `from`'s place on the page (an
+   * answer `from` was writing down is no longer waited for), and is sent to the ticket `from` held once it is ready.
+   */
+  function restarted(meetingId: string, from: AgentId, to: AgentId): void {
+    const moments = momentsOf(meetingId);
+    const { own, places } = placesOf(meetingId);
+    const place = places.get(from);
+    places.delete(from);
+    if (place !== undefined) places.set(to, { ...place, writing: null });
+    if (own.picked === from) own.picked = null;
+    moments.first = to;
+    moments.restart = { agent: to, ticket: moments.stopped?.atHand?.ticket ?? null, landed: null };
+    moments.stopped = null;
+  }
+
+  /** Reads the meeting again, as main says it now; an announcement that came meanwhile is newer and wins. */
+  function readAgain(session: SessionClient): Promise<void> {
+    const asked = news;
+    return session.state().then(
+      (answer) => {
+        if (followed !== null && asked === news) take(answer);
+      },
+      (error: unknown) => console.warn('Grillo could not read whether a meeting runs; the Meeting page waits for the next change.', error),
+    );
+  }
+
+  function momentsOf(meetingId: string): MeetingMoments {
+    if (shown?.meetingId !== meetingId) shown = { meetingId, moments: { first: null, stopped: null, restart: null, second: null, keptOpen: false, muted: new Set() } };
+    return shown.moments;
+  }
+
+  function placesOf(meetingId: string): { own: LivePageMemory; places: Map<AgentId, LivePageMemory> } {
+    if (page?.meetingId !== meetingId) page = { meetingId, own: freshPlace(), places: new Map() };
+    return page;
+  }
+
+  /**
+   * While the meeting records, its first agent hears it, whatever turned it off; a second agent hears it from its first
+   * recording on, until a person turns it off (on the Meeting page or on its own page). Each agent is asked once at a
+   * time, and not again in the same stretch of recording once the session refused.
+   */
+  function hearMeeting(): void {
+    const session = followed;
+    const current = state;
+    if (session === null || current === null || current.recordingState !== 'recording') return;
+    if (hearing?.meetingId !== current.id) hearing = { meetingId: current.id, heard: new Set(), asking: new Set(), refused: new Set() };
+    const { heard, asking, refused } = hearing;
+    const { muted, first } = momentsOf(current.id);
+    const running = agents.of(current.project);
+    for (const id of running) {
+      if (current.channels.includes(id)) {
+        heard.add(id);
+        continue;
+      }
+      // A second agent a person turned off, here or on its own page, stays off.
+      if (id !== first && heard.has(id)) muted.add(id);
+      const key = `${id} ${current.recordingSince}`;
+      if ((id !== first && muted.has(id)) || asking.has(id) || refused.has(key)) continue;
+      asking.add(id);
+      session
+        .setChannel(id, true)
+        .then(
+          () => readAgain(session),
+          (error: unknown) => {
+            refused.add(key);
+            console.warn('Grillo could not let a meeting agent hear the meeting; it asks again when recording starts again.', error);
+          },
+        )
+        .finally(() => asking.delete(id));
+    }
   }
 
   /**
@@ -301,24 +492,25 @@ export function createMeetingController({ agents, capture, now = () => new Date(
       if (following) return () => undefined;
       following = true;
       const session = createSessionClient(grillo);
-      /** Counts the reads and the announcements: an answer older than the newest announcement is dropped. */
-      let news = 0;
+      followed = session;
       const stopListening = grillo.on('session:changed', (changed) => {
         news += 1;
         take(changed);
       });
       const stopCounting = grillo.on('session:outcome', ({ outcome }) => count(outcome));
-      const asked = news;
-      session.state().then(
-        (answer) => {
-          if (following && asked === news) take(answer);
-        },
-        (error: unknown) => console.warn('Grillo could not read whether a meeting runs; the Meeting page waits for the next change.', error),
-      );
+      // A meeting agent started or gone may move the first-agent role; one remembered while recording hears from then on.
+      const stopAgents = agents.onChange(() => {
+        settleFirst();
+        hearMeeting();
+        tell();
+      });
+      void readAgain(session);
       return () => {
         following = false;
+        followed = null;
         stopListening();
         stopCounting();
+        stopAgents();
       };
     },
     state: () => state,
@@ -403,7 +595,12 @@ export function createMeetingController({ agents, capture, now = () => new Date(
     setAtHand(agentId, next) {
       if (next === null) atHand.delete(agentId);
       else atHand.set(agentId, next);
-      if (next !== null && state !== null) progressOf(state.id).taken.add(next.ticket.id.number);
+      if (next !== null && state !== null) {
+        progressOf(state.id).taken.add(next.ticket.id.number);
+        // The first ticket an agent started in place of a stopped one took: where the restart landed.
+        const { restart } = momentsOf(state.id);
+        if (restart?.agent === agentId && restart.landed === null) restart.landed = next.ticket;
+      }
       tell();
     },
     report: (agentId) => reports.get(agentId) ?? null,
@@ -418,26 +615,46 @@ export function createMeetingController({ agents, capture, now = () => new Date(
       corrected.lines.add(line);
       tell();
     },
-    livePage(meetingId) {
-      if (page?.meetingId !== meetingId) {
-        const memory: LivePageMemory = {
-          picked: null,
-          wholeMeeting: false,
-          terminalOpen: false,
-          notes: new Map(),
-          paste: null,
-          corrections: null,
-          typed: '',
-          answerFrom: null,
-          writing: null,
-          movedOn: null,
-          changing: null,
-          fromTalk: false,
-          listed: { open: new Set(), changing: null },
-        };
-        page = { meetingId, memory };
+    livePage(meetingId, agentId = null) {
+      const { own, places } = placesOf(meetingId);
+      if (agentId === null) return own;
+      const place = places.get(agentId) ?? freshPlace();
+      places.set(agentId, place);
+      return place;
+    },
+    moments: momentsOf,
+    firstAgent: (meetingId) => momentsOf(meetingId).first,
+    agentStopped(stopped) {
+      if (state === null) return;
+      const moments = momentsOf(state.id);
+      if (moments.first !== stopped.agentId) return;
+      const { restart } = moments;
+      // A restarted agent that stopped before it took a ticket still owes the one it was sent back to.
+      const owed = restart?.agent === stopped.agentId && restart.landed === null && stopped.atHand === null ? restart.ticket : null;
+      moments.stopped = owed === null ? stopped : { ...stopped, atHand: { ticket: owed, asked: null } };
+      if (restart?.agent === stopped.agentId) moments.restart = null;
+      tell();
+    },
+    takeJump(agentId) {
+      const restart = state === null ? null : momentsOf(state.id).restart;
+      if (restart?.agent !== agentId || restart.ticket === null || jumped.has(agentId)) return null;
+      jumped.add(agentId);
+      return restart.ticket.id.number;
+    },
+    async setHearing(agentId, on) {
+      const session = followed;
+      if (session === null || state === null) throw new Error('No meeting runs on this laptop.');
+      const { muted } = momentsOf(state.id);
+      if (on) muted.delete(agentId);
+      else muted.add(agentId);
+      try {
+        // Turned on by hand, it is no longer one a person turned off.
+        if (on) hearing?.heard.delete(agentId);
+        if (on && state.recordingState !== 'recording') return;
+        await session.setChannel(agentId, on);
+      } finally {
+        await readAgain(session);
       }
-      return page.memory;
     },
     progress: progressOf,
     terminal: (agentId) => terminals.get(agentId),
