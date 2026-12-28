@@ -489,6 +489,7 @@ describe('inviting a teammate', () => {
     names.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
 
     expect(texts(card.querySelectorAll('.rows > li'))).toEqual(['Dana Example · dana-oTo ask forRemove']);
+    expect(names.value).toBe('');
     press(card, 'Copy a message for an admin');
     expect(writeText).toHaveBeenCalledWith(`Hello, could an admin of ${id} please add Dana Example (dana-o) to it on GitHub, for our Grillo project, ${name}?`);
   });

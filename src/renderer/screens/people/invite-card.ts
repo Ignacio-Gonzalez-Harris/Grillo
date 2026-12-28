@@ -112,7 +112,7 @@ export function inviteCard(deps: InviteCardDeps): InviteCard {
     id: FIELD_ID,
     leaveOut: () => [me, ...view.members.map(({ login }) => login), ...(asking() ? stillToAsk().map(({ login }) => login) : [])],
     find: (organisation, text) => deps.findPeople(organisation, text),
-    onPick: (person) => (asking() ? listToAskFor([person]) : fill(person)),
+    onPick: (person) => (asking() ? pickToAskFor(person) : fill(person)),
     onSubmit: () => void (asking() ? add() : send()),
   });
   const labelText = document.createTextNode('');
@@ -260,6 +260,13 @@ export function inviteCard(deps: InviteCardDeps): InviteCard {
     const listed = stillToAsk();
     const added = people.filter(({ login }) => !listed.some((person) => sameLogin(person.login, login)));
     if (added.length > 0) setList([...listed, ...added]);
+  }
+
+  /** A person picked from the list is listed at once; what was typed to find them goes. */
+  function pickToAskFor(person: Person): void {
+    input.value = '';
+    showNameProblem('');
+    listToAskFor([person]);
   }
 
   function removeFromList(person: Person): void {
