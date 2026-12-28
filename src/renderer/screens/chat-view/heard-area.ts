@@ -333,6 +333,8 @@ export function createHeardArea(options: HeardAreaOptions): HeardArea {
     const current = meeting();
     try {
       if (current === null) throw new Error('the meeting has ended.');
+      // Asked again after the save: the Meeting page may have recorded meanwhile, or the meeting paused (the reason says so).
+      if (lines.length === 0 || blockedNow(current) !== '') return;
       const place = controller.livePage(current.id, agentId);
       await recordHeardAnswer({ session, place, agent: agentId, answerFrom: answerFromOf(place, current), talk: talk(), now });
     } catch (error) {

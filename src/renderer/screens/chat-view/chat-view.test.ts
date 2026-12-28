@@ -35,6 +35,7 @@ import { createMeetingAgents } from '../meeting/meeting-agents';
 import { createMeetingController } from '../meeting/meeting-controller';
 import { NOTHING_YET, talkWords } from '../meeting/live/heard-panel';
 import { secondsOf } from '../meeting/live/times';
+import { recordHeardAnswer } from '../meeting/question/heard-answer';
 import { PAUSED_REASON, RECORD_ANSWER, TYPE_ANSWER, WRITING_REASON } from '../meeting/question/question-words';
 import { createSessionClient } from '../../../shared/session-ipc';
 import { SLICE_SECONDS } from '../../../shared/audio';
@@ -1101,6 +1102,42 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(whileSaving).toBe(false);
     expect(beforeSaved).toEqual([]);
     expect(view.messagesTo(process)).toEqual(['Words zero, as corrected.\nrecord:']);
+  });
+
+  it('sends nothing once a correction is saved if the Meeting page recorded meanwhile, or the meeting was paused', async () => {
+    const view = await app();
+    const { id, process } = await view.startAgent('grilling', 'Sample ticket 3');
+    await hearMeeting(view, id);
+    const meetingId = view.host.state()?.id as string;
+    const pressWhileSaving = async (meanwhile: () => Promise<void>) => {
+      const field = view.heardField(0);
+      field.value = `${field.value} As corrected.`;
+      field.dispatchEvent(new Event('input'));
+      const release = view.hold('session:correctLine');
+      view.recordButton().click();
+      await flush();
+      await meanwhile();
+      await flush();
+      release();
+      await flush();
+    };
+    const reason = () => {
+      const why = view.heardArea()?.querySelector<HTMLElement>('.reason');
+      return why && !why.hidden ? why.textContent : '';
+    };
+
+    await view.hear(0);
+    await pressWhileSaving(() =>
+      recordHeardAnswer({ session: view.session, place: view.meeting.livePage(meetingId, id), agent: id, answerFrom: [], talk: null, now: () => new Date() }),
+    );
+    const afterMeetingPage = view.messagesTo(process);
+    await view.hear(1);
+    await pressWhileSaving(() => view.session.pause());
+
+    expect(afterMeetingPage).toEqual(['Words 0.\nrecord:']);
+    expect(view.messagesTo(process)).toEqual(['Words 0.\nrecord:']);
+    expect(view.heardLines().map(({ words }) => words)).toEqual(['Words 1. As corrected.']);
+    expect({ disabled: view.recordButton().disabled, why: reason() }).toEqual({ disabled: true, why: PAUSED_REASON });
   });
 
   it('"Or type the answer" brings the message box back and keeps what was heard, which "Back to what was heard" shows again', async () => {
