@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261228-182732-e6bd",
+  "issue": 356,
+  "title": "Support's answers link to the tickets they name, with 'Open …' and 'Answer it now'",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 467,
+  "merged_at": "2026-12-28T19:06:08Z",
+  "merge_commit": "440f2fe4bfadeaaf299f3dea687522b71d31e0b4",
+  "seam": "src/renderer/screens/support-agent/",
+  "story": "In Support's chat, an answer that names tickets now shows each one as a link with the ticket's title, and the ticket numbers are hidden. Under the answer there is 'Open <ticket>' and, when the ticket is with me, 'Answer it now', which does exactly what 'Answer now' on the Tickets page does. Support's skill now ends such answers with 'I don't save answers. To answer this, open the ticket.' Nothing changed in the terminal view or in other agents' chats.",
+  "checks": [
+    {
+      "key": "support-agent/ticket-links",
+      "criterion": "An answer that names two tickets shows two links that open the right tickets, with no issue number visible",
+      "steps": "Start Grillo with GRILLO_AGENT_RUNTIME=chat on a made-up project with two tickets, one of them with you. Open Tickets, press Help, then 'Ask a question', then 'What should I do next?'. Once Support answers naming both tickets, click each ticket link in the answer.",
+      "expected": "Each ticket shows as an underlined link with its title and no '#number'. Each link opens the Tickets page with that ticket selected."
+    },
+    {
+      "key": "support-agent/answer-it-now",
+      "criterion": "'Answer it now' appears only for a ticket that is with the signed-in person and starts the same answering as the Tickets page's 'Answer now'",
+      "steps": "In Support's chat, under an answer whose first ticket is with you, press 'Answer it now' once, then hold Enter on it. Then ask about a ticket held by a colleague.",
+      "expected": "'Answer it now' opens the way you answered last: the interview (one agent only, or the one already running), the form, or the answering page to choose. Under an answer about a colleague's ticket only 'Open <ticket>' shows."
+    },
+    {
+      "key": "support-agent/unknown-number",
+      "criterion": "A number that matches no ticket stays plain text",
+      "steps": "Get Support to answer with a ticket number this project does not have (for example #99).",
+      "expected": "The number stays as written, with no link and no buttons under the answer for it."
+    },
+    {
+      "key": "support-agent/no-longer-yours",
+      "criterion": "An old answer's 'Answer it now' does not start answering a ticket that someone else now holds",
+      "steps": "After Support answered about a ticket with you, give that ticket to a colleague on Tickets, go back to Support and press 'Answer it now' under the old answer.",
+      "expected": "A line says the ticket is no longer yours to answer; nothing starts."
+    }
+  ],
+  "no_qa_reason": null
+}

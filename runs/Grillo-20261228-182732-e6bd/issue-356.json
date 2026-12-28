@@ -1,0 +1,52 @@
+{
+  "run_id": "Grillo-20261228-182732-e6bd",
+  "issue": 356,
+  "title": "Support's answers link to the tickets they name, with 'Open …' and 'Answer it now'",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-28T18:27:32Z",
+  "finished_at": "2026-12-28T19:06:16Z",
+  "outcome": "merged",
+  "pr": 467,
+  "summary": "In Support's chat, an answer that names tickets shows each one as a link with the store's title (numbers hidden, only tickets of the member's own project); under the answer 'Open <ticket>' and, when the ticket is with the member, 'Answer it now', which runs the Tickets page's shared 'Answer now'; Support's skill ends such answers with 'I don't save answers. To answer this, open the ticket.'",
+  "agents": [
+    {
+      "name": "dev-356",
+      "model": "opus",
+      "tokens_total": 316753,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-356-r1",
+      "model": "opus",
+      "tokens_total": 158907,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-356-r2",
+      "model": "opus",
+      "tokens_total": 164674,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1565,
+    "review_seconds": 677,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/tickets/answer-now.ts startAnswering",
+      "what": "With no answer way kept or the form kept, a member who presses 'Answer it now' (or the Tickets page's 'Answer now') and leaves while the ticket is re-read from GitHub is still pulled to the answering page; stillHere is checked only before opening the interview.",
+      "why": "The member is moved off the page they chose.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
