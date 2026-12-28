@@ -99,8 +99,8 @@ and the screen below it.
   sentence for its kind ("Interview agent: waits for your answer.", "Filing agent: waits for your reply." and the
   like); pick one to open it. **Ctrl+Shift+N** opens the next agent that needs you, round and round. It is hidden when
   nothing waits.
-- **Support** keeps its own chip first in the row (until the story that leaves Support to Help removes it), and the
-  running support agent's chip takes its place; Help reaches it too.
+- **Support** has no chip until "Ask a question" in Help starts it; from then on its chip is the first in the row
+  (Grillo sends the support agent first in every agent list), and "×" closes it like any agent.
 - **The window frame is Grillo's own.** There is no separate system title bar: drag Grillo's header (the strip
   with the logo and "Grillo", anywhere but on its buttons) to move the window, and double-click it to maximise or
   restore. The system window buttons sit inside that header: minimise, maximise and close at the top right on Windows (hover over maximise
@@ -1074,7 +1074,8 @@ Each agent has its own page: click its name on its chip in the agents row (see A
   - **A stopped or failed agent counts as running nowhere:** not on Home, the Map, Tickets, the PRD page, own-time
     answering, the meeting page, the support agent's relay, closing a project ("N agents are running") or the
     session's checks. Closing a project also takes its stopped agents off the list, so none is started again there.
-    The support agent, when stopped, is started again under its own id instead of a second one.
+    A stopped or failed support agent is taken off the list when Help asks for Support, and a fresh one is started
+    that knows where you are now.
   - **Its chip** reads "Finished" until the agents row learns words of its own for stopped and failed; "×" closes it
     at once, with no question.
   - Over IPC: `agents:restart` (refused, with the reason, on an agent that runs or is being started again already),
@@ -2272,8 +2273,8 @@ and focus goes back to Help. Opening another page closes it.
   will know you are on, and the ticket open there: the one open on Tickets, including one it opened by itself or one
   picked in its list (also while Help stays open beside it), or the one a page was opened on ("looking at “Who may
   cancel a booking?”", or
-  "looking at ticket 7" while the title cannot be read). Ask a question closes Help and opens Support the way the
-  Support tab does, handing over the project, the page and the ticket (`{ project, page, ticket }`). On a closed project
+  "looking at ticket 7" while the title cannot be read). Ask a question closes Help and opens Support (below, "Support
+  agent page"), handing over the project, the page and the ticket (`{ project, page, ticket }`). On a closed project
   it says the project is closed and Support can still answer, because it only reads.
 - **How Grillo works**: the five steps from an idea to the PRD, in plain text, then one line on where the project
   stands ("Sample project: 12 of its 30 tickets are settled.", counting only tickets in scope), with **Open Home**
@@ -2291,7 +2292,9 @@ and focus goes back to Help. Opening another page closes it.
 ## Support agent
 
 Release 2 adds a side helper, the skill `grillo-support`, shipped into the project folder beside `grillo-wayfinder`.
-The Support tab (below) starts it with `/grillo-support` as the first message; a developer can also run it by hand.
+Help's "Ask a question" starts it (below, "Support agent page") with `/grillo-support` and, on the same line, the page
+and ticket you came from (`/grillo-support Opened from page "Tickets", ticket #7`); it greets in one sentence that
+names them and never asks where you are. A developer can also run it by hand.
 
 - **Ask it anything** about the project or its agents: what is settled, who holds which ticket, which questions are
   open, what an agent tab is for. It reads GitHub and the project folder fresh and **writes nothing**: no issue,
@@ -2308,24 +2311,40 @@ The Support tab (below) starts it with `/grillo-support` as the first message; a
   screen control line such as `done`, is refused so a relay can never press a screen button in the other agent).
 - **Run it by hand (developers):** in a clone of a made-up test project with a map on GitHub and `.grillo/` on
   `main`, copy `resources/skills/grillo-wayfinder/` and `resources/skills/grillo-support/` into `.claude/skills/`,
-  start `claude` there and type `/grillo-support`. Outside the Support tab nothing reads a relay request, so
+  start `claude` there and type `/grillo-support`. Outside Grillo nothing reads a relay request, so
   nothing is posted. Never use real customer data.
 - **Developers:** `npx vitest run resources/skills/grillo-support` checks the skill's frontmatter and command against
   the catalogue, that it writes nothing, the screen messages it handles, the relay request reader against malformed
   requests, and a fixture support run whose requests go through the real driver and `relay` into a fake target agent,
   each marked for the member.
 
-## Support agent tab
+## Support agent page
 
-From release 2 the agents row always shows **Support** first. It is where you talk to
-the support agent (above).
+Support is reached through **Help**: there is no Support chip among the agents until you press **Ask a question**
+there. It is where you talk to the support agent (above).
 
-- **Open Support:** the first time, Grillo starts the support agent in the folder of the project opened last, with
-  `/grillo-support`, in a tab named "Support", and opens that tab. While it starts, the screen shows the "Support
-  agent" card and the line "Opening the Support tab: Grillo starts the support agent with `/grillo-support`."
-- **From then on** the Support chip is the agent's own chip, with its state in words, kept first
-  among the chips. Pressing it again opens the same agent; Grillo never starts a second one. When the agent
-  stops, the plain Support tab comes back and starts a new one the next time.
+- **Ask a question:** Grillo starts the support agent in the project's folder with `/grillo-support` and one line
+  naming the page and ticket you came from, adds the chip **Support** first among the agents, and opens its page.
+  While it starts, the page says "Starting the support agent…". Pressing Ask a question again (twice in a row, or
+  later from another page) opens the support agent that runs; Grillo never starts a second one. It keeps knowing the
+  page it was first opened from.
+- **Its page** (the same in the terminal view and the chat view): in the title row the way back to the page you came
+  from ("← Tickets"), **How Grillo works** and **Words Grillo uses** (they open Help's plain-text pages) and **Close
+  agent**. Above the agent: the line "Opened from Tickets · “Who may cancel a booking?”" (the ticket by number until
+  its title is read), Grillo's own greeting (it is never sent to the agent) and four questions under "Try one:": What
+  should I do next?, What is still open on my tickets?, Explain the page I was on, Pass a message to another agent.
+  Pressing one sends exactly its words as your message, once: a double press or a held key sends nothing more. On a
+  terminal agent it is sent only at the prompt, like the message box; if it is not sent, the reason shows under the
+  questions.
+- **Terminal view** (the default): a note says "Here Support can answer questions. Passing a message to another agent
+  needs the chat view. The chat view is turned on with a start-up setting.", and Pass a message to another agent is
+  greyed out with "Passing a message on needs the chat view." With `GRILLO_AGENT_RUNTIME=chat` all four work.
+- **Closed project:** the greeting says nothing in the project can change, the first two questions become "What was
+  decided in this project?" and "Where is the latest PRD?", and Pass a message to another agent is greyed out with
+  "Closed project: no other agent is running."
+- **Close agent** (or "×" on the chip) takes Support off the agents; the next Ask a question starts a fresh one. A
+  support agent that stopped or could not start counts as not running: Ask a question takes it off the list and
+  starts a fresh one.
 - **Pass a message on:** ask the support agent to tell another tab something. It shows the message and the tab and
   waits for your Send; then Grillo posts it into that tab's chat as `[from Support, for <your GitHub login>]
   <message>` and tells the support agent `relayed: <tab name>`. Nothing is posted, and the support agent is told
@@ -2334,16 +2353,19 @@ the support agent (above).
 - **In the tab the message reached:** the message shows as a bubble on your side with the badge "from Support, for
   `<your login>`" instead of the mark. The tab's right-hand column shows a **Support tab** card: "Relayed to `<tab
   name>`.", where the reply shows, and **Back to Support**, which opens the support agent and takes the card away.
-- **Relays need chat agents.** With the terminal runtime (the default until the chat view lands, see Agents) the
-  Support tab still starts and opens the agent, but no relay request is read and nothing is posted. Start Grillo
-  with `GRILLO_AGENT_RUNTIME=chat` to relay.
-- **No project open:** the card says "No project is open. Choose one under Projects to start the support agent in it." and
-  nothing starts.
-- **The agent did not start** (for example Claude Code is not installed): the card says why in red, with "Try
-  again".
-- **Developers:** the screen is `src/renderer/screens/support-agent/`, registered as `support-agent`;
-  `npx vitest run src/renderer/screens/support-agent` checks the tab's place on the tab bar, the start, and the
-  relay answers against a stand-in runtime and relay.
+- **Relays need chat agents.** With the terminal runtime (the default until the chat view lands, see Agents)
+  Support still starts and answers, but no relay request is read and nothing is posted. Start Grillo with
+  `GRILLO_AGENT_RUNTIME=chat` to relay.
+- **No project open:** the page says "No project is open. Choose one under Projects to start the support agent in it."
+  and nothing starts.
+- **The agent did not start:** one error card with one button: **Open Settings** when Grillo's laptop check says
+  Claude is signed out, **Start it again** otherwise (for example Claude Code is not installed). Technical details
+  hold the error and the line it was started with. How Grillo works and Words Grillo uses still open from the title
+  row.
+- **Developers:** the screen is `src/renderer/screens/support-agent/`, registered as `support-agent`; its page panel
+  is `support-page.ts` and the first message is built in `support-place.ts`. `npx vitest run
+  src/renderer/screens/support-agent` checks the start from Help, start-once, the failed start, the page in both views
+  and on a closed project, and the relay answers against a stand-in runtime and relay.
 
 ## Research, prototype and task agents
 
