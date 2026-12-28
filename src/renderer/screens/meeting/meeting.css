@@ -51,6 +51,14 @@
 /* A menu hung from the red or dark band keeps the normal text and focus colours. */
 .meeting-page .session-bar .menu { color: var(--color-text); font-weight: var(--font-weight-regular); }
 .meeting-page .session-bar .menu :focus-visible { outline-color: var(--color-focus-ring); }
+/* The facts of the meeting on the bar (who is here, consent): each opens a pop-over that keeps the normal text colours. */
+.meeting-page .session-bar .bar-chips { font-weight: var(--font-weight-regular); }
+.meeting-page .bar-chip { font: inherit; font-weight: var(--font-weight-regular); text-decoration: none; display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--size-control-height-s); padding: 0 var(--space-3); border-radius: var(--radius-pill); border: var(--border-width) solid currentColor; background: none; color: inherit; white-space: nowrap; cursor: pointer; }
+.meeting-page .bar-chip:hover, .meeting-page .bar-chip[aria-expanded="true"] { background: var(--color-disabled-fill); font-weight: var(--font-weight-strong); }
+.meeting-page .popover-host[hidden] { display: none; }
+.meeting-page .session-bar .popover .read-aloud { font-size: var(--font-size-m); padding: var(--space-3); }
+.meeting-page .session-bar .popover .rows > li { padding: var(--space-1) 0; align-items: center; }
+.meeting-page .session-bar .popover :focus-visible { outline-color: var(--color-focus-ring); }
 .meeting-page .start-steps { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-2); max-width: var(--size-doc-measure); }
 .meeting-page .rows .grow { flex: 1; min-width: 0; }
 

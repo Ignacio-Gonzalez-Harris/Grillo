@@ -1,6 +1,7 @@
 /**
  * The running meeting on the Meeting page (prototype `screen-meeting`, states live, more-menu, paused,
- * capture-stopped, behind, no-speech and typed-only): the meeting's name, the meeting bar, plain messages ("Grillo
+ * capture-stopped, behind, no-speech, typed-only, here-popover and consent-popover): the meeting's name, the meeting
+ * bar with who is here and the consent given (../people/bar-chips.ts), plain messages ("Grillo
  * hears no speech…" with "Test the sound"), the question card (../question/), "Heard for this question", the agent's
  * terminal folded and the meeting's agents; beside them what is left (../tickets/): "Questions of this ticket", "Up
  * next", the day's counts and the switch list. While the page is open Ctrl+Shift+P pauses and resumes, Ctrl+Enter
@@ -27,7 +28,9 @@ import { el, messageOf, note } from '../../map/view';
 import { sendUseIt } from '../../own-time/agents';
 import { HEARD_LEVEL, LEVEL_BARS } from '../get-ready/get-ready-view';
 import { beginGetReady } from '../get-ready/progress';
-import type { StepNumber, Steps } from '../get-ready/steps';
+import type { Steps } from '../get-ready/steps';
+import { createBarChips, refusedWords } from '../people/bar-chips';
+import { savePresent } from '../people/who-is-here';
 import { startMeetingAgent } from '../meeting-agents';
 import type { LivePageMemory, MeetingController } from '../meeting-controller';
 import { createMapDoneBanner, createMomentCard } from '../moments/moment-card';
@@ -148,9 +151,18 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
   const title = el('h3', '');
   // The page title row (`pageTitle`) with a name that changes in place.
   const head = el('div', 'page-title', [title]);
+  const chips = createBarChips({
+    savePresent: async (next) => {
+      if (facts !== null) await savePresent(session, controller, facts.project, next);
+    },
+    refusalChanged: () => draw(),
+  });
   const bar = createMeetingBar({
     controller,
     now,
+    chips: chips.el,
+    changeWho: () => chips.openHere(),
+    changeSource: (source) => changeSource(source),
     pause: () => void pause(),
     resume: (source) => void resume(source),
     startRecording: () => startRecording(),
@@ -192,7 +204,7 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
   const fold = createAgentFold({ grillo, controller });
   const moment = createMomentCard({
     end: () => confirmEnd(),
-    changeWho: () => changeWho(),
+    changeWho: () => chips.openHere(),
     pickTicket: () => openSwitch(),
     restart: () => void restart(),
   });
@@ -384,11 +396,10 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     });
   }
 
-  /** "Change who is here": the get-ready step where the host ticks who is here, until the meeting gets its own pop-over. */
-  function changeWho(): void {
-    if (facts === null || busy) return;
-    const done: StepNumber[] = facts.state.consent === null ? [2] : [2, 3];
-    beginGetReady(facts.project, { store, grillo, controller }, { steps: { open: 1, done: new Set(done) }, joined: true });
+  /** The sound source changes only while nothing records: main refuses it otherwise, and the bar offers it only then. */
+  function changeSource(source: CaptureSource): void {
+    if (facts === null || facts.state.recordingState === 'recording' || facts.state.source === source) return;
+    void act(() => session.setSource(source));
   }
 
   /** Shows an agent's place on the page: its question, what was heard and typed for it; null for the first agent. */
@@ -568,10 +579,16 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     noSpeech = hearsNoSpeech(state, now());
     title.textContent = meetingTitle(facts.meetings, state);
     bar.update({ state, isPublic: facts.isPublic, busy, noSecond: noSecond() });
+    chips.update({ state, members: facts.members, tickets: facts.tickets, isPublic: facts.isPublic, me: facts.me });
     noSpeechBanner.hidden = !noSpeech;
     noSpeechWords.replaceChildren(el('strong', '', [NO_SPEECH]), ` ${NO_SPEECH_ADVICE[state.source]}`);
     soundTest.hidden = !noSpeech || !testing;
-    notes.replaceChildren(...(message === null ? [] : [note(message.text, message.error ? 'err' : 'ok')]));
+    // A refused change to who is here stays under the bar until a later save goes through, whatever else the page says.
+    const refused = chips.refusal();
+    notes.replaceChildren(
+      ...(refused === null ? [] : [note(refusedWords(refused), 'err')]),
+      ...(message === null ? [] : [note(message.text, message.error ? 'err' : 'ok')]),
+    );
     const declared = [...new Set(facts.members.flatMap((member) => member.domains))];
     const running = runningAgents();
     // Each agent's wait for its answer ends at its own report, whichever agent the page shows.
@@ -650,6 +667,7 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
       stopLevels();
       stopEnded();
       bar.dispose();
+      chips.dispose();
       switchList?.close();
     },
   };

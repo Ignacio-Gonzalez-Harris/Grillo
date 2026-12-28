@@ -14,6 +14,15 @@ export const PUBLIC_ADDITION = 'This project is public, so anyone on the interne
 export const PUBLIC_WARNING = 'Everything said while recording can be read by anyone on the internet.';
 /** The tick that lets recording start. */
 export const CONSENT_LABEL = 'Everyone here agreed';
+/** Where the sound and the text go, said under the sentence. */
+export const WHERE_IT_GOES = 'Sound is turned into text on this laptop and the sound is not kept. The text is saved in the project for its members.';
+/** What `WHERE_IT_GOES` goes on with on a public project. */
+export const PUBLIC_WHERE = 'Because this project is public, anyone on the internet can read it.';
+
+/** The line under the sentence: where sound and text go, with who can read the text on a public project. */
+export function whereItGoes(isPublic: boolean): string {
+  return isPublic ? `${WHERE_IT_GOES} ${PUBLIC_WHERE}` : WHERE_IT_GOES;
+}
 
 /** The sentence the host reads, with the public addition on a public project. */
 export function consentSentence(isPublic: boolean): string {

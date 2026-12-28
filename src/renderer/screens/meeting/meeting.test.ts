@@ -47,7 +47,20 @@ import { NO_SPEECH, NO_SPEECH_AFTER_MS, TEST_SOUND } from './live/live-meeting';
 import { ACTS_ON_PRESS, SWITCH_TO } from './tickets/what-is-left';
 import { clockText } from './live/times';
 import { meetingAgentPanel } from './live/meeting-agent-panel';
-import { START_RECORDING as BAR_START_RECORDING, END_MEETING, MORE, PAUSE, PUBLIC_PILL, RESUME, SHOW_WHOLE_SO_FAR } from './live/meeting-bar';
+import {
+  START_RECORDING as BAR_START_RECORDING,
+  CHANGE_SOURCE,
+  CHANGE_SOURCE_MENU,
+  CHANGE_WHO_MENU,
+  END_MEETING,
+  MORE,
+  PAUSE,
+  PAUSE_FIRST,
+  PUBLIC_PILL,
+  RESUME,
+  SHOW_WHOLE_SO_FAR,
+} from './live/meeting-bar';
+import { CONSENT_TIP, CONSENT_TITLE, DONE, HERE_TIP, refusedWords } from './people/bar-chips';
 import {
   ALL_ANSWERED,
   CHANGE_WHO,
@@ -80,6 +93,7 @@ import { beginGetReady } from './get-ready/progress';
 import { END_THAT, GO_TO_THAT, NO_EARLIER, NOT_RUNNING, PURPOSE, SORT_FIRST, START_ANYWAY, START_LABEL, WATCH, WHERE_IT_GOES } from './meeting-page';
 import { BUILDING_REASON, CLOSED_REASON, otherMeetingReason } from './start-data';
 import { CONSENT_LABEL } from './get-ready/consent';
+import { SessionError } from '../../../shared/session';
 import { fitWords, ticketsForPeople } from './get-ready/fitting';
 import {
   AGENT_GETTING_READY,
@@ -440,7 +454,7 @@ async function agentReady(pty: FakePty): Promise<void> {
 // ---------- The running meeting on the Meeting page (issue #330: the meeting bar, what was heard, the terminal folded) ----------
 const livePage = () => document.querySelector<HTMLElement>('.meeting-page .live-meeting') as HTMLElement;
 const liveBar = () => livePage().querySelector<HTMLElement>('.session-bar') as HTMLElement;
-const barWords = () => text(liveBar().querySelector('.fill'));
+const barWords = () => text(liveBar().querySelector('.fill > p'));
 const barButtons = () => [...liveBar().querySelectorAll<HTMLButtonElement>('.bar-actions button')].map(text);
 const barSaid = () => text(liveBar().querySelector('.visually-hidden[role="status"]'));
 const heardCard = () => livePage().querySelector<HTMLElement>('.card.heard') as HTMLElement;
@@ -462,6 +476,12 @@ const mapDoneBanner = () => livePage().querySelector<HTMLElement>('.map-done') a
 /** An item of the open "More" menu, by the words it starts with. */
 const moreItem = (words: string) =>
   [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More actions"] [role="menuitem"]')].find((item) => text(item).startsWith(words)) as HTMLButtonElement;
+/** The bar's chips (issue #334), by their tip, and the pop-over hung from each. */
+const barChip = (tip: string) => liveBar().querySelector<HTMLButtonElement>(`.bar-chips .bar-chip[title="${tip}"]`) as HTMLButtonElement;
+const chipPopover = (tip: string) => barChip(tip).parentElement?.querySelector<HTMLElement>('.popover[role="dialog"]') ?? null;
+const herePopover = () => chipPopover(HERE_TIP) as HTMLElement;
+/** The tick of a member in the "Here" pop-over. */
+const hereBox = (login: string) => herePopover().querySelector<HTMLInputElement>(`input[data-login="${login}"]`) as HTMLInputElement;
 /** The switch list over the page (issue #332), and its rows: the ticket's title and the line under it. */
 const switchBox = () => document.querySelector<HTMLElement>('.switch-list') as HTMLElement;
 const switchChoices = () =>
@@ -678,8 +698,8 @@ describe('the meeting bar: its four looks', () => {
     expect(host.state()).toMatchObject({ recording: false, recordingState: 'paused' });
     expect((await store.getSession(PROJECT, host.state()!.id)).transcript).toBe('Sample words 6.');
     expect(liveBar().classList.contains('stopped')).toBe(true);
-    expect(barButtons()).toEqual([RESUME, MORE, END_MEETING]);
-    expect(barWords()).toMatch(new RegExp(`^Not recording · paused ${TIME} · 00:0\\d$`));
+    expect(barButtons()).toEqual([RESUME, CHANGE_SOURCE, MORE, END_MEETING]);
+    expect(barWords()).toMatch(new RegExp(`^Not recording · paused ${TIME} · 00:0\\d · People in this room$`));
     expect(heardShown().at(-1)).toMatch(new RegExp(`^Paused at ${TIME} · nothing after this is written down$`));
     const missed = () => text(liveBar().querySelector('.clock'));
     await vi.advanceTimersByTimeAsync(60_000);
@@ -750,7 +770,7 @@ describe('the meeting bar: its four looks', () => {
     expect(pty.written).toEqual(typedOnce);
   });
 
-  it('while recording the source cannot be switched: the bar offers no other source until a recording stops by itself', async () => {
+  it('while recording the source cannot be switched: the bar offers no other source until the recording is paused or stops by itself', async () => {
     const harness = await app();
     const { host, startMeeting, captureCalls } = harness;
     await startMeeting();
@@ -760,7 +780,7 @@ describe('the meeting bar: its four looks', () => {
     expect(host.state()?.source).toBe('microphone');
     expect(captureCalls().filter((call) => call.startsWith('start '))).toEqual(['start microphone']);
     await click(buttonNamed(liveBar(), PAUSE));
-    expect(barButtons()).toEqual([RESUME, MORE, END_MEETING]);
+    expect(barButtons()).toEqual([RESUME, CHANGE_SOURCE, MORE, END_MEETING]);
   });
 
   it('Recording stopped by itself: an unplugged microphone turns the bar dark at once with the clock counting, the page says why, the agent is told to type once the last words are in, and "Resume recording" goes on', async () => {
@@ -1028,7 +1048,7 @@ describe('Heard for this question', () => {
 
     await click(buttonNamed(liveBar(), MORE));
     const menu = document.querySelector<HTMLElement>('[role="menu"][aria-label="More actions"]') as HTMLElement;
-    expect([...menu.querySelectorAll('[role="menuitem"]')].map(text)).toEqual([`${SECOND_TICKET}${SECOND_TICKET_TEXT}`, SHOW_WHOLE_SO_FAR]);
+    expect([...menu.querySelectorAll('[role="menuitem"]')].map(text)).toEqual([`${SECOND_TICKET}${SECOND_TICKET_TEXT}`, CHANGE_WHO_MENU, `${CHANGE_SOURCE_MENU}${PAUSE_FIRST}`, SHOW_WHOLE_SO_FAR]);
     await click(buttonNamed(menu, SHOW_WHOLE_SO_FAR));
     expect(text(heardCard().querySelector('h4'))).toBe(WHOLE_TITLE);
     expect(heardShown().filter((row) => row.includes('Sample words'))).toHaveLength(EARLIER_LINES + 2);
@@ -1469,7 +1489,7 @@ describe('meeting screen: a card for every dead moment (issue #333)', () => {
     expect(visible(switchBox())).toBe(true);
   });
 
-  it('"Change who is here" on the no-tickets card opens the get-ready steps at "Who is here" while recording goes on, and says so; its End meeting asks first, as the bar\'s does', async () => {
+  it('"Change who is here" on the no-tickets card opens the bar\'s "Here" pop-over while recording goes on (issue #334 replaced the get-ready step); its End meeting asks first, as the bar\'s does', async () => {
     const harness = await app();
     const { host, writes, startMeeting, captureCalls } = harness;
     const { id, pty } = await startMeeting();
@@ -1483,8 +1503,9 @@ describe('meeting screen: a card for every dead moment (issue #333)', () => {
     expect(host.state()?.project).toBe(PROJECT);
 
     await click(buttonNamed(momentCard(), CHANGE_WHO));
-    expect(text(openStep())).toContain('Who is here');
-    expect(text(document.querySelector('.meeting-page .session-bar [role="status"]'))).toBe('Recording · recording goes on while you change who is here');
+    expect(text(herePopover().querySelector(':scope > strong'))).toBe('Who is here (1 of 3)');
+    expect(livePage()).not.toBeNull();
+    expect(liveBar().classList.contains('rec')).toBe(true);
     expect(host.state()?.recording).toBe(true);
     expect(captureCalls().filter((call) => call === 'stop')).toEqual([]);
   });
@@ -2282,7 +2303,7 @@ describe('the Meeting page', () => {
     await agentReady(ptys.at(-1) as FakePty);
     expect(currentPage()).toMatch(/^Meeting/);
     expect(text(page().querySelector('.page-title h3'))).toBe('Meeting 1 · 24 Oct');
-    expect(text(bar().querySelector('.fill'))).toBe('Not recording · typed answers only');
+    expect(text(bar().querySelector('.fill > p'))).toBe('Not recording · typed answers only');
     await click(navItem('Tickets'));
     await openMeeting();
     expect(startButton()).toBeUndefined();
@@ -2410,7 +2431,7 @@ describe('the Meeting page', () => {
     await click(navItem('Tickets'));
     await click(navItem('Meeting'));
     expect(bar().classList.contains('rec')).toBe(true);
-    expect(text(bar().querySelector('.fill'))).toMatch(/^Recording 00:\d\d · People in this room$/);
+    expect(text(bar().querySelector('.fill > p'))).toMatch(/^Recording 00:\d\d · People in this room$/);
     const before = barSeconds();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(barSeconds()).toBeGreaterThanOrEqual(before + 60);
@@ -2437,7 +2458,7 @@ describe('the Meeting page: the four steps before a meeting', () => {
   const page = () => document.querySelector<HTMLElement>('.meeting-page') as HTMLElement;
   const readySteps = () => [...page().querySelectorAll<HTMLElement>('.ready-step')];
   const headOf = (step: HTMLElement) => text(step.querySelector('.step-head'));
-  const bar = () => text(page().querySelector('.session-bar .fill'));
+  const bar = () => text(page().querySelector('.session-bar .fill > p'));
   const press = (label: string) => click(buttonNamed(openStep(), label));
   const pageButton = (label: string) => buttonNamed(page(), label);
   const changeButton = (step: number) => readySteps()[step - 1].querySelector<HTMLButtonElement>('.step-head button');
@@ -3217,5 +3238,288 @@ describe('meeting screen: what is left', () => {
     expect(answerRow().querySelector('.loading-line')).not.toBeNull();
     expect(buttonNamed(answerRow(), SWITCH_TICKET).disabled).toBe(true);
     expect([...upNextCard().querySelectorAll('button')].every((control) => control.disabled)).toBe(true);
+  });
+});
+
+describe('meeting screen: who is here and the consent given stay one press away (issue #334)', () => {
+  /** "10:02": the laptop's time of an ISO moment, as the chips and the consent pop-over write it. */
+  const clockOf = (iso: string) => {
+    const at = new Date(iso);
+    return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+  };
+  const countsOf = async (store: Awaited<ReturnType<typeof app>>['store'], present: string[]) => {
+    const { members } = await store.getProject(PROJECT);
+    const { lead, rest } = fitWords(ticketsForPeople(await store.listTickets(PROJECT, { state: 'open' }), members, present));
+    return rest === '' ? lead : `${lead} ${rest}`;
+  };
+  /** Ben has joined the project and gave his name: a member the host can tick, named on the chip. */
+  const benJoined = (store: Awaited<ReturnType<typeof app>>['store']) => {
+    const original = store.getProject.bind(store);
+    vi.spyOn(store, 'getProject').mockImplementation(async (id) => {
+      const project = await original(id);
+      const joined = { name: 'Ben Example', status: 'joined' as const, joinedAt: '2026-10-20T09:00:00.000Z' };
+      return { ...project, members: project.members.map((member) => (member.login === BEN ? { ...member, ...joined } : member)) };
+    });
+  };
+  const sourceChoices = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Sound source"] [role="menuitemradio"]')];
+  const escape = async (target: HTMLElement) => {
+    target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle();
+  };
+
+  it('a typed-only meeting nobody ticked shows the "Here" chip and no consent chip; after the tick, "Consent hh:mm · first name" follows', async () => {
+    const { grillo, host, startMeeting } = await app();
+    await startMeeting();
+
+    expect(text(barChip(HERE_TIP))).toBe('Here: Ada');
+    expect(visible(barChip(CONSENT_TIP))).toBe(false);
+
+    await createSessionClient(grillo).tickConsent(HOST);
+    await settle();
+
+    const consent = host.state()?.consent;
+    expect(visible(barChip(CONSENT_TIP))).toBe(true);
+    expect(text(barChip(CONSENT_TIP))).toBe(`Consent ${clockOf(consent!.at)} · Ada`);
+  });
+
+  it('the "Here" pop-over: a tick or an untick is saved and told once to every meeting agent, its counts are the shared function\'s, the chip follows; Esc and "Done" close it with focus back on the chip', async () => {
+    const harness = await app();
+    const { host, store, ptys, startMeeting } = harness;
+    benJoined(store);
+    const first = await startMeeting();
+    await openSecondTicket(ptys);
+    const second = ptys.at(-1) as FakePty;
+    first.pty.written.length = 0;
+    second.written.length = 0;
+
+    await click(barChip(HERE_TIP));
+    expect(barChip(HERE_TIP).getAttribute('aria-expanded')).toBe('true');
+    expect(text(herePopover().querySelector(':scope > strong'))).toBe('Who is here (1 of 3)');
+    expect(herePopover().querySelectorAll('input[type="checkbox"]')).toHaveLength(3);
+    // Carla is only invited: as in the get-ready steps, she cannot be ticked yet.
+    expect([hereBox(HOST).checked, hereBox(BEN).checked, hereBox(CARLA).disabled]).toEqual([true, false, true]);
+    expect(herePopover().contains(document.activeElement)).toBe(true);
+    expect(text(herePopover().querySelector('.fit-counts'))).toBe(await countsOf(store, [HOST]));
+
+    await flip(hereBox(BEN), true);
+    expect(host.state()?.present).toEqual([HOST, BEN]);
+    expect((await store.getSession(PROJECT, host.state()!.id)).present).toEqual([HOST, BEN]);
+    for (const pty of [first.pty, second]) expect(pty.written).toEqual([`present: ${HOST}, ${BEN}`, ENTER]);
+    expect(text(barChip(HERE_TIP))).toBe('Here: Ada, Ben');
+    expect(text(herePopover().querySelector(':scope > strong'))).toBe('Who is here (2 of 3)');
+    expect(text(herePopover().querySelector('.fit-counts'))).toBe(await countsOf(store, [HOST, BEN]));
+
+    await flip(hereBox(BEN), false);
+    expect(host.state()?.present).toEqual([HOST]);
+    for (const pty of [first.pty, second]) expect(pty.written).toEqual([`present: ${HOST}, ${BEN}`, ENTER, `present: ${HOST}`, ENTER]);
+    expect(text(barChip(HERE_TIP))).toBe('Here: Ada');
+
+    await escape(hereBox(HOST));
+    expect(chipPopover(HERE_TIP)).toBeNull();
+    expect(document.activeElement).toBe(barChip(HERE_TIP));
+
+    await click(barChip(HERE_TIP));
+    await click(buttonNamed(herePopover(), DONE));
+    expect(chipPopover(HERE_TIP)).toBeNull();
+    expect(document.activeElement).toBe(barChip(HERE_TIP));
+    // Nothing more was sent by opening and closing it.
+    expect(first.pty.written).toHaveLength(4);
+  });
+
+  it('a change the meeting refuses says why in the pop-over, and the ticks and the chip show the list the meeting holds, never the one that failed', async () => {
+    const harness = await app();
+    const { host, store, startMeeting } = harness;
+    benJoined(store);
+    const { pty } = await startMeeting();
+    pty.written.length = 0;
+    vi.spyOn(host, 'setPresent').mockRejectedValueOnce(new SessionError('store', 'A made-up refusal from the store.'));
+
+    await click(barChip(HERE_TIP));
+    await flip(hereBox(BEN), true);
+
+    expect(text(herePopover().querySelector('[role="alert"]'))).toBe('A made-up refusal from the store.');
+    // Said where the host is looking, once: not on the page under the open pop-over as well.
+    expect(liveNote('err')).toBeNull();
+    expect(hereBox(BEN).checked).toBe(false);
+    expect(text(barChip(HERE_TIP))).toBe('Here: Ada');
+    expect(host.state()?.present).toEqual([HOST]);
+    expect(pty.written).toEqual([]);
+
+    // The next tick goes through, and the message goes.
+    await flip(hereBox(BEN), true);
+    expect(host.state()?.present).toEqual([HOST, BEN]);
+    expect(herePopover().querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('a refused change followed by a tick made before the refusal came back: the later save carries both and goes through, so no refusal stays on show', async () => {
+    const harness = await app();
+    const { host, store, startMeeting } = harness;
+    benJoined(store);
+    await startMeeting();
+    let refuse: () => void = () => undefined;
+    vi.spyOn(host, 'setPresent').mockImplementationOnce(
+      () => new Promise<void>((_resolve, reject) => void (refuse = () => reject(new SessionError('store', 'A made-up refusal from the store.')))),
+    );
+
+    await click(barChip(HERE_TIP));
+    await flip(hereBox(BEN), true);
+    // Ada leaves while Ben's save still waits for the store.
+    await flip(hereBox(HOST), false);
+    refuse();
+    await settle();
+
+    expect(host.state()?.present).toEqual([BEN]);
+    expect(text(barChip(HERE_TIP))).toBe('Here: Ben');
+    expect([hereBox(HOST).checked, hereBox(BEN).checked]).toEqual([false, true]);
+    expect(herePopover().querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('a refusal that comes back after "Done" shows on the page under the bar, and in the pop-over when it opens again, until the next save goes through; a new meeting starts without it', async () => {
+    const harness = await app();
+    const { host, store, startMeeting } = harness;
+    benJoined(store);
+    await startMeeting();
+    let refuse: () => void = () => undefined;
+    vi.spyOn(host, 'setPresent').mockImplementationOnce(
+      () => new Promise<void>((_resolve, reject) => void (refuse = () => reject(new SessionError('store', 'A made-up refusal from the store.')))),
+    );
+    const said = refusedWords('A made-up refusal from the store.');
+
+    await click(barChip(HERE_TIP));
+    await flip(hereBox(BEN), true);
+    await click(buttonNamed(herePopover(), DONE));
+    expect(text(barChip(HERE_TIP))).toBe('Here: Ada, Ben');
+    refuse();
+    await settle();
+
+    expect(chipPopover(HERE_TIP)).toBeNull();
+    expect(text(barChip(HERE_TIP))).toBe('Here: Ada');
+    expect(text(liveNote('err'))).toBe(said);
+    // Other work on the page does not take it away.
+    await click(buttonNamed(liveBar(), MORE));
+    await escape(moreItem(SHOW_WHOLE_SO_FAR));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(text(liveNote('err'))).toBe(said);
+
+    // Opened again, the pop-over says it, once: not on the page as well.
+    await click(barChip(HERE_TIP));
+    expect(text(herePopover().querySelector('[role="alert"]'))).toBe('A made-up refusal from the store.');
+    expect(liveNote('err')).toBeNull();
+    await click(buttonNamed(herePopover(), DONE));
+    expect(text(liveNote('err'))).toBe(said);
+
+    // The next save goes through: it is gone everywhere.
+    await click(barChip(HERE_TIP));
+    await flip(hereBox(BEN), true);
+    expect(host.state()?.present).toEqual([HOST, BEN]);
+    expect(herePopover().querySelector('[role="alert"]')).toBeNull();
+    await click(buttonNamed(herePopover(), DONE));
+    expect(liveNote('err')).toBeNull();
+
+    // A refusal left from one meeting never shows in the next.
+    vi.spyOn(host, 'setPresent').mockRejectedValueOnce(new SessionError('store', 'A made-up refusal from the store.'));
+    await click(barChip(HERE_TIP));
+    await flip(hereBox(BEN), false);
+    await click(buttonNamed(herePopover(), DONE));
+    expect(text(liveNote('err'))).toBe(said);
+    await click(buttonNamed(liveBar(), END_MEETING));
+    await click(buttonNamed(document.querySelector<HTMLElement>('.modal') as HTMLElement, END_MEETING));
+    expect(host.state()).toBeNull();
+    await startMeeting();
+    expect(liveNote('err')).toBeNull();
+    await click(barChip(HERE_TIP));
+    expect(herePopover().querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it.each([
+    ['a private project', false, PRIVATE_SCRIPT, WHERE_IT_GOES],
+    ['a public project', true, PUBLIC_SCRIPT, `${WHERE_IT_GOES} Because this project is public, anyone on the internet can read it.`],
+  ])('the consent pop-over on %s shows the exact line read aloud, who ticked and when, and holds nothing that changes consent', async (_case, isPublic, script, where) => {
+    const harness = await app();
+    const { grillo, host, store, startMeeting } = harness;
+    vi.spyOn(store, 'isPublicRepository').mockResolvedValue(isPublic);
+    await startMeeting();
+    await createSessionClient(grillo).tickConsent(HOST);
+    await settle();
+    const consent = host.state()!.consent!;
+
+    await click(barChip(CONSENT_TIP));
+    const popover = chipPopover(CONSENT_TIP) as HTMLElement;
+    expect(text(popover.querySelector(':scope > strong'))).toBe(CONSENT_TITLE);
+    expect([...popover.querySelectorAll('p')].map(text)).toEqual([`Ada Example ticked “${CONSENT_LABEL}” at ${clockOf(consent.at)}. The line that was read aloud:`, script, where]);
+    expect(popover.querySelectorAll('button, input, select, textarea, a')).toHaveLength(0);
+
+    await escape(popover);
+    expect(chipPopover(CONSENT_TIP)).toBeNull();
+    expect(document.activeElement).toBe(barChip(CONSENT_TIP));
+    expect(host.state()?.consent).toEqual(consent);
+  });
+
+  it('ticking someone after consent asks nothing and stores nothing about consent; recording goes on', async () => {
+    const harness = await app();
+    const { host, store, startMeeting, captureCalls } = harness;
+    benJoined(store);
+    await startMeeting();
+    await harness.recordFromPage();
+    const consent = host.state()!.consent;
+    const stored = (await store.getSession(PROJECT, host.state()!.id)).consent;
+    expect(consent).not.toBeNull();
+
+    await click(barChip(HERE_TIP));
+    await flip(hereBox(BEN), true);
+
+    expect(document.querySelector('.modal')).toBeNull();
+    expect(host.state()?.present).toEqual([HOST, BEN]);
+    expect(host.state()?.consent).toEqual(consent);
+    expect((await store.getSession(PROJECT, host.state()!.id)).consent).toEqual(stored);
+    expect(host.state()?.recordingState).toBe('recording');
+    expect(captureCalls().filter((call) => call === 'stop')).toEqual([]);
+  });
+
+  it('"More" → "Change who is here…" opens the same pop-over, and focus goes back to the chip when it closes', async () => {
+    const { startMeeting } = await app();
+    await startMeeting();
+
+    await click(buttonNamed(liveBar(), MORE));
+    await click(moreItem(CHANGE_WHO_MENU));
+
+    expect(text(herePopover().querySelector(':scope > strong'))).toBe('Who is here (1 of 3)');
+    expect(herePopover().contains(document.activeElement)).toBe(true);
+    await click(buttonNamed(herePopover(), DONE));
+    expect(document.activeElement).toBe(barChip(HERE_TIP));
+  });
+
+  it('"Change the sound source…" is off with "Pause the recording first." while recording; paused, "Change sound source" changes it, the bar names it, and recording resumes on it', async () => {
+    const harness = await app();
+    const { grillo, host, startMeeting, captureCalls } = harness;
+    await startMeeting();
+    await harness.recordFromPage();
+
+    await click(buttonNamed(liveBar(), MORE));
+    const off = moreItem(CHANGE_SOURCE_MENU);
+    expect([text(off), off.disabled]).toEqual([`${CHANGE_SOURCE_MENU}${PAUSE_FIRST}`, true]);
+    await escape(off.closest('[role="menu"]') as HTMLElement);
+    // Main refuses it too while recording.
+    await expect(createSessionClient(grillo).setSource('call')).rejects.toMatchObject({ kind: 'recording' });
+
+    await click(buttonNamed(liveBar(), PAUSE));
+    await click(buttonNamed(liveBar(), CHANGE_SOURCE));
+    expect(sourceChoices().map((choice) => [text(choice.querySelector('strong')), choice.getAttribute('aria-checked')])).toEqual([
+      ['✓ People in this room', 'true'],
+      ['People on a call', 'false'],
+    ]);
+    await click(sourceChoices()[1]);
+
+    expect(host.state()?.source).toBe('call');
+    expect(barWords()).toMatch(new RegExp(`^Not recording · paused ${TIME} · 00:\\d\\d · People on a call$`));
+    await click(buttonNamed(liveBar(), MORE));
+    expect(moreItem(CHANGE_SOURCE_MENU).disabled).toBe(false);
+    await click(moreItem(CHANGE_SOURCE_MENU));
+    expect(sourceChoices().map((choice) => choice.getAttribute('aria-checked'))).toEqual(['false', 'true']);
+    await escape(sourceChoices()[1]);
+
+    await click(buttonNamed(liveBar(), RESUME));
+    expect(captureCalls().filter((call) => call.startsWith('start '))).toEqual(['start microphone', 'start call']);
+    expect(barWords()).toMatch(/^Recording 00:\d\d · People on a call$/);
   });
 });

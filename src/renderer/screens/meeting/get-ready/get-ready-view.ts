@@ -10,7 +10,7 @@
  * and then opens its tab, where today's meeting panel takes over in the state the steps set.
  */
 import './get-ready.css';
-import type { Member, Ticket } from '../../../../main/store/types';
+import type { Ticket } from '../../../../main/store/types';
 import type { AgentId, AgentInfo } from '../../../../shared/agents';
 import type { CaptureSource, InputDevice } from '../../../../shared/audio';
 import type { GrilloApi } from '../../../../shared/ipc';
@@ -22,8 +22,10 @@ import { badge, button, errorCard, loadingLine, pageTitle, radioCards } from '..
 import { copyButton } from '../../../theme/copy-button';
 import { el, messageOf, note, subjectTags, type Content } from '../../map/view';
 import type { MeetingController } from '../meeting-controller';
-import { CONSENT_LABEL, PUBLIC_WARNING, readAloud } from './consent';
-import { fitPhrase, fitWords, ticketsForPeople } from './fitting';
+import { firstName, sameLogin, tickedLine, timeOf } from '../people/people-words';
+import { countsLine, memberRow, presentAfter, savePresent, tickedCount } from '../people/who-is-here';
+import { CONSENT_LABEL, PUBLIC_WARNING, readAloud, WHERE_IT_GOES, whereItGoes } from './consent';
+import { fitPhrase, ticketsForPeople } from './fitting';
 import { leaveGetReady, updateGetReady, type GetReady, type GetReadyFacts } from './progress';
 import { megabytes, type SpeechToText } from './speech-to-text';
 import { back, canOpen, change, finish, STEP_NUMBERS, type StepNumber } from './steps';
@@ -51,7 +53,6 @@ export const AGENT_GETTING_READY = 'Getting the meeting agent ready…';
 export const ENDING_TITLE = 'Ending the meeting';
 export const ENDING_LINE = 'Ending the meeting and stopping its meeting agent…';
 export const OPEN_AGENT = 'Open the meeting agent';
-const WHERE_IT_GOES = 'Sound is turned into text on this laptop and the sound is not kept. The text is saved in the project for its members.';
 const PEOPLE_HINT =
   'Who is here is used only to pick the tickets, and you can change it at any time. Guests without Grillo are not listed; the line you read aloud covers them too.';
 const START_TEXT =
@@ -82,7 +83,6 @@ export const LEVEL_BARS = 8;
 export const HEARD_LEVEL = 0.1;
 /** The tickets "Up next" names while the agent gets ready; the rest are counted. */
 const UP_NEXT = 3;
-const TAG_COLOURS = 4;
 
 export interface GetReadyViewDeps {
   grillo: GrilloApi;
@@ -102,39 +102,10 @@ export interface GetReadyView {
   dispose(): void;
 }
 
-const pad = (value: number) => String(value).padStart(2, '0');
-const sameLogin = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-
-/** "10:02", the laptop's time of an ISO moment. */
-function timeOf(moment: string): string {
-  const at = new Date(moment);
-  return Number.isNaN(at.getTime()) ? '' : `${pad(at.getHours())}:${pad(at.getMinutes())}`;
-}
-
-/** A member by their name from GitHub, else their GitHub name. */
-function fullName(member: Member): string {
-  return member.name?.trim() || member.login;
-}
-
-/** A member as the summary lines name them: their first name. */
-function firstName(member: Member): string {
-  return fullName(member).split(/\s+/)[0] ?? member.login;
-}
-
 /** "Ana", "Ana and Ben", "Ana, Ben and Carla". */
 function listed(names: readonly string[]): string {
   if (names.length <= 1) return names[0] ?? '';
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-}
-
-function nameOfLogin(login: string, members: readonly Member[]): string {
-  const member = members.find((candidate) => sameLogin(candidate.login, login));
-  return member === undefined ? login : fullName(member);
-}
-
-/** "Ana Reyes ticked “Everyone here agreed” at 10:02". */
-function tickedLine(consent: { by: string; at: string }, members: readonly Member[]): string {
-  return `${nameOfLogin(consent.by, members)} ticked “${CONSENT_LABEL}” at ${timeOf(consent.at)}`;
 }
 
 function speechSummary(speech: SpeechToText): string {
@@ -228,18 +199,12 @@ export function createGetReadyView(deps: GetReadyViewDeps): GetReadyView {
   }
 
   function tick(progress: GetReady, login: string, on: boolean): void {
-    const before = presentOf(progress);
     const members = progress.setup.status === 'ready' ? progress.setup.facts.members : [];
-    const isHere = (member: Member) => (sameLogin(member.login, login) ? on : before.some((other) => sameLogin(other, member.login)));
-    // In the order of the members file, as the meeting panel keeps it.
-    const next = members.filter(isHere).map((member) => member.login);
+    const next = presentAfter(members, presentOf(progress), login, on);
     pendingPresent = next;
     void act(async () => {
       try {
-        await session.setPresent(next);
-        // An agent already told the meeting hears every change of who is here; one not yet told hears it with the meeting.
-        const told = controller.agents.of(progress.project).filter((id) => controller.agents.greeted(id));
-        await Promise.all(told.map((id) => session.typePresent(id, next)));
+        await savePresent(session, controller, progress.project, next);
       } finally {
         pendingPresent = null;
       }
@@ -351,46 +316,20 @@ export function createGetReadyView(deps: GetReadyViewDeps): GetReadyView {
   }
 
   // ---------- Drawing the steps ----------
-  function memberRow(member: Member, present: readonly string[], facts: GetReadyFacts, declared: readonly string[]): HTMLElement {
-    const box = el('input', '');
-    box.type = 'checkbox';
-    const invited = member.status === 'invited';
-    box.checked = !invited && present.some((login) => sameLogin(login, member.login));
-    box.disabled = busy || invited;
-    box.addEventListener('change', () => tickFor(member.login, box.checked));
-    const name = el('span', '', [fullName(member)]);
-    name.title = `GitHub name: ${member.login}`;
-    const tags = member.domains.map((domain) => el('span', `tag d${(declared.indexOf(domain) % TAG_COLOURS) + 1}`, [domain]));
-    const isHost = sameLogin(member.login, facts.host.login);
-    const row = el('li', '', [el('label', 'check grow', [box, ' ', name]), ...tags, ...(isHost ? [badge('Host', 'info')] : [])]);
-    if (invited) {
-      const why = el('p', 'reason full', [`${firstName(member)} has not joined the project yet. ${firstName(member)} can be ticked after joining.`]);
-      why.id = `get-ready-invited-${member.login}`;
-      box.setAttribute('aria-describedby', why.id);
-      row.append(badge('Invited'), why);
-    }
-    return row;
-  }
-
-  /** Set on each draw: the checklist the member rows tick in. */
-  let tickFor: (login: string, on: boolean) => void = () => undefined;
-
   function whoIsHere(progress: GetReady): HTMLElement[] {
     const { setup } = progress;
     if (setup.status === 'starting') return [loadingLine('Reading the project and starting the meeting agent…'), actions([], notNowButton(progress))];
     if (setup.status === 'failed') return [note(setup.message, 'err'), actions([], notNowButton(progress))];
     const { facts } = setup;
     const present = presentOf(progress);
-    tickFor = (login, on) => tick(progress, login, on);
     const declared = [...new Set(facts.members.flatMap((member) => member.domains))];
-    const tickedCount = facts.members.filter((member) => member.status !== 'invited' && present.some((login) => sameLogin(login, member.login))).length;
-    const counts = fitWords(ticketsForPeople(facts.tickets, facts.members, present));
+    const rowOptions = { present, host: facts.host.login, declared, disabled: busy, idPrefix: 'get-ready', onTick: (login: string, on: boolean) => tick(progress, login, on) };
     return [
       el('fieldset', '', [
-        el('legend', '', [`Tick everyone who is in the room or on the call (${tickedCount} of ${facts.members.length})`]),
-        el('ul', 'rows members', facts.members.map((member) => memberRow(member, present, facts, declared))),
+        el('legend', '', [`Tick everyone who is in the room or on the call (${tickedCount(facts.members, present)} of ${facts.members.length})`]),
+        el('ul', 'rows members', facts.members.map((member) => memberRow(member, rowOptions))),
       ]),
-      el('p', 'm0 fit-counts', [el('strong', '', [counts.lead]), ...(counts.rest === '' ? [] : [` ${counts.rest}`])]),
+      countsLine(facts.tickets, facts.members, present),
       el('p', 'muted m0', [PEOPLE_HINT]),
       actions([continueButton(progress, 1)], notNowButton(progress)),
     ];
@@ -487,12 +426,11 @@ export function createGetReadyView(deps: GetReadyViewDeps): GetReadyView {
       button(BEGIN_WITHOUT, { disabled: busy, onClick: () => begin(progress, false) }),
     ]);
     const publicWarning = el('div', 'note warn', [el('p', 'm0', [badge('Public project', 'warn'), ' ', el('strong', '', [PUBLIC_WARNING])])]);
-    const publicLine = facts.isPublic ? ' Because this project is public, anyone on the internet can read it.' : '';
     return [
       ...(facts.isPublic ? [publicWarning] : []),
       el('p', 'm0 strong', ['Read this aloud to everyone:']),
       el('p', 'read-aloud', [readAloud(facts.isPublic)]),
-      el('p', 'muted m0', [`${WHERE_IT_GOES}${publicLine} Guests who do not use Grillo are covered by this line too.`]),
+      el('p', 'muted m0', [`${whereItGoes(facts.isPublic)} Guests who do not use Grillo are covered by this line too.`]),
       disagree,
       el('label', 'check', [box, ` ${CONSENT_LABEL}`]),
       ...(consent === null ? [] : [el('p', 'muted m0', [`${tickedLine(consent, facts.members)}.`])]),

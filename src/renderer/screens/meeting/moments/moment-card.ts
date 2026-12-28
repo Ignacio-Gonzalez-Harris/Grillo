@@ -43,7 +43,7 @@ import {
 export interface MomentCardDeps {
   /** Ends the meeting as the bar's "End meeting" does. */
   end(): void;
-  /** Opens the step where the host says who is here. */
+  /** Opens the bar's "Here" pop-over, where the host says who is here. */
   changeWho(): void;
   /** Opens the switch list, which acts only on its own button. */
   pickTicket(): void;

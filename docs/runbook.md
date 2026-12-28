@@ -1600,12 +1600,31 @@ the old meeting panel are gone. Leaving the page and coming back keeps the recor
 any corrections.
 
 - **The meeting bar** never goes while the meeting runs, in four looks: red "Recording 12:40 · People in this room"
-  with an eight-bar sound level; dark "Not recording · paused 10:15 · 02:10" (the time since the pause) with **Resume
-  recording**; dark "Not recording · microphone unplugged 10:15 · 01:32 missed" (or "call sound stopped") with
+  with an eight-bar sound level; dark "Not recording · paused 10:15 · 02:10 · People in this room" (the time since the
+  pause, and the source recording resumes on) with **Resume recording** and **Change sound source**; dark "Not recording · microphone unplugged 10:15 · 01:32 missed" (or "call sound stopped") with
   **Resume recording** and **Use the call's sound instead** (or **Use this laptop's microphone instead**); and grey
   "Not recording · typed answers only" with **Start recording…**. A **Public project** pill stays on it for the whole
   meeting of a public project, and when GitHub cannot say. **Pause**, **More ▾** (holds **Work on a second ticket at
-  the same time** and **Show the whole meeting so far**) and **End meeting** (a plain confirm box; ends the meeting and its agents as before) are always there.
+  the same time**, **Change who is here…**, **Change the sound source…** and **Show the whole meeting so far**) and
+  **End meeting** (a plain confirm box; ends the meeting and its agents as before) are always there.
+- **Who is here and the consent given** sit under the bar's words as two chips, "Here: Ana, Ben, Carla" (first names,
+  the GitHub name for someone with no name) and, once someone ticked "Everyone here agreed", "Consent 10:02 · Ana" (a
+  typed-only meeting nobody ticked has no consent chip).
+  - **Here** (or **More ▾ → Change who is here…**, or Change who is here on the no-tickets card) opens a pop-over
+    "Who is here (3 of 4)" with the ticks of the get-ready step: invited members cannot be ticked, and the counts of
+    the tickets that fit follow each tick. A tick or an untick is saved to the meeting at once and typed as
+    `present: …` into every meeting agent already told the meeting; the agent goes by it from its next ticket. A save
+    the meeting refuses says why in the pop-over, and the ticks show the list the meeting holds. A refusal that comes
+    back after the pop-over closed shows under the bar instead ("The last change to who is here did not go through:
+    …"), and in the pop-over when it opens again, until a later save goes through; a new meeting starts without it. Ticking someone after
+    consent asks nothing and stores nothing about consent. **Done** or Esc closes it, and focus goes back to the chip.
+  - **Consent** opens a pop-over that only shows: who ticked and when, the line read aloud for this project (with the
+    public addition on a public project), and where sound and text go. Nothing in it changes consent; there is no
+    second reading and no withdrawing.
+- **The sound source** changes only while nothing records: **More ▾ → Change the sound source…** is off with "Pause
+  the recording first." while recording. Paused (or typed-only, or stopped by itself), it and the paused bar's
+  **Change sound source** offer People in this room and People on a call, the one in use ticked; the paused bar names
+  the new one, and **Resume recording** records it.
 - **Ctrl+Shift+P** pauses a recording and resumes one paused or stopped; holding it down counts as one press. Screen readers hear "Recording started",
   "Recording paused" or "Recording stopped: the microphone was unplugged" once per change.
 - **Start recording…** opens the get-ready steps at "Read aloud" while nobody ticked, else at "Start" (see Getting
@@ -1674,8 +1693,7 @@ any corrections.
 - **A card for every dead moment** takes the question card's place; End meeting stays on the bar throughout.
   - **No open ticket fits the people here** (the agent said nothing fits): who is ticked as here and what waits for
     someone absent ("1 open ticket needs operations, and nobody here has that subject."), with **End meeting** (asks
-    first), **Change who is here** (opens the get-ready steps at Who is here; recording goes on, and their bar says
-    "Recording · recording goes on while you change who is here"; Not now goes back) and **Pick any
+    first), **Change who is here** (opens the bar's "Here" pop-over, below; recording goes on) and **Pick any
     ticket** (the switch list).
   - **Every ticket for the people here is answered** (the agent said everything is answered): what is left for
     others, that ending stops the recording, saves the transcript and shows what was answered, **Pick any other
@@ -1690,7 +1708,7 @@ any corrections.
     agent took “…”, not “…”." until it moves on. Beside a second agent, the stopped one stays in Tickets in progress
     as "Its Claude Code ended by itself" with a Stopped pill, and the second keeps its own **Hears the meeting**
     switch: the second never becomes the meeting's first agent. A second agent stopping by itself is only dropped from
-    the list. When no agent is left running, **Start recording…** or **Change who is here** starts the new meeting
+    the list. When no agent is left running, **Start recording…** starts the new meeting
     agent through the steps instead: it takes the stopped one's place and ticket as Restart the agent does, and the
     card goes. A first agent closed by a person (not stopped by itself) passes its role to the agent still running.
     While the first agent is stopped, a second ticket cannot be opened beside a running second one: Restart the agent
