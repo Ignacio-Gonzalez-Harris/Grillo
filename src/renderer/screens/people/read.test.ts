@@ -24,19 +24,22 @@ describe('the people whose line waits for approval', () => {
       null,
       'grillo: add member cleo',
       { project: PROJECT, url: URL, title: 'grillo: add member Carla-L' },
+      { project: PROJECT, url: URL, title: 'grillo: add member ben_example' },
+      { project: PROJECT, url: URL, title: 'grillo: add member _ben' },
+      { project: PROJECT, url: URL, title: 'grillo: add member ben__x' },
     ];
-    expect(await readWaitingMembers(answering(async () => saves), PROJECT)).toEqual(['raj-p', 'Carla-L']);
+    expect(await readWaitingMembers(answering(async () => saves), PROJECT)).toEqual(['raj-p', 'Carla-L', 'ben_example']);
   });
 
   it('reads every member a pull request adds when the store names them, each once, and only GitHub names', async () => {
     const saves = [
       { project: PROJECT, url: URL, title: 'grillo: update member ada-example', addsMembers: ['raj-p', 'mei-t', null, 42, '', 'ben\nx', 'dana:o', '[cleo]', 'a=b', '#4', 'raj-p'] },
-      { project: PROJECT, url: URL, title: 'grillo: add member carla-l', addsMembers: ['carla-l', 'zoe-x'] },
+      { project: PROJECT, url: URL, title: 'grillo: add member carla-l', addsMembers: ['carla-l', 'zoe-x', 'cy_example', '_cy', 'cy_'] },
       { project: PROJECT, url: URL, title: 'grillo: add member noor-a', addsMembers: null },
       { project: PROJECT, url: URL, title: 'grillo: add source S1', addsMembers: 'raj-p' },
       { project: PROJECT, url: URL, title: 'grillo: add source S2', addsMembers: [] },
     ];
-    expect(await readWaitingMembers(answering(async () => saves), PROJECT)).toEqual(['raj-p', 'mei-t', 'carla-l', 'zoe-x', 'noor-a']);
+    expect(await readWaitingMembers(answering(async () => saves), PROJECT)).toEqual(['raj-p', 'mei-t', 'carla-l', 'zoe-x', 'cy_example', 'noor-a']);
   });
 
   it.each([

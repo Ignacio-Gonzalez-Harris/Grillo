@@ -312,6 +312,9 @@ github.com: without a host gh asks its default server, which is a company GitHub
 account there is never shown as the GitHub account. The email question needs the read-only `user:email` scope
 (permission), which a plain `gh auth login` does not grant, so the email then stays empty. To show it, run `gh auth refresh -h github.com -s user:email`.
 A signed-out `gh` is reported as signed out, never as an error.
+A company-managed GitHub account (Enterprise Managed Users) works like any other: its login carries one underscore
+before the company's code, as in `mona-cat_octo`, and Grillo accepts it everywhere a login is read or typed. A login
+is otherwise letters, digits and single hyphens, at most 39 characters; anything else is refused.
 
 ## Projects
 

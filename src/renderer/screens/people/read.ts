@@ -77,8 +77,9 @@ function isPerson(value: unknown): value is Person {
  * The title of a save that adds a member and waits for approval: a pull request takes the message of the save that
  * opened it, and the store saves a new member's line as "grillo: add member <GitHub name>".
  */
-const ADD_MEMBER_SAVE = /^grillo: add member ([A-Za-z0-9-]+)$/;
-const GITHUB_NAME = /^[A-Za-z0-9-]+$/;
+const ADD_MEMBER_SAVE = /^grillo: add member ([A-Za-z0-9-]+(?:_[A-Za-z0-9]+)?)$/;
+/** Letters, digits and hyphens, and the one underscore of a company-managed account between two letters or digits. */
+const GITHUB_NAME = /^[A-Za-z0-9-]+(?:_[A-Za-z0-9]+)?$/;
 
 /**
  * Who one waiting save adds: every member the store names when it knows (later saves join a pull request under its

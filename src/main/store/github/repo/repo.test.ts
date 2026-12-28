@@ -10,7 +10,7 @@ import { PROJECT_NAME_MAX_LENGTH, projectNameOfDescription } from '../../project
 import { StoreError, type NewSource } from '../../store';
 import type { Score } from '../../types';
 import { createRepoStore, REPO_METHODS } from '.';
-import { createFakeGithub, readTree, type FakeRepository } from './fake-github';
+import { createFakeGithub, readTree, type FakeRepository, type FakeUser } from './fake-github';
 import type { PullRequestNotice } from './folder';
 import { createGithubApi, GRILLO_LABELS } from './github-api';
 import { formatPrdVersion } from './records';
@@ -29,10 +29,10 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-async function setup() {
+async function setup(me?: FakeUser) {
   const root = await mkdtemp(join(tmpdir(), 'grillo-repo-'));
   roots.push(root);
-  const github = createFakeGithub();
+  const github = createFakeGithub(me);
   github.users.set('ben-example', { login: 'ben-example', name: 'Ben Example', email: null });
   const settings = createMemorySettings();
   const notices: PullRequestNotice[] = [];
@@ -807,6 +807,7 @@ describe('GitHub repository backend: saves to a protected main', () => {
       save({ url: null }),
       save({ url: 7 }),
       save({ url: waiting(7, '', 'example-org/other').url }),
+      save({ url: 'https://github.com/example_org/demo/pull/7' }),
       save({ url: `https://example.com/${PROJECT}/pull/7` }),
       save({ url: `https://github.com/${PROJECT}/issues/7` }),
       save({ url: `https://github.com/${PROJECT}/pull/7/files` }),
@@ -1197,6 +1198,117 @@ describe('GitHub repository backend: a project under the own account', () => {
     expect(listed.find(({ repository }) => repository.name === 'closed-code')?.isPublic).toBe(false);
     await expect(store.isPublicRepository('example-org/open-code')).resolves.toBe(true);
     await expect(store.isPublicRepository('example-org/closed-code')).resolves.toBe(false);
+  });
+});
+
+describe('GitHub repository backend: a company-managed account, whose login carries an underscore', () => {
+  /** Made-up accounts shaped as GitHub names company-managed ones: `<handle>_<company code>`. */
+  const BEN: FakeUser = { login: 'ben_example', name: 'Ben Example', email: 'ben@example.com' };
+  const OWN = 'ben_example/garden-plan';
+  const INVITED = '2026-10-20T09:00:00.000Z';
+
+  it('reads the signed-in account and answers the projects list, opening a project under that account', async () => {
+    const { store, seed } = await setup(BEN);
+    seed(OWN, {}, [{ login: 'ben_example', role: 'developer', domains: [] }]);
+
+    await expect(store.signedInLogin()).resolves.toBe('ben_example');
+    await expect(store.findMyProjects()).resolves.toEqual([{ id: OWN, name: 'garden-plan', owner: 'ben_example', isPublic: false, archived: false }]);
+    await expect(store.currentMember(OWN)).resolves.toMatchObject({ login: 'ben_example', name: 'Ben Example' });
+  });
+
+  it('lists invitations whose inviter and repository owner carry an underscore, and accepts one and declines another', async () => {
+    const { store, github } = await setup(BEN);
+    github.invitations.push({ id: 7, repository: 'ann_example/kickoff-notes', inviter: 'ann_example', createdAt: INVITED });
+    github.invitations.push({ id: 8, repository: 'ann_example/team-docs', inviter: 'ann_example', createdAt: INVITED });
+
+    await expect(store.listPendingInvitations()).resolves.toEqual([
+      expect.objectContaining({ id: 7, repository: { owner: 'ann_example', name: 'kickoff-notes' }, inviter: 'ann_example', inviterName: 'ann_example' }),
+      expect.objectContaining({ id: 8, repository: { owner: 'ann_example', name: 'team-docs' }, inviter: 'ann_example', inviterName: 'ann_example' }),
+    ]);
+    await store.acceptInvitation(7);
+    await store.declineInvitation(8);
+
+    expect(github.calls).toContain('gh api --method PATCH user/repository_invitations/7 --hostname github.com');
+    expect(github.calls).toContain('gh api --method DELETE user/repository_invitations/8 --hostname github.com');
+    await expect(store.listPendingInvitations()).resolves.toEqual([]);
+  });
+
+  it('lists a save waiting for approval in a project under that account, with the member it adds', async () => {
+    const { store, github, seed } = await setup(BEN);
+    seed(OWN, { protected: true }, [{ login: 'ben_example', role: 'developer', domains: [] }]);
+    github.users.set('cy_example', { login: 'cy_example', name: 'Cy Example', email: null });
+
+    await store.createSource(OWN, SOURCE);
+    await expect(store.listWaitingSaves(OWN)).resolves.toEqual([{ project: OWN, url: `https://github.com/${OWN}/pull/1`, title: 'grillo: add source S1' }]);
+
+    github.settlePullRequest(OWN, 1, 'merge');
+    await store.addMember(OWN, { login: 'cy_example', role: '', domains: [] });
+    await expect(store.listWaitingSaves(OWN)).resolves.toEqual([
+      { project: OWN, url: `https://github.com/${OWN}/pull/2`, title: 'grillo: add member cy_example', addsMembers: ['cy_example'] },
+    ]);
+  });
+
+  it("reads a member and an inviter with an underscore from the project's members file, and invites another", async () => {
+    const { store, github, seed } = await setup();
+    github.users.set('cy_example', { login: 'cy_example', name: 'Cy Example', email: null });
+    const repository = seed(PROJECT, {}, [
+      { login: 'ada-example', role: 'developer', domains: [] },
+      { login: 'ben_example', role: 'product', domains: [], invitedAt: INVITED, invitedBy: 'ann_example' },
+    ]);
+
+    await expect(store.getMember(PROJECT, 'ben_example')).resolves.toMatchObject({ login: 'ben_example', invitedBy: 'ann_example', status: 'invited' });
+    await store.addMember(PROJECT, { login: 'cy_example', role: '', domains: [] });
+
+    expect(remoteJson(repository, '.grillo/members.json')).toEqual([
+      { login: 'ada-example', role: 'developer', domains: [] },
+      { login: 'ben_example', role: 'product', domains: [], invitedAt: INVITED, invitedBy: 'ann_example' },
+      { login: 'cy_example', role: '', domains: [], invitedAt: START.toISOString(), invitedBy: 'ada-example' },
+    ]);
+    expect(repository.invitations.map((invitation) => invitation.invitee)).toEqual(['cy_example']);
+  });
+
+  it.each([
+    ['a dot', 'ben.example'],
+    ['a space', 'ben example'],
+    ['a slash', 'ben/example'],
+    ['the [bot] of a GitHub App', 'ben-example[bot]'],
+    ['markup', '<b>ben</b>_example'],
+    ['a right-to-left mark', 'ben\u200F_example'],
+    ['a soft hyphen', 'ben\u00AD_example'],
+    ['a look-alike Cyrillic letter', 'b\u0435n_example'],
+    ['a line break', 'ben_example\nada'],
+    ['a colon', 'ben_example:admin'],
+    ['a hash', 'ben_example#1'],
+    ['an equals sign', 'ben=example'],
+    ['brackets', '[ben_example]'],
+    ['a leading underscore', '_ben_example'],
+    ['a leading hyphen', '-ben_example'],
+    ['a trailing underscore', 'ben_example_'],
+    ['two underscores in a row', 'ben__example'],
+    ['two underscores apart', 'ben_ex_ample'],
+    ['a hyphen just before the underscore', 'ben-_example'],
+    ['a hyphen after the underscore', 'ben_ex-ample'],
+    ['40 characters', `${'b'.repeat(32)}_example`],
+  ])('still refuses a login with %s as the signed-in account, an inviter and a member', async (_case, login) => {
+    const { store, github, seed } = await setup({ login, name: null, email: null });
+    seed(PROJECT, {}, [{ login, role: '', domains: [] }]);
+    github.invitations.push({ id: 7, repository: 'example-org/kickoff-notes', inviter: login, createdAt: INVITED });
+
+    expect((await refusal(store.signedInLogin())).kind).toBe('backend');
+    expect((await refusal(store.listPendingInvitations())).kind).toBe('backend');
+    expect((await refusal(store.listMembers(PROJECT))).kind).toBe('backend');
+  });
+
+  it.each([
+    ['a hyphened handle', 'mona-cat_octo'],
+    ['capitals, kept as GitHub spells them', 'The-Octocat_SHORTCODE'],
+    ['39 characters, the most GitHub allows', `${'b'.repeat(31)}_example`],
+  ])('reads a company-managed login with %s', async (_case, login) => {
+    const { store, seed } = await setup({ login, name: null, email: null });
+    seed(PROJECT, {}, [{ login, role: '', domains: [] }]);
+
+    await expect(store.signedInLogin()).resolves.toBe(login);
+    await expect(store.listMembers(PROJECT)).resolves.toMatchObject([{ login }]);
   });
 });
 

@@ -5,8 +5,12 @@
 import { StoreError } from '../../store';
 import type { ProjectId, RepositoryRef } from '../../types';
 
-/** GitHub logins: letters, digits and single hyphens, never at either end. */
-const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9]))*$/;
+/**
+ * GitHub logins, 39 characters at most: letters, digits and single hyphens, never at either end, then for a
+ * company-managed account (Enterprise Managed Users) one underscore and the company's code of letters and digits, as
+ * in `mona-cat_octo`. That underscore always sits between two letters or digits, so it never reads as Markdown emphasis.
+ */
+const LOGIN = /^(?=.{1,39}$)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?:_[A-Za-z0-9]+)?$/;
 /**
  * A GitHub name as GitHub lists it or a person types it, for a row that is only passed on: `LOGIN`'s characters plus
  * the underscore of a company-managed account, 39 characters at most. Nothing in it can leave a `gh api` path.
