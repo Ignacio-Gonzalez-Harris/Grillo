@@ -15,6 +15,8 @@ import {
   parseComment,
   parseMapBody,
   parseQuestionCode,
+  parseQuestionOptions,
+  type QuestionOptions,
   parseTicketBody,
   type TicketBody,
   TICKET_KINDS,
@@ -22,6 +24,7 @@ import {
   isDomainLabel,
   domainOf,
   domainLabel,
+  isQuestionOptions,
   isTagsByHand,
   parseTagsByHand,
   type TagsByHand,
@@ -112,6 +115,8 @@ export interface CheckedTicket {
   comments: IssueComment[];
   /** The latest tags-by-hand marker: the tags a member set by hand, which a tagging round never changes. */
   tagsByHand: TagsByHand | null;
+  /** What its questions store beside their words, the latest entry for each, in question order; empty for a ticket with none. */
+  options: QuestionOptions[];
 }
 
 export interface CheckedFixture {
@@ -425,7 +430,31 @@ export function checkProjectFixture(input: Record<string, string>): CheckedFixtu
         fail(`${name} carries [${carried.join(', ')}] where its latest tags-by-hand marker set [${set.join(', ')}] by hand`);
       }
     }
-    return { number: raw.number, title: raw.title, kind: kinds[0], state: raw.state, labels: raw.labels, assignee: raw.assignee, body, comments, tagsByHand };
+    const options = questionOptionsOf(raw, body);
+    return { number: raw.number, title: raw.title, kind: kinds[0], state: raw.state, labels: raw.labels, assignee: raw.assignee, body, comments, tagsByHand, options };
+  }
+
+  /**
+   * The options a ticket's question-options comments store, each read with the store's own parser and naming only live
+   * questions of this ticket; a later entry for a question wins, as the store reads it.
+   */
+  function questionOptionsOf(raw: RawIssue, body: TicketBody): QuestionOptions[] {
+    const latest = new Map<string, QuestionOptions>();
+    for (const entry of raw.comments.filter((candidate) => isQuestionOptions(fileOf(files, candidate.body)))) {
+      const name = `comment ${entry.id} (${entry.body})`;
+      for (const stored of parsing(() => parseQuestionOptions(fileOf(files, entry.body), name))) {
+        const code = parseQuestionCode(stored.question);
+        const question = code !== null && code.ticket === raw.number ? body.questions.find((line) => line.k === code.k) : undefined;
+        if (question === undefined) {
+          fail(`${name} offers options for ${stored.question}, which ticket #${raw.number} does not hold`);
+        }
+        if (question.text === null) {
+          fail(`${name} offers options for ${stored.question}, a removed question`);
+        }
+        latest.set(stored.question, stored);
+      }
+    }
+    return body.questions.flatMap((line) => latest.get(`Q${raw.number}.${line.k}`) ?? []);
   }
 
   /** The latest of a ticket's tags-by-hand markers, each checked; null when no member set its tags by hand. */
@@ -446,7 +475,7 @@ export function checkProjectFixture(input: Record<string, string>): CheckedFixtu
 
   function checkComment(raw: RawIssue, body: TicketBody, earlier: IssueComment[], comment: IssueComment, entry: RawCommentEntry, all: IssueComment[]): void {
     const name = `comment ${entry.id} (${entry.body})`;
-    if (comment.kind === 'other' && isTagsByHand(fileOf(files, entry.body))) {
+    if (comment.kind === 'other' && (isTagsByHand(fileOf(files, entry.body)) || isQuestionOptions(fileOf(files, entry.body)))) {
       return;
     }
     if (comment.kind === 'other') {

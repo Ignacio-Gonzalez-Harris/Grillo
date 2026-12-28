@@ -4,7 +4,7 @@ import { dirname, join, normalize, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
-import { type AnswerComment, formatNote, type MarkedComment, parseComment } from '../../../src/main/store/github/issues/bodies';
+import { type AnswerComment, formatNote, formatQuestionOptions, type MarkedComment, parseComment } from '../../../src/main/store/github/issues/bodies';
 import { parseSource } from '../../../src/main/store/github/repo/records';
 import { sameLogin } from '../../../src/main/store/github/repo/names';
 import { readCommandCatalogue } from '../catalogue';
@@ -363,6 +363,20 @@ describe('the grillo-answer skill', () => {
     for (const run of ['The own-time chat: `/grillo-answer <ticket number>`', 'The comment pickup: `/grillo-answer pickup`']) {
       expect(oneLine(sectionOf(skill, run)), run).toContain("Then delete the question's can't-answer notes, if it has any (Ground rules, rule 8).");
     }
+  });
+
+  it('offers the answer options a question stores, read from the marker the store writes, instead of inventing others', async () => {
+    const skill = await read('SKILL.md');
+    const oneLine = (text: string): string => text.replace(/\s+/g, ' ');
+    const rule = oneLine(sectionOf(skill, 'Ground rules'));
+    const [marker] = formatQuestionOptions([{ question: 'Q3.1', why: null, options: ['Any member'] }]).split('\n');
+
+    expect(rule).toContain(`first line is \`${marker}\``);
+    expect(rule).toContain('offer exactly those');
+    expect(rule).toContain('never invent other options for it');
+    expect(oneLine(sectionOf(skill, 'The own-time chat: `/grillo-answer <ticket number>`'))).toContain(
+      'A question with stored answer options is offered those options (Ground rules, rule 9).',
+    );
   });
 });
 

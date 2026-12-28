@@ -27,6 +27,7 @@
       "blockedBy": [2],
       "body": "issues/3.md",
       "comments": [
+        { "id": "3000", "author": "ada-example", "createdAt": "2026-10-24T09:05:00.000Z", "body": "comments/3000.md" },
         { "id": "3001", "author": "cleo-example", "createdAt": "2026-10-24T12:00:00.000Z", "body": "comments/3001.md" },
         { "id": "3002", "author": "ben-example", "createdAt": "2026-10-24T13:01:00.000Z", "body": "comments/3002.md" }
       ]

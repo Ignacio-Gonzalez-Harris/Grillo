@@ -133,7 +133,9 @@ line and carry on.
    hand](#telling-the-screen-the-question-at-hand), and ask its first open question (a live question no
    answer comment names yet), in plain words a newcomer would follow, as grillo-wayfinder grills
    (`grillo-wayfinder`, "The four kinds of ticket"). In Type mode offer clickable options (`AskUserQuestion`) with
-   your recommendation marked; in Listen mode ask aloud in one short paragraph the host can read to the room.
+   your recommendation marked; in Listen mode ask aloud in one short paragraph the host can read to the room. A
+   question with stored answer options is offered exactly those, in both modes ([Telling the screen the question at
+   hand](#telling-the-screen-the-question-at-hand)).
 7. **Nothing matches:** [tell the screen](#telling-the-screen-what-happened) which of the two it is, `nothing fits`
    or `everything answered`, say so in one line, naming how many open tickets wait for absent domains, and wait for
    the next presence message or a `jump`.
@@ -195,8 +197,11 @@ printf '%s\n' 'Q12.2' '2 of 3' 'Yes, up to 2 hours before' 'Only if the keeper'\
   them, in their order, answered ones counted. A question added by drift raises `<m>` the next time you write it.
 - `<answer options>` is the answers you offer the room, **four at most, each in single quotes of its own with a
   space between them**: the ones you offer as clickable options in Type mode, and the ones you would offer in Listen
-  mode. Each is a short answer in your own plain words (80 characters at most) on one line, with no line break
-  inside it. A question with no short answers to offer has none: leave them out, and the screen offers typing only.
+  mode. **When the question has stored answer options** (its entry in the ticket's `<!-- grillo:question-options -->`
+  comment, `grillo-wayfinder`, "The records", under Answer options), hand the screen **exactly those**, in their
+  order, and offer the room those and no others. Otherwise each is a short answer in your own plain words (80
+  characters at most) on one line, with no line break inside it. A question with no short answers to offer has none:
+  leave them out, and the screen offers typing only.
 
 The screen shows each option as plain text, cuts one that is too long and leaves out any after the fourth. A file
 that is not exactly these lines tells it nothing: the card then names the ticket and its tags only. Letting go of the
