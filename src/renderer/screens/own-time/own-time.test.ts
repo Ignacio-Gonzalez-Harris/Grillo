@@ -1932,14 +1932,31 @@ describe("own-time answering: a question's answer options", () => {
   const choiceNamed = (card: HTMLElement, label: string) =>
     choicesIn(card).find((choice) => text(choice.closest('label')) === label) ?? (() => { throw new Error(`No choice '${label}'`); })();
   const fieldLabel = (card: HTMLElement) => text(card.querySelector('label.field')?.firstChild as Element);
+  interface Press {
+    /** A finger tap: Chrome sends the release before the mouse events, the focus change and the click. */
+    touch?: boolean;
+    /** Runs once the cursor has left the control that held it, before the press ends: the page must not change yet. */
+    meanwhile?: () => void;
+  }
   /**
-   * A mouse press on something in a card, as the browser does it: the press takes the focus off the box or choice
-   * holding it (to nothing, since words cannot hold it) before the click lands.
+   * A press on something on the page, as the browser does it: the press takes the cursor off the box or choice holding
+   * it, to the control pressed when that can hold the cursor (a radio dot) or else to nothing (words), and then the
+   * click lands. With a finger the release comes first.
    */
-  async function pressOn(target: HTMLElement): Promise<void> {
-    target.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
-    (document.activeElement as HTMLElement | null)?.blur();
-    target.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+  async function pressOn(target: HTMLElement, { touch = false, meanwhile }: Press = {}): Promise<void> {
+    const send = (type: string) => target.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+    send('pointerdown');
+    if (touch) {
+      send('pointerup');
+      // Chrome sends the tap's mouse events and click once it has seen the tap end, in a later task.
+      await flush();
+    }
+    send('mousedown');
+    if (target instanceof HTMLInputElement) target.focus();
+    else (document.activeElement as HTMLElement | null)?.blur();
+    meanwhile?.();
+    if (!touch) send('pointerup');
+    send('mouseup');
     target.click();
     await idle();
   }
@@ -2055,11 +2072,25 @@ describe("own-time answering: a question's answer options", () => {
     expect(await answersTo(store, id, code(1))).toEqual([OPTIONS[2]]);
   });
 
-  it.each([
-    ['an answer under Something else being changed', 'Reasons first.', null, OPTIONS[2], `${OPTIONS[2]}\n\nReasons first.`],
-    ['an option being changed, with reasons typed', OPTIONS[0], 'Some reasons.', OPTIONS[2], `${OPTIONS[2]}\n\nSome reasons.`],
-    ['an unanswered question with reasons typed first', null, 'Reasons first.', OPTIONS[1], `${OPTIONS[1]}\n\nReasons first.`],
-  ])('records the option pressed with the mouse while the cursor is in the box, on %s', async (_case, recorded, typed, option, expected) => {
+  const wordsOf = (choice: HTMLInputElement) => choice.closest('label') as HTMLElement;
+  /** The ways a person presses a choice: the mouse on its words or on its dot, or a finger on its words. */
+  const PRESSES: [string, (choice: HTMLInputElement) => HTMLElement, Press][] = [
+    ['the mouse on its words', wordsOf, {}],
+    ['the mouse on its dot', (choice) => choice, {}],
+    ['a finger on its words', wordsOf, { touch: true }],
+  ];
+
+  it.each(
+    PRESSES.flatMap(([way, where, how]) =>
+      (
+        [
+          ['an answer under Something else being changed', 'Reasons first.', null, OPTIONS[2], `${OPTIONS[2]}\n\nReasons first.`],
+          ['an option being changed, with reasons typed', OPTIONS[0], 'Some reasons.', OPTIONS[2], `${OPTIONS[2]}\n\nSome reasons.`],
+          ['an unanswered question with reasons typed first', null, 'Reasons first.', OPTIONS[1], `${OPTIONS[1]}\n\nReasons first.`],
+        ] as const
+      ).map(([name, ...rest]) => [way, name, where, how, ...rest] as const),
+    ),
+  )('records the option pressed with %s while the cursor is in the box, once, on %s', async (_way, _case, where, how, recorded, typed, option, expected) => {
     const { store, content, code, id, openIt } = await withOptions();
     if (recorded !== null) await store.createAnswer(id, answerFrom(code(1), recorded));
     await openIt();
@@ -2069,12 +2100,57 @@ describe("own-time answering: a question's answer options", () => {
     box.focus();
     if (typed !== null) typeInto(box, typed);
 
-    await pick(card, option);
+    await pressOn(where(choiceNamed(card, option)), how);
 
     expect(choiceNamed(card, option).checked).toBe(true);
     expect(await answersTo(store, id, code(1))).toEqual([expected]);
     expect(await sourceWords(store)).toEqual([expected]);
     expect(shownField(content(), code(1))).not.toBeNull();
+  });
+
+  it.each(PRESSES)(
+    'records an option of the next question pressed with %s while the card above is open, and the card above keeps its place until the click lands',
+    async (_way, where, how) => {
+      const { store, content, open } = await app();
+      const created = await store.createTicket(PROJECT, {
+        ...ticketInput('Sample ticket with two option questions'),
+        questions: [
+          { text: 'Sample question: which colour?', options: ['Red', 'Green'] },
+          { text: 'Sample question: is it shared?', options: ['Yes', 'No'] },
+        ],
+      });
+      const code = (k: number) => `Q${created.id.number}.${k}`;
+      await open({ project: PROJECT, ticket: String(created.id.number) });
+      await pick(cardFor(content(), code(1)), 'Green');
+      expect(shownField(content(), code(1))).not.toBeNull();
+      const below = cardFor(content(), code(2));
+      let openWhilePressed: boolean | null = null;
+
+      await pressOn(where(choiceNamed(below, 'No')), {
+        ...how,
+        meanwhile: () => {
+          openWhilePressed = shownField(content(), code(1)) !== null;
+        },
+      });
+
+      expect(openWhilePressed).toBe(true);
+      expect(choiceNamed(below, 'No').checked).toBe(true);
+      expect(await answersTo(store, created.id, code(2))).toEqual(['No']);
+      expect(await sourceWords(store)).toEqual(['Green', 'No']);
+      expect(shownField(content(), code(1))).toBeNull();
+    },
+  );
+
+  it('saves the words in a box when the page is left with a press on My tickets', async () => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await openIt();
+    const box = answerField(content(), code(2)) as HTMLTextAreaElement;
+    box.focus();
+    typeInto(box, 'Left with a press.');
+
+    await pressOn(content().querySelector('.back') as HTMLElement);
+
+    expect(await answersTo(store, id, code(2))).toEqual(['Left with a press.']);
   });
 
   it('keeps the question open when the mouse presses its other words, and saves once the question is left', async () => {

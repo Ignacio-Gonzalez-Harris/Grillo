@@ -1770,7 +1770,7 @@ Grillo cannot check, a warning says to write as if anyone could.
   every save adds a source, and sources are only ever added, never changed or deleted.
 - **A question with answer options** (stored on the ticket by the agent that wrote it, format in
   `docs/store-layout.md`, Question options) shows its "Why it matters: …" line when it has one, then one choice per
-  option and **Something else**, then the box **Add your reasons (optional)**. **Clicking an option saves it by
+  option and **Something else**, then the box **Add your reasons (optional)**. **Clicking or tapping an option saves it by
   itself** as the answer (the option's words), also while the cursor is in the box; reasons typed in the box are saved
   after it, one empty line between, when you leave the box. A click anywhere else in the question's card keeps you in
   the question. With the keyboard (arrow keys or Space), moving through the options writes nothing: the option ticked
