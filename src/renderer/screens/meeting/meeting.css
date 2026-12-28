@@ -119,6 +119,8 @@
 .meeting-page .meet-side .rows details { flex: 1; min-width: 0; }
 .meeting-page .meet-side .rows summary { cursor: pointer; font-weight: var(--font-weight-regular); }
 .meeting-page .meet-side .rows details[open] { display: grid; gap: var(--space-2); justify-items: start; }
+/* "Tickets in progress": a long ticket name wraps inside the side column instead of widening it. */
+.meeting-page .in-progress .rows button[data-control="go"] { white-space: normal; text-align: left; max-width: 100%; }
 /* The switch list opens over the page: its folded second group. */
 .switch-list .switch-other > summary { cursor: pointer; font-weight: var(--font-weight-strong); }
 .switch-list .switch-other[open] { display: grid; gap: var(--space-2); }

@@ -95,8 +95,9 @@ describe('the moments of a meeting (issue #333)', () => {
       progressWords({ ticket: ONE, asked: asked(2, 3) }, true),
       progressWords({ ticket: ONE, asked: asked(2, 3, 5) }, false),
     ]).toEqual(['No ticket in hand yet', 'No question asked yet', 'Question 2 of 3 · waiting for an answer', 'Question 2 of 3 · writing down the answer', 'No question asked yet']);
-    expect([secondNoticeWords(FIVE, ONE), secondNoticeWords(null, ONE), secondNoticeWords(null, null)]).toEqual([
-      { lead: 'Opened a second ticket: ', title: 'How are no-shows charged?', after: '. You are still on “Who may cancel?”.' },
+    expect([secondNoticeWords(FIVE, ONE), secondNoticeWords(ticket(6, 'Sample waiting list'), ONE), secondNoticeWords(null, ONE), secondNoticeWords(null, null)]).toEqual([
+      { lead: 'Opened a second ticket: ', title: 'How are no-shows charged?', after: ' You are still on “Who may cancel?”.' },
+      { lead: 'Opened a second ticket: ', title: 'Sample waiting list', after: '. You are still on “Who may cancel?”.' },
       { lead: 'Opened a second ticket.', title: null, after: ' You are still on “Who may cancel?”.' },
       { lead: 'Opened a second ticket.', title: null, after: '' },
     ]);

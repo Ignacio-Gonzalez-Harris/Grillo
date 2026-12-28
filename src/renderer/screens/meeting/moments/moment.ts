@@ -32,6 +32,8 @@ export const IN_PROGRESS_HINT = 'The first agent hears the meeting whenever reco
 export const GO_TO_IT = 'Go to it';
 export const HIDE_MESSAGE = 'Hide this message';
 export const STOPPED = 'Stopped';
+/** The line under a stopped agent in "Tickets in progress", beside its "Stopped" pill. */
+export const ENDED_BY_ITSELF = 'Its Claude Code ended by itself';
 
 /** The card that shows in place of the question card; null when the question card shows. */
 export type CardMoment = 'agent-stopped' | 'restarting' | 'no-tickets' | 'all-done';
@@ -162,6 +164,7 @@ export function secondNoticeWords(second: Pick<Ticket, 'title'> | null, inHand: 
   return {
     lead: second === null ? 'Opened a second ticket.' : 'Opened a second ticket: ',
     title: second?.title ?? null,
-    after: `${second === null ? '' : '.'}${inHand === null ? '' : ` You are still on “${inHand.title}”.`}`,
+    // A title that ends in its own question mark or full stop needs no second one.
+    after: `${second === null || /[.?!]$/.test(second.title) ? '' : '.'}${inHand === null ? '' : ` You are still on “${inHand.title}”.`}`,
   };
 }

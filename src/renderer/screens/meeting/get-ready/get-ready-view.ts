@@ -594,7 +594,11 @@ export function createGetReadyView(deps: GetReadyViewDeps): GetReadyView {
       consent === null
         ? [' · nothing is recorded before step 4']
         : [` · ${tickedLine(consent, facts?.members ?? [])} · recording starts with the button below`];
-    const said = el('p', '', [el('strong', '', ['Not recording']), ...words, ...(facts?.isPublic ? [' ', badge('Public project', 'warn')] : [])]);
+    // Steps opened on a meeting that records already ("Change who is here") say so: recording goes on meanwhile.
+    const recordingNow = state?.recordingState === 'recording';
+    const said = recordingNow
+      ? el('p', '', [el('strong', '', ['Recording']), ' · recording goes on while you change who is here', ...(facts?.isPublic ? [' ', badge('Public project', 'warn')] : [])])
+      : el('p', '', [el('strong', '', ['Not recording']), ...words, ...(facts?.isPublic ? [' ', badge('Public project', 'warn')] : [])]);
     said.setAttribute('role', 'status');
     const dot = el('span', 'sdot');
     dot.setAttribute('aria-hidden', 'true');

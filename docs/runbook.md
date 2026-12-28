@@ -1674,7 +1674,8 @@ any corrections.
 - **A card for every dead moment** takes the question card's place; End meeting stays on the bar throughout.
   - **No open ticket fits the people here** (the agent said nothing fits): who is ticked as here and what waits for
     someone absent ("1 open ticket needs operations, and nobody here has that subject."), with **End meeting** (asks
-    first), **Change who is here** (opens the get-ready steps at Who is here; recording goes on) and **Pick any
+    first), **Change who is here** (opens the get-ready steps at Who is here; recording goes on, and their bar says
+    "Recording · recording goes on while you change who is here"; Not now goes back) and **Pick any
     ticket** (the switch list).
   - **Every ticket for the people here is answered** (the agent said everything is answered): what is left for
     others, that ending stops the recording, saves the transcript and shows what was answered, **Pick any other
@@ -1685,7 +1686,9 @@ any corrections.
     **Copy**. **Restart the agent** starts a new meeting agent, tells it the meeting and who is here, and once it is
     ready types `jump <number>` to take the stopped agent's ticket back (the stopped agent's ticket is freed first).
     What was typed for the stopped agent carries over. If it lands on another ticket, one line says "The restarted
-    agent took “…”, not “…”." until it moves on. A second agent stopping by itself is only dropped from the list.
+    agent took “…”, not “…”." until it moves on. Beside a second agent, the stopped one stays in Tickets in progress
+    as "Its Claude Code ended by itself" with a Stopped pill. A second agent stopping by itself is only dropped from
+    the list.
   - **That was the last open ticket. Grillo is writing the PRD.** (no ticket open and no fog left on the map, once the
     agent holds no ticket): a green banner with **Keep the meeting open** (puts it away for this meeting) and **End
     meeting and open the PRD** (ends the meeting, then opens the PRD page).

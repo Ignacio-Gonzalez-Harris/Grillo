@@ -52,6 +52,7 @@ import {
   ALL_ANSWERED,
   CHANGE_WHO,
   DOES_NOT_HEAR,
+  ENDED_BY_ITSELF,
   END_AND_PRD,
   END_AND_SUMMARY,
   ENDING_SAYS,
@@ -67,6 +68,7 @@ import {
   SECOND_RUNS,
   SECOND_TICKET,
   SECOND_TICKET_TEXT,
+  STOPPED,
 } from './moments/moment';
 import { agentTitle } from '../../../shared/agents';
 import { TAGGING_COMMAND, TAGGING_TITLE } from '../map/agents';
@@ -1467,9 +1469,11 @@ describe('meeting screen: a card for every dead moment (issue #333)', () => {
     expect(visible(switchBox())).toBe(true);
   });
 
-  it('"Change who is here" on the no-tickets card opens the get-ready steps at "Who is here"; its End meeting asks first, as the bar\'s does', async () => {
-    const { host, writes, startMeeting } = await app();
+  it('"Change who is here" on the no-tickets card opens the get-ready steps at "Who is here" while recording goes on, and says so; its End meeting asks first, as the bar\'s does', async () => {
+    const harness = await app();
+    const { host, writes, startMeeting, captureCalls } = harness;
     const { id, pty } = await startMeeting();
+    await harness.recordFromPage();
     writes(id, 'nothing fits');
     await talkThenWait(pty);
 
@@ -1480,7 +1484,9 @@ describe('meeting screen: a card for every dead moment (issue #333)', () => {
 
     await click(buttonNamed(momentCard(), CHANGE_WHO));
     expect(text(openStep())).toContain('Who is here');
-    expect(host.state()?.project).toBe(PROJECT);
+    expect(text(document.querySelector('.meeting-page .session-bar [role="status"]'))).toBe('Recording · recording goes on while you change who is here');
+    expect(host.state()?.recording).toBe(true);
+    expect(captureCalls().filter((call) => call === 'stop')).toEqual([]);
   });
 
   it('"everything answered": the all-done card says what ending does; "End meeting and see the summary" ends the meeting', async () => {
@@ -1549,6 +1555,32 @@ describe('meeting screen: a card for every dead moment (issue #333)', () => {
     expect(host.state()?.id).toBe(sessionId);
     expect(captureCalls().filter((call) => call === 'stop')).toEqual([]);
     expect((await grillo.invoke('agents:list', undefined)).filter((agent) => agent.id === againId)).toHaveLength(1);
+  });
+
+  it('a first agent that stops by itself beside a second one keeps its row as stopped; the second goes on and can be gone to', async () => {
+    const { host, held, store, ptys, startMeeting } = await app();
+    const [one, five] = await store.listTickets(PROJECT, { state: 'open' });
+    const first = await startMeeting();
+    await openSecondTicket(ptys);
+    const second = ptys.at(-1) as FakePty;
+    const secondId = agentTabChips()[1].dataset['agentId'] ?? '';
+    held.push({ ticket: one.id.number, agentId: first.id, heldAt: 1, question: { at: 1, of: 1 } }, { ticket: five.id.number, agentId: secondId, heldAt: 1, question: { at: 1, of: 1 } });
+    await talkThenWait(first.pty);
+    await talkThenWait(second);
+
+    first.pty.exit(3);
+    await settle();
+    await openMeetingPage();
+
+    expect(host.state()).not.toBeNull();
+    expect(mainButtons()).toEqual([RESTART]);
+    expect(progressRowWords()).toEqual([
+      `Meeting · Sample ticket 1${ENDED_BY_ITSELF}${STOPPED}`,
+      `Meeting, second group · Sample ticket 5Question 1 of 1 · waiting for an answer${HEARS}`,
+    ]);
+    await click(goButton(1));
+    expect(visible(answerRow())).toBe(true);
+    expect(text(atHandLine())).toContain('Sample ticket 5');
   });
 
   it('says in one line when the restarted agent took another ticket than the one it was on', async () => {

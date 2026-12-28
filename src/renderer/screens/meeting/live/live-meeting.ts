@@ -31,7 +31,7 @@ import type { StepNumber, Steps } from '../get-ready/steps';
 import { startMeetingAgent } from '../meeting-agents';
 import { firstAgent, type LivePageMemory, type MeetingController } from '../meeting-controller';
 import { createMapDoneBanner, createMomentCard } from '../moments/moment-card';
-import { cardMoment, nameOnScreen, progressWords, restartLine, SECOND_RUNS, STOPPED } from '../moments/moment';
+import { cardMoment, ENDED_BY_ITSELF, nameOnScreen, progressWords, restartLine, SECOND_RUNS } from '../moments/moment';
 import { createSecondNotice, createTicketsInProgress, type InProgressRow } from '../moments/tickets-in-progress';
 import { createAgentFold } from './agent-fold';
 import { TRANSCRIPT_SENT } from '../question/paste-pane';
@@ -556,7 +556,7 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     const stoppedRow: InProgressRow[] =
       stopped === null
         ? []
-        : [{ agentId: stopped.agentId, name: nameOnScreen(true, stopped.atHand?.ticket ?? null), words: STOPPED, first: true, stopped: true, hears: false }];
+        : [{ agentId: stopped.agentId, name: nameOnScreen(true, stopped.atHand?.ticket ?? null), words: ENDED_BY_ITSELF, first: true, stopped: true, hears: false }];
     const ordered = first === null || stopped !== null ? running : [first, ...running.filter((id) => id !== first)];
     return [...stoppedRow, ...ordered.map(row)];
   }
