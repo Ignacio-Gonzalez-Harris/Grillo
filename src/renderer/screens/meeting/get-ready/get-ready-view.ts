@@ -77,9 +77,9 @@ export const SOURCES: ReadonlyArray<{ source: CaptureSource; title: string; text
 ];
 const DEFAULT_MICROPHONE = 'System default microphone';
 /** The bars of the sound level, lit from the left. */
-const LEVEL_BARS = 8;
+export const LEVEL_BARS = 8;
 /** At or above this level the meter says Grillo hears something. */
-const HEARD_LEVEL = 0.1;
+export const HEARD_LEVEL = 0.1;
 /** The tickets "Up next" names while the agent gets ready; the rest are counted. */
 const UP_NEXT = 3;
 const TAG_COLOURS = 4;
@@ -164,8 +164,8 @@ export function createGetReadyView(deps: GetReadyViewDeps): GetReadyView {
   let stopLevels: (() => void) | null = null;
   /** The speech-to-text tracker the page redraws for, and how to stop following it. */
   let watched: { speech: GetReady['speech']; stop: () => void } | null = null;
-  /** The meeting agent's tab is being opened: once is enough. */
-  let opening = false;
+  /** The checklist whose steps close because its agent is ready: once is enough. */
+  let closing: GetReady['speech'] | null = null;
 
   function followLevels(): void {
     stopLevels ??= controller.onLevel((next) => {
@@ -266,6 +266,17 @@ export function createGetReadyView(deps: GetReadyViewDeps): GetReadyView {
   }
 
   function notNow(progress: GetReady): void {
+    // Steps opened on a meeting under way only close: the meeting goes on as it was.
+    if (progress.joined) {
+      void act(async () => {
+        try {
+          await controller.stopSoundCheck();
+        } finally {
+          if (controller.getReady()?.speech === progress.speech) controller.setGetReady(null);
+        }
+      });
+      return;
+    }
     void act(async () => {
       // The set-up may still be starting the meeting and its agent, or have failed after the meeting started. The
       // checklist stays, saying that it ends, until all of that has ended, so no new start can come in between.
@@ -644,7 +655,7 @@ export function createGetReadyView(deps: GetReadyViewDeps): GetReadyView {
       el('div', 'card stack', [
         loadingLine(AGENT_GETTING_READY),
         el('p', 'muted m0', [
-          `The meeting agent (an AI assistant that asks the questions) is choosing the first ticket${names === '' ? '' : ` for ${names}`}. Its tab opens as soon as it is ready.`,
+          `The meeting agent (an AI assistant that asks the questions) is choosing the first ticket${names === '' ? '' : ` for ${names}`}. The first question appears here as soon as it is ready.`,
         ]),
         ...(agent === null ? [] : [el('div', 'actions', [button(OPEN_AGENT, { small: true, onClick: () => openAgent(agent) })])]),
       ]),
@@ -667,10 +678,13 @@ export function createGetReadyView(deps: GetReadyViewDeps): GetReadyView {
       syncSoundCheck(progress);
       const title = pageTitle({ title: GET_READY_TITLE, sub: GET_READY_SUB, back: { label: '← Meeting', onClick: () => notNow(progress) } });
       if (progress.begun !== null) {
-        const agent = readyAgent(progress);
-        if (agent !== null && !opening) {
-          opening = true;
-          queueMicrotask(() => openAgent(agent));
+        // Once the agent is ready the steps close and the Meeting page shows the running meeting; steps opened on a
+        // meeting under way close at once, its agent already at work.
+        if ((progress.joined || readyAgent(progress) !== null) && closing !== progress.speech) {
+          closing = progress.speech;
+          queueMicrotask(() => {
+            if (controller.getReady()?.speech === progress.speech) controller.setGetReady(null);
+          });
         }
         return [pageTitle({ title: 'Starting the meeting' }), ...notice, ...starting(progress, progress.begun)];
       }

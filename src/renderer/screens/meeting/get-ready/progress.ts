@@ -39,8 +39,13 @@ export interface GetReady {
   steps: Steps;
   setup: Setup;
   speech: SpeechToTextTracker;
-  /** Set once the host began the meeting: the page waits for the meeting agent, then opens its tab. */
+  /** Set once the host began the meeting: the page waits for the meeting agent, then shows the running meeting. */
   begun: { recording: boolean } | null;
+  /**
+   * True for steps opened on a meeting already under way ("Start recording…" in a meeting begun with typed answers
+   * only): leaving them closes the steps and the meeting goes on.
+   */
+  joined: boolean;
   /** Settles once the set-up behind the steps has finished, whether it worked or not. */
   setUpSettled: Promise<void>;
   /**
@@ -72,8 +77,9 @@ export function updateGetReady(controller: MeetingController, of: GetReady, chan
  * Opens the checklist for `project` and starts the meeting and its agent behind it, once an earlier checklist that
  * is still ending what it started has done so: a new start never reuses, nor is undone by, a meeting being ended.
  */
-export function beginGetReady(project: ProjectId, deps: GetReadyDeps): GetReady {
+export function beginGetReady(project: ProjectId, deps: GetReadyDeps, options: { steps?: Steps; joined?: boolean } = {}): GetReady {
   const { controller } = deps;
+  const steps = options.steps ?? FIRST_STEPS;
   const earlierLeave = controller.getReady()?.leaving.done ?? Promise.resolve();
   const leaving: Leaving = { left: false, done: null };
   const setUpSettled = earlierLeave
@@ -86,14 +92,17 @@ export function beginGetReady(project: ProjectId, deps: GetReadyDeps): GetReady 
   );
   const started: GetReady = {
     project,
-    steps: FIRST_STEPS,
+    steps,
     setup: { status: 'starting' },
     speech: trackSpeechToText(deps.grillo),
     begun: null,
+    joined: options.joined === true,
     setUpSettled,
     leaving,
   };
   controller.setGetReady(started);
+  // Steps opened past "Sound" have not asked for speech-to-text yet: recording waits for it.
+  if (steps.open > 2) started.speech.ensure();
   return started;
 }
 

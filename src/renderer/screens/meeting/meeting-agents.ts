@@ -1,6 +1,6 @@
 /**
  * The live session's meeting agents: grilling agents started with `/grillo-meeting` (`resources/skills/README.md`,
- * Commands), each remembered with its project, so the meeting panel shows itself on their tabs and on no other.
+ * Commands), each remembered with its project, so their tab panel follows them and the Meeting page answers for them.
  */
 import { agentTitle, type AgentId } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
@@ -64,12 +64,12 @@ export function createMeetingAgents(): MeetingAgents {
   };
 }
 
-/** The one list the meeting panel and whatever starts a meeting agent share. */
+/** The one list the meeting agents' tab panel and whatever starts a meeting agent share. */
 export const meetingAgents = createMeetingAgents();
 
 /**
- * Starts a meeting agent in the project folder and remembers it: its tab shows the meeting panel, which joins the
- * running meeting (started before the agent, never by the panel) and types the presence and mode messages once the
+ * Starts a meeting agent in the project folder and remembers it: its tab panel tells it the
+ * running meeting (started before the agent, never by the panel) and who is here once the
  * agent is ready. `extra` marks one opened with "Open another grilling agent".
  */
 export async function startMeetingAgent(
