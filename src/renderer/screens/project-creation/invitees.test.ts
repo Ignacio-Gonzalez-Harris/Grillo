@@ -49,6 +49,8 @@ describe('the people named in the field of step 2', () => {
       added: [],
       left: ['ben-example', 'carla-example'],
       reason: 'Grillo could not check ben-example or carla-example on GitHub: gh api users/ben-example failed (HTTP 502). Try again.',
+      // Issue 284: the names GitHub gave no answer for, so a draft keeps them listed until it does.
+      unanswered: ['ben-example', 'carla-example'],
     });
     check.mockResolvedValue([{ asked: 'ben-example', account: null }]);
     expect((await peopleTyped(memory, 'ben-example, carla-example', [], null)).reason).toBe('Grillo could not check ben-example or carla-example on GitHub: Grillo could not read what GitHub said about these names. Try again.');

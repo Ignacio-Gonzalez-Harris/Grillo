@@ -68,7 +68,9 @@ function aboutYou({ role, domains }: ProjectForm): Content {
   return el('span', '', domains.length === 0 ? [...says, ', no subjects yet'] : says);
 }
 
-function invitedAnswer({ form }: WizardContext, allowed: boolean, asking: boolean): Answer {
+function invitedAnswer({ form, checkingNames }: WizardContext, allowed: boolean, asking: boolean): Answer {
+  // The people of a draft are checked on GitHub again when it goes on: until then nothing is said of them.
+  if (checkingNames) return [form.mode === 'new' ? 'Will be invited' : 'Invited', 'Checking…'];
   const names = listedPeople(form.invites) || 'Nobody yet';
   if (form.mode === 'new') return ['Will be invited', names];
   if (allowed) return ['Invited', names];
@@ -91,6 +93,9 @@ function peopleAnswers(ctx: WizardContext): StepAnswers {
   if (typed !== '' && !namesFieldShown(form)) {
     const where = form.connectTo === null ? 'there' : `on ${form.connectTo}`;
     extra.push(note(`You typed ${typed} on People, but it is not listed: Grillo checks names once it knows whether you may invite ${where}.`, 'warn'));
+  } else if (typed !== '' && drafts.inviteError !== null) {
+    // A name of a draft that GitHub no longer knows, or could not check, waits on People with the reason.
+    extra.push(note(`${typed} is on People but not listed: ${drafts.inviteError}`, 'warn'));
   }
   const domain = drafts.domain.trim();
   if (domain !== '') extra.push(note(`You typed ${domain} but did not press Add subject, so it will not be saved.`, 'warn'));

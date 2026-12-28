@@ -46,6 +46,8 @@ export interface TypedAnswer {
   added: Person[];
   left: string[];
   reason: string | null;
+  /** The names GitHub was asked about and gave no answer for; left out when it answered. */
+  unanswered?: string[];
 }
 
 function unknownReason(names: readonly string[]): string {
@@ -73,8 +75,10 @@ export async function peopleTyped(store: Store, typed: string, listed: readonly 
   try {
     checks = await checkedAccounts(store, asked);
   } catch (error) {
-    const why = error instanceof StoreError && error.kind === 'invalid' ? asSentence(messageOf(error)) : `Grillo could not check ${anyOf.format(asked)} on GitHub: ${asSentence(messageOf(error))} Try again.`;
-    return { added: [], left: names, reason: [...reasons, why].join(' ') };
+    // GitHub refusing the names as invalid is an answer; anything else is none.
+    if (error instanceof StoreError && error.kind === 'invalid') return { added: [], left: names, reason: [...reasons, asSentence(messageOf(error))].join(' ') };
+    const why = `Grillo could not check ${anyOf.format(asked)} on GitHub: ${asSentence(messageOf(error))} Try again.`;
+    return { added: [], left: names, reason: [...reasons, why].join(' '), unanswered: asked };
   }
   const added: Person[] = [];
   const unknown: string[] = [];

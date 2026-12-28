@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PRD_STRUCTURE } from '../../../main/store/defaults';
+import { StoreError } from '../../../shared/store';
 import { DRAFT_UNDO_MS } from '../projects/projects';
-import { app, buttonNamed, click, describeProject, IDEA, NOW, pageNow, PROJECT_NAME, text, texts, THE_IDEA, type, until, walkTo, type App } from './fake-app';
+import { app, buttonNamed, click, describeProject, flush, IDEA, NOW, pageNow, PROJECT_NAME, text, texts, THE_IDEA, type, until, walkTo, type App } from './fake-app';
 import { KEPT_STEPS_KEY, readKeptSteps, type KeptSteps } from './kept-steps';
 import { startEdits } from './section-edits';
 
@@ -11,6 +12,8 @@ const NAMES = '#new-project-people-names';
 const ROLE = '.card .field input';
 const FILES = { 'sample-notes.txt': 'Sample notes about the idea.', 'sample-call.txt': 'Sample call about the idea.' };
 const GO_BACK = 'Go back';
+const BEN = { login: 'ben-example', name: 'Ben Example' };
+const GONE = { login: 'gone-example', name: 'Gone Example' };
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -24,6 +27,8 @@ const draftRows = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>(
 const draftRow = (root: HTMLElement, name: string) => draftRows(root).find((row) => text(row.querySelector('.project-name')) === name);
 const listed = (root: HTMLElement) => texts(root.querySelectorAll('.invite-card .rows > li'));
 const value = (root: HTMLElement, selector: string) => root.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)?.value;
+/** The People row of the review, with the notes under it. */
+const peopleOnReview = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.review > li')].find((row) => text(row.querySelector('.strong')) === 'People');
 const fileNames = (root: HTMLElement) => texts(root.querySelectorAll('ul[aria-label="Files added"] > li .grow')).map((row) => row.split(' ')[0]);
 
 async function addFiles(root: HTMLElement, files: Record<string, string>): Promise<void> {
@@ -263,6 +268,61 @@ describe('kept steps: a continued draft is checked again', () => {
     expect(listed(root)).toEqual(['Ben Example · ben-exampleTo ask forRemove']);
     expect(value(root, NAMES)).toBe('gone-example');
     expect(text(root.querySelector('.invite-card .field-error:not([hidden])'))).toContain('No GitHub account is called gone-example.');
+  });
+
+  it('on Review, says the people are being checked, holds Create until GitHub answered, then shows and invites the ones it knows', async () => {
+    const settings = app().settings;
+    settings.set(KEPT_STEPS_KEY, [storedDraft('draft-1', '2026-10-21T09:00:00.000Z', { projectName: 'Sample draft', ideaText: IDEA, repositoryName: 'sample-draft', invites: [BEN] }, 'review')]);
+    const context = app({ settings });
+    const { root, store, starts, open } = context;
+    let answer: () => void = () => undefined;
+    const accounts = vi.spyOn(store, 'checkAccounts');
+    accounts.mockImplementationOnce((names) => new Promise((resolve) => (answer = () => resolve(names.map((asked) => ({ asked, account: BEN }))))));
+    await open({ continue: 'draft-1' });
+    await until(() => accounts.mock.calls.length === 1, 'the people to be checked');
+    expect(pageNow(root)).toBe('Review');
+    expect(text(peopleOnReview(root))).toContain('Will be invitedChecking…');
+
+    click(root, 'Create project');
+    await flush();
+    expect(starts).toEqual([]);
+    expect(await store.listProjects()).toEqual([]);
+
+    answer();
+    await until(() => starts.length === 1, 'the project to be created once the people are checked');
+    expect((await store.listMembers('example-org/sample-draft')).map(({ login }) => login)).toEqual(['ada-example', 'ben-example']);
+  });
+
+  it('on Review, names a listed person GitHub no longer knows, and Create takes the member to People where the name is', async () => {
+    const settings = app().settings;
+    settings.set(KEPT_STEPS_KEY, [storedDraft('draft-1', '2026-10-21T09:00:00.000Z', { projectName: 'Sample draft', ideaText: IDEA, repositoryName: 'sample-draft', invites: [BEN, GONE] }, 'review')]);
+    const { root, starts, open } = app({ settings });
+    await open({ continue: 'draft-1' });
+    await until(() => text(peopleOnReview(root)).includes('Ben Example'), 'Review drawn again once the people are checked');
+    expect(text(peopleOnReview(root))).toContain('Will be invitedBen Example (ben-example)');
+    expect(text(peopleOnReview(root))).toContain('gone-example is on People but not listed: No GitHub account is called gone-example.');
+
+    click(root, 'Create project');
+    await until(() => pageNow(root) === 'People', 'People, where the name is');
+    expect(value(root, NAMES)).toBe('gone-example');
+    expect(document.activeElement).toBe(root.querySelector(NAMES));
+    expect(starts).toEqual([]);
+  });
+
+  it('keeps the people of the draft when GitHub could not check them again', async () => {
+    const settings = app().settings;
+    settings.set(KEPT_STEPS_KEY, [storedDraft('draft-1', '2026-10-21T09:00:00.000Z', { projectName: 'Sample draft', ideaText: IDEA, invites: [BEN] }, 'people')]);
+    const context = app({ settings });
+    const { root, store, open, wizardHeader } = context;
+    vi.spyOn(store, 'checkAccounts').mockRejectedValue(new StoreError('backend', 'gh api users/ben-example failed (HTTP 502)'));
+    await open({ continue: 'draft-1' });
+    await until(() => text(root.querySelector('.invite-card .field-error:not([hidden])')).includes('could not check ben-example'), 'the failed check');
+
+    wizardHeader()?.onClose?.();
+    expect(text(box()?.querySelector('p'))).toContain('A draft keeps your idea and the person you listed on this laptop');
+    click(document.body, 'Keep as draft');
+    await until(() => draftRows(root).length === 1, 'the draft on Projects');
+    expect((kept(context) as KeptSteps[])[0].form.invites).toEqual([BEN]);
   });
 
   it('asks again whether the place of a new project is free', async () => {
