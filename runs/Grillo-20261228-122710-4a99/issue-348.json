@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261228-122710-4a99",
+  "issue": 348,
+  "title": "The chat view's frame: state in words, a '⋯' menu, the technical log, and Stop",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-28T12:27:10Z",
+  "finished_at": "2026-12-28T12:56:52Z",
+  "outcome": "merged",
+  "pr": 460,
+  "summary": "A chat agent's page has a head with the agent's kind in the new words and its state in words, a '⋯' menu with the technical log (read-only plain text, Copy log) and 'Close agent…', the terminal view's several-line message box whose Send button reads Stop while the agent works (one stop request however often pressed); the start-up line moved from a chat bubble to the log's first line.",
+  "agents": [
+    {
+      "name": "dev-348",
+      "model": "opus",
+      "tokens_total": 343151,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-348-r1",
+      "model": "opus",
+      "tokens_total": 198758,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1331,
+    "review_seconds": 403,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}

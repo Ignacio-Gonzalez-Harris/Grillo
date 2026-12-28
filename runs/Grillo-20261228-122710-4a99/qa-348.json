@@ -1,0 +1,50 @@
+{
+  "run_id": "Grillo-20261228-122710-4a99",
+  "issue": 348,
+  "title": "The chat view's frame: state in words, a '⋯' menu, the technical log, and Stop",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 460,
+  "merged_at": "2026-12-28T12:56:45Z",
+  "merge_commit": "60cacdd00db8f91eed45bec1509ca2d540dfbf75",
+  "seam": "src/renderer/screens/chat-view/",
+  "story": "A chat agent's page now has a head that says only the agent's kind in the new words (Interview agent, Filing agent, Agent, Support) and its state in words with one sentence. The ticket title appears once, in the page title. A '⋯' menu replaces the 'Show terminal' switch: it opens the technical log, a read-only plain-text panel under the message box with Copy log and Close, and 'Close agent…', which asks the same question as the page's Close agent. The message box is now the terminal view's several-line box, and its Send button reads Stop while the agent works; Stop sends one stop request however often it is pressed. The 'Hears the meeting' badge left the chat head, and the line an agent was started with (such as /grillo-answer 4) is no longer a chat bubble but the first line of the technical log.",
+  "checks": [
+    {
+      "key": "chat-view/head-state-words",
+      "criterion": "The head shows the kind in the new words and the state as 'Working…', 'Needs you' or 'Finished' with its tone, never 'Grilling agent' or 'Generic agent', and no ticket title.",
+      "steps": "Start Grillo with GRILLO_AGENT_RUNTIME=chat. Open a made-up ticket's interview so an interview agent starts. Watch the chat head while the agent works, then once it asks a question.",
+      "expected": "The head reads 'Interview agent', then 'Working…' with a sentence about its step, then 'Needs you' with 'Choose an answer to its question.'. The ticket title shows only in the page title above."
+    },
+    {
+      "key": "chat-view/agent-menu-keyboard",
+      "criterion": "The '⋯' menu opens with the keyboard, closes on Escape and returns focus to its button, and holds nothing about how agents are shown.",
+      "steps": "On a chat agent's page, press Tab until the '⋯' button at the right of the chat head has focus, then press Enter. Press the Down arrow, then Escape.",
+      "expected": "The menu opens with focus on 'Show technical log'. Down moves to 'Close agent…'. Escape closes the menu and focus is back on '⋯'. The menu has only those two entries."
+    },
+    {
+      "key": "chat-view/technical-log",
+      "criterion": "The technical log opens under the message box, is read-only, and Copy log puts its text on the clipboard.",
+      "steps": "On a chat agent's page, open '⋯' and choose 'Show technical log'. Try typing in the log. Press 'Copy log', paste into a plain text editor, then press 'Close'.",
+      "expected": "A 'Technical log' panel appears below the message box with 'For troubleshooting. You never need to read this.' and lines of raw events, the agent's start-up line first. Nothing can be typed in it. The pasted text equals the log. Close hides the panel and focus returns to '⋯'."
+    },
+    {
+      "key": "chat-view/stop",
+      "criterion": "While the agent works the button reads 'Stop' and stops the step; otherwise it sends.",
+      "steps": "On a chat agent's page, send a made-up message that makes the agent work for a while. While the head says 'Working…', press 'Stop' twice quickly.",
+      "expected": "The button reads 'Stop' while the agent works. After pressing it, the chat shows 'You stopped this step. Write to the agent to go on.', the head says 'Needs you' and the button reads 'Send' again. One stop request appears in the technical log."
+    },
+    {
+      "key": "chat-view/close-agent-menu",
+      "criterion": "'Close agent…' in the menu asks the same question as the page's 'Close agent'.",
+      "steps": "On a chat agent's page that is waiting for you, open '⋯' and choose 'Close agent…', then press 'Keep it open'. Press the page's 'Close agent' button, then 'Keep it open'.",
+      "expected": "Both open the same box: 'Close “<agent name>”? This agent waits for you. What it already recorded stays. Anything it has not recorded yet is lost.' Keep it open leaves the agent running."
+    },
+    {
+      "key": "chat-view/multi-line-box",
+      "criterion": "The message box is the same several-line box as in the terminal view.",
+      "steps": "On a chat agent's page that waits for your message, type 'Line one', press Shift+Enter, type 'Line two', press Shift+Enter, type 'Line three', then press Enter.",
+      "expected": "The box grows to three lines. Enter sends one message whose bubble shows the three lines, and the box empties and shrinks back to one line."
+    }
+  ],
+  "no_qa_reason": null
+}
