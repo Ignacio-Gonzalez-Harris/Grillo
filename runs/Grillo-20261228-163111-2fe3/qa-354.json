@@ -1,0 +1,86 @@
+{
+  "run_id": "Grillo-20261228-163111-2fe3",
+  "issue": 354,
+  "title": "Support is reached through Help and has its own page, a greeting and starter questions",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 465,
+  "merged_at": "2026-12-28T17:41:32Z",
+  "merge_commit": "40d4bdb3014d8174b9a835fe3f95d2bfc9a276b9",
+  "seam": "src/renderer/screens/support-agent/",
+  "story": "Support no longer has a chip of its own. Help's 'Ask a question' starts Support for the project the member is in, or opens that project's running one, which then leads back to the page the member just came from. Its first message names the page and ticket. Its page has a back link, the two help pages, a line saying where it was opened from, Grillo's greeting and four questions to start with. Pressing a question sends its words once. Passing a message on is greyed out in the terminal view and on a closed project. If Support cannot start, one error card offers one way forward.",
+  "checks": [
+    {
+      "key": "no-chip-until-asked",
+      "criterion": "No Support entry among the agents until 'Ask a question' is pressed; then Support is first and can be closed",
+      "steps": "Open a project with no agents running and look at the agents row. Open Tickets, open a ticket, press Help, then Ask a question.",
+      "expected": "Before: 'Agents: none running'. After: one Support chip, first, with ×, and the Support page opens."
+    },
+    {
+      "key": "page-contents",
+      "criterion": "The page shows a back link to the origin page, two help-page buttons, 'Opened from <page> · <ticket>' and four starters",
+      "steps": "On the Support page opened from a ticket on Tickets, read the title row and the card above the agent.",
+      "expected": "Title row: '← Tickets', 'How Grillo works', 'Words Grillo uses', 'Close agent'. Card: 'Opened from Tickets · “<ticket title>”', the greeting, then 'Try one:' with What should I do next?, What is still open on my tickets?, Explain the page I was on, Pass a message to another agent."
+    },
+    {
+      "key": "first-message",
+      "criterion": "The first message is /grillo-support plus one line naming the page and ticket",
+      "steps": "Open Support from a ticket on Tickets and look at the start of the agent's terminal or chat.",
+      "expected": "It starts with: /grillo-support Opened from page \"Tickets\", ticket #<number>"
+    },
+    {
+      "key": "starter-sends-once",
+      "criterion": "A starter sends its text as the member's message, once",
+      "steps": "Press 'What should I do next?' once. Then double-click another starter, and hold Enter on a third.",
+      "expected": "Each question reaches the agent exactly once, worded exactly as on the button."
+    },
+    {
+      "key": "terminal-relay-greyed",
+      "criterion": "In the terminal view the note shows, and 'Pass a message to another agent' is greyed out with its reason",
+      "steps": "Start Grillo normally (terminal view) and open Support from Help.",
+      "expected": "A note: 'Here Support can answer questions. Passing a message to another agent needs the chat view. The chat view is turned on with a start-up setting.' The fourth starter is greyed out with 'Passing a message on needs the chat view.'"
+    },
+    {
+      "key": "chat-all-enabled",
+      "criterion": "In the chat view all four starters work",
+      "steps": "Start Grillo with GRILLO_AGENT_RUNTIME=chat, open Support from Help and press 'Pass a message to another agent'.",
+      "expected": "There is no terminal note. All four starters are enabled, and the pressed one shows as your message in the chat."
+    },
+    {
+      "key": "reuse-running-back",
+      "criterion": "Opening Support again reuses the running agent, and its back link leads to the page just left",
+      "steps": "With Support running (opened from Tickets), go to Map, press Help, then Ask a question, then press the back link.",
+      "expected": "No second Support chip and no new start. The back link reads '← Map' and opens Map; 'Opened from' still names Tickets."
+    },
+    {
+      "key": "reuse-while-folder-unavailable",
+      "criterion": "A running Support opens even when the project folder cannot be opened (local changes not on GitHub, or offline)",
+      "steps": "With Support running, make a local change in the project folder that is not on GitHub (or go offline), then press Help and Ask a question from another page.",
+      "expected": "Support's page opens, with no 'could not start' card."
+    },
+    {
+      "key": "per-project",
+      "criterion": "Support is reused only in its own project",
+      "steps": "With Support running in project A, open project B and press Help, then Ask a question. Go back to project A and do it again.",
+      "expected": "B starts its own Support and A's keeps running. Back on A, A's Support opens with no new start."
+    },
+    {
+      "key": "close-and-fresh",
+      "criterion": "Closed Support is gone, and the next Ask starts a fresh one",
+      "steps": "Press Close agent on Support and confirm. Then, on Map, press Help and Ask a question.",
+      "expected": "The Support chip disappears. Then a new Support starts with '← Map' and 'Opened from Map'."
+    },
+    {
+      "key": "closed-project",
+      "criterion": "A closed project shows the closed greeting and starters, with the relay greyed out",
+      "steps": "Open a closed (archived) project, press Help, then Ask a question.",
+      "expected": "The greeting says the project is closed. The starters read What was decided in this project?, Where is the latest PRD?, Explain the page I was on. The fourth is greyed out with 'Closed project: no other agent is running.'"
+    },
+    {
+      "key": "cannot-start",
+      "criterion": "If Support cannot start, one error card with one button and Technical details",
+      "steps": "On a laptop without Claude Code on PATH, press Help, then Ask a question. Then make Claude Code available and press Start it again.",
+      "expected": "One card, 'The support agent could not start.', with one button 'Start it again' and Technical details naming the start line. After the press, one fresh Support starts."
+    }
+  ],
+  "no_qa_reason": null
+}

@@ -1,0 +1,70 @@
+{
+  "run_id": "Grillo-20261228-163111-2fe3",
+  "issue": 354,
+  "title": "Support is reached through Help and has its own page, a greeting and starter questions",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-28T16:31:11Z",
+  "finished_at": "2026-12-28T17:41:40Z",
+  "outcome": "merged",
+  "pr": 465,
+  "summary": "Support has no chip of its own until asked: Help's 'Ask a question' starts Support for the member's project or opens that project's running one (back link to the page just left); its page has a back link, the two help pages, where it was opened from, Grillo's greeting and four starter questions that send their words once; passing a message on is greyed out in the terminal view and on a closed project; a Support that cannot start shows one error card with one way forward.",
+  "agents": [
+    {
+      "name": "dev-354",
+      "model": "opus",
+      "tokens_total": 182693,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-354-r1",
+      "model": "opus",
+      "tokens_total": 229450,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-354-r2",
+      "model": "opus",
+      "tokens_total": 149876,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 2995,
+    "review_seconds": 916,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "The round-1 cross-project fix read the project folder through the store before reuse, so a running Support could show 'could not start' when GitHub was unreachable or the folder had local changes; the confirming review caught it and one more dev round fixed it (merged on green CI with no further review, per the confirming-review exception)."
+  ],
+  "lessons_learned": [
+    "Decide 'is this agent already running for this project' from the agent's own folder, never through a store call that can fetch or refuse."
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/support-agent/support-agent.ts reuse",
+      "what": "A reused Support is not told the new page, so 'Explain the page I was on' still explains the first page.",
+      "why": "Help promises 'It will know you are on <page>'.",
+      "owner": "unowned — next harvest"
+    },
+    {
+      "severity": "medium",
+      "area": "src/renderer/app/agents-row.ts",
+      "what": "With two projects the agents row shows two chips that both read 'Support'; only a hover title names the project.",
+      "why": "A member on project B can open project A's Support and get answers about A's tickets.",
+      "owner": "unowned — next harvest"
+    },
+    {
+      "severity": "medium",
+      "area": "agents-row chip",
+      "what": "A Support agent that could not start shows '✓ Finished' on its chip while its error card shows.",
+      "why": "Same family as a crashed agent's '✓ Finished'; deferred from issues #333, #350, #351.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
