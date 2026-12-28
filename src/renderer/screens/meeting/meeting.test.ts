@@ -2800,6 +2800,13 @@ describe('meeting screen: what is left', () => {
     expect(text(switchBox().querySelector('p'))).toBe(`“Sample ticket 1” keeps its 1 question to answer and stays in this list. ${ACTS_ON_PRESS}`);
     expect(buttonNamed(switchBox(), SWITCH_TO).disabled).toBe(true);
 
+    // Tab from the summary of the folded group passes over its hidden rows and goes on to Cancel.
+    const otherGroup = switchBox().querySelector('.switch-other summary') as HTMLElement;
+    expect((otherGroup.parentElement as HTMLDetailsElement).open).toBe(false);
+    otherGroup.focus();
+    otherGroup.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(buttonNamed(switchBox(), 'Cancel'));
+
     // Picking a row, by click or by the keys that move between rows, only picks it; Escape closes the list and sends nothing.
     await flip(switchChoice('Sample ticket 8'), true);
     switchChoice('Sample ticket 8').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));

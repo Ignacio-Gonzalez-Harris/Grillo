@@ -32,8 +32,22 @@ const FOCUSABLE = [
   '[tabindex]',
 ].join(', ');
 
+/** Inside a folded `<details>` and not its own summary: not shown, so Tab cannot reach it. */
+function isFoldedAway(el: Element): boolean {
+  const fold = el.parentElement?.closest('details:not([open])');
+  if (!fold) return false;
+  const isOwnSummary = el.matches('summary') && el.parentElement === fold;
+  return !isOwnSummary || isFoldedAway(fold);
+}
+
 function canTakeFocus(el: Element): el is HTMLElement {
-  return el instanceof HTMLElement && el.matches(FOCUSABLE) && el.getAttribute('tabindex') !== '-1' && el.closest('[inert], [hidden]') === null;
+  return (
+    el instanceof HTMLElement &&
+    el.matches(FOCUSABLE) &&
+    el.getAttribute('tabindex') !== '-1' &&
+    el.closest('[inert], [hidden]') === null &&
+    !isFoldedAway(el)
+  );
 }
 
 /** The controls inside `root` that Tab reaches, in page order. */
