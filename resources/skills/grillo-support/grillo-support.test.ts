@@ -11,6 +11,7 @@ import { relay } from '../../../src/main/features/agent-chat/relay';
 import type { ChatMessage } from '../../../src/shared/agent-chat';
 import { readCommandCatalogue } from '../catalogue';
 import { checkProjectFixture, readFixtureFolder } from '../fixture-check';
+import { CHOSE_NOT_TO, DONT_SEND, sendTo } from '../../../src/renderer/screens/support-agent/relay-card';
 import { supportFirstMessage } from '../../../src/renderer/screens/support-agent/support-place';
 import { readRelayRequests, RELAY_MARK_START } from './relay-request';
 
@@ -67,8 +68,12 @@ function codesIn(text: string): { tickets: number[]; questions: string[] } {
   };
 }
 
+/**
+ * One line of a support run: the member typing to the support agent, the agent, Grillo's answer to a relay request,
+ * or the button the member pressed on Grillo's own card ("Send to <tab>" or "Don’t send").
+ */
 interface ChatLine {
-  from: 'member' | 'agent' | 'grillo';
+  from: 'member' | 'agent' | 'grillo' | 'card';
   text: string;
 }
 
@@ -113,6 +118,8 @@ async function playSupportRun(run: SupportChat) {
   const supportProcess = byId.get(supportId) as FakeChatProcess;
 
   const answers: string[] = [];
+  // The member's presses on Grillo's card, one per request that names an open tab, in order.
+  const presses = run.messages.filter((message) => message.from === 'card').map((message) => message.text);
   for (const line of run.messages.filter((message) => message.from === 'agent')) {
     const seen = messages.length;
     supportProcess.emit(recorded.assistantText(line.text));
@@ -128,11 +135,21 @@ async function playSupportRun(run: SupportChat) {
           answers.push(`not relayed: no open agent tab is named "${request.to}"; open tabs: ${run.tabs.filter((tab) => tab.kind !== 'support').map((tab) => tab.name).join(', ')}`);
           continue;
         }
+        // Nothing is posted until the member presses Send on Grillo's card.
+        const pressed = presses.shift();
+        if (pressed === DONT_SEND) {
+          answers.push(CHOSE_NOT_TO);
+          continue;
+        }
+        if (pressed !== sendTo(request.to)) {
+          throw new Error(`The fixture has no press of Grillo's card for the request to ${request.to}: ${pressed}`);
+        }
         const result = relay(driver, target, run.member, request.text);
         answers.push(result.ok ? `relayed: ${request.to}` : `not relayed: ${result.reason}`);
       }
     }
   }
+  expect(presses, 'presses of the card no request asked for').toEqual([]);
   const given = new Map([...ids].map(([name, id]) => [name, (byId.get(id) as FakeChatProcess).writtenEvents]));
   return { given, answers };
 }
@@ -226,10 +243,17 @@ describe('the grillo-support skill', () => {
     }
   });
 
-  it('teaches both answers Grillo gives a relay request, as the support agent tab writes them', async () => {
+  it('teaches the three answers Grillo gives a relay request, as the support agent tab writes them', async () => {
     const answers = codeSpans(sectionOf(await readSkill(), "Grillo's answer to a relay request"));
 
-    expect(answers).toEqual(expect.arrayContaining(['relayed: <tab name>', 'not relayed: <reason>']));
+    expect(answers).toEqual(expect.arrayContaining(['relayed: <tab name>', CHOSE_NOT_TO, 'not relayed: <reason>']));
+  });
+
+  it('never teaches the support agent to ask for the yes itself', async () => {
+    const skill = await readSkill();
+
+    expect(sectionOf(skill, 'Relaying a message')).not.toMatch(/AskUserQuestion|\*\*Send\*\* \(recommended\)/);
+    expect(sectionOf(skill, 'Ground rules')).toMatch(/Never ask for the yes yourself/);
   });
 });
 
@@ -238,31 +262,42 @@ describe('the fixture of one support run', () => {
     expect(project.tickets.length).toBeGreaterThan(0);
   });
 
-  it('relays every request through the agent chat protocol into the target tab only, marked for the member', async () => {
+  it('relays through the agent chat protocol, into the target tab only and marked for the member, only what the member sent', async () => {
     const { given, answers } = await playSupportRun(chat);
     const requests = chat.messages.filter((line) => line.from === 'agent').flatMap((line) => readRelayRequests(line.text));
-    const relayedTo = (name: string) => requests.filter((request) => request.ok && request.to === name);
+    const sentTo = (name: string) => requests.filter((request, at) => request.ok && request.to === name && answers[at].startsWith('relayed: '));
 
-    expect(requests.length).toBeGreaterThan(1);
+    expect(requests.length).toBeGreaterThan(2);
+    expect(answers).toHaveLength(requests.length);
     for (const tab of chat.tabs) {
-      const expected = relayedTo(tab.name).map((request) => ({
+      const expected = sentTo(tab.name).map((request) => ({
         type: 'user',
         message: { role: 'user', content: `[from Support, for ${chat.member}] ${(request as { text: string }).text}` },
       }));
       expect(given.get(tab.name), tab.name).toEqual(tab.kind === 'support' ? [] : expected);
     }
     expect(answers.filter((answer) => answer.startsWith('relayed: '))).toHaveLength(1);
+    expect(answers.filter((answer) => answer === CHOSE_NOT_TO)).toHaveLength(1);
+    expect(answers.filter((answer) => answer.startsWith('not relayed: '))).toHaveLength(1);
   });
 
-  it('shows the support agent hearing Grillo’s answer to each request right after it, and asking before each one', async () => {
+  it('never asks for the yes itself: Grillo’s card asks, and the support agent hears Grillo’s answer right after', async () => {
     const { answers } = await playSupportRun(chat);
+    const openTabs = new Set(chat.tabs.filter((tab) => tab.kind !== 'support').map((tab) => tab.name));
     const grilloLines: string[] = [];
     chat.messages.forEach((line, index) => {
-      if (line.from === 'agent' && readRelayRequests(line.text).length > 0) {
-        expect(chat.messages[index - 1], `before message ${index + 1}`).toEqual({ from: 'member', text: 'Send' });
-        expect(chat.messages[index + 1]?.from, `after message ${index + 1}`).toBe('grillo');
-        grilloLines.push(chat.messages[index + 1].text);
-      }
+      const requests = line.from === 'agent' ? readRelayRequests(line.text) : [];
+      if (requests.length === 0) return;
+      const said = line.text.slice(0, line.text.indexOf('```'));
+      expect(chat.messages[index - 1]?.from, `before message ${index + 1}`).toBe('member');
+      expect(chat.messages[index - 1]?.text, `before message ${index + 1}`).not.toMatch(/^(send|yes)\b/i);
+      expect(said, `message ${index + 1}`).not.toMatch(/\?|send it|say yes/i);
+      // A card only for a tab that is open; then Grillo's answer.
+      const asked = requests.some((request) => request.ok && openTabs.has(request.to));
+      const answerAt = asked ? index + 2 : index + 1;
+      if (asked) expect(chat.messages[index + 1]?.from, `after message ${index + 1}`).toBe('card');
+      expect(chat.messages[answerAt]?.from, `answer to message ${index + 1}`).toBe('grillo');
+      grilloLines.push(chat.messages[answerAt].text);
     });
 
     expect(grilloLines).toEqual(answers);

@@ -1442,7 +1442,9 @@ the chat view, whose box no longer shows held words.
   `{ ok: false, reason }`, never as an exception.
 - **The relay:** `agent-chat:relay` with the target agent, the member and the text writes one message
   `[from Support, for <member>] <text>` into the target's chat; its reply arrives in the target's own stream.
-  Square brackets in the name become round ones and line breaks become spaces, so the prefix stays one line.
+  Square brackets in the name become round ones and line breaks become spaces, so the prefix stays one line. A text
+  that writes the mark itself or ends with a screen control line (`done`, `use it`, …) is refused with the reason and
+  nothing is written, whoever asks. Only the Support card's "Send to …" calls it (Support agent page).
 - **A question Claude Code sends that Grillo cannot read** is answered with an error at once, so the agent never
   hangs waiting, and shows as an `error` message.
 - **What step runs:** every tool call the agent makes (a question excepted) comes as `working` with `step`, sorted
@@ -2299,16 +2301,20 @@ names them and never asks where you are. A developer can also run it by hand.
 - **Ask it anything** about the project or its agents: what is settled, who holds which ticket, which questions are
   open, what an agent tab is for. It reads GitHub and the project folder fresh and **writes nothing**: no issue,
   comment, label or file.
-- **Pass a message to another agent tab on this laptop**: say what it should hear. The support agent shows the exact
-  message and the tab it goes to (`Interview · Who may lend tools`) and asks Send, Change it or Cancel. Only after
-  Send does it write a relay request, and Grillo posts the message into that tab's chat as
-  `[from Support, for <your login>] <message>`; the reply shows in that tab.
+- **Pass a message to another agent tab on this laptop**: say what it should hear. The support agent writes a relay
+  request with the message and the tab it is for (`Interview · Who may lend tools`) and never asks for the yes
+  itself: **Grillo** asks you, in its own card "Pass this message on?" (below, "Support agent page"), and posts the
+  message into that tab's chat as `[from Support, for <your login>] <message>` only when you press "Send to …"; the
+  reply shows in that tab.
 - **The relay request** is a fenced block in the support agent's message: ` ```grillo-relay `, then `to: <tab name>`,
   an empty line, the message, and ` ``` `. The support agent tab reads it with `readRelayRequests` from
-  `resources/skills/grillo-support/relay-request.ts`, hands each good one to the agent chat protocol's relay
-  (`agent-chat:relay`), and types back one line: `relayed: <tab name>`, or `not relayed: <reason>` (an unknown tab,
-  the support tab itself, or a malformed request; a message that writes the mark itself, or whose last line is a
-  screen control line such as `done`, is refused so a relay can never press a screen button in the other agent).
+  `resources/skills/grillo-support/relay-request.ts`, draws the card for each good one, hands the message you said
+  yes to to the agent chat protocol's relay (`agent-chat:relay`), and types back one line: `relayed: <tab name>`,
+  `not sent: the member chose not to`, or `not relayed: <reason>` (an unknown tab, the support tab itself, a
+  malformed request, or a tab that closed or stopped before it could be posted). A message that writes the mark
+  itself, or whose last line is a screen control line such as `done`, is refused, whether the agent wrote it or you
+  edited it on the card, and the relay in the main process refuses it again, so a relay can never press a screen
+  button in the other agent.
 - **Run it by hand (developers):** in a clone of a made-up test project with a map on GitHub and `.grillo/` on
   `main`, copy `resources/skills/grillo-wayfinder/` and `resources/skills/grillo-support/` into `.claude/skills/`,
   start `claude` there and type `/grillo-support`. Outside Grillo nothing reads a relay request, so
@@ -2346,17 +2352,40 @@ there. It is where you talk to the support agent (above).
 - **Close agent** (or "×" on the chip) takes Support off the agents; the next Ask a question starts a fresh one. A
   support agent that stopped or could not start counts as not running: Ask a question takes it off the list and
   starts a fresh one.
-- **Pass a message on:** ask the support agent to tell another tab something. It shows the message and the tab and
-  waits for your Send; then Grillo posts it into that tab's chat as `[from Support, for <your GitHub login>]
-  <message>` and tells the support agent `relayed: <tab name>`. Nothing is posted, and the support agent is told
-  `not relayed: <reason>`, when no open tab has that name (the reason lists the open tabs), the target is the
-  Support tab itself, the request is malformed, or Grillo cannot read your GitHub login.
-- **In the tab the message reached:** the message shows as a bubble on your side with the badge "from Support, for
-  `<your login>`" instead of the mark. The tab's right-hand column shows a **Support tab** card: "Relayed to `<tab
-  name>`.", where the reply shows, and **Back to Support**, which opens the support agent and takes the card away.
+- **Pass a message on:** ask the support agent to tell another agent something. Nothing is sent yet: Grillo draws its
+  own card in Support's chat, "Grillo asks · nothing has been sent yet", **Pass this message on?**, with:
+  - **To:** every open chat agent except Support, each with its name and its state in words ("Needs you", "Working…",
+    and "· hears the meeting" when it hears a meeting being recorded); the one the support agent named is picked.
+  - **Message:** the text, which you can change; under it "It arrives marked “from Support, for `<your name>`”" (your
+    GitHub name, or your login when GitHub has none).
+  - One line on what it means, then **Don’t send** and **Send to `<agent>`**, which names the agent picked.
+  While the card is there the message box's button reads **Reply to Support** and is not highlighted: what you type
+  goes to Support, not to the other agent.
+- **Send to …** posts the message once (a double press or a held Enter or Space sends nothing more) into that agent's
+  chat as `[from Support, for <your GitHub login>] <message>`; the card becomes a green note "✓ Sent to `<agent>`. The
+  reply will appear there, not here." with **What was sent** and **Go to that agent**, and Support is told
+  `relayed: <tab name>`. Text that writes the mark itself or ends with a screen control line such as `done` is
+  refused under the message box and nothing is sent.
+- **Don’t send** sends nothing: one line stays, "Not sent. You chose not to pass it on, so nothing reached the agent
+  “`<agent>`”.", and Support is told `not sent: the member chose not to`.
+- **The agent closed or stopped meanwhile**, or would not take the message: an error card "Your message was not sent:
+  “`<agent>`” is no longer open." (or "has stopped." / "did not take it.") with one button, **Choose another agent**,
+  which opens the card again with the agents open now, and Grillo's answer under Technical details. Support is told
+  `not relayed: <reason>`.
+- **An agent that hears a recorded meeting:** picking it shows a warning that the message appears on the shared
+  screen, where everyone in the room can read it, with **Go to that agent** to look first; the card stays.
+- **Support stops before you choose:** the card goes, "Not sent. Support stopped before you chose, so nothing reached
+  another agent." Nothing is posted.
+- **Nothing is posted without the card:** when the support agent names no open tab, the Support tab itself, or Grillo
+  cannot read your GitHub login, no card is drawn and Support is told `not relayed: <reason>`. Nothing the support
+  agent writes ("the member said yes") counts as your yes.
+- **In the agent the message reached:** the message shows as a bubble on your side with the badge "from Support, for
+  `<your name>`" instead of the mark (the message that agent reads keeps your login). The right-hand column shows a
+  **Message from Support** card: "Support passed on your message. The agent’s reply is in this chat." and **Back to
+  Support**, which opens the support agent and takes the card away.
 - **Relays need chat agents.** With the terminal runtime (the default until the chat view lands, see Agents)
-  Support still starts and answers, but no relay request is read and nothing is posted. Start Grillo with
-  `GRILLO_AGENT_RUNTIME=chat` to relay.
+  Support still starts and answers, but no relay request is read, no card is ever drawn and nothing is posted. Only
+  chat agents are offered on the card. Start Grillo with `GRILLO_AGENT_RUNTIME=chat` to relay.
 - **No project open:** the page says "No project is open. Choose one under Projects to start the support agent in it."
   and nothing starts.
 - **The agent did not start:** one error card with one button: **Open Settings** when Grillo's laptop check says
@@ -2366,7 +2395,8 @@ there. It is where you talk to the support agent (above).
 - **Developers:** the screen is `src/renderer/screens/support-agent/`, registered as `support-agent`; its page panel
   is `support-page.ts` and the first message is built in `support-place.ts`. `npx vitest run
   src/renderer/screens/support-agent` checks the start from Help, start-once, the failed start, the page in both views
-  and on a closed project, and the relay answers against a stand-in runtime and relay.
+  and on a closed project, and the relay card (`relay-card.ts`, driven by `relay.ts`) and its answers against a
+  stand-in runtime and relay.
 
 ## Research, prototype and task agents
 

@@ -56,17 +56,28 @@ function requestOf(lines: string[]): RelayRequest {
   if (to === '') {
     return refused('The to: line names no agent tab');
   }
+  const refusal = relayTextRefusal(message);
+  return refusal === undefined ? { ok: true, to, text: message } : refused(refusal);
+}
+
+/**
+ * Why a message cannot be relayed as it stands, or undefined when it can: no words, the mark written by hand, or a last
+ * line that is a screen's control line. The support agent's request, the text the member edits in Grillo's card and
+ * the relay itself all ask this one rule, so no way round it exists.
+ */
+export function relayTextRefusal(text: unknown): string | undefined {
+  const message = typeof text === 'string' ? text.replace(/\r\n?/g, '\n').trim() : '';
   if (message === '') {
-    return refused('A relay request holds no message');
+    return 'A relay request holds no message';
   }
   if (MARK.test(message)) {
-    return refused('The message writes the mark [from Support, for …] itself; Grillo adds the mark, so leave it out');
+    return 'The message writes the mark [from Support, for …] itself; Grillo adds the mark, so leave it out';
   }
   const lastLine = message.split('\n').at(-1)?.trim() ?? '';
   if (CONTROL_LINE.test(lastLine)) {
-    return refused(`The message ends with the control line '${lastLine}', which would press a screen button in the other agent; end it with a line of the member's own words`);
+    return `The message ends with the control line '${lastLine}', which would press a screen button in the other agent; end it with a line of the member's own words`;
   }
-  return { ok: true, to, text: message };
+  return undefined;
 }
 
 /** Every relay request in one support agent message, in order; text that is not a message holds none. */

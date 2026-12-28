@@ -843,6 +843,25 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect([beforeAnyMessage, whileAsking, afterAnswer, view.sendButton().textContent]).toEqual(['Send', 'Send', 'Stop', 'Send']);
   });
 
+  it("shows the member's name in a relayed message's badge while the message the agent reads keeps the login", async () => {
+    const view = await app();
+    view.ipc.handle('tools:identity', () => ({ ok: true as const, identity: { login: 'member-example', name: 'Sample Member', email: null } }));
+    const { id, process } = await view.startAgent('grilling', 'Sample ticket 3');
+
+    await view.grillo.invoke('agent-chat:relay', { targetAgentId: id, member: 'member-example', text: 'Please ask about the sample edge case.' });
+    await view.grillo.invoke('agent-chat:relay', { targetAgentId: id, member: 'someone-else', text: 'A sample for another member.' });
+    await flush();
+
+    expect([...view.chat().querySelectorAll('.msgs .bubble .who .badge.info')].map((badge) => badge.textContent)).toEqual([
+      'from Support, for Sample Member',
+      'from Support, for someone-else',
+    ]);
+    expect(view.messagesTo(process).slice(-2)).toEqual([
+      '[from Support, for member-example] Please ask about the sample edge case.',
+      '[from Support, for someone-else] A sample for another member.',
+    ]);
+  });
+
   it('shows a card another folder placed in the conversation in order, and Send reads its label until the card is gone', async () => {
     const view = await app();
     const { id, process } = await view.startAgent('support', 'Sample help');
@@ -859,14 +878,17 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     await flush();
     const order = [...(view.chat().querySelector('.msgs')?.children ?? [])].map((node) => node.textContent);
     const withCard = view.sendButton().textContent;
+    const primaryWithCard = view.sendButton().classList.contains('primary');
     placed.remove();
     placed.remove();
 
     expect(order.findIndex((text) => text?.includes('before the card'))).toBeLessThan(order.indexOf('A made-up card of Grillo’s own'));
     expect(order.indexOf('A made-up card of Grillo’s own')).toBeLessThan(order.findIndex((text) => text?.includes('after the card')));
     expect(withCard).toBe('Reply to Support');
+    expect(primaryWithCard).toBe(false);
     expect(view.chat().querySelector('.sample-card')).toBeNull();
     expect(view.sendButton().textContent).toBe('Send');
+    expect(view.sendButton().classList.contains('primary')).toBe(true);
   });
 
   it('turns a message it cannot read, or an error the agent reports, into an error note and carries on', async () => {

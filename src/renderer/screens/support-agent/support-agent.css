@@ -13,6 +13,18 @@
 .support-agent .greeting { margin: 0; }
 .support-agent .support-start .small:empty { display: none; }
 
+/* ---------- "Pass this message on?": Grillo's own card in the chat (states relay, sent, not-sent, relay-live-meeting) ---------- */
+/* An accent edge sets it apart from what an agent wrote. */
+.support-agent .relay-card { border-color: var(--color-accent); border-left: var(--focus-ring-width) solid var(--color-accent); }
+.support-agent .relay-card h4, .support-agent .relay-card p { margin: 0; }
+.support-agent .relay-card h4 { font-size: var(--font-size-l); }
+.support-agent .relay-card textarea { min-height: var(--size-textarea-min); }
+.support-agent .field { display: grid; gap: var(--space-1); font-weight: var(--font-weight-strong); color: var(--color-text); }
+.support-agent details > summary { cursor: pointer; font-weight: var(--font-weight-strong); }
+.support-agent details[open] > summary { margin-bottom: var(--space-2); }
+.support-agent .relay-holder .note.stack { display: grid; gap: var(--space-3); }
+.support-agent .sent-text { overflow-wrap: anywhere; white-space: pre-wrap; }
+
 /* ---------- Notes ---------- */
 .support-agent .note { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-accent-soft); }
 .support-agent .note p { margin: 0; }
