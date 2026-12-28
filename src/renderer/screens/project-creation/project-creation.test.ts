@@ -139,7 +139,7 @@ describe('project creation: a new repository', () => {
       { login: 'ben-example', role: '', domains: [] },
     ]);
     expect(await store.listSources(project)).toEqual([
-      { code: 'S1', kind: 'pasted-text', who: 'Ada Example', when: NOW.toISOString(), where: 'the idea, given when the project was created', text: IDEA },
+      { code: 'S1', kind: 'pasted-text', who: 'Ada Example', when: NOW.toISOString(), where: 'the idea, given when the project was created', recordedBy: 'ada-example', text: IDEA },
     ]);
     expect(starts).toEqual([
       {

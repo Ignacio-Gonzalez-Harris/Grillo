@@ -53,13 +53,11 @@ async function project(): Promise<MemoryStore> {
 async function withSources(): Promise<MemoryStore> {
   const store = await project();
   await store.createSource(PROJECT, meeting(SESSION_ONE, '2026-10-24T09:20:00.000Z', 'A week, then it goes back on the wall.'));
-  await store.createSource(PROJECT, {
-    kind: 'own-time-answer',
-    who: 'Ada Example, product',
-    when: '2026-10-25T10:00:00.000Z',
-    where: 'Grillo, own-time form on ticket #7',
-    text: '[//]: # (grillo:answer-from: ada-example)\n\nUp to 2 hours before.',
-  });
+  // An agent left a hidden line in the source file it wrote; Grillo itself refuses to save such a text.
+  store.writeSourceFile(
+    PROJECT,
+    'kind: own-time-answer\nwho: Ada Example, product\nwhen: 2026-10-25T10:00:00.000Z\nwhere: Grillo, own-time form on ticket #7\n\n[//]: # (grillo:answer-from: ada-example)\n\nUp to 2 hours before.',
+  );
   await store.createSource(PROJECT, meeting(SESSION_ONE, '2026-10-24T09:40:00.000Z', 'The big ladder stays a week too.'));
   await store.createSource(PROJECT, meeting(SESSION_TWO, '2026-10-26T14:12:00.000Z', 'The shed keeper checks the broken tools every Saturday.'));
   await store.createSource(PROJECT, { kind: 'pasted-text', who: 'Clinic manager', when: '2026-10-23T08:00:00.000Z', where: 'email to Ada', text: 'We lose about six slots a week.' });
