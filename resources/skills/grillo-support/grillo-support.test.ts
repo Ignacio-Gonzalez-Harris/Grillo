@@ -369,6 +369,29 @@ describe('the fixture of a greeting, started from Help', () => {
   });
 });
 
+const answerRun = JSON.parse(await readFile(join(SKILL_FOLDER, 'fixtures', 'support-answer.json'), 'utf8')) as { member: string; question: string; answer: string };
+
+describe('the fixture of an answer about a ticket', () => {
+  it('names each ticket by its title with its number beside it, the one it is about first and with the member', () => {
+    const { tickets } = codesIn(answerRun.answer);
+
+    expect(tickets.length).toBeGreaterThan(1);
+    for (const number of tickets) {
+      const ticket = project.tickets.find((candidate) => candidate.number === number);
+      expect(ticket, `#${number}`).toBeDefined();
+      expect(answerRun.answer).toContain(`"${ticket?.title}" (#${number})`);
+    }
+    expect(project.tickets.find((ticket) => ticket.number === tickets[0])?.assignee).toBe(answerRun.member);
+  });
+
+  it('ends with the line the skill teaches: Support does not save answers', async () => {
+    const taught = /```text\n(.+)\n```/.exec(sectionOf(await readSkill(), 'Answering the member'))?.[1];
+
+    expect(taught).toBe("I don't save answers. To answer this, open the ticket.");
+    expect(answerRun.answer.trimEnd().split('\n').at(-1)).toBe(taught);
+  });
+});
+
 /** The made-up values the protocol's placeholders take; a placeholder missing here fails the test file. */
 const PLACEHOLDER_VALUES: Record<string, string> = {
   '<logins>': 'ada-example, ben-example',

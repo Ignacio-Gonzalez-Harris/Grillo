@@ -1,7 +1,8 @@
 /*
  * The Support screen and the support agent's page panel, ported from the UX prototype's screen-support-agent-tab
- * (docs/ux/prototypes/grillo/index.html: states first-open, terminal, cannot-start and closed-project). The prototype's
- * helper classes they need, kept under .support-agent so no other screen is touched. Every colour, spacing, radius and
+ * (docs/ux/prototypes/grillo/index.html: states first-open, terminal, cannot-start, closed-project and answering). The
+ * prototype's helper classes they need, kept under .support-agent so no other screen is touched; the row under an answer
+ * about a ticket sits in the chat view's bubble, under a class only Support's answers carry. Every colour, spacing, radius and
  * size comes from theme/tokens.css; the quick-reply row and the reason line are the theme's own.
  */
 .support-agent { display: grid; gap: var(--space-3); align-content: start; }
@@ -24,6 +25,9 @@
 .support-agent details[open] > summary { margin-bottom: var(--space-2); }
 .support-agent .relay-holder .note.stack { display: grid; gap: var(--space-3); }
 .support-agent .sent-text { overflow-wrap: anywhere; white-space: pre-wrap; }
+
+/* ---------- An answer about a ticket (state answering): "Open …" and "Answer it now" under the text ---------- */
+.chat-view .bubble > .ticket-about { display: grid; gap: var(--space-2); justify-items: start; margin-top: var(--space-2); }
 
 /* ---------- Notes ---------- */
 .support-agent .note { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-accent-soft); }
