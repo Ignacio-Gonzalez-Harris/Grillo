@@ -70,7 +70,8 @@ Members borrow at the shed: they hold their garden key card to the reader.
 **Header lines.** Each is `<name>: <value>` in this order, every line present even when its value is empty (nothing
 after `<name>:`). A value is one line: a line break inside it is written as a space. Moments are ISO 8601 in UTC with
 milliseconds (`2026-10-24T09:15:00.000Z`). The first empty line ends the header lines; everything after it is the
-text, kept exactly as written.
+text, kept exactly as written, except the `recorded-by` line and the empty line after it (below): they are never part
+of the text, so leave them out wherever you copy, quote or compare a source's text.
 
 **The `recorded-by` line** says who recorded the source, apart from `who:`, who said or wrote it. Write it in every
 source you write: `[//]: # (grillo:recorded-by: <login>)`, where `<login>` is the GitHub login of the member this agent

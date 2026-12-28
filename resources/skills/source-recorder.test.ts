@@ -35,6 +35,8 @@ const WRITERS: SourceWriter[] = [
   { skill: 'grillo-prototype', before: 'before', after: ['after-prototype'], recorder: 'ada-example' },
   { skill: 'grillo-research', before: 'before', after: ['after-research'], recorder: 'ada-example' },
   { skill: 'grillo-task', before: 'before', after: ['after-task-close', 'after-task-release'], recorder: 'ben-example' },
+  // S8 holds Ada's words from the PRD feedback chat; S1 to S7 were written before the run.
+  { skill: 'grillo-prd', before: null, older: ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7'], after: ['after-feedback'], recorder: 'ada-example' },
   // S1 is the idea, saved before the line was kept; S4 is a GitHub comment picked up by Ben's agent.
   { skill: 'grillo-wayfinder', before: null, older: ['S1'], after: ['after-first-answers'], recorder: { S2: 'ada-example', S3: 'ada-example', S4: 'ben-example' } },
 ];

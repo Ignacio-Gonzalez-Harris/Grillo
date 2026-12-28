@@ -286,7 +286,8 @@ Every answer follows `.claude/skills/grillo-wayfinder/references/record-answer.m
    For the whole room the line is `[//]: # (grillo:answer-from:)`. Only logins of members go in it; any other word
    on the control line is a value you cannot use.
 5. **`record:` only: the discussion comment**, right after the answer: the same `question:` and `sources:`, the
-   session file in `session:`, and the same talk as the source, word for word.
+   session file in `session:`, and the same talk as the source, word for word. The source's `recorded-by` line and
+   the empty line after it are not talk: never copy them into the discussion.
 
    ```
    <!-- grillo:discussion -->
