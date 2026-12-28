@@ -1,13 +1,15 @@
 /*
  * The chat view, ported from the UX prototype (docs/ux/prototypes/grillo/index.html, screen-chat-view: `.chat`,
- * `.chat-head`, `.msgs`, `.bubble`, `.options`, `.opt`, `.msgbox`, `.terminal`, `.note`, `code`). Every value comes
- * from theme/tokens.css. The card fills the agent tab's body; the messages, and the raw stream when shown, scroll.
+ * `.chat-head`, `.msgs`, `.bubble`, `.options`, `.opt`, `.msgbox`, `.tech-log`, `.tech-text`, `.note`, `code`). Every
+ * value comes from theme/tokens.css. The chat card fills the agent tab's body and its messages scroll; the technical
+ * log, when shown, sits under it, as tall as a terminal at most, and scrolls.
  */
 /* An element the view hides stays hidden whatever display a class gives it (`.row` is flex). */
 .chat-view [hidden] { display: none; }
-.chat-view { display: grid; gap: var(--space-3); grid-template-rows: auto minmax(0, 1fr) auto auto; min-height: 0; }
-.chat-view.show-terminal { grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr) auto auto; }
+.chat-view { display: grid; gap: var(--space-3); grid-template-rows: minmax(var(--size-terminal-min), 1fr) auto; min-height: 0; }
+.chat-view .chat { display: grid; gap: var(--space-3); grid-template-rows: auto minmax(0, 1fr) auto auto; min-height: 0; }
 .chat-view .chat-head { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.chat-view .row > .fill, .chat-view .chat-head > .fill { flex: 1; min-width: 0; }
 .chat-view .strong { font-weight: var(--font-weight-strong); }
 .chat-view .msgs { display: grid; gap: var(--space-3); align-content: start; min-height: 0; overflow-y: auto; }
 .chat-view .bubble { justify-self: start; margin-right: var(--space-7); padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-glass-fill-strong); border: var(--border-width) solid var(--color-glass-border); box-shadow: 0 var(--border-width) var(--space-2) var(--color-glass-shadow); }
@@ -27,14 +29,9 @@
 .chat-view code { font-family: var(--font-family-mono); font-size: var(--font-size-s); background: var(--color-disabled-fill); padding: var(--space-0) var(--space-1); border-radius: var(--radius-s); overflow-wrap: anywhere; }
 .chat-view .note { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-accent-soft); }
 .chat-view .note.err { background: var(--color-danger-soft); }
-.chat-view .terminal { background: var(--color-terminal-bg); color: var(--color-terminal-text); font-family: var(--font-family-mono); font-size: var(--font-size-s); padding: var(--space-4); border-radius: var(--radius-m); min-height: 0; white-space: pre-wrap; overflow: auto; overflow-wrap: anywhere; margin: 0; }
-.chat-view .terminal .t-muted { color: var(--color-terminal-muted); }
-.chat-view .terminal .t-hl { color: var(--color-terminal-highlight); }
-.chat-view .terminal .t-prompt { color: var(--color-terminal-prompt); }
-.chat-view .terminal .t-ok { color: var(--color-terminal-success); }
-.chat-view .msgbox { display: flex; gap: var(--space-2); align-items: center; }
-.chat-view .msgbox input { flex: 1; min-width: 0; }
-.chat-view > p { margin: 0; }
+.chat-view .chat > p, .chat-view .tech-log p, .chat-view .tech-log h4 { margin: 0; }
+/* Technical log: plain text, as tall as a terminal at most, then it scrolls. */
+.chat-view .tech-text { font-family: var(--font-family-mono); font-size: var(--font-size-s); background: var(--color-disabled-fill); padding: var(--space-3); border-radius: var(--radius-s); white-space: pre-wrap; overflow-wrap: anywhere; max-height: var(--size-terminal-min); overflow-y: auto; margin: 0; }
 
 @media (max-width: 760px) {
   .chat-view .bubble { margin-right: var(--space-5); }

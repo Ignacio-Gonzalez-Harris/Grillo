@@ -29,8 +29,21 @@ import { FakeTerminalView } from '../../components/terminal/fake-terminal-view';
 import { CLOSE_AGENT, createAgentTabs, START_AGAIN, STOPPED_HAPPENED, type AgentTabs } from '../agent-tab/agent-tabs';
 import { registerTabPanels } from '../agent-tab/tab-panels';
 import { terminalPanel } from '../agent-tab/terminal-panel';
+import { placeChatCard } from './chat-cards';
 import { createChatLog, MAX_RAW_LINES } from './chat-log';
-import { chatViewPanel, RAW_STREAM_HEADER, STOPPED_STEP, USE_IT_SENDS_THE_BOX } from './chat-panel';
+import {
+  chatViewPanel,
+  CLOSE_AGENT_ASKS,
+  COPY_LOG,
+  MORE_FOR_AGENT,
+  SHOW_TECHNICAL_LOG,
+  STOPPED_STEP,
+  TECHNICAL_LOG_LINE,
+  USE_IT_SENDS_THE_BOX,
+  WAITS_FOR_ANSWER,
+  WAITS_FOR_MESSAGE,
+  WAITS_FOR_PERMISSION,
+} from './chat-panel';
 
 // Made-up project, member, tickets and speech only.
 const PROJECT = 'example-org/chat-view-demo';
@@ -127,7 +140,7 @@ async function app(choice: AgentRuntimeChoice = 'chat') {
 
   const content = () => root.querySelector('main') as HTMLElement;
   const chat = () => content().querySelector<HTMLElement>('.chat-view') as HTMLElement;
-  const box = () => chat().querySelector<HTMLInputElement>('.msgbox input') as HTMLInputElement;
+  const box = () => chat().querySelector<HTMLTextAreaElement>('.msgbox textarea') as HTMLTextAreaElement;
   const sendButton = () => chat().querySelector<HTMLButtonElement>('.msgbox button') as HTMLButtonElement;
   const buttonNamed = (name: string) =>
     [...chat().querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.startsWith(name)) as HTMLButtonElement;
@@ -147,6 +160,21 @@ async function app(choice: AgentRuntimeChoice = 'chat') {
     tab: (id: string) => root.querySelector<HTMLElement>(`nav [data-agent-id="${id}"]`),
     /** Whether the agent's chip says it needs the member, in words. */
     needsYou: (id: string) => root.querySelector<HTMLElement>(`nav [data-agent-id="${id}"] .agent-chip-state`)?.textContent === 'Needs you',
+    /** The head's state pill, its tone and its sentence. */
+    head: () => {
+      const pill = chat().querySelector('.chat-head [role="status"] .badge');
+      return {
+        state: pill?.textContent,
+        tone: [...(pill?.classList ?? [])].filter((name) => name !== 'badge'),
+        sentence: chat().querySelector('.chat-head [role="status"] .muted')?.textContent,
+      };
+    },
+    /** The "⋯" button of the head. */
+    more: () => chat().querySelector<HTMLButtonElement>(`.chat-head button[aria-label="${MORE_FOR_AGENT}"]`) as HTMLButtonElement,
+    /** The open menu's choices, in order. */
+    menuItems: () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')],
+    /** The technical log panel. */
+    techLog: () => chat().querySelector<HTMLElement>('.tech-log') as HTMLElement,
     /** The Use it line under the box, while it shows. */
     hint: () => {
       const hint = hintOf(chat());
@@ -170,8 +198,16 @@ async function app(choice: AgentRuntimeChoice = 'chat') {
   };
 }
 
+/**
+ * The agent answers what the session wrote to it and its turn ends, as Claude Code does: no step runs, so the button
+ * under the box is Send again, not Stop.
+ */
+function endTurn(process: FakeChatProcess): void {
+  process.emit(recorded.result('Sample turn end'));
+}
+
 let shell: Shell | undefined;
-const hintOf = (chat: HTMLElement) => chat.querySelector<HTMLElement>('.chat-hint');
+const hintOf =(chat: HTMLElement) => chat.querySelector<HTMLElement>('.chat-hint');
 
 afterEach(() => {
   shell?.dispose();
@@ -182,7 +218,7 @@ afterEach(() => {
 });
 
 describe('chat view: the body of every chat agent tab (prototype screen-chat-view)', () => {
-  it('shows the conversation as bubbles from the first message on, and Send writes one chat message', async () => {
+  it('shows the conversation as bubbles, the start-up line in the technical log, and Send writes one chat message', async () => {
     const view = await app();
     const { process } = await view.startAgent('grilling', 'Sample ticket 4', '/grillo-answer 4');
 
@@ -192,14 +228,17 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     await flush();
 
     const head = view.chat().querySelector('.chat-head')?.textContent;
-    expect(head).toContain('Grilling agent');
-    expect(head).toContain('Sample ticket 4');
+    expect(head).toContain('Interview agent');
+    expect(head).not.toContain('Sample ticket 4');
     expect(view.chat().querySelector('.msgs')?.getAttribute('role')).toBe('log');
     expect(view.bubbles()).toEqual([
-      { me: true, text: expect.stringContaining('/grillo-answer 4') },
       { me: false, text: expect.stringContaining('Sample question 4.1: a made-up question.') },
       { me: true, text: expect.stringContaining('Sample option A, for a sample reason.') },
     ]);
+    // The start-up line is the first line of the technical log, as Grillo wrote it into Claude Code.
+    expect(view.chat().querySelector('.tech-text .raw-line')?.textContent).toBe(
+      JSON.stringify({ type: 'user', message: { role: 'user', content: '/grillo-answer 4' } }),
+    );
     expect(view.writtenAfterStart(process).at(-1)).toEqual({
       type: 'user',
       message: { role: 'user', content: 'Sample option A, for a sample reason.' },
@@ -227,13 +266,68 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(mine.querySelector('.chat-text')?.textContent).toBe('A sample remark');
   });
 
-  it("names a generic agent in the head by the name its tab was given, which is the whole tab name", async () => {
+  it.each([
+    ['grilling', undefined, 'Interview agent'],
+    ['generic', 'filing', 'Filing agent'],
+    ['generic', 'open', 'Agent'],
+    ['support', undefined, 'Support'],
+    ['research', undefined, 'Research agent'],
+  ] as const)('names a %s agent (%s) in the head by its kind in the new words, %s, and leaves the ticket to the page title', async (kind, purpose, words) => {
     const view = await app();
-    await view.startAgent('generic', 'Sample customer email');
+    const id = await view.grillo.invoke('agents:start', { kind, folder: FOLDER, firstMessage: '', title: agentTitle(kind, 'Sample ticket 5'), purpose });
+    await flush();
+    shell?.navigate('agent-tab', { agentId: id });
+    await flush();
 
-    const head = view.chat().querySelector('.chat-head')?.textContent;
-    expect(head).toContain('Generic agent');
-    expect(head).toContain('· Sample customer email');
+    const head = view.chat().querySelector('.chat-head');
+    expect(head?.querySelector('.strong')?.textContent).toBe(words);
+    expect(head?.textContent).not.toMatch(/Grilling agent|Generic agent|Sample ticket 5/);
+    expect(document.querySelectorAll('.page-head .page-title h3')).toHaveLength(1);
+    expect(document.querySelector('.page-head .page-title h3')?.textContent).toContain('Sample ticket 5');
+  });
+
+  it("says the agent's state in words with its tone and one sentence, as true as the agent list and its messages", async () => {
+    const view = await app();
+    const { id, process } = await view.startAgent('generic', 'Sample customer email', 'Sample start');
+
+    process.emit(recorded.init, recorded.toolUse('t-1', 'Read', { file_path: 'sample.md' }));
+    await flush();
+    const working = view.head();
+    process.emit(recorded.questionRequest);
+    await flush();
+    const question = view.head();
+    view.buttonNamed('Blue').click();
+    await flush();
+    process.emit(recorded.permissionRequest);
+    await flush();
+    const permission = view.head();
+    view.buttonNamed('Deny').click();
+    process.emit(recorded.result('Sample turn end'));
+    await flush();
+    const message = view.head();
+    process.emit(recorded.usage('rejected', 1_800_000_000));
+    await flush();
+    const paused = view.head();
+
+    expect(working).toEqual({ state: 'Working…', tone: ['busy'], sentence: 'Reading the tickets and files of this project.' });
+    expect(question).toEqual({ state: 'Needs you', tone: ['warn'], sentence: WAITS_FOR_ANSWER });
+    expect(permission).toEqual({ state: 'Needs you', tone: ['warn'], sentence: WAITS_FOR_PERMISSION });
+    expect(message).toEqual({ state: 'Needs you', tone: ['warn'], sentence: WAITS_FOR_MESSAGE });
+    // A paused agent reads as paused, never as working.
+    expect(paused.state).toBe('Paused');
+    expect(await view.grillo.invoke('agents:list', undefined)).toEqual([expect.objectContaining({ id, state: 'paused' })]);
+  });
+
+  it('says Finished with its tone once the agent has said it is done', async () => {
+    const view = await app();
+    const { id } = await view.startAgent('task', 'Sample export');
+
+    view.ipc.send('agents:list-changed', [
+      { id, kind: 'task', title: agentTitle('task', 'Sample export'), folder: FOLDER, waiting: true, state: 'finished', runtime: 'chat' },
+    ]);
+    await flush();
+
+    expect(view.head()).toEqual({ state: 'Finished', tone: ['ok'], sentence: 'It says it is done. Close it, or write to it to go on.' });
   });
 
   it('answers a clickable-options question with one click on an option', async () => {
@@ -479,32 +573,179 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(shown).toContain("Error: made-up option '--sample' is not known\nSee claude --help.");
   });
 
-  it('shows the raw event stream, read-only, under the chat while "Show terminal" is on', async () => {
+  it('shows the technical log from the "⋯" menu, under the message box, read-only and as plain text, and Copy log copies it', async () => {
+    const writeText = vi.fn(async () => undefined);
+    vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue({ writeText } as unknown as Clipboard);
     const view = await app();
     const { process } = await view.startAgent('grilling', 'Sample ticket 4');
-    const prompt = JSON.stringify({ type: 'user', message: { role: 'user', content: '/grillo-answer 4' } });
-    process.emit(recorded.init, prompt, recorded.toolResult, recorded.questionRequest);
-    const terminal = () => view.chat().querySelector<HTMLElement>('pre.terminal') as HTMLElement;
-    const toggle = [...view.chat().querySelectorAll<HTMLLabelElement>('.chat-head label.switch')].find((label) =>
-      label.textContent?.includes('Show terminal'),
-    );
-    expect(terminal().hidden).toBe(true);
+    const markup = JSON.stringify({ type: 'sample', text: '<b>made-up</b><img src=x>' });
+    process.emit(recorded.init, recorded.toolResult, recorded.questionRequest, markup);
+    expect(view.techLog().hidden).toBe(true);
 
-    toggle?.querySelector('input')?.click();
+    view.more().click();
+    view.menuItems().find((item) => item.textContent === SHOW_TECHNICAL_LOG)?.click();
+    const logText = view.techLog().querySelector('pre.tech-text') as HTMLElement;
+    view.buttonNamed(COPY_LOG).click();
+    await flush();
 
-    expect(terminal().hidden).toBe(false);
-    expect(terminal().getAttribute('aria-label')).toBe('Raw event stream');
-    expect(terminal().textContent).toContain(RAW_STREAM_HEADER);
-    expect(terminal().textContent).toContain(recorded.init);
-    expect(terminal().textContent).toContain(recorded.questionRequest);
-    expect(terminal().querySelector('input, textarea')).toBeNull();
-    const toneOf = (line: string) =>
-      [...terminal().querySelectorAll('.raw-line')].find((node) => node.textContent === line)?.className;
-    expect([prompt, recorded.toolResult, recorded.questionRequest].map(toneOf)).toEqual([
-      'raw-line t-prompt',
-      'raw-line t-ok',
-      'raw-line t-hl',
+    expect(view.techLog().hidden).toBe(false);
+    // Under the message box, never between the messages and the box.
+    const [chatCard, below] = [...view.chat().children];
+    expect(chatCard.contains(view.box())).toBe(true);
+    expect(below).toBe(view.techLog());
+    expect(view.techLog().textContent).toContain(TECHNICAL_LOG_LINE);
+    expect(logText.getAttribute('aria-label')).toBe('Technical log, read-only');
+    expect(document.activeElement).toBe(logText);
+    expect(view.techLog().querySelector('input, textarea, [contenteditable]')).toBeNull();
+    const lines = [recorded.init, recorded.toolResult, recorded.questionRequest, markup];
+    expect([...logText.querySelectorAll('.raw-line')].map((line) => line.textContent)).toEqual(lines);
+    expect(logText.querySelector('b, img')).toBeNull();
+    expect(writeText).toHaveBeenCalledWith(lines.join('\n'));
+
+    view.buttonNamed('Close').click();
+    expect(view.techLog().hidden).toBe(true);
+    expect(document.activeElement).toBe(view.more());
+  });
+
+  it('opens the "⋯" menu with the keyboard, closes it on Escape with focus back on its button, and holds nothing about how agents are shown', async () => {
+    const view = await app();
+    await view.startAgent('grilling', 'Sample ticket 4');
+
+    view.more().focus();
+    // A button opens on Enter or Space as on a click.
+    view.more().click();
+    const opened = { focus: document.activeElement?.textContent, expanded: view.more().getAttribute('aria-expanded') };
+    const labels = view.menuItems().map((item) => item.textContent);
+    (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    const moved = document.activeElement?.textContent;
+    (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+    expect(opened).toEqual({ focus: SHOW_TECHNICAL_LOG, expanded: 'true' });
+    expect(labels).toEqual([SHOW_TECHNICAL_LOG, CLOSE_AGENT_ASKS]);
+    expect(labels.join(' ')).not.toMatch(/terminal|chat view|Settings|shown/i);
+    expect(moved).toBe(CLOSE_AGENT_ASKS);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(view.more());
+    expect(view.more().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('asks in "Close agent…" of the menu the same question as the page\'s "Close agent"', async () => {
+    const view = await app();
+    const { id } = await view.startAgent('task', 'Sample export', 'Sample start');
+    const askedBox = () => {
+      const box = document.querySelector('.modal[role="dialog"]');
+      return { text: box?.textContent, buttons: [...(box?.querySelectorAll('button') ?? [])].map((one) => one.textContent) };
+    };
+    const keepItOpen = () => [...document.querySelectorAll<HTMLButtonElement>('.modal[role="dialog"] button')].find((one) => one.textContent === 'Keep it open')?.click();
+
+    [...document.querySelectorAll<HTMLButtonElement>('.page-head .page-title .actions button')].find((one) => one.textContent === CLOSE_AGENT)?.click();
+    const fromPage = askedBox();
+    keepItOpen();
+    view.more().click();
+    view.menuItems().find((item) => item.textContent === CLOSE_AGENT_ASKS)?.click();
+    const fromMenu = askedBox();
+    keepItOpen();
+    await flush();
+
+    expect(fromPage.text).toContain('This agent is still working.');
+    expect(fromMenu).toEqual(fromPage);
+    expect(view.tab(id)).not.toBeNull();
+  });
+
+  it('reads Stop while a step runs and nothing waits, sends one stop for a double press, and only through agents:interrupt', async () => {
+    const view = await app();
+    const { id, process } = await view.startAgent('task', 'Sample export', 'Sample start');
+    const interrupts = vi.spyOn(view.grillo, 'invoke');
+    process.emit(recorded.init, recorded.toolUse('t-1', 'Read', { file_path: 'sample.md' }));
+    await flush();
+    const whileWorking = view.sendButton().textContent;
+
+    view.sendButton().click();
+    view.sendButton().click();
+    await flush();
+    const written = view.writtenAfterStart(process).filter((event) => (event as { type: string }).type === 'control_request') as Array<{
+      request_id: string;
+      request: { subtype: string };
+    }>;
+    process.emit(recorded.interruptAnswer(written[0].request_id), recorded.interruptedResult);
+    await flush();
+
+    expect(whileWorking).toBe('Stop');
+    expect(interrupts.mock.calls.filter(([channel]) => channel === 'agents:interrupt')).toEqual([['agents:interrupt', { id }]]);
+    expect(written.map((event) => event.request.subtype)).toEqual(['interrupt']);
+    // Nothing but the start-up line and the stop request reached Claude Code: no key, no message.
+    expect(view.writtenAfterStart(process)).toEqual([
+      { type: 'user', message: { role: 'user', content: 'Sample start' } },
+      expect.objectContaining({ type: 'control_request', request: { subtype: 'interrupt' } }),
     ]);
+    expect(view.sendButton().textContent).toBe('Send');
+    expect(view.chat().querySelector('.msgs')?.textContent).toContain(STOPPED_STEP);
+  });
+
+  it('says why a refused stop did nothing under the box, and lets the member press Stop again', async () => {
+    const view = await app();
+    const { process } = await view.startAgent('task', 'Sample export', 'Sample start');
+    const invoke = view.grillo.invoke.bind(view.grillo);
+    const asked: string[] = [];
+    vi.spyOn(view.grillo, 'invoke').mockImplementation(((channel: string, request: unknown) => {
+      if (channel !== 'agents:interrupt') return invoke(channel as never, request as never);
+      asked.push(channel);
+      return Promise.resolve({ ok: false, reason: 'A made-up reason the step was not stopped.' });
+    }) as typeof view.grillo.invoke);
+    process.emit(recorded.init);
+    await flush();
+
+    view.sendButton().click();
+    await flush();
+    const said = view.chat().querySelector('.terminal-box [role="status"]')?.textContent;
+    view.sendButton().click();
+    await flush();
+
+    expect(said).toBe('A made-up reason the step was not stopped.');
+    expect(asked).toHaveLength(2);
+  });
+
+  it('reads Send, not Stop, while a question waits, before the first message and once the turn ends', async () => {
+    const view = await app();
+    const { process } = await view.startAgent('task', 'Sample export');
+    const beforeAnyMessage = view.sendButton().textContent;
+
+    process.emit(recorded.init, recorded.questionRequest);
+    await flush();
+    const whileAsking = view.sendButton().textContent;
+    view.buttonNamed('Blue').click();
+    await flush();
+    const afterAnswer = view.sendButton().textContent;
+    process.emit(recorded.result('Sample turn end'));
+    await flush();
+
+    expect([beforeAnyMessage, whileAsking, afterAnswer, view.sendButton().textContent]).toEqual(['Send', 'Send', 'Stop', 'Send']);
+  });
+
+  it('shows a card another folder placed in the conversation in order, and Send reads its label until the card is gone', async () => {
+    const view = await app();
+    const { id, process } = await view.startAgent('support', 'Sample help');
+    process.emit(recorded.assistantText('Sample answer before the card.'));
+    process.emit(recorded.result('Sample turn end'));
+    await flush();
+
+    const card = document.createElement('div');
+    card.className = 'sample-card';
+    card.textContent = 'A made-up card of Grillo’s own';
+    const placed = placeChatCard(id, { el: card, sendLabel: 'Reply to Support' });
+    process.emit(recorded.assistantText('Sample answer after the card.'));
+    process.emit(recorded.result('Sample turn end'));
+    await flush();
+    const order = [...(view.chat().querySelector('.msgs')?.children ?? [])].map((node) => node.textContent);
+    const withCard = view.sendButton().textContent;
+    placed.remove();
+    placed.remove();
+
+    expect(order.findIndex((text) => text?.includes('before the card'))).toBeLessThan(order.indexOf('A made-up card of Grillo’s own'));
+    expect(order.indexOf('A made-up card of Grillo’s own')).toBeLessThan(order.findIndex((text) => text?.includes('after the card')));
+    expect(withCard).toBe('Reply to Support');
+    expect(view.chat().querySelector('.sample-card')).toBeNull();
+    expect(view.sendButton().textContent).toBe('Send');
   });
 
   it('turns a message it cannot read, or an error the agent reports, into an error note and carries on', async () => {
@@ -579,6 +820,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     await view.host.setChannel(id, false);
     await view.host.endSession();
     await flush();
+    endTurn(process);
 
     view.box().value = 'Sample note';
     view.sendButton().click();
@@ -619,6 +861,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     await view.host.recordAnswer(id, []);
     await flush();
     const afterUseIt = sent();
+    endTurn(process);
     view.sendButton().click();
     await flush();
     await hear(3);
@@ -641,6 +884,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     await flush();
     view.bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(0) });
     await flush();
+    endTurn(process);
 
     view.box().value = `${view.box().value} Please note this.`;
     view.sendButton().click();
@@ -764,7 +1008,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(view.box().value).toBe('');
   });
 
-  it('keeps what it hides hidden under the real stylesheets: the channel badge, the raw terminal and the Use it line', async () => {
+  it('keeps what it hides hidden under the real stylesheets: the technical log and the Use it line; the channel badge has gone', async () => {
     for (const sheet of [GLASS_CSS, CHAT_VIEW_CSS]) {
       const style = document.createElement('style');
       style.textContent = readFileSync(sheet, 'utf8');
@@ -774,7 +1018,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     const { id } = await view.startAgent('grilling', 'Sample ticket 3');
     const display = (selector: string) =>
       getComputedStyle(view.chat().querySelector(selector) as HTMLElement).display;
-    const closed = ['.chat-channel', 'pre.terminal', '.chat-hint'].map(display);
+    const closed = ['.tech-log', '.chat-hint'].map(display);
 
     // An agent is turned on to hear a meeting only while it is recorded.
     await view.host.startSession(PROJECT);
@@ -784,9 +1028,13 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     // The session channels announce a change after each call; the test called the host directly, so it announces.
     view.ipc.send('session:changed', null);
     await flush();
+    view.more().click();
+    view.menuItems().find((item) => item.textContent === SHOW_TECHNICAL_LOG)?.click();
 
-    expect(closed).toEqual(['none', 'none', 'none']);
-    expect(display('.chat-channel')).toBe('flex');
+    expect(closed).toEqual(['none', 'none']);
+    expect(display('.tech-log')).toBe('grid');
+    // "Hears the meeting" sits in the page's status row, not in the chat head.
+    expect(view.chat().querySelector('.chat-head')?.textContent).not.toMatch(/Hears the meeting|Channel/);
   });
 
   it('keeps only the newest raw lines in the shown terminal, as in its replay', async () => {
@@ -795,7 +1043,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
 
     process.emit(...Array.from({ length: MAX_RAW_LINES + 1 }, (_, line) => JSON.stringify({ type: 'sample', line })));
 
-    const lines = [...view.chat().querySelectorAll('pre.terminal .raw-line')].map((line) => line.textContent);
+    const lines = [...view.chat().querySelectorAll('pre.tech-text .raw-line')].map((line) => line.textContent);
     expect(lines).toHaveLength(MAX_RAW_LINES);
     expect(lines[0]).toBe(JSON.stringify({ type: 'sample', line: 1 }));
     expect(lines.at(-1)).toBe(JSON.stringify({ type: 'sample', line: MAX_RAW_LINES }));

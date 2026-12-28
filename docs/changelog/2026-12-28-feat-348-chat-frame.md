@@ -1,0 +1,1 @@
+Chat view frame: the head says the agent's kind and state in words, a "⋯" menu holds the technical log and Close agent…, and Send reads Stop while a step runs, so a chat agent can be followed and stopped without the terminal.

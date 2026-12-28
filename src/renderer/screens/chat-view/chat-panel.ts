@@ -1,8 +1,10 @@
 /**
  * The chat view (prototype `screen-chat-view`; PRD section 4.6 item 1, 4.5 item 5): the body of every chat agent's
- * tab. Message bubbles, clickable answer buttons, permission prompts with Allow and Deny, a message box with Send,
- * and a "Show terminal" switch that reveals the agent's raw event stream underneath, read-only (a chat agent has no
- * terminal). A terminal agent's tab (`GRILLO_AGENT_RUNTIME=terminal`) keeps the built-in terminal body.
+ * tab. A head with the agent's kind, its state in words and one sentence, and a "⋯" menu; message bubbles,
+ * clickable answer buttons, permission prompts with Allow and Deny; the message box of the terminal view, whose Send
+ * reads Stop while a step runs; and, opened from the menu, the technical log under it: the agent's raw event stream,
+ * read-only (a chat agent has no terminal). A terminal agent's tab (`GRILLO_AGENT_RUNTIME=terminal`) keeps the
+ * built-in terminal body.
  *
  * Everything goes through the agent chat protocol's channels (`agent-chat:*`) with the tab's id, which the chat
  * agent shares. While the session holds live transcript words for an agent that hears the meeting, the box shows
@@ -10,23 +12,44 @@
  */
 import './chat-view.css';
 import { readRelayMark, type ChatActionResult, type ChatAnswer, type ChatMessage, type ChatQuestionItem } from '../../../shared/agent-chat';
-import type { AgentInfo } from '../../../shared/agents';
+import type { AgentAsks, AgentInfo, AgentState } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import { createSessionClient } from '../../../shared/session-ipc';
-import { badge, button, toggle } from '../../theme/components';
+import { interruptAgent } from '../../components/terminal/agent-terminal';
+import { kindWords, STATE_WORDS } from '../../components/terminal/status-line';
+import { BOX_PLACEHOLDER, createTypeBox } from '../../components/terminal/type-box';
+import { badge, button, iconButton } from '../../theme/components';
+import { copyButton } from '../../theme/copy-button';
+import { openMenu, popoverHost } from '../../theme/overlays';
 import { terminalPanel } from '../agent-tab/terminal-panel';
 import type { MountedPanel, TabPanel, TabPanelContext } from '../agent-tab/tab-panels';
 import { el } from '../own-time/view';
+import { followChatCards, sendLabelOf } from './chat-cards';
 import { appChatLog, MAX_RAW_LINES, type ChatLog } from './chat-log';
 
 /** Above the built-in terminal (priority 0), so every chat agent's tab shows the chat view. */
 export const CHAT_VIEW_PRIORITY = 10;
-export const RAW_STREAM_HEADER = 'Raw event stream · Claude Code in machine-readable mode · read-only';
 export const USE_IT_SENDS_THE_BOX =
   "Use it sends what the message box shows, your edits included, as one message; the agent distils the answer and keeps the whole talk as the question's discussion.";
 /** The line a turn the member stopped ends with, in place of an error: the stop was theirs. */
 export const STOPPED_STEP = 'You stopped this step. Write to the agent to go on.';
-const BOX_PLACEHOLDER = 'Write to the agent…';
+/** The "⋯" menu (prototype screen-chat-view, state agent-menu). */
+export const MORE_FOR_AGENT = 'More for this agent';
+export const SHOW_TECHNICAL_LOG = 'Show technical log';
+export const HIDE_TECHNICAL_LOG = 'Hide technical log';
+export const CLOSE_AGENT_ASKS = 'Close agent…';
+/** The technical log (prototype screen-chat-view, state technical-log). */
+export const TECHNICAL_LOG = 'Technical log';
+export const TECHNICAL_LOG_LINE =
+  'For troubleshooting. You never need to read this. It shows what goes between Grillo and Claude Code (the program the agent runs in); nothing can be typed here.';
+export const COPY_LOG = 'Copy log';
+const CLOSE_LOG = 'Close';
+/** The head's sentence while the agent waits for the member, by what it waits for. */
+export const WAITS_FOR_ANSWER = 'Choose an answer to its question.';
+export const WAITS_FOR_PERMISSION = 'It asks your permission for one step.';
+export const WAITS_FOR_MESSAGE = 'It waits for your message: write it below.';
+/** The support agent's kind in words (prototype screen-support-agent-tab). */
+const SUPPORT = 'Support';
 const OWN_ANSWER_PLACEHOLDER = 'Type your own answer, then Send…';
 const SOMETHING_ELSE = 'Something else';
 const SOMETHING_ELSE_HINT = 'Type your own answer in the message box.';
@@ -36,8 +59,12 @@ const PERMISSION_WITHDRAWN = 'The agent withdrew this request.';
 /** The separator of several picks for one question, as Claude Code's own question prompt joins them. */
 const PICK_SEPARATOR = ', ';
 const LINE_BREAKS = /\r?\n/g;
-/** Raw event types the terminal colours, as the prototype does; a `user` line is coloured by `userTone`. */
-const RAW_TONES: Readonly<Record<string, string>> = { control_request: 't-hl' };
+/** The messages after which the agent's turn runs on: Grillo wrote to it, or it said something. */
+const TURN_RUNS: ReadonlySet<ChatMessage['type']> = new Set(['user', 'init', 'assistant', 'working']);
+/** The messages that end the agent's turn. */
+const TURN_ENDS: ReadonlySet<ChatMessage['type']> = new Set(['result', 'failed']);
+/** The messages after which the agent no longer runs the step it said it was on. */
+const STEP_ENDS: ReadonlySet<ChatMessage['type']> = new Set(['user', 'question', 'permission', 'interrupted', 'result']);
 
 export interface ChatViewOptions {
   /** The chat log the view reads from; the app's own, started with the shell, by default. */
@@ -50,20 +77,22 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** "Grilling agent" for a grilling agent. */
+/** The agent's kind in the words on screen (decision record for the UX redesign, section 1): "Interview agent". */
 function agentName(agent: AgentInfo): string {
-  return `${agent.kind.charAt(0).toUpperCase()}${agent.kind.slice(1)} agent`;
+  return agent.kind === 'support' ? SUPPORT : kindWords(agent);
 }
 
-/**
- * What the head shows beside the agent's name: the ticket part of a tab name "<Kind> · <ticket>", if it has one, or
- * a generic agent's whole tab name, which is only the name the person gave it.
- */
-function ticketOf({ kind, title }: AgentInfo): string | undefined {
-  if (kind === 'generic') return title;
-  const at = title.indexOf(' · ');
-  return at >= 0 ? title.slice(at + ' · '.length) : undefined;
+/** What the conversation is named for a screen reader: "Conversation with the interview agent". */
+function conversationName(name: string): string {
+  return `Conversation with ${name === SUPPORT ? name : `the ${name.toLowerCase()}`}`;
 }
+
+/** The line Grillo wrote into Claude Code's input for a message, as the technical log shows it. */
+function writtenLine(text: string): string {
+  return JSON.stringify({ type: 'user', message: { role: 'user', content: text } });
+}
+
+let mountCount = 0;
 
 function errorNote(text: string): HTMLElement {
   return el('p', 'note err small', [text]);
@@ -77,21 +106,6 @@ function toolSummary(input: Record<string, unknown>): string {
   return JSON.stringify(input);
 }
 
-/** A prompt written into the agent is plain text; a tool's result comes back as a list of content blocks. */
-function userTone(event: { message?: { content?: unknown } }): string {
-  return typeof event.message?.content === 'string' ? 't-prompt' : 't-ok';
-}
-
-function rawTone(line: string): string | undefined {
-  try {
-    const event = JSON.parse(line) as { type?: unknown; message?: { content?: unknown } } | null;
-    if (event?.type === 'user') return userTone(event);
-    return typeof event?.type === 'string' ? RAW_TONES[event.type] : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 /** Asks main and turns a rejected call into a refusal, so every action has one way to fail. */
 async function act(call: () => Promise<ChatActionResult>): Promise<ChatActionResult> {
   try {
@@ -101,49 +115,145 @@ async function act(call: () => Promise<ChatActionResult>): Promise<ChatActionRes
   }
 }
 
-function mountChatView(root: HTMLElement, { agent, grillo }: TabPanelContext, log: ChatLog): MountedPanel {
+function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelContext, log: ChatLog): MountedPanel {
   const name = agentName(agent);
-  const ticket = ticketOf(agent);
   const stops: Unsubscribe[] = [];
-  let disposed = false;
+  mountCount += 1;
+  const logTitleId = `chat-log-title-${mountCount}`;
 
-  // The head: the agent's name, its ticket, the "Hears the meeting" badge while the agent hears the meeting, and the switch.
-  const channelBadge = el('span', 'row chat-channel', [badge('Hears the meeting', 'ok'), el('span', 'small muted', ['· receiving the transcript live'])]);
-  channelBadge.hidden = true;
-  const { root: terminalSwitch, input: terminalToggle } = toggle('Show terminal', {
-    onChange: (on) => {
-      terminal.hidden = !on;
-      card.classList.toggle('show-terminal', on);
-      if (on) terminal.scrollTop = terminal.scrollHeight;
-    },
-  });
-  terminalSwitch.classList.add('small');
-  const head = el('div', 'chat-head', [
-    el('span', 'strong', [name]),
-    ...(ticket ? [el('span', 'small muted', [`· ${ticket}`])] : []),
-    channelBadge,
-    el('span', 'spacer'),
-    terminalSwitch,
-  ]);
+  // The head: the agent's kind, its state in words with one sentence, and the "⋯" menu.
+  const statePill = el('span', 'chat-state');
+  const stateSentence = el('span', 'muted');
+  const status = el('span', 'row fill', [el('span', 'strong', [name]), statePill, stateSentence]);
+  status.setAttribute('role', 'status');
+  const more = iconButton('⋯', { name: MORE_FOR_AGENT, small: true, onClick: () => openAgentMenu() });
+  const head = el('div', 'chat-head', [status, popoverHost(more, 'menu')]);
 
   const msgs = el('div', 'msgs');
   msgs.setAttribute('role', 'log');
-  msgs.setAttribute('aria-label', `Chat with the ${name.toLowerCase()}`);
+  msgs.setAttribute('aria-label', conversationName(name));
 
-  const terminal = el('pre', 'terminal', [el('span', 't-muted', [RAW_STREAM_HEADER]), '\n']);
-  terminal.setAttribute('aria-label', 'Raw event stream');
-  terminal.hidden = true;
-
-  const input = el('input', '');
-  input.type = 'text';
-  input.placeholder = BOX_PLACEHOLDER;
-  input.setAttribute('aria-label', 'Write to the agent');
-  const send = button('Send', { variant: 'primary', onClick: () => void sendBox() });
+  // The message box of the terminal view: Send, or Stop while a step runs.
+  const typeBox = createTypeBox({ onSend: (value) => void sendBox(value), onStop: () => void stopStep() });
+  const { input, action: send } = typeBox;
   const hint = el('p', 'chat-hint small muted', [USE_IT_SENDS_THE_BOX]);
   hint.hidden = true;
 
-  const card = el('div', 'card chat chat-view', [head, msgs, terminal, el('div', 'msgbox', [input, send]), hint]);
-  root.append(card);
+  // The technical log: under the message box, read-only, plain text.
+  const logText = el('pre', 'tech-text');
+  logText.tabIndex = 0;
+  logText.setAttribute('aria-label', `${TECHNICAL_LOG}, read-only`);
+  const logTitle = el('h4', 'fill', [TECHNICAL_LOG]);
+  logTitle.id = logTitleId;
+  const copyLog = copyButton(COPY_LOG, () => rawLines.map((line) => line.textContent ?? '').join('\n'));
+  const technicalLog = el('div', 'card stack tech-log', [
+    el('div', 'row', [logTitle, copyLog.root, button(CLOSE_LOG, { small: true, onClick: () => showLog(false) })]),
+    el('p', 'muted', [TECHNICAL_LOG_LINE]),
+    logText,
+  ]);
+  technicalLog.setAttribute('role', 'region');
+  technicalLog.setAttribute('aria-labelledby', logTitleId);
+  technicalLog.hidden = true;
+
+  root.append(el('div', 'chat-view', [el('div', 'card chat', [head, msgs, typeBox.el, hint]), technicalLog]));
+
+  const logShown = (): boolean => technicalLog.hidden !== true;
+
+  function showLog(on: boolean): void {
+    const focusWasInside = technicalLog.contains(document.activeElement);
+    technicalLog.hidden = !on;
+    if (on) {
+      logText.scrollTop = logText.scrollHeight;
+      logText.focus();
+    } else if (focusWasInside) more.focus();
+  }
+
+  function openAgentMenu(): void {
+    openMenu(more, {
+      name: MORE_FOR_AGENT,
+      align: 'right',
+      items: [
+        { label: logShown() ? HIDE_TECHNICAL_LOG : SHOW_TECHNICAL_LOG, onSelect: () => showLog(!logShown()) },
+        ...(shell.closeAgent ? [{ label: CLOSE_AGENT_ASKS, danger: true, onSelect: () => shell.closeAgent?.(agent.id) }] : []),
+      ],
+    });
+  }
+
+  // What the head and the button follow: the agent's state from the agent list, and its turn from its messages.
+  let state: AgentState = agent.state ?? 'working';
+  let asks: AgentAsks | undefined = agent.asks;
+  /** Whether the agent's turn runs: Grillo wrote to it or it spoke, and the turn has not ended since. */
+  let turnRunning = false;
+  /** The questions and permissions waiting for the member, newest last, by what they are. */
+  const openAsks = new Map<string, 'question' | 'permission'>();
+  /** What the step the agent runs now does, in its `working` message's words. */
+  let stepSentence: string | undefined;
+  /** Stop was pressed and the agent has not stopped yet: a second press, or a held key, sends nothing more. */
+  let stopAsked = false;
+  let drawnHead = '';
+
+  function headSentence(): string {
+    if (state === 'working') return stepSentence ?? STATE_WORDS.working.sentence;
+    if (state !== 'needs-you') return (STATE_WORDS[state] ?? STATE_WORDS.working).sentence;
+    if (asks !== 'choice') return WAITS_FOR_MESSAGE;
+    return [...openAsks.values()].at(-1) === 'permission' ? WAITS_FOR_PERMISSION : WAITS_FOR_ANSWER;
+  }
+
+  function drawHead(): void {
+    const { words, tone } = STATE_WORDS[state] ?? STATE_WORDS.working;
+    const sentence = headSentence();
+    // Drawn only when it changes, so a screen reader hears each state once.
+    const key = JSON.stringify([words, sentence]);
+    if (key === drawnHead) return;
+    drawnHead = key;
+    statePill.replaceChildren(badge(words, tone));
+    stateSentence.textContent = sentence;
+  }
+
+  /** Stop while a step runs and nothing waits for the member; otherwise Send, under the label a card asks for. */
+  function drawBox(): void {
+    const stepRuns = state === 'working' && turnRunning;
+    if (!stepRuns) stopAsked = false;
+    typeBox.setSendLabel(sendLabelOf(agent.id));
+    typeBox.setWorking(stepRuns);
+    // While the held words' Use it is the main action, Send is not.
+    send.classList.toggle('primary', !stepRuns && hint.hidden === true);
+  }
+
+  function draw(): void {
+    drawHead();
+    drawBox();
+  }
+
+  /** Moves the turn, the open requests and the step on by one message. */
+  function track(message: ChatMessage): void {
+    if (TURN_RUNS.has(message.type)) turnRunning = true;
+    else if (TURN_ENDS.has(message.type)) turnRunning = false;
+    if (message.type === 'question' || message.type === 'permission') openAsks.set(message.id, message.type);
+    else if (message.type === 'answered' || message.type === 'cancelled') openAsks.delete(message.id);
+    else if (message.type === 'user' || message.type === 'assistant' || message.type === 'init') openAsks.clear();
+    if (message.type === 'working') stepSentence = message.sentence;
+    else if (STEP_ENDS.has(message.type)) stepSentence = undefined;
+  }
+
+  async function stopStep(): Promise<void> {
+    if (stopAsked) return;
+    stopAsked = true;
+    const refused = await interruptAgent(grillo, agent.id);
+    if (refused !== undefined) stopAsked = false;
+    typeBox.say(refused ?? '');
+  }
+
+  stops.push(
+    shell.onAgentTabs((list) => {
+      const now = list.find((each) => each?.id === agent.id);
+      if (now === undefined) return;
+      state = now.state ?? 'working';
+      asks = now.asks;
+      draw();
+    }),
+  );
+  draw();
 
   function show(node: HTMLElement): void {
     msgs.append(node);
@@ -352,24 +462,57 @@ function mountChatView(root: HTMLElement, { agent, grillo }: TabPanelContext, lo
   /** The raw lines on screen, oldest first, trimmed to the log's cap so a long run never grows the tab. */
   const rawLines: HTMLElement[] = [];
   function addRaw(line: string): void {
-    const node = el('span', ['raw-line', rawTone(line)].filter(Boolean).join(' '), [line]);
-    terminal.append(node, '\n');
+    // Plain text: whatever the line holds is shown as it is, never read as markup.
+    const node = el('span', 'raw-line', [line]);
+    logText.append(node, '\n');
     rawLines.push(node);
     if (rawLines.length > MAX_RAW_LINES) {
       const oldest = rawLines.shift();
       oldest?.nextSibling?.remove();
       oldest?.remove();
     }
-    if (!terminal.hidden) terminal.scrollTop = terminal.scrollHeight;
+    if (logShown()) logText.scrollTop = logText.scrollHeight;
+  }
+
+  /**
+   * The start-up line: the message Grillo wrote into the agent when it started it, which is the first one the log holds
+   * when the view first reads it (the member can write only once the view is there). It goes to the technical log, not
+   * into the conversation.
+   */
+  let replaying = true;
+  let firstMessage = true;
+  function isStartUpLine(message: ChatMessage): message is Extract<ChatMessage, { type: 'user' }> {
+    const first = firstMessage;
+    firstMessage = false;
+    return replaying && first && message.type === 'user' && readRelayMark(message.text) === undefined;
   }
 
   stops.push(
     log.follow(agent.id, {
       message: (message) => {
-        const node = render(message);
-        if (node) show(node);
+        track(message);
+        if (isStartUpLine(message)) addRaw(writtenLine(message.text));
+        else {
+          const node = render(message);
+          if (node) show(node);
+        }
+        draw();
       },
       raw: addRaw,
+    }),
+  );
+  replaying = false;
+
+  stops.push(
+    followChatCards(agent.id, {
+      added: (card) => {
+        show(card.el);
+        drawBox();
+      },
+      removed: (card) => {
+        card.el.remove();
+        drawBox();
+      },
     }),
   );
 
@@ -387,7 +530,7 @@ function mountChatView(root: HTMLElement, { agent, grillo }: TabPanelContext, lo
   function setShownHeld(words: string): void {
     shownHeld = words;
     hint.hidden = words === '' || !hasUseIt;
-    send.classList.toggle('primary', hint.hidden);
+    drawBox();
   }
 
   function hold(words: string): void {
@@ -422,16 +565,6 @@ function mountChatView(root: HTMLElement, { agent, grillo }: TabPanelContext, lo
   );
 
   const session = createSessionClient(grillo);
-  function showChannel(): void {
-    session.channels().then(
-      (open) => {
-        if (!disposed) channelBadge.hidden = !open.includes(agent.id);
-      },
-      () => undefined,
-    );
-  }
-  stops.push(grillo.on('session:changed', showChannel));
-  showChannel();
 
   /** On a grilling tab the session keeps the box as the member edits it, so Use it sends what the box shows. */
   function reportEdit(): void {
@@ -460,13 +593,14 @@ function mountChatView(root: HTMLElement, { agent, grillo }: TabPanelContext, lo
     }
   }
 
-  async function sendBox(): Promise<void> {
-    const value = input.value;
-    if (value.trim() === '') return;
+  /** Sends what the box held; the box has already emptied, so words spoken meanwhile land in an empty box. */
+  async function sendBox(value: string): Promise<void> {
+    if (value.trim() === '') {
+      input.value = value;
+      return;
+    }
     const target = ownAnswer;
     const shown = shownHeld;
-    // The box empties at once: words spoken while the message is on its way land in an empty box.
-    input.value = '';
     setShownHeld('');
     send.disabled = true;
     // An answer made from held words takes them: the meeting's Use it must not send them again.
@@ -493,17 +627,10 @@ function mountChatView(root: HTMLElement, { agent, grillo }: TabPanelContext, lo
     }
   }
 
-  input.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !event.isComposing) {
-      event.preventDefault();
-      void sendBox();
-    }
-  });
-
   return {
     shown() {
       msgs.scrollTop = msgs.scrollHeight;
-      if (terminalToggle.checked) terminal.scrollTop = terminal.scrollHeight;
+      if (logShown()) logText.scrollTop = logText.scrollHeight;
       input.focus();
     },
     setInput(value) {
@@ -512,7 +639,6 @@ function mountChatView(root: HTMLElement, { agent, grillo }: TabPanelContext, lo
     },
     endNote: () => failure,
     dispose() {
-      disposed = true;
       stops.forEach((stop) => stop());
       log.forget(agent.id);
     },

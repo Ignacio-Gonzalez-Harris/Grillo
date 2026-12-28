@@ -1251,12 +1251,26 @@ The body of every chat agent's tab (opt-in: `GRILLO_AGENT_RUNTIME=chat`, see Age
 answering, the generic agent, the support agent and every launched agent then all show their agent as a chat. Every
 label is in English.
 
-- **The head** names the agent ("Grilling agent · Sample ticket 4"), shows "Hears the meeting · receiving the
-  transcript live" while the agent hears the meeting, and carries the **Show terminal** switch.
+- **The head** holds only the agent's kind in the new words ("Interview agent", "Filing agent", "Agent",
+  "Support", "Research agent", …; never "Grilling agent" or "Generic agent"), its state in words with its tone
+  ("Working…", "Needs you", "Finished", "Paused") and one sentence: while it works, what its step does ("Reading
+  the tickets and files of this project.") when it said so; while it needs you, "Choose an answer to its question.",
+  "It asks your permission for one step." or "It waits for your message: write it below.". The ticket's title shows
+  once, in the page title. The "Hears the meeting" badge is gone from the head: the switch of that name sits in the
+  page's status row.
+- **The "⋯" menu** ("More for this agent") at the right of the head holds **Show technical log** (**Hide technical
+  log** while it shows) and **Close agent…**, which asks the same question as the page's **Close agent**. It opens
+  with Enter or Space, moves with the arrow keys, and closes on Escape with focus back on "⋯". Nothing in it is about
+  how agents are shown: the chat view is turned on with the start-up setting only.
 - **Bubbles:** what the agent says on the left, what was written to it on the right as "You": your own messages,
-  the first message the agent was started with, the meeting's and own-time's messages, and relays from the Support
-  agent. Nothing is lost: a tab shows its agent's messages from the very first one, even those sent before the tab
-  appeared.
+  the meeting's and own-time's messages, and relays from the Support agent. The start-up line the agent was started
+  with (such as `/grillo-answer 4`) is not a bubble: it is the first line of the technical log, as Grillo wrote it
+  into Claude Code. Nothing is lost: a tab shows its agent's messages from the very first one, even those sent
+  before the tab appeared.
+- **Grillo's own cards:** another part of Grillo can place a card of its own in the conversation
+  (`placeChatCard` in `src/renderer/screens/chat-view/chat-cards.ts`, for "Pass this message on?"). It shows in
+  order with the messages, and while it is there Send reads the label it asks for (such as "Reply to Support");
+  once it is removed, Send reads "Send" again.
 - **Clickable options:** a question shows one button per option, with its description. One click answers a
   single question. "Something else" lets you type your own answer in the message box; Send then answers with it
   (transcript words the box holds go with that answer and are no longer held). A prompt with several questions, or
@@ -1272,7 +1286,13 @@ label is in English.
   an exit code other than 0), the chat shows a red note with the exit code and the last 10 lines of Claude Code's
   own error text (for example a flag it does not know). The chat then closes, and the same note is kept in the error
   card's Technical details, under the exit code and the last lines, while you are on that tab.
-- **The message box:** Enter or Send writes one chat message to the agent. A message that cannot be sent, an answer
+- **The message box** is the terminal view's: it grows with its lines, Enter sends, Shift+Enter starts a new line,
+  and pasted text keeps its lines. **Stop:** while a step runs and nothing waits for you, the button reads **Stop**
+  ("Stop ends what the agent is doing now. It keeps what it already recorded."); pressing it sends Claude Code's own
+  stop request once (`agents:interrupt`), however often it is pressed or a key is held, and never presses a key.
+  A stop Grillo refuses says why under the box, and Stop can be pressed again. Before the agent's first message,
+  while a question or permission waits, and once its turn ends, the button reads Send. Enter sends either way.
+  Enter or Send writes one chat message to the agent. A message that cannot be sent, an answer
   that is refused, an error the agent reports, a turn that ends in error, or a message Grillo cannot read shows as a
   red note in the chat; the agent carries on.
 - **Why it cannot go on, and a stopped step,** show as one plain (not red) line until the chat frame and its cards
@@ -1280,13 +1300,13 @@ label is in English.
   GitHub, where the project is kept, so the agent could not save there.", and, for a turn you stopped, "You stopped
   this step. Write to the agent to go on." in place of the turn's error. A paused agent's chip reads "Needs you",
   and closing it asks first, as for any agent that waits for you.
-- **Show terminal** reveals the agent's raw event stream (one JSON line per event, as Claude Code printed it) under
-  the chat, read-only: a chat agent has no terminal to type into. Questions and permission prompts are highlighted,
-  prompts written into the agent and tool results have colours of their own. Only the newest 2000 lines are kept,
-  on screen as in memory.
+- **The technical log** (opened from "⋯", Show technical log) is a panel under the message box, never between the
+  messages and the box: "For troubleshooting. You never need to read this. …", the agent's raw event stream (the
+  start-up line, then one JSON line per event, as Claude Code printed it) as plain text, read-only: a chat agent has
+  no terminal to type into. **Copy log** puts the whole log on the clipboard; **Close** hides it and gives focus back
+  to "⋯". Only the newest 2000 lines are kept, on screen as in memory.
 - **Hears the meeting:** while the session holds live transcript words for the agent, they are added to the end of
-  the message box as they are spoken, and "Hears the meeting · receiving the transcript live" shows in the head only
-  while the agent hears the meeting. On a grilling agent the line "Use it sends what the message box shows, your edits included,
+  the message box as they are spoken. On a grilling agent the line "Use it sends what the message box shows, your edits included,
   as one message…" shows under the box; other agents have no Use it, so they show no such line. The box stays yours
   on every agent tab: edit it and press **Send** to send all of it as one message, and the words it showed are no
   longer held (words spoken since stay held for the next message). On the meeting's grilling agent, **Use it**
@@ -1294,7 +1314,7 @@ label is in English.
   then the box is empty and none of those words are held any more. Skip, jump and a typed answer empty the box and
   send their own line alone; presence, session and mode lines go alone and leave the box as it is. Words spoken
   after your last edit are added to the box and go with it. Line breaks between transcript slices show as spaces in
-  the one-line box and are sent as line breaks. Turning "Hears the meeting" off keeps any held words in the box,
+  the box and are sent as line breaks. Turning "Hears the meeting" off keeps any held words in the box,
   ready to send or delete; ending the session drops them (they stay in the transcript).
 
 ### Agent chat protocol (release 2)
@@ -1322,7 +1342,7 @@ an answer took it.
   stderr; or Grillo ended it because it would not stop its step) and `error` (a line it could not read; the agent
   carries on). A withdrawal
   for a request Claude Code never sent, or one with no id, is an `error`; one for a request already answered is
-  ignored. Every raw line also goes out on `agent-chat:raw`, for the "show terminal" switch.
+  ignored. Every raw line also goes out on `agent-chat:raw`, for the chat view's technical log.
 - **The kind of each step:** every `permission` message carries `reach`, Grillo's own sorting of the step into
   `reads` (it only reads), `changes` (it changes the project) or `runs` (it runs something on the laptop), and a
   `sentence` that is never empty: the agent's own description as one plain line, or Grillo's fixed sentence for that
