@@ -807,6 +807,7 @@ describe('GitHub repository backend: saves to a protected main', () => {
       save({ url: null }),
       save({ url: 7 }),
       save({ url: waiting(7, '', 'example-org/other').url }),
+      save({ url: 'https://github.com/example_org/demo/pull/7' }),
       save({ url: `https://example.com/${PROJECT}/pull/7` }),
       save({ url: `https://github.com/${PROJECT}/issues/7` }),
       save({ url: `https://github.com/${PROJECT}/pull/7/files` }),
@@ -1230,6 +1231,21 @@ describe('GitHub repository backend: a company-managed account, whose login carr
     expect(github.calls).toContain('gh api --method PATCH user/repository_invitations/7 --hostname github.com');
     expect(github.calls).toContain('gh api --method DELETE user/repository_invitations/8 --hostname github.com');
     await expect(store.listPendingInvitations()).resolves.toEqual([]);
+  });
+
+  it('lists a save waiting for approval in a project under that account, with the member it adds', async () => {
+    const { store, github, seed } = await setup(BEN);
+    seed(OWN, { protected: true }, [{ login: 'ben_example', role: 'developer', domains: [] }]);
+    github.users.set('cy_example', { login: 'cy_example', name: 'Cy Example', email: null });
+
+    await store.createSource(OWN, SOURCE);
+    await expect(store.listWaitingSaves(OWN)).resolves.toEqual([{ project: OWN, url: `https://github.com/${OWN}/pull/1`, title: 'grillo: add source S1' }]);
+
+    github.settlePullRequest(OWN, 1, 'merge');
+    await store.addMember(OWN, { login: 'cy_example', role: '', domains: [] });
+    await expect(store.listWaitingSaves(OWN)).resolves.toEqual([
+      { project: OWN, url: `https://github.com/${OWN}/pull/2`, title: 'grillo: add member cy_example', addsMembers: ['cy_example'] },
+    ]);
   });
 
   it("reads a member and an inviter with an underscore from the project's members file, and invites another", async () => {

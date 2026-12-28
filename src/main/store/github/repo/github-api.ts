@@ -94,9 +94,10 @@ const USER_ACCOUNT = 'User';
 const ORGANISATION_ACCOUNT = 'Organization';
 /**
  * The address of a pull request: owner, repository and number. The two names take only the characters GitHub names
- * have, so no other letter can read as one of theirs once capitals are set aside.
+ * have (the owner's underscore is a company-managed account's), so no other letter can read as one of theirs once
+ * capitals are set aside; the two must then be the project's own, already checked, names.
  */
-const PULL_REQUEST_ADDRESS = /^https:\/\/github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)\/pull\/([1-9]\d*)$/;
+const PULL_REQUEST_ADDRESS = /^https:\/\/github\.com\/([A-Za-z0-9_-]+)\/([A-Za-z0-9._-]+)\/pull\/([1-9]\d*)$/;
 /** Half of a character that takes two code units: text holding one alone cannot be written into a question. */
 const HALF_CHARACTER = /\p{Cs}/u;
 /** A moment as GitHub writes it, such as `2026-10-01T08:00:00Z`. */
