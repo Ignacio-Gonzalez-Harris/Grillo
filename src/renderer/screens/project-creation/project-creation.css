@@ -100,14 +100,8 @@
 .project-creation .field-row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: flex-end; }
 .project-creation .field-row > .field { flex: 1; min-width: 0; }
 
-/* ---------- People: the list of matching people under the names field (the kit's .menu) ---------- */
-.project-creation .name-host { display: flex; }
-.project-creation .name-menu { right: 0; }
-.project-creation .name-menu[hidden], .project-creation .field-error[hidden] { display: none; }
-.project-creation .name-menu ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-0); }
-.project-creation .name-menu [aria-selected="true"] { background: var(--color-accent-soft); }
-.project-creation .name-menu .sep { height: var(--border-width); margin: var(--space-1) 0; background: var(--color-divider); }
-.project-creation .name-menu .menu-line { margin: 0; padding: var(--space-1) var(--space-3); font-size: var(--font-size-s); color: var(--color-text-muted); }
+/* ---------- People: the names field (its list of matching people is styled in name-field.css) ---------- */
+.project-creation .field-error[hidden] { display: none; }
 
 /* Forced colours (Windows contrast themes) drop every fill, so the steps get an edge to stay visible. */
 @media (forced-colors: active) {

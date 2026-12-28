@@ -6,7 +6,7 @@ import { registerAgentChannels } from '../../../main/features/agents/channels';
 import { FakePty } from '../../../main/features/agents/fake-pty';
 import { createMainIpc } from '../../../main/ipc/bridge';
 import { createFakeIpc } from '../../../main/ipc/fake-ipc';
-import { createMemoryStore, type MemorySeed } from '../../../main/store/memory';
+import { createMemoryStore, type MemoryRepository, type MemorySeed } from '../../../main/store/memory';
 import type { Member } from '../../../main/store/types';
 import { createGrilloApi } from '../../../preload/bridge';
 import type { AgentInfo } from '../../../shared/agents';
@@ -20,7 +20,9 @@ import { MEMBERS_SEEN_KEY } from '../../project-summary/markers';
 import { summaryLoaderFor } from '../../project-summary/shared';
 import * as homeScreen from '../home';
 import { createMeetingAgents, startMeetingAgent } from '../meeting/meeting-agents';
+import { PEOPLE_TO_ASK_FOR_KEY, savePeopleToAskFor } from '../project-creation/ask-for';
 import { LAST_MEMBERSHIP_KEY } from '../project-creation/membership';
+import { SEARCH_PAUSE_MS, SOMEONE_ELSE } from '../project-creation/name-field';
 import * as peopleScreen from './index';
 
 // Made-up projects, accounts and members only.
@@ -42,6 +44,15 @@ const BEN: Member = {
   status: 'joined',
 };
 const CARLA: Member = { ...BEN, login: 'carla-l', name: 'Carla Example', role: 'Legal counsel', domains: ['legal'] };
+/** Someone in the project's organisation who is not in the project. */
+const DANA = { login: 'dana-o', name: 'Dana Example', organisation: 'example-org' };
+/** A GitHub project of the organisation that Ada may change but not manage; Dana is its admin. */
+const TEAM_CODE: MemoryRepository = {
+  repository: { owner: 'example-org', name: 'team-code' },
+  permission: 'write',
+  issuesEnabled: true,
+  admins: [{ login: 'dana-o', name: 'Dana Example' }],
+};
 
 const placeholder = (id: string) => ({ id, title: `Sample ${id}`, mount: vi.fn() });
 let shell: Shell | undefined;
@@ -154,6 +165,11 @@ function card(root: HTMLElement, title: string): HTMLElement {
   return found;
 }
 const invite = (root: HTMLElement) => card(root, 'Invite a teammate');
+const asking = (root: HTMLElement) => card(root, 'People to ask for');
+const texts = (found: Iterable<Element>) => [...found].map(textOf);
+/** The list of matching people under the names field. */
+const menu = (root: HTMLElement) => root.querySelector<HTMLElement>('.people-page .name-menu') as HTMLElement;
+const options = (root: HTMLElement) => texts(menu(root).querySelectorAll('[role="option"]'));
 const about = (root: HTMLElement) => card(root, 'About you');
 const rows = (root: HTMLElement) => [...root.querySelectorAll('.people-page tbody tr')].map((row) => [...row.querySelectorAll('td')].map(textOf));
 function named(scope: HTMLElement, name: string): HTMLButtonElement {
@@ -382,19 +398,127 @@ describe('inviting a teammate', () => {
     expect(rows(root).map(([name]) => name)).toEqual(['Ada ExampleYou', 'Ben Example', 'Raj ExampleInvited, not joined yet', 'Mei ExampleInvited, not joined yet']);
   });
 
-  it('is off, with the reason and who can do it, for someone who may not invite', async () => {
-    const { root, open } = await openWindow({
-      seed: { repositories: [{ repository: { owner: 'example-org', name: 'team-code' }, permission: 'write', issuesEnabled: true, admins: [{ login: 'ben-o', name: 'Ben Example' }] }] },
-      connect: { owner: 'example-org', name: 'team-code' },
-    });
+  it('lists the matching people of the organisation while a name is typed, and nobody from outside it; picking one fills the field', async () => {
+    const { id, root, store, open } = await openWindow({ seed: { people: [...PEOPLE, DANA] } });
     await open();
-    const button = named(invite(root), 'Send invitation');
-    expect(button.disabled).toBe(true);
-    expect(field(invite(root), 'Their GitHub name').disabled).toBe(true);
-    expect(describedBy(button)).toBe('Only an admin of this project can invite people: Ben Example.');
+    const names = field(invite(root), 'Their GitHub name');
+    expect(names.getAttribute('role')).toBe('combobox');
+
+    names.focus();
+    type(names, 'Example');
+
+    // Ada is the person, Ben is in the project already, and Raj and Mei are not in example-org.
+    await vi.waitFor(() => expect(options(root)).toEqual(['Dana Exampledana-o · in example-org']));
+    expect(textOf(menu(root).lastElementChild)).toBe(SOMEONE_ELSE);
+    named(menu(root), 'Dana Exampledana-o · in example-org').click();
+    expect(names.value).toBe('dana-o');
+    expect(menu(root).hidden).toBe(true);
+
+    press(invite(root), 'Send invitation');
+    await vi.waitFor(() => expect(textOf(invite(root).querySelector('.note'))).toContain('Dana Example is invited.'));
+    expect((await store.listMembers(id)).map(({ login }) => login)).toEqual(['ada-example', 'dana-o']);
   });
 
-  it('turns the button off when the right to invite was taken away since the page was read', async () => {
+  it('lists nobody while a name is typed in a project of a personal account, where names are typed in full', async () => {
+    const { root, store, open } = await openWindow({
+      seed: { people: [...PEOPLE, DANA], repositories: [{ repository: { owner: 'ada-example', name: 'ada-notes' }, permission: 'admin', issuesEnabled: true }] },
+      connect: { owner: 'ada-example', name: 'ada-notes' },
+    });
+    const findPeople = vi.spyOn(store, 'findPeople');
+    await open();
+    const names = field(invite(root), 'Their GitHub name');
+    names.focus();
+    type(names, 'Example');
+    await new Promise((resolve) => setTimeout(resolve, SEARCH_PAUSE_MS + 10));
+
+    expect(names.hasAttribute('role')).toBe(false);
+    expect(findPeople).not.toHaveBeenCalled();
+    expect(menu(root).hidden).toBe(true);
+  });
+
+  it('becomes People to ask for where the person may change the project but not manage it: the field stays live, and the copied message names the admin, the people and the project', async () => {
+    const writeText = vi.fn(async () => undefined);
+    vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue({ writeText } as unknown as Clipboard);
+    const { id, root, store, settings, open } = await openWindow({ seed: { repositories: [TEAM_CODE] }, connect: { owner: 'example-org', name: 'team-code' } });
+    const { name } = await store.getProject(id);
+    const addMember = vi.spyOn(store, 'addMember');
+    await open();
+
+    const card = asking(root);
+    await vi.waitFor(() => expect(textOf(card)).toContain('Its admin can: Dana Example.'));
+    expect(textOf(card)).toContain('You cannot invite people to this project yourself: you can change it but not manage it.');
+    expect(named(card, 'Send invitation').hidden).toBe(true);
+    const names = field(card, 'Add a person to ask for (name or GitHub name)');
+    expect(names.disabled).toBe(false);
+
+    type(names, 'raj-p, mei-t, ben-o');
+    press(card, 'Add');
+
+    await vi.waitFor(() => expect(textOf(card.querySelector('[aria-label="People to ask for"]'))).toContain('Mei Example'));
+    expect(texts(card.querySelectorAll('.rows > li'))).toEqual(['Raj Example · raj-pTo ask forRemove', 'Mei Example · mei-tTo ask forRemove']);
+    expect(describedBy(names)).toContain('Ben Example is already in this project.');
+    expect(names.value).toBe('');
+    const message = `Hello Dana Example, please add Raj Example (raj-p) and Mei Example (mei-t) to ${id} on GitHub, for our Grillo project, ${name}.`;
+    expect(textOf(card.querySelector('.note'))).toContain(`Message for Dana Example: “${message}”`);
+    expect(textOf(card.querySelector('.note'))).toContain('Grillo sends nothing by itself.');
+    await vi.waitFor(() => expect(settings.get(PEOPLE_TO_ASK_FOR_KEY)).toEqual({ [id]: [{ login: 'raj-p', name: 'Raj Example' }, { login: 'mei-t', name: 'Mei Example' }] }));
+
+    press(card, 'Copy a message for Dana Example');
+    expect(writeText).toHaveBeenCalledWith(message);
+
+    press(card, 'Remove Raj Example');
+    expect(texts(card.querySelectorAll('.rows > li'))).toEqual(['Mei Example · mei-tTo ask forRemove']);
+    expect(document.activeElement).toBe(names);
+    await vi.waitFor(() => expect(settings.get(PEOPLE_TO_ASK_FOR_KEY)).toEqual({ [id]: [{ login: 'mei-t', name: 'Mei Example' }] }));
+    expect(addMember).not.toHaveBeenCalled();
+  });
+
+  it('names no admin in the message when GitHub returns none, and lists a person picked by name at once', async () => {
+    const writeText = vi.fn(async () => undefined);
+    vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue({ writeText } as unknown as Clipboard);
+    const { id, root, store, open } = await openWindow({ seed: { people: [...PEOPLE, DANA], repositories: [{ ...TEAM_CODE, admins: [] }] }, connect: { owner: 'example-org', name: 'team-code' } });
+    const { name } = await store.getProject(id);
+    await open();
+    const card = asking(root);
+    await vi.waitFor(() => expect(textOf(card)).toContain(`Only an admin of ${id} can.`));
+
+    const names = field(card, 'Add a person to ask for (name or GitHub name)');
+    names.focus();
+    type(names, 'Dana');
+    await vi.waitFor(() => expect(options(root)).toEqual(['Dana Exampledana-o · in example-org']));
+    names.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+
+    expect(texts(card.querySelectorAll('.rows > li'))).toEqual(['Dana Example · dana-oTo ask forRemove']);
+    expect(names.value).toBe('');
+    press(card, 'Copy a message for an admin');
+    expect(writeText).toHaveBeenCalledWith(`Hello, could an admin of ${id} please add Dana Example (dana-o) to it on GitHub, for our Grillo project, ${name}?`);
+  });
+
+  it('shows the people listed to ask for during New project, without the ones an admin has added since', async () => {
+    const { id, root, grillo, open } = await openWindow({ seed: { repositories: [TEAM_CODE] }, connect: { owner: 'example-org', name: 'team-code' } });
+    await savePeopleToAskFor(grillo, id, [
+      { login: 'raj-p', name: 'Raj Example' },
+      { login: 'ben-o', name: 'Ben Example' },
+    ]);
+    await open();
+    expect(texts(asking(root).querySelectorAll('.rows > li'))).toEqual(['Raj Example · raj-pTo ask forRemove']);
+  });
+
+  it('says so when this laptop could not keep the people to ask for', async () => {
+    const { root, settings, open } = await openWindow({ seed: { repositories: [TEAM_CODE] }, connect: { owner: 'example-org', name: 'team-code' } });
+    await open();
+    vi.spyOn(settings, 'set').mockImplementation((key: string, value: unknown) => {
+      if (key === PEOPLE_TO_ASK_FOR_KEY) throw new Error('EPERM: operation not permitted, open settings.json');
+      return Map.prototype.set.call(settings, key, value) as Map<string, unknown>;
+    });
+    type(field(asking(root), 'Add a person to ask for (name or GitHub name)'), 'raj-p');
+    press(asking(root), 'Add');
+
+    await vi.waitFor(() => expect(textOf(asking(root).querySelector('.field-error:not([hidden])'))).toContain('Grillo could not keep this list on this laptop'));
+    expect(texts(asking(root).querySelectorAll('.rows > li'))).toEqual(['Raj Example · raj-pTo ask forRemove']);
+  });
+
+  it('turns the card into People to ask for when the right to invite was taken away since the page was read, with the names still in the field', async () => {
     const { root, store, open } = await openWindow();
     await open();
     store.addMember = async () => {
@@ -403,11 +527,11 @@ describe('inviting a teammate', () => {
     store.viewerPermission = async () => 'write';
     send(root, 'raj-p');
 
-    await vi.waitFor(() => expect(describedBy(named(invite(root), 'Send invitation'))).toContain('Only an admin of this project'));
-    expect(named(invite(root), 'Send invitation').disabled).toBe(true);
-    await vi.waitFor(() => expect(textOf(invite(root))).not.toContain('Checking the names'));
-    expect(invite(root).querySelector('.error-card')).toBeNull();
-    expect(field(invite(root), 'Their GitHub name').value).toBe('raj-p');
+    await vi.waitFor(() => expect(textOf(asking(root))).toContain('You cannot invite people to this project yourself'));
+    expect(named(asking(root), 'Send invitation').disabled).toBe(true);
+    await vi.waitFor(() => expect(textOf(asking(root))).not.toContain('Checking the names'));
+    expect(asking(root).querySelector('.error-card')).toBeNull();
+    expect(field(asking(root), 'Add a person to ask for (name or GitHub name)').value).toBe('raj-p');
   });
 
   it('offers Try again after a refusal only once GitHub says that the person may invite', async () => {
@@ -441,6 +565,10 @@ describe('inviting a teammate', () => {
     expect(named(invite(root), 'Send invitation').disabled).toBe(true);
     expect(describedBy(named(invite(root), 'Send invitation'))).toContain('Grillo has to know first that you may invite people here.');
     expect(textOf(invite(root).querySelector('.error-card'))).toContain('gh auth login');
+    // One error card with one way out on the whole page; closing waits for the same check.
+    expect(root.querySelectorAll('.people-page .error-card')).toHaveLength(1);
+    expect(texts(root.querySelectorAll('.people-page .error-card button:not(:disabled)'))).toEqual(['Check again']);
+    expect(named(card(root, 'Project settings'), 'Close project…').disabled).toBe(true);
 
     press(invite(root), 'Check again');
     expect(named(invite(root), 'Check again').disabled).toBe(true);
@@ -450,6 +578,66 @@ describe('inviting a teammate', () => {
     press(invite(root), 'Check again');
     await vi.waitFor(() => expect(named(invite(root), 'Send invitation').disabled).toBe(false));
     expect(invite(root).querySelector('.error-card')).toBeNull();
+  });
+});
+
+describe('changes waiting for approval', () => {
+  const WAITING_URL = 'https://github.com/example-org/sample-project-1/pull/3';
+
+  it('marks the row of a person whose line waits for approval, and the mark goes at the next look once it is merged', async () => {
+    const { id, root, store, navigate, open } = await openWindow();
+    await store.addMember(id, { login: 'raj-p', role: '', domains: [] });
+    let waiting = [
+      { project: id, url: WAITING_URL, title: 'grillo: add member raj-p' },
+      { project: id, url: 'https://github.com/example-org/sample-project-1/pull/4', title: 'grillo: update member ada-example' },
+    ];
+    store.listWaitingSaves = async () => waiting;
+    await open();
+
+    await vi.waitFor(() => expect(rows(root)[1]?.[0]).toBe('raj-pWaiting for approval'));
+    expect(rows(root)[1][3]).toBe('Invited just now. Others see raj-p here once the change is approved.');
+    expect(rows(root).map(([person]) => person)).toEqual(['Ada ExampleYou', 'raj-pWaiting for approval', 'Ben Example']);
+    expect(textOf(root.querySelector('.people-page tbody .badge.warn'))).toBe('Waiting for approval');
+
+    waiting = [];
+    navigate('home');
+    await open();
+    await vi.waitFor(() => expect(rows(root)[1]?.[0]).toBe('raj-pInvited, not joined yet'));
+    expect(rows(root)[1][3]).toBe('Invited just now');
+  });
+
+  it('marks every person a waiting pull request adds, also when it holds several invitations under the title of another save', async () => {
+    const { id, root, store, open } = await openWindow();
+    await store.addMember(id, { login: 'raj-p', role: '', domains: [] });
+    await store.addMember(id, { login: 'mei-t', role: '', domains: [] });
+    store.listWaitingSaves = async () => [{ project: id, url: WAITING_URL, title: 'grillo: update member ada-example', addsMembers: ['raj-p', 'mei-t'] }];
+    await open();
+
+    await vi.waitFor(() =>
+      expect(rows(root).map(([person]) => person)).toEqual(['Ada ExampleYou', 'raj-pWaiting for approval', 'mei-tWaiting for approval', 'Ben Example']),
+    );
+  });
+
+  it('marks someone just invited once GitHub lists the save as waiting, and keeps the marks it had when GitHub does not answer', async () => {
+    const { id, root, store, refusals, open } = await openWindow();
+    const waiting: { project: string; url: string; title: string }[] = [];
+    store.listWaitingSaves = async () => waiting;
+    const add = store.addMember;
+    store.addMember = async (project, member) => {
+      const added = await add(project, member);
+      waiting.push({ project: id, url: WAITING_URL, title: `grillo: add member ${member.login}` });
+      return added;
+    };
+    await open();
+
+    send(root, 'raj-p');
+    await vi.waitFor(() => expect(rows(root)[2]?.[0]).toBe('Raj ExampleWaiting for approval'));
+
+    refusals.set('listWaitingSaves', 'gh: API rate limit exceeded (HTTP 403)');
+    send(root, 'mei-t');
+    await vi.waitFor(() => expect(textOf(invite(root).querySelector('.note'))).toContain('Mei Example is invited.'));
+    // GitHub did list Mei's save as waiting, but its answer did not come: Mei is not marked, and Raj keeps the mark.
+    expect(rows(root).map(([person]) => person)).toEqual(['Ada ExampleYou', 'Ben Example', 'Raj ExampleWaiting for approval', 'Mei ExampleInvited, not joined yet']);
   });
 });
 

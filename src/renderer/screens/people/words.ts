@@ -5,6 +5,7 @@
 import type { Login, Member, Person, ProjectId } from '../../../main/store/types';
 import { MINUTE_MS } from '../../app/ago';
 import { calendarDate, NOT_RECORDED, wordedDate } from '../../project-summary/dates';
+import type { Managers } from '../project-creation/invitees';
 import { sameLogin } from '../tickets/tickets-data';
 import type { ClosingFacts, ClosingFailure, TicketCount } from './closing';
 import type { PeopleFacts, PlaceFacts } from './read';
@@ -64,21 +65,31 @@ export type InviteAccess =
   | { state: 'allowed' }
   | { state: 'blocked'; reason: string }
   /** GitHub did not say whether the person may invite; `problem` is why, in the store's words. */
-  | { state: 'unknown'; problem: string };
+  | { state: 'unknown'; problem: string }
+  /**
+   * The person may change or read the project but not manage it: they list the people to ask for instead. `managers`
+   * is who can invite, as the store said; null while it is not known.
+   */
+  | { state: 'ask'; permission: 'write' | 'read'; managers: Managers | null };
 
 /** `place` names who can invite instead; null while it is not known. */
 export function inviteAccessOf({ archived, permission }: PeopleFacts, place: PlaceFacts | null): InviteAccess {
   if (archived) return { state: 'blocked', reason: 'Closed project. Reopen it to invite people.' };
   if (typeof permission === 'object') return { state: 'unknown', problem: permission.error };
   if (permission === 'admin') return { state: 'allowed' };
-  const managers = place?.managers ?? [];
-  return {
-    state: 'blocked',
-    reason:
-      managers.length === 0
-        ? 'Only an admin of this project on GitHub can invite people. Ask one of them to invite your teammate.'
-        : `Only an admin of this project can invite people: ${namesOf(managers)}.`,
-  };
+  return { state: 'ask', permission, managers: place === null ? null : { people: place.managers, personal: place.personal } };
+}
+
+/** What the "People to ask for" card says first: why the person cannot invite, and who can. */
+export function askForLead(permission: 'write' | 'read', whoCan: string): string {
+  const access = permission === 'write' ? 'you can change it but not manage it' : 'you can only read it';
+  return `You cannot invite people to this project yourself: ${access}. ${whoCan} List the people you want, then send the message.`;
+}
+
+/** The label of the button that copies the message: the one person who can invite, by name, or an admin. */
+export function askForButton(managers: Managers | null): string {
+  const [only, ...others] = managers?.people ?? [];
+  return only !== undefined && others.length === 0 ? `Copy a message for ${nameOf(only)}` : 'Copy a message for an admin';
 }
 
 // ---------- After "Send invitation" ----------
@@ -219,7 +230,7 @@ export function closingFailedWords({ stage, stopped, running }: ClosingFailure):
 // ---------- Project settings ----------
 
 const repositoryNameOf = (project: ProjectId): string => project.slice(project.indexOf('/') + 1);
-const ownerOf = (project: ProjectId): string => project.slice(0, project.indexOf('/'));
+export const ownerOf = (project: ProjectId): string => project.slice(0, project.indexOf('/'));
 
 /** Who can read the project. Of a place Grillo did not make, only GitHub knows who that is. */
 export function visibilityWords({ project, isPublic, members }: PeopleFacts, place: PlaceFacts | null): string {
@@ -236,8 +247,17 @@ export function keptWords(project: ProjectId, place: PlaceFacts | null): string 
   const saved = 'Every ticket, answer and PRD version is saved there, so nothing lives only on this laptop.';
   if (place === null) return `On GitHub, under ${owner}. ${saved}`;
   const holder = place.personal ? `personal account ${owner}` : `organisation ${owner}`;
-  if (!place.createdByGrillo) return `On GitHub, inside the existing project ${repositoryNameOf(project)} of the ${holder}. ${saved}`;
-  return `On GitHub, ${place.personal ? 'in' : 'with'} the ${holder}. ${saved}`;
+  const where = place.createdByGrillo
+    ? `On GitHub, ${place.personal ? 'in' : 'with'} the ${holder}.`
+    : `On GitHub, inside the existing project ${repositoryNameOf(project)} of the ${holder}.`;
+  // A protected main is all GitHub tells: whether a given change waits is known only once it is saved.
+  const approval = place.mainProtected ? ' Its GitHub rules can ask someone to approve each change, so a change made in Grillo may wait there until it is approved.' : '';
+  return `${where}${approval} ${saved}`;
+}
+
+/** The last column of a row whose line waits for approval: when they were invited, and when the others see them. */
+export function waitingWords(member: Member, creator: Login | null, now: Date = new Date()): string {
+  return `${inProjectWords(member, creator, now)}. Others see ${nameOf(member)} here once the change is approved.`;
 }
 
 export const addressOf = (project: ProjectId): string => `https://github.com/${project}`;

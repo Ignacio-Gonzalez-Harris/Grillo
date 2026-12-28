@@ -600,6 +600,12 @@ While that pull request is open, the save is **waiting**:
   left out. The address handed on is written from those checked parts, never passed on as GitHub sent it.
   The title is free text anyone with access may have changed: it is passed on as one plain line of at most 200
   characters, without line breaks, control characters or characters that cannot be seen, and never as markup.
+- **Who a waiting save adds.** A pull request keeps the title of the save that opened it, so a second invitation that
+  joins it is not in the title. For a pull request that one of this run's waiting saves opened and whose changes hold
+  the members file, `listWaitingSaves` adds `addsMembers`: the GitHub names whose line is in that pull request's
+  members file and not in `main`'s (the project folder is brought up to date with `main` for it). It is left out
+  for every other pull request, a save made before a restart included, and when the files cannot be read; the
+  list of waiting saves never fails for it, and while no such save waits nothing more is asked.
 
 ## Merging and reopening tickets
 

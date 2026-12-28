@@ -53,6 +53,13 @@ interface WaitingSave {
   files: Map<string, string | null>;
 }
 
+/** One file as a waiting pull request has it beside the same file on main; null where the file is not there. */
+export interface WaitingVersion {
+  url: string;
+  waiting: string | null;
+  main: string | null;
+}
+
 export interface ProjectFoldersOptions {
   gh: Gh;
   api: GithubApi;
@@ -450,6 +457,22 @@ export function createProjectFolders({ gh, api, git, root, now, onPullRequest, p
      */
     saving<T>(ref: RepositoryRef, branch: string, plan: (files: FolderReader) => Promise<SavePlan<T>>): Promise<T> {
       return serially(ref, () => save(ref, branch, plan));
+    },
+
+    /**
+     * Each save of this run still waiting in an open pull request that holds `path`: the pull request's address, the
+     * file as that pull request has it (every save that joined it included), and the file on main once the folder
+     * matches main again. Opens no folder and asks GitHub nothing while no such save waits.
+     */
+    async waitingVersions(ref: RepositoryRef, path: string): Promise<WaitingVersion[]> {
+      if (!waitingIn(ref).some((save) => save.files.has(path))) {
+        return [];
+      }
+      return serially(ref, async () => {
+        await update(ref);
+        const main = await mainReader(ref).read(path);
+        return waitingIn(ref).flatMap((save) => (save.files.has(path) ? [{ url: save.url, waiting: save.files.get(path) ?? null, main }] : []));
+      });
     },
 
     /** Clones or pulls for the member; a folder with changes not yet saved is reported, never reset. */

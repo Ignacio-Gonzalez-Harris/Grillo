@@ -4,7 +4,7 @@
  * the rest of the page standing. An answer crosses a process boundary, so every field is checked before it is drawn.
  */
 import type { Store } from '../../../main/store/store';
-import type { IsoDateTime, Member, Permission, Person, PlaceDescription, ProjectId } from '../../../main/store/types';
+import type { IsoDateTime, Login, Member, Permission, Person, PlaceDescription, ProjectId } from '../../../main/store/types';
 import { checkedMember, checkedPermission, checkedProject } from '../map/map-data';
 import { isText } from '../project-creation/store-lists';
 import { messageOf } from '../project-creation/view';
@@ -71,6 +71,34 @@ export async function readPeople(store: Store, project: ProjectId): Promise<Peop
 function isPerson(value: unknown): value is Person {
   const person = value as Partial<Record<keyof Person, unknown>> | null;
   return isText(person?.login) && (person.name === null || isText(person.name));
+}
+
+/**
+ * The title of a save that adds a member and waits for approval: a pull request takes the message of the save that
+ * opened it, and the store saves a new member's line as "grillo: add member <GitHub name>".
+ */
+const ADD_MEMBER_SAVE = /^grillo: add member ([A-Za-z0-9-]+)$/;
+const GITHUB_NAME = /^[A-Za-z0-9-]+$/;
+
+/**
+ * Who one waiting save adds: every member the store names when it knows (later saves join a pull request under its
+ * first title), and otherwise the one its title names.
+ */
+function addedBy(save: unknown): Login[] {
+  const { title, addsMembers } = (save ?? {}) as { title?: unknown; addsMembers?: unknown };
+  const fromTitle = isText(title) ? ADD_MEMBER_SAVE.exec(title)?.[1] : undefined;
+  const named = Array.isArray(addsMembers) ? addsMembers.filter((login): login is Login => isText(login) && GITHUB_NAME.test(login)) : [];
+  return [...new Set([...named, ...(fromTitle === undefined ? [] : [fromTitle])])];
+}
+
+/**
+ * The GitHub names whose new line in the project waits for approval, from the saves GitHub lists as waiting. Null when
+ * GitHub did not answer: a row is marked only when GitHub said so.
+ */
+export async function readWaitingMembers(store: Store, project: ProjectId): Promise<Login[] | null> {
+  const answer: unknown = await store.listWaitingSaves(project).catch(() => null);
+  if (!Array.isArray(answer)) return null;
+  return answer.flatMap(addedBy);
 }
 
 /** Null when GitHub did not answer: the page then says less, and nothing is guessed. */

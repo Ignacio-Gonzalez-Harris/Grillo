@@ -1,0 +1,11 @@
+/*
+ * The list of matching people under a names field (the kit's .menu), on the New project steps and the People page.
+ * Every colour, spacing and size comes from theme/tokens.css.
+ */
+.name-host { display: flex; }
+.name-menu { right: 0; }
+.name-menu[hidden] { display: none; }
+.name-menu ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-0); }
+.name-menu [aria-selected="true"] { background: var(--color-accent-soft); }
+.name-menu .sep { height: var(--border-width); margin: var(--space-1) 0; background: var(--color-divider); }
+.name-menu .menu-line { margin: 0; padding: var(--space-1) var(--space-3); font-size: var(--font-size-s); color: var(--color-text-muted); }

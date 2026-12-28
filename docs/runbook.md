@@ -616,13 +616,28 @@ long an invitation lasts.
 - **About you → Edit my role and subjects** changes your own row. It offers the subjects this project uses already and a
   few common ones; a subject you typed but did not add is saved too. **Cancel** changes nothing. When GitHub refuses the
   save, what you typed stays, with **Try again**. After new subjects, sort the tickets again from Tickets.
-- **Invite a teammate** takes GitHub names, with commas between several. The names are checked first: when one belongs to
-  nobody, nobody is invited and the reason stands beside the field. Someone who is in the project already is only
-  reported. When GitHub stops halfway, those who were invited stay invited and the others stay in the field.
-- **Who can invite:** an admin of the repository on GitHub. For anyone else the button is off, with the admins' names
-  when GitHub gives them. When GitHub cannot say, the button is off until **Check again** works.
-- **Project settings** says who can see the project and where it is kept. The address on GitHub, with **Copy**, is under
-  Technical details. **Change the sections…** opens the PRD sections editor.
+- **Invite a teammate** takes GitHub names, with commas between several. In a project of an organisation, two typed
+  letters and a short pause list the matching people of that organisation (never anyone else) with their real names;
+  picking one (click, or arrows and Enter) fills the field. The list ends with "Someone else? Type their GitHub name in
+  full." The names are checked first: when one belongs to nobody, nobody is invited and the reason stands beside the
+  field. Someone who is in the project already is only reported. When GitHub stops halfway, those who were invited stay
+  invited and the others stay in the field.
+- **Who can invite:** an admin of the repository on GitHub. Anyone else gets **People to ask for** instead: the field
+  stays live (with the same list of names), **Add** checks the names and lists each person as "To ask for", **Remove**
+  takes one off, and a message names the people and the project for whoever can add them: the owner of a
+  personal-account project, the admins of an organisation project when GitHub returns them, otherwise "an admin of
+  (project)". **Copy a message for (name)** (or "for an admin") copies it; Grillo sends nothing by itself. The list is
+  kept on this laptop only, per project, in `settings.json` under `peopleToAskFor`, the same list the New project steps
+  write; someone an admin has added since leaves the list and shows in the table. When GitHub cannot say whether you may
+  invite, one error card offers **Check again**, and inviting and closing stay off with their reason until it works.
+- **Waiting for approval:** in a project whose main branch is protected, an invitation can wait as a pull request. The
+  row of a person whose save GitHub lists as waiting reads "Waiting for approval", and "Others see (name) here once the
+  change is approved." The mark goes the next time the page is opened after the pull request is merged. A waiting pull
+  request marks every person it adds, several invitations in one pull request included, while this run of Grillo
+  made it; after a restart only a pull request titled "grillo: add member (GitHub name)" marks that one person.
+- **Project settings** says who can see the project and where it is kept; with a protected main branch, "Where it is
+  kept" says that a change made in Grillo may wait there until it is approved. The address on GitHub, with **Copy**, is
+  under Technical details. **Change the sections…** opens the PRD sections editor.
 - **Close project…** (the last row of Project settings) asks first, in one box over the page: "Close (project)?" with
   what really happens, read when the box opens: nobody can change anything until it is reopened, how many tickets are
   still open and with whom ("6 tickets are still open: 2 with Ada Example and 4 not taken yet", or "All 30 tickets

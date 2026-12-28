@@ -8,7 +8,7 @@
  */
 import './people.css';
 import type { Store } from '../../../main/store/store';
-import type { Member, ProjectId } from '../../../main/store/types';
+import type { Login, Member, Person, ProjectId } from '../../../main/store/types';
 import type { GrilloApi } from '../../../shared/ipc';
 import { asSentence } from '../../../shared/store';
 import type { ProjectNavItem, ScreenParams } from '../../app/screens';
@@ -17,6 +17,8 @@ import { markMembersSeen, readMembersSeen } from '../../project-summary/markers'
 import { joinedLogins } from '../../project-summary/reading';
 import { badge, button, element, errorCard, loadingLine, pageTitle } from '../../theme/components';
 import { STRUCTURE_EDITOR } from '../prd/prd-view';
+import { readPeopleToAskFor, savePeopleToAskFor } from '../project-creation/ask-for';
+import { matchingPeople, peopleTyped, type TypedAnswer } from '../project-creation/invitees';
 import { saveLastMembership, type Membership } from '../project-creation/membership';
 import { messageOf } from '../project-creation/view';
 import { sameLogin } from '../tickets/tickets-data';
@@ -25,9 +27,9 @@ import { closeRow } from './close-row';
 import { invitePeople, type InviteAnswer } from './invite';
 import { inviteCard } from './invite-card';
 import { region, subjectColoursOf, subjectTags, unset, type SubjectColours } from './parts';
-import { cleanMember, readPeople, readPermission, readPlace, type PeopleFacts, type PlaceFacts } from './read';
+import { cleanMember, readPeople, readPermission, readPlace, readWaitingMembers, type PeopleFacts, type PlaceFacts } from './read';
 import { settingsCard } from './settings-card';
-import { countWords, creatorOf, inProjectWords, inviteAccessOf, nameOf } from './words';
+import { countWords, creatorOf, inProjectWords, inviteAccessOf, nameOf, namesOf, ownerOf, waitingWords } from './words';
 
 export interface PeopleDeps {
   project: ProjectId;
@@ -61,23 +63,26 @@ function unreadablePage(problem: string, tryAgain: () => void): HTMLElement[] {
   ];
 }
 
-function memberRow(member: Member, { me, members }: PeopleFacts, colours: SubjectColours): HTMLElement {
+/** `waiting`: the GitHub names whose line in the project waits for approval. */
+function memberRow(member: Member, { me, members }: PeopleFacts, colours: SubjectColours, waiting: readonly Login[]): HTMLElement {
   const name = element('strong', [], [nameOf(member)]);
   name.title = `GitHub name: ${member.login}`;
+  const waits = waiting.some((login) => sameLogin(login, member.login));
   const pills = [
     ...(sameLogin(member.login, me.login) ? [badge('You', 'info')] : []),
-    ...(member.status === 'invited' ? [badge('Invited, not joined yet')] : []),
+    ...(waits ? [badge('Waiting for approval', 'warn')] : member.status === 'invited' ? [badge('Invited, not joined yet')] : []),
   ];
+  const creator = creatorOf(members);
   const cells = [
     element('span', ['row'], [name, ...pills]),
     member.role.trim() || unset(),
     subjectTags(member.domains, colours),
-    inProjectWords(member, creatorOf(members)),
+    waits ? waitingWords(member, creator) : inProjectWords(member, creator),
   ];
   return element('tr', [], cells.map((cell) => element('td', [], [cell])));
 }
 
-function membersCard(facts: PeopleFacts, colours: SubjectColours): HTMLElement {
+function membersCard(facts: PeopleFacts, colours: SubjectColours, waiting: readonly Login[]): HTMLElement {
   const { members } = facts;
   const headings = ['Person', 'What they do', 'Subjects', 'In the project'].map((title) => {
     const heading = element('th', [], [title]);
@@ -89,7 +94,7 @@ function membersCard(facts: PeopleFacts, colours: SubjectColours): HTMLElement {
     element('div', ['table-wrap'], [
       element('table', [], [
         element('thead', [], [element('tr', [], headings)]),
-        element('tbody', [], members.map((member) => memberRow(member, facts, colours))),
+        element('tbody', [], members.map((member) => memberRow(member, facts, colours, waiting))),
       ]),
     ]),
     element('p', ['muted', 'm0'], [
@@ -121,9 +126,17 @@ export function mountPeople(container: HTMLElement, deps: PeopleDeps): () => voi
     await loader.readAgain();
   }
 
-  function showPage(read: PeopleFacts): void {
+  /** The people the person wanted asked for here, kept on this laptop; none when the settings file cannot be read. */
+  async function readAskFor(): Promise<Person[]> {
+    const all = await readPeopleToAskFor(grillo).catch(() => null);
+    return all?.[project] ?? [];
+  }
+
+  function showPage(read: PeopleFacts, askFor: Person[]): void {
     let facts = read;
     let place: PlaceFacts | null | undefined;
+    /** The GitHub names whose line waits for approval, as GitHub last said. */
+    let waiting: Login[] = [];
 
     async function saveAboutMe(membership: Membership): Promise<void> {
       const saved = cleanMember(await store.updateMember(project, facts.me.login, membership));
@@ -138,6 +151,8 @@ export function mountPeople(container: HTMLElement, deps: PeopleDeps): () => voi
       update({ members: withMembers(facts.members, [...(answer.members ?? []), ...answer.invited]) });
       // Refused: the person may have lost the right to invite since the page was read.
       if (answer.failure?.forbidden) await checkPermission();
+      // An invitation saved to a protected main waits for approval.
+      if (answer.invited.length > 0) await readWaiting();
       return answer;
     }
 
@@ -145,12 +160,39 @@ export function mountPeople(container: HTMLElement, deps: PeopleDeps): () => voi
       update({ permission: await readPermission(store, project) });
     }
 
+    /** A read GitHub does not answer leaves the marks as GitHub last gave them. */
+    async function readWaiting(): Promise<void> {
+      const answer = await readWaitingMembers(store, project);
+      if (answer === null) return;
+      waiting = answer;
+      update({});
+    }
+
+    /** People already in the project are said to be so, not listed to ask for. */
+    async function checkNames(typed: string, listed: readonly Person[]): Promise<TypedAnswer> {
+      const answer = await peopleTyped(store, typed, listed, facts.me.login);
+      const there = answer.added.filter(({ login }) => facts.members.some((member) => sameLogin(member.login, login)));
+      if (there.length === 0) return answer;
+      const already = `${namesOf(there)} ${there.length === 1 ? 'is' : 'are'} already in this project.`;
+      return { ...answer, added: answer.added.filter((person) => !there.includes(person)), reason: [answer.reason, already].filter((part) => part !== null).join(' ') };
+    }
+
     const about = aboutCard({
       save: saveAboutMe,
       openSorting: () => navigate(SORTING_SCREEN, { project }),
       onEditing: (editing) => invitation.setMain(!editing),
     });
-    const invitation = inviteCard({ me: facts.me.login, invite, checkAgain: () => void checkPermission() });
+    const invitation = inviteCard({
+      me: facts.me.login,
+      project,
+      projectName: facts.name,
+      invite,
+      checkAgain: () => void checkPermission(),
+      findPeople: (organisation, text) => matchingPeople(store, organisation, text),
+      checkNames,
+      askFor,
+      keepAskFor: (people) => savePeopleToAskFor(grillo, project, people),
+    });
     const closing = closeRow({
       project,
       store,
@@ -164,14 +206,16 @@ export function mountPeople(container: HTMLElement, deps: PeopleDeps): () => voi
     const table = element('div', []);
 
     function showPlaceAndAccess(): void {
-      invitation.show(inviteAccessOf(facts, place ?? null));
+      // Only an organisation's people are listed while a name is typed; anyone else is named in full.
+      const organisation = place?.personal === false ? ownerOf(project) : null;
+      invitation.show({ access: inviteAccessOf(facts, place ?? null), organisation, members: facts.members });
       settings.show(facts, place);
     }
 
     function update(changed: Partial<PeopleFacts>): void {
       facts = { ...facts, ...changed };
       const colours = subjectColoursOf(facts.members);
-      table.replaceChildren(membersCard(facts, colours));
+      table.replaceChildren(membersCard(facts, colours, waiting));
       about.show(facts, colours);
       showPlaceAndAccess();
     }
@@ -188,19 +232,21 @@ export function mountPeople(container: HTMLElement, deps: PeopleDeps): () => voi
       place = answer;
       showPlaceAndAccess();
     });
+    void readWaiting();
   }
 
   async function load(): Promise<void> {
     root.replaceChildren(pageTitle({ title: 'People' }), loadingLine('Reading who is in the project…'));
     let facts: PeopleFacts;
+    let askFor: Person[];
     try {
-      facts = await readPeople(store, project);
+      [facts, askFor] = await Promise.all([readPeople(store, project), readAskFor()]);
     } catch (error) {
       root.replaceChildren(...unreadablePage(messageOf(error), () => void load()));
       return;
     }
     if (disposed) return;
-    showPage(facts);
+    showPage(facts, askFor);
     await markSeen(facts.members).catch((error: unknown) => console.warn('Grillo could not mark the people of this project as seen.', error));
   }
 

@@ -32,6 +32,12 @@
 .people-page .field-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2); }
 .people-page .field-row > .field { flex: 1; min-width: calc(var(--size-side-column) / 2); }
 .people-page fieldset.stack > legend { margin-bottom: 0; }
+/* The names field with the list of matching people hanging under it (name-field.css). */
+.people-page .field-row > .name-host { flex: 1; min-width: calc(var(--size-side-column) / 2); }
+.people-page .name-host > .field { flex: 1; min-width: 0; }
+/* The people to ask for: the name on the left, its pill and Remove on the right. */
+.people-page .rows .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.people-page .rows > li { align-items: center; }
 .people-page .chip { white-space: normal; overflow-wrap: anywhere; }
 .people-page .outcome { display: grid; gap: var(--space-3); }
 .people-page .note { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); border: var(--border-width) solid transparent; background: var(--color-accent-soft); overflow-wrap: anywhere; }
