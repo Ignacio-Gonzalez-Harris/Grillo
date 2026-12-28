@@ -1,0 +1,54 @@
+{
+  "run_id": "Grillo-20261227-231316-6bc4",
+  "issue": 283,
+  "title": "Use a project that already exists on GitHub: Grillo checks it the moment you pick it",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-27T23:13:16Z",
+  "finished_at": "2026-12-28T00:12:24Z",
+  "outcome": "merged",
+  "pr": 446,
+  "summary": "'Use a project that already exists on GitHub' lists the member's projects as radio rows that say in words what can be done there; picking one checks it at once (only that row shows Checking), Next stays off with the reason for a project that cannot be used, an address field finds others, and Connect and start checks the project once more and stays on the review when anything shown there has changed.",
+  "agents": [
+    {
+      "name": "dev-283",
+      "model": "opus",
+      "tokens_total": 244083,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-283-r1",
+      "model": "opus",
+      "tokens_total": 250433,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-283-r2",
+      "model": "opus",
+      "tokens_total": 188419,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-283-r3",
+      "model": "opus",
+      "tokens_total": 172307,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 2327,
+    "review_seconds": 1121,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 3,
+    "ci": 1
+  },
+  "friction": [
+    "Two review rounds were spent on the gap between the check at pick time and the write at Connect and start: first a project connected by a colleague meanwhile, then one made public meanwhile."
+  ],
+  "lessons_learned": [
+    "When a screen checks something at pick time and writes later, re-check right before the write and compare against everything the review screen showed, not only the condition that blocks."
+  ],
+  "deferred": []
+}

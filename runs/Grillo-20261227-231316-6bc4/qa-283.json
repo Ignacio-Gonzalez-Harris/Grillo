@@ -1,0 +1,68 @@
+{
+  "run_id": "Grillo-20261227-231316-6bc4",
+  "issue": 283,
+  "title": "Use a project that already exists on GitHub: Grillo checks it the moment you pick it",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 446,
+  "merged_at": "2026-12-28T00:12:16Z",
+  "merge_commit": "420f768340bccfb313dee293ec2a504a24e54d33",
+  "seam": "src/renderer/screens/project-creation/",
+  "story": "Use a project that already exists on GitHub: Grillo checks it the moment you pick it (issue #283)",
+  "checks": [
+    {
+      "key": "283-list-words",
+      "criterion": "Rows are radio buttons that say in words what can be done there",
+      "steps": "New project, fill Idea, Next, Next, Change where it is kept, Use a project that already exists on GitHub…",
+      "expected": "Each row shows 'Can be used', 'Can be used · you cannot invite here', 'Cannot be used · read-only' (radio off, with the reason) or 'Grillo project' with Open it; a public project also shows 'Public'; Next is off with 'Pick a project first.'"
+    },
+    {
+      "key": "283-check-at-once",
+      "criterion": "Picking a row checks it at once; only that row shows Checking and everything else stays live",
+      "steps": "In the list, pick a row that can be used",
+      "expected": "'Checking…' shows on that row only; Back, Close, the search and the other rows still work; then the row shows its outcome and Next turns on"
+    },
+    {
+      "key": "283-cannot-invite",
+      "criterion": "Where the person cannot invite, the row says so and names who gets the message on People",
+      "steps": "Pick a project where you have write access but are not an admin",
+      "expected": "The row says you cannot invite people here yourself and names the owner, the admins GitHub returned, or 'an admin of owner/name'"
+    },
+    {
+      "key": "283-review-existing",
+      "criterion": "The review reads Check and start with Connect and start",
+      "steps": "Pick a usable private project, then press Next",
+      "expected": "Title 'Check and start'; 'Kept in <name>, a project that already exists on GitHub under <owner>.'; 'Who can see it' Private; the button reads 'Connect and start'"
+    },
+    {
+      "key": "283-public-existing",
+      "criterion": "A public existing project gets the same warning and tick as a new public project",
+      "steps": "Pick a public project, go to the review, then tick; also press 'Pick another project instead'",
+      "expected": "The warning and the 'I understand this project is public' tick show; 'Connect public project and start' is off until ticked; 'Pick another project instead' opens step 3"
+    },
+    {
+      "key": "283-no-match",
+      "criterion": "A search with no match offers Clear search and the address field",
+      "steps": "Type a name that matches nothing in the search",
+      "expected": "'No project of yours on GitHub matches “…”' with Clear search; the address field is open; Clear search brings back every row"
+    },
+    {
+      "key": "283-address",
+      "criterion": "'Not in the list? Enter its address' finds a project by owner and name",
+      "steps": "Open 'Not in the list? Enter its address'; type 'nonsense' and press Find; then type an owner/name you can reach and press Find",
+      "expected": "A malformed address shows 'Type the address as owner/name, …' on the field; a real one is added as the picked row and checked; an unknown one shows 'Not checked' with Check again, and Next stays off"
+    },
+    {
+      "key": "283-grillo-project",
+      "criterion": "A project that already holds a Grillo project offers Open it and Copy my idea text",
+      "steps": "Find a project that is already a Grillo project by its address, with an idea typed",
+      "expected": "'Grillo project' row with 'Copy my idea text' and 'Open it'; Next is off; Open it opens that project"
+    },
+    {
+      "key": "283-no-problem-page",
+      "criterion": "The separate page after the final button is gone",
+      "steps": "Try to reach the review with a project that cannot be used (read-only, Issues off, Grillo project)",
+      "expected": "Next stays off on step 3 with its reason; no 'This repository can't be used as it is' page ever appears"
+    }
+  ],
+  "no_qa_reason": null
+}
