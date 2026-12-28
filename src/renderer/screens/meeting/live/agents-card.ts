@@ -43,12 +43,22 @@ export function createAgentsCard(deps: AgentsCardDeps): AgentsCard {
   const openAnother = button(OPEN_ANOTHER, { small: true, onClick: () => deps.openAnother() });
   const hint = el('p', 'muted m0');
   const root = el('div', 'card stack', [el('h4', 'm0', [AGENTS_TITLE]), rows, el('div', 'row', [openAnother]), hint]);
+  /** What the rows show now, so they are drawn again only when it changes and the keyboard stays where it is. */
+  let drawn = '';
 
   return {
     el: root,
     update({ agents, selected, hearing, busy }) {
+      openAnother.disabled = busy;
+      hint.textContent = agents.length > 1 ? HINT_CHANNELS : HINT_PARALLEL;
       const open = new Set(hearing);
-      const hadFocus = rows.contains(document.activeElement) ? document.activeElement?.getAttribute('data-agent-id') : null;
+      const key = JSON.stringify([agents.map(({ id, title }) => [id, title, deps.agents.isExtra(id)]), selected, [...open].sort()]);
+      if (key === drawn) return;
+      drawn = key;
+      // The control the keyboard is on, by its agent and its kind, to put the keyboard back on it once redrawn.
+      const focused = rows.contains(document.activeElement) ? document.activeElement : null;
+      const hadFocus = focused?.closest('li')?.getAttribute('data-agent-id');
+      const control = focused?.getAttribute('data-control');
       rows.replaceChildren(
         ...agents.map((agent) => {
           const hears = open.has(agent.id);
@@ -57,18 +67,23 @@ export function createAgentsCard(deps: AgentsCardDeps): AgentsCard {
           const name = button(agent.title, { small: true, quiet: true, onClick: () => deps.select(agent.id) });
           name.setAttribute('aria-pressed', String(chosen));
           name.setAttribute('data-agent-id', agent.id);
+          name.setAttribute('data-control', 'pick');
           name.title = 'Answer for this agent on this page';
-          return el('li', chosen ? 'selected' : '', [
+          const openPage = button(OPEN_PAGE, { small: true, quiet: true, onClick: () => deps.open(agent.id) });
+          openPage.setAttribute('data-control', 'open');
+          const row = el('li', chosen ? 'selected' : '', [
             el('span', 'grow', [name, ...(isNew ? [' ', badge('New', 'info')] : [])]),
             hears ? badge('Hears the meeting', 'ok') : badge('Does not hear the meeting'),
-            button(OPEN_PAGE, { small: true, quiet: true, onClick: () => deps.open(agent.id) }),
+            openPage,
           ]);
+          row.setAttribute('data-agent-id', agent.id);
+          return row;
         }),
       );
-      // A pick redraws the list: the focus stays on the agent that was picked.
-      if (hadFocus) rows.querySelector<HTMLElement>(`[data-agent-id="${CSS.escape(hadFocus)}"]`)?.focus();
-      openAnother.disabled = busy;
-      hint.textContent = agents.length > 1 ? HINT_CHANNELS : HINT_PARALLEL;
+      // A pick redraws the list: the keyboard stays on the same control of the same agent.
+      if (hadFocus && control) {
+        rows.querySelector<HTMLElement>(`li[data-agent-id="${CSS.escape(hadFocus)}"] [data-control="${control}"]`)?.focus();
+      }
     },
   };
 }

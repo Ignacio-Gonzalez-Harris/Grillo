@@ -4,8 +4,9 @@
  * hears no speech…" with "Test the sound"), today's answer row, "Heard for this question", the agent's terminal folded
  * and the meeting's agents. Ctrl+Shift+P pauses and resumes while the page is open.
  *
- * The view holds nothing a meeting needs: the capture, the clocks, what each agent works on and the corrected lines
- * live in the meeting controller, so leaving the page and coming back loses nothing. Its parts are built once and
+ * The view holds nothing a meeting needs: the capture, the clocks, what each agent works on, the corrected lines and
+ * the page as the member left it (the agent picked, what is open, what is typed and not sent) live in the meeting
+ * controller, so leaving the page and coming back loses nothing. Its parts are built once and
  * drawn again in place, so a field being typed in or the open terminal is never thrown away by a slice heard. Work
  * still under way when the view goes writes nothing.
  */
@@ -27,7 +28,7 @@ import { HEARD_LEVEL, LEVEL_BARS } from '../get-ready/get-ready-view';
 import { beginGetReady } from '../get-ready/progress';
 import type { Steps } from '../get-ready/steps';
 import { startMeetingAgent } from '../meeting-agents';
-import type { MeetingController } from '../meeting-controller';
+import type { LivePageMemory, MeetingController } from '../meeting-controller';
 import { createAgentFold } from './agent-fold';
 import { createAgentsCard } from './agents-card';
 import { createAnswerRow, TRANSCRIPT_SENT } from './answer-row';
@@ -113,8 +114,8 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
   let message: { text: string; error: boolean } | null = null;
   let noSpeech = false;
   let testing = false;
-  /** The agent the member picked to answer for; the meeting's own agent until then, or once the pick has stopped. */
-  let chosen: AgentId | null = null;
+  /** The page as the member left it, kept with the running meeting; null before the first drawing. */
+  const memory = (): LivePageMemory | null => (facts === null ? null : controller.livePage(facts.state.id));
 
   const title = el('h3', '');
   // The page title row (`pageTitle`) with a name that changes in place.
@@ -156,7 +157,9 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     agents: controller.agents,
     openAnother: () => void openAnother(),
     select: (agentId) => {
-      chosen = agentId;
+      const kept = memory();
+      if (kept === null) return;
+      kept.picked = agentId;
       draw();
     },
     open: (agentId) => deps.navigate(AGENT_SCREEN, { agentId }),
@@ -180,6 +183,8 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
   function onKey(event: KeyboardEvent): void {
     if (!event.ctrlKey || !event.shiftKey || event.altKey || event.key.toLowerCase() !== 'p' || facts === null) return;
     event.preventDefault();
+    // A held chord repeats its keydown: only the press itself pauses or resumes.
+    if (event.repeat) return;
     const state = shownState(facts.state);
     if (state.recordingState === 'recording') void pause();
     else if (state.recordingState === 'paused' || state.recordingState === 'stopped') void resume(state.source);
@@ -196,7 +201,8 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
   /** The agent the page acts for: the one picked, else the meeting's first agent still running. */
   function meetingAgent(): AgentId | null {
     const agents = runningAgents();
-    return agents.find((id) => id === chosen) ?? agents[0] ?? null;
+    const picked = memory()?.picked;
+    return agents.find((id) => id === picked) ?? agents[0] ?? null;
   }
 
   // ---------- Acting ----------
@@ -312,9 +318,10 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     soundTest.hidden = !noSpeech || !testing;
     notes.replaceChildren(...(message === null ? [] : [note(message.text, message.error ? 'err' : 'ok')]));
     const declared = [...new Set(facts.members.flatMap((member) => member.domains))];
-    answers.update({ atHand, tickets: facts.tickets, declared, canAnswer: agent !== null, busy });
-    heard.update({ state, asked: atHand?.asked ?? null, corrected: controller.corrected(state.id), busy, noSpeech });
-    fold.update(agent);
+    const kept = controller.livePage(state.id);
+    answers.update({ atHand, tickets: facts.tickets, declared, canAnswer: agent !== null, busy, memory: kept });
+    heard.update({ state, asked: atHand?.asked ?? null, corrected: controller.corrected(state.id), busy, noSpeech, memory: kept });
+    fold.update(agent, kept);
     const tabs = facts.tabs;
     agentsCard.update({ agents: runningAgents().flatMap((id) => tabs.filter((tab) => tab.id === id)), selected: agent, hearing: state.channels, busy });
   }

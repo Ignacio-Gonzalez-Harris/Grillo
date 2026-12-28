@@ -89,12 +89,34 @@ export interface MeetingController {
   /** Marks a line of the meeting as corrected; the marks go with the meeting. */
   markCorrected(meetingId: string, line: number): void;
   /**
+   * What the member picked, opened and typed on the running meeting's page and has not sent, kept with the meeting: a
+   * page drawn anew (after another page, after "Start recording…") shows it as the member left it. Another meeting
+   * starts from nothing. The page changes it in place.
+   */
+  livePage(meetingId: string): LivePageMemory;
+  /**
    * A meeting agent's terminal as the Meeting page shows it, folded: kept for as long as the agent runs, so the page
    * shows what the agent wrote before it was opened. Undefined for any other agent.
    */
   terminal(agentId: AgentId): TerminalView | undefined;
   /** Keeps (or, with undefined, forgets) a meeting agent's terminal. */
   setTerminal(agentId: AgentId, view: TerminalView | undefined): void;
+}
+
+/** The running meeting's page as the member left it (`MeetingController.livePage`). */
+export interface LivePageMemory {
+  /** The agent the page answers for; null for the meeting's own agent. */
+  picked: AgentId | null;
+  /** True while "Heard" shows the whole meeting rather than the question at hand. */
+  wholeMeeting: boolean;
+  /** True while the agent terminal is unfolded. */
+  terminalOpen: boolean;
+  /** The note typed for each agent and not sent. */
+  notes: Map<AgentId, string>;
+  /** The pasted transcript's text while its field is open; null while it is closed. */
+  paste: string | null;
+  /** While correcting what was heard: each line's text as typed, by its place in the line list; null otherwise. */
+  corrections: Map<number, string> | null;
 }
 
 /** A meeting agent's ticket at hand and the question it says it asks on it (null until it says). */
@@ -114,6 +136,8 @@ export function createMeetingController({ agents, capture, now = () => new Date(
   const terminals = new Map<AgentId, TerminalView>();
   /** The corrected lines of the meeting running now, under its id: the marks go when another meeting runs. */
   let corrected: { meetingId: string; lines: Set<number> } | null = null;
+  /** The running meeting's page as the member left it, under the meeting's id. */
+  let page: { meetingId: string; memory: LivePageMemory } | null = null;
   let since: number | null = null;
   let endedBy: { source: CaptureSource; at: string } | null = null;
   /** The session client of the last capture started, through which a capture that stopped by itself is reported. */
@@ -302,6 +326,13 @@ export function createMeetingController({ agents, capture, now = () => new Date(
       if (corrected?.meetingId !== meetingId) corrected = { meetingId, lines: new Set() };
       corrected.lines.add(line);
       tell();
+    },
+    livePage(meetingId) {
+      if (page?.meetingId !== meetingId) {
+        const memory = { picked: null, wholeMeeting: false, terminalOpen: false, notes: new Map(), paste: null, corrections: null };
+        page = { meetingId, memory };
+      }
+      return page.memory;
     },
     terminal: (agentId) => terminals.get(agentId),
     setTerminal(agentId, view) {

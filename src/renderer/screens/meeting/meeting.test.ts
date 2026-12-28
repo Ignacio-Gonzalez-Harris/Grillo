@@ -28,7 +28,7 @@ import { terminalPanel } from '../agent-tab/terminal-panel';
 import { SLICE_SECONDS } from '../../../shared/audio';
 import { FOLD_TITLE, NOTE_NAME, SEND_NOTE } from './live/agent-fold';
 import { AGENTS_TITLE, HINT_CHANNELS, HINT_PARALLEL, OPEN_ANOTHER, OPEN_PAGE } from './live/agents-card';
-import { PASTE_TRANSCRIPT, RECORD_ANSWER, RECORD_FROM_TRANSCRIPT, SKIP_QUESTION, SWITCH_TICKET, TRANSCRIPT_SENT } from './live/answer-row';
+import { CANCEL_PASTE, PASTE_TRANSCRIPT, RECORD_ANSWER, RECORD_FROM_TRANSCRIPT, SKIP_QUESTION, SWITCH_TICKET, TRANSCRIPT_SENT } from './live/answer-row';
 import {
   BEHIND_AFTER_SECONDS,
   behindText,
@@ -404,10 +404,18 @@ async function talkThenWait(pty: FakePty): Promise<void> {
   await settle();
 }
 
-/** Ctrl+Shift+P, pressed anywhere on the page. */
-async function pressPauseShortcut(): Promise<void> {
-  document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'P', ctrlKey: true, shiftKey: true, bubbles: true }));
+/** Ctrl+Shift+P, pressed anywhere on the page; `repeat` is the keyboard repeating the chord while it is held. */
+async function pressPauseShortcut(repeat = false): Promise<void> {
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'P', ctrlKey: true, shiftKey: true, repeat, bubbles: true }));
   await settle();
+}
+
+/** The member opens a meeting agent's page, so the Meeting page goes, then comes back to a Meeting page drawn anew. */
+async function leaveAndReturn(agentId: string): Promise<void> {
+  shell?.navigate('agent-tab', { agentId });
+  await settle();
+  expect(document.querySelector('.live-meeting')).toBeNull();
+  await openMeetingPage();
 }
 
 /** Turns "Hears the meeting" on or off on the page of the agent on show. */
@@ -641,6 +649,29 @@ describe('the meeting bar: its four looks', () => {
     capture.end(MICROPHONE_ENDED);
     await settle();
     expect(barSaid()).toBe('Recording stopped: the microphone was unplugged');
+  });
+
+  it('a held Ctrl+Shift+P pauses once: the keyboard repeating the chord changes nothing more and types nothing more', async () => {
+    const harness = await app();
+    const { host, capture, startMeeting } = harness;
+    const { id, pty } = await startMeeting();
+    await harness.recordFromPage();
+    await hearOn(id, true);
+    await openMeetingPage();
+    capture.calls.length = 0;
+    pty.echoTyping = true;
+
+    await pressPauseShortcut();
+    await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS * 4);
+    await settle();
+    const typedOnce = [...pty.written];
+    for (let held = 0; held < 3; held += 1) await pressPauseShortcut(true);
+    await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS * 4);
+    await settle();
+
+    expect(host.state()?.recordingState).toBe('paused');
+    expect(capture.calls).toEqual(['stop']);
+    expect(pty.written).toEqual(typedOnce);
   });
 
   it('while recording the source cannot be switched: the bar offers no other source until a recording stops by itself', async () => {
@@ -1047,6 +1078,101 @@ describe('meeting screen: another grilling agent', () => {
     expect(agentRowWords()).toEqual(['Interview · Live sessionDoes not hear the meeting', 'Interview · Live session NewDoes not hear the meeting']);
     expect(agentRows().map((row) => row.classList.contains('selected'))).toEqual([true, false]);
     expect(text(agentsCard().querySelector('p'))).toBe(HINT_CHANNELS);
+  });
+
+  it('keeps the keyboard on "Open its page" while the meeting changes and the page is drawn again', async () => {
+    const harness = await app();
+    const { bus, startMeeting } = harness;
+    const { id } = await startMeeting();
+    await harness.recordFromPage();
+    await hearOn(id, true);
+    await openMeetingPage();
+    buttonNamed(agentRows()[0], OPEN_PAGE).focus();
+
+    // Each slice heard changes the meeting, which draws the page again.
+    bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(1) });
+    await settle();
+    bus.publish({ source: 'microphone', index: 1, pcm: Int16Array.of(2) });
+    await settle();
+
+    expect(heardShown()).toHaveLength(2);
+    expect(document.activeElement).toBe(buttonNamed(agentRows()[0], OPEN_PAGE));
+  });
+
+  it('keeps the agent picked when the page is drawn anew: after another page and after "Start recording…", "Record this answer" still answers for it', async () => {
+    const harness = await app();
+    const { ptys, startMeeting } = harness;
+    const first = await startMeeting();
+    await openAnother(ptys);
+    const second = ptys.at(-1) as FakePty;
+    await openMeetingPage();
+    await click(agentRows()[1].querySelector('button') as HTMLButtonElement);
+    const picked = () => agentRows().map((row) => row.classList.contains('selected'));
+
+    await leaveAndReturn(first.id);
+    expect(picked()).toEqual([false, true]);
+    await click(buttonNamed(liveBar(), BAR_START_RECORDING));
+    await click(document.querySelector<HTMLElement>('.meeting-page .page-title .back') as HTMLElement);
+    expect(picked()).toEqual([false, true]);
+
+    first.pty.written.length = 0;
+    second.written.length = 0;
+    first.pty.echoTyping = true;
+    second.echoTyping = true;
+    await click(buttonNamed(answerRow(), RECORD_ANSWER));
+    await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+    await settle();
+    expect(first.pty.written).toEqual([]);
+    expect(second.written.join('')).toContain('record:');
+  });
+
+  it('keeps what the member opened and typed and has not sent when the page is drawn anew: the terminal, the note, the pasted transcript, the whole meeting and corrections under way', async () => {
+    const harness = await app();
+    const { bus, startMeeting } = harness;
+    const { id, pty } = await startMeeting();
+    await harness.recordFromPage();
+    await hearOn(id, true);
+    await openMeetingPage();
+    bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(1) });
+    await settle();
+    pty.echoTyping = true;
+    const fold = () => livePage().querySelector<HTMLDetailsElement>('details.agent-fold') as HTMLDetailsElement;
+    const noteBox = () => fold().querySelector<HTMLTextAreaElement>(`textarea[aria-label="${NOTE_NAME}"]`) as HTMLTextAreaElement;
+    const pasteField = () => answerRow().querySelector<HTMLTextAreaElement>('.paste-pane textarea') as HTMLTextAreaElement;
+    const correcting = () => [...heardCard().querySelectorAll<HTMLInputElement>('.heard-lines input')].map((field) => field.value);
+    const typeInto = (field: HTMLInputElement | HTMLTextAreaElement, words: string) => {
+      field.value = words;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+
+    fold().open = true;
+    fold().dispatchEvent(new Event('toggle'));
+    typeInto(noteBox(), 'Sample note not sent yet');
+    await click(buttonNamed(answerRow(), PASTE_TRANSCRIPT));
+    typeInto(pasteField(), 'Sample pasted words.');
+    await click(buttonNamed(heardCard(), SHOW_WHOLE));
+    await click(buttonNamed(heardCard(), CORRECT));
+    typeInto(heardCard().querySelector('.heard-lines input') as HTMLInputElement, 'Sample words, corrected.');
+    await settle();
+
+    await leaveAndReturn(id);
+
+    expect(fold().open).toBe(true);
+    expect(noteBox().value).toBe('Sample note not sent yet');
+    expect(visible(pasteField())).toBe(true);
+    expect(pasteField().value).toBe('Sample pasted words.');
+    expect(text(heardCard().querySelector('h4'))).toBe(WHOLE_TITLE);
+    expect(correcting()).toEqual(['Sample words, corrected.']);
+
+    // Once sent, saved or put away, nothing comes back on the next drawing.
+    await click(buttonNamed(fold(), SEND_NOTE));
+    await click(buttonNamed(answerRow(), CANCEL_PASTE));
+    await click(buttonNamed(heardCard(), SAVE_CORRECTIONS));
+    await leaveAndReturn(id);
+    expect(noteBox().value).toBe('');
+    expect(visible(pasteField())).toBe(false);
+    expect(correcting()).toEqual([]);
+    expect(heardShown()).toEqual([expect.stringMatching(/Sample words, corrected\. corrected$/)]);
   });
 
   it('leaves a grilling agent whose Claude Code stopped out of the list, although it stays listed in the app', async () => {

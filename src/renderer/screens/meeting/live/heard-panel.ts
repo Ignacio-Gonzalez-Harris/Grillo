@@ -14,6 +14,7 @@ import type { QuestionAtHand, SessionState, TranscriptEntry } from '../../../../
 import { badge, button, loadingLine } from '../../../theme/components';
 import { el } from '../../map/view';
 import { clockText, minutesOf, secondsOf } from './times';
+import type { LivePageMemory } from '../meeting-controller';
 
 export const HEARD_TITLE = 'Heard for this question';
 export const WHOLE_TITLE = 'The whole meeting so far';
@@ -103,6 +104,8 @@ export interface HeardView {
   corrected: ReadonlySet<number>;
   busy: boolean;
   noSpeech: boolean;
+  /** The page as the member left it: whether the whole meeting shows, and corrections typed and not saved. */
+  memory: Pick<LivePageMemory, 'wholeMeeting' | 'corrections'>;
 }
 
 export interface HeardPanelDeps {
@@ -126,7 +129,7 @@ export function createHeardPanel(deps: HeardPanelDeps): HeardPanel {
   title.id = titleId;
   const count = el('span', 'muted fill');
   const correctButton = button(CORRECT, { small: true, onClick: () => startCorrecting() });
-  const wholeButton = button(SHOW_WHOLE, { small: true, quiet: true, onClick: () => setWhole(!whole) });
+  const wholeButton = button(SHOW_WHOLE, { small: true, quiet: true, onClick: () => setWhole(!whole()) });
   const head = el('div', 'row', [title, count, correctButton, wholeButton]);
   const behind = el('div', '');
   const list = el('ol', 'heard-lines');
@@ -138,15 +141,20 @@ export function createHeardPanel(deps: HeardPanelDeps): HeardPanel {
   const editActions = el('div', 'row', [el('span', 'spacer'), cancel, save]);
   const root = el('div', 'card stack heard', [head, behind, list, empty, editActions]);
 
-  let whole = false;
   let shown: HeardView | null = null;
-  /** While correcting: each line's field by its place in the line list. The list is not drawn again meanwhile. */
+  /**
+   * While correcting: each line's field by its place in the line list. The list is not drawn again meanwhile. What is
+   * typed is kept in the page's memory too, so a page drawn anew goes on correcting with it.
+   */
   let fields: Map<number, HTMLInputElement> | null = null;
   let saving = false;
 
+  const whole = () => shown?.memory.wholeMeeting ?? false;
+
   function setWhole(next: boolean): void {
-    whole = next;
-    if (shown !== null) draw(shown);
+    if (shown === null) return;
+    shown.memory.wholeMeeting = next;
+    draw(shown);
   }
 
   function lineRow(row: Extract<HeardRow, { kind: 'line' }>, corrected: ReadonlySet<number>): HTMLElement {
@@ -155,8 +163,9 @@ export function createHeardPanel(deps: HeardPanelDeps): HeardPanel {
     if (fields !== null && !row.before) {
       const field = el('input', '');
       field.type = 'text';
-      field.value = row.text;
+      field.value = shown?.memory.corrections?.get(row.line) ?? row.text;
       field.setAttribute('aria-label', `Line heard at ${secondsOf(row.at)}`);
+      field.addEventListener('input', () => shown?.memory.corrections?.set(row.line, field.value));
       fields.set(row.line, field);
       return el('li', 'editing', [time, field]);
     }
@@ -176,10 +185,10 @@ export function createHeardPanel(deps: HeardPanelDeps): HeardPanel {
 
   function draw(view: HeardView): void {
     const { state } = view;
-    const rows = heardRows(state, view.asked, whole);
+    const rows = heardRows(state, view.asked, whole());
     const ownLines = rows.filter((row) => row.kind === 'line' && !row.before).length;
-    title.textContent = whole ? WHOLE_TITLE : HEARD_TITLE;
-    wholeButton.textContent = whole ? SHOW_QUESTION : SHOW_WHOLE;
+    title.textContent = whole() ? WHOLE_TITLE : HEARD_TITLE;
+    wholeButton.textContent = whole() ? SHOW_QUESTION : SHOW_WHOLE;
     count.textContent = countLine(rows, view.noSpeech);
     behind.replaceChildren(...(state.waitingSeconds > BEHIND_AFTER_SECONDS ? [loadingLine(behindText(state.waitingSeconds))] : []));
     const typedOnly = state.recordingState === 'not-started';
@@ -206,6 +215,7 @@ export function createHeardPanel(deps: HeardPanelDeps): HeardPanel {
 
   function startCorrecting(): void {
     if (shown === null) return;
+    shown.memory.corrections = new Map();
     fields = new Map();
     draw(shown);
     [...fields.values()][0]?.focus();
@@ -213,7 +223,9 @@ export function createHeardPanel(deps: HeardPanelDeps): HeardPanel {
 
   function stopCorrecting(): void {
     fields = null;
-    if (shown !== null) draw(shown);
+    if (shown === null) return;
+    shown.memory.corrections = null;
+    draw(shown);
   }
 
   async function saveCorrections(): Promise<void> {
@@ -228,7 +240,10 @@ export function createHeardPanel(deps: HeardPanelDeps): HeardPanel {
     draw(shown);
     try {
       // A correction refused keeps the fields as typed, so nothing the member wrote is lost.
-      if (await deps.correct(edits)) fields = null;
+      if (await deps.correct(edits)) {
+        fields = null;
+        shown.memory.corrections = null;
+      }
     } finally {
       saving = false;
       if (shown !== null) draw(shown);
@@ -239,6 +254,10 @@ export function createHeardPanel(deps: HeardPanelDeps): HeardPanel {
     el: root,
     update(view) {
       shown = view;
+      // Corrections the member left unsaved go on; ones saved or put away elsewhere end here too.
+      const correcting = view.memory.corrections !== null;
+      if (correcting && fields === null) fields = new Map();
+      else if (!correcting && fields !== null && !saving) fields = null;
       draw(view);
     },
     showWhole: () => setWhole(true),

@@ -1606,7 +1606,7 @@ any corrections.
   "Not recording · typed answers only" with **Start recording…**. A **Public project** pill stays on it for the whole
   meeting of a public project, and when GitHub cannot say. **Pause**, **More ▾** (holds **Show the whole meeting so
   far**) and **End meeting** (a plain confirm box; ends the meeting and its agents as before) are always there.
-- **Ctrl+Shift+P** pauses a recording and resumes one paused or stopped. Screen readers hear "Recording started",
+- **Ctrl+Shift+P** pauses a recording and resumes one paused or stopped; holding it down counts as one press. Screen readers hear "Recording started",
   "Recording paused" or "Recording stopped: the microphone was unplugged" once per change.
 - **Start recording…** opens the get-ready steps at "Read aloud" while nobody ticked, else at "Start" (see Getting
   ready for a meeting, above). Nothing records before the tick.
@@ -1634,6 +1634,9 @@ any corrections.
   grilling agent** starts one more with `/grillo-meeting` in the same meeting and opens its tab; it is told the same
   session file and who is present, and starts not hearing the meeting. If it cannot start, the reason shows and the
   page stays.
+- **The page stays as you left it** for as long as the meeting runs, after another page or after Start recording…:
+  the agent picked, the terminal opened or folded, the whole meeting or the question, and what you typed and did not
+  send (each agent's note, the pasted transcript, corrections not yet saved). A new meeting starts from nothing.
 - **Behind the scenes, for as long as each meeting agent runs:** once it is ready it is told `session: <file>` and
   `present: <logins>`; each time it goes quiet Grillo reads its ticket and question for the answer row and names its
   tab after the ticket ("Interview · Sample ticket 3", back to "Interview · Live session" while it holds none); the

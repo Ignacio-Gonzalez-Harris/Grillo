@@ -7,7 +7,7 @@
 import type { Ticket } from '../../../../main/store/types';
 import { button } from '../../../theme/components';
 import { domainTags, el } from '../../map/view';
-import type { AtHand } from '../meeting-controller';
+import type { AtHand, LivePageMemory } from '../meeting-controller';
 
 export const RECORD_ANSWER = 'Record this answer';
 export const SKIP_QUESTION = 'Skip question';
@@ -43,6 +43,8 @@ export interface AnswerRowView {
   /** False while the meeting has no agent to answer. */
   canAnswer: boolean;
   busy: boolean;
+  /** The page as the member left it: the pasted transcript's field, open or not, and its text. */
+  memory: LivePageMemory;
 }
 
 export interface AnswerRow {
@@ -86,12 +88,18 @@ export function createAnswerRow(deps: AnswerRowDeps): AnswerRow {
   /** The tickets the switch lists now, so it is drawn again only when they change. */
   let listed = '';
 
-  function showPaste(open: boolean): void {
+  function showPaste(open: boolean, focus = open): void {
     paste.hidden = !open;
     openPaste.hidden = open;
     if (!open) field.value = '';
+    keepPaste();
     if (shown !== null) draw(shown);
-    if (open) field.focus();
+    if (focus) field.focus();
+  }
+
+  /** The field as it is now goes into the page's memory, so a page drawn anew shows it. */
+  function keepPaste(): void {
+    if (shown !== null) shown.memory.paste = paste.hidden ? null : field.value;
   }
 
   async function useTranscript(): Promise<void> {
@@ -139,6 +147,7 @@ export function createAnswerRow(deps: AnswerRowDeps): AnswerRow {
   }
 
   field.addEventListener('input', () => {
+    keepPaste();
     if (shown !== null) draw(shown);
   });
   file.addEventListener('change', () => {
@@ -148,6 +157,7 @@ export function createAnswerRow(deps: AnswerRowDeps): AnswerRow {
     chosen.text().then(
       (text) => {
         field.value = text;
+        keepPaste();
         if (shown !== null) draw(shown);
       },
       (error: unknown) => deps.failed(`Grillo could not read ${chosen.name}: ${error instanceof Error ? error.message : String(error)}`),
@@ -158,8 +168,13 @@ export function createAnswerRow(deps: AnswerRowDeps): AnswerRow {
   return {
     el: root,
     update(view) {
+      const left = view.memory.paste;
       shown = view;
-      draw(view);
+      // A page drawn anew opens the field again with what was typed, without taking the keyboard.
+      if (left !== null && paste.hidden) {
+        field.value = left;
+        showPaste(true, false);
+      } else draw(view);
     },
   };
 }
