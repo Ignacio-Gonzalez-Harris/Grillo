@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261228-110338-ff08",
+  "issue": 335,
+  "title": "End the meeting with a question and a summary; earlier meetings stay listed; Room view",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 458,
+  "merged_at": "2026-12-28T11:43:54Z",
+  "merge_commit": "2f07d3482a92bfa3e7c8166cd9ab67d469d7c362",
+  "seam": "src/renderer/screens/meeting (end/, live/, meeting-page), src/main/features/session/session.ts, src/renderer/app/shell.ts",
+  "story": "issue #335: End the meeting with a question and a summary; earlier meetings stay listed; Room view",
+  "checks": [
+    {
+      "key": "end-confirm",
+      "criterion": "End meeting opens a confirm box naming what stops, what is saved and what stays open, with Keep going and End meeting; Keep going changes nothing",
+      "steps": "Start a meeting on a made-up project; press End meeting on the bar; read the box; press Keep going",
+      "expected": "Box titled 'End Meeting N?' says recording stops and the transcript is saved in the project and the meeting agent stops; after Keep going the meeting is still running"
+    },
+    {
+      "key": "end-summary",
+      "criterion": "Ending shows 'Meeting ended' with lasted, recorded, tickets finished, questions answered, skipped, finished and left-open tickets, from the session file; the meeting agent's chip is gone",
+      "steps": "In a running meeting where the agent answered questions of one ticket (settled) and left another open, press End meeting then End meeting in the box",
+      "expected": "Summary card shows the five facts, the settled ticket under Finished, the open one under Left open with how many questions and who has it; agents row no longer shows the meeting agent; no source code is named"
+    },
+    {
+      "key": "summary-actions",
+      "criterion": "Send to someone opens that ticket on Tickets; Open the transcript opens a read-only side panel; See the tickets and Go to Home leave",
+      "steps": "On the summary press Open the transcript, close it, press Send to someone on a left-open ticket; end another meeting and press See the tickets; end another and press Go to Home",
+      "expected": "Transcript side panel lists the saved lines; Tickets page opens on that ticket; See the tickets opens Tickets; Go to Home opens Home"
+    },
+    {
+      "key": "earlier-meetings",
+      "criterion": "Earlier meetings lists each meeting with people, length, counts, Open the summary and Open the transcript; an old meeting says the rest was not recorded",
+      "steps": "Open the Meeting page of a project with an ended meeting and one stored before this change; press Open the summary and Open the transcript on the rows",
+      "expected": "Ended meeting row: 'Meeting N · date · people · X min · N tickets finished · N questions answered' with both buttons; old meeting row says 'the rest was not recorded' and offers only Open the transcript; both open read-only side panels"
+    },
+    {
+      "key": "room-view",
+      "criterion": "Room view keeps only recording state, question, answers, what is heard and the answer button; Leave Room view restores everything",
+      "steps": "In a running meeting press Room view on the bar, look at the window, then press Leave Room view",
+      "expected": "Header, pages row, agents row, page title, chips, terminal and side column are hidden, the question is larger, the bar shows only its recording buttons and Leave Room view; after leaving, everything is back"
+    }
+  ],
+  "no_qa_reason": null
+}

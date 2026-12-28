@@ -1,0 +1,48 @@
+{
+  "run_id": "Grillo-20261228-110338-ff08",
+  "issue": 335,
+  "title": "End the meeting with a question and a summary; earlier meetings stay listed; Room view",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-28T11:03:39Z",
+  "finished_at": "2026-12-28T11:44:01Z",
+  "outcome": "merged",
+  "pr": 458,
+  "summary": "Ending a meeting asks first (what stops, what is saved, what stays open), then shows a 'Meeting ended' summary from the session file with finished and left-open tickets; Earlier meetings lists each meeting with Open the summary and Open the transcript; Room view keeps only the recording state, the question, its answers, what is heard and the answer button.",
+  "agents": [
+    {
+      "name": "dev-335",
+      "model": "opus",
+      "tokens_total": 236927,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-335-r1",
+      "model": "opus",
+      "tokens_total": 207960,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1995,
+    "review_seconds": 357,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [
+    "A hide rule can lose to an element's own display style in the real stylesheet while the test browser passes; load the real stylesheets in a test for any view that hides parts of the page."
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/meeting/live/live-meeting.ts End meeting box",
+      "what": "The End meeting box counts only tickets the page already saw, so while a meeting agent is mid-turn with a ticket it has not yet handed the screen, it leaves out 'N tickets still have questions to answer'.",
+      "why": "The host may end a meeting thinking nothing is left open; the summary right after is correct.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
