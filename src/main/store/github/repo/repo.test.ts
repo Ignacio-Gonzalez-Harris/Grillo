@@ -470,7 +470,7 @@ describe('GitHub repository backend: Grillo folder files', () => {
 
     expect([first.code, second.code]).toEqual(['S1', 'S2']);
     expect(repository.files.get('.grillo/sources/S2.md')).toBe(
-      'kind: pasted-text\nwho: Ben Example, product\nwhen: 2026-10-23T10:00:00.000Z\nwhere: email to Ada\n\nLine one\n\nLine three',
+      'kind: pasted-text\nwho: Ben Example, product\nwhen: 2026-10-23T10:00:00.000Z\nwhere: email to Ada\n\n[//]: # (grillo:recorded-by: ada-example)\n\nLine one\n\nLine three',
     );
     await expect(store.getSource(PROJECT, 'S2')).resolves.toEqual(second);
     await expect(store.listSources(PROJECT)).resolves.toEqual([first, second]);
@@ -717,7 +717,7 @@ describe('GitHub repository backend: saves to a protected main', () => {
     github.settlePullRequest(PROJECT, 1, 'merge');
     github.settlePullRequest(PROJECT, 2, 'close');
 
-    await expect(store.listSources(PROJECT)).resolves.toEqual([{ code: 'S1', ...SOURCE }]);
+    await expect(store.listSources(PROJECT)).resolves.toEqual([{ code: 'S1', ...SOURCE, recordedBy: 'ada-example' }]);
     await expect(store.createSource(PROJECT, { ...SOURCE, text: 'Again' })).resolves.toMatchObject({ code: 'S2' });
     expect(repository.pullRequests.map((pull) => pull.title)).toEqual(['grillo: add source S1', 'grillo: add source S2', 'grillo: add source S2']);
     expect(github.calls).toContain(`gh pr list --repo ${PROJECT} --state open --json url --limit 500`);

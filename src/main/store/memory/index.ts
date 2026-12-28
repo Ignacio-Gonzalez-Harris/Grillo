@@ -1014,7 +1014,9 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
 
     async createSource(id, input) {
       const record = writable(id);
-      const source: Source = { code: `S${record.sources.length + 1}`, ...clone(input) };
+      checkLongText(input.text, "A source's text");
+      const { kind, who, when, where, text } = clone(input);
+      const source: Source = { code: `S${record.sources.length + 1}`, kind, who, when, where, recordedBy: me(), text };
       record.sources.push(source);
       return clone(source);
     },

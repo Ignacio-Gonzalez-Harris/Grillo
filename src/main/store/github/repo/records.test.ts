@@ -57,6 +57,18 @@ const VERSION_WITH_WHY = [
   '# Audit appendix',
 ].join('\n');
 
+/** A source file that says who recorded it (docs/store-layout.md): a line after the header, then the text. */
+const SOURCE_WITH_RECORDER = [
+  'kind: own-time-answer',
+  'who: Ben Example, product',
+  'when: 2026-10-24T09:10:00.000Z',
+  'where: Grillo, own-time chat on ticket #2',
+  '',
+  '[//]: # (grillo:recorded-by: ada-example)',
+  '',
+  'Members borrow at the shed with their garden key card.',
+].join('\n');
+
 function refusal(read: () => unknown): StoreError {
   try {
     read();
@@ -125,6 +137,14 @@ describe('Grillo folder records', () => {
     expect(formatSource(source)).toBe(
       'kind: pasted-text\nwho: Ben Example, product\nwhen: 2026-10-23T10:00:00.000Z\nwhere: email to Ada\n\n' + source.text,
     );
+  });
+
+  // First run against the reader as it stood before who recorded a source (it read the four header lines and kept the
+  // rest as text, and passed): an older Grillo keeps reading a source file a newer one wrote.
+  it('reads a source file that says who recorded it without an error, the four header lines as before', () => {
+    const source = parseSource(SOURCE_WITH_RECORDER, 'S3', FILE);
+
+    expect(source).toMatchObject({ code: 'S3', kind: 'own-time-answer', who: 'Ben Example, product', when: '2026-10-24T09:10:00.000Z', where: 'Grillo, own-time chat on ticket #2' });
   });
 
   it('reads a members file written before the dates as lines with no dates, and writes it back with nothing added', () => {
@@ -371,6 +391,7 @@ describe('Grillo folder records', () => {
     ['header lines out of order', 'who: Ben\nkind: meeting\nwhen: w\nwhere: call\n\ntext'],
     ['an unknown kind', 'kind: rumour\nwho: Ben\nwhen: w\nwhere: call\n\ntext'],
     ['a header line without a colon', 'kind meeting\nwho: Ben\nwhen: w\nwhere: call\n\ntext'],
+    ['who recorded it as a fifth header line', 'kind: meeting\nwho: Ben\nwhen: w\nwhere: call\nrecorded-by: ada-example\n\ntext'],
   ])('refuses a source file with %s', (_case, text) => {
     expect(refusal(() => parseSource(text, 'S1', FILE)).kind).toBe('backend');
   });
@@ -463,6 +484,78 @@ describe('Grillo folder records: how a meeting ended', () => {
     expect(session).not.toHaveProperty('end');
     expect(session.transcript).toBe(text);
     expect(formatSession(session)).toBe(`${HEADER}${text}`);
+  });
+});
+
+describe('Grillo folder records: who recorded a source', () => {
+  const HEADER = 'kind: own-time-answer\nwho: Ben Example, product\nwhen: 2026-10-24T09:10:00.000Z\nwhere: Grillo, own-time chat on ticket #2\n\n';
+  const recorderLine = (value: string): string => `[//]: # (grillo:recorded-by:${value === '' ? '' : ` ${value}`})`;
+  const TEXT = 'Members borrow at the shed with their garden key card.';
+
+  it('reads the line after the header as who recorded it, the text after its empty line, and writes the file back byte for byte', () => {
+    const source = parseSource(SOURCE_WITH_RECORDER, 'S3', FILE);
+
+    expect(source).toEqual({
+      code: 'S3',
+      kind: 'own-time-answer',
+      who: 'Ben Example, product',
+      when: '2026-10-24T09:10:00.000Z',
+      where: 'Grillo, own-time chat on ticket #2',
+      recordedBy: 'ada-example',
+      text: TEXT,
+    });
+    expect(formatSource(source)).toBe(SOURCE_WITH_RECORDER);
+  });
+
+  it('reads a source written before the line, four header lines only, as "not recorded" and writes it back as it was', () => {
+    const older = `${HEADER}${TEXT}`;
+
+    const source = parseSource(older, 'S1', FILE);
+
+    expect(source).not.toHaveProperty('recordedBy');
+    expect(source.text).toBe(TEXT);
+    expect(formatSource(source)).toBe(older);
+  });
+
+  it.each([
+    ['the longest login GitHub allows', 'a'.repeat(LONGEST_LOGIN)],
+    ['a company-managed login with its one underscore', 'mona-cat_octo'],
+    ['a login in capitals', 'Ada-Example'],
+  ])('reads %s as who recorded it', (_case, login) => {
+    expect(parseSource(`${HEADER}${recorderLine(login)}\n\n${TEXT}`, 'S1', FILE).recordedBy).toBe(login);
+  });
+
+  it('writes and reads who recorded a source with an empty text, and Windows line endings as the same source', () => {
+    const empty: Source = { code: 'S1', kind: 'meeting', who: 'ada-example', when: '2026-10-24T09:10:00.000Z', where: 'call', recordedBy: 'ada-example', text: '' };
+
+    expect(parseSource(formatSource(empty), 'S1', FILE)).toEqual(empty);
+    expect(parseSource(SOURCE_WITH_RECORDER.replace(/\n/g, '\r\n'), 'S3', FILE)).toMatchObject({ recordedBy: 'ada-example', text: TEXT });
+  });
+
+  it.each([
+    ['no empty line after it', `${recorderLine('ada-example')}\n${TEXT}`],
+    ['nothing after its empty line', `${recorderLine('ada-example')}\n`],
+    ['the line twice', `${recorderLine('ada-example')}\n${recorderLine('ada-example')}\n\n${TEXT}`],
+    ['the line again below the text', `${recorderLine('ada-example')}\n\n${TEXT}\n${recorderLine('ben-example')}`],
+    ['a line in from the margin below the text', `${recorderLine('ada-example')}\n\n${TEXT}\n   [//]: # (grillo:note)`],
+    ['no login', `${recorderLine('')}\n\n${TEXT}`],
+    ['two logins', `${recorderLine('ada-example, ben-example')}\n\n${TEXT}`],
+    ['a login with an at sign', `${recorderLine('@ada-example')}\n\n${TEXT}`],
+    ['a login in brackets', `${recorderLine('[ada-example]')}\n\n${TEXT}`],
+    ['a login with a colon', `${recorderLine('ada:example')}\n\n${TEXT}`],
+    ['a login with a hash', `${recorderLine('#ada-example')}\n\n${TEXT}`],
+    ['a login with an equals sign', `${recorderLine('ada=example')}\n\n${TEXT}`],
+    ['a login with a bracket inside', `${recorderLine('ada-example)')}\n\n${TEXT}`],
+    ['a login longer than GitHub allows', `${recorderLine('a'.repeat(LONGEST_LOGIN + 1))}\n\n${TEXT}`],
+    ['a name in other capitals', `[//]: # (grillo:Recorded-by: ada-example)\n\n${TEXT}`],
+    ['an HTML comment', `<!-- grillo:recorded-by: ada-example -->\n\n${TEXT}`],
+    ['the line of another fact', `[//]: # (grillo:answer-from: ada-example)\n\n${TEXT}`],
+  ])('reads a source whose text starts with %s as "not recorded", every byte kept in the text', (_case, text) => {
+    const source = parseSource(`${HEADER}${text}`, 'S1', FILE);
+
+    expect(source).not.toHaveProperty('recordedBy');
+    expect(source.text).toBe(text);
+    expect(formatSource(source)).toBe(`${HEADER}${text}`);
   });
 });
 

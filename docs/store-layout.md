@@ -73,8 +73,9 @@ can never be one more header line: every member on an older Grillo would see the
 a **line after the header** instead: the first lines of the long text, each a Markdown comment (a link definition
 nothing links to), `[//]: # (grillo:<name>: <value>)`, or `[//]: # (grillo:<name>:)` for an empty value, in the order
 this document gives, followed by one empty line. An older Grillo reads them as part of the long text and opens the
-project as before; GitHub and every Markdown viewer show nothing of them. Three records carry them: a PRD version
-(why it was written and who asked), an answer (whose answer it is) and a session (how its meeting ended).
+project as before; GitHub and every Markdown viewer show nothing of them. Four records carry them: a PRD version
+(why it was written and who asked), an answer (whose answer it is), a session (how its meeting ended) and a source
+(who recorded it).
 
 The same rules hold for each:
 
@@ -138,7 +139,8 @@ joined with the dates not recorded.
 ```
 
 **`sources/S<n>.md`**: header lines `kind:` (`meeting`, `own-time-answer`, `pasted-text` or `document`),
-`who:`, `when:`, `where:`, then the text word for word.
+`who:`, `when:`, `where:`, then one line after the header saying who recorded it (see
+[Lines after the header](#lines-after-the-header)), then the text word for word.
 
 ```
 kind: pasted-text
@@ -146,8 +148,22 @@ who: Ben Example, product
 when: 2026-10-23T10:00:00.000Z
 where: email to Ada
 
+[//]: # (grillo:recorded-by: ada-example)
+
 The text of the source, word for word.
 ```
+
+- `who:` who said or sent it, in free text; it stays one line of text, never split into people.
+- `recorded-by`: the GitHub login of the member who recorded it, apart from who said it: the signed-in member when
+  Grillo saves it (the answering form, project creation), the member whose agent it is when an agent writes it, and
+  the host for a meeting source. Exactly one login, never empty.
+
+The line is written with every new source. A source file without it, and one whose line is not exactly as above, reads
+with who recorded it **not recorded**, and every byte after the header stays text; a source is never rewritten to add
+it, and a source's text may not hold a line that starts like one (`[//]: # (grillo:`). Who recorded it was first
+meant as a fifth header line, but a Grillo from before it refuses a source file with more than four header lines, and
+the whole list of sources with it; as a line after the header that Grillo reads it as the first line of the text and
+opens the project as before. The format is final.
 
 **`sessions/<date>-<time>.md`**: `<date>-<time>` is the moment the session started, in UTC, as
 `YYYY-MM-DD-HHMMSS` (`2026-10-24-091500`). Header lines `date:`, `present:` (logins), `consent-by:` and

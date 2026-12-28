@@ -245,16 +245,28 @@ export function parseStructure(content: string, file: string): PrdStructure {
 // sources/S<n>.md
 
 const SOURCE_HEADER = ['kind', 'who', 'when', 'where'] as const;
+/** Who recorded the source: a line after the header, so a Grillo from before it still reads the file. */
+const RECORDER_LINES = ['recorded-by'] as const;
 
-export function formatSource({ kind, who, when, where, text: body }: Source): string {
-  return formatHeader([['kind', kind], ['who', who], ['when', when], ['where', where]], body);
+export function formatSource({ kind, who, when, where, recordedBy, text }: Source): string {
+  return formatHeader(
+    [['kind', kind], ['who', who], ['when', when], ['where', where]],
+    recordedBy === undefined ? text : withLinesAfterHeader([['recorded-by', recordedBy]], text),
+  );
+}
+
+/** The text and who recorded it: only a well-formed line naming a login counts; anything else stays text, "not recorded". */
+function splitRecorder(longText: string): Pick<Source, 'recordedBy' | 'text'> {
+  const split = splitLinesAfterHeader(longText, RECORDER_LINES);
+  const recordedBy = split?.values['recorded-by'];
+  return split === null || !isLogin(recordedBy) ? { text: longText } : { recordedBy, text: split.rest };
 }
 
 export function parseSource(content: string, code: string, file: string): Source {
   return reading(file, () => {
     const { values, body } = parseHeader(content, SOURCE_HEADER);
     const kind = SOURCE_KINDS.find((candidate) => candidate === values.kind) ?? malformed(`'${values.kind}' is not a source kind`);
-    return { code, kind, who: values.who, when: values.when, where: values.where, text: body };
+    return { code, kind, who: values.who, when: values.when, where: values.where, ...splitRecorder(body) };
   });
 }
 
