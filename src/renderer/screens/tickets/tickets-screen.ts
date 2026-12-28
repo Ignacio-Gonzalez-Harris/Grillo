@@ -53,8 +53,7 @@ import {
   subjectTags,
   type Content,
 } from '../map/view';
-import { OWN_TIME_SCREEN } from '../own-time/agent-panel';
-import { startAnsweringAgent, type OwnTimeAgents } from '../own-time/agents';
+import type { OwnTimeAgents } from '../own-time/agents';
 import { noteLine } from '../own-time/page';
 import type { QuestionView } from '../own-time/ticket';
 import { startTaggingRound, TAGGING_TITLE } from '../map/agents';
@@ -63,6 +62,7 @@ import { agentRun } from './agent-run';
 import { startCommentPickup, startPrdWriter } from './agents';
 import { joinedSince, lastSortedWords, sortCounts, type SortCounts } from './banner-words';
 import { githubBanners, SORT_LABEL, sortBanner, sortInTitle, sortStage, type SortStage } from './banners';
+import { startAnswering } from './answer-now';
 import { keepAnswerWay, readAnswerWay, type AnswerWay } from './answer-way';
 import { startKindAgent, type Launch } from './launch/launch';
 import { personName } from './person-words';
@@ -517,24 +517,20 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
           await keepAnswerWay(grillo, way);
           answerWay = way;
         }
-        if (way === 'interview') await interview(project, ticket);
-        else navigate(OWN_TIME_SCREEN, { project, ticket: String(ticket.id.number) });
+        await startAnswering(
+          { store, grillo, answering, navigate },
+          {
+            project,
+            ticket,
+            way,
+            running: agents.map(({ id }) => id),
+            claimed: (taken) => showTicket(project, taken),
+            stillHere: () => !disposed,
+          },
+        );
       },
       { race: 'Answer now' },
     );
-  }
-
-  /** Answering takes the ticket first, so a lost race shows here; then the interview agent of this ticket opens. */
-  async function interview(project: ProjectId, ticket: Ticket): Promise<void> {
-    if (ticket.assignee === null) {
-      // Taken afresh from the pool: an agent that already finished this ticket no longer counts as answering it.
-      answering.retireFinished(ticket.id);
-      showTicket(project, await store.claimTicket(ticket.id));
-    }
-    const agentId =
-      answering.agentFor(ticket.id, agents.map(({ id }) => id)) ??
-      (await startAnsweringAgent(grillo, answering, await projectFolder(store, project), ticket));
-    if (!disposed) navigate(AGENT_SCREEN, { agentId });
   }
 
   /** Sends a free or my own ticket; my own is given back first, since the store moves no ticket that has an answer. */

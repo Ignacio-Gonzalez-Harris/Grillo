@@ -79,6 +79,7 @@ import {
   WRITE_NOW,
   type CannotGoOnCard,
 } from './cannot-go-on';
+import { extendChatAnswer } from './chat-answers';
 import { followChatCards, sendLabelOf } from './chat-cards';
 import { appChatLog, MAX_RAW_LINES, type ChatLog } from './chat-log';
 import { createHeardArea, type HeardArea } from './heard-area';
@@ -1076,8 +1077,12 @@ function mountChatView(
 
   function render(message: ChatMessage, at: Date): HTMLElement | undefined {
     switch (message.type) {
-      case 'assistant':
-        return bubble([name], [agentText(message.text)], at);
+      case 'assistant': {
+        const body = agentText(message.text);
+        const answer = bubble([name], [body], at);
+        extendChatAnswer({ bubble: answer, body }, agent);
+        return answer;
+      }
       case 'user': {
         const relayed = readRelayMark(message.text);
         return relayed

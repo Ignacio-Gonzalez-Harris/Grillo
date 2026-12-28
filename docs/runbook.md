@@ -2383,6 +2383,17 @@ there. It is where you talk to the support agent (above).
   `<your name>`" instead of the mark (the message that agent reads keeps your login). The right-hand column shows a
   **Message from Support** card: "Support passed on your message. The agent’s reply is in this chat." and **Back to
   Support**, which opens the support agent and takes the card away.
+- **An answer about a ticket** (chat view only): the support agent names each ticket by its title with its number
+  beside it (`"Who may lend tools" (#2)`) and ends the answer with "I don't save answers. To answer this, open the
+  ticket." Grillo looks each number up among the tickets of Support's own project: a ticket it finds becomes a link
+  with the ticket's title as the store holds it, the number gone from view, and the link opens the ticket on Tickets.
+  A number that is no ticket of this project (a made-up one, the map, another project's) stays plain text, and so does
+  every number when the tickets cannot be read. Under the answer sit **Open `<ticket>`** for the first ticket it names
+  and, when that ticket is open and with you, **Answer it now**: Tickets' own "Answer now", the way you answered last
+  (the interview, opened if it already runs; the form; or the answering page to choose when you never chose). It
+  starts once per press (a double press, a press under another answer or a held key starts nothing more) and reads
+  the ticket again first: if someone else has it now or it is settled, a line says so and nothing starts. Nothing is
+  typed into any agent. With the terminal runtime nothing of this shows: Grillo never reads a terminal agent's text.
 - **Relays need chat agents.** With the terminal runtime (the default until the chat view lands, see Agents)
   Support still starts and answers, but no relay request is read, no card is ever drawn and nothing is posted. Only
   chat agents are offered on the card. Start Grillo with `GRILLO_AGENT_RUNTIME=chat` to relay.
@@ -2396,7 +2407,9 @@ there. It is where you talk to the support agent (above).
   is `support-page.ts` and the first message is built in `support-place.ts`. `npx vitest run
   src/renderer/screens/support-agent` checks the start from Help, start-once, the failed start, the page in both views
   and on a closed project, and the relay card (`relay-card.ts`, driven by `relay.ts`) and its answers against a
-  stand-in runtime and relay.
+  stand-in runtime and relay. The ticket links are `ticket-links.ts`, hooked into the chat view's answers through
+  `src/renderer/screens/chat-view/chat-answers.ts`; "Answer it now" and Tickets' "Answer now" share
+  `src/renderer/screens/tickets/answer-now.ts`.
 
 ## Research, prototype and task agents
 
