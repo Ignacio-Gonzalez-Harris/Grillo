@@ -29,6 +29,7 @@ import {
   nameCheckOf,
   namesFieldShown,
   needsPublicTick,
+  sameOnReview,
   newProjectForm,
   pageReason,
   placeOf,
@@ -84,6 +85,8 @@ const NEED_GITHUB: ReadonlySet<FormPage> = new Set<FormPage>(['where', 'review']
 const NEW_PROJECT = 'New project';
 const NEXT_REASON_ID = 'new-project-next-reason';
 const CREATE_REASON_ID = 'new-project-create-reason';
+/** Said on the review, after the project's name, when the check made on Connect and start found it changed on GitHub. */
+const CHANGED_ON_GITHUB = 'changed on GitHub since Grillo checked it. The review now shows what is true today: read it again, then press the button.';
 
 /** What the member filled in, typed but not added yet included. */
 interface Answers {
@@ -139,6 +142,8 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   let disposed = false;
   let busy = false;
   let actionError: string | null = null;
+  /** On the review: the check made on Connect and start found the project changed since it was reviewed. */
+  let changedOnGitHub: string | null = null;
   /** Why the page stopped the member, shown beside the control that caused it. */
   let stepReason: string | null = null;
   /** The same for step 1, one reason for each of its fields. */
@@ -200,6 +205,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   }
 
   const errorNote = (): HTMLElement[] => (actionError === null ? [] : [note(actionError, 'err')]);
+  const changedNote = (): HTMLElement[] => (changedOnGitHub === null ? [] : [note(changedOnGitHub, 'warn')]);
 
   function clearReason(): void {
     stepReason = null;
@@ -330,6 +336,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   }
 
   function goTo(page: FormPage): void {
+    changedOnGitHub = null;
     formPage = page;
     if (page === 'review') {
       beforeChange = null;
@@ -547,6 +554,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
 
   /** Opens a step from the review: "Back to review" keeps what is changed from here on, "Cancel change" takes it back. */
   function changeStep(step: FormStep): void {
+    changedOnGitHub = null;
     beforeChange = { form: structuredClone(form), drafts: structuredClone(drafts) };
     goTo(step);
   }
@@ -621,11 +629,21 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
   }
 
   async function create(): Promise<void> {
+    changedOnGitHub = null;
+    const reviewed = form.access;
     if (form.mode === 'connect' && firstBlockedPage(form) === null) await act(checkAgainBeforeConnecting);
     if (disposed) return;
     const page = firstBlockedPage(form);
     if (page !== null) {
       stopAt(page);
+      return;
+    }
+    // What the review said no longer holds (public now, no right to invite, saves that may wait): the member reads it
+    // again, and ticks the box first when the project became public.
+    if (form.mode === 'connect' && (!sameOnReview(reviewed, form.access) || (needsPublicTick(form) && !form.publicUnderstood))) {
+      changedOnGitHub = `${repositoryToConnect(form.connectTo)?.name ?? form.connectTo} ${CHANGED_ON_GITHUB}`;
+      draw();
+      revealPage();
       return;
     }
     const draft = draftOf(form);
@@ -778,7 +796,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     const list = reviewList(ctx, (page) => (page === 'sections' ? goTo(page) : changeStep(page)));
     const createButton = button(createLabel(form), { variant: 'primary', disabled: busy, onClick: () => void create() });
     const happens = [whatHappens(form)];
-    if (!needsPublicTick(form)) return [title, ...errorNote(), list, ...happens, actionRow([createButton], back)];
+    if (!needsPublicTick(form)) return [title, ...errorNote(), ...changedNote(), list, ...happens, actionRow([createButton], back)];
 
     const tickFirst = el('p', 'reason', [TICK_FIRST]);
     tickFirst.id = CREATE_REASON_ID;
@@ -791,7 +809,7 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
     holdCreate();
     const wayOut = form.mode === 'connect' ? 'Pick another project instead' : 'Make it private instead';
     const warning = publicWarning(ctx, { onTick: holdCreate, wayOut: { label: wayOut, onClick: () => changeStep('where') } });
-    return [title, ...errorNote(), warning, list, ...happens, actionRow([createButton], back), tickFirst];
+    return [title, ...errorNote(), ...changedNote(), warning, list, ...happens, actionRow([createButton], back), tickFirst];
   }
 
   /** The PRD sections of the new project, opened from the review: to read first. */

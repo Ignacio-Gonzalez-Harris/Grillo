@@ -45,6 +45,8 @@ import { PEOPLE_TO_ASK_FOR_KEY } from './ask-for';
 import { LAST_MEMBERSHIP_KEY } from './membership';
 
 const WHERE = 'Where it is kept';
+/** On the review when the check made on Connect and start finds the project changed on GitHub. */
+const CHANGED_ON_GITHUB = 'team-docs changed on GitHub since Grillo checked it. The review now shows what is true today: read it again, then press the button.';
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -463,6 +465,64 @@ describe('project creation: a project that already exists on GitHub', () => {
     // Nothing of this member's is saved there: no idea as a source, and no agent.
     expect(await store.listSources('example-org/team-docs').catch(() => [])).toEqual([]);
     expect(starts).toEqual([]);
+  });
+
+  it.each([
+    [
+      'was made public',
+      { isPublic: true },
+      (root: HTMLElement): string => {
+        expect(text(answersOf(root, WHERE))).toContain('Who can see itPublic Anyone on the internet.');
+        expect(tickPublic(root).checked).toBe(false);
+        expect(buttonNamed(root, 'Connect public project and start')?.disabled).toBe(true);
+        tickPublic(root).click();
+        return 'Connect public project and start';
+      },
+    ],
+    [
+      'no longer lets the member invite',
+      { permission: 'write' as const },
+      (root: HTMLElement): string => {
+        expect(text(answersOf(root, 'People'))).toContain('To ask forBen Example (ben-example)');
+        return 'Connect and start';
+      },
+    ],
+    [
+      'protected its main branch',
+      { mainProtected: true },
+      (root: HTMLElement): string => {
+        expect(text(answersOf(root, WHERE))).toContain('SavingMay need approval');
+        return 'Connect and start';
+      },
+    ],
+  ])('checks the project again on Connect and start, and stays on the review, redrawn and saying so, when it %s', async (_case, changed, readAgain) => {
+    const context = app();
+    const { store, starts, root, open } = context;
+    await open();
+    describeProject(root);
+    await walkTo(root, 'People');
+    type(root, INVITE_LOGIN, 'ben-example');
+    click(root, 'Invite');
+    await until(() => text(inviteCard(root)).includes('Ben Example'), 'the listed name');
+    await walkTo(root, WHERE);
+    useExisting(root);
+    findByAddress(root, 'example-org/team-docs');
+    await checked(root);
+    await walkTo(root, 'Review');
+    expect(text(answersOf(root, 'People'))).toContain('InvitedBen Example (ben-example)');
+
+    // The project changes on GitHub while this review is open.
+    const describe = store.describePlace.bind(store);
+    vi.spyOn(store, 'describePlace').mockImplementation(async (project) => ({ ...(await describe(project)), ...changed }));
+    click(root, 'Connect and start');
+    await until(() => texts(root.querySelectorAll('.note.warn')).includes(CHANGED_ON_GITHUB), 'the review redrawn');
+
+    expect(pageNow(root)).toBe('Review');
+    expect(starts).toEqual([]);
+    expect(await store.listSources('example-org/team-docs').catch(() => [])).toEqual([]);
+    const label = readAgain(root);
+    click(root, label);
+    await until(() => starts.length === 1, 'the grilling agent to start');
   });
 
   it('finds a Grillo project in a picked one, offers Open it and Copy my idea text, and holds Next', async () => {
@@ -2523,6 +2583,41 @@ describe('project creation: GitHub is not connected', () => {
     click(root, 'Connect and start');
     await until(() => pageNow(root) === WHERE, 'the way back to the project');
     expect(texts(projectRow(root, 'example-org/team-docs')?.querySelectorAll('.badge') ?? [])).toEqual(['Not checked']);
+    expect(steps.starts).toEqual([]);
+  });
+
+  it('says on the review that a name typed on People is not listed, when GitHub was signed out before it could be checked', async () => {
+    const steps = await atPeople(CONNECTED);
+    const { root, store, connect, open } = steps;
+    await walkTo(root, WHERE);
+    useExisting(root);
+    findByAddress(root, 'example-org/team-docs');
+    await checked(root);
+    await walkTo(root, 'Review');
+    click(answersOf(root, 'People'), 'Change');
+    type(root, INVITE_LOGIN, 'carol-example');
+
+    // Signed out: "Where it is kept" gives way to the card; Settings is opened and left while still signed out.
+    connect(SIGNED_OUT);
+    openStep(root, WHERE);
+    await until(() => card(root) !== null, 'the card');
+    click(root, 'Open Settings');
+    await open();
+    openStep(root, 'People');
+    expect(root.querySelector(INVITE_LOGIN)).toBeNull();
+    click(root, 'Back to review');
+    await until(() => pageNow(root) === 'Review' && card(root) !== null, 'the card on the review');
+
+    // Connected again, but GitHub does not answer the check of the project made on the review.
+    vi.spyOn(store, 'describePlace').mockRejectedValue(new StoreError('backend', 'gh api repos/example-org/team-docs failed (HTTP 502)'));
+    click(root, 'Open Settings');
+    connect(CONNECTED);
+    await open();
+    await until(() => pageNow(root) === 'Review' && card(root) === null && !whereRow(root).includes('Checking…'), 'the failed check');
+
+    expect(texts(answersOf(root, 'People').querySelectorAll('.note.warn'))).toEqual([
+      'You typed carol-example on People, but it is not listed: Grillo checks names once it knows whether you may invite on example-org/team-docs.',
+    ]);
     expect(steps.starts).toEqual([]);
   });
 });

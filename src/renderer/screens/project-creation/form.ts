@@ -301,6 +301,15 @@ export function createsPublicProject(form: ProjectForm): boolean {
   return form.mode === 'new' && ownedByMember(form) && form.visibility === 'public';
 }
 
+/**
+ * True when two checks of the same project say the same on the review: who can see it, whether the member may invite
+ * there (the access), and whether saves may wait for approval.
+ */
+export function sameOnReview(reviewed: Access, now: Access): boolean {
+  if (reviewed.state !== 'known' || now.state !== 'known') return reviewed.state === now.state;
+  return reviewed.permission === now.permission && reviewed.isPublic === now.isPublic && reviewed.place.mainProtected === now.place.mainProtected;
+}
+
 /** True once the check of the picked project found that Grillo can use it: it may change it, Issues are on, it is not closed and holds no Grillo project. */
 export function usableAccess(access: Access): boolean {
   if (access.state !== 'known') return false;

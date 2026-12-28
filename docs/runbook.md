@@ -525,7 +525,10 @@ opened with a project, this screen just starts the steps.
   "Open it" instead. There is no separate page after the last button any more: whatever stops a project on GitHub
   shows on its row when it is picked. **Connect and start checks the project once more** before anything is added: if
   it became a Grillo project in the meantime (a colleague connected it), or can no longer be used, or GitHub does not
-  answer, nothing is added and "Where it is kept" opens with the problem on its row.
+  answer, nothing is added and "Where it is kept" opens with the problem on its row. If it can still be used but
+  something the review says changed (it became public or private, you may no longer invite there, or saves may now
+  wait for approval), nothing is added either: the review is drawn again with a note to read it again, and a project
+  that became public needs its tick first.
 - **Your last role and subjects** are kept in the app data folder's `settings.json` under `lastMembership`.
   Joining or creating a project and "Save my role and subjects" on the People page all write them; the next project
   you join or create starts from them.
