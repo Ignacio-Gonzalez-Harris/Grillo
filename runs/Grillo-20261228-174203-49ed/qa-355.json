@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261228-174203-49ed",
+  "issue": 355,
+  "title": "Grillo itself asks 'Pass this message on?' before anything reaches another agent",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 466,
+  "merged_at": "2026-12-28T18:27:04Z",
+  "merge_commit": "c0d9216a15049ecfe4b34a7f68a83c70be43c735",
+  "seam": "src/renderer/screens/support-agent/",
+  "story": "Support asked Grillo to pass a message to another agent; Grillo now shows its own card 'Pass this message on?' with the exact words and the target, and nothing reaches the other agent until the member presses Send. Don't send tells Support truthfully, a closed or stopped target is shown with 'Choose another agent', and a support agent that stops gets no more cards.",
+  "checks": [
+    {
+      "key": "card-before-send",
+      "criterion": "Nothing reaches another agent until the member presses Send on Grillo's card",
+      "steps": "Open Support from Help, ask it to pass 'Sample note' to an open Interview tab, look at the card, then look at the Interview tab",
+      "expected": "Card 'Pass this message on?' names the Interview tab and the exact words; the Interview tab has received nothing"
+    },
+    {
+      "key": "send-once",
+      "criterion": "Pass it on sends exactly once, and held or repeated keys never press it",
+      "steps": "With the card open, hold Enter, then release it; press the Send button twice quickly",
+      "expected": "Exactly one message arrives in the target tab; Support is told 'relayed: Interview · …'"
+    },
+    {
+      "key": "dont-send",
+      "criterion": "Don't send sends nothing and tells Support truthfully",
+      "steps": "Ask for a relay, press Don't send",
+      "expected": "Target gets nothing; Support is told 'not sent: the member chose not to'"
+    },
+    {
+      "key": "target-gone",
+      "criterion": "A target that closed or stopped is shown, never swallowed",
+      "steps": "Ask for a relay, close the target tab, press Send",
+      "expected": "A 'Not sent' card says the tab is no longer open and offers 'Choose another agent'"
+    },
+    {
+      "key": "support-stops",
+      "criterion": "A stopped Support gets no further cards",
+      "steps": "Have Support ask for two relays in one message, stop Support while the first card is open",
+      "expected": "The card turns into 'Not sent. Support stopped…'; no second card appears and nothing is sent"
+    }
+  ],
+  "no_qa_reason": null
+}

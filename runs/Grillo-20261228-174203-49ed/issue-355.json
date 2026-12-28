@@ -1,0 +1,56 @@
+{
+  "run_id": "Grillo-20261228-174203-49ed",
+  "issue": 355,
+  "title": "Grillo itself asks 'Pass this message on?' before anything reaches another agent",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-28T17:42:04Z",
+  "finished_at": "2026-12-28T18:27:13Z",
+  "outcome": "merged",
+  "pr": 466,
+  "summary": "When the support agent wants to pass a message to another agent, Grillo shows its own card 'Pass this message on?' with the exact words and target, and sends nothing until the member presses Send; Don't send tells Support truthfully; a closed target offers 'Choose another agent'; a stopped Support gets no more cards; main refuses a faked mark or control line from anyone.",
+  "agents": [
+    {
+      "name": "dev-355",
+      "model": "opus",
+      "tokens_total": 351079,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-355-r1",
+      "model": "opus",
+      "tokens_total": 203664,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-355-r2",
+      "model": "opus",
+      "tokens_total": 153893,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1747,
+    "review_seconds": 770,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "dev-355's app trial created a made-up trial folder at C:\\memory outside the worktree; a safety check blocked its removal by both the dev and the orchestrator, so the owner must delete it by hand."
+  ],
+  "lessons_learned": [
+    "Tell devs that app trials with the in-memory store must point the project root inside the scratchpad, never create folders at a drive root."
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "Support chat",
+      "what": "Grillo's own answers to Support ('relayed: …', 'not sent: …') show as a bubble labelled 'You'.",
+      "why": "The member sees words they never typed attributed to them.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
