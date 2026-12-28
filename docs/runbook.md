@@ -1080,7 +1080,9 @@ Each agent has its own page: click its name on its chip in the agents row (see A
   - Over IPC: `agents:restart` (refused, with the reason, on an agent that runs or is being started again already),
     `agents:stop` on a stopped agent takes it off the list, and `agents:interrupt` presses Esc in a working terminal
     agent, but writes nothing and answers with the reason while a numbered list is on its screen (Esc there would
-    pick or cancel a choice); a chat agent answers that it cannot be interrupted yet.
+    pick or cancel a choice). On a chat agent it sends Claude Code's own interrupt request (see Agent chat protocol,
+    Stopping a step): the turn ends and the agent reads Needs you, or, if Claude Code will not stop, Grillo ends it
+    and the agent is listed as stopped, to be started again.
 - **The waiting dot:** a chat agent counts as waiting for you once its turn ends or it asks a question or a
   permission, and stops waiting when it starts a turn, says something or is sent a message. Answering, allowing or
   denying takes the dot off at once (unless another question or permission still waits), and so does Claude Code
@@ -1273,6 +1275,11 @@ label is in English.
 - **The message box:** Enter or Send writes one chat message to the agent. A message that cannot be sent, an answer
   that is refused, an error the agent reports, a turn that ends in error, or a message Grillo cannot read shows as a
   red note in the chat; the agent carries on.
+- **Why it cannot go on, and a stopped step,** show as one plain (not red) line until the chat frame and its cards
+  arrive: "Your own Claude subscription has no usage left, so the agent cannot go on.", "Grillo cannot reach
+  GitHub, where the project is kept, so the agent could not save there.", and, for a turn you stopped, "You stopped
+  this step. Write to the agent to go on." in place of the turn's error. A paused agent's chip reads "Needs you",
+  and closing it asks first, as for any agent that waits for you.
 - **Show terminal** reveals the agent's raw event stream (one JSON line per event, as Claude Code printed it) under
   the chat, read-only: a chat agent has no terminal to type into. Questions and permission prompts are highlighted,
   prompts written into the agent and tool results have colours of their own. Only the newest 2000 lines are kept,
@@ -1309,8 +1316,11 @@ an answer took it.
   message Grillo wrote in, first message and relays included), `question` (clickable options), `permission` (a
   tool waiting for Allow or Deny), `result` (turn end), `answered` (an answer, allow or deny went to Claude Code:
   the agent works on), `cancelled` (Claude Code withdrew that question or permission, matched by its request id),
-  `working` (a tool event or thinking after the agent waited), `failed` (Claude Code ended with an error: the exit
-  code and the last lines of its stderr) and `error` (a line it could not read; the agent carries on). A withdrawal
+  `working` (a tool call, with `step` and `sentence`, below; or thinking or a tool's result after the agent waited),
+  `interrupted` (the member stopped the step; the `result` after it closes that turn), `usage` and `unreachable`
+  (why it cannot go on, below), `failed` (Claude Code ended with an error: the exit code and the last lines of its
+  stderr; or Grillo ended it because it would not stop its step) and `error` (a line it could not read; the agent
+  carries on). A withdrawal
   for a request Claude Code never sent, or one with no id, is an `error`; one for a request already answered is
   ignored. Every raw line also goes out on `agent-chat:raw`, for the "show terminal" switch.
 - **The kind of each step:** every `permission` message carries `reach`, Grillo's own sorting of the step into
@@ -1335,6 +1345,28 @@ an answer took it.
   Square brackets in the name become round ones and line breaks become spaces, so the prefix stays one line.
 - **A question Claude Code sends that Grillo cannot read** is answered with an error at once, so the agent never
   hangs waiting, and shows as an `error` message.
+- **What step runs:** every tool call the agent makes (a question excepted) comes as `working` with `step`, sorted
+  by the same table as permissions, and a plain `sentence`: "Reading the tickets and files of this project.",
+  "Saving to the project." or "Running something on your laptop."
+- **Stopping a step** (`agents:interrupt` on a chat tab): Grillo writes Claude Code's own interrupt control request
+  (`{"type":"control_request","request":{"subtype":"interrupt"}}`), never a key and never an answer, so it cannot
+  answer a question or a permission. It is refused with the reason, writing nothing, while a question or permission
+  waits ("It waits for your answer: answer it, or say no to the step.") and while no turn runs. Claude Code 2.1 answers with a success and ends the turn
+  (`result` with `error_during_execution`); Grillo says `interrupted` first, and the agent then reads Needs you
+  (never Finished) and takes the next message. If Claude Code refuses, or the turn has not ended within 15 seconds,
+  Grillo ends its Claude Code with a `failed` message saying why; the tab stays listed as stopped, exit code -1.
+- **Why it cannot go on** (`CANNOT_GO_ON` and `cannotGoOn` in `src/shared/agent-chat.ts`; each reason has fixed
+  words, never a plan or a price, and at most one way on):
+  - **Usage used up** (`usage`): Claude Code's `rate_limit_event` with a status other than `allowed` (and
+    `allowed_warning`, which is only a warning) says once per message from the member "Your own Claude subscription
+    has no usage left, so the agent cannot go on.", with `resetsAt` only when Claude Code gave the time. The agent
+    reads **Paused** (`pausedUntil` on its record) until the member writes to it or a step runs. A usage event Grillo
+    cannot read is an `error`, never a usage message; if the agent then ends, it shows as stopped.
+  - **GitHub unreachable** (`unreachable`, way on: try again): a `gh` step that failed with a connection error
+    ("error connecting to", "no such host", "i/o timeout", …) counts only once Grillo's own laptop check of GitHub
+    cannot reach it either, so a mistyped command or a refusal from GitHub (`HTTP 403`, `HTTP 404`) never shows as
+    unreachable.
+  - **Stopped** (`failed`, way on: start it again).
 
 ## Meeting
 

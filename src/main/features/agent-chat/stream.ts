@@ -7,7 +7,7 @@ import type { ChatQuestionItem } from '../../../shared/agent-chat';
  */
 export type StreamEvent =
   | { kind: 'init'; sessionId: string; model: string; tools: string[] }
-  | { kind: 'assistant'; text: string }
+  | { kind: 'assistant'; text: string; toolUses: ToolUse[] }
   | { kind: 'result'; isError: boolean; text: string }
   | { kind: 'question'; requestId: string; input: Record<string, unknown>; questions: ChatQuestionItem[] }
   | {
@@ -23,10 +23,28 @@ export type StreamEvent =
   | { kind: 'control-response'; requestId: string; error: string | undefined }
   /** Claude Code withdrew a control request it sent. */
   | { kind: 'cancel'; requestId: string }
-  /** The agent is at work with no words for the member: a tool call, a tool's result, thinking or a sub-agent. */
-  | { kind: 'activity' }
+  /**
+   * The agent is at work with no words for the member: a tool call (`toolUses`), a tool's result (`failedResults`
+   * holds the ones that failed), thinking or a sub-agent.
+   */
+  | { kind: 'activity'; toolUses: ToolUse[]; failedResults: FailedToolResult[] }
+  /** Claude Code's word on the person's usage (`rate_limit_event`): its status, and when it resets if it said. */
+  | { kind: 'usage'; status: string; resetsAt: Date | undefined }
   | { kind: 'ignored' }
   | { kind: 'error'; message: string };
+
+/** One tool call in an assistant message. Blocks without a readable id, name or input are left out. */
+export interface ToolUse {
+  id: string;
+  name: string;
+  input: Record<string, unknown>;
+}
+
+/** A tool's result that came back as an error, with its text (for a command: its exit code and error lines). */
+export interface FailedToolResult {
+  toolUseId: string;
+  text: string;
+}
 
 const ASK_USER_QUESTION = 'AskUserQuestion';
 
@@ -80,11 +98,50 @@ function parseAssistant(event: JsonObject): StreamEvent {
   if (!textBlocks.every((block) => typeof block.text === 'string')) {
     return error('An assistant message could not be read: a text block has no text');
   }
+  const toolUses = content.flatMap(readToolUse);
   // A sub-agent's messages carry the tool call that started it; only the agent's own words become bubbles.
   if (isText(event.parent_tool_use_id) || textBlocks.length === 0) {
-    return { kind: 'activity' };
+    return { kind: 'activity', toolUses, failedResults: [] };
   }
-  return { kind: 'assistant', text: textBlocks.map((block) => block.text as string).join('\n') };
+  return { kind: 'assistant', text: textBlocks.map((block) => block.text as string).join('\n'), toolUses };
+}
+
+function readToolUse(block: JsonObject): ToolUse[] {
+  const { type, id, name, input } = block;
+  return type === 'tool_use' && isText(id) && isText(name) && isObject(input) ? [{ id, name, input }] : [];
+}
+
+/** A tool result's text: a plain string, or the text blocks of a list joined by line breaks. */
+function resultText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content
+    .filter((part): part is JsonObject => isObject(part) && part.type === 'text' && typeof part.text === 'string')
+    .map((part) => part.text as string)
+    .join('\n');
+}
+
+function readFailedResult(block: unknown): FailedToolResult[] {
+  if (!isObject(block) || block.type !== 'tool_result' || block.is_error !== true || !isText(block.tool_use_id)) return [];
+  return [{ toolUseId: block.tool_use_id, text: resultText(block.content) }];
+}
+
+/** How many milliseconds one of Claude Code's times (unix epoch seconds) is. */
+const MS_PER_SECOND = 1000;
+
+/**
+ * Claude Code's word on the person's usage: `rate_limit_info` with a `status` and, when Claude Code gives one, the
+ * time it resets (`resetsAt`, unix epoch seconds). A reset time that is not a usable number is left out, never guessed.
+ */
+function parseUsage(event: JsonObject): StreamEvent {
+  const info = event.rate_limit_info;
+  if (!isObject(info) || !isText(info.status)) {
+    return error('Claude Code said something about your usage that Grillo cannot read');
+  }
+  const { resetsAt } = info;
+  const usable = typeof resetsAt === 'number' && Number.isFinite(resetsAt) && resetsAt > 0;
+  const time = usable ? new Date(resetsAt * MS_PER_SECOND) : undefined;
+  return { kind: 'usage', status: info.status, resetsAt: time && !Number.isNaN(time.getTime()) ? time : undefined };
 }
 
 function parseResult(event: JsonObject): StreamEvent {
@@ -153,7 +210,8 @@ function parseControlRequest(event: JsonObject): StreamEvent {
 function parseUser(event: JsonObject): StreamEvent {
   const content = isObject(event.message) ? event.message.content : undefined;
   const toolResult = Array.isArray(content) && content.some((block) => isObject(block) && block.type === 'tool_result');
-  return toolResult ? { kind: 'activity' } : { kind: 'ignored' };
+  if (!toolResult) return { kind: 'ignored' };
+  return { kind: 'activity', toolUses: [], failedResults: (content as unknown[]).flatMap(readFailedResult) };
 }
 
 function parseCancelRequest(event: JsonObject): StreamEvent {
@@ -202,6 +260,8 @@ export function parseEventLine(line: string): StreamEvent {
       return parseCancelRequest(event);
     case 'user':
       return parseUser(event);
+    case 'rate_limit_event':
+      return parseUsage(event);
     default:
       return { kind: 'ignored' };
   }

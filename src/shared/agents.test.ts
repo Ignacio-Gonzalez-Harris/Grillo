@@ -21,13 +21,14 @@ describe('agentTitle', () => {
 });
 
 describe('waitsForPerson', () => {
-  it('is true exactly for an agent that needs the person or has finished', () => {
+  it('is true exactly for an agent that needs the person, has finished or is paused', () => {
     expect(AGENT_STATES.map((state) => [state, waitsForPerson(state)])).toEqual([
       ['working', false],
       ['needs-you', true],
       ['finished', true],
       ['stopped', false],
       ['failed', false],
+      ['paused', true],
     ]);
   });
 });
@@ -40,6 +41,7 @@ describe('isRunning', () => {
       ['finished', true],
       ['stopped', false],
       ['failed', false],
+      ['paused', true],
     ]);
     expect(isRunning({})).toBe(true);
   });

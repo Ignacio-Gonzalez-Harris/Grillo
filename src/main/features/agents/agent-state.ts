@@ -17,7 +17,19 @@ function show(info: AgentInfo, state: AgentState, asks?: AgentAsks): boolean {
   info.waiting = waitsForPerson(state);
   if (asks === undefined) delete info.asks;
   else info.asks = asks;
+  if (state !== 'paused') delete info.pausedUntil;
   return true;
+}
+
+/**
+ * The person's own Claude usage is used up: the agent is paused, with the time its usage comes back when Claude Code
+ * gave one. True when the record changed.
+ */
+export function pause(info: AgentInfo, until: string | undefined): boolean {
+  const changed = show(info, 'paused') || info.pausedUntil !== until;
+  if (until === undefined) delete info.pausedUntil;
+  else info.pausedUntil = until;
+  return changed;
 }
 
 /** How many of an ended agent's last lines its record keeps, each cut to a length. */

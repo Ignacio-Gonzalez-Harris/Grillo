@@ -8,8 +8,10 @@ import type {
   StartChatAgentRequest,
 } from '../../../shared/agent-chat';
 import { AGENT_ID_VARIABLE, AGENT_KINDS } from '../../../shared/agents';
-import { plainLine, REACH_SENTENCES, sortPermission } from './permission-reach';
-import { createLineSplitter, parseEventLine, type StreamEvent } from './stream';
+import type { GitHubReach } from '../../../shared/tools';
+import { ghCommandOf, isConnectionError, unreachableMessage, usageMessage, usageUsedUp } from './cannot-go-on';
+import { plainLine, REACH_SENTENCES, sortPermission, STEP_SENTENCES } from './permission-reach';
+import { createLineSplitter, parseEventLine, type FailedToolResult, type StreamEvent, type ToolUse } from './stream';
 
 /**
  * How a chat agent runs: the member's own `claude` in machine-readable mode (PRD section 8, decision [I2]). The flags
@@ -42,6 +44,26 @@ const TERMINAL_CODES = new RegExp(`${ESCAPE}\\[[0-9;?]*[A-Za-z]`, 'g');
 
 /** The chat messages after which the agent waits for the member, until it is at work again. */
 const WAITING_MESSAGES: ReadonlySet<ChatMessage['type']> = new Set(['result', 'question', 'permission']);
+/** Messages that tell the member something and leave unchanged whether the agent waits for them. */
+const SIDE_MESSAGES: ReadonlySet<ChatMessage['type']> = new Set(['error', 'interrupted', 'usage', 'unreachable']);
+
+/** The tool that asks the member a clickable-options question: a `question`, never a step that runs. */
+const ASK_USER_QUESTION = 'AskUserQuestion';
+
+/**
+ * How long Claude Code has to end its turn once asked to stop its step, from the request to the turn's end. Long
+ * enough for a tool to be cut off and the turn closed; short enough that the person is never left waiting long.
+ */
+export const INTERRUPT_TIME_LIMIT_MS = 15_000;
+/** The start of the id of every interrupt request Grillo sends, so Claude Code's answer to one is known as such. */
+const INTERRUPT_REQUEST_ID = 'grillo-interrupt-';
+/** Why an interrupt is refused while a question or permission waits: stopping must never answer one by accident. */
+export const INTERRUPT_WAITS_REASON = 'It waits for your answer: answer it, or say no to the step.';
+/** Why an interrupt is refused while no turn runs. */
+export const NOTHING_TO_STOP_REASON = 'It is not working on a step right now.';
+const NOT_STOPPED_IN_TIME = 'Claude Code did not stop its step when asked, so Grillo ended it. Start it again to go on.';
+const refusedToStop = (error: string): string =>
+  `Claude Code refused to stop its step (${plainLine(error)}), so Grillo ended it. Start it again to go on.`;
 
 /** The part of a child process the driver uses: stdout as text, stdin, and its end. */
 export interface ChatProcess {
@@ -75,6 +97,12 @@ export interface ChatDriverDeps {
   spawnProcess: SpawnChatProcess;
   env: Record<string, string | undefined>;
   events: ChatDriverEvents;
+  /**
+   * Grillo's own check of GitHub, where the project is kept: asked only after an agent's `gh` step failed with a
+   * connection error. Only `unreachable` confirms the error; anything else, a check that throws, or no check at all
+   * does not, so without it no `unreachable` message is ever said.
+   */
+  checkGitHub?(): Promise<GitHubReach>;
 }
 
 /**
@@ -95,6 +123,15 @@ export interface ChatDriver {
   allow(id: string): ChatActionResult;
   /** Refuses a `permission` message, or dismisses a `question`. */
   deny(id: string): ChatActionResult;
+  /**
+   * Stops the step the agent runs without ending it: sends Claude Code its own interrupt request, a control request
+   * that answers nothing, so no question or permission can be answered by it. Refused while a question or permission
+   * waits for the member (`INTERRUPT_WAITS_REASON`) and while no turn runs (`NOTHING_TO_STOP_REASON`); a second call
+   * while one is under way sends nothing more. Once the turn ends, `interrupted` comes before its `result`. If Claude
+   * Code refuses, or the turn has not ended within `INTERRUPT_TIME_LIMIT_MS`, the agent's Claude Code is ended with
+   * a `failed` message saying why, and its end is reported with no exit code.
+   */
+  interrupt(id: ChatAgentId): ChatActionResult;
   /**
    * Ends the agent's Claude Code without reporting an exit; says whether it was running. Does nothing for an agent
    * that is already gone.
@@ -123,6 +160,14 @@ interface RunningChatAgent {
   waiting: boolean;
   /** The last lines of Claude Code's own error text, shown if it ends badly. */
   errorLines: string[];
+  /** Whether a turn runs: from a message Grillo wrote, or from Claude Code at work, until the turn's result. */
+  turnRunning: boolean;
+  /** The interrupt request under way: its id, and the timer that ends the agent if the turn does not end in time. */
+  interrupt: { requestId: string; timer: ReturnType<typeof setTimeout> } | undefined;
+  /** The command of every `gh` step whose result has not come back yet, by its tool call id. */
+  ghSteps: Map<string, string>;
+  /** Whether a `usage` message was said since the member last wrote, so used-up usage is said once. */
+  usageSaid: boolean;
 }
 
 const refused = (reason: string): ChatActionResult => ({ ok: false, reason });
@@ -202,6 +247,8 @@ export function createClaudeChatDriver(deps: ChatDriverDeps): ChatDriver {
   }
 
   function forget(agent: RunningChatAgent): void {
+    if (agent.interrupt) clearTimeout(agent.interrupt.timer);
+    agent.interrupt = undefined;
     agents.delete(agent.id);
     for (const [requestId, request] of pending) {
       if (request.agentId === agent.id) pending.delete(requestId);
@@ -211,13 +258,82 @@ export function createClaudeChatDriver(deps: ChatDriverDeps): ChatDriver {
   /** Hands one message on, keeping track of whether it leaves the agent waiting for the member. */
   function say(agent: RunningChatAgent, message: ChatMessage): void {
     if (WAITING_MESSAGES.has(message.type)) agent.waiting = true;
-    else if (message.type !== 'error') agent.waiting = false;
+    else if (!SIDE_MESSAGES.has(message.type)) agent.waiting = false;
     deps.events.message(agent.id, message);
   }
 
   function writeUserMessage(agent: RunningChatAgent, text: string): void {
     writeLine(agent, { type: 'user', message: { role: 'user', content: text } });
+    agent.turnRunning = true;
+    agent.usageSaid = false;
     say(agent, { type: 'user', text });
+  }
+
+  /** Says one `working` message with its kind of step for every tool call but a question; true when it said any. */
+  function tellSteps(agent: RunningChatAgent, toolUses: readonly ToolUse[]): boolean {
+    const steps = toolUses.filter(({ name }) => name !== ASK_USER_QUESTION);
+    for (const toolUse of steps) {
+      const command = ghCommandOf(toolUse);
+      if (command !== undefined) agent.ghSteps.set(toolUse.id, command);
+      const step = sortPermission(toolUse.name, toolUse.input, { folder: agent.folder });
+      say(agent, { type: 'working', step, sentence: STEP_SENTENCES[step] });
+    }
+    return steps.length > 0;
+  }
+
+  /**
+   * A `gh` step that failed with a connection error becomes an `unreachable` message once Grillo's own check of
+   * GitHub cannot reach it either, so a mistyped command is never shown as GitHub out of reach.
+   */
+  function checkFailedSteps(agent: RunningChatAgent, failedResults: readonly FailedToolResult[]): void {
+    for (const failed of failedResults) {
+      const command = agent.ghSteps.get(failed.toolUseId);
+      agent.ghSteps.delete(failed.toolUseId);
+      if (command === undefined || !isConnectionError(failed.text) || !deps.checkGitHub) continue;
+      deps.checkGitHub().then(
+        (reach) => {
+          if (reach === 'unreachable' && agents.get(agent.id) === agent) say(agent, unreachableMessage(command, failed));
+        },
+        // A check that could not run confirms nothing.
+        () => undefined,
+      );
+    }
+  }
+
+  /** Ends an agent whose step could not be stopped: it is reported failed with why, then ended with no exit code. */
+  function endUnstoppable(agent: RunningChatAgent, why: string): void {
+    if (agents.get(agent.id) !== agent) return;
+    say(agent, { type: 'failed', message: why });
+    forget(agent);
+    agent.process.stop();
+    deps.events.exited(agent.id, null);
+  }
+
+  /** The turn ended: an interrupt under way has done its work, and the `result` that follows closes the stopped turn. */
+  function endTurn(agent: RunningChatAgent): void {
+    agent.turnRunning = false;
+    if (!agent.interrupt) return;
+    clearTimeout(agent.interrupt.timer);
+    agent.interrupt = undefined;
+    say(agent, { type: 'interrupted' });
+  }
+
+  /** Claude Code's answer to an interrupt request: a refusal of the one under way ends the agent. */
+  function interruptAnswered(agent: RunningChatAgent, requestId: string, error: string | undefined): void {
+    if (error !== undefined && agent.interrupt?.requestId === requestId) endUnstoppable(agent, refusedToStop(error));
+  }
+
+  function interrupt(id: ChatAgentId): ChatActionResult {
+    const agent = agents.get(id);
+    if (!agent) return refused(`No chat agent with id '${id}'`);
+    if ([...pending.values()].some((request) => request.agentId === id)) return refused(INTERRUPT_WAITS_REASON);
+    if (agent.interrupt) return OK;
+    if (!agent.turnRunning) return refused(NOTHING_TO_STOP_REASON);
+    const requestId = `${INTERRUPT_REQUEST_ID}${randomUUID()}`;
+    agent.awaitingResponses.add(requestId);
+    agent.interrupt = { requestId, timer: setTimeout(() => endUnstoppable(agent, NOT_STOPPED_IN_TIME), INTERRUPT_TIME_LIMIT_MS) };
+    writeLine(agent, { type: 'control_request', request_id: requestId, request: { subtype: 'interrupt' } });
+    return OK;
   }
 
   /** Answers the pending request `id` and says the agent works on. */
@@ -253,13 +369,22 @@ export function createClaudeChatDriver(deps: ChatDriverDeps): ChatDriver {
     const tell = (message: ChatMessage): void => say(agent, message);
     switch (event.kind) {
       case 'init':
+        agent.turnRunning = true;
         tell({ type: 'init', sessionId: event.sessionId, model: event.model, tools: event.tools });
         return;
       case 'assistant':
+        agent.turnRunning = true;
         tell({ type: 'assistant', text: event.text });
+        tellSteps(agent, event.toolUses);
         return;
       case 'result':
+        endTurn(agent);
         tell({ type: 'result', isError: event.isError, text: event.text });
+        return;
+      case 'usage':
+        if (!usageUsedUp(event.status) || agent.usageSaid) return;
+        agent.usageSaid = true;
+        tell(usageMessage(event.status, event.resetsAt));
         return;
       case 'question':
         if (!claimRequestId(agent, event.requestId)) return;
@@ -282,6 +407,8 @@ export function createClaudeChatDriver(deps: ChatDriverDeps): ChatDriver {
       case 'control-response':
         if (!agent.awaitingResponses.delete(event.requestId)) {
           tell({ type: 'error', message: `Claude Code answered request '${event.requestId}', which Grillo never sent` });
+        } else if (event.requestId.startsWith(INTERRUPT_REQUEST_ID)) {
+          interruptAnswered(agent, event.requestId, event.error);
         } else if (event.error !== undefined) {
           tell({ type: 'error', message: `Claude Code refused to open the chat: ${event.error}` });
         }
@@ -290,7 +417,9 @@ export function createClaudeChatDriver(deps: ChatDriverDeps): ChatDriver {
         cancel(agent, event.requestId);
         return;
       case 'activity':
-        if (agent.waiting) tell({ type: 'working' });
+        agent.turnRunning = true;
+        if (!tellSteps(agent, event.toolUses) && agent.waiting) tell({ type: 'working' });
+        checkFailedSteps(agent, event.failedResults);
         return;
       case 'error':
         tell({ type: 'error', message: event.message });
@@ -316,6 +445,10 @@ export function createClaudeChatDriver(deps: ChatDriverDeps): ChatDriver {
       awaitingResponses: new Set(),
       waiting: false,
       errorLines: [],
+      turnRunning: false,
+      interrupt: undefined,
+      ghSteps: new Map(),
+      usageSaid: false,
     };
     agents.set(id, agent);
 
@@ -399,6 +532,7 @@ export function createClaudeChatDriver(deps: ChatDriverDeps): ChatDriver {
       if (typeof taken === 'string') return refused(taken);
       return settle(taken.agent, id, { behavior: 'deny', message: DENIED_MESSAGE });
     },
+    interrupt,
     stop,
     stopAll() {
       for (const id of [...agents.keys()]) stop(id);

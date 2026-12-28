@@ -1,15 +1,15 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentInfo, StartAgentRequest } from '../../../shared/agents';
 import type { ChatMessage } from '../../../shared/agent-chat';
-import { CHAT_FLAGS, createClaudeChatDriver } from '../agent-chat/driver';
+import { CHAT_FLAGS, createClaudeChatDriver, INTERRUPT_TIME_LIMIT_MS } from '../agent-chat/driver';
 import { createChatEventHub } from '../agent-chat/event-hub';
 import { FakeChatProcess } from '../agent-chat/fake-process';
 import { PERMISSION_REQUEST_ID, QUESTION_REQUEST_ID, recorded } from '../agent-chat/recorded-events';
 import { relay } from '../agent-chat/relay';
-import { CHAT_INTERRUPT_REASON, createChatAgentRuntime, NO_EXIT_CODE } from './chat-runtime';
+import { createChatAgentRuntime, NO_EXIT_CODE } from './chat-runtime';
 import { finishedFileOf } from './finished-file';
 import { ClaudeNotFoundError } from './runtime';
 
@@ -217,6 +217,73 @@ describe('chat agent runtime', () => {
         },
       };
     }
+
+    /** The request id of the interrupt request Grillo wrote last into the agent's input. */
+    const interruptId = (claude: FakeChatProcess) => (claude.writtenEvents.at(-1) as { request_id: string }).request_id;
+
+    it('needs the person, never finished, once the member stopped its step, stays listed and takes the next message', async () => {
+      const { claude, says, sayFinished, finishedFile, runtime, id, userLines } = await agentIn();
+      claude.emit(recorded.init, recorded.thinkingTokens);
+      sayFinished();
+
+      expect(runtime.interrupt(id)).toEqual({ ok: true });
+      expect(says().state).toBe('working');
+      claude.emit(recorded.interruptAnswer(interruptId(claude)), recorded.interruptedUser, recorded.interruptedResult);
+
+      expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
+      expect(existsSync(finishedFile)).toBe(false);
+      await runtime.send(id, 'Sample next message');
+      expect(says()).toEqual({ state: 'working', asks: undefined, waiting: false });
+      expect(userLines(claude).at(-1)).toEqual(userLine('Sample next message'));
+      expect(claude.stopped).toBe(false);
+    });
+
+    it.each([
+      ['refuses to stop', (claude: FakeChatProcess) => claude.emit(recorded.interruptRefused(interruptId(claude), 'made-up refusal'))],
+      ['does not stop in time', () => vi.advanceTimersByTime(INTERRUPT_TIME_LIMIT_MS)],
+    ])('is listed as stopped, to be started again, when Claude Code %s', async (_what, refuse) => {
+      vi.useFakeTimers();
+      try {
+        const { claude, runtime, id, processes, exits } = await agentIn();
+        runtime.interrupt(id);
+
+        refuse(claude);
+
+        expect(claude.stopped).toBe(true);
+        expect(exits).toEqual([{ id, exitCode: NO_EXIT_CODE }]);
+        expect(runtime.list()).toEqual([
+          expect.objectContaining({ id, state: 'stopped', exitCode: NO_EXIT_CODE, lastLines: [expect.stringMatching(/Grillo ended it\. Start it again/)] }),
+        ]);
+        await runtime.restart(id);
+        expect(processes).toHaveLength(2);
+        expect(runtime.list()[0].state).toBe('working');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('is paused, with the time Claude Code gave, while usage is used up, and works again once the member writes', async () => {
+      const { claude, says, runtime, id, lists } = await agentIn();
+      const resetsAt = new Date(1_800_000_000 * 1000).toISOString();
+
+      claude.emit(recorded.usage('rejected', 1_800_000_000), recorded.assistantText('Sample words after the limit'), recorded.result(''));
+
+      expect(says()).toEqual({ state: 'paused', asks: undefined, waiting: true });
+      expect(runtime.list()[0].pausedUntil).toBe(resetsAt);
+      expect(lists.at(-1)?.[0].pausedUntil).toBe(resetsAt);
+      await runtime.send(id, 'Sample try again');
+      expect(says()).toEqual({ state: 'working', asks: undefined, waiting: false });
+      expect(runtime.list()[0]).not.toHaveProperty('pausedUntil');
+    });
+
+    it('is paused with no time when Claude Code gave none', async () => {
+      const { claude, says, runtime } = await agentIn();
+
+      claude.emit(recorded.usage('rejected'));
+
+      expect(says().state).toBe('paused');
+      expect(runtime.list()[0]).not.toHaveProperty('pausedUntil');
+    });
 
     it('is working while it talks, needs a choice with a question or permission open, and needs text after a turn that ended with nothing open', async () => {
       const { claude, says, driver } = await agentIn();
@@ -426,13 +493,15 @@ describe('chat agent runtime', () => {
     await expect(runtime.restart('no-such-tab')).rejects.toThrow("No agent with id 'no-such-tab'");
   });
 
-  it('takes a stopped tab off the list when it is stopped, and cannot tell a chat agent to stop its step', async () => {
+  it('takes a stopped tab off the list when it is stopped, and tells a working chat agent to stop its step without ending it', async () => {
     const { runtime, processes, lists } = setup();
     const id = await runtime.startAgent(request);
 
-    expect(runtime.interrupt(id)).toEqual({ ok: false, reason: CHAT_INTERRUPT_REASON });
+    expect(runtime.interrupt(id)).toEqual({ ok: true });
+    expect(processes[0].writtenEvents.at(-1)).toMatchObject({ type: 'control_request', request: { subtype: 'interrupt' } });
     expect(processes[0].stopped).toBe(false);
     processes[0].exit(1);
+    expect(() => runtime.interrupt(id)).toThrow(`The agent '${id}' is not running`);
     runtime.stop(id);
 
     expect(runtime.list()).toEqual([]);

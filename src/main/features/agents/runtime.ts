@@ -146,8 +146,9 @@ export interface AgentRuntime {
    */
   restart(id: AgentId): Promise<void>;
   /**
-   * Tells a working agent to stop what it does without closing it: Esc on a terminal agent. Refused with the reason,
-   * pressing nothing, while a numbered list is on its screen (Esc would dismiss the question) and on a chat agent.
+   * Tells a working agent to stop what it does without closing it: Esc on a terminal agent, refused with the reason
+   * and pressing nothing while a numbered list is on its screen (Esc would dismiss the question); Claude Code's own
+   * interrupt request on a chat agent (`agents:interrupt` in `shared/agents.ts`).
    */
   interrupt(id: AgentId): AgentActionResult;
   setTitle(id: AgentId, title: string): void;

@@ -55,6 +55,7 @@ export function register({ ipc }: FeatureContext): void {
         startChatAgent: (request, id) => appChatDriver().startChatAgent(request, id),
         send: (id, text) => appChatDriver().send(id, text),
         stop: (id) => appChatDriver().stop(id),
+        interrupt: (id) => appChatDriver().interrupt(id),
       },
       observe: observeAppChatDriver,
     },

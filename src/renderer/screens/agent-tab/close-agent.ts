@@ -3,7 +3,7 @@
  * section 7): the one way every "Close" of an agent goes, the "×" on its chip in the agents row and "Close agent" on
  * its own page alike, so both ask the same question.
  *
- * An agent that is working or waits for the person asks first, in the shared confirm box naming it; one that is
+ * An agent that is working, waits for the person or is paused asks first, in the shared confirm box naming it; one that is
  * finished, stopped or failed closes at once. An agent of the running meeting is never closed here: the meeting is
  * ended on the Meeting page, where "End meeting" keeps its summary, and closing its agent alone would end the meeting
  * without one.
@@ -55,7 +55,8 @@ function closeQuestion(agent: AgentInfo, hearsMeeting: boolean): string | undefi
   if (hearsMeeting) return `This agent hears the meeting. If you close it, the meeting loses its agent. ${WHAT_STAYS}`;
   const state = agent.state ?? (agent.waiting ? 'needs-you' : 'working');
   if (state === 'working') return `This agent is still working. ${WHAT_STAYS}`;
-  if (state === 'needs-you') return `This agent waits for you. ${WHAT_STAYS}`;
+  // A paused chat agent still runs and goes on once its usage is back: closing it loses as much as one that waits.
+  if (state === 'needs-you' || state === 'paused') return `This agent waits for you. ${WHAT_STAYS}`;
   return undefined;
 }
 

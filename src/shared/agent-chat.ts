@@ -80,12 +80,73 @@ export type ChatMessage =
   | { type: 'answered'; id: string }
   /** Claude Code withdrew question or permission `id` before it was answered: its buttons go. */
   | { type: 'cancelled'; id: string }
-  /** A tool ran, or the agent thought, while Grillo showed it waiting: the agent is at work again. */
-  | { type: 'working' }
-  /** Claude Code ended with an error; the message holds the exit code and the last lines of its own error text. */
+  /**
+   * The agent is at work. With `step`, a tool runs: `step` is its kind, sorted as permission requests are, and
+   * `sentence` says that kind in plain words. Without them, the agent thought or a tool's result came back while
+   * Grillo showed it waiting. A question it asks (`AskUserQuestion`) is no step and comes as a `question`.
+   */
+  | { type: 'working'; step?: PermissionReach; sentence?: string }
+  /**
+   * The member stopped the agent's step (`agents:interrupt`) and its turn ended: the `result` that follows closes the
+   * stopped turn, not finished work. The agent keeps running and takes the next message.
+   */
+  | { type: 'interrupted' }
+  /**
+   * The person's own Claude subscription has no usage left, so the agent cannot go on (`CANNOT_GO_ON.usage`).
+   * `resetsAt` (ISO 8601) is set only when Claude Code gave the time its usage comes back; Grillo never guesses one.
+   * `details` is the technical line, for "Technical details".
+   */
+  | { type: 'usage'; text: string; resetsAt?: string; details: string }
+  /**
+   * A save to GitHub failed because GitHub could not be reached (`CANNOT_GO_ON.unreachable`): a `gh` step failed with
+   * a connection error and Grillo's own check of GitHub could not reach it either. `command` is the agent's step and
+   * `details` its error lines, for "Technical details"; both are the agent's text, to show as text, never as markup.
+   */
+  | { type: 'unreachable'; text: string; command: string; details: string }
+  /**
+   * Claude Code ended with an error, and the message holds the exit code and the last lines of its own error text;
+   * or Grillo ended it because it could not stop its step, and the message says why (`CANNOT_GO_ON.stopped`).
+   */
   | { type: 'failed'; message: string }
   /** Something in the stream could not be read; the agent carries on. */
   | { type: 'error'; message: string };
+
+/** Why a chat agent cannot go on: Claude usage used up, GitHub out of reach, or its Claude Code stopped. */
+export const CANNOT_GO_ON_REASONS = ['usage', 'unreachable', 'stopped'] as const;
+export type CannotGoOnReason = (typeof CANNOT_GO_ON_REASONS)[number];
+
+/** The one way on a reason offers: start the stopped agent again, or try the failed save again. */
+export type WayOn = 'start-again' | 'try-again';
+
+export interface CannotGoOn {
+  reason: CannotGoOnReason;
+  /** The reason in plain words. It names no Claude plan and no price (decision record for the UX redesign, section 11). */
+  text: string;
+  /** Left out when there is nothing to press: usage comes back by itself. */
+  wayOn?: WayOn;
+}
+
+export const CANNOT_GO_ON: Readonly<Record<CannotGoOnReason, CannotGoOn>> = {
+  usage: { reason: 'usage', text: 'Your own Claude subscription has no usage left, so the agent cannot go on.' },
+  unreachable: {
+    reason: 'unreachable',
+    text: 'Grillo cannot reach GitHub, where the project is kept, so the agent could not save there.',
+    wayOn: 'try-again',
+  },
+  stopped: { reason: 'stopped', text: 'This agent stopped before it could finish.', wayOn: 'start-again' },
+};
+
+/**
+ * Why a chat agent cannot go on after this message, or undefined when the message does not stop it. The reason comes
+ * from the message's type alone, so a message with missing or odd fields still gets its fixed words; anything that is
+ * not a message is undefined, never an error.
+ */
+export function cannotGoOn(message: unknown): CannotGoOn | undefined {
+  const type = typeof message === 'object' && message !== null ? (message as { type?: unknown }).type : undefined;
+  if (type === 'usage' || type === 'unreachable') return CANNOT_GO_ON[type];
+  if (type === 'failed') return CANNOT_GO_ON.stopped;
+  return undefined;
+}
 
 /**
  * The answer to every action on a chat agent. An action that cannot be done (an unknown agent, an id already

@@ -3,7 +3,7 @@ import type { AgentId, AgentInfo, StartAgentRequest } from '../../../shared/agen
 import type { ChatMessage } from '../../../shared/agent-chat';
 import type { Unsubscribe } from '../../../shared/ipc';
 import type { ChatDriver, ChatDriverEvents } from '../agent-chat/driver';
-import { goQuiet, markFailed, markStopped, resumeWork, startedAgent } from './agent-state';
+import { goQuiet, markFailed, markStopped, pause, resumeWork, startedAgent } from './agent-state';
 import { withdrawFinished } from './finished-file';
 import {
   assertSendableMessage,
@@ -35,6 +35,12 @@ const SETTLED_MESSAGES: ReadonlySet<string> = new Set(['answered', 'cancelled'])
 const MEMBER_MESSAGE = 'user';
 /** The agent talks again, so every request it left open has gone by and its turn goes on. */
 const TALKING_MESSAGES: ReadonlySet<string> = new Set(['init', 'assistant', MEMBER_MESSAGE]);
+/** The person's own Claude usage is used up: the agent is paused. */
+const USAGE_MESSAGE = 'usage';
+/** The member stopped the agent's step: the turn's end that follows owes them an answer. */
+const INTERRUPTED_MESSAGE = 'interrupted';
+/** A paused agent goes on once the member writes to it again, or once a step runs. */
+const UNPAUSING_MESSAGES: ReadonlySet<string> = new Set([MEMBER_MESSAGE, 'working']);
 
 /**
  * What the agent's state follows: the questions and permissions still waiting for the member, and whether the
@@ -49,11 +55,13 @@ interface ChatStatus {
    * question in between settles nothing, since answering it leaves the message queued.
    */
   owesAnswer: boolean;
+  /** Set while the person's own Claude usage is used up, with when it comes back if Claude Code said. */
+  paused: { until: string | undefined } | undefined;
 }
 
 export interface ChatAgentRuntimeDeps {
   /** The app's one chat driver, shared with the agent chat channels so the chat view reaches the tab's process. */
-  driver: Pick<ChatDriver, 'startChatAgent' | 'send' | 'stop'>;
+  driver: Pick<ChatDriver, 'startChatAgent' | 'send' | 'stop' | 'interrupt'>;
   /** Subscribes to that driver's events. */
   observe(listener: ChatDriverEvents): Unsubscribe;
   events: AgentRuntimeEvents;
@@ -69,8 +77,16 @@ function requestId(message: unknown): string | undefined {
   return typeof id === 'string' ? id : undefined;
 }
 
+/** When a usage message says the person's usage comes back, if it says. */
+function resetsAt(message: unknown): string | undefined {
+  const time = (message as { resetsAt?: unknown }).resetsAt;
+  return typeof time === 'string' ? time : undefined;
+}
+
 /** Moves the status on by one chat message. */
 function advance(status: ChatStatus, type: string, message: unknown): void {
+  if (type === USAGE_MESSAGE) status.paused = { until: resetsAt(message) };
+  else if (UNPAUSING_MESSAGES.has(type)) status.paused = undefined;
   const id = requestId(message);
   if (REQUEST_MESSAGES.has(type) && id !== undefined) status.open.add(id);
   else if (SETTLED_MESSAGES.has(type) && id !== undefined) status.open.delete(id);
@@ -94,8 +110,6 @@ interface ListedChatAgent {
   restarting: boolean;
 }
 
-/** Why a chat agent cannot stop what it does from here: its own story adds that. */
-export const CHAT_INTERRUPT_REASON = 'A chat agent cannot be told to stop its step here yet: close it, or wait for its answer.';
 
 /** The chat agent's record, as a just-started one: working, marked as a chat agent. */
 function startedChatAgent(id: AgentId, request: StartAgentRequest): AgentInfo {
@@ -138,6 +152,8 @@ export function createChatAgentRuntime(deps: ChatAgentRuntimeDeps): AgentRuntime
     // The driver says every message the member sends, from the tab or the chat view, as a user message.
     // A turn still running, a question open in it included, queues the message behind its work.
     if (type === MEMBER_MESSAGE && !status.turnOver) status.owesAnswer = true;
+    // A turn the member stopped never counts as finished work: it ends needing them.
+    if (type === INTERRUPTED_MESSAGE) status.owesAnswer = true;
     advance(status, type, message);
     const choiceOpen = status.open.size > 0;
     if (changedBy(info, status, choiceOpen)) announce();
@@ -145,6 +161,7 @@ export function createChatAgentRuntime(deps: ChatAgentRuntimeDeps): AgentRuntime
 
   /** Quiet with a request open or the turn over, the agent needs the member or has finished; otherwise it works. */
   function changedBy(info: AgentInfo, status: ChatStatus, choiceOpen: boolean): boolean {
+    if (status.paused) return pause(info, status.paused.until);
     if (!status.turnOver && !choiceOpen) return resumeWork(info);
     const owesAnswer = status.owesAnswer;
     // Answering a question leaves a queued message queued: only a turn's end with nothing open settles what is owed.
@@ -199,7 +216,7 @@ export function createChatAgentRuntime(deps: ChatAgentRuntimeDeps): AgentRuntime
       throw new Error(`The agent '${id}' was closed while it started`);
     }
     entry.info = startedChatAgent(id, { ...entry.request, title: entry.info.title });
-    entry.status = { open: new Set(), turnOver: false, owesAnswer: false };
+    entry.status = { open: new Set(), turnOver: false, owesAnswer: false, paused: undefined };
     entry.errorLines = [];
     agents.set(id, entry);
     announce();
@@ -247,9 +264,13 @@ export function createChatAgentRuntime(deps: ChatAgentRuntimeDeps): AgentRuntime
         entry.restarting = false;
       }
     },
+    /**
+     * Claude Code's own interrupt request, through the driver: the turn ends and the agent needs the member, or, if
+     * Claude Code will not stop, the driver ends it and the agent is listed as stopped.
+     */
     interrupt(id) {
       find(id);
-      return { ok: false, reason: CHAT_INTERRUPT_REASON };
+      return deps.driver.interrupt(id);
     },
     write: refuseTyping,
     keystrokes: refuseTyping,

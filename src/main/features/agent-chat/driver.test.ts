@@ -1,8 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ChatMessage, StartChatAgentRequest } from '../../../shared/agent-chat';
 import { AGENT_ID_VARIABLE } from '../../../shared/agents';
 import { ClaudeNotFoundError } from '../agents/runtime';
-import { CHAT_FLAGS, createClaudeChatDriver, type ChatDriverDeps } from './driver';
+import {
+  CHAT_FLAGS,
+  createClaudeChatDriver,
+  INTERRUPT_TIME_LIMIT_MS,
+  INTERRUPT_WAITS_REASON,
+  NOTHING_TO_STOP_REASON,
+  type ChatDriverDeps,
+} from './driver';
 import { FakeChatProcess } from './fake-process';
 import {
   PERMISSION_REQUEST_ID,
@@ -727,5 +734,300 @@ describe("chat driver: Claude Code's own error text when it ends badly", () => {
     process.exit(0);
 
     expect(only(id)).toHaveLength(before);
+  });
+});
+
+/** The id of the interrupt request Grillo wrote last. */
+function lastRequestId(process: FakeChatProcess): string {
+  return (process.writtenEvents.at(-1) as { request_id: string }).request_id;
+}
+
+describe('chat driver: stopping a step', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('sends one interrupt request and nothing else; the turn ends, the agent runs on and takes the next message', async () => {
+    const { id, driver, process, only, exits } = await started();
+    process.emit(recorded.init, recorded.thinkingTokens);
+
+    expect(driver.interrupt(id)).toEqual({ ok: true });
+    expect(process.writtenEvents).toEqual([
+      { type: 'control_request', request_id: expect.stringMatching(/^grillo-interrupt-/), request: { subtype: 'interrupt' } },
+    ]);
+    process.emit(recorded.interruptAnswer(lastRequestId(process)), recorded.interruptedUser, recorded.interruptedResult);
+
+    expect(only(id).slice(-2)).toEqual([{ type: 'interrupted' }, { type: 'result', isError: true, text: '' }]);
+    expect(driver.send(id, 'Go on with the next question')).toEqual({ ok: true });
+    expect(process.stopped).toBe(false);
+    expect(exits).toEqual([]);
+    expect(only(id).filter((message) => message.type === 'error')).toEqual([]);
+  });
+
+  it('refuses while a question or a permission waits, writing nothing, so stopping never answers one', async () => {
+    for (const waiting of [recorded.questionRequest, recorded.permissionRequest]) {
+      const { id, driver, process } = await started();
+      process.emit(recorded.init, waiting);
+
+      expect(driver.interrupt(id)).toEqual({ ok: false, reason: INTERRUPT_WAITS_REASON });
+      expect(process.written).toEqual([]);
+    }
+  });
+
+  it('refuses when no step runs and for an unknown agent, writing nothing', async () => {
+    const { id, driver, process } = await started();
+    process.emit(recorded.result('Sample turn end'));
+
+    expect(driver.interrupt(id)).toEqual({ ok: false, reason: NOTHING_TO_STOP_REASON });
+    expect(driver.interrupt('no-such-agent').ok).toBe(false);
+    expect(process.written).toEqual([]);
+  });
+
+  it('sends nothing more when asked again while a stop is under way', async () => {
+    const { id, driver, process } = await started();
+
+    driver.interrupt(id);
+    expect(driver.interrupt(id)).toEqual({ ok: true });
+
+    expect(process.writtenEvents).toHaveLength(1);
+  });
+
+  it('ends the agent with the reason when Claude Code refuses to stop, reporting an end with no exit code', async () => {
+    const { id, driver, process, only, exits } = await started();
+    driver.interrupt(id);
+
+    process.emit(recorded.interruptRefused(lastRequestId(process), 'made-up refusal'));
+
+    expect(only(id).at(-1)).toEqual({ type: 'failed', message: expect.stringContaining('refused to stop its step (made-up refusal)') });
+    expect(process.stopped).toBe(true);
+    expect(exits).toEqual([{ id, exitCode: null }]);
+    expect(driver.send(id, 'hello').ok).toBe(false);
+  });
+
+  it('ends the agent when the turn has not ended within the time limit, and only then', async () => {
+    vi.useFakeTimers();
+    const { id, driver, process, only, exits } = await started();
+    driver.interrupt(id);
+    process.emit(recorded.interruptAnswer(lastRequestId(process)));
+
+    vi.advanceTimersByTime(INTERRUPT_TIME_LIMIT_MS - 1);
+    expect(process.stopped).toBe(false);
+    vi.advanceTimersByTime(1);
+
+    expect(only(id).at(-1)).toEqual({ type: 'failed', message: expect.stringContaining('did not stop its step when asked') });
+    expect(process.stopped).toBe(true);
+    expect(exits).toEqual([{ id, exitCode: null }]);
+  });
+
+  it('leaves an agent whose turn ended in time alone once the time limit passes, and after it exits or is stopped', async () => {
+    vi.useFakeTimers();
+    const { id, driver, process, exits } = await started();
+    driver.interrupt(id);
+    process.emit(recorded.interruptedResult);
+    vi.advanceTimersByTime(INTERRUPT_TIME_LIMIT_MS);
+    expect(process.stopped).toBe(false);
+
+    driver.send(id, 'Another sample step');
+    driver.interrupt(id);
+    driver.stop(id);
+    vi.advanceTimersByTime(INTERRUPT_TIME_LIMIT_MS);
+    expect(exits).toEqual([]);
+  });
+
+  it('takes no late answer to a stop that has done its work for an error', async () => {
+    const { id, driver, process, only } = await started();
+    driver.interrupt(id);
+    const requestId = lastRequestId(process);
+
+    process.emit(recorded.interruptedResult, recorded.interruptRefused(requestId, 'made-up late refusal'));
+
+    expect(only(id).at(-1)).toEqual({ type: 'result', isError: true, text: '' });
+    expect(process.stopped).toBe(false);
+  });
+});
+
+describe('chat driver: the kind of step that runs', () => {
+  it('says a working message with the kind of step and its words for each tool call, but none for a question', async () => {
+    const { id, process, only } = await started();
+
+    process.emit(
+      recorded.toolUse('t-read', 'Bash', { command: 'gh issue view 7 --json title,body,labels,comments' }),
+      recorded.toolUse('t-change', 'Write', WRITE_INPUT),
+      recorded.toolUse('t-run', 'Bash', { command: 'curl https://example.invalid' }),
+      recorded.toolUse('t-unknown', 'MadeUpTool', {}),
+      recorded.assistantToolUse,
+    );
+
+    expect(only(id).slice(1)).toEqual([
+      { type: 'working', step: 'reads', sentence: 'Reading the tickets and files of this project.' },
+      { type: 'working', step: 'changes', sentence: 'Saving to the project.' },
+      { type: 'working', step: 'runs', sentence: 'Running something on your laptop.' },
+      { type: 'working', step: 'runs', sentence: 'Running something on your laptop.' },
+    ]);
+  });
+
+  it('says the step of a tool call after the agent’s words that come with it, and leaves out calls it cannot read', async () => {
+    const { id, process, only } = await started();
+
+    process.emit(
+      JSON.stringify({
+        type: 'assistant',
+        message: { content: [{ type: 'text', text: 'Reading it.' }, { type: 'tool_use', id: 't-1', name: 'Read', input: {} }] },
+      }),
+      JSON.stringify({
+        type: 'assistant',
+        message: {
+          content: [
+            { type: 'text', text: 'Odd calls.' },
+            { type: 'tool_use', id: 't-2', name: 'Read' },
+            { type: 'tool_use', name: 'Read', input: {} },
+            { type: 'tool_use', id: 't-3', name: 7, input: {} },
+          ],
+        },
+      }),
+    );
+
+    expect(only(id).slice(1)).toEqual([
+      { type: 'assistant', text: 'Reading it.' },
+      { type: 'working', step: 'runs', sentence: 'Running something on your laptop.' },
+      { type: 'assistant', text: 'Odd calls.' },
+    ]);
+  });
+});
+
+describe('chat driver: usage used up', () => {
+  const RESETS_AT_SECONDS = 1_800_000_000;
+  const usageMessages = (messages: ChatMessage[]) => messages.filter((message) => message.type === 'usage');
+
+  it('says one usage message, with the reset time Claude Code gave, for a status other than allowed', async () => {
+    const { id, process, only } = await started();
+
+    process.emit(recorded.usage('rejected', RESETS_AT_SECONDS), recorded.usage('rejected', RESETS_AT_SECONDS));
+
+    expect(usageMessages(only(id))).toEqual([
+      {
+        type: 'usage',
+        text: 'Your own Claude subscription has no usage left, so the agent cannot go on.',
+        resetsAt: new Date(RESETS_AT_SECONDS * 1000).toISOString(),
+        details: expect.stringContaining("'rejected'"),
+      },
+    ]);
+  });
+
+  it('gives no reset time when Claude Code gave none or one that is not a time, never a guessed one', async () => {
+    for (const resetsAt of [undefined, null, 'soon', -5, 0, 1e300]) {
+      const { id, process, only } = await started();
+
+      process.emit(recorded.usage('rejected', resetsAt));
+
+      const [said] = usageMessages(only(id));
+      expect(said).toEqual({ type: 'usage', text: expect.any(String), details: expect.stringContaining('no reset time given') });
+    }
+  });
+
+  it('says it again only once the member wrote to the agent since, for a status it does not know too', async () => {
+    const { id, driver, process, only } = await started();
+    process.emit(recorded.usage('made_up_status'), recorded.usage('made_up_status'));
+
+    driver.send(id, 'Try again');
+    process.emit(recorded.usage('rejected'));
+
+    expect(usageMessages(only(id))).toHaveLength(2);
+  });
+
+  it('says nothing while usage is allowed, also past a warning threshold', async () => {
+    const { id, process, only } = await started();
+
+    process.emit(recorded.rateLimit, recorded.usage('allowed', RESETS_AT_SECONDS), recorded.usage('allowed_warning', RESETS_AT_SECONDS));
+
+    expect(only(id).slice(1)).toEqual([]);
+  });
+
+  it('turns a usage event it cannot read into a stream error, never a usage message', async () => {
+    const { id, process, only } = await started();
+
+    process.emit(
+      JSON.stringify({ type: 'rate_limit_event' }),
+      JSON.stringify({ type: 'rate_limit_event', rate_limit_info: null }),
+      recorded.usage(7),
+      recorded.usage(''),
+    );
+
+    expect(only(id).slice(1)).toEqual(Array.from({ length: 4 }, () => ({ type: 'error', message: expect.stringMatching(/usage/) })));
+  });
+});
+
+describe('chat driver: GitHub out of reach', () => {
+  /** gh's own words when it gets no answer (gh 2.x), and what Claude Code puts before a failed command's output. */
+  const GH_OFFLINE = 'Exit code 1\nerror connecting to api.github.com\ncheck your internet connection or https://githubstatus.com';
+  const COMMENT = 'gh issue comment 1 --body-file answer.md';
+  /** Lets the GitHub check's answer arrive. */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  async function failedStep(checkGitHub: ChatDriverDeps['checkGitHub'], command: string, content: unknown, isError = true) {
+    const context = await started({ checkGitHub });
+    context.process.emit(recorded.toolUse('t-gh', 'Bash', { command }), recorded.toolResultOf('t-gh', content, isError));
+    await settle();
+    return { ...context, said: context.only(context.id).filter((message) => message.type === 'unreachable') };
+  }
+
+  it('says one unreachable message when a gh step fails with a connection error and Grillo cannot reach GitHub either', async () => {
+    const check = vi.fn(async () => 'unreachable' as const);
+    const { said, process } = await failedStep(check, COMMENT, GH_OFFLINE);
+    process.emit(recorded.toolResultOf('t-gh', GH_OFFLINE, true));
+    await settle();
+
+    expect(said).toEqual([
+      {
+        type: 'unreachable',
+        text: 'Grillo cannot reach GitHub, where the project is kept, so the agent could not save there.',
+        command: COMMENT,
+        details: GH_OFFLINE,
+      },
+    ]);
+    expect(check).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the error text of a result given as a list of text blocks', async () => {
+    const { said } = await failedStep(async () => 'unreachable', `cd made-up && ${COMMENT}`, [{ type: 'text', text: GH_OFFLINE }, null]);
+
+    expect(said).toEqual([expect.objectContaining({ command: `cd made-up && ${COMMENT}`, details: GH_OFFLINE })]);
+  });
+
+  it('says nothing when Grillo can reach GitHub, its check cannot run or there is no check', async () => {
+    for (const check of [async () => 'reached' as const, async () => 'not-checked' as const, () => Promise.reject(new Error('made-up')), undefined]) {
+      const { said } = await failedStep(check, COMMENT, GH_OFFLINE);
+
+      expect(said).toEqual([]);
+    }
+  });
+
+  it('never asks about another failure of gh, a step that went well, or a command that is not gh', async () => {
+    const cases: Array<[string, unknown, boolean]> = [
+      [COMMENT, 'Exit code 1\nHTTP 404: Not Found (https://api.github.com/repos/made-up/demo/issues/1/comments)', true],
+      ['gh api user', 'Exit code 1\ngh: Not Found (HTTP 404)', true],
+      ['gh isue list', 'Exit code 1\nunknown command "isue" for "gh"', true],
+      [COMMENT, GH_OFFLINE, false],
+      ['curl https://api.github.com', 'Exit code 6\ncurl: (6) Could not resolve host: api.github.com', true],
+    ];
+    for (const [command, content, isError] of cases) {
+      const check = vi.fn(async () => 'unreachable' as const);
+      const { said } = await failedStep(check, command, content, isError);
+
+      expect(said).toEqual([]);
+      expect(check).not.toHaveBeenCalled();
+    }
+  });
+
+  it('says nothing once the agent has stopped before the check answered', async () => {
+    let answer: (reach: 'unreachable') => void = () => undefined;
+    const { id, driver, process, only } = await started({ checkGitHub: () => new Promise((resolve) => (answer = resolve)) });
+    process.emit(recorded.toolUse('t-gh', 'Bash', { command: COMMENT }), recorded.toolResultOf('t-gh', GH_OFFLINE, true));
+
+    driver.stop(id);
+    answer('unreachable');
+    await settle();
+
+    expect(only(id).filter((message) => message.type === 'unreachable')).toEqual([]);
   });
 });
