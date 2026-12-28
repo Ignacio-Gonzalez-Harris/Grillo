@@ -105,14 +105,18 @@ function checked(value: unknown): ChatMessage | string {
     case 'permission':
       if (isText(m['id']) && m['id'] !== '' && isText(m['toolName']) && isObject(m['input']) && isText(m['description'])) {
         const reach = m['reach'];
+        const sentence = m['sentence'];
         return {
           type: 'permission',
           id: m['id'],
           toolName: m['toolName'],
           input: m['input'],
           description: m['description'],
-          // Grillo's own sorting of the step, when it is one of the three kinds: the chat view counts the step by it.
+          // Grillo's own sorting of the step, when it is one of the three kinds: the chat view counts the step by it,
+          // and the permission card names it. Without it the card reads the step as the strictest kind.
           ...(isReach(reach) ? { reach } : {}),
+          // What the step does, for the permission card: kept only when it is text with words in it.
+          ...(isText(sentence) && sentence.trim() !== '' ? { sentence } : {}),
         };
       }
       break;

@@ -132,6 +132,22 @@ describe('chat log: every chat agent message from the moment Grillo starts, for 
     expect(follow(log, 'a-1').messages).toEqual(status);
   });
 
+  it("hands on a permission's kind and sentence for its card, and leaves out an unknown kind or an empty sentence", () => {
+    const { grillo, send } = fakeGrillo();
+    const log = createChatLog(grillo);
+    const base = { type: 'permission', toolName: 'Bash', input: { command: 'ls' }, description: '' } as const;
+
+    send('agent-chat:message', { id: 'a-1', message: { ...base, id: 'p-1', reach: 'reads', sentence: 'Sample sentence.' } });
+    send('agent-chat:message', { id: 'a-1', message: { ...base, id: 'p-2', reach: 'deletes', sentence: '  ' } });
+    send('agent-chat:message', { id: 'a-1', message: { ...base, id: 'p-3', reach: null, sentence: 7 } });
+
+    expect(follow(log, 'a-1').messages).toEqual([
+      { ...base, id: 'p-1', reach: 'reads', sentence: 'Sample sentence.' },
+      { ...base, id: 'p-2' },
+      { ...base, id: 'p-3' },
+    ]);
+  });
+
   it('shows a question or permission Claude Code repeats only once, so it is never answered twice', () => {
     const { grillo, send } = fakeGrillo();
     const log = createChatLog(grillo);
