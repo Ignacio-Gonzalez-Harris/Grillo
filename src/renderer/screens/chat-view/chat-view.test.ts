@@ -1062,10 +1062,22 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(stillTyping).toBe(true);
     expect(view.messagesTo(process)).toEqual(['Sample typed remark']);
     expect(view.boxShown()).toBe(false);
+    expect(document.activeElement).toBe(view.heardArea()?.querySelector('.heard-lines'));
     expect(view.heardLines().map(({ words }) => words)).toEqual(['Words 0.', 'Words 1.']);
     view.recordButton().click();
     await flush();
     expect(view.messagesTo(process).at(-1)).toBe('Words 0.\nWords 1.\nrecord:');
+  });
+
+  it('gives the keyboard to "Or type the answer" when "Back to what was heard" finds nothing heard yet', async () => {
+    const view = await app();
+    const { id } = await view.startAgent('grilling', 'Sample ticket 3');
+    await hearMeeting(view, id);
+
+    view.buttonNamed(TYPE_ANSWER).click();
+    view.buttonNamed(BACK_TO_HEARD).click();
+
+    expect(document.activeElement).toBe(view.buttonNamed(TYPE_ANSWER));
   });
 
   it('shows what was heard on any agent that hears the meeting, not only an interview agent', async () => {

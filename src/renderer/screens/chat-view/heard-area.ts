@@ -338,7 +338,9 @@ export function createHeardArea(options: HeardAreaOptions): HeardArea {
   function bringBack(): void {
     typing = false;
     draw();
-    list.focus();
+    // The keyboard goes to the lines, or with none yet to "Or type the answer": never lost to the page.
+    if (list.hidden) typeButton.focus();
+    else list.focus();
   }
 
   /** Ctrl+Enter records, from anywhere in the chat view but the message box and a menu or box over it. */

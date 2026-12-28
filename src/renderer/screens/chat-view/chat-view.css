@@ -59,7 +59,7 @@
    line to correct a word, with "Record this answer", the largest control in the view. */
 .chat-view .chat-heard:not([hidden]) { display: grid; gap: var(--space-2); }
 .chat-view .chat-heard > p { margin: 0; }
-.chat-view .heard-box { display: flex; gap: var(--space-2); align-items: flex-end; }
+.chat-view .heard-box { display: flex; gap: var(--space-2); align-items: flex-start; }
 .chat-view .heard-list { flex: 1; min-width: 0; }
 .chat-view .heard-list > p { margin: 0; }
 .chat-view .heard-lines { list-style: none; margin: 0; padding: 0; }
@@ -67,7 +67,7 @@
 .chat-view .heard-lines > li { display: flex; gap: var(--space-2); align-items: center; }
 .chat-view .heard-lines time { flex: none; font-size: var(--font-size-s); color: var(--color-text-muted); }
 .chat-view .heard-lines input { flex: 1; min-width: 0; font: inherit; color: var(--color-text); background: var(--color-input-fill); border: var(--border-width) solid var(--color-input-border); border-radius: var(--radius-s); padding: var(--space-1) var(--space-2); }
-.chat-view .heard-actions { display: grid; gap: var(--space-2); }
+.chat-view .heard-actions { display: grid; gap: var(--space-2); align-self: flex-end; }
 .chat-view .record { min-height: var(--size-control-height-l); }
 .chat-view .heard-back { margin-top: var(--space-1); }
 /* Technical log: plain text, as tall as a terminal at most, then it scrolls. */
