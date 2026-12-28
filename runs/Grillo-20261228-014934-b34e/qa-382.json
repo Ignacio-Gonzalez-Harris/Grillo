@@ -1,0 +1,32 @@
+{
+  "run_id": "Grillo-20261228-014934-b34e",
+  "issue": 382,
+  "title": "A company-managed GitHub account (a login with an underscore) can use Grillo and never makes a list refuse",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 449,
+  "merged_at": "2026-12-28T02:14:20Z",
+  "merge_commit": "3e3e9a367c81616e6be321d274e9d1bc10920b71",
+  "seam": "src/main/store/github/repo/",
+  "story": "A teammate whose GitHub account is company-managed has a login with an underscore, such as ben_example. Grillo used to refuse that login everywhere: such a person could not sign in, could not be invited, and an invitation or members list naming them was refused as a whole. Now that login is read like any other. The invite field on the New project People step and on the People page accepts it, and its error message now mentions the underscore. A save to a protected project kept under such an account now shows as waiting for approval, and so does a person that save adds. Every other odd login is still refused: a dot, a space, a leading underscore, two underscores, or more than 39 characters.",
+  "checks": [
+    {
+      "key": "project-creation/invite-company-login",
+      "criterion": "A login with one underscore, as company-managed accounts have, can go on the invite list.",
+      "steps": "Start Grillo on the made-up GitHub (GRILLO_STORE=memory) whose made-up accounts include ben_example. Choose New project, type the name 'Clinic booking app' and a short idea, then press Next. In 'Invite a teammate', type ben_example and press Invite.",
+      "expected": "A row 'Ben Example · ben_example Will be invited' appears with a Remove button, and no error shows under the field."
+    },
+    {
+      "key": "project-creation/invite-refused-login",
+      "criterion": "Logins with any other character, a leading or doubled underscore, or more than 39 characters are still refused.",
+      "steps": "On the same People step, type each of these into 'Invite a teammate' and press Invite: _ben, ben__example, ben.example, and 32 letters b followed by _example (40 characters).",
+      "expected": "Each stays in the field with the message '\"<typed>\" is not a GitHub login: letters, digits and single hyphens, and one underscore for a company account.' under it, and no row is added."
+    },
+    {
+      "key": "people/waiting-save-company-owner",
+      "criterion": "A save to a protected project kept under a company-managed account shows as waiting for approval, and so does the member it adds.",
+      "steps": "Sign in to Grillo as a made-up company-managed account such as ben_example, with a made-up project ben_example/garden-plan whose main branch is protected. Open the project's People page and invite cy_example.",
+      "expected": "cy_example's row is marked 'Waiting for approval' while the save's pull request is open."
+    }
+  ],
+  "no_qa_reason": null
+}

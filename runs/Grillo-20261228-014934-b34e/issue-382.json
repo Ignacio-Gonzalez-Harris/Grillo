@@ -1,0 +1,48 @@
+{
+  "run_id": "Grillo-20261228-014934-b34e",
+  "issue": 382,
+  "title": "A company-managed GitHub account (a login with an underscore) can use Grillo and never makes a list refuse",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-28T01:49:34Z",
+  "finished_at": "2026-12-28T02:14:28Z",
+  "outcome": "merged",
+  "pr": 449,
+  "summary": "A company-managed GitHub login with one underscore (handle_shortcode, e.g. ben_example) is now read like any other: it can sign in, be invited, and no invitation, member or waiting-save list naming one is refused; every other odd login (dot, space, slash, [bot], markup, leading or doubled underscore, over 39 characters) is still refused.",
+  "agents": [
+    {
+      "name": "dev-382",
+      "model": "opus",
+      "tokens_total": 205463,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-382-r1",
+      "model": "opus",
+      "tokens_total": 145494,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-382-r2",
+      "model": "opus",
+      "tokens_total": 144863,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 901,
+    "review_seconds": 511,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "The login rule had several copies (store, three renderer copies, the pull request address owner); the first pass missed the pull request address, so a review round went to one regex."
+  ],
+  "lessons_learned": [
+    "When widening an input rule, grep every regex that parses the same kind of value (owner, login, owner/name, URLs) before the first gate, and list them in the pull request."
+  ],
+  "deferred": []
+}
