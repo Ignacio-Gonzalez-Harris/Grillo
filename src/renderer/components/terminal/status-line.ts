@@ -1,3 +1,4 @@
+import { CANNOT_GO_ON } from '../../../shared/agent-chat';
 import type { AgentInfo, AgentKind, AgentState } from '../../../shared/agents';
 import { badge, element, iconButton, type BadgeTone } from '../../theme/components';
 import { stepTextSize, type TextSize } from './text-size';
@@ -27,6 +28,7 @@ export const STATE_WORDS: Record<AgentState, { words: string; tone?: BadgeTone; 
   finished: { words: 'Finished', tone: 'ok', sentence: 'It says it is done. Close it, or write to it to go on.' },
   stopped: { words: 'Stopped', sentence: 'It no longer runs.' },
   failed: { words: 'Stopped', sentence: 'It no longer runs.' },
+  paused: { words: 'Paused', tone: 'warn', sentence: CANNOT_GO_ON.usage.text },
 };
 
 /**

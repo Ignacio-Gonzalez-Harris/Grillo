@@ -5,6 +5,8 @@ import type { Unsubscribe } from '../../../shared/ipc';
 import type { FeatureContext } from '../../app/features';
 import { findClaude } from '../agents/runtime';
 import { shipSkills } from '../agents/ship-skills';
+import { createToolChecker } from '../tools/detect';
+import { createProcessRunner } from '../tools/process-runner';
 import { registerAgentChatChannels } from './channels';
 import type { ChatDriver, ChatDriverEvents } from './driver';
 import { createChatEventHub } from './event-hub';
@@ -34,6 +36,8 @@ export function observeAppChatDriver(listener: ChatDriverEvents): Unsubscribe {
 }
 
 export function register({ ipc }: FeatureContext): void {
+  // Grillo's own check of GitHub, the laptop check's: asked afresh, so an answer from before the failure never counts.
+  const tools = createToolChecker({ runner: createProcessRunner() });
   const driver = registerAgentChatChannels(
     ipc,
     {
@@ -41,6 +45,7 @@ export function register({ ipc }: FeatureContext): void {
       shipSkills: (folder) => shipSkills({ sourceDir: skillsSourceDir(), folder, warn: console.warn }),
       spawnProcess: createSpawnChatProcess(),
       env: process.env,
+      checkGitHub: async () => (await tools.checkTools({ force: true })).githubReach,
     },
     hub.events,
   );

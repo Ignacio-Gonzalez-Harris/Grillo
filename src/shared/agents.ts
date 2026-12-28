@@ -27,9 +27,11 @@ export type AgentRuntimeChoice = (typeof AGENT_RUNTIME_CHOICES)[number];
  * What an agent is doing (decision record for the UX redesign, section 7): `working`, `needs-you` once it has gone
  * quiet, or `finished` once it has gone quiet having said so itself, the three words the agents row shows; or, once
  * its Claude Code no longer runs, `stopped` when it ended and `failed` when it never started. A stopped or failed agent
- * stays listed until it is closed, and can be started again under the same id.
+ * stays listed until it is closed, and can be started again under the same id. A chat agent is `paused` while the
+ * person's own Claude subscription has no usage left: its Claude Code still runs, and it works again once the member
+ * writes to it.
  */
-export const AGENT_STATES = ['working', 'needs-you', 'finished', 'stopped', 'failed'] as const;
+export const AGENT_STATES = ['working', 'needs-you', 'finished', 'stopped', 'failed', 'paused'] as const;
 export type AgentState = (typeof AGENT_STATES)[number];
 
 /** What an agent's Claude Code answers to a request it may refuse: done, or refused with the reason in words. */
@@ -68,7 +70,7 @@ export interface AgentInfo {
   title: string;
   folder: string;
   /**
-   * The tab's dot: true exactly when `state` is `needs-you` or `finished`. Derived from `state` by the runtime and
+   * The tab's dot: true exactly when `state` is `needs-you`, `finished` or `paused`. Derived from `state` by the runtime and
    * kept so a screen that only knows the dot needs no change.
    */
   waiting: boolean;
@@ -90,11 +92,15 @@ export interface AgentInfo {
    * or why it could not start.
    */
   lastLines?: string[];
+  /**
+   * Set only on a `paused` agent, and only when Claude Code gave it: when the person's usage comes back (ISO 8601).
+   */
+  pausedUntil?: string;
 }
 
-/** Whether an agent in this state waits for the person: the tab's dot. */
+/** Whether an agent in this state waits for the person: the tab's dot. A paused agent cannot go on without them. */
 export function waitsForPerson(state: AgentState): boolean {
-  return state === 'needs-you' || state === 'finished';
+  return state === 'needs-you' || state === 'finished' || state === 'paused';
 }
 
 /**
@@ -140,8 +146,12 @@ declare module './ipc' {
      */
     'agents:restart': { request: { id: AgentId }; response: void };
     /**
-     * Tells a working terminal agent to stop what it does (Esc) without closing it. Refused with the reason, pressing
-     * nothing, while a numbered list is on its screen (Esc would dismiss the question) and on a chat agent.
+     * Tells a working agent to stop what it does without closing it. A terminal agent gets Esc, refused with the reason
+     * and pressing nothing while a numbered list is on its screen (Esc would dismiss the question). A chat agent gets
+     * Claude Code's own interrupt request: its turn ends and it takes the next message (an `interrupted` chat message,
+     * then needs-you); refused with the reason while a question or permission waits for the member, or when no step
+     * runs. If Claude Code refuses the request or does not end the turn in time, its Claude Code is ended and the agent
+     * is listed as stopped, so it can be started again.
      */
     'agents:interrupt': { request: { id: AgentId }; response: AgentActionResult };
     'agents:set-title': { request: { id: AgentId; title: string }; response: void };

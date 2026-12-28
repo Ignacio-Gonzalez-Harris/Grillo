@@ -1,0 +1,1 @@
+A chat agent's step can now be stopped without closing it, its working message names the kind of step, and Grillo tells apart used-up Claude usage (the agent reads Paused) from GitHub out of reach, ready for the chat screens to show.

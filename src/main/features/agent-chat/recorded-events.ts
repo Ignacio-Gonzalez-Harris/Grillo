@@ -105,6 +105,59 @@ export const recorded = {
   /** Claude Code withdrawing a control request it sent (the Agent SDK's `control_cancel_request`). */
   cancelRequest: (requestId: string): string => line({ type: 'control_cancel_request', request_id: requestId }),
   thinkingTokens: line({ type: 'system', subtype: 'thinking_tokens', estimated_tokens: 50, session_id: SESSION }),
+  /**
+   * Claude Code's word on the person's usage. Only an `allowed` event was recorded (`rateLimit` above, and the issue
+   * 347 run by hand, which also showed the `resetsAt` and `rateLimitType` keys): any other status is built in that
+   * shape. `resetsAt` is unix epoch seconds; left out when undefined.
+   */
+  usage: (status: unknown, resetsAt?: unknown): string =>
+    line({
+      type: 'rate_limit_event',
+      rate_limit_info: { status, ...(resetsAt === undefined ? {} : { resetsAt }), rateLimitType: 'five_hour' },
+      session_id: SESSION,
+    }),
+  /**
+   * The answer of `claude` 2.1 to Grillo's interrupt request, as the issue 347 run by hand printed it: a success
+   * with nothing else, then a `user` event (its content was not recorded; made up here) and the turn's `result`.
+   */
+  interruptAnswer: (requestId: string): string =>
+    line({ type: 'control_response', response: { subtype: 'success', request_id: requestId } }),
+  interruptRefused: (requestId: string, error: string): string =>
+    line({ type: 'control_response', response: { subtype: 'error', request_id: requestId, error } }),
+  interruptedUser: line({
+    type: 'user',
+    message: { role: 'user', content: [{ type: 'text', text: '[made-up interrupt note]' }] },
+    parent_tool_use_id: null,
+    session_id: SESSION,
+  }),
+  interruptedResult: line({
+    type: 'result',
+    subtype: 'error_during_execution',
+    is_error: true,
+    stop_reason: null,
+    duration_ms: 4000,
+    num_turns: 1,
+    session_id: SESSION,
+  }),
+  /** An assistant message calling one tool, in the shape of `assistantToolUse` above. */
+  toolUse: (toolUseId: string, name: string, input: Record<string, unknown>): string =>
+    line({
+      type: 'assistant',
+      message: { role: 'assistant', content: [{ type: 'tool_use', id: toolUseId, name, input }] },
+      parent_tool_use_id: null,
+      session_id: SESSION,
+    }),
+  /**
+   * A tool's result coming back, in the shape of `toolResult` above; `isError` marks a failed one, as Claude Code
+   * marks a command that ended with an error. A failed result was not recorded: it is built in that shape.
+   */
+  toolResultOf: (toolUseId: string, content: unknown, isError: boolean): string =>
+    line({
+      type: 'user',
+      message: { role: 'user', content: [{ type: 'tool_result', content, is_error: isError, tool_use_id: toolUseId }] },
+      parent_tool_use_id: null,
+      session_id: SESSION,
+    }),
   assistantText: (text: string): string =>
     line({
       type: 'assistant',

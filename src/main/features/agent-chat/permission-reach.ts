@@ -165,6 +165,13 @@ export const REACH_SENTENCES: Readonly<Record<PermissionReach, string>> = {
   runs: 'Run something on your laptop that is not on the list of steps Grillo knows.',
 };
 
+/** What a working agent does, in plain words, for each kind of step it runs: the `working` message's sentence. */
+export const STEP_SENTENCES: Readonly<Record<PermissionReach, string>> = {
+  reads: 'Reading the tickets and files of this project.',
+  changes: 'Saving to the project.',
+  runs: 'Running something on your laptop.',
+};
+
 /** How long a line of an agent's own words may be, in characters. */
 const LINE_LIMIT = 200;
 /** Line breaks, tabs, every other kind of space, and characters that cannot be seen or that turn the text round. */
