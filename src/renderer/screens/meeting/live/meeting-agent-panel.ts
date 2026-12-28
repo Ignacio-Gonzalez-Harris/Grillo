@@ -8,7 +8,9 @@
  *   last, keeps them in the meeting controller for the Meeting page, and names the agent's tab after that ticket.
  * - It keeps a copy of the agent's terminal output for the Meeting page's folded terminal.
  * - While the agent's tab is open, the header names the meeting's project.
- * - When the last meeting agent goes, the meeting ends, its transcript saved.
+ * - When the last meeting agent is closed, the meeting ends, its transcript saved. When the meeting's first agent
+ *   stops by itself, the meeting goes on, recording included, and the Meeting page offers to start it again; the
+ *   agent started in its place is sent back to the ticket it held, once it was told the meeting.
  *
  * It never starts a meeting: the get-ready steps start the meeting before its agent.
  */
@@ -52,6 +54,8 @@ export function meetingAgentPanel({ controller, createView }: MeetingAgentPanelO
       let tabs: readonly AgentInfo[] = [];
       let waiting = agent.waiting;
       let disposed = false;
+      /** True once this panel told the agent the meeting and who is here: only then is it sent back to a ticket. */
+      let told = false;
       let stopOutput: (() => void) | undefined;
       let view: TerminalView | undefined;
       container.hidden = true;
@@ -70,6 +74,20 @@ export function meetingAgentPanel({ controller, createView }: MeetingAgentPanelO
           await session.typePresent(agent.id, state.present);
         } catch (error) {
           console.warn('Grillo could not tell the meeting agent the meeting and who is here.', error);
+        }
+        told = true;
+        await goBack();
+      }
+
+      /** An agent started in place of one that stopped goes back to the ticket that one held, once it knows the meeting. */
+      async function goBack(): Promise<void> {
+        if (disposed || !told) return;
+        const ticket = controller.takeJump(agent.id);
+        if (ticket === null) return;
+        try {
+          await session.jump(agent.id, ticket);
+        } catch (error) {
+          console.warn('Grillo could not send the restarted meeting agent back to its ticket; it takes the next one.', error);
         }
       }
 
@@ -153,7 +171,45 @@ export function meetingAgentPanel({ controller, createView }: MeetingAgentPanelO
         void greet();
       }
 
-      const stopController = controller.onChange(() => void greet());
+      /**
+       * The agent's Claude Code ended by itself when it is still listed, stopped or failed (a person's stop takes it off
+       * the list). The meeting's first agent, or the last one left running, is then kept as stopped for the Meeting page,
+       * with what it worked on; a second one beside a running first agent is only dropped. True when it stopped by itself.
+       */
+      function keepIfStopped(): boolean {
+        let listed: AgentInfo | undefined;
+        // The shell tells a new listener the agents as listed now.
+        shell.onAgentTabs((list: readonly AgentInfo[]) => {
+          listed = list.find((candidate) => candidate?.id === agent.id);
+        })();
+        if (listed === undefined || isRunning(listed)) return false;
+        const othersRunning = agents.of(project ?? '').some((id) => id !== agent.id);
+        const state = controller.state();
+        if ((!agents.isExtra(agent.id) || !othersRunning) && state !== null && state.project === project) {
+          const writing = controller.livePage(state.id, agent.id).writing;
+          controller.agentStopped({
+            agentId: agent.id,
+            folder: agent.folder,
+            atHand: controller.atHand(agent.id),
+            wasWriting: writing !== null && writing.agent === agent.id,
+            at: new Date().toISOString(),
+            exitCode: listed.exitCode ?? null,
+            lastLines: listed.lastLines ?? [],
+          });
+        }
+        return true;
+      }
+
+      /** True while the running meeting keeps an agent that stopped by itself, to be started again. */
+      function waitsForRestart(): boolean {
+        const state = controller.state();
+        return state !== null && controller.moments(state.id).stopped !== null;
+      }
+
+      const stopController = controller.onChange(() => {
+        void greet();
+        void goBack();
+      });
       const stopAgents = agents.onChange(activate);
       const stopTabs = shell.onAgentTabs((list: readonly AgentInfo[]) => {
         // Only agents whose Claude Code runs: a stopped one still listed is no longer one of the meeting's agents.
@@ -178,12 +234,14 @@ export function meetingAgentPanel({ controller, createView }: MeetingAgentPanelO
           stopOutput?.();
           view?.dispose();
           if (project === undefined) return;
+          const stoppedItself = keepIfStopped();
           controller.setTerminal(agent.id, undefined);
           controller.setAtHand(agent.id, null);
           controller.setReport(agent.id, null);
           agents.forget(agent.id);
-          // The last meeting agent has gone: the meeting ends, its transcript file saved.
-          if (agents.count() === 0) {
+          // The last meeting agent was closed: the meeting ends, its transcript file saved. One that stopped by itself
+          // leaves the meeting running, recording included, so that it can be started again.
+          if (agents.count() === 0 && !stoppedItself && !waitsForRestart()) {
             const ending = controller.stopCapture().catch(() => undefined);
             void ending.then(() => session.endSession()).catch(() => undefined);
           }

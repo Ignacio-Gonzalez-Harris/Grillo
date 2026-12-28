@@ -11,7 +11,7 @@
 /* A status dot inside the meeting sits on the red or dark band: white, as the band's words. */
 .meeting .sdot { display: inline-block; width: var(--size-dot); height: var(--size-dot); border-radius: var(--radius-pill); background: var(--color-text-on-danger); flex: none; }
 
-/* ---------- The meeting's agents, its own agent selected ---------- */
+/* ---------- "Tickets in progress": the agent the page shows, selected ---------- */
 .meeting .rows > li.selected { background: var(--color-accent-soft); border-radius: var(--radius-s); padding-left: var(--space-2); padding-right: var(--space-2); }
 
 /* ---------- Domain tags ---------- */

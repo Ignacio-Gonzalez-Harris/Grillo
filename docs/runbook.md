@@ -1604,8 +1604,8 @@ any corrections.
   recording**; dark "Not recording · microphone unplugged 10:15 · 01:32 missed" (or "call sound stopped") with
   **Resume recording** and **Use the call's sound instead** (or **Use this laptop's microphone instead**); and grey
   "Not recording · typed answers only" with **Start recording…**. A **Public project** pill stays on it for the whole
-  meeting of a public project, and when GitHub cannot say. **Pause**, **More ▾** (holds **Show the whole meeting so
-  far**) and **End meeting** (a plain confirm box; ends the meeting and its agents as before) are always there.
+  meeting of a public project, and when GitHub cannot say. **Pause**, **More ▾** (holds **Work on a second ticket at
+  the same time** and **Show the whole meeting so far**) and **End meeting** (a plain confirm box; ends the meeting and its agents as before) are always there.
 - **Ctrl+Shift+P** pauses a recording and resumes one paused or stopped; holding it down counts as one press. Screen readers hear "Recording started",
   "Recording paused" or "Recording stopped: the microphone was unplugged" once per change.
 - **Start recording…** opens the get-ready steps at "Read aloud" while nobody ticked, else at "Start" (see Getting
@@ -1617,7 +1617,7 @@ any corrections.
   answer buttons. With no options, only typing and the main button show. Everything the agent wrote shows as plain text.
   - **Answer from:** "The whole room" or one of the people ticked as here; the answer then names that member's login.
   - **Record this answer** (Ctrl+Enter) is one full-width button that keeps its place: it sends everything heard for
-    the question, as corrected, to the agent picked under Grilling agents, with `record:` and whose answer it is, as
+    the question, as corrected, to the agent picked under Tickets in progress, with `record:` and whose answer it is, as
     one message. Above it, "Listening · 00:42 of conversation · 6 lines for this question". Blocked, it says why with
     the one button that fixes it: paused (**Resume recording**), stopped by itself (**Resume recording**) or typed
     answers only (**Start recording**). While Grillo is behind it reads "Catching up… 15 s" and comes back by itself;
@@ -1669,20 +1669,45 @@ any corrections.
   Opened, it shows the agent's output since it started, and **Note for the agent** with **Send note**. A note goes
   only at the agent's prompt: with a numbered list on its screen nothing is typed, no key is pressed, and the note
   comes back with the reason.
-- **Grilling agents** lists the meeting's running agents, each with "Hears the meeting" or "Does not hear the
-  meeting"; one opened from here carries a New badge until it hears the meeting. The page answers for the one
-  selected (the meeting's own agent until another is picked); **Open its page** opens an agent's tab. **Open another
-  grilling agent** starts one more with `/grillo-meeting` in the same meeting and opens its tab; it is told the same
-  session file and who is present, and starts not hearing the meeting. If it cannot start, the reason shows and the
-  page stays.
+- **Who hears the meeting:** the meeting's first agent hears it whenever recording is on, with no switch on the
+  Meeting page (turned off on its own agent page, it hears again at the next change of the meeting).
+- **A card for every dead moment** takes the question card's place; End meeting stays on the bar throughout.
+  - **No open ticket fits the people here** (the agent said nothing fits): who is ticked as here and what waits for
+    someone absent ("1 open ticket needs operations, and nobody here has that subject."), with **End meeting** (asks
+    first), **Change who is here** (opens the get-ready steps at Who is here; recording goes on) and **Pick any
+    ticket** (the switch list).
+  - **Every ticket for the people here is answered** (the agent said everything is answered): what is left for
+    others, that ending stops the recording, saves the transcript and shows what was answered, **Pick any other
+    ticket** and **End meeting and see the summary** (ends the meeting as End meeting does).
+  - **The meeting agent stopped. Recording is still on.** (its Claude Code ended by itself; " Recording is still on."
+    only while recording): the meeting and its recording go on; it says what that means and where a restart goes
+    ("Restarting returns to “…”."), with folded technical details (exit code, time, ticket, question, last lines) and
+    **Copy**. **Restart the agent** starts a new meeting agent, tells it the meeting and who is here, and once it is
+    ready types `jump <number>` to take the stopped agent's ticket back (the stopped agent's ticket is freed first).
+    What was typed for the stopped agent carries over. If it lands on another ticket, one line says "The restarted
+    agent took “…”, not “…”." until it moves on. A second agent stopping by itself is only dropped from the list.
+  - **That was the last open ticket. Grillo is writing the PRD.** (no ticket open and no fog left on the map, once the
+    agent holds no ticket): a green banner with **Keep the meeting open** (puts it away for this meeting) and **End
+    meeting and open the PRD** (ends the meeting, then opens the PRD page).
+- **A second ticket at the same time:** **More ▾ → Work on a second ticket at the same time** ("For a second group in
+  the room. Each agent takes a different ticket.") starts a second meeting agent with `/grillo-meeting` in the same
+  meeting, told the same session file and who is present; the host stays on the question in hand. A notice says
+  "Opened a second ticket: … You are still on “…”." with **Go to it** and × to hide it. One second ticket at a time:
+  the menu item then reads "A second ticket is already in progress." If it cannot start, the reason shows.
+  - **Tickets in progress** (beside the question, only with two agents) names each ("Meeting · Who may cancel?",
+    "Meeting, second group · …") with what it is at ("Question 2 of 3 · waiting for an answer"). Click a name to show
+    that agent's place; the page answers for it. The first says "Hears the meeting" or "Does not hear the meeting";
+    each second one has a **Hears the meeting** switch, on by default, to turn off while its group is not the one
+    talking: words then stop reaching it and the first goes on hearing.
 - **The page stays as you left it** for as long as the meeting runs, after another page or after Start recording…:
   the agent picked, the terminal opened or folded, the whole meeting or the question, and what you typed and did not
-  send (each agent's note, the pasted transcript, the typed answer, "Answer from", corrections and a changed answer not yet saved), and a card waiting for its answer keeps waiting. A new meeting starts from nothing.
+  send (each agent's note, the pasted transcript, the typed answer, "Answer from", corrections and a changed answer not yet saved), and a card waiting for its answer keeps waiting. Each agent keeps its own place: going to the other and back shows each as it was left, and nothing typed for one goes to the other. A new meeting starts from nothing.
 - **Behind the scenes, for as long as each meeting agent runs:** once it is ready it is told `session: <file>` and
   `present: <logins>`; each time it goes quiet Grillo reads its ticket, its question and what it says happened for the question card and names its
   tab after the ticket ("Interview · Sample ticket 3", back to "Interview · Live session" while it holds none); the
   title bar names the meeting's project while its tab is open. Stopping the last meeting agent ends the meeting, its
-  transcript saved; while another runs, the meeting goes on.
+  transcript saved; while another runs, the meeting goes on. One whose Claude Code ends by itself leaves the meeting
+  running for Restart the agent.
 - **Developers:** `npx vitest run src/renderer/screens/meeting src/main/features/session` runs the page against the
   real session, agent runtime and in-memory store, with fake terminals, a fake transcriber and a fake microphone.
 

@@ -270,7 +270,10 @@ export function createHeardPanel(deps: HeardPanelDeps): HeardPanel {
   return {
     el: root,
     update(view) {
+      // Another agent's place: its own corrections, if any, are drawn afresh, never the fields typed for the last one.
+      const moved = shown !== null && shown.memory !== view.memory && !saving;
       shown = view;
+      if (moved) fields = null;
       // Corrections the member left unsaved go on; ones saved or put away elsewhere end here too.
       const correcting = view.memory.corrections !== null;
       if (correcting && fields === null) fields = new Map();

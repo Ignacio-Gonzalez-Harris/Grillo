@@ -83,7 +83,11 @@ export function createPastePane(deps: PastePaneDeps): PastePane {
   }
 
   async function useTranscript(): Promise<void> {
-    if (await deps.useTranscript(field.value)) show(false);
+    const place = shown?.memory;
+    if (!(await deps.useTranscript(field.value))) return;
+    // Put away in the place it was sent from, which may no longer be the one shown.
+    if (shown?.memory === place) show(false);
+    else if (place !== undefined) place.paste = null;
   }
 
   function draw(view: PastePaneView): void {
@@ -122,11 +126,18 @@ export function createPastePane(deps: PastePaneDeps): PastePane {
     el: root,
     update(view) {
       const left = view.memory.paste;
+      // Another agent's place: what was pasted for the last one never shows for, nor goes to, this one.
+      const moved = shown !== null && shown.memory !== view.memory;
       shown = view;
       // A page drawn anew opens the field again with what was pasted, without taking the keyboard.
-      if (left !== null && root.hidden) {
+      if (left !== null && (root.hidden || moved)) {
         field.value = left;
         show(true, false);
+      } else if (left === null && moved && !root.hidden) {
+        root.hidden = true;
+        opener.hidden = false;
+        field.value = '';
+        draw(view);
       } else draw(view);
     },
   };

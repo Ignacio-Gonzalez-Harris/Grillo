@@ -27,7 +27,6 @@ import { registerTabPanels } from '../agent-tab/tab-panels';
 import { terminalPanel } from '../agent-tab/terminal-panel';
 import { SLICE_SECONDS } from '../../../shared/audio';
 import { FOLD_TITLE, NOTE_NAME, SEND_NOTE } from './live/agent-fold';
-import { AGENTS_TITLE, HINT_CHANNELS, HINT_PARALLEL, OPEN_ANOTHER, OPEN_PAGE } from './live/agents-card';
 import { CANCEL_PASTE, PASTE_TRANSCRIPT, RECORD_FROM_TRANSCRIPT, TRANSCRIPT_SENT } from './question/paste-pane';
 import { RECORD_ANSWER, SKIP_QUESTION, SWITCH_TICKET, TRY_AGAIN as TRY_SAME_WORDS } from './question/question-words';
 import {
@@ -49,6 +48,26 @@ import { ACTS_ON_PRESS, SWITCH_TO } from './tickets/what-is-left';
 import { clockText } from './live/times';
 import { meetingAgentPanel } from './live/meeting-agent-panel';
 import { START_RECORDING as BAR_START_RECORDING, END_MEETING, MORE, PAUSE, PUBLIC_PILL, RESUME, SHOW_WHOLE_SO_FAR } from './live/meeting-bar';
+import {
+  ALL_ANSWERED,
+  CHANGE_WHO,
+  DOES_NOT_HEAR,
+  END_AND_PRD,
+  END_AND_SUMMARY,
+  ENDING_SAYS,
+  GO_TO_IT,
+  HEARS,
+  IN_PROGRESS_HINT,
+  KEEP_OPEN,
+  MAP_DONE,
+  NO_TICKET_FITS,
+  PICK_ANY,
+  PICK_OTHER,
+  RESTART,
+  SECOND_RUNS,
+  SECOND_TICKET,
+  SECOND_TICKET_TEXT,
+} from './moments/moment';
 import { agentTitle } from '../../../shared/agents';
 import { TAGGING_COMMAND, TAGGING_TITLE } from '../map/agents';
 import * as ticketsScreen from '../tickets/index';
@@ -91,6 +110,8 @@ const SENTENCE =
 const PRIVATE_SCRIPT = `“${SENTENCE}”`;
 const PUBLIC_SCRIPT = `“${SENTENCE} This project is public, so anyone on the internet can read the transcript.”`;
 const BEN = 'ben-example';
+/** What the stand-in PRD page shows. */
+const PRD_STAND_IN = 'Sample PRD page';
 const CARLA = 'carla-example';
 const ENTER = '\r';
 const LINE_BREAK = '\n';
@@ -284,6 +305,12 @@ async function app() {
       // The Meeting page around this test's controller, and the real Tickets page to look at during a meeting.
       '/src/renderer/screens/meeting/index.ts': meetingScreen(controller),
       '/src/renderer/screens/tickets/index.ts': ticketsScreen as ScreenModule,
+      // A stand-in PRD page, to see "End meeting and open the PRD" land there.
+      '/src/renderer/screens/prd/index.ts': {
+        id: 'prd',
+        title: 'PRD',
+        mount: (el: HTMLElement) => void (el.textContent = PRD_STAND_IN),
+      },
     }),
   });
 
@@ -420,16 +447,25 @@ const heardShown = () => [...heardCard().querySelectorAll('.heard-lines > li')].
 /** The question card, where today's answer row was (issue #331). */
 const answerRow = () => livePage().querySelector<HTMLElement>('.question-card') as HTMLElement;
 const atHandLine = () => answerRow().querySelector<HTMLElement>('.question-at-hand') as HTMLElement;
-const agentsCard = () => cardNamed(livePage(), AGENTS_TITLE);
+/** "Tickets in progress" (issue #333), and its rows: the agent's name, the line under it, then whether it hears the meeting. */
+const inProgressCard = () => livePage().querySelector<HTMLElement>('.in-progress') as HTMLElement;
+const progressRows = () => [...inProgressCard().querySelectorAll<HTMLElement>('li')];
+const progressRowWords = () => progressRows().map(text);
+const goButton = (row: number) => progressRows()[row].querySelector<HTMLButtonElement>('[data-control="go"]') as HTMLButtonElement;
+const hearsToggle = (row: number) => progressRows()[row]?.querySelector<HTMLInputElement>('[data-control="hears"]') ?? null;
+const secondNotice = () => livePage().querySelector<HTMLElement>('.second-notice') as HTMLElement;
+/** The card shown in the question card's place at a dead moment of the meeting (issue #333). */
+const momentCard = () => livePage().querySelector<HTMLElement>('.moment') as HTMLElement;
+const mapDoneBanner = () => livePage().querySelector<HTMLElement>('.map-done') as HTMLElement;
+/** An item of the open "More" menu, by the words it starts with. */
+const moreItem = (words: string) =>
+  [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More actions"] [role="menuitem"]')].find((item) => text(item).startsWith(words)) as HTMLButtonElement;
 /** The switch list over the page (issue #332), and its rows: the ticket's title and the line under it. */
 const switchBox = () => document.querySelector<HTMLElement>('.switch-list') as HTMLElement;
 const switchChoices = () =>
   [...switchBox().querySelectorAll<HTMLLabelElement>('label.choice')].map((row) => ({ title: text(row.querySelector('strong')), words: text(row.querySelector('.muted')) }));
 const switchChoice = (title: string) =>
   [...switchBox().querySelectorAll<HTMLLabelElement>('label.choice')].find((row) => text(row.querySelector('strong')) === title)?.querySelector('input') as HTMLInputElement;
-const agentRows = () => [...agentsCard().querySelectorAll('li')];
-/** Each row of the agents card: the agent's name (with "New" when it is one), then whether it hears the meeting. */
-const agentRowWords = () => agentRows().map((row) => text(row).replace(OPEN_PAGE, ''));
 const liveNote = (tone: 'err' | 'ok') => livePage().querySelector<HTMLElement>(`:scope > .stack > .note.${tone}`);
 const agentTabChips = () => [...document.querySelectorAll<HTMLElement>('nav .agent-chip[data-agent-id]')];
 const TIME = '\\d\\d:\\d\\d';
@@ -990,7 +1026,7 @@ describe('Heard for this question', () => {
 
     await click(buttonNamed(liveBar(), MORE));
     const menu = document.querySelector<HTMLElement>('[role="menu"][aria-label="More actions"]') as HTMLElement;
-    expect([...menu.querySelectorAll('[role="menuitem"]')].map(text)).toEqual([SHOW_WHOLE_SO_FAR]);
+    expect([...menu.querySelectorAll('[role="menuitem"]')].map(text)).toEqual([`${SECOND_TICKET}${SECOND_TICKET_TEXT}`, SHOW_WHOLE_SO_FAR]);
     await click(buttonNamed(menu, SHOW_WHOLE_SO_FAR));
     expect(text(heardCard().querySelector('h4'))).toBe(WHOLE_TITLE);
     expect(heardShown().filter((row) => row.includes('Sample words'))).toHaveLength(EARLIER_LINES + 2);
@@ -1082,54 +1118,101 @@ describe('the agent terminal, folded', () => {
   });
 });
 
-describe('meeting screen: another grilling agent', () => {
-  it('lists the grilling agents of the meeting, the meeting\'s own selected, with a control to open another', async () => {
+describe('meeting screen: a second ticket at the same time (issue #333)', () => {
+  it('with one meeting agent shows no "Tickets in progress"; "More" offers "Work on a second ticket at the same time"', async () => {
     const { startMeeting } = await app();
     await startMeeting();
 
-    expect(agentRowWords()).toEqual(['Interview · Live sessionDoes not hear the meeting']);
-    expect(agentRows()[0].classList.contains('selected')).toBe(true);
-    expect(buttonNamed(agentsCard(), OPEN_ANOTHER).disabled).toBe(false);
-    expect(text(agentsCard().querySelector('p'))).toBe(HINT_PARALLEL);
+    expect(visible(inProgressCard())).toBe(false);
+    await click(buttonNamed(liveBar(), MORE));
+    const item = moreItem(SECOND_TICKET);
+    expect([text(item), item.disabled]).toEqual([`${SECOND_TICKET}${SECOND_TICKET_TEXT}`, false]);
   });
 
-  it('opens another grilling agent with /grillo-meeting in its own tab, which joins the running meeting', async () => {
-    const { host, ptys, startMeeting } = await app();
+  it('opens a second meeting agent with /grillo-meeting, which joins the running meeting, while the host stays on the question in hand; "Go to it" shows the second ticket', async () => {
+    const { host, held, store, ptys, startMeeting } = await app();
+    const [one, five] = await store.listTickets(PROJECT, { state: 'open' });
     const first = await startMeeting();
+    held.push({ ticket: one.id.number, agentId: first.id, heldAt: 1, question: { at: 1, of: 1 } });
+    await talkThenWait(first.pty);
+    await openMeetingPage();
     const sessionBefore = host.state();
 
-    await click(buttonNamed(agentsCard(), OPEN_ANOTHER));
+    await openSecondTicket(ptys);
     const second = ptys.at(-1) as FakePty;
-    showPromptAndTakeCommand(second);
-    await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS + ENTER_AFTER_QUIET_MS);
-    await settle();
 
     expect(ptys).toHaveLength(2);
     expect(second.written.slice(0, 2)).toEqual([MEETING_COMMAND, ENTER]);
     const tabs = agentTabChips();
     expect(tabs).toHaveLength(2);
-    expect(tabs[1].dataset['agentId']).not.toBe(first.id);
-    expect(tabs[1].classList.contains('active')).toBe(true);
-    // The new agent does not hear the meeting, and nothing records, so its page has no switch to say otherwise.
+    const secondId = tabs[1].dataset['agentId'] ?? '';
+    expect(secondId).not.toBe(first.id);
+    // The host stays on the Meeting page, on the first agent's question.
+    expect(text(document.querySelector('.app-nav [aria-current="page"]'))).toMatch(/^Meeting/);
+    expect(text(atHandLine())).toContain('Sample ticket 1');
+    // Nothing records, so neither agent hears the meeting yet.
     expect(host.channels()).toEqual([]);
-    expect(hearsSwitch(document.querySelector('.agent-tab') as HTMLElement)).toBeNull();
     // One meeting for both: the new agent hears the same session file and who is present; nothing records, so no mode.
     expect(host.state()?.id).toBe(sessionBefore?.id);
     expect(typedAfterCommand(second)).toEqual([`session: ${sessionBefore!.file}`, ENTER, `present: ${HOST}`, ENTER]);
-    await openMeetingPage();
-    expect(agentRowWords()).toEqual(['Interview · Live sessionDoes not hear the meeting', 'Interview · Live session NewDoes not hear the meeting']);
-    expect(agentRows().map((row) => row.classList.contains('selected'))).toEqual([true, false]);
-    expect(text(agentsCard().querySelector('p'))).toBe(HINT_CHANNELS);
+    expect(progressRowWords()).toEqual([
+      `Meeting · Sample ticket 1Question 1 of 1 · waiting for an answer${DOES_NOT_HEAR}`,
+      `Meeting, second groupNo ticket in hand yet${HEARS}`,
+    ]);
+    expect(progressRows().map((row) => row.classList.contains('selected'))).toEqual([true, false]);
+    expect(text(inProgressCard().querySelector('p'))).toBe(IN_PROGRESS_HINT);
+    expect(text(secondNotice())).toBe(`Opened a second ticket. You are still on “Sample ticket 1”.${GO_TO_IT}×`);
+    // Only one second ticket at a time.
+    await click(buttonNamed(liveBar(), MORE));
+    expect([moreItem(SECOND_TICKET).disabled, text(moreItem(SECOND_TICKET))]).toEqual([true, `${SECOND_TICKET}${SECOND_RUNS}`]);
+    (document.querySelector('[role="menu"]') as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+    held.push({ ticket: five.id.number, agentId: secondId, heldAt: 1, question: { at: 1, of: 1 } });
+    await talkThenWait(second);
+    expect(text(secondNotice())).toBe(`Opened a second ticket: Sample ticket 5. You are still on “Sample ticket 1”.${GO_TO_IT}×`);
+    await click(buttonNamed(secondNotice(), GO_TO_IT));
+
+    expect(visible(secondNotice())).toBe(false);
+    expect(text(atHandLine())).toContain('Sample ticket 5');
+    expect(progressRows().map((row) => row.classList.contains('selected'))).toEqual([false, true]);
   });
 
-  it('keeps the keyboard on "Open its page" while the meeting changes and the page is drawn again', async () => {
+  it('keeps each agent\'s place: what was pasted and the lines being corrected for the first stay with it, never show for the second, and come back with it', async () => {
     const harness = await app();
-    const { bus, startMeeting } = harness;
-    const { id } = await startMeeting();
+    const { bus, ptys, startMeeting } = harness;
+    await startMeeting();
     await harness.recordFromPage();
-    await hearOn(id, true);
-    await openMeetingPage();
-    buttonNamed(agentRows()[0], OPEN_PAGE).focus();
+    await openSecondTicket(ptys);
+    bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(1) });
+    await settle();
+    const pasteField = () => answerRow().querySelector<HTMLTextAreaElement>('.paste-pane textarea') as HTMLTextAreaElement;
+    const correcting = () => [...heardCard().querySelectorAll<HTMLInputElement>('.heard-lines input')].map((field) => field.value);
+    const typeInto = (field: HTMLInputElement | HTMLTextAreaElement, words: string) => {
+      field.value = words;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    await click(buttonNamed(answerRow(), PASTE_TRANSCRIPT));
+    typeInto(pasteField(), 'Sample pasted words for the first group.');
+    await click(buttonNamed(heardCard(), CORRECT));
+    typeInto(heardCard().querySelector('.heard-lines input') as HTMLInputElement, 'Sample words, corrected for the first group.');
+
+    await click(goButton(1));
+    expect(visible(pasteField())).toBe(false);
+    expect(correcting()).toEqual([]);
+
+    await click(goButton(0));
+    expect(visible(pasteField())).toBe(true);
+    expect(pasteField().value).toBe('Sample pasted words for the first group.');
+    expect(correcting()).toEqual(['Sample words, corrected for the first group.']);
+  });
+
+  it('keeps the keyboard on the row of "Tickets in progress" it was on while the meeting changes and the page is drawn again', async () => {
+    const harness = await app();
+    const { bus, ptys, startMeeting } = harness;
+    await startMeeting();
+    await harness.recordFromPage();
+    await openSecondTicket(ptys);
+    goButton(1).focus();
 
     // Each slice heard changes the meeting, which draws the page again.
     bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(1) });
@@ -1138,18 +1221,18 @@ describe('meeting screen: another grilling agent', () => {
     await settle();
 
     expect(heardShown()).toHaveLength(2);
-    expect(document.activeElement).toBe(buttonNamed(agentRows()[0], OPEN_PAGE));
+    expect(document.activeElement).toBe(goButton(1));
   });
 
   it('keeps the agent picked when the page is drawn anew: after another page and after "Start recording…", "Record this answer" still answers for it', async () => {
     const harness = await app();
     const { ptys, startMeeting } = harness;
     const first = await startMeeting();
-    await openAnother(ptys);
+    await openSecondTicket(ptys);
     const second = ptys.at(-1) as FakePty;
     await openMeetingPage();
-    await click(agentRows()[1].querySelector('button') as HTMLButtonElement);
-    const picked = () => agentRows().map((row) => row.classList.contains('selected'));
+    await click(goButton(1));
+    const picked = () => progressRows().map((row) => row.classList.contains('selected'));
 
     await leaveAndReturn(first.id);
     expect(picked()).toEqual([false, true]);
@@ -1220,52 +1303,61 @@ describe('meeting screen: another grilling agent', () => {
     expect(heardShown()).toEqual([expect.stringMatching(/Sample words, corrected\. corrected$/)]);
   });
 
-  it('leaves a grilling agent whose Claude Code stopped out of the list, although it stays listed in the app', async () => {
-    const { ptys, startMeeting } = await app();
+  it('drops a second agent whose Claude Code stopped by itself from "Tickets in progress"; the first goes on and the meeting runs', async () => {
+    const { host, ptys, startMeeting } = await app();
     await startMeeting();
-    await openAnother(ptys);
+    await openSecondTicket(ptys);
+    expect(progressRows()).toHaveLength(2);
 
     (ptys.at(-1) as FakePty).exit(1);
     await openMeetingPage();
 
     expect(agentTabChips()).toHaveLength(2);
-    expect(agentRowWords()).toEqual(['Interview · Live sessionDoes not hear the meeting']);
+    expect(visible(inProgressCard())).toBe(false);
+    expect(host.state()).not.toBeNull();
+    expect(visible(answerRow())).toBe(true);
   });
 
-  it('gives each grilling agent the words heard only while its own "Hears the meeting" is on, at "Record this answer" with that agent picked', async () => {
+  it('the first agent hears whenever recording is on and has no switch; switching "Hears the meeting" off for the second stops words reaching it and leaves the first hearing', async () => {
     const harness = await app();
-    const { bus, ptys, startMeeting } = harness;
+    const { bus, host, ptys, startMeeting } = harness;
     const first = await startMeeting();
-    await harness.recordFromPage();
-    await hearOn(first.id, true);
-    await openMeetingPage();
-    await openAnother(ptys);
+    await openSecondTicket(ptys);
     const second = ptys.at(-1) as FakePty;
     const secondId = agentTabChips()[1].dataset['agentId'] ?? '';
+    const hearing = () => [...host.channels()].sort();
+    // Nothing records yet: nobody hears.
+    expect(hearing()).toEqual([]);
+
+    await harness.recordFromPage();
+    expect(hearing()).toEqual([first.id, secondId].sort());
+    expect(hearsToggle(0)).toBeNull();
+    expect(progressRowWords()[0]).toMatch(new RegExp(`${HEARS}$`));
+    expect(hearsToggle(1)?.checked).toBe(true);
     first.pty.written.length = 0;
     second.written.length = 0;
-
     bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(1) });
     await settle();
-    await openMeetingPage();
-    expect(agentRowWords()).toEqual(['Interview · Live sessionHears the meeting', 'Interview · Live session NewDoes not hear the meeting']);
 
-    await hearOn(secondId, true);
-    await hearOn(first.id, false);
+    await flip(hearsToggle(1) as HTMLInputElement, false);
+    expect(hearing()).toEqual([first.id]);
+    expect(hearsToggle(1)?.checked).toBe(false);
     bus.publish({ source: 'microphone', index: 1, pcm: Int16Array.of(2) });
     await settle();
+    // Heard words go to an agent only with "Record this answer".
     expect([first.pty.written, second.written]).toEqual([[], []]);
     first.pty.echoTyping = true;
     second.echoTyping = true;
-    await openMeetingPage();
     await click(buttonNamed(answerRow(), RECORD_ANSWER));
-    await click(agentRows()[1].querySelector('button') as HTMLButtonElement);
-    expect(agentRows()[1].querySelector('button')?.getAttribute('aria-pressed')).toBe('true');
+    await click(goButton(1));
+    expect(goButton(1).getAttribute('aria-pressed')).toBe('true');
     await click(buttonNamed(answerRow(), RECORD_ANSWER));
 
-    expect(first.pty.written).toEqual([`Sample words 1.${LINE_BREAK}record:`, ENTER]);
-    expect(second.written).toEqual([`Sample words 2.${LINE_BREAK}record:`, ENTER]);
-    expect(agentRowWords()).toEqual(['Interview · Live sessionDoes not hear the meeting', 'Interview · Live sessionHears the meeting']);
+    expect(first.pty.written).toEqual([`Sample words 1.${LINE_BREAK}Sample words 2.${LINE_BREAK}record:`, ENTER]);
+    expect(second.written).toEqual([`Sample words 1.${LINE_BREAK}record:`, ENTER]);
+    // Back on, the second hears again; the first never stopped.
+    await flip(hearsToggle(1) as HTMLInputElement, true);
+    expect(hearing()).toEqual([first.id, secondId].sort());
   });
 
   it('shares one microphone between the agents: pause and resume with the second agent picked stop and start the one capture', async () => {
@@ -1273,16 +1365,16 @@ describe('meeting screen: another grilling agent', () => {
     const { host, ptys, startMeeting, microphonesOpen, captureCalls } = harness;
     await startMeeting();
     await harness.recordFromPage();
-    await openAnother(ptys);
+    await openSecondTicket(ptys);
     await openMeetingPage();
-    await click(agentRows()[1].querySelector('button') as HTMLButtonElement);
+    await click(goButton(1));
 
     await click(buttonNamed(liveBar(), PAUSE));
     expect(host.state()?.recording).toBe(false);
     expect(microphonesOpen()).toBe(0);
     await click(buttonNamed(liveBar(), RESUME));
     expect(microphonesOpen()).toBe(1);
-    await click(agentRows()[0].querySelector('button') as HTMLButtonElement);
+    await click(goButton(0));
     await click(buttonNamed(liveBar(), PAUSE));
 
     expect(liveNote('err')).toBeNull();
@@ -1295,9 +1387,9 @@ describe('meeting screen: another grilling agent', () => {
     const { ptys, grillo, startMeeting, captureCalls } = harness;
     await startMeeting();
     await createSessionClient(grillo).setSource('call');
-    await openAnother(ptys);
+    await openSecondTicket(ptys);
     await openMeetingPage();
-    await click(agentRows()[1].querySelector('button') as HTMLButtonElement);
+    await click(goButton(1));
 
     await harness.recordFromPage();
 
@@ -1309,7 +1401,7 @@ describe('meeting screen: another grilling agent', () => {
     const { host, grillo, ptys, startMeeting, microphonesOpen } = harness;
     const first = await startMeeting();
     await harness.recordFromPage();
-    await openAnother(ptys);
+    await openSecondTicket(ptys);
 
     await grillo.invoke('agents:stop', { id: first.id });
     await settle();
@@ -1328,22 +1420,205 @@ describe('meeting screen: another grilling agent', () => {
     vi.spyOn(grillo, 'invoke').mockImplementation(((channel: string, args: unknown) =>
       channel === 'agents:start' ? Promise.reject(new Error('Claude Code could not start')) : invoke(channel as never, args as never)) as typeof grillo.invoke);
 
-    await click(buttonNamed(agentsCard(), OPEN_ANOTHER));
+    await click(buttonNamed(liveBar(), MORE));
+    await click(moreItem(SECOND_TICKET));
 
     expect(text(liveNote('err'))).toBe('Claude Code could not start');
     expect(agentTabChips()).toHaveLength(1);
+    expect(visible(inProgressCard())).toBe(false);
     expect(text(document.querySelector('.app-nav [aria-current="page"]'))).toMatch(/^Meeting/);
   });
 });
 
-/** Opens another grilling agent from the Meeting page and lets its Claude Code take the command and go quiet. */
-async function openAnother(ptys: FakePty[]): Promise<void> {
+/** Opens a second ticket from the Meeting page's "More" and lets the new agent's Claude Code take the command and go quiet. */
+async function openSecondTicket(ptys: FakePty[]): Promise<void> {
   await openMeetingPage();
-  await click(buttonNamed(agentsCard(), OPEN_ANOTHER));
+  await click(buttonNamed(liveBar(), MORE));
+  await click(moreItem(SECOND_TICKET));
   showPromptAndTakeCommand(ptys.at(-1) as FakePty);
   await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS + ENTER_AFTER_QUIET_MS);
   await settle();
 }
+
+describe('meeting screen: a card for every dead moment (issue #333)', () => {
+  const momentButtons = () => [...momentCard().querySelectorAll<HTMLButtonElement>('button')].map(text);
+  const mainButtons = () => [...momentCard().querySelectorAll<HTMLButtonElement>('button.primary')].map(text);
+  const confirmBox = () => document.querySelector<HTMLElement>('.modal') as HTMLElement;
+
+  it('"nothing fits": the no-tickets card in the question card\'s place, with End meeting still on the bar; "Pick any ticket" opens the switch list and Ctrl+Enter sends nothing', async () => {
+    const { writes, startMeeting } = await app();
+    const { id, pty } = await startMeeting();
+    writes(id, 'nothing fits');
+    await talkThenWait(pty);
+
+    expect(visible(answerRow())).toBe(false);
+    expect(text(momentCard().querySelector('h4'))).toBe(NO_TICKET_FITS);
+    expect(text(momentCard().querySelector('p'))).toMatch(/is ticked as here\.$/);
+    expect(momentButtons()).toEqual([END_MEETING, CHANGE_WHO, PICK_ANY]);
+    expect(mainButtons()).toEqual([PICK_ANY]);
+    expect(barButtons()).toEqual([BAR_START_RECORDING, MORE, END_MEETING]);
+
+    pty.written.length = 0;
+    livePage().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
+    await settle();
+    expect(pty.written).toEqual([]);
+
+    await click(buttonNamed(momentCard(), PICK_ANY));
+    expect(visible(switchBox())).toBe(true);
+  });
+
+  it('"Change who is here" on the no-tickets card opens the get-ready steps at "Who is here"; its End meeting asks first, as the bar\'s does', async () => {
+    const { host, writes, startMeeting } = await app();
+    const { id, pty } = await startMeeting();
+    writes(id, 'nothing fits');
+    await talkThenWait(pty);
+
+    await click(buttonNamed(momentCard(), END_MEETING));
+    expect(text(confirmBox().querySelector('h3'))).toBe('End the meeting?');
+    await click(buttonNamed(confirmBox(), 'Cancel'));
+    expect(host.state()?.project).toBe(PROJECT);
+
+    await click(buttonNamed(momentCard(), CHANGE_WHO));
+    expect(text(openStep())).toContain('Who is here');
+    expect(host.state()?.project).toBe(PROJECT);
+  });
+
+  it('"everything answered": the all-done card says what ending does; "End meeting and see the summary" ends the meeting', async () => {
+    const { host, writes, startMeeting } = await app();
+    const { id, pty } = await startMeeting();
+    writes(id, 'everything answered');
+    await talkThenWait(pty);
+
+    expect(visible(answerRow())).toBe(false);
+    expect(text(momentCard().querySelector('h3'))).toBe(ALL_ANSWERED);
+    expect(text(momentCard())).toContain(ENDING_SAYS);
+    expect(momentButtons()).toEqual([PICK_OTHER, END_AND_SUMMARY]);
+    expect(mainButtons()).toEqual([END_AND_SUMMARY]);
+
+    await click(buttonNamed(momentCard(), PICK_OTHER));
+    expect(visible(switchBox())).toBe(true);
+    switchBox().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle();
+    await click(buttonNamed(momentCard(), END_AND_SUMMARY));
+    await click(buttonNamed(confirmBox(), END_MEETING));
+
+    expect(host.state()).toBeNull();
+  });
+
+  it('an agent that stops by itself leaves recording on; "Restart the agent" starts a new one, tells it the meeting and who is here, and sends it back to the same ticket', async () => {
+    const harness = await app();
+    const { host, held, store, ptys, captureCalls, grillo, startMeeting } = harness;
+    const [one] = await store.listTickets(PROJECT, { state: 'open' });
+    const first = await startMeeting();
+    await harness.recordFromPage();
+    held.push({ ticket: one.id.number, agentId: first.id, heldAt: 1, question: { at: 1, of: 1 } });
+    await talkThenWait(first.pty);
+    const sessionId = host.state()?.id;
+
+    first.pty.print('Made-up last words before it ends.\r\n');
+    first.pty.exit(1);
+    await settle();
+    await openMeetingPage();
+
+    expect(host.state()?.id).toBe(sessionId);
+    expect(host.state()?.recording).toBe(true);
+    expect(visible(answerRow())).toBe(false);
+    expect(text(momentCard())).toContain('The meeting agent stopped. Recording is still on.');
+    expect(text(momentCard())).toContain('Restarting returns to “Sample ticket 1”.');
+    expect(mainButtons()).toEqual([RESTART]);
+    expect(barButtons()).toEqual([PAUSE, MORE, END_MEETING]);
+
+    held.splice(0);
+    await click(buttonNamed(momentCard(), RESTART));
+    const again = ptys.at(-1) as FakePty;
+    expect(ptys).toHaveLength(2);
+    showPromptAndTakeCommand(again);
+    await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS + ENTER_AFTER_QUIET_MS);
+    await settle();
+    const againId = agentTabChips().at(-1)?.dataset['agentId'] ?? '';
+
+    // Recording is on, so the session tells it to listen, as it tells every meeting agent.
+    expect(typedAfterCommand(again)).toEqual([`session: ${host.state()?.file}`, ENTER, 'mode: listen', ENTER, `present: ${HOST}`, ENTER, `jump ${one.id.number}`, ENTER]);
+    held.push({ ticket: one.id.number, agentId: againId, heldAt: 2, question: { at: 1, of: 1 } });
+    await talkThenWait(again);
+
+    expect(visible(answerRow())).toBe(true);
+    expect(text(atHandLine())).toContain('Sample ticket 1');
+    expect(livePage().querySelector(':scope > .stack > .note.warn')).toBeNull();
+    // Recording never stopped, and the meeting is the same one.
+    expect(host.state()?.id).toBe(sessionId);
+    expect(captureCalls().filter((call) => call === 'stop')).toEqual([]);
+    expect((await grillo.invoke('agents:list', undefined)).filter((agent) => agent.id === againId)).toHaveLength(1);
+  });
+
+  it('says in one line when the restarted agent took another ticket than the one it was on', async () => {
+    const harness = await app();
+    const { held, store, ptys, startMeeting } = harness;
+    const [one, five] = await store.listTickets(PROJECT, { state: 'open' });
+    const first = await startMeeting();
+    held.push({ ticket: one.id.number, agentId: first.id, heldAt: 1, question: { at: 1, of: 1 } });
+    await talkThenWait(first.pty);
+    first.pty.exit(1);
+    await settle();
+    await openMeetingPage();
+
+    held.splice(0);
+    await click(buttonNamed(momentCard(), RESTART));
+    const again = ptys.at(-1) as FakePty;
+    showPromptAndTakeCommand(again);
+    await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS + ENTER_AFTER_QUIET_MS);
+    await settle();
+    const againId = agentTabChips().at(-1)?.dataset['agentId'] ?? '';
+    held.push({ ticket: five.id.number, agentId: againId, heldAt: 2, question: { at: 1, of: 1 } });
+    await talkThenWait(again);
+
+    expect(text(atHandLine())).toContain('Sample ticket 5');
+    expect(text(livePage().querySelector(':scope > .stack > .note.warn'))).toBe('The restarted agent took “Sample ticket 5”, not “Sample ticket 1”.');
+
+    // Once it moves on, the line has said its piece.
+    held.splice(0, 1, { ticket: one.id.number, agentId: againId, heldAt: 3, question: { at: 1, of: 1 } });
+    await talkThenWait(again);
+    expect(text(atHandLine())).toContain('Sample ticket 1');
+    expect(livePage().querySelector(':scope > .stack > .note.warn')).toBeNull();
+  });
+
+  it('the last ticket answered: the PRD banner in the question card\'s place; "Keep the meeting open" puts it away for this meeting', async () => {
+    const { store, writes, startMeeting } = await app();
+    const { id, pty } = await startMeeting();
+    for (const ticket of await store.listTickets(PROJECT, { state: 'open' })) await store.closeTicket(ticket.id);
+    writes(id, 'everything answered');
+    await talkThenWait(pty);
+    await openMeetingPage();
+
+    expect(visible(mapDoneBanner())).toBe(true);
+    expect(text(mapDoneBanner())).toContain(MAP_DONE);
+    expect([...mapDoneBanner().querySelectorAll('button')].map(text)).toEqual([KEEP_OPEN, END_AND_PRD]);
+    expect(visible(answerRow())).toBe(false);
+    expect(momentCard().childElementCount).toBe(0);
+
+    await click(buttonNamed(mapDoneBanner(), KEEP_OPEN));
+    expect(visible(mapDoneBanner())).toBe(false);
+    expect(text(momentCard().querySelector('h3'))).toBe(ALL_ANSWERED);
+    // Kept open for this meeting: the page drawn anew does not bring the banner back.
+    await openMeetingPage();
+    expect(visible(mapDoneBanner())).toBe(false);
+  });
+
+  it('"End meeting and open the PRD" ends the meeting and opens the PRD page', async () => {
+    const { host, store, writes, startMeeting } = await app();
+    const { id, pty } = await startMeeting();
+    for (const ticket of await store.listTickets(PROJECT, { state: 'open' })) await store.closeTicket(ticket.id);
+    writes(id, 'everything answered');
+    await talkThenWait(pty);
+    await openMeetingPage();
+
+    await click(buttonNamed(mapDoneBanner(), END_AND_PRD));
+    await click(buttonNamed(confirmBox(), END_MEETING));
+
+    expect(host.state()).toBeNull();
+    expect(text(document.querySelector('main'))).toContain(PRD_STAND_IN);
+  });
+});
 
 describe("meeting screen: each meeting agent's tab names its ticket", () => {
   const tabNames = () => agentTabChips().map((chip) => text(chip.querySelector('.agent-name')));
@@ -1352,7 +1627,7 @@ describe("meeting screen: each meeting agent's tab names its ticket", () => {
     const { store, held, ptys, startMeeting } = await app();
     const [one, five] = await store.listTickets(PROJECT, { state: 'open' });
     const first = await startMeeting();
-    await openAnother(ptys);
+    await openSecondTicket(ptys);
     const second = ptys.at(-1) as FakePty;
     const secondId = agentTabChips()[1].dataset['agentId'] ?? '';
     expect(tabNames()).toEqual(['Interview · Live session', 'Interview · Live session']);
@@ -1363,7 +1638,7 @@ describe("meeting screen: each meeting agent's tab names its ticket", () => {
 
     expect(tabNames()).toEqual(['Interview · Sample ticket 1', 'Interview · Sample ticket 5']);
     await openMeetingPage();
-    expect(agentRows().map((row) => text(row.querySelector('.grow')))).toEqual(['Interview · Sample ticket 1', 'Interview · Sample ticket 5 New']);
+    expect(progressRows().map((row) => text(row.querySelector('[data-control="go"]')))).toEqual(['Meeting · Sample ticket 1', 'Meeting, second group · Sample ticket 5']);
 
     // The first agent closes its ticket and takes one added during the meeting, which the page has not read yet.
     const added = await store.createTicket(PROJECT, {
@@ -1711,7 +1986,7 @@ describe('meeting screen: the page calls the session', () => {
     const harness = await app();
     const { ptys, startMeeting } = harness;
     const first = await startMeeting();
-    await openAnother(ptys);
+    await openSecondTicket(ptys);
     await openMeetingPage();
     await harness.recordFromPage();
     first.pty.echoTyping = true;
@@ -1721,11 +1996,11 @@ describe('meeting screen: the page calls the session', () => {
     expect(answerRow().querySelector('.loading-line')).not.toBeNull();
 
     keepWorking();
-    await click(agentRows()[1].querySelector('button') as HTMLButtonElement);
+    await click(goButton(1));
     expect(answerRow().querySelector('.loading-line')).toBeNull();
     expect(buttonNamed(answerRow(), RECORD_ANSWER).disabled).toBe(false);
     keepWorking();
-    await click(agentRows()[0].querySelector('button') as HTMLButtonElement);
+    await click(goButton(0));
 
     expect(answerRow().querySelector('.loading-line')).not.toBeNull();
   });
@@ -1733,7 +2008,7 @@ describe('meeting screen: the page calls the session', () => {
   it("lets any agent hear the meeting from the switch on its own page, while the meeting records", async () => {
     const harness = await app();
     const { host, grillo, folder, startMeeting } = harness;
-    await startMeeting();
+    const first = await startMeeting();
     await harness.recordFromPage();
     const generic = await grillo.invoke('agents:start', { kind: 'generic', folder, firstMessage: '/grillo-generic', title: 'Generic · Sample notes' });
     await settle();
@@ -1741,18 +2016,19 @@ describe('meeting screen: the page calls the session', () => {
     await settle();
     const hears = hearsSwitch(document.querySelector('.agent-tab') as HTMLElement) as HTMLInputElement;
 
+    // The meeting's first agent hears whenever recording is on (issue #333); the switch adds and removes only this one.
     await flip(hears, true);
-    expect(host.state()?.channels).toEqual([generic]);
+    expect([...(host.state()?.channels ?? [])].sort()).toEqual([first.id, generic].sort());
     await flip(hears, false);
 
-    expect(host.state()?.channels).toEqual([]);
+    expect(host.state()?.channels).toEqual([first.id]);
     expect(hears.checked).toBe(false);
   });
 
-  it('keeps the meeting running while another meeting agent remains, and drops the stopped one from the list', async () => {
+  it('keeps the meeting running while another meeting agent remains, and drops the stopped one from "Tickets in progress"', async () => {
     const { host, grillo, ptys, startMeeting } = await app();
     const first = await startMeeting();
-    await openAnother(ptys);
+    await openSecondTicket(ptys);
     const sessionId = host.state()?.id;
 
     await grillo.invoke('agents:stop', { id: first.id });
@@ -1760,7 +2036,9 @@ describe('meeting screen: the page calls the session', () => {
     await openMeetingPage();
 
     expect(host.state()?.id).toBe(sessionId);
-    expect(agentRowWords()).toEqual(['Interview · Live session NewDoes not hear the meeting']);
+    expect(agentTabChips()).toHaveLength(1);
+    expect(visible(inProgressCard())).toBe(false);
+    expect(visible(answerRow())).toBe(true);
   });
 
   it('ends the meeting, its transcript saved, when the last meeting agent stops', async () => {

@@ -292,7 +292,8 @@ export function createGetReadyView(deps: GetReadyViewDeps): GetReadyView {
   function begin(progress: GetReady, recording: boolean): void {
     void act(async () => {
       await controller.stopSoundCheck();
-      if (recording) {
+      // Steps opened on a meeting that records already ("Change who is here") start no second capture.
+      if (recording && controller.capturing() === null) {
         const state = stateOf(progress);
         if (state === null || state.consent === null) throw new Error(TICK_FIRST);
         if (progress.speech.state().status !== 'ready') throw new Error(SPEECH_FIRST);
