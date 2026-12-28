@@ -94,6 +94,9 @@ export interface AnswerForm {
   dispose(): void;
 }
 
+/** A control the person answers a question with, or Cancel the change beside them. */
+type AnswerControl = HTMLTextAreaElement | HTMLInputElement | HTMLButtonElement;
+
 interface Question {
   index: number;
   code: string;
@@ -117,8 +120,11 @@ interface Question {
   /** The box's words are kept on this laptop. */
   kept: boolean;
   keepTimer: ReturnType<typeof setTimeout> | undefined;
-  /** The question lost the cursor during a press: whether it was left is decided once the press ends. */
-  leftDuringPress: boolean;
+  /**
+   * The control (box, choice or Cancel the change) that lost the cursor during a press; null when none did. Whether
+   * the question was left is decided once the press ends.
+   */
+  lostDuringPress: AnswerControl | null;
   /** The can't-answer note on the open question; null when it has none. */
   note: QuestionNote | null;
   /** The answers the ticket offers for this question; empty when it offers none, and the box alone takes the answer. */
@@ -192,9 +198,10 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
   let blocked = false;
   /**
    * A mouse or finger press under way anywhere in the window, from the moment it goes down until its click has been
-   * handled; null when there is none. `target` is what it went down on; `clicked` once its click has reached the page.
+   * handled; null when there is none. `target` is what it went down on; `released` once it is let go; `clicked` once
+   * its click has reached the page.
    */
-  let press: { target: EventTarget | null; clicked: boolean } | null = null;
+  let press: { target: EventTarget | null; released: boolean; clicked: boolean } | null = null;
   let pressTimer: ReturnType<typeof setTimeout> | undefined;
   /** A redraw waits for the press under way to be clicked or to end. */
   let drawHeld = false;
@@ -252,7 +259,7 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
       knownAt: 0,
       kept: false,
       keepTimer: undefined,
-      leftDuringPress: false,
+      lostDuringPress: null,
       note: question.note,
       options: question.options,
       choices: picker?.inputs ?? [],
@@ -623,7 +630,7 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
     }
     // Words typed while it saved, a box the person came back to, an option just picked (its reasons may follow), or a
     // question waiting for a press to end stay open; any other box folds to its answer.
-    q.changing = changed(q) || answering(q) || q.leftDuringPress;
+    q.changing = changed(q) || answering(q) || q.lostDuringPress !== null;
     q.replaced = q.changing ? q.recorded?.id || null : null;
     await keepNow(q);
   }
@@ -691,17 +698,18 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
   }
 
   /**
-   * A choice is ticked. Picked with the mouse, an option saves the answer by itself and "Something else" puts the cursor
-   * in the box. Ticked with the keyboard (the arrow keys tick each choice they pass), it is saved when the question is
-   * left, so moving through the options writes nothing.
+   * A choice is ticked. Picked with a click (mouse or finger), an option saves the answer by itself and "Something
+   * else" puts the cursor in the box. Ticked with the keyboard (the arrow keys tick each choice they pass), it is saved
+   * when the question is left, so moving through the options writes nothing.
    */
   function pick(q: Question, choice: HTMLInputElement): void {
     if (disposed || blocked) return;
     keepSoon(q);
-    if (press !== null && choice.value === ELSE_VALUE) {
+    const clicked = press?.clicked === true;
+    if (clicked && choice.value === ELSE_VALUE) {
       draw();
       q.box.focus();
-    } else if (press !== null && changed(q)) {
+    } else if (clicked && changed(q)) {
       void save(q);
     } else {
       draw();
@@ -719,28 +727,31 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
   function losing(q: Question, event: FocusEvent): void {
     if (withinAnswer(q, event.relatedTarget)) return;
     if (press !== null) {
-      q.leftDuringPress = true;
+      q.lostDuringPress = event.target as AnswerControl;
       return;
     }
     leave(q);
   }
 
-  const usable = (control: HTMLTextAreaElement | HTMLInputElement): boolean => !control.disabled && control.closest('[hidden]') === null;
+  const usable = (control: AnswerControl | undefined): control is AnswerControl =>
+    control !== undefined && !control.disabled && control.closest('[hidden]') === null;
 
   /**
    * A question that lost the cursor during a press decides, now the press has ended, from where the cursor is. Back on
    * one of its controls: nothing to do. On nothing, after a press inside its card (its words, say): the cursor goes back
-   * to the choice ticked or to the box, where leaving later saves. Anywhere else: the question was left.
+   * to the control that lost it (or, when that one is gone, to the choice ticked or the box), where leaving later saves.
+   * Anywhere else: the question was left.
    */
   function afterPress(q: Question, target: EventTarget | null): void {
-    q.leftDuringPress = false;
+    const lost = q.lostDuringPress ?? undefined;
+    q.lostDuringPress = null;
     const active = document.activeElement;
     if (withinAnswer(q, active)) return;
     if ((active === null || active === document.body) && target instanceof Node && q.card.contains(target)) {
       const choice = ticked(q);
-      const back = choice !== undefined && choice.value !== ELSE_VALUE && usable(choice) ? choice : q.box;
-      if (usable(back)) back.focus();
-      if (document.activeElement === back) return;
+      const back = [lost, choice?.value === ELSE_VALUE ? undefined : choice, q.box].find(usable);
+      back?.focus();
+      if (back !== undefined && document.activeElement === back) return;
     }
     leave(q);
   }
@@ -750,7 +761,7 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
     if (press === null) return;
     const { target } = press;
     press = null;
-    for (const q of questions) if (q.leftDuringPress) afterPress(q, target);
+    for (const q of questions) if (q.lostDuringPress !== null) afterPress(q, target);
     if (drawHeld) draw();
   }
 
@@ -758,13 +769,18 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
     // Only the main button, a finger or a pen clicks; a right press opens a menu and may never be released here.
     if ((event as MouseEvent).button !== 0) return;
     clearTimeout(pressTimer);
-    press = { target: event.target, clicked: false };
+    press = { target: event.target, released: false, clicked: false };
   };
   /** A release: its click is waited for, but a press with no click (a drag, a scroll) still ends. */
   const pressReleased = (): void => {
     if (press === null) return;
+    press.released = true;
     clearTimeout(pressTimer);
     pressTimer = setTimeout(endPress, CLICK_WAIT_MS);
+  };
+  /** A key going down after the release: the press got no click (the scrollbar, a finger that scrolled) and is over. */
+  const keyPressed = (): void => {
+    if (press?.released === true && !press.clicked) endPress();
   };
   /** The click: the press ends once the click and the choice it ticks have been handled. */
   const pressClicked = (): void => {
@@ -779,6 +795,7 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
     ['pointerup', pressReleased],
     ['pointercancel', pressReleased],
     ['click', pressClicked],
+    ['keydown', keyPressed],
   ];
 
   function startChange(q: Question): void {

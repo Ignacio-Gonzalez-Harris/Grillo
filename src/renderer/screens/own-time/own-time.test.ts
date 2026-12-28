@@ -2220,6 +2220,39 @@ describe("own-time answering: a question's answer options", () => {
     expect(await answersTo(store, id, code(1))).toEqual(['Only on weekdays.']);
   });
 
+  it('puts the cursor back where it was when the mouse presses the question\'s own words: in the reasons box under a picked option', async () => {
+    const { content, code, openIt } = await withOptions();
+    await openIt();
+    const card = cardFor(content(), code(1));
+    await pick(card, OPTIONS[0]);
+    const box = answerField(content(), code(1)) as HTMLTextAreaElement;
+    box.focus();
+    typeInto(box, 'Typed first.');
+
+    await pressOn(card.querySelector('.question') as HTMLElement);
+
+    expect(document.activeElement).toBe(box);
+  });
+
+  it('saves nothing for an arrow key just after a press that got no click (the scrollbar, a finger that scrolled)', async () => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await openIt();
+    const card = cardFor(content(), code(1));
+    await pick(card, OPTIONS[0]);
+    document.documentElement.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    document.documentElement.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+
+    const next = choiceNamed(card, OPTIONS[1]);
+    next.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    next.focus();
+    next.checked = true;
+    next.dispatchEvent(new Event('change', { bubbles: true }));
+    await idle();
+
+    expect(await answersTo(store, id, code(1))).toEqual([OPTIONS[0]]);
+    expect(await sourceWords(store)).toEqual([OPTIONS[0]]);
+  });
+
   it('with the keyboard, moving through the options saves nothing; leaving the question records the last one once', async () => {
     const { store, content, code, id, openIt } = await withOptions();
     await openIt();
