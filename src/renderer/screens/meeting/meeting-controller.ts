@@ -131,6 +131,11 @@ export interface LivePageMemory {
   movedOn: string | null;
   /** While "Change the answer" is open: the answer's id and its text as typed; null otherwise. */
   changing: { answerId: string; text: string } | null;
+  /**
+   * Whether the last answer sent came from what was said, so "Try again with the same words" has words to send again;
+   * false after a typed answer, a pressed option or a pasted transcript.
+   */
+  fromTalk: boolean;
 }
 
 /** An answer sent to a meeting agent, which writes it down and then reports what happened. */
@@ -379,6 +384,7 @@ export function createMeetingController({ agents, capture, now = () => new Date(
           writing: null,
           movedOn: null,
           changing: null,
+          fromTalk: false,
         };
         page = { meetingId, memory };
       }

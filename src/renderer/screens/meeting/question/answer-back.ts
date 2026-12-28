@@ -137,6 +137,7 @@ export function createAnswerBack(deps: AnswerBackDeps): AnswerBack {
     shown.memory.changing = null;
     failure = null;
     draw(shown);
+    change.focus();
   }
 
   async function saveChange(): Promise<void> {
@@ -157,6 +158,8 @@ export function createAnswerBack(deps: AnswerBackDeps): AnswerBack {
     } finally {
       saving = false;
       deps.redraw();
+      // The pressed button is hidden once the change is saved: the keyboard goes back to "Change the answer".
+      if (failure === null) change.focus();
     }
   }
 

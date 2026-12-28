@@ -1627,7 +1627,8 @@ any corrections.
     agent goes quiet. A recorded answer shows in green with whose answer it was, read from the ticket, with **Change
     the answer** (saved on the ticket) and **Next question**; the card also moves on by itself when the agent asks the
     next question. An answer not written shows the agent's reason with **Try again with the same words**, which sends
-    the same lines again; every other control still works.
+    the same lines again (only after an answer from what was said: a typed answer is typed again); every other
+    control still works.
   - **Skip question** (Ctrl+Right) acts at once with nothing said for the question; with words heard it asks first
     ("Skip without recording the 00:42 just said?", **Keep listening** or **Skip question**). **Switch ticket…** types
     `jump <number>`. Ctrl+Right on a recorded answer is **Next question**. The two shortcuts do nothing while typing in

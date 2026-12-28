@@ -9,6 +9,7 @@ import { CANCEL_PASTE, PASTE_TRANSCRIPT, UPLOAD_FILE } from './paste-pane';
 import { createQuestionCard, type QuestionCardDeps, type QuestionCardView } from './question-card';
 import {
   ANSWER_RECORDED,
+  CANCEL_CHANGE,
   CHANGE_ANSWER,
   KEEP_LISTENING,
   NEXT_QUESTION,
@@ -78,7 +79,7 @@ const TALK = [
 ];
 
 function freshMemory(): LivePageMemory {
-  return { picked: null, wholeMeeting: false, terminalOpen: false, notes: new Map(), paste: null, corrections: null, typed: '', answerFrom: null, writing: null, movedOn: null, changing: null };
+  return { picked: null, wholeMeeting: false, terminalOpen: false, notes: new Map(), paste: null, corrections: null, typed: '', answerFrom: null, writing: null, movedOn: null, changing: null, fromTalk: false };
 }
 
 function report(outcome: SeenOutcome | null, readAt = LATER): AgentReport {
@@ -278,6 +279,11 @@ describe('the question card', () => {
     await settle();
     expect(store.updateAnswer).toHaveBeenCalledWith(TICKET.id, ANSWER.id, 'Patients may cancel up to 3 hours before.');
     expect(text(card().querySelector('.answer-text'))).toBe('Patients may cancel up to 3 hours before.');
+    // The pressed button is gone, so the keyboard lands back on "Change the answer", never on the page itself.
+    expect(document.activeElement).toBe(buttonNamed(CHANGE_ANSWER));
+    buttonNamed(CHANGE_ANSWER).click();
+    buttonNamed(CANCEL_CHANGE).click();
+    expect(document.activeElement).toBe(buttonNamed(CHANGE_ANSWER));
 
     buttonNamed(NEXT_QUESTION).click();
     expect(view().memory.movedOn).toBe(LATER);
@@ -295,14 +301,20 @@ describe('the question card', () => {
     expect(text(card().querySelector('.question'))).toBe('Made-up question 3?');
   });
 
-  it('shows why an answer was not written with "Try again with the same words", and every control still works', () => {
-    const { deps } = setup({ report: report({ kind: 'not-recorded', reason: 'it heard <i>two</i> answers and no decision.', at: LATER }) });
+  it('shows why an answer was not written with "Try again with the same words" after a record from what was said, never after a typed one, and every control still works', () => {
+    const failed = report({ kind: 'not-recorded', reason: 'it heard <i>two</i> answers and no decision.', at: LATER });
+    const { deps, redraw } = setup({ report: failed, memory: { ...freshMemory(), fromTalk: true } });
 
     expect(text(card().querySelector('.error-card .error-title'))).toBe('ProblemThe agent could not write down an answer: it heard <i>two</i> answers and no decision.');
     expect(card().querySelector('.error-card i')).toBeNull();
     buttonNamed(TRY_AGAIN).click();
     expect(deps.retry).toHaveBeenCalledTimes(1);
     expect([buttonNamed(RECORD_ANSWER).disabled, buttonNamed(OPTIONS[0]).disabled, typedField().disabled]).toEqual([false, false, false]);
+
+    // A typed answer or a pressed option has no words heard to send again: the advice stays, the button does not.
+    redraw({ memory: { ...freshMemory(), fromTalk: false } });
+    expect(shows(card().querySelector('.error-card'))).toBe(true);
+    expect(buttonNamed(TRY_AGAIN)).toBeUndefined();
   });
 
   it('while Grillo is behind reads "Catching up… 15 s" and comes back by itself; "Record now anyway" records at once', () => {

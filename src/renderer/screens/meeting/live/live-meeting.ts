@@ -153,12 +153,12 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
 
   const card = createQuestionCard({
     store,
-    record: (answerFrom, talk) => void answer((agent) => session.recordAnswer(agent, answerFrom), talk),
-    saveTyped: (text, answerFrom) => answer((agent) => session.saveTypedAnswer(agent, text, answerFrom), null),
-    retry: () => void answer((agent) => session.retryRecord(agent), null),
+    record: (answerFrom, talk) => void answer((agent) => session.recordAnswer(agent, answerFrom), { talk, fromTalk: true }),
+    saveTyped: (text, answerFrom) => answer((agent) => session.saveTypedAnswer(agent, text, answerFrom), { talk: null, fromTalk: false }),
+    retry: () => void answer((agent) => session.retryRecord(agent), { talk: null, fromTalk: true }),
     skip: () => void actFor((agent) => session.skip(agent)),
     jump: (ticket) => void actFor((agent) => session.jump(agent, ticket)),
-    useTranscript: (text) => answer((agent) => sendUseIt(grillo, agent, text), null, TRANSCRIPT_SENT),
+    useTranscript: (text) => answer((agent) => sendUseIt(grillo, agent, text), { talk: null, fromTalk: false }, TRANSCRIPT_SENT),
     failed: (text) => {
       message = { text, error: true };
       draw();
@@ -264,16 +264,22 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
 
   /**
    * Sends an answer to the agent the page acts for. Once it went, the card waits for that agent to write it down: the
-   * wait, kept with the meeting, ends at the first report read after the answer was sent.
+   * wait, kept with the meeting, ends at the first report read after the answer was sent. `fromTalk`: the answer is
+   * what was said, so it can be tried again with the same words.
    */
-  async function answer(work: (agent: AgentId) => Promise<unknown>, talk: string | null, done?: string): Promise<boolean> {
+  async function answer(
+    work: (agent: AgentId) => Promise<unknown>,
+    sent: { talk: string | null; fromTalk: boolean },
+    done?: string,
+  ): Promise<boolean> {
     const agent = meetingAgent();
     const kept = memory();
     if (agent === null || kept === null) return false;
     const since = now().toISOString();
     const worked = await act(() => work(agent), done);
     if (worked) {
-      kept.writing = { agent, since, talk };
+      kept.writing = { agent, since, talk: sent.talk };
+      kept.fromTalk = sent.fromTalk;
       draw();
     }
     return worked;

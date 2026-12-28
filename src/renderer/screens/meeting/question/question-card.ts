@@ -386,6 +386,8 @@ export function createQuestionCard(deps: QuestionCardDeps): QuestionCard {
       drawnFailed = key;
       failedCard.replaceChildren(...(failed === null ? [] : [errorCard({ happened: notWrittenWords(failed.reason), advice: NOT_WRITTEN_ADVICE, recovery: tryAgain })]));
     }
+    // Only an answer from what was said has words to send again; after a typed one the advice alone stays.
+    tryAgain.hidden = !view.memory.fromTalk;
     tryAgain.disabled = view.busy || view.writing || !view.canAnswer;
   }
 
