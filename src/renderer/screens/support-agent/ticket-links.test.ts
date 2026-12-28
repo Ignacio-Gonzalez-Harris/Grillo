@@ -317,6 +317,21 @@ describe('Support’s answer about tickets: "Open …" and "Answer it now"', () 
     expect(pressed.disabled).toBe(false);
   });
 
+  it('leaves the member where they went when they leave Support while the interview is still starting', async () => {
+    const { answer, starts, visited, held, release } = await links({ way: 'interview' });
+    const bubble = await answer(fixtureAnswer);
+    held.start = true;
+    buttonNamed(bubble, ANSWER_IT_NOW)?.click();
+    await flush();
+    // The member opens another page: Support's page, and the answer with it, leaves the screen.
+    bubble.remove();
+    release();
+    await flush();
+
+    expect(starts).toHaveLength(1);
+    expect(visited).toEqual([]);
+  });
+
   it('starts nothing and says so when the ticket went to somebody else since the answer was drawn', async () => {
     const { answer, store, starts, visited } = await links({ way: 'interview' });
     const bubble = await answer(fixtureAnswer);

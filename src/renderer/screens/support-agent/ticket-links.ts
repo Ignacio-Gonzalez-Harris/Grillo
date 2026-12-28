@@ -227,7 +227,8 @@ export function supportTicketLinks(deps: TicketLinksDeps): ChatAnswerAddition {
         return;
       }
       const [way, running] = await Promise.all([wayKept(), runningAgents()]);
-      await startAnswering(deps, { project, ticket, way, running });
+      // A member who left Support while the interview starts stays where they went, as on the Tickets page.
+      await startAnswering(deps, { project, ticket, way, running, stillHere: () => pressed.isConnected });
     } catch (error) {
       said.textContent = couldNotAnswer(messageOf(error));
     } finally {
