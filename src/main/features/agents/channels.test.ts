@@ -67,6 +67,20 @@ describe('agent IPC channels', () => {
     await expect(grillo.invoke('agents:list', undefined)).resolves.toEqual([]);
   });
 
+  it('sends the support agent first, however late it started, in the list and in every list change', async () => {
+    const { grillo } = connect();
+    const lists: AgentInfo[][] = [];
+    grillo.on('agents:list-changed', (list) => lists.push(list));
+
+    const task = await grillo.invoke('agents:start', request);
+    const support = await grillo.invoke('agents:start', { kind: 'support', folder: request.folder, firstMessage: '', title: 'Support' });
+    const second = await grillo.invoke('agents:start', request);
+
+    const order = (list: AgentInfo[]) => list.map(({ id }) => id);
+    expect(order(lists.at(-1) ?? [])).toEqual([support, task, second]);
+    expect(order(await grillo.invoke('agents:list', undefined))).toEqual([support, task, second]);
+  });
+
   it('tells the renderer when an agent ends on its own', async () => {
     const { grillo, ptys } = connect();
     const exits: Array<{ id: string; exitCode: number }> = [];

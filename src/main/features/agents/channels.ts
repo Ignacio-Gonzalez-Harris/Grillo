@@ -23,11 +23,19 @@ export function observingAgentList(ipc: MainIpc, observer: (list: AgentInfo[]) =
   };
 }
 
+/**
+ * The agent list as the renderer is sent it: the support agent first, the others in the order they started, so the
+ * support agent is the first agent wherever the list is shown (issue #354).
+ */
+export function supportFirst(list: AgentInfo[]): AgentInfo[] {
+  return [...list.filter(({ kind }) => kind === 'support'), ...list.filter(({ kind }) => kind !== 'support')];
+}
+
 function rendererEvents(ipc: MainIpc): AgentRuntimeEvents {
   return {
     output: (id, data) => ipc.send('agents:output', { id, data }),
     exited: (id, exitCode) => ipc.send('agents:exited', { id, exitCode }),
-    listChanged: (list) => ipc.send('agents:list-changed', list),
+    listChanged: (list) => ipc.send('agents:list-changed', supportFirst(list)),
   };
 }
 
@@ -41,7 +49,7 @@ function answerAgentChannels(ipc: MainIpc, runtime: AgentRuntime): AgentRuntime 
   ipc.handle('agents:restart', ({ id }) => runtime.restart(id));
   ipc.handle('agents:interrupt', ({ id }) => runtime.interrupt(id));
   ipc.handle('agents:set-title', ({ id, title }) => runtime.setTitle(id, title));
-  ipc.handle('agents:list', () => runtime.list());
+  ipc.handle('agents:list', () => supportFirst(runtime.list()));
   return runtime;
 }
 

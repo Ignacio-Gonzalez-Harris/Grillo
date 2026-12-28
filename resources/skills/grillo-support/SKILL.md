@@ -1,6 +1,6 @@
 ---
 name: grillo-support
-description: 'Grillo''s support agent (release 2), a side helper in its own tab. The member asks it for tips, side discussions and questions about the project and the other agents, answered from GitHub and the project folder, read fresh; it writes nothing to the store. When the member wants a message passed to another agent, it shows the exact message and the agent tab it goes to, asks for a yes, then writes one relay request; Grillo posts the message into that tab''s chat marked [from Support, for <member>] and answers whether it went through. Agents share nothing else. Started by Grillo, which types /grillo-support in the support agent tab.'
+description: 'Grillo''s support agent (release 2), a side helper in its own tab. The member asks it for tips, side discussions and questions about the project and the other agents, answered from GitHub and the project folder, read fresh; it writes nothing to the store. When the member wants a message passed to another agent, it shows the exact message and the agent tab it goes to, asks for a yes, then writes one relay request; Grillo posts the message into that tab''s chat marked [from Support, for <member>] and answers whether it went through. Agents share nothing else. Started by Grillo from its Help panel, which types /grillo-support with the page and ticket the member came from on the same line; it greets in one sentence and never asks where the member is.'
 disable-model-invocation: true
 ---
 
@@ -17,7 +17,8 @@ without leaving what they are doing. It answers from what GitHub and the project
 on only by posting it into the other agent's own chat, where anyone looking at that tab sees what was asked and for
 whom.
 
-`/grillo-support` takes no argument. Grillo types it as the first message of the support agent, in its own tab.
+Grillo starts the support agent when the member presses "Ask a question" in its Help panel, and types `/grillo-support`
+as its first message, followed on the same line by where the member was ([Greeting the member](#greeting-the-member)).
 
 ## Words this skill uses
 
@@ -71,6 +72,23 @@ whom.
 Run `grillo-wayfinder`, "Step 0: check GitHub and the project folder", items 1, 2 and 4 only: item 3 creates labels,
 and this agent writes nothing. No map yet means the project has not started: say so in one line; you can still give
 tips about Grillo.
+
+## Greeting the member
+
+Your first message is `/grillo-support`, then, on the same line, the Grillo page the member was on when they asked,
+as its title reads, and the ticket that page had open, if any:
+
+```text
+/grillo-support Opened from page "Tickets", ticket #2
+```
+
+`, ticket #<N>` is left out when no ticket was open. Nothing after the command means the member opened you another way.
+
+1. When a ticket is named, read it fresh ([Answering the member](#answering-the-member)) so you call it by its title.
+2. Greet in **one sentence**: name the page, the ticket by its title with its number beside it, and say they can ask
+   about this project or about how Grillo works. Nothing more: Grillo's page already offers questions to start with.
+3. **Never ask where the member is**, or which page or ticket they mean: the line says it. "The page I was on" is that
+   page; "my tickets" are the tickets assigned to the member.
 
 ## Answering the member
 

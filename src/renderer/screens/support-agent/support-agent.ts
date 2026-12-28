@@ -1,113 +1,175 @@
 /**
- * The Support tab's screen (PRD section 5 last paragraph, section 4.6 item 7; prototype `screen-support-agent-tab`):
- * opening Support the first time starts the support agent in the project folder with `/grillo-support`
- * (`resources/skills/README.md`, Commands) and opens the agent's own tab, where the member talks to it. A support
- * agent that already runs is opened instead, and one that stopped or failed is started again; a second one is never
- * started. Opened with `{ project: '<owner>/<repo>' }`,
- * or with nothing for the project opened last.
+ * The Support screen (prototype `screen-support-agent-tab`, states first-open and cannot-start; PRD section 4.6 item 7,
+ * as the decision record for the UX redesign changes it): "Ask a question" in Help opens it with where the member is
+ * (`{ project, page, ticket }`). It starts the support agent in the project folder with `/grillo-support` and one line
+ * saying where the member came from (`support-place.ts`), and opens the agent's own page, where the page panel
+ * (`support-page.ts`) shows that line, a greeting and four questions to start with.
+ *
+ * A support agent that runs in the member's project is opened instead, and a second one is never started there, however
+ * often Help asks; its page then leads back to where the member came from this time. Another project's support agent
+ * is left as it is. One that stopped or could not start counts as not running: it is taken off the list and a fresh one
+ * is started, which knows where the member is now. If the start fails, this page shows the agent page's error card with one button: "Open
+ * Settings" when the laptop check says Claude is signed out, "Start it again" otherwise. The title row keeps the two
+ * plain-text help pages within reach.
  */
 import './support-agent.css';
 import type { Store } from '../../../main/store/store';
 import { isRunning, type AgentId, type AgentInfo } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
-import { AGENT_SCREEN, noProjectLine } from '../../app/navigation';
-import type { ScreenParams } from '../../app/screens';
-import { button } from '../../theme/components';
+import { projectOfFolder } from '../../app/agents-row';
+import { AGENT_SCREEN, noProjectLine, SETTINGS_SCREEN, SETUP_CHECK_SCREEN } from '../../app/navigation';
+import type { ScreenParams, ShellContext } from '../../app/screens';
+import { button, errorCard, loadingLine } from '../../theme/components';
+import { copyButton } from '../../theme/copy-button';
+import { agentCaption } from '../agent-tab/caption';
+import { START_AGAIN } from '../agent-tab/agent-tabs';
+import { readHelpProjectFacts } from '../help/project-facts';
 import { el, messageOf, note } from '../own-time/view';
 import { projectFolder, projectToShow } from '../prd/data';
+import { helpButtons } from './support-page';
+import { placeFromHandOver, supportFirstMessage, supportPlaces, type SupportPlace } from './support-place';
 
-export const SUPPORT_COMMAND = '/grillo-support';
-/** The support agent's tab name, as the prototype's tab bar shows it. */
+export { SUPPORT_COMMAND } from './support-place';
+/** The support agent's name in the agents row and on its page, as the prototype shows it. */
 export const SUPPORT_TITLE = 'Support';
 export const NO_PROJECT = noProjectLine('to start the support agent in it');
-const TAGLINE = '· tips, side questions and messages to other agents';
+export const STARTING = 'Starting the support agent…';
+export const OPEN_SETTINGS = 'Open Settings';
+export const SIGNED_OUT_HAPPENED = 'The support agent could not start: Claude is signed out on this laptop.';
+export const SIGNED_OUT_ADVICE =
+  'Sign in again in Settings, then come back to Help. Your project and your answers are not affected. “How Grillo works” and “Words Grillo uses” need no agent and still open.';
+export const FAILED_HAPPENED = 'The support agent could not start.';
+export const FAILED_ADVICE =
+  'Nothing was changed. Start it again; if it still cannot start, Settings checks this laptop and your sign-ins. “How Grillo works” and “Words Grillo uses” need no agent and still open.';
 
 export interface SupportAgentDeps {
   store: Store;
   grillo: GrilloApi;
-  navigate(screenId: string, params?: ScreenParams): void;
+  /** The context the shell mounted the screen with: its navigation, its title row and Help. */
+  shell: Pick<ShellContext, 'navigate' | 'hasScreen' | 'back' | 'setPageTitle' | 'openHelp'>;
 }
 
-/** The start in flight, shared by every opening, so pressing Support twice never starts two agents. */
-let starting: Promise<AgentId> | undefined;
+type Opened = { agentId: AgentId } | { noProject: true };
 
-/** The listed support agent, running or not; a running one comes first. */
-async function listedSupportAgent(grillo: GrilloApi): Promise<{ id: AgentId; running: boolean } | undefined> {
-  const agents: unknown = await grillo.invoke('agents:list', undefined);
-  if (!Array.isArray(agents)) return undefined;
-  const support = (agents as Array<Partial<AgentInfo> | null>)
-    .filter((agent): agent is Partial<AgentInfo> & { id: AgentId } => agent?.kind === 'support' && typeof agent.id === 'string')
-    .map((agent) => ({ id: agent.id, running: isRunning(agent) }));
-  return support.find(({ running }) => running) ?? support[0];
-}
+/** The opening in flight, shared by every press, so pressing "Ask a question" twice never starts two agents. */
+let opening: Promise<Opened> | undefined;
 
-/** Shares one start between every opening; `start` begins it when none is in flight. */
-function startOnce(start: () => Promise<AgentId>): Promise<AgentId> {
-  starting ??= start().finally(() => {
-    starting = undefined;
+function openOnce(run: () => Promise<Opened>): Promise<Opened> {
+  opening ??= run().finally(() => {
+    opening = undefined;
   });
-  return starting;
+  return opening;
 }
 
-function startSupportAgent(grillo: GrilloApi, folder: string): Promise<AgentId> {
-  return startOnce(() => grillo.invoke('agents:start', { kind: 'support', folder, firstMessage: SUPPORT_COMMAND, title: SUPPORT_TITLE }));
+interface ListedSupportAgent {
+  id: AgentId;
+  running: boolean;
+  /** The project folder it runs in, which tells whose project it serves. */
+  folder: string | undefined;
 }
 
-/** A stopped or failed support agent is started again under its id, so a second one is never listed beside it. */
-function restartSupportAgent(grillo: GrilloApi, id: AgentId): Promise<AgentId> {
-  return startOnce(() => grillo.invoke('agents:restart', { id }).then(() => id));
+/** Every listed support agent, whether it runs; an answer of the wrong shape counts as none. */
+async function listedSupportAgents(grillo: GrilloApi): Promise<ListedSupportAgent[]> {
+  const agents: unknown = await grillo.invoke('agents:list', undefined);
+  if (!Array.isArray(agents)) return [];
+  return (agents as Array<Partial<AgentInfo> | null>)
+    .filter((agent): agent is Partial<AgentInfo> & { id: AgentId } => agent?.kind === 'support' && typeof agent.id === 'string')
+    .map((agent) => ({ id: agent.id, running: isRunning(agent), folder: agent.folder }));
 }
 
-/** The prototype's "Opened the Support tab" line, shown while the agent starts. */
-function startingLine(): HTMLElement {
-  return el('p', 'chat-event', [
-    'Opening the Support tab: Grillo starts the support agent with ',
-    el('code', '', [SUPPORT_COMMAND]),
-    '.',
-  ]);
+/** Adds the ticket's title and whether the project is closed to the agent's place, once the store says them. */
+function learnFacts(store: Store, project: string, agentId: AgentId, place: SupportPlace): void {
+  void readHelpProjectFacts(store, project, (facts) => {
+    const title = place.ticket === null ? undefined : facts.titles.get(place.ticket);
+    supportPlaces.learn(agentId, { ticketTitle: title ?? null, closed: facts.closed });
+  });
 }
 
-/** The support agent's card: the prototype's chat header, then the line or note that says where the start is. */
-function card(status: HTMLElement): HTMLElement {
-  const head = el('div', 'chat-head', [el('span', 'strong', ['Support agent']), el('span', 'small muted', [TAGLINE])]);
-  return el('div', 'card chat', [head, status]);
+/** True when the laptop check says Claude is installed and signed out; false when it says otherwise or cannot say. */
+async function claudeSignedOut(grillo: GrilloApi): Promise<boolean> {
+  try {
+    const { claude } = await grillo.invoke('tools:check', {});
+    return claude.installed && !claude.signedIn;
+  } catch {
+    return false;
+  }
 }
 
 export function mountSupportAgent(container: HTMLElement, params: ScreenParams, deps: SupportAgentDeps): () => void {
-  const { store, grillo, navigate } = deps;
+  const { store, grillo, shell } = deps;
+  const place: SupportPlace = { ...placeFromHandOver(params), ...(shell.back ? { back: shell.back } : {}) };
+  const firstMessage = supportFirstMessage(place);
   let disposed = false;
-  const status = el('div', 'msgs');
-  container.replaceChildren(el('div', 'support-agent', [card(status)]));
+  const status = el('div', 'stack');
+  container.replaceChildren(el('div', 'support-agent', [status]));
+  shell.setPageTitle?.({ sub: agentCaption({ kind: 'support' }), back: shell.back, actions: helpButtons(shell) });
 
-  function show(...messages: HTMLElement[]): void {
-    status.replaceChildren(...messages);
+  function show(...parts: HTMLElement[]): void {
+    status.replaceChildren(...parts);
   }
 
-  /** The listed support agent: a running one as it is, a stopped or failed one once started again; none when none is listed. */
-  async function supportAgentToOpen(): Promise<AgentId | undefined> {
-    const listed = await listedSupportAgent(grillo);
-    if (listed === undefined || listed.running) return listed?.id;
-    return restartSupportAgent(grillo, listed.id);
+  /**
+   * The support agent that runs in the member's project, or a fresh one started where the member is, once any stopped
+   * one of that project is off the list. Another project's support agents are left as they are.
+   */
+  async function supportAgent(): Promise<Opened> {
+    const listed = await listedSupportAgents(grillo);
+    const project = await projectToShow(store, params);
+    if (project === null) {
+      const running = listed.find((agent) => agent.running);
+      return running ? { agentId: running.id } : { noProject: true };
+    }
+    // Told from the agent's own folder, never by asking the store: opening the folder fetches from GitHub and refuses
+    // local changes, which must not stop a support agent that already runs.
+    const ofThisProject = listed.filter((agent) => agent.folder !== undefined && projectOfFolder(agent.folder) === project);
+    const running = ofThisProject.find((agent) => agent.running);
+    if (running) return { agentId: running.id };
+    for (const { id } of ofThisProject) {
+      await grillo.invoke('agents:stop', { id });
+      supportPlaces.forget(id);
+    }
+    const folder = await projectFolder(store, project);
+    const agentId = await grillo.invoke('agents:start', { kind: 'support', folder, firstMessage, title: SUPPORT_TITLE });
+    supportPlaces.set(agentId, place);
+    learnFacts(store, project, agentId, place);
+    return { agentId };
+  }
+
+  function openSettings(): void {
+    shell.navigate(shell.hasScreen?.(SETTINGS_SCREEN) === false ? SETUP_CHECK_SCREEN : SETTINGS_SCREEN);
+  }
+
+  async function failed(error: unknown): Promise<void> {
+    const signedOut = await claudeSignedOut(grillo);
+    if (disposed) return;
+    const details = `${messageOf(error)}\nStarted with: ${firstMessage}`;
+    const recovery = signedOut
+      ? button(OPEN_SETTINGS, { variant: 'primary', onClick: openSettings })
+      : button(START_AGAIN, { variant: 'primary', onClick: () => void open() });
+    show(
+      errorCard({
+        happened: signedOut ? SIGNED_OUT_HAPPENED : FAILED_HAPPENED,
+        advice: signedOut ? SIGNED_OUT_ADVICE : FAILED_ADVICE,
+        recovery,
+        technicalDetails: details,
+        copyDetails: copyButton('Copy', () => details).root,
+      }),
+    );
   }
 
   async function open(): Promise<void> {
-    show(startingLine());
+    show(loadingLine(STARTING));
     try {
-      let agentId = starting ? await starting : await supportAgentToOpen();
-      if (agentId === undefined) {
-        const project = await projectToShow(store, params);
-        if (disposed) return;
-        if (project === null) {
-          show(note(NO_PROJECT, 'warn'));
-          return;
-        }
-        agentId = await startSupportAgent(grillo, await projectFolder(store, project));
-      }
-      if (!disposed) navigate(AGENT_SCREEN, { agentId });
-    } catch (error) {
+      const opened = await openOnce(supportAgent);
       if (disposed) return;
-      const retry = button('Try again', { onClick: () => void open() });
-      show(note(`The support agent did not start: ${messageOf(error)}`, 'err'), el('div', 'row', [retry]));
+      if ('noProject' in opened) {
+        show(note(NO_PROJECT, 'warn'));
+        return;
+      }
+      supportPlaces.leadBack(opened.agentId, place.back);
+      shell.navigate(AGENT_SCREEN, { agentId: opened.agentId });
+    } catch (error) {
+      if (!disposed) await failed(error);
     }
   }
 
