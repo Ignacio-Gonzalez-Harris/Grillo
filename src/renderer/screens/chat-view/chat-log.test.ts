@@ -167,6 +167,54 @@ describe('chat log: every chat agent message from the moment Grillo starts, for 
     expect([...listeners.values()].every((set) => set.size === 0)).toBe(true);
   });
 
+  it('hands each message with the moment the window received it, the same moment on a later replay', () => {
+    const { grillo, send } = fakeGrillo();
+    let now = new Date(2026, 11, 27, 16, 20);
+    const log = createChatLog(grillo, () => now);
+    send('agent-chat:message', { id: 'a-1', message: { type: 'assistant', text: 'Sample yesterday' } });
+    now = new Date(2026, 11, 28, 9, 41);
+    send('agent-chat:message', { id: 'a-1', message: { type: 'assistant', text: 'Sample today' } });
+
+    const times: Date[] = [];
+    log.follow('a-1', { message: (_message, at) => times.push(at), raw: () => undefined });
+
+    expect(times).toEqual([new Date(2026, 11, 27, 16, 20), new Date(2026, 11, 28, 9, 41)]);
+  });
+
+  it("hands each change an agent reported once, in order with its messages, and nothing for an unchanged list, an undo or another agent's list", () => {
+    const { grillo, send } = fakeGrillo();
+    const log = createChatLog(grillo, () => new Date(2026, 11, 28, 9, 41));
+    const saved = {
+      kind: 'answer-recorded',
+      ticket: 12,
+      question: 'Q12.1',
+      source: null,
+      before: '',
+      after: 'A made-up answer.',
+      who: 'member-example',
+      at: '2026-12-28T09:40:00.000Z',
+    };
+    const opened = { ...saved, kind: 'ticket-opened', question: null, after: 'A made-up ticket' };
+    send('agent-chat:message', { id: 'a-1', message: { type: 'assistant', text: 'Before' } });
+    send('agent-changes:changed', { id: 'a-1', changes: [saved] });
+    send('agent-chat:message', { id: 'a-1', message: { type: 'assistant', text: 'Between' } });
+    send('agent-changes:changed', { id: 'a-1', changes: [saved, opened] });
+    send('agent-changes:changed', { id: 'a-1', changes: [saved, { ...opened, undone: true }] });
+    send('agent-changes:changed', { id: 'a-1', changes: [saved, opened, { kind: 'not a kind' }] });
+    send('agent-changes:changed', { id: 'a-other', changes: [saved] });
+    send('agent-changes:changed', { id: 'a-1', changes: null });
+
+    const seen: unknown[] = [];
+    log.follow('a-1', {
+      message: (message) => seen.push(message.type),
+      raw: () => undefined,
+      changes: (changes, at) => seen.push({ changes, at }),
+    });
+
+    const at = new Date(2026, 11, 28, 9, 41);
+    expect(seen).toEqual(['assistant', { changes: [saved], at }, 'assistant', { changes: [opened], at }]);
+  });
+
   it('stops handing an agent its messages once its view stops following', () => {
     const { grillo, send } = fakeGrillo();
     const view = follow(createChatLog(grillo), 'a-1');

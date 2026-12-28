@@ -26,6 +26,7 @@ import { agentTitle, type AgentKind, type AgentRuntimeChoice } from '../../../sh
 import { registerScreens, type ScreenModule } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
 import { FakeTerminalView } from '../../components/terminal/fake-terminal-view';
+import { firstMessage } from '../generic-agent/material';
 import { CLOSE_AGENT, createAgentTabs, START_AGAIN, STOPPED_HAPPENED, type AgentTabs } from '../agent-tab/agent-tabs';
 import { registerTabPanels } from '../agent-tab/tab-panels';
 import { terminalPanel } from '../agent-tab/terminal-panel';
@@ -143,7 +144,7 @@ async function app(choice: AgentRuntimeChoice = 'chat') {
   const box = () => chat().querySelector<HTMLTextAreaElement>('.msgbox textarea') as HTMLTextAreaElement;
   const sendButton = () => chat().querySelector<HTMLButtonElement>('.msgbox button') as HTMLButtonElement;
   const buttonNamed = (name: string) =>
-    [...chat().querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.startsWith(name)) as HTMLButtonElement;
+    [...chat().querySelectorAll<HTMLButtonElement>('button')].find((button) => withoutNumber(button.textContent ?? '').startsWith(name)) as HTMLButtonElement;
   return {
     ipc,
     grillo,
@@ -208,6 +209,8 @@ function endTurn(process: FakeChatProcess): void {
 
 let shell: Shell | undefined;
 const hintOf =(chat: HTMLElement) => chat.querySelector<HTMLElement>('.chat-hint');
+/** A button's words without the number an answer option starts with: "2. Blue" reads "Blue". */
+const withoutNumber = (words: string) => words.replace(/^\d+\. /, '');
 
 afterEach(() => {
   shell?.dispose();
@@ -348,7 +351,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
         response: { behavior: 'allow', updatedInput: { ...QUESTION_INPUT, answers: { 'Which colour?': 'Blue' } } },
       },
     });
-    expect(option.getAttribute('aria-pressed')).toBe('true');
+    expect(option.getAttribute('aria-checked')).toBe('true');
     expect(view.buttonNamed('Red').disabled).toBe(true);
   });
 
@@ -504,7 +507,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     const { id, process } = await view.startAgent('generic', 'Sample customer email');
     process.emit(line);
     await flush();
-    const labels = () => [...view.chat().querySelectorAll('.msgs button')].map((button) => button.textContent ?? '');
+    const labels = () => [...view.chat().querySelectorAll('.msgs button')].map((button) => withoutNumber(button.textContent ?? ''));
     expect(buttons.every((name) => labels().some((label) => label.startsWith(name)))).toBe(true);
 
     process.emit(recorded.cancelRequest(requestId));
@@ -1057,5 +1060,260 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(view.content().querySelector('.chat-view')).toBeNull();
     expect(view.content().querySelector('.agent-terminal')).not.toBeNull();
     expect(view.ptys).toHaveLength(1);
+  });
+});
+
+/** A key pressed on `target`, as the keyboard sends it; `repeat` while the key is held down. */
+function press(target: Element, key: string, repeat = false): void {
+  target.dispatchEvent(new KeyboardEvent('keydown', { key, repeat, bubbles: true, cancelable: true }));
+}
+
+/** The answers Grillo wrote to Claude Code's questions and permission prompts. */
+function answersWritten(process: FakeChatProcess): unknown[] {
+  return process.writtenEvents.filter((event) => (event as { type: string }).type === 'control_response');
+}
+
+/** The messages Grillo wrote into the agent after its start, as their text. */
+function messagesWritten(process: FakeChatProcess): unknown[] {
+  return process.writtenEvents
+    .slice(1)
+    .filter((event) => (event as { type: string }).type === 'user')
+    .map((event) => (event as { message: { content: unknown } }).message.content);
+}
+
+const SAVED_ANSWER = {
+  kind: 'answer-recorded',
+  ticket: 4,
+  question: 'Q4.1',
+  source: null,
+  before: '',
+  after: 'A made-up saved answer.',
+  who: 'member-example',
+  at: '2026-12-28T09:40:00.000Z',
+} as const;
+
+describe('chat view: messages read like a conversation, and answers are a numbered single-choice list (issue #349)', () => {
+  it('draws a single question as one numbered radio group named by the question, ending with "Something else"; the arrow keys only move', async () => {
+    const view = await app();
+    const { process } = await view.startAgent('generic', 'Sample customer email');
+    process.emit(recorded.questionRequest);
+    const group = view.chat().querySelector<HTMLElement>('.msgs [role="radiogroup"]') as HTMLElement;
+    const options = [...group.querySelectorAll<HTMLButtonElement>('button.opt')];
+
+    options[0].focus();
+    press(options[0], 'ArrowDown');
+    const afterDown = document.activeElement;
+    press(options[1], 'ArrowUp');
+    press(options[0], 'ArrowUp');
+    await flush();
+
+    expect(document.getElementById(group.getAttribute('aria-labelledby') ?? '')?.textContent).toBe('Which colour?');
+    expect(options.map((option) => [option.getAttribute('role'), option.querySelector('.strong')?.textContent])).toEqual([
+      ['radio', '1. Red'],
+      ['radio', '2. Blue'],
+      ['radio', '3. Something else'],
+    ]);
+    expect(afterDown).toBe(options[1]);
+    expect(document.activeElement).toBe(options[2]);
+    expect(options.map((option) => option.tabIndex)).toEqual([-1, -1, 0]);
+    expect(answersWritten(process)).toEqual([]);
+    expect(group.nextElementSibling?.textContent).toBe('Press an option to answer, or press its number.');
+  });
+
+  it.each([
+    ['its number key', (options: HTMLButtonElement[]) => press(options[0], '2')],
+    ['Enter on it', (options: HTMLButtonElement[]) => press(options[1], 'Enter')],
+    ['the mouse', (options: HTMLButtonElement[]) => options[1].click()],
+  ])('picks an option with %s and sends exactly its label once, however often it is pressed or the key held', async (_how, pick) => {
+    const view = await app();
+    const { process } = await view.startAgent('generic', 'Sample customer email');
+    process.emit(recorded.questionRequest);
+    const options = [...view.chat().querySelectorAll<HTMLButtonElement>('.msgs [role="radio"]')];
+    options[1].focus();
+
+    press(options[1], 'Enter', true);
+    press(options[1], '2', true);
+    pick(options);
+    pick(options);
+    press(options[1], '2', true);
+    options[1].click();
+    await flush();
+    options[1].click();
+    press(options[0], '1');
+    await flush();
+
+    expect(answersWritten(process)).toEqual([
+      {
+        type: 'control_response',
+        response: {
+          subtype: 'success',
+          request_id: QUESTION_REQUEST_ID,
+          response: { behavior: 'allow', updatedInput: { ...QUESTION_INPUT, answers: { 'Which colour?': 'Blue' } } },
+        },
+      },
+    ]);
+    // Answered: every option is off, and only the chosen one is checked for screen readers.
+    expect(options.map((option) => [option.disabled, option.getAttribute('aria-checked')])).toEqual([
+      [true, 'false'],
+      [true, 'true'],
+      [true, 'false'],
+    ]);
+    // No change was reported, so there is no green note.
+    expect(view.chat().querySelector('.msgs .note.ok')).toBeNull();
+  });
+
+  it('keeps the options off while a typed "Something else" answer is on its way, so the question is answered once', async () => {
+    const view = await app();
+    const { process } = await view.startAgent('generic', 'Sample customer email');
+    process.emit(recorded.questionRequest);
+
+    view.buttonNamed('Something else').click();
+    view.box().value = 'A sample shade of green';
+    view.sendButton().click();
+    view.buttonNamed('Red').click();
+    await flush();
+
+    expect(answersWritten(process)).toHaveLength(1);
+    expect(view.buttonNamed('Something else').getAttribute('aria-checked')).toBe('true');
+    expect(view.buttonNamed('Red').getAttribute('aria-checked')).toBe('false');
+  });
+
+  it("says who wrote each bubble and when it came, and puts a day line above each day's first message", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 27, 16, 20));
+    const view = await app();
+    const { process } = await view.startAgent('generic', 'Sample customer email');
+    process.emit(recorded.assistantText('Sample from yesterday.'));
+    vi.setSystemTime(new Date(2026, 11, 28, 9, 41));
+    process.emit(recorded.assistantText('Sample from today.'));
+    endTurn(process);
+    view.box().value = 'A sample reply.';
+    view.sendButton().click();
+    await flush();
+
+    const conversation = [...(view.chat().querySelectorAll('.msgs > .day, .msgs > .bubble') ?? [])].map((node) =>
+      node.classList.contains('day') ? node.textContent : node.querySelector('.who')?.textContent,
+    );
+    expect(conversation).toEqual(['Yesterday', 'Agent16:20', 'Today', 'Agent09:41', 'You09:41']);
+  });
+
+  it('shows a reported "answer recorded" change as the green note, and "Change this answer" sends exactly one message', async () => {
+    const view = await app();
+    const { id, process } = await view.startAgent('grilling', 'Sample ticket 4');
+    const opened = { ...SAVED_ANSWER, kind: 'ticket-opened' as const, question: null, after: 'A made-up ticket' };
+
+    view.ipc.send('agent-changes:changed', { id, changes: [opened, SAVED_ANSWER] });
+    view.ipc.send('agent-changes:changed', { id, changes: [opened, SAVED_ANSWER] });
+    await flush();
+    const reopen = view.buttonNamed('Change this answer');
+    reopen.click();
+    reopen.click();
+    await flush();
+    reopen.click();
+    await flush();
+
+    const notes = [...view.chat().querySelectorAll('.msgs .note.ok')];
+    expect(notes.map((note) => [note.getAttribute('role'), note.querySelector('.fill')?.textContent])).toEqual([
+      ['status', 'Saved your answer to question 1: “A made-up saved answer.”'],
+    ]);
+    expect(messagesWritten(process)).toEqual(['Please open question Q4.1 again: I want to change my answer.']);
+    expect(reopen.disabled).toBe(true);
+  });
+
+  it("keeps an agent's bold text, lists and line breaks, and shows script tags, raw HTML and a link to a file as harmless text", async () => {
+    const view = await app();
+    const { process } = await view.startAgent('generic', 'Sample customer email');
+
+    process.emit(
+      recorded.assistantText(
+        [
+          '**Sample bold** words',
+          '',
+          '- first sample',
+          '- second sample',
+          '',
+          'Line one',
+          'Line two',
+          '',
+          '<script>window.sampleHacked = true</script>',
+          '',
+          'An <img src="x" onerror="window.sampleHacked = true"> image, [a file](file:///C:/made-up/secret.txt) and [the web](https://example.com/sample).',
+        ].join('\n'),
+      ),
+    );
+
+    const text = view.chat().querySelector('.msgs .bubble .chat-md') as HTMLElement;
+    expect(text.querySelector('script, img, iframe, [onerror]')).toBeNull();
+    expect([...text.querySelectorAll('a')].map((link) => link.getAttribute('href'))).toEqual(['https://example.com/sample']);
+    expect(text.textContent).toContain('<script>window.sampleHacked = true</script>');
+    expect(text.textContent).toContain('<img src="x" onerror="window.sampleHacked = true">');
+    expect(text.textContent).toContain('a file');
+    expect(text.querySelector('strong')?.textContent).toBe('Sample bold');
+    expect([...text.querySelectorAll('li')].map((item) => item.textContent)).toEqual(['first sample', 'second sample']);
+    expect(text.textContent).toContain('Line one\nLine two');
+    expect((window as { sampleHacked?: boolean }).sampleHacked).toBeUndefined();
+  });
+
+  it('folds a message of more than ten lines behind "Show all N lines", which opens in place', async () => {
+    const view = await app();
+    await view.startAgent('generic', 'Sample customer email');
+    const pasted = Array.from({ length: 11 }, (_, line) => `Sample pasted line ${line + 1}`).join('\n');
+
+    view.box().value = pasted;
+    view.sendButton().click();
+    await flush();
+    const mine = view.chat().querySelector('.msgs .bubble.me') as HTMLElement;
+    const fold = mine.querySelector('details') as HTMLDetailsElement;
+    const shown = () => [...mine.querySelectorAll<HTMLElement>(':scope > .chat-text')].filter((line) => !line.hidden).map((line) => line.textContent);
+    const closed = { open: fold.open, summary: fold.querySelector('summary')?.textContent, shown: shown() };
+    fold.open = true;
+    fold.dispatchEvent(new Event('toggle'));
+
+    expect(closed).toEqual({ open: false, summary: 'Show all 11 lines', shown: ['Sample pasted line 1'] });
+    expect(shown()).toEqual([]);
+    expect(fold.querySelector('.chat-text')?.textContent).toBe(pasted);
+  });
+
+  it('shows the Add material block as the material handed in, folded past ten lines, and keeps the command in the technical log', async () => {
+    const view = await app();
+    const email = Array.from({ length: 11 }, (_, line) => `Sample email line ${line + 1}`).join('\n');
+    const block = firstMessage({ kind: 'email', text: email, who: 'Ada Example', when: '21 Oct 2026', how: 'sent to me by email' }, 'member-example');
+
+    await view.startAgent('generic', 'Sample customer email', block);
+
+    const bubbles = [...view.chat().querySelectorAll<HTMLElement>('.msgs .bubble')];
+    expect(bubbles).toHaveLength(1);
+    expect(bubbles[0].classList.contains('me')).toBe(true);
+    expect(bubbles[0].querySelector(':scope > .chat-text')?.textContent).toBe(
+      'An email or message from Ada Example, of 21 Oct 2026. How it arrived: sent to me by email.',
+    );
+    expect(bubbles[0].querySelector('details summary')?.textContent).toBe('Show the email (11 lines)');
+    expect(bubbles[0].querySelector('details .chat-text')?.textContent).toBe(email);
+    expect(bubbles[0].textContent).not.toContain('/grillo-generic');
+    expect(view.chat().querySelector('.tech-text .raw-line')?.textContent).toBe(
+      JSON.stringify({ type: 'user', message: { role: 'user', content: block } }),
+    );
+  });
+
+  it('shows a working bubble with a spinner while a step runs, then the steps taken as one plain line before what follows', async () => {
+    const view = await app();
+    const { process } = await view.startAgent('generic', 'Sample customer email');
+
+    process.emit(recorded.init, recorded.toolUse('t-1', 'Read', { file_path: 'sample.md' }), recorded.toolUse('t-2', 'Read', { file_path: 'other.md' }));
+    await flush();
+    const msgs = view.chat().querySelector('.msgs') as HTMLElement;
+    const working = msgs.lastElementChild;
+    const whileWorking = { words: working?.textContent, spinner: working?.querySelector('.spinner[aria-hidden="true"]') !== null };
+    process.emit(recorded.assistantText('Sample finding.'), recorded.result('Sample turn end'));
+    await flush();
+
+    expect(working?.classList.contains('working-bubble')).toBe(true);
+    expect(whileWorking).toEqual({ words: 'AgentWorking… Reading the tickets and files of this project.', spinner: true });
+    expect(msgs.querySelector('.working-bubble')).toBeNull();
+    expect([...msgs.children].map((node) => node.textContent)).toEqual([
+      'Today',
+      'Steps: reading the tickets and files of this project (2).',
+      expect.stringContaining('Sample finding.'),
+    ]);
   });
 });

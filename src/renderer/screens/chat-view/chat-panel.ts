@@ -11,7 +11,15 @@
  * them and the meeting's "Use it" sends them (the session holds them in main and sends them as one message).
  */
 import './chat-view.css';
-import { readRelayMark, type ChatActionResult, type ChatAnswer, type ChatMessage, type ChatQuestionItem } from '../../../shared/agent-chat';
+import {
+  readRelayMark,
+  type ChatActionResult,
+  type ChatAnswer,
+  type ChatMessage,
+  type ChatQuestionItem,
+  type PermissionReach,
+} from '../../../shared/agent-chat';
+import type { AgentChange } from '../../../shared/agent-changes';
 import type { AgentAsks, AgentInfo, AgentState } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import { createSessionClient } from '../../../shared/session-ipc';
@@ -24,8 +32,28 @@ import { openMenu, popoverHost } from '../../theme/overlays';
 import { terminalPanel } from '../agent-tab/terminal-panel';
 import type { MountedPanel, TabPanel, TabPanelContext } from '../agent-tab/tab-panels';
 import { el } from '../own-time/view';
+import { renderPrdMarkdown } from '../prd/render';
 import { followChatCards, sendLabelOf } from './chat-cards';
 import { appChatLog, MAX_RAW_LINES, type ChatLog } from './chat-log';
+import {
+  ANSWER_HINT,
+  CHANGE_THIS_ANSWER,
+  dayLine,
+  filingFoldLine,
+  filingSummary,
+  foldLine,
+  folds,
+  isSavedAnswer,
+  readFilingBlock,
+  reopenMessage,
+  sameDay,
+  savedNote,
+  SOMETHING_ELSE,
+  SOMETHING_ELSE_HINT,
+  stepsLine,
+  timeOfDay,
+  type FilingBlock,
+} from './conversation';
 
 /** Above the built-in terminal (priority 0), so every chat agent's tab shows the chat view. */
 export const CHAT_VIEW_PRIORITY = 10;
@@ -51,9 +79,13 @@ export const WAITS_FOR_MESSAGE = 'It waits for your message: write it below.';
 /** The support agent's kind in words (prototype screen-support-agent-tab). */
 const SUPPORT = 'Support';
 const OWN_ANSWER_PLACEHOLDER = 'Type your own answer, then Send…';
-const SOMETHING_ELSE = 'Something else';
-const SOMETHING_ELSE_HINT = 'Type your own answer in the message box.';
 const MEMBER = 'You';
+/** The working bubble's words while no step says what it does. */
+const WORKING = 'Working…';
+/** The keys that move between a question's options: focus only, never an answer. */
+const OPTION_MOVES: Readonly<Record<string, number>> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
+/** The number keys that pick an option, one to nine. */
+const OPTION_NUMBER = /^[1-9]$/;
 const QUESTION_WITHDRAWN = 'The agent withdrew this question.';
 const PERMISSION_WITHDRAWN = 'The agent withdrew this request.';
 /** The separator of several picks for one question, as Claude Code's own question prompt joins them. */
@@ -113,6 +145,37 @@ async function act(call: () => Promise<ChatActionResult>): Promise<ChatActionRes
   } catch (error) {
     return { ok: false, reason: messageOf(error) };
   }
+}
+
+/**
+ * The keys of one question's options (prototype screen-chat-view, state own-time): one option takes Tab at a time, the
+ * arrow keys move focus between them and never answer, Enter or an option's number picks it. A held key picks once.
+ */
+function chooseByKeys(group: HTMLElement, choices: HTMLButtonElement[]): void {
+  const tabTo = (chosen: HTMLButtonElement) =>
+    choices.forEach((choice) => {
+      choice.tabIndex = choice === chosen ? 0 : -1;
+    });
+  tabTo(choices[0]);
+  group.addEventListener('focusin', (event) => {
+    if (choices.includes(event.target as HTMLButtonElement)) tabTo(event.target as HTMLButtonElement);
+  });
+  group.addEventListener('keydown', (event) => {
+    const at = choices.indexOf(event.target as HTMLButtonElement);
+    if (at === -1 || event.ctrlKey || event.metaKey || event.altKey) return;
+    const move = OPTION_MOVES[event.key];
+    if (move !== undefined) {
+      event.preventDefault();
+      choices[(at + move + choices.length) % choices.length].focus();
+      return;
+    }
+    const picked = event.key === 'Enter' ? choices[at] : OPTION_NUMBER.test(event.key) ? choices[Number(event.key) - 1] : undefined;
+    if (picked === undefined) return;
+    event.preventDefault();
+    if (event.repeat || picked.disabled) return;
+    picked.focus();
+    picked.click();
+  });
 }
 
 function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelContext, log: ChatLog): MountedPanel {
@@ -218,6 +281,28 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
     typeBox.setWorking(stepRuns);
     // While the held words' Use it is the main action, Send is not.
     send.classList.toggle('primary', !stepRuns && hint.hidden === true);
+    drawWorking(stepRuns);
+  }
+
+  // The working bubble (prototype screen-chat-view, state working): the last thing in the conversation while a step
+  // runs, saying what the step does. The head already reads it out, so the bubble is not a second status.
+  const workingWords = el('span', '');
+  const workingBubble = el('div', 'working-bubble', [
+    el('p', 'who', [name]),
+    el('p', 'loading-line', [el('span', 'spinner'), workingWords]),
+  ]);
+  workingBubble.querySelector('.spinner')?.setAttribute('aria-hidden', 'true');
+
+  function drawWorking(stepRuns: boolean): void {
+    if (!stepRuns) {
+      workingBubble.remove();
+      return;
+    }
+    workingWords.textContent = stepSentence === undefined ? WORKING : `${WORKING} ${stepSentence}`;
+    if (workingBubble.parentNode !== msgs) {
+      msgs.append(workingBubble);
+      msgs.scrollTop = msgs.scrollHeight;
+    }
   }
 
   function draw(): void {
@@ -255,19 +340,130 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
   );
   draw();
 
+  /** Adds to the end of the conversation, above the working bubble. */
   function show(node: HTMLElement): void {
-    msgs.append(node);
+    msgs.insertBefore(node, workingBubble.parentNode === msgs ? workingBubble : null);
     msgs.scrollTop = msgs.scrollHeight;
   }
 
-  function bubble(who: Array<Node | string>, body: Array<Node | string>, mine = false): HTMLElement {
-    return el('div', mine ? 'bubble me' : 'bubble', [el('p', 'who', who), ...body]);
+  /** The day lines drawn, each with the moment it stands for, so their words can be read again on another day. */
+  const dayLines: Array<{ line: HTMLElement; at: Date }> = [];
+  let lastShownAt: Date | undefined;
+
+  /** Words every day line as read now: a line drawn yesterday as "Today" reads "Yesterday". */
+  function wordDayLines(): void {
+    const now = new Date();
+    dayLines.forEach(({ line, at }) => {
+      line.textContent = dayLine(at, now);
+    });
+  }
+
+  function markDay(at: Date): void {
+    if (lastShownAt !== undefined && sameDay(lastShownAt, at)) return;
+    lastShownAt = at;
+    const line = el('p', 'chat-event day');
+    dayLines.push({ line, at });
+    wordDayLines();
+    show(line);
+  }
+
+  /** The steps the agent took since the last thing shown, by kind, and when the last one came. */
+  const steps = new Map<PermissionReach, number>();
+  let lastStepAt = new Date();
+
+  function countStep(message: Extract<ChatMessage, { type: 'working' }>, at: Date): void {
+    if (message.step === undefined) return;
+    steps.set(message.step, (steps.get(message.step) ?? 0) + 1);
+    lastStepAt = at;
+  }
+
+  /** The one plain line for the steps taken since the last message, once something follows them. */
+  function showSteps(): void {
+    if (steps.size === 0) return;
+    const line = el('p', 'chat-event', [stepsLine(steps)]);
+    steps.clear();
+    markDay(lastStepAt);
+    show(line);
+  }
+
+  /** Shows what came at `at`: after the steps taken before it, under the line of its day. */
+  function showAt(node: HTMLElement, at: Date): void {
+    showSteps();
+    markDay(at);
+    show(node);
+  }
+
+  function timeOf(at: Date): HTMLElement {
+    const time = el('time', '', [timeOfDay(at)]);
+    time.dateTime = at.toISOString();
+    return time;
+  }
+
+  function bubble(who: Array<Node | string>, body: Array<Node | string>, at: Date, mine = false): HTMLElement {
+    return el('div', mine ? 'bubble me' : 'bubble', [el('p', 'who', [...who, timeOf(at)]), ...body]);
   }
 
   const text = (value: string) => el('p', 'chat-text', [value]);
 
+  /**
+   * What the agent wrote, with its lists, bold text and line breaks, drawn by the PRD page's renderer under its rule:
+   * raw HTML shows as text, and a link keeps its target only for the web, mail or a place in the page.
+   */
+  function agentText(value: string): HTMLElement {
+    const body = el('div', 'chat-md');
+    body.innerHTML = renderPrdMarkdown(value);
+    return body;
+  }
+
+  /** A text folded behind one line, opened in place. */
+  function folded(line: string, value: string): HTMLDetailsElement {
+    return el('details', 'fold', [el('summary', '', [line]), text(value)]);
+  }
+
+  /** A person's message: as it is, or, past ten lines, its first line with the whole message folded under it. */
+  function personText(value: string): HTMLElement[] {
+    if (!folds(value)) return [text(value)];
+    const firstLine = text(value.split(/\r?\n/, 1)[0]);
+    const whole = folded(foldLine(value), value);
+    whole.addEventListener('toggle', () => {
+      firstLine.hidden = whole.open;
+    });
+    return [firstLine, whole];
+  }
+
+  /** The Add material form's block the agent was started with, as the member handed it in. */
+  function filingBubble(block: FilingBlock, at: Date): HTMLElement {
+    const material = folds(block.text) ? folded(filingFoldLine(block), block.text) : text(block.text);
+    return bubble([MEMBER], [text(filingSummary(block)), material], at, true);
+  }
+
+  /** The green note for an answer the agent reported it saved, with "Change this answer" when it named the question. */
+  function savedAnswerNote(change: AgentChange): HTMLElement {
+    const note = el('div', 'note ok row', [el('span', 'fill', [savedNote(change)])]);
+    note.setAttribute('role', 'status');
+    const message = reopenMessage(change);
+    if (message === undefined) return note;
+    const reopen = button(CHANGE_THIS_ANSWER, {
+      small: true,
+      onClick: () => {
+        // One press sends one message: the button stays off while it is on its way and once it went.
+        if (reopen.disabled) return;
+        reopen.disabled = true;
+        void act(() => grillo.invoke('agent-chat:send', { id: agent.id, text: message })).then((result) => {
+          if (result.ok) return;
+          reopen.disabled = false;
+          show(errorNote(`Not sent: ${result.reason}`));
+        });
+      },
+    });
+    note.append(reopen);
+    return note;
+  }
+
   // A question answered with "Something else": the next Send is its answer.
-  let ownAnswer: { id: string; done(): void; failed(reason: string): void } | undefined;
+  let ownAnswer: { id: string; sending(): void; done(): void; failed(reason: string): void; dropped(): void } | undefined;
+  /** The questions drawn so far, so each question's text has an id of its own to name its options by. */
+  let questionCount = 0;
   /** How to take away the buttons of each question and permission shown, should Claude Code withdraw it. */
   const withdrawals = new Map<string, () => void>();
   /** Why Claude Code ended, when it ended badly: the tab says it once the chat has gone. */
@@ -277,45 +473,63 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
   /** A plain line in the chat: until the chat frame and its cards draw them, what the agent's state means. */
   const plainNote = (words: string) => el('p', 'note small chat-text', [words]);
 
+  /** The "Something else" of question `id` no longer waits for the next message: its mark goes, and the box's hint. */
   function forgetOwnAnswer(id: string): void {
     if (ownAnswer?.id !== id) return;
+    ownAnswer.dropped();
     ownAnswer = undefined;
     input.placeholder = BOX_PLACEHOLDER;
   }
 
-  function questionBubble(id: string, questions: ChatQuestionItem[]): HTMLElement {
+  /**
+   * A clickable-options question (prototype screen-chat-view, state own-time): each question is a numbered list, one
+   * radio group named by the question (a group of check boxes when it takes several picks). A single question is
+   * answered by one pick, and ends with "Something else", whose answer is the next message; a prompt with several
+   * questions, or one that takes several picks, is sent with "Send answers" once each has a pick. An answer goes once:
+   * while it is on its way and once it went, every option is off, and the chosen one stays checked.
+   */
+  function questionBubble(id: string, questions: ChatQuestionItem[], at: Date): HTMLElement {
     const oneClick = questions.length === 1 && !questions[0].multiSelect;
-    const picks = new Map<string, string[]>(questions.map(({ question }) => [question, []]));
+    /** What is picked for each question, by its place in the prompt: the button and the agent's own label. */
+    const picks: Array<Array<{ option: HTMLButtonElement; label: string }>> = questions.map(() => []);
     const optionButtons: HTMLButtonElement[] = [];
     const problem = el('div', '');
+    /** An answer is on its way or went: a second press, or a held key, sends nothing more. Only a refusal clears it. */
+    let answering = false;
+    questionCount += 1;
 
-    const finish = (chosen: HTMLButtonElement[]) => {
+    const everyQuestionPicked = () => picks.every((picked) => picked.length > 0);
+    const check = (chosen: readonly HTMLButtonElement[]) =>
+      optionButtons.forEach((option) => option.setAttribute('aria-checked', String(chosen.includes(option))));
+    const lock = (locked: boolean) => {
       optionButtons.forEach((option) => {
-        option.disabled = true;
+        option.disabled = locked;
       });
-      chosen.forEach((option) => option.setAttribute('aria-pressed', 'true'));
-      sendAnswers.disabled = true;
+      sendAnswers.disabled = locked || !everyQuestionPicked();
+    };
+    const finish = (chosen: HTMLButtonElement[]) => {
+      lock(true);
       forgetOwnAnswer(id);
+      check(chosen);
     };
     const fail = (reason: string) => problem.replaceChildren(errorNote(`The answer was not sent: ${reason}`));
 
-    const everyQuestionPicked = () => [...picks.values()].every((labels) => labels.length > 0);
-
+    /** Sends exactly the agent's own answer through the agent chat's answer path, once. */
     async function answer(option: ChatAnswer, chosen: HTMLButtonElement[]): Promise<void> {
-      optionButtons.forEach((each) => {
-        each.disabled = true;
-      });
-      sendAnswers.disabled = true;
+      if (answering) return;
+      answering = true;
+      const focusWasHere = optionButtons.includes(document.activeElement as HTMLButtonElement);
+      lock(true);
       const result = await act(() => grillo.invoke('agent-chat:answer', { id, option }));
       if (result.ok) {
         finish(chosen);
+        if (focusWasHere) input.focus();
         return;
       }
-      optionButtons.forEach((each) => {
-        each.disabled = false;
-      });
-      sendAnswers.disabled = !everyQuestionPicked();
+      answering = false;
+      lock(false);
       fail(result.reason);
+      if (focusWasHere) chosen[0]?.focus();
     }
 
     const sendAnswers = button('Send answers', {
@@ -323,67 +537,85 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
       variant: 'primary',
       disabled: true,
       onClick: () => {
-        const joined = Object.fromEntries([...picks].map(([question, labels]) => [question, labels.join(PICK_SEPARATOR)]));
+        const joined = Object.fromEntries(
+          questions.map(({ question }, part) => [question, picks[part].map(({ label }) => label).join(PICK_SEPARATOR)]),
+        );
         const option: ChatAnswer = questions.length === 1 ? joined[questions[0].question] : joined;
-        void answer(option, optionButtons.filter((each) => each.getAttribute('aria-pressed') === 'true'));
+        void answer(option, picks.flatMap((picked) => picked.map(({ option: chosen }) => chosen)));
       },
     });
 
-    function optionButton(label: string, description: string, onClick: (self: HTMLButtonElement) => void) {
-      const option = el('button', 'opt', [el('span', 'strong', [label]), el('span', 'small', [description])]);
+    function optionButton(number: number, label: string, description: string, role: 'radio' | 'checkbox') {
+      const option = el('button', 'opt', [el('span', 'strong', [`${number}. ${label}`]), el('span', 'small', [description])]);
       option.type = 'button';
-      option.setAttribute('aria-pressed', 'false');
-      option.addEventListener('click', () => onClick(option));
+      option.setAttribute('role', role);
+      option.setAttribute('aria-checked', 'false');
       optionButtons.push(option);
       return option;
     }
 
-    const blocks = questions.flatMap(({ question, options, multiSelect }) => {
-      const choices = options.map(({ label, description }) =>
-        optionButton(label, description, (self) => {
-          if (oneClick) {
-            void answer(label, [self]);
-            return;
-          }
-          const picked = picks.get(question) ?? [];
-          const siblings = optionButtons.filter((each) => each.dataset['question'] === question);
-          const next = picked.includes(label)
-            ? picked.filter((each) => each !== label)
-            : multiSelect
-              ? [...picked, label]
-              : [label];
-          picks.set(question, next);
-          siblings.forEach((each) => each.setAttribute('aria-pressed', String(next.includes(each.dataset['label'] ?? ''))));
-          sendAnswers.disabled = !everyQuestionPicked();
-        }),
+    /** A pick in a prompt sent with "Send answers": one per question, or any number when it takes several. */
+    function pick(part: number, multiSelect: boolean, option: HTMLButtonElement, label: string, choices: HTMLButtonElement[]) {
+      const picked = picks[part];
+      const others = picked.filter((each) => each.option !== option);
+      if (!multiSelect) picks[part] = [{ option, label }];
+      else picks[part] = others.length < picked.length ? others : [...picked, { option, label }];
+      choices.forEach((each) => each.setAttribute('aria-checked', String(picks[part].some((chosen) => chosen.option === each))));
+      sendAnswers.disabled = !everyQuestionPicked();
+    }
+
+    const blocks = questions.flatMap(({ question, options, multiSelect }, part) => {
+      const choices = options.map(({ label, description }, place) =>
+        optionButton(place + 1, label, description, multiSelect ? 'checkbox' : 'radio'),
       );
-      choices.forEach((choice, at) => {
-        choice.dataset['question'] = question;
-        choice.dataset['label'] = options[at].label;
+      choices.forEach((option, place) => {
+        const { label } = options[place];
+        option.addEventListener('click', () => (oneClick ? void answer(label, [option]) : pick(part, multiSelect, option, label, choices)));
       });
       if (oneClick) {
-        choices.push(
-          optionButton(SOMETHING_ELSE, SOMETHING_ELSE_HINT, (self) => {
-            ownAnswer = { id, done: () => finish([self]), failed: fail };
-            input.placeholder = OWN_ANSWER_PLACEHOLDER;
-            input.focus();
-          }),
-        );
+        const own = optionButton(choices.length + 1, SOMETHING_ELSE, SOMETHING_ELSE_HINT, 'radio');
+        own.addEventListener('click', () => {
+          if (ownAnswer !== undefined && ownAnswer.id !== id) forgetOwnAnswer(ownAnswer.id);
+          check([own]);
+          ownAnswer = {
+            id,
+            sending: () => {
+              answering = true;
+              lock(true);
+            },
+            done: () => finish([own]),
+            failed: (reason) => {
+              answering = false;
+              lock(false);
+              fail(reason);
+            },
+            dropped: () => check([]),
+          };
+          input.placeholder = OWN_ANSWER_PLACEHOLDER;
+          input.focus();
+        });
+        choices.push(own);
       }
-      return [text(question), el('div', 'options', choices)];
+      const named = el('p', 'chat-text strong', [question]);
+      named.id = `chat-question-${mountCount}-${questionCount}-${part}`;
+      const group = el('div', 'options', choices);
+      group.setAttribute('role', multiSelect ? 'group' : 'radiogroup');
+      group.setAttribute('aria-labelledby', named.id);
+      chooseByKeys(group, choices);
+      return [named, group];
     });
 
-    const sendRow = oneClick ? [] : [el('div', 'row', [sendAnswers])];
+    const answerRow = oneClick ? el('p', 'hint small', [ANSWER_HINT]) : el('div', 'row', [sendAnswers]);
     withdrawals.set(id, () => {
       blocks.filter((block) => block.classList.contains('options')).forEach((block) => block.remove());
-      sendRow.forEach((row) => row.remove());
+      answerRow.remove();
       forgetOwnAnswer(id);
       problem.replaceChildren(el('p', 'small muted', [QUESTION_WITHDRAWN]));
     });
-    return bubble([name], [...blocks, ...sendRow, problem]);
+    return bubble([name], [...blocks, answerRow, problem], at);
   }
 
-  function permissionBubble(id: string, toolName: string, input: Record<string, unknown>, description: string) {
+  function permissionBubble(id: string, toolName: string, input: Record<string, unknown>, description: string, at: Date) {
     const outcome = el('div', '');
     const decide = async (channel: 'agent-chat:allow' | 'agent-chat:deny', done: string) => {
       allow.disabled = true;
@@ -412,23 +644,24 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
         choices,
         outcome,
       ],
+      at,
     );
   }
 
-  function render(message: ChatMessage): HTMLElement | undefined {
+  function render(message: ChatMessage, at: Date): HTMLElement | undefined {
     switch (message.type) {
       case 'assistant':
-        return bubble([name], [text(message.text)]);
+        return bubble([name], [agentText(message.text)], at);
       case 'user': {
         const relayed = readRelayMark(message.text);
         return relayed
-          ? bubble([badge(`from Support, for ${relayed.member}`, 'info')], [text(relayed.text)], true)
-          : bubble([MEMBER], [text(message.text)], true);
+          ? bubble([badge(`from Support, for ${relayed.member}`, 'info')], personText(relayed.text), at, true)
+          : bubble([MEMBER], personText(message.text), at, true);
       }
       case 'question':
-        return questionBubble(message.id, message.questions);
+        return questionBubble(message.id, message.questions, at);
       case 'permission':
-        return permissionBubble(message.id, message.toolName, message.input, message.description);
+        return permissionBubble(message.id, message.toolName, message.input, message.description, at);
       case 'result': {
         const stopped = stoppedByMember;
         stoppedByMember = false;
@@ -477,7 +710,8 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
   /**
    * The start-up line: the message Grillo wrote into the agent when it started it, which is the first one the log holds
    * when the view first reads it (the member can write only once the view is there). It goes to the technical log, not
-   * into the conversation.
+   * into the conversation; when it is the Add material form's block, the conversation shows the material the member
+   * handed in, never the command.
    */
   let replaying = true;
   let firstMessage = true;
@@ -489,16 +723,22 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
 
   stops.push(
     log.follow(agent.id, {
-      message: (message) => {
+      message: (message, at) => {
         track(message);
-        if (isStartUpLine(message)) addRaw(writtenLine(message.text));
+        if (isStartUpLine(message)) {
+          addRaw(writtenLine(message.text));
+          const block = readFilingBlock(message.text);
+          if (block) showAt(filingBubble(block, at), at);
+        } else if (message.type === 'working') countStep(message, at);
         else {
-          const node = render(message);
-          if (node) show(node);
+          const node = render(message, at);
+          if (node) showAt(node, at);
+          else if (TURN_ENDS.has(message.type)) showSteps();
         }
         draw();
       },
       raw: addRaw,
+      changes: (changes, at) => changes.filter(isSavedAnswer).forEach((change) => showAt(savedAnswerNote(change), at)),
     }),
   );
   replaying = false;
@@ -603,6 +843,8 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
     const shown = shownHeld;
     setShownHeld('');
     send.disabled = true;
+    // While a typed answer is on its way, the question's options send nothing.
+    target?.sending();
     // An answer made from held words takes them: the meeting's Use it must not send them again.
     // The session must forget the box (held words, the member's edit) that went out here, or Use it sends it again.
     const sessionKnowsTheBox = hasUseIt || shown !== '';
@@ -623,12 +865,14 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
     }
     if (target) {
       target.done();
-      show(bubble([MEMBER], [text(value)], true));
+      const sentAt = new Date();
+      showAt(bubble([MEMBER], personText(value), sentAt, true), sentAt);
     }
   }
 
   return {
     shown() {
+      wordDayLines();
       msgs.scrollTop = msgs.scrollHeight;
       if (logShown()) logText.scrollTop = logText.scrollHeight;
       input.focus();
