@@ -28,7 +28,8 @@ import { terminalPanel } from '../agent-tab/terminal-panel';
 import { SLICE_SECONDS } from '../../../shared/audio';
 import { FOLD_TITLE, NOTE_NAME, SEND_NOTE } from './live/agent-fold';
 import { AGENTS_TITLE, HINT_CHANNELS, HINT_PARALLEL, OPEN_ANOTHER, OPEN_PAGE } from './live/agents-card';
-import { CANCEL_PASTE, PASTE_TRANSCRIPT, RECORD_ANSWER, RECORD_FROM_TRANSCRIPT, SKIP_QUESTION, SWITCH_TICKET, TRANSCRIPT_SENT } from './live/answer-row';
+import { CANCEL_PASTE, PASTE_TRANSCRIPT, RECORD_FROM_TRANSCRIPT, TRANSCRIPT_SENT } from './question/paste-pane';
+import { RECORD_ANSWER, SKIP_QUESTION, SWITCH_TICKET, TRY_AGAIN as TRY_SAME_WORDS } from './question/question-words';
 import {
   BEHIND_AFTER_SECONDS,
   behindText,
@@ -191,7 +192,24 @@ async function app() {
   );
   // The tickets the meeting agents hold, as the skill's hold folders would say; the test fills it in.
   const held: TicketHold[] = [];
-  const host = createSessionHost({ store, slices: bus, transcriber, agents: runtime, sliceHeard: changed, holds: async () => held });
+  const holdsFail = { next: false };
+  // The outcomes files of the meeting agents, as the skill's command would write them; the test adds the lines.
+  const outcomes = new Map<string, string>();
+  const host = createSessionHost({
+    store,
+    slices: bus,
+    transcriber,
+    agents: runtime,
+    sliceHeard: changed,
+    holds: async () => {
+      if (holdsFail.next) {
+        holdsFail.next = false;
+        throw new Error('made-up failure reading the hold folders');
+      }
+      return held;
+    },
+    outcomes: async (_folder, _sessionId, agentId) => outcomes.get(agentId),
+  });
   registerSessionChannels(ipc, host);
   // As in main, a second ask while the model is being prepared joins the one under way: one answer settles them all.
   const modelAsks: Array<{ resolve: () => void; reject: (error: Error) => void }> = [];
@@ -266,6 +284,10 @@ async function app() {
     store,
     host,
     held,
+    /** The next read of the hold folders fails once, as when the disk is busy. */
+    failHoldsOnce: () => void (holdsFail.next = true),
+    /** The agent adds lines to its outcomes file, as `/grillo-meeting` does after it records an answer or cannot. */
+    writes: (agentId: string, ...lines: string[]) => void outcomes.set(agentId, `${outcomes.get(agentId) ?? ''}${lines.map((line) => `${line}\n`).join('')}`),
     bus,
     ptys,
     capture,
@@ -386,7 +408,8 @@ const barSaid = () => text(liveBar().querySelector('.visually-hidden[role="statu
 const heardCard = () => livePage().querySelector<HTMLElement>('.card.heard') as HTMLElement;
 /** The rows under "Heard for this question", as their words: a clock time and a line, or a marker. */
 const heardShown = () => [...heardCard().querySelectorAll('.heard-lines > li')].map(text);
-const answerRow = () => livePage().querySelector<HTMLElement>('.answer-row') as HTMLElement;
+/** The question card, where today's answer row was (issue #331). */
+const answerRow = () => livePage().querySelector<HTMLElement>('.question-card') as HTMLElement;
 const atHandLine = () => answerRow().querySelector<HTMLElement>('.question-at-hand') as HTMLElement;
 const agentsCard = () => cardNamed(livePage(), AGENTS_TITLE);
 const agentRows = () => [...agentsCard().querySelectorAll('li')];
@@ -713,10 +736,9 @@ describe('the meeting bar: its four looks', () => {
     expect(text(liveNote('err'))).toBe(MICROPHONE_ENDED);
     expect(heardShown().at(-1)).toMatch(new RegExp(`^Recording stopped at ${TIME} · nothing after this is written down$`));
     expect(pty.written).toEqual(['mode: type', ENTER]);
-    // The page stays usable: an answer is still recorded from what was heard.
-    pty.echoTyping = true;
-    await click(buttonNamed(answerRow(), RECORD_ANSWER));
-    expect(pty.written.slice(2)).toEqual([`Sample words 4.${LINE_BREAK}record:`, ENTER]);
+    // Talk is not recorded while nothing records (issue #331): the main button keeps its place and says why.
+    expect(buttonNamed(answerRow(), RECORD_ANSWER).disabled).toBe(true);
+    expect(text(answerRow().querySelector('.reason'))).toContain(RESUME);
     expect((await store.getSession(PROJECT, host.state()!.id)).transcript).toBe('Sample words 4.');
 
     await click(buttonNamed(liveBar(), RESUME));
@@ -725,6 +747,11 @@ describe('the meeting bar: its four looks', () => {
     expect(host.state()?.lines.map(({ kind }) => kind)).toEqual(['line', 'not-recorded']);
     expect(liveNote('err')).toBeNull();
     expect(heardShown().at(-1)).toMatch(new RegExp(`^${TIME} to ${TIME} not recorded$`));
+    // The page stays usable: once recording again, an answer is still recorded from what was heard before the stop.
+    pty.echoTyping = true;
+    pty.written.length = 0;
+    await click(buttonNamed(answerRow(), RECORD_ANSWER));
+    expect(pty.written).toEqual([`Sample words 4.${LINE_BREAK}record:`, ENTER]);
   });
 
   it('"Use the call’s sound instead" after the microphone stopped records the call from then on', async () => {
@@ -1114,6 +1141,9 @@ describe('meeting screen: another grilling agent', () => {
     await click(buttonNamed(liveBar(), BAR_START_RECORDING));
     await click(document.querySelector<HTMLElement>('.meeting-page .page-title .back') as HTMLElement);
     expect(picked()).toEqual([false, true]);
+    // Talk is recorded only while the meeting records (issue #331).
+    await harness.recordFromPage();
+    expect(picked()).toEqual([false, true]);
 
     first.pty.written.length = 0;
     second.written.length = 0;
@@ -1357,9 +1387,11 @@ describe("meeting screen: each meeting agent's tab names its ticket", () => {
     expect(text(atHandLine().querySelector('strong'))).toBe('Sample ticket 1');
     expect([...atHandLine().querySelectorAll('.tag')].map(text)).toEqual(['developer', 'product']);
     expect(atHandLine().querySelector('.tag')?.className).toBe('tag d2');
-    expect(text(atHandLine().querySelector('.question-count'))).toBe('Question 2 of 3');
-    // The ticket comes first in the row, above its buttons, which keep today's words.
-    expect([...(atHandLine().nextElementSibling as HTMLElement).querySelectorAll('button')].map(text)).toEqual([RECORD_ANSWER, SKIP_QUESTION, PASTE_TRANSCRIPT]);
+    expect(text(atHandLine().querySelector('.question-count'))).toBe('question 2 of 3');
+    // The ticket comes first on the question card (issue #331), with Skip apart on its line and the main button below.
+    expect(answerRow().firstElementChild?.contains(atHandLine())).toBe(true);
+    expect([...(atHandLine().parentElement as HTMLElement).querySelectorAll('button')].map(text)).toEqual([SKIP_QUESTION]);
+    expect(buttonNamed(answerRow(), RECORD_ANSWER).classList.contains('record-btn')).toBe(true);
 
     // The agent moves on and has not said which question yet: the row names the ticket and no count.
     held.splice(0, 1, { ticket: five.id.number, agentId: id, heldAt: 2 });
@@ -1522,6 +1554,163 @@ describe('meeting screen: the page calls the session', () => {
 
     expect(pty.written).toEqual(['Sample pasted line.\nSample reply.\nuse it', ENTER]);
     expect(text(liveNote('ok'))).toBe(TRANSCRIPT_SENT);
+  });
+
+  // ---------- The question card (issue #331) ----------
+  it('records a pressed option as a typed answer from the person picked, waits in place, then shows the answer the agent wrote and whose it was', async () => {
+    const { store, held, writes, startMeeting } = await app();
+    const [one] = await store.listTickets(PROJECT, { state: 'open' });
+    const code = `Q${one.id.number}.1`;
+    const { id, pty } = await startMeeting();
+    held.push({ ticket: one.id.number, agentId: id, heldAt: 1, question: { at: 1, of: 1, code, options: ['Yes, at any time', 'No'] } });
+    await talkThenWait(pty);
+    expect(text(answerRow().querySelector('.question'))).toBe('Sample question.');
+    const hostChip = answerRow().querySelector<HTMLInputElement>(`.from input[value="${HOST}"]`) as HTMLInputElement;
+    await flip(hostChip, true);
+    pty.written.length = 0;
+    pty.echoTyping = true;
+
+    await click(buttonNamed(answerRow(), 'Yes, at any time'));
+
+    expect(pty.written).toEqual([`Yes, at any time${LINE_BREAK}typed answer: ${HOST}`, ENTER]);
+    expect(text(answerRow().querySelector('.loading-line'))).toBe('Writing down the answer…');
+    expect(buttonNamed(answerRow(), RECORD_ANSWER).disabled).toBe(true);
+
+    // The agent writes the answer on the ticket, says so and goes quiet.
+    await store.createAnswer(one.id, { question: code, text: 'Yes, at any time.', fromComment: null, answerFrom: [HOST], sources: [], via: null });
+    writes(id, `recorded ${code}`);
+    await talkThenWait(pty);
+
+    expect(answerRow().querySelector('.loading-line')).toBeNull();
+    expect(text(answerRow().querySelector('.answer-text'))).toBe('Yes, at any time.');
+    expect(text(answerRow().querySelector('.note.ok p'))).toBe(`Answer recorded for question 1 · from ${text(hostChip.closest('label'))}`);
+  });
+
+  it('"Try again with the same words" after an answer was not written sends the lines heard again', async () => {
+    const harness = await app();
+    const { bus, writes, startMeeting } = harness;
+    const { id, pty } = await startMeeting();
+    await harness.recordFromPage();
+    await hearOn(id, true);
+    await openMeetingPage();
+    bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(1) });
+    await settle();
+    pty.written.length = 0;
+    pty.echoTyping = true;
+    await click(buttonNamed(answerRow(), RECORD_ANSWER));
+    expect(pty.written).toEqual([`Sample words 1.${LINE_BREAK}record:`, ENTER]);
+
+    writes(id, 'not recorded: it heard two answers and no decision.');
+    await talkThenWait(pty);
+    expect(text(answerRow().querySelector('.error-card .error-title'))).toContain('it heard two answers and no decision.');
+    pty.written.length = 0;
+    await click(buttonNamed(answerRow(), TRY_SAME_WORDS));
+
+    expect(pty.written).toEqual([`Sample words 1.${LINE_BREAK}record:`, ENTER]);
+  });
+
+  it('Ctrl+Enter records and Ctrl+Right skips, anywhere but in a field being typed in; a key held down sends once', async () => {
+    const harness = await app();
+    const { id, pty } = await harness.startMeeting();
+    await harness.recordFromPage();
+    await hearOn(id, true);
+    await openMeetingPage();
+    pty.written.length = 0;
+    pty.echoTyping = true;
+    const press = async (key: string, target: Element = document.body, repeat = false) => {
+      target.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, repeat, bubbles: true, cancelable: true }));
+      await settle();
+    };
+
+    await press('Enter', answerRow().querySelector('.typed textarea') as HTMLElement);
+    await press('Enter', document.body, true);
+    expect(pty.written).toEqual([]);
+    await press('Enter');
+    expect(pty.written).toEqual(['record:', ENTER]);
+    // The agent went quiet with nothing to report: the card no longer waits.
+    await talkThenWait(pty);
+    await press('ArrowRight', document.body, true);
+    expect(pty.written).toHaveLength(2);
+    await press('ArrowRight', answerRow().querySelector('.from input') as HTMLElement);
+
+    expect(pty.written.slice(2)).toEqual(['skip', ENTER]);
+  });
+
+  it('names the question answered, with its words and why, when the agent hands over its next question in the same turn', async () => {
+    const { store, held, writes, startMeeting } = await app();
+    const ticket = await store.createTicket(PROJECT, {
+      title: 'Sample ticket 7',
+      question: 'A made-up question?',
+      whyItMatters: 'Made up.',
+      assumptions: [],
+      kind: 'grilling',
+      blockers: [],
+      questions: [{ text: 'Sample question one?', why: 'A made-up reason for one.' }, 'Sample question two?'],
+    });
+    const [first, second] = [1, 2].map((at) => `Q${ticket.id.number}.${at}`);
+    const { id, pty } = await startMeeting();
+    held.push({ ticket: ticket.id.number, agentId: id, heldAt: 1, question: { at: 1, of: 2, code: first, options: ['Yes'] } });
+    await talkThenWait(pty);
+    pty.echoTyping = true;
+    await click(buttonNamed(answerRow(), 'Yes'));
+
+    // `/grillo-meeting` records the answer, then writes its next question, before it goes quiet once.
+    await store.createAnswer(ticket.id, { question: first, text: 'Yes.', fromComment: null, answerFrom: [], sources: [], via: null });
+    writes(id, `recorded ${first}`);
+    held[0] = { ...held[0], question: { at: 2, of: 2, code: second, options: [] } };
+    await talkThenWait(pty);
+
+    expect(text(answerRow().querySelector('.note.ok p'))).toContain('Answer recorded for question 1');
+    expect(text(answerRow().querySelector('.q-meta'))).toContain('question 1 of 2 Answered');
+    expect(text(answerRow().querySelector('.question'))).toBe('Sample question one?');
+    expect((answerRow().querySelector('.question') as HTMLElement).hidden).toBe(false);
+    expect(text(answerRow().querySelector('.question + .muted'))).toBe('Why it matters: A made-up reason for one.');
+
+    await click(buttonNamed(answerRow(), 'Next question'));
+    expect(text(answerRow().querySelector('.question'))).toBe('Sample question two?');
+    expect(text(answerRow().querySelector('.q-meta'))).toContain('question 2 of 2 To answer');
+  });
+
+  it('ends the wait for an answer at the quiet after it, even when the hold folders cannot be read then', async () => {
+    const harness = await app();
+    const { id, pty } = await harness.startMeeting();
+    await harness.recordFromPage();
+    await hearOn(id, true);
+    await openMeetingPage();
+    pty.echoTyping = true;
+    await click(buttonNamed(answerRow(), RECORD_ANSWER));
+    expect(answerRow().querySelector('.loading-line')).not.toBeNull();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    harness.failHoldsOnce();
+    await talkThenWait(pty);
+
+    expect(warn).toHaveBeenCalled();
+    expect(answerRow().querySelector('.loading-line')).toBeNull();
+    expect(buttonNamed(answerRow(), RECORD_ANSWER).disabled).toBe(false);
+  });
+
+  it('waits for an answer only while the agent it went to is the one picked: picking another frees the card', async () => {
+    const harness = await app();
+    const { ptys, startMeeting } = harness;
+    const first = await startMeeting();
+    await openAnother(ptys);
+    await openMeetingPage();
+    await harness.recordFromPage();
+    first.pty.echoTyping = true;
+    // The first agent keeps working on the answer: it prints, so it never goes quiet to report during the test.
+    const keepWorking = () => first.pty.print('Writing the answer down.\r\n');
+    await click(buttonNamed(answerRow(), RECORD_ANSWER));
+    expect(answerRow().querySelector('.loading-line')).not.toBeNull();
+
+    keepWorking();
+    await click(agentRows()[1].querySelector('button') as HTMLButtonElement);
+    expect(answerRow().querySelector('.loading-line')).toBeNull();
+    expect(buttonNamed(answerRow(), RECORD_ANSWER).disabled).toBe(false);
+    keepWorking();
+    await click(agentRows()[0].querySelector('button') as HTMLButtonElement);
+
+    expect(answerRow().querySelector('.loading-line')).not.toBeNull();
   });
 
   it("lets any agent hear the meeting from the switch on its own page, while the meeting records", async () => {

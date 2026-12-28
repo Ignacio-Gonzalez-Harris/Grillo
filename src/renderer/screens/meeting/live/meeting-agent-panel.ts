@@ -4,8 +4,8 @@
  * mounts it when the agent's tab appears and takes it down when the tab goes, so it lasts exactly as long as the agent.
  *
  * - Once the agent is ready and its project's meeting runs, it tells the agent the meeting and who is here, once.
- * - Each time the agent goes quiet it reads the ticket the agent holds and the question it asks, keeps them in the
- *   meeting controller for the Meeting page, and names the agent's tab after that ticket.
+ * - Each time the agent goes quiet it reads the ticket the agent holds, the question it asks and what it says happened
+ *   last, keeps them in the meeting controller for the Meeting page, and names the agent's tab after that ticket.
  * - It keeps a copy of the agent's terminal output for the Meeting page's folded terminal.
  * - While the agent's tab is open, the header names the meeting's project.
  * - When the last meeting agent goes, the meeting ends, its transcript saved.
@@ -14,7 +14,7 @@
  */
 import type { Ticket } from '../../../../main/store/types';
 import { agentTitle, isRunning, type AgentInfo } from '../../../../shared/agents';
-import type { QuestionAtHand } from '../../../../shared/session';
+import type { QuestionAtHand, SeenOutcome } from '../../../../shared/session';
 import { createSessionClient } from '../../../../shared/session-ipc';
 import { createStoreClient } from '../../../../shared/store';
 import type { TerminalView } from '../../../components/terminal/terminal-view';
@@ -83,17 +83,35 @@ export function meetingAgentPanel({ controller, createView }: MeetingAgentPanelO
         }
       }
 
+      /** What the agent says happened last; the page goes on without it when that cannot be read. */
+      async function lastOutcome(): Promise<SeenOutcome | null> {
+        try {
+          return await session.lastOutcome(agent.id);
+        } catch (error) {
+          console.warn('Grillo could not read what the meeting agent says happened; the Meeting page shows no answer back.', error);
+          return null;
+        }
+      }
+
       /**
-       * Keeps the ticket the agent holds and its question for the Meeting page, and titles the tab after that ticket
-       * ("Grilling · Sample ticket 3"), or the live-session name while it holds none. The list is read afresh each time
-       * the agent takes another ticket: tags change during a meeting and tickets are added.
+       * Keeps what the agent reported, the ticket it holds and its question for the Meeting page, and titles the tab
+       * after that ticket ("Grilling · Sample ticket 3"), or the live-session name while it holds none. The list is read
+       * afresh each time the agent takes another ticket, or asks a question the list does not have: tags change during a
+       * meeting, and tickets and questions are added.
        */
       async function followTicket(): Promise<void> {
         if (project === undefined) return;
+        const readAt = new Date().toISOString();
+        const outcome = await lastOutcome();
+        if (disposed) return;
+        // Kept first, whatever else cannot be read: the Meeting page's wait for an answer ends at this report.
+        controller.setReport(agent.id, { readAt, outcome });
         try {
           const number = await session.ticketAtHand(agent.id);
+          const asked = number === null ? null : await askedQuestion();
           const find = () => tickets.find((ticket) => ticket.id.number === number);
-          if (number !== null && (number !== readForTicket || find() === undefined)) {
+          const knowsQuestion = () => asked?.code === undefined || find()?.questions.some(({ code }) => code === asked.code) === true;
+          if (number !== null && (number !== readForTicket || find() === undefined || !knowsQuestion())) {
             try {
               tickets = await store.listTickets(project, { state: 'open' });
               readForTicket = number;
@@ -105,7 +123,6 @@ export function meetingAgentPanel({ controller, createView }: MeetingAgentPanelO
           }
           const ticket = number === null ? undefined : find();
           if (number !== null && ticket === undefined) return;
-          const asked = ticket === undefined ? null : await askedQuestion();
           if (disposed) return;
           controller.setAtHand(agent.id, ticket === undefined ? null : { ticket, asked });
           const title = ticket === undefined ? MEETING_AGENT_TITLE : agentTitle('grilling', ticket.title);
@@ -163,6 +180,7 @@ export function meetingAgentPanel({ controller, createView }: MeetingAgentPanelO
           if (project === undefined) return;
           controller.setTerminal(agent.id, undefined);
           controller.setAtHand(agent.id, null);
+          controller.setReport(agent.id, null);
           agents.forget(agent.id);
           // The last meeting agent has gone: the meeting ends, its transcript file saved.
           if (agents.count() === 0) {

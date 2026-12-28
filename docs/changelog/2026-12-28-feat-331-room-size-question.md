@@ -1,0 +1,1 @@
+The Meeting page shows the question at room size with its answers as buttons, one big "Record this answer", and the answer the agent wrote shown back (or why it could not), so a room answers without the terminal.
