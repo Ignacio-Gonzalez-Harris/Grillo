@@ -1,0 +1,56 @@
+{
+  "run_id": "Grillo-20261228-021447-57b7",
+  "issue": 319,
+  "title": "A source says who recorded it, apart from who said it",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-28T02:14:48Z",
+  "finished_at": "2026-12-28T02:51:56Z",
+  "outcome": "merged",
+  "pr": 450,
+  "summary": "Every new source records which member saved it (signed-in person for project creation and own-time answers, the agent's member for agent-written sources, the host for a meeting); the Map's Sources table has a 'Recorded by' column and the source panel a 'Recorded by' row; older sources read as 'Not recorded' and are never rewritten.",
+  "agents": [
+    {
+      "name": "dev-319",
+      "model": "opus",
+      "tokens_total": 352548,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-319-r1",
+      "model": "opus",
+      "tokens_total": 174990,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-319-r2",
+      "model": "opus",
+      "tokens_total": 141639,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1644,
+    "review_seconds": 585,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "The issue's Decisions contradicted themselves: 'a fifth header line' versus 'a new stored fact must never make an older Grillo fail to read the project'; a fifth header line makes the released reader refuse the whole sources list. The dev stored the fact as a hidden [//]: # (grillo:recorded-by:) line instead, which the reviewer accepted."
+  ],
+  "lessons_learned": [
+    "Before fixing a stored format in a ticket's Decisions, check it against the released reader; the store-layout document already says later facts can never be header lines."
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "source files read by older Grillo (v0.1.5)",
+      "what": "An older Grillo shows the new hidden recorded-by line as the first words of a new source's text (welcome page, opened source), the same kind of problem as the open answer-from line.",
+      "why": "Members still on an older Grillo see a technical line in their idea text until they update; it belongs to the same release decision as answer-from.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261228-021447-57b7",
+  "issue": 319,
+  "title": "A source says who recorded it, apart from who said it",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 450,
+  "merged_at": "2026-12-28T02:51:48Z",
+  "merge_commit": "85e554f3cba785eb777673d1cfce906707753bdd",
+  "seam": "src/main/store/github/repo/",
+  "story": "Every new source now records which member saved it: the person signed in when Grillo saves it (the idea at project creation, an answer typed in the own-time form), or the member whose agent wrote it (the host, for a meeting). On the Map, Sources has a 'Recorded by' column between 'From' and 'When', and the side panel of an opened source has a 'Recorded by' row. Before this, Sources showed only 'From', which mixed up who said something with who put it into Grillo. Sources saved before this change show 'Not recorded' and are never rewritten.",
+  "checks": [
+    {
+      "key": "src/main/store/github/repo/sources-recorded-by-column",
+      "criterion": "The Sources table shows 'From' and 'Recorded by' in two columns; a source saved from project creation is recorded by the signed-in person.",
+      "steps": "1. Start Grillo on a made-up account and press New project. 2. Type the name 'Sample tool library' and the idea 'A made-up tool library: members borrow a ladder.', then press Next three times and Create project. 3. Open the project, go to Map and press 'Sources (1)'.",
+      "expected": "The table headings read Code, What, From, Recorded by, When, Used by. Row S1 shows your name under From and 'You' under Recorded by."
+    },
+    {
+      "key": "src/main/store/github/repo/source-panel-recorded-by",
+      "criterion": "The opened source names who recorded it on its own line, and the text never shows the hidden recorded-by line.",
+      "steps": "1. On Map > Sources of the project above, press the code S1. 2. Read the panel's table and its Full text. 3. Press Escape.",
+      "expected": "The panel table has the rows Kind, From, Recorded by ('You'), When and Where. The full text is only the idea as typed, with no line starting '[//]: #'. Escape closes the panel and the focus goes back to S1."
+    },
+    {
+      "key": "src/main/store/github/repo/own-time-answer-recorded-by",
+      "criterion": "A source saved from the answering form carries the signed-in person as recorder.",
+      "steps": "1. In a project with an open ticket, open the ticket's own-time form, type 'Sample answer.' into a question's box and leave the box. 2. Go to Map > Sources.",
+      "expected": "A new own-time answer source appears with 'You' under Recorded by."
+    },
+    {
+      "key": "src/main/store/github/repo/older-source-not-recorded",
+      "criterion": "An older source file without the recorded-by line is read without error and shows 'Not recorded'.",
+      "steps": "1. Open a made-up project whose sources were all saved by a Grillo from before this change. 2. Go to Map > Sources and open one of them.",
+      "expected": "Every source is listed without an error. The Recorded by column and the panel's Recorded by row say 'Not recorded'."
+    }
+  ],
+  "no_qa_reason": null
+}
