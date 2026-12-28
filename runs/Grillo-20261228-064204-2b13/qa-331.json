@@ -1,0 +1,68 @@
+{
+  "run_id": "Grillo-20261228-064204-2b13",
+  "issue": 331,
+  "title": "The question at room size, its answers as buttons, and one big 'Record this answer'",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 454,
+  "merged_at": "2026-12-28T07:42:53Z",
+  "merge_commit": "0e07ae386fd837260abb86a7babe21d0e9879da4",
+  "seam": "src/renderer/screens/meeting/question/",
+  "story": "The Meeting page's answer row becomes the question card. It shows the question in large type as the ticket words it, with why it matters and the agent's answer options as buttons. Below are 'Answer from' and one full-width 'Record this answer' (Ctrl+Enter) that keeps its place and says why when blocked. After a press the card waits until the agent has written the answer, then shows that answer under the question it answers (with 'Change the answer' and 'Next question') or the agent's reason (with 'Try again with the same words'). Skip asks first when words were heard; Ctrl+Right skips or moves on.",
+  "checks": [
+    {
+      "key": "options-as-buttons",
+      "criterion": "The card shows the question's own words and the agent's options; with no options only the typed field and the main button show.",
+      "steps": "Start a meeting with typed answers only. Have the meeting agent ask a question on a ticket whose question has answer options, then one without options.",
+      "expected": "The first question shows in large type with 'Why it matters' and one large button per option plus 'Something else…'. The second shows no option buttons, only 'Or type the answer' and the disabled 'Record this answer' with 'Start recording'."
+    },
+    {
+      "key": "option-records-typed",
+      "criterion": "Pressing an option records it as a typed answer with the chosen 'Answer from'.",
+      "steps": "Tick a person under 'Answer from', then press an option.",
+      "expected": "The card says 'Writing down the answer…' and waits. When the agent goes quiet, a green card shows the answer it wrote with 'from <that person>', plus 'Change the answer' and 'Next question'. The agent terminal shows the option text and 'typed answer: <their login>'."
+    },
+    {
+      "key": "recorded-names-its-question",
+      "criterion": "After recording, the answer is shown under the question it answers, even when the agent has already handed over its next question.",
+      "steps": "Answer question 1 of a two-question ticket and let the agent record it and move to question 2 in the same turn.",
+      "expected": "The card head reads 'question 1 of 2 · Answered', with question 1's words and its 'Why it matters' above 'Answer recorded for question 1'. 'Next question' then shows question 2 as 'To answer'."
+    },
+    {
+      "key": "not-recorded-try-again",
+      "criterion": "A 'not recorded' outcome shows the error card with the reason, and 'Try again with the same words' sends the same lines.",
+      "steps": "While recording, talk about the question, press 'Record this answer', and have the agent report it could not write the answer. Press 'Try again with the same words'.",
+      "expected": "An error card shows the agent's reason as plain text. Try again sends the same heard lines with 'record:' again. After a typed answer that failed, no Try again button shows."
+    },
+    {
+      "key": "blocked-main-button",
+      "criterion": "In a paused, stopped or typed-only meeting the main button is disabled, keeps its place and names its reason with the one button that fixes it; typing and the option buttons still work.",
+      "steps": "Pause the recording, then resume it from the card. Separately, start a meeting with typed answers only.",
+      "expected": "Paused: 'Nothing is being recorded while the meeting is paused.' with 'Resume recording', options still pressable. Typed-only: 'Start recording to answer by talking.' with 'Start recording'."
+    },
+    {
+      "key": "shortcuts",
+      "criterion": "Ctrl+Enter records and Ctrl+Right skips or moves on; neither acts while typing in a field, and a held key counts once.",
+      "steps": "While recording with focus outside any field, hold Ctrl+Enter. Then type in 'Or type the answer' and press Ctrl+Enter. Then, on a question with nothing said, hold Ctrl+Right.",
+      "expected": "Holding Ctrl+Enter sends exactly one record message. Ctrl+Enter inside the field sends nothing. Holding Ctrl+Right sends exactly one 'skip', or only puts a recorded answer away."
+    },
+    {
+      "key": "typing-keeps-focus",
+      "criterion": "A newly shown answer never takes the keyboard from someone typing elsewhere on the page.",
+      "steps": "Press an option, then start typing a correction under 'Heard for this question' before the agent finishes.",
+      "expected": "The answer appears, the cursor stays in the correction field, and nothing typed is lost."
+    },
+    {
+      "key": "skip-confirm",
+      "criterion": "Skip acts at once with nothing said, and asks first when words were heard for the question.",
+      "steps": "With heard lines for the question, press 'Skip question'.",
+      "expected": "A box asks 'Skip without recording the <time> just said?' with 'Keep listening' and 'Skip question'. Only 'Skip question' sends 'skip'."
+    },
+    {
+      "key": "unknown-code",
+      "criterion": "A question code that is not among the ticket's open questions counts as nothing said.",
+      "steps": "Have the agent write a question file whose code the ticket does not have.",
+      "expected": "The card shows the ticket name only: no question, no 'question n of m' and no option buttons."
+    }
+  ],
+  "no_qa_reason": null
+}

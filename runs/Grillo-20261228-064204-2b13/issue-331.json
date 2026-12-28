@@ -1,0 +1,46 @@
+{
+  "run_id": "Grillo-20261228-064204-2b13",
+  "issue": 331,
+  "title": "The question at room size, its answers as buttons, and one big 'Record this answer'",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-28T06:42:04Z",
+  "finished_at": "2026-12-28T07:43:01Z",
+  "outcome": "merged",
+  "pr": 454,
+  "summary": "The Meeting page's answer row is now the question card: the question in large type with why it matters and the agent's answer options as buttons, 'Answer from' and one full-width 'Record this answer' (Ctrl+Enter) that keeps its place and names why when blocked; after a press the card waits for the agent and shows the answer under the question it answers, or the agent's reason with 'Try again with the same words'.",
+  "agents": [
+    {
+      "name": "dev-331",
+      "model": "opus",
+      "tokens_total": 251529,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-331-r1",
+      "model": "opus",
+      "tokens_total": 236480,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-331-r2",
+      "model": "opus",
+      "tokens_total": 212037,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 2674,
+    "review_seconds": 888,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "Spoken-answer paths (heard-line count, catching up, Skip's confirm with words, retry with corrected lines) could not be tried in the app: the fake microphone gives no speech; the meeting tests cover them."
+  ],
+  "lessons_learned": [],
+  "deferred": []
+}
