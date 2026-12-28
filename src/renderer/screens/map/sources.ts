@@ -19,6 +19,8 @@ import { button, filterChip, plainButton } from '../../theme/components';
 import { copyButton } from '../../theme/copy-button';
 import { openSidePanel, type OverlayHandle } from '../../theme/overlays';
 import { lockControl, reasonLine } from '../tickets/locks';
+import { personName } from '../tickets/person-words';
+import { sameLogin } from '../tickets/tickets-data';
 import type { MapView } from './map-data';
 import { firstPlace, marked, placesIn, placesWord, searchPattern } from './source-search';
 import { answersWord, useLines, type SourceUses } from './source-uses';
@@ -61,6 +63,8 @@ const SHOW_EVERY_KIND = 'Show every kind';
 export const ADD_MATERIAL_TEXT = 'Have an email, a document or something you heard? Add it, and an agent (an AI assistant) files it as a new source.';
 const ADD_REASON_ID = 'map-add-material-reason';
 
+const NOT_RECORDED = 'Not recorded';
+
 const quoted = (words: string): string => `“${words}”`;
 const ticketsWord = (count: number): string => (count === 1 ? '1 ticket' : `${count} tickets`);
 
@@ -79,6 +83,17 @@ function lookedThrough(count: number, kindsPicked: boolean): string {
   }
   const which = count === 1 ? 'the one source' : `all ${count} sources`;
   return `Grillo looked through the full text of ${which}. Try another word, or add the material if you have it.`;
+}
+
+/**
+ * Who recorded a source, apart from who said it: "You", or the member by name with their GitHub name on hover (the
+ * login when GitHub has no name, or when they are no longer a member); "(host)" after the recorder of a meeting. A
+ * source saved before who recorded it was kept says "Not recorded".
+ */
+function recorderOf({ recordedBy, kind }: MapView['sources'][number], { member, project }: MapView): HTMLElement {
+  if (recordedBy === undefined) return el('span', 'muted', [NOT_RECORDED]);
+  const who = sameLogin(recordedBy, member.login) ? 'You' : personName(recordedBy, project.members);
+  return el('span', '', kind === 'meeting' ? [who, ' ', el('span', 'muted', ['(host)'])] : [who]);
 }
 
 export function createSourcesPart(actions: SourcesActions): SourcesPart {
@@ -144,7 +159,7 @@ export function createSourcesPart(actions: SourcesActions): SourcesPart {
     return total === 0 ? 'Not used yet' : answersWord(total);
   }
 
-  function sourceRow(source: MapView['sources'][number], pattern: RegExp | null): Content[] {
+  function sourceRow(source: MapView['sources'][number], pattern: RegExp | null, view: MapView): Content[] {
     const code = plainButton(['code-chip'], [source.code], () => open(source.code));
     code.setAttribute('aria-label', `Source ${source.code}: open it`);
     code.dataset['source'] = source.code;
@@ -154,7 +169,14 @@ export function createSourcesPart(actions: SourcesActions): SourcesPart {
     if (pattern !== null && first !== null) {
       what.push(el('br', ''), el('span', 'muted hit', [`${placesWord(placesIn(source.text, pattern))} · “`, ...marked(first, pattern), '”']));
     }
-    return [code, el('span', '', what), source.who, el('span', 'nowrap', [calendarDate(source.when)]), el('span', 'nowrap', [usedByWords(source.code)])];
+    return [
+      code,
+      el('span', '', what),
+      source.who,
+      recorderOf(source, view),
+      el('span', 'nowrap', [calendarDate(source.when)]),
+      el('span', 'nowrap', [usedByWords(source.code)]),
+    ];
   }
 
   function nothingFound(heading: string, text: string, way: string, onWay: () => void): HTMLElement {
@@ -171,8 +193,9 @@ export function createSourcesPart(actions: SourcesActions): SourcesPart {
 
   /** Draws the chips, the status, the list and "+ Add material" from what is typed and picked. */
   function update(): void {
-    if (view === null) return;
-    const all = view.sources;
+    const current = view;
+    if (current === null) return;
+    const all = current.sources;
     const pattern = searchPattern(typed);
     const words = typed.trim();
     searchRow.hidden = all.length === 0;
@@ -196,12 +219,17 @@ export function createSourcesPart(actions: SourcesActions): SourcesPart {
     } else if (shown.length === 0) {
       results.replaceChildren(nothingFound(`No source contains ${quoted(words)}`, lookedThrough(ofKind.length, kinds.size > 0), CLEAR_SEARCH, clearSearch));
     } else {
-      const list = table(['Code', 'What', 'From', 'When', 'Used by'], shown.map((source) => sourceRow(source, pattern)), 'sources', 'The sources of this project');
+      const list = table(
+        ['Code', 'What', 'From', 'Recorded by', 'When', 'Used by'],
+        shown.map((source) => sourceRow(source, pattern, current)),
+        'sources',
+        'The sources of this project',
+      );
       const openRow = panel === null ? null : codeButtonOf(list, panel.code);
       openRow?.closest('tr')?.setAttribute('aria-current', 'true');
       results.replaceChildren(list);
     }
-    addPlace.replaceChildren(...addMaterialParts(view.project.archived));
+    addPlace.replaceChildren(...addMaterialParts(current.project.archived));
   }
 
   /** The code button of a source's row in `scope`, compared as text, never put into a selector. */
@@ -209,13 +237,16 @@ export function createSourcesPart(actions: SourcesActions): SourcesPart {
     return [...scope.querySelectorAll<HTMLButtonElement>('button.code-chip')].find((candidate) => candidate.dataset['source'] === code) ?? null;
   }
 
-  function aboutTable(source: MapView['sources'][number]): HTMLElement {
-    const rows = [
-      ['Kind', sourceKindLabel(source.kind)],
-      ['From', source.who],
-      ['When', momentOf(source.when)],
-      ['Where', source.where],
-    ].map(([name, value]) => {
+  function aboutTable(source: MapView['sources'][number], shownIn: MapView): HTMLElement {
+    const rows = (
+      [
+        ['Kind', sourceKindLabel(source.kind)],
+        ['From', source.who],
+        ['Recorded by', recorderOf(source, shownIn)],
+        ['When', momentOf(source.when)],
+        ['Where', source.where],
+      ] as const
+    ).map(([name, value]) => {
       const heading = el('th', '', [name]);
       heading.scope = 'row';
       return el('tr', '', [heading, el('td', '', [value])]);
@@ -241,8 +272,9 @@ export function createSourcesPart(actions: SourcesActions): SourcesPart {
   }
 
   function open(code: string): void {
-    const source = view?.sources.find((candidate) => candidate.code === code);
-    if (disposed || source === undefined) return;
+    const shownIn = view;
+    const source = shownIn?.sources.find((candidate) => candidate.code === code);
+    if (disposed || shownIn === null || source === undefined) return;
     const meta = el('p', 'muted m0');
     const usedBy = el('div', 'stack');
     const fillUses = (): void => {
@@ -278,7 +310,7 @@ export function createSourcesPart(actions: SourcesActions): SourcesPart {
       title: `Source ${code} · ${source.where.trim() === '' ? sourceKindLabel(source.kind) : source.where}`,
       body: [
         meta,
-        aboutTable(source),
+        aboutTable(source, shownIn),
         usedBy,
         el('div', 'row', [el('h4', 'm0 fill', ['Full text']), copyButton('Copy the text', () => source.text).root]),
         el('div', 'row', [findLabel, find, found]),

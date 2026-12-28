@@ -1230,11 +1230,11 @@ describe('the Map: Sources', () => {
     );
     expect(searchField(page()).placeholder).toBe('Search the text of every source');
     expect(text(part(page()).querySelector(`label[for="${searchField(page()).id}"]`))).toBe('Search the text of every source');
-    expect(texts(page().querySelectorAll('table.sources th'))).toEqual(['Code', 'What', 'From', 'When', 'Used by']);
+    expect(texts(page().querySelectorAll('table.sources th'))).toEqual(['Code', 'What', 'From', 'Recorded by', 'When', 'Used by']);
     expect(sourceRows(page()).map((row) => texts(row.cells))).toEqual([
-      ['S1', 'Kick-off notes, uploaded at project start Document', 'Ada Example, developer', '20 Oct 2026', '1 answer'],
-      ['S2', 'Meeting 1 Meeting', 'ada-example (host), ben-example', '21 Oct 2026', '3 answers'],
-      ['S3', 'Sample email Email or pasted text', 'A made-up patient (name removed)', '22 Oct 2026', 'Not used yet'],
+      ['S1', 'Kick-off notes, uploaded at project start Document', 'Ada Example, developer', 'You', '20 Oct 2026', '1 answer'],
+      ['S2', 'Meeting 1 Meeting', 'ada-example (host), ben-example', 'You (host)', '21 Oct 2026', '3 answers'],
+      ['S3', 'Sample email Email or pasted text', 'A made-up patient (name removed)', 'You', '22 Oct 2026', 'Not used yet'],
     ]);
     expect(codeButton(page(), 'S2').getAttribute('aria-label')).toBe('Source S2: open it');
     expect(status(page())).toBe('Showing all 3');
@@ -1255,8 +1255,8 @@ describe('the Map: Sources', () => {
     expect(text(shown.querySelector('h3'))).toBe('Source S2 · Meeting 1');
     expect(document.getElementById(shown.getAttribute('aria-labelledby') ?? '')).toBe(shown.querySelector('h3'));
     expect(shown.querySelector('p.muted')?.textContent).toBe('Meeting · 21 Oct 2026 · used by 3 answers');
-    expect(texts(shown.querySelectorAll('table.about th'))).toEqual(['Kind', 'From', 'When', 'Where']);
-    expect(texts(shown.querySelectorAll('table.about td'))).toEqual(['Meeting', 'ada-example (host), ben-example', '2026-10-21, 12:00 UTC', 'Meeting 1']);
+    expect(texts(shown.querySelectorAll('table.about th'))).toEqual(['Kind', 'From', 'Recorded by', 'When', 'Where']);
+    expect(texts(shown.querySelectorAll('table.about td'))).toEqual(['Meeting', 'ada-example (host), ben-example', 'You (host)', '2026-10-21, 12:00 UTC', 'Meeting 1']);
     expect(text(shown.querySelector('details summary'))).toBe('Used by 3 answers in 2 tickets');
     expect(texts(shown.querySelectorAll('details li'))).toEqual(['Sample free ticket 2 answers', 'Sample ticket 2 1 answer']);
     expect([...shown.querySelectorAll('.source-text p')].map((line) => line.textContent)).toEqual(SOURCE_TEXTS.meeting.split('\n'));
@@ -1282,6 +1282,41 @@ describe('the Map: Sources', () => {
     await press(buttonNamed(panel() as HTMLElement, 'Sample ticket 2') as HTMLButtonElement);
     expect(ticketsOpens.at(-1)).toEqual({ project, ticket: String(two.id.number) });
     expect(panel()).toBeNull();
+  });
+
+  it('names who recorded each source apart from who said it: a member by name, a login nobody knows by name, and "Not recorded" for a source saved before', async () => {
+    const { store, project, page, open } = await app();
+    const header = (kind: string, where: string) => `kind: ${kind}\nwho: Dana Example, a made-up clinic manager\nwhen: 2026-10-20T12:00:00.000Z\nwhere: ${where}\n\n`;
+    store.writeSourceFile(project, `${header('pasted-text', 'Sample older email')}Sample text saved before.`);
+    store.writeSourceFile(project, `${header('document', 'Sample rules')}[//]: # (grillo:recorded-by: ben-example)\n\nSample rules.`);
+    store.writeSourceFile(project, `${header('meeting', 'Sample meeting')}[//]: # (grillo:recorded-by: cy-example)\n\nSample talk.`);
+    // GitHub gives Ben's name; the in-memory store keeps a new member's name empty.
+    const read = store.getProject.bind(store);
+    vi.spyOn(store, 'getProject').mockImplementation(async (id) => {
+      const shown = await read(id);
+      return { ...shown, members: shown.members.map((member) => (member.login === 'ben-example' ? { ...member, name: 'Ben Example' } : member)) };
+    });
+    await open();
+    await showSources(page());
+
+    const recorders = sourceRows(page()).map((row) => row.cells[3]);
+    expect(texts(recorders)).toEqual(['Not recorded', 'Ben Example', 'cy-example (host)']);
+    expect(recorders[0].querySelector('.muted')).not.toBeNull();
+    expect(recorders[1].querySelector('[title]')?.getAttribute('title')).toBe('GitHub name ben-example');
+    expect(texts(sourceRows(page()).map((row) => row.cells[2]))).toEqual(Array(3).fill('Dana Example, a made-up clinic manager'));
+
+    await press(codeButton(page(), 'S1'));
+    expect(texts((panel() as HTMLElement).querySelectorAll('table.about td'))).toEqual([
+      'Email or pasted text',
+      'Dana Example, a made-up clinic manager',
+      'Not recorded',
+      '2026-10-20, 12:00 UTC',
+      'Sample older email',
+    ]);
+    expect([...(panel() as HTMLElement).querySelectorAll('.source-text p')].map((line) => line.textContent)).toEqual(['Sample text saved before.']);
+    await press(codeButton(page(), 'S2'));
+    expect(texts((panel() as HTMLElement).querySelectorAll('table.about td'))[2]).toBe('Ben Example');
+    expect([...(panel() as HTMLElement).querySelectorAll('.source-text p')].map((line) => line.textContent)).toEqual(['Sample rules.']);
   });
 
   it('opened with a source, as a source code pressed on Tickets does, it shows Sources with that source open; Escape closes it and the focus goes to its row', async () => {
@@ -1415,7 +1450,7 @@ describe('the Map: Sources', () => {
     expect(text(part(page()).querySelector('.note.err'))).toBe(
       'Grillo could not read which answers use each source: gh api failed: Resource not accessible by integration (HTTP 403).',
     );
-    expect(sourceRows(page()).map((row) => text(row.cells[4]))).toEqual(['Not read']);
+    expect(sourceRows(page()).map((row) => text(row.cells[5]))).toEqual(['Not read']);
     expect(searchField(page()).value).toBe('cancel');
     expect(chips(page()).map((chip) => chip.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', 'false']);
     expect(codes(page())).toEqual(['S2']);
@@ -1424,7 +1459,7 @@ describe('the Map: Sources', () => {
     await click(page().querySelector('.seg') as HTMLElement, 'Overview');
     await showSources(page());
     expect(part(page()).querySelector('.note.err')).toBeNull();
-    expect(sourceRows(page()).map((row) => text(row.cells[4]))).toEqual(['3 answers']);
+    expect(sourceRows(page()).map((row) => text(row.cells[5]))).toEqual(['3 answers']);
     expect(searchField(page()).value).toBe('cancel');
     expect(status(page())).toBe('Showing 1 of 3 · “cancel” found in 2 places');
   });
@@ -1543,6 +1578,8 @@ describe('readMapView: what the store answers is checked before it is drawn', ()
     ['a close time that is no text', { tickets: [{ ...goodTicket, closedAt: 1793608200 }] }],
     ['a closer that is no name', { tickets: [{ ...goodTicket, closedBy: { login: 'ada-example' } }] }],
     ['a null source', { sources: [null] }],
+    ['a source recorded by something that is no name', { sources: [{ ...goodSource, recordedBy: null }] }],
+    ['a source recorded by a list', { sources: [{ ...goodSource, recordedBy: ['ada-example'] }] }],
     ['a map with a null fog line', { map: { number: 1, destination: '', notes: '', settled: [], fog: [null], outOfScope: [] } }],
     ['a settled line with no ticket number', { map: { number: 1, destination: '', notes: '', settled: [{ gist: 'x' }], fog: [], outOfScope: [] } }],
     ['a member with no domain list', { project: { id: PROJECT, name: 'x', archived: false, members: [{ login: 'ada-example' }] } }],

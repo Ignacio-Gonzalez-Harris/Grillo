@@ -7,7 +7,7 @@ import { accountNameIn, matchesPerson, searchResult, searchTextOf, typedAccountN
 import { checkPrdVersionWhy } from '../prd-version-why';
 import { checkSessionEnd } from '../session-end';
 import { checkAnswerFrom } from '../answer-from';
-import { GRILLO_LINE_START, holdsGrilloLine, lastSortingIn } from '../github/repo/records';
+import { GRILLO_LINE_START, holdsGrilloLine, lastSortingIn, parseSource } from '../github/repo/records';
 import { TICKET_KINDS } from '../github/issues/bodies';
 import { checkProjectName } from '../project-name';
 import { readRecentProjects, recordRecentProject } from '../recent-projects';
@@ -111,6 +111,11 @@ export interface MemoryStore extends Store {
    * and read the way the GitHub backend reads the file, so a damaged one can be staged too.
    */
   writeSortingFile(project: ProjectId, text: string): void;
+  /**
+   * Stands in for an agent saving a source file, or for a Grillo from before who recorded a source was kept: the text
+   * is read the way the GitHub backend reads `sources/S<n>.md`, and the source takes the next code.
+   */
+  writeSourceFile(project: ProjectId, text: string): Source;
 }
 
 /** Made-up people and organisations only. */
@@ -1087,6 +1092,13 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
 
     writeSortingFile(id, text) {
       project(id).sortingFile = text;
+    },
+    writeSourceFile(id, text) {
+      const record = project(id);
+      const code = `S${record.sources.length + 1}`;
+      const source = parseSource(text, code, `.grillo/sources/${code}.md`);
+      record.sources.push(source);
+      return clone(source);
     },
   };
 }
