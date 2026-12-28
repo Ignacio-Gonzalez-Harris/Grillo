@@ -1687,8 +1687,13 @@ any corrections.
     ready types `jump <number>` to take the stopped agent's ticket back (the stopped agent's ticket is freed first).
     What was typed for the stopped agent carries over. If it lands on another ticket, one line says "The restarted
     agent took “…”, not “…”." until it moves on. Beside a second agent, the stopped one stays in Tickets in progress
-    as "Its Claude Code ended by itself" with a Stopped pill. A second agent stopping by itself is only dropped from
-    the list.
+    as "Its Claude Code ended by itself" with a Stopped pill, and the second keeps its own **Hears the meeting**
+    switch: the second never becomes the meeting's first agent. A second agent stopping by itself is only dropped from
+    the list. When no agent is left running, **Start recording…** or **Change who is here** starts the new meeting
+    agent through the steps instead: it takes the stopped one's place and ticket as Restart the agent does, and the
+    card goes. A first agent closed by a person (not stopped by itself) passes its role to the agent still running.
+    While the first agent is stopped, a second ticket cannot be opened beside a running second one: Restart the agent
+    would make a third.
   - **That was the last open ticket. Grillo is writing the PRD.** (no ticket open and no fog left on the map, once the
     agent holds no ticket): a green banner with **Keep the meeting open** (puts it away for this meeting) and **End
     meeting and open the PRD** (ends the meeting, then opens the PRD page).

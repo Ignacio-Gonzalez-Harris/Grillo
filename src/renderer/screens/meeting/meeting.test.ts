@@ -1583,6 +1583,64 @@ describe('meeting screen: a card for every dead moment (issue #333)', () => {
     expect(text(atHandLine())).toContain('Sample ticket 5');
   });
 
+  it('while recording, the second agent beside a first one that stopped by itself stays a second: its switch turned off stays off and it hears nothing', async () => {
+    const harness = await app();
+    const { host, ptys, startMeeting } = harness;
+    const first = await startMeeting();
+    await harness.recordFromPage();
+    await openSecondTicket(ptys);
+    const secondId = agentTabChips()[1].dataset['agentId'] ?? '';
+    await settle();
+    expect(host.state()?.channels).toContain(secondId);
+
+    first.pty.exit(3);
+    await settle();
+    await openMeetingPage();
+    expect(progressRowWords()[1]).toContain(HEARS);
+    await flip(hearsToggle(1) as HTMLInputElement, false);
+    await settle();
+
+    // The stopped agent's own channel is main's to close; the second, turned off, is not made to hear again.
+    expect(host.state()?.channels).not.toContain(secondId);
+    expect(hearsToggle(1)?.checked).toBe(false);
+    expect(mainButtons()).toEqual([RESTART]);
+    // The stopped first agent keeps its place: a new second ticket would make three agents once restarted.
+    await click(buttonNamed(liveBar(), MORE));
+    expect([moreItem(SECOND_TICKET).disabled, text(moreItem(SECOND_TICKET))]).toEqual([true, `${SECOND_TICKET}${SECOND_RUNS}`]);
+  });
+
+  it('a typed-answers-only meeting whose agent stopped by itself: the agent the get-ready steps start for "Start recording…" takes its place and goes back to its ticket, and no restart is left to do', async () => {
+    const harness = await app();
+    const { host, held, store, ptys, startMeeting } = harness;
+    const [one] = await store.listTickets(PROJECT, { state: 'open' });
+    const first = await startMeeting();
+    held.push({ ticket: one.id.number, agentId: first.id, heldAt: 1, question: { at: 1, of: 1 } });
+    await talkThenWait(first.pty);
+    first.pty.exit(1);
+    await settle();
+    await openMeetingPage();
+    expect(mainButtons()).toEqual([RESTART]);
+
+    held.splice(0);
+    await harness.recordFromPage();
+    const again = ptys.at(-1) as FakePty;
+    expect(ptys).toHaveLength(2);
+    showPromptAndTakeCommand(again);
+    await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS + ENTER_AFTER_QUIET_MS);
+    await settle();
+    const againId = agentTabChips().at(-1)?.dataset['agentId'] ?? '';
+
+    expect(typedAfterCommand(again)).toContain(`jump ${one.id.number}`);
+    held.push({ ticket: one.id.number, agentId: againId, heldAt: 2, question: { at: 1, of: 1 } });
+    await talkThenWait(again);
+    await openMeetingPage();
+    expect(host.state()?.recordingState).toBe('recording');
+    expect(text(momentCard())).not.toContain('The meeting agent stopped');
+    expect(visible(answerRow())).toBe(true);
+    expect(text(atHandLine())).toContain('Sample ticket 1');
+    expect(ptys).toHaveLength(2);
+  });
+
   it('says in one line when the restarted agent took another ticket than the one it was on', async () => {
     const harness = await app();
     const { held, store, ptys, startMeeting } = harness;

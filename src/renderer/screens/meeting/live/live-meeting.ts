@@ -29,7 +29,7 @@ import { HEARD_LEVEL, LEVEL_BARS } from '../get-ready/get-ready-view';
 import { beginGetReady } from '../get-ready/progress';
 import type { StepNumber, Steps } from '../get-ready/steps';
 import { startMeetingAgent } from '../meeting-agents';
-import { firstAgent, type LivePageMemory, type MeetingController } from '../meeting-controller';
+import type { LivePageMemory, MeetingController } from '../meeting-controller';
 import { createMapDoneBanner, createMomentCard } from '../moments/moment-card';
 import { cardMoment, ENDED_BY_ITSELF, nameOnScreen, progressWords, restartLine, SECOND_RUNS } from '../moments/moment';
 import { createSecondNotice, createTicketsInProgress, type InProgressRow } from '../moments/tickets-in-progress';
@@ -286,7 +286,8 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     const chosen = agents.find((id) => id === picked);
     if (chosen !== undefined) return chosen;
     if (stoppedAgent() !== null) return null;
-    return firstAgent(agents, controller.agents);
+    const first = facts === null ? null : controller.firstAgent(facts.state.id);
+    return agents.find((id) => id === first) ?? agents[0] ?? null;
   }
 
   /** The meeting's first agent that stopped by itself and was not started again; null when none did. */
@@ -413,7 +414,8 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
 
   /** Why "Work on a second ticket at the same time" cannot be chosen now; null while it can. */
   function noSecond(): string | null {
-    if (runningAgents().length >= MOST_AGENTS) return SECOND_RUNS;
+    // A first agent stopped by itself still holds its place: restarting it must not make a third.
+    if (runningAgents().length + (stoppedAgent() === null ? 0 : 1) >= MOST_AGENTS) return SECOND_RUNS;
     return meetingFolder() === null ? 'No meeting agent runs to work beside.' : null;
   }
 
@@ -439,12 +441,9 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
   function restart(): Promise<boolean> {
     const stopped = stoppedAgent();
     const project = facts?.project;
-    const meetingId = facts?.state.id;
-    if (stopped === null || project === undefined || meetingId === undefined) return Promise.resolve(false);
-    return act(async () => {
-      const agentId = await startMeetingAgent(grillo, controller.agents, { project, folder: stopped.folder });
-      controller.restarted(meetingId, stopped.agentId, agentId);
-    });
+    if (stopped === null || project === undefined) return Promise.resolve(false);
+    // A meeting agent that is not a second ticket's takes the stopped one's role, place and ticket (the controller).
+    return act(() => startMeetingAgent(grillo, controller.agents, { project, folder: stopped.folder }));
   }
 
   function correct(edits: ReadonlyArray<{ line: number; text: string }>): Promise<boolean> {
@@ -542,11 +541,10 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
    * with what it is at and whether it hears the meeting.
    */
   function inProgressRows(state: SessionState, running: readonly AgentId[]): InProgressRow[] {
-    const first = firstAgent(running, controller.agents);
-    const { stopped, muted } = controller.moments(state.id);
+    const { first, stopped, muted } = controller.moments(state.id);
     const recording = state.recordingState === 'recording';
     const row = (agentId: AgentId): InProgressRow => {
-      const isFirst = agentId === first && stopped === null;
+      const isFirst = agentId === first;
       const atHand = controller.atHand(agentId);
       const writing = controller.livePage(state.id, agentId).writing !== null;
       // While nothing records, the first agent hears nothing; a second one's switch says whether it will.
@@ -557,7 +555,7 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
       stopped === null
         ? []
         : [{ agentId: stopped.agentId, name: nameOnScreen(true, stopped.atHand?.ticket ?? null), words: ENDED_BY_ITSELF, first: true, stopped: true, hears: false }];
-    const ordered = first === null || stopped !== null ? running : [first, ...running.filter((id) => id !== first)];
+    const ordered = first === null || !running.includes(first) ? running : [first, ...running.filter((id) => id !== first)];
     return [...stoppedRow, ...ordered.map(row)];
   }
 

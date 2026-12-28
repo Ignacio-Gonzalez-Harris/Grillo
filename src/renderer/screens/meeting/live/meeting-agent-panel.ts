@@ -173,8 +173,8 @@ export function meetingAgentPanel({ controller, createView }: MeetingAgentPanelO
 
       /**
        * The agent's Claude Code ended by itself when it is still listed, stopped or failed (a person's stop takes it off
-       * the list). The meeting's first agent, or the last one left running, is then kept as stopped for the Meeting page,
-       * with what it worked on; a second one beside a running first agent is only dropped. True when it stopped by itself.
+       * the list). The meeting's first agent (`MeetingController.firstAgent`) is then kept as stopped for the Meeting
+       * page, with what it worked on; a second ticket's agent is only dropped. True when it stopped by itself.
        */
       function keepIfStopped(): boolean {
         let listed: AgentInfo | undefined;
@@ -183,9 +183,8 @@ export function meetingAgentPanel({ controller, createView }: MeetingAgentPanelO
           listed = list.find((candidate) => candidate?.id === agent.id);
         })();
         if (listed === undefined || isRunning(listed)) return false;
-        const othersRunning = agents.of(project ?? '').some((id) => id !== agent.id);
         const state = controller.state();
-        if ((!agents.isExtra(agent.id) || !othersRunning) && state !== null && state.project === project) {
+        if (state !== null && state.project === project && controller.firstAgent(state.id) === agent.id) {
           const writing = controller.livePage(state.id, agent.id).writing;
           controller.agentStopped({
             agentId: agent.id,
