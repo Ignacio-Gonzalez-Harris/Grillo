@@ -1314,7 +1314,8 @@ label is in English.
   "Only reads" and "Changes the project", **Allow once** is the highlighted button; on "Runs" neither is, and Enter
   never allows it (on the card, on either button or in the message box): press a button with the mouse or Space.
   One press answers once: a double click, a held Enter or Space, or a Space let go on a button it was not pressed on
-  answers nothing more. The card is read out at once (role alert) and takes the keyboard focus itself (never one of
+  answers nothing more. The card is read out at once (role alert, only while it waits: a settled card is not read
+  out again when you come back to the page) and takes the keyboard focus itself (never one of
   its buttons) only while its page is shown and you are not typing in a text field. After your choice it says "You
   allowed this step, once." or "You did not allow this step." and its buttons go; a request the agent withdrew says
   so; a refused answer shows "Not sent: <reason>" and the buttons work again. Everything on the card is plain text,
