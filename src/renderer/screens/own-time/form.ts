@@ -192,10 +192,12 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
   let blocked = false;
   /**
    * A mouse or finger press under way anywhere in the window, from the moment it goes down until its click has been
-   * handled; null when there is none. `target` is what it went down on.
+   * handled; null when there is none. `target` is what it went down on; `clicked` once its click has reached the page.
    */
-  let press: { target: EventTarget | null } | null = null;
+  let press: { target: EventTarget | null; clicked: boolean } | null = null;
   let pressTimer: ReturnType<typeof setTimeout> | undefined;
+  /** A redraw waits for the press under way to be clicked or to end. */
+  let drawHeld = false;
   /** A read-back after a save failed: every save reads the store first until a read succeeds. */
   let stale = false;
   let reads = 0;
@@ -537,6 +539,13 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
 
   function draw(): void {
     if (disposed) return;
+    // Between a press and its click the page must not move under the pointer: a save or a read-back that ends then
+    // shows once the click has landed.
+    if (press !== null && !press.clicked) {
+      drawHeld = true;
+      return;
+    }
+    drawHeld = false;
     for (const q of questions) {
       drawCard(q);
       drawRow(q);
@@ -742,11 +751,14 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
     const { target } = press;
     press = null;
     for (const q of questions) if (q.leftDuringPress) afterPress(q, target);
+    if (drawHeld) draw();
   }
 
   const pressStarted = (event: Event): void => {
+    // Only the main button, a finger or a pen clicks; a right press opens a menu and may never be released here.
+    if ((event as MouseEvent).button !== 0) return;
     clearTimeout(pressTimer);
-    press = { target: event.target };
+    press = { target: event.target, clicked: false };
   };
   /** A release: its click is waited for, but a press with no click (a drag, a scroll) still ends. */
   const pressReleased = (): void => {
@@ -757,6 +769,8 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
   /** The click: the press ends once the click and the choice it ticks have been handled. */
   const pressClicked = (): void => {
     if (press === null) return;
+    // The click's target is chosen: the handlers it runs may redraw at once (Change this answer opens its box).
+    press.clicked = true;
     clearTimeout(pressTimer);
     pressTimer = setTimeout(endPress, 0);
   };
@@ -894,6 +908,8 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
   }
   // A press anywhere in the window counts: one on the next question, or outside the form, moves the cursor too.
   for (const [type, listener] of PRESS_LISTENERS) document.addEventListener(type, listener, true);
+  // The window losing the focus (another app, a dialog) ends any press: its release may never come here.
+  window.addEventListener('blur', endPress);
   draw();
 
   return {
@@ -922,6 +938,7 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
       // A press that closes the page (My tickets, say) left its question as a press elsewhere would: it is saved.
       endPress();
       for (const [type, listener] of PRESS_LISTENERS) document.removeEventListener(type, listener, true);
+      window.removeEventListener('blur', endPress);
       // The page closes: words not yet kept are kept now; nothing else is saved to the store for it.
       for (const q of questions) if (q.keepTimer !== undefined) void keepNow(q);
       disposed = true;

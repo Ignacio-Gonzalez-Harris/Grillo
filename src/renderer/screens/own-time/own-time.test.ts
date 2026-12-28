@@ -1936,7 +1936,7 @@ describe("own-time answering: a question's answer options", () => {
     /** A finger tap: Chrome sends the release before the mouse events, the focus change and the click. */
     touch?: boolean;
     /** Runs once the cursor has left the control that held it, before the press ends: the page must not change yet. */
-    meanwhile?: () => void;
+    meanwhile?: () => void | Promise<void>;
   }
   /**
    * A press on something on the page, as the browser does it: the press takes the cursor off the box or choice holding
@@ -1954,7 +1954,7 @@ describe("own-time answering: a question's answer options", () => {
     send('mousedown');
     if (target instanceof HTMLInputElement) target.focus();
     else (document.activeElement as HTMLElement | null)?.blur();
-    meanwhile?.();
+    await meanwhile?.();
     if (!touch) send('pointerup');
     send('mouseup');
     target.click();
@@ -2140,6 +2140,56 @@ describe("own-time answering: a question's answer options", () => {
       expect(shownField(content(), code(1))).toBeNull();
     },
   );
+
+  it.each(PRESSES)('keeps the page as it is when a save ends during a press with %s, and records the option pressed', async (_way, where, how) => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await openIt();
+    const card = cardFor(content(), code(1));
+    let finishSave = () => {};
+    const saved = new Promise<void>((resolve) => {
+      finishSave = resolve;
+    });
+    const createAnswer = store.createAnswer.bind(store);
+    vi.spyOn(store, 'createAnswer').mockImplementationOnce(async (...args) => {
+      await saved;
+      return createAnswer(...args);
+    });
+    await pick(card, OPTIONS[0]);
+    const page = card.outerHTML;
+    let unchangedWhilePressed: boolean | null = null;
+
+    await pressOn(where(choiceNamed(card, OPTIONS[1])), {
+      ...how,
+      meanwhile: async () => {
+        finishSave();
+        await idle();
+        unchangedWhilePressed = card.outerHTML === page;
+      },
+    });
+
+    expect(unchangedWhilePressed).toBe(true);
+    expect(await answersTo(store, id, code(1))).toEqual([OPTIONS[1]]);
+    expect(card.outerHTML).not.toBe(page);
+  });
+
+  it.each([
+    ['a right press, which opens a menu instead of clicking', 2, () => {}],
+    ['a press whose release never comes, as the window loses the focus', 0, () => window.dispatchEvent(new Event('blur'))],
+  ])('saves the words of a question left by %s', async (_case, button, after) => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await openIt();
+    const box = answerField(content(), code(2)) as HTMLTextAreaElement;
+    box.focus();
+    typeInto(box, 'Saved all the same.');
+
+    // A press on the form's hint, outside every card: the question was left.
+    content().querySelector('.answer-form > .hint')?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button }));
+    box.blur();
+    after();
+    await idle();
+
+    expect(await answersTo(store, id, code(2))).toEqual(['Saved all the same.']);
+  });
 
   it('saves the words in a box when the page is left with a press on My tickets', async () => {
     const { store, content, code, id, openIt } = await withOptions();
