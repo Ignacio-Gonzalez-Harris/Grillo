@@ -1304,8 +1304,21 @@ label is in English.
   as one answer, joined with commas). While an answer is on its way, its options are greyed out; once answered, they
   stay greyed out, your pick stays checked (for screen readers too), and focus stays on the answered question, never
   in the message box, so a key still held does not type there.
-- **Permission prompts** ("Asks permission") show the tool and what it would run, with **Allow** and **Deny**. A
-  question or prompt Claude Code repeats is shown, and answered, once.
+- **Permission cards** (issue #350): when the agent asks to take a step, a card names the kind of step Grillo sorted
+  it into — **Only reads**, **Changes the project** (amber) or **⚠ Runs something on your laptop** (amber, a stronger
+  edge) — then one sentence saying what the step does (the agent's own words, or Grillo's for that kind), a line on
+  what the kind means, the exact command folded behind **Show the exact command**, and exactly two buttons, **Allow
+  once** and **Don’t allow**. Nothing remembers an answer: every step asks. A request with no kind, or one Grillo does
+  not know, shows as "Runs something on your laptop". "Only reads" speaks of the command's words, not a promise
+  about its effect; "Runs" also shows for some of Grillo's own saves (chained commands), so read the sentence. On
+  "Only reads" and "Changes the project", **Allow once** is the highlighted button; on "Runs" neither is, and Enter
+  never allows it (on the card, on either button or in the message box): press a button with the mouse or Space.
+  One press answers once: a double click, a held Enter or Space, or a Space let go on a button it was not pressed on
+  answers nothing more. The card is read out at once (role alert) and takes the keyboard focus itself (never one of
+  its buttons) only while its page is shown and you are not typing in a text field. After your choice it says "You
+  allowed this step, once." or "You did not allow this step." and its buttons go; a request the agent withdrew says
+  so; a refused answer shows "Not sent: <reason>" and the buttons work again. Everything on the card is plain text,
+  never markup. A question or request Claude Code repeats is shown, and answered, once.
 - **Withdrawn questions:** when Claude Code withdraws a question or permission prompt before you answer it, its
   buttons disappear and "The agent withdrew this question." (or "this request.") shows in their place. A
   "Something else" answer you had started for it is dropped: the next Send is a plain message.
