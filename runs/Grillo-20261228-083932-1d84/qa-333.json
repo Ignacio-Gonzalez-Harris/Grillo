@@ -1,0 +1,62 @@
+{
+  "run_id": "Grillo-20261228-083932-1d84",
+  "issue": 333,
+  "title": "A screen for every dead moment of a meeting, and a second ticket without losing your place",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 456,
+  "merged_at": "2026-12-28T10:07:09Z",
+  "merge_commit": "c6ac6a328e2e1546a8c8a656b251b701d0f214df",
+  "seam": "src/renderer/screens/meeting/ (moments/, live/, meeting-controller.ts)",
+  "story": "issue #333 — a screen for every dead moment of a meeting, and a second ticket without losing your place",
+  "checks": [
+    {
+      "key": "no-tickets",
+      "criterion": "Nothing fits: a card with a way forward, End meeting kept",
+      "steps": "Start a meeting; make the agent say nothing fits",
+      "expected": "The no-tickets card shows End meeting, Change who is here and Pick any ticket (the main button). The bar still has End meeting, and Ctrl+Enter sends nothing"
+    },
+    {
+      "key": "all-done",
+      "criterion": "Everything answered: a card that says what ending does",
+      "steps": "Make the agent say everything is answered; press End meeting and see the summary, then confirm",
+      "expected": "The all-done card shows Pick any other ticket and End meeting and see the summary; confirming ends the meeting"
+    },
+    {
+      "key": "restart-same-ticket",
+      "criterion": "A stopped agent leaves recording on; Restart goes back to the same ticket",
+      "steps": "Record; the agent holds a ticket; end its Claude Code; press Restart the agent",
+      "expected": "The card says 'The meeting agent stopped. Recording is still on.' The new agent is told the session, who is here, then 'jump N' once; the question card is back on the same ticket; recording never stopped"
+    },
+    {
+      "key": "restart-stops-again",
+      "criterion": "A restarted agent that stops before taking a ticket keeps that ticket",
+      "steps": "The agent holds 'Sample ticket 1'; end its Claude Code; press Restart; end the new agent's Claude Code before it takes a ticket; press Restart again",
+      "expected": "The card says 'Restarting returns to “Sample ticket 1”.' The third agent gets 'jump N' for that ticket"
+    },
+    {
+      "key": "stopped-first-second-switch",
+      "criterion": "A second agent beside a stopped first agent stays a second",
+      "steps": "Record; open a second ticket; end the first agent's Claude Code; on Meeting turn the second's Hears the meeting off; wait for the next session change",
+      "expected": "The switch stays off and the second agent is not in channels. Restart the agent is still the main button. More shows the second-ticket item disabled"
+    },
+    {
+      "key": "steps-agent-takes-place",
+      "criterion": "Start recording after the only agent stopped does not leave a stray agent",
+      "steps": "Start a typed-only meeting; the agent holds a ticket; end its Claude Code; press Start recording… and finish the steps",
+      "expected": "Exactly one new agent starts. It gets 'jump N' for the stopped agent's ticket, the stopped card goes, and the question card shows that ticket"
+    },
+    {
+      "key": "second-ticket-place",
+      "criterion": "A second ticket keeps each group's place",
+      "steps": "Open a second ticket from More; type an answer for group one; go to the second row and back",
+      "expected": "A notice offers Go to it. The second place is empty; group one's typed words come back, and nothing typed goes to the other agent"
+    },
+    {
+      "key": "map-done",
+      "criterion": "Last open ticket answered: PRD banner",
+      "steps": "Close every ticket; make the agent say everything is answered; press Keep the meeting open, then leave and come back",
+      "expected": "The banner shows Keep the meeting open and End meeting and open the PRD; once kept open it stays gone for this meeting"
+    }
+  ],
+  "no_qa_reason": null
+}

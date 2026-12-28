@@ -1,0 +1,69 @@
+{
+  "run_id": "Grillo-20261228-083932-1d84",
+  "issue": 333,
+  "title": "A screen for every dead moment of a meeting, and a second ticket without losing your place",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-28T08:39:32Z",
+  "finished_at": "2026-12-28T10:07:16Z",
+  "outcome": "merged",
+  "pr": 456,
+  "summary": "The Meeting page shows a card with a way forward for every dead moment (no ticket fits, everything answered, the agent stopped, the last ticket done with a PRD banner); Restart the agent keeps recording and returns to the same ticket; a second ticket runs beside the first, each group keeping its own place, with 'Hears the meeting' per second agent; 'first agent' is one controller rule.",
+  "agents": [
+    {
+      "name": "dev-333",
+      "model": "opus",
+      "tokens_total": 146095,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-333-r1",
+      "model": "opus",
+      "tokens_total": 254061,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-333-r2",
+      "model": "opus",
+      "tokens_total": 204925,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-333-r3",
+      "model": "opus",
+      "tokens_total": 190208,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 3919,
+    "review_seconds": 1237,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 3,
+    "ci": 1
+  },
+  "friction": [
+    "Two review rounds went to one question, which agent is 'first' once agents stop and restart; it was decided in several places until round 1's fix made it one controller rule."
+  ],
+  "lessons_learned": [
+    "When a screen supports several agents with roles, decide the role in one controller function from the start and test stop/restart/close sequences against it."
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "agent tab status",
+      "what": "A meeting agent whose Claude Code crashed (exit code 3) shows '✓ Finished' on its tab.",
+      "why": "The host may think the agent ended normally.",
+      "owner": "unowned — next harvest"
+    },
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/meeting/meeting-controller.ts restarted, moments/moment.ts",
+      "what": "When the first agent stops while a second group runs and the second group then takes the released ticket, the stopped card still promises 'Restarting returns to <that ticket>' and Restart sends a jump the skill refuses; the page then says where the restart landed.",
+      "why": "The card's promise is wrong until the restart lands; nothing is lost.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
