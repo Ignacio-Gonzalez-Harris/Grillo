@@ -76,7 +76,7 @@ and the screen below it.
 - **Agent chips** are named "kind · ticket": "Interview · Sample ticket 1" for an interview (grilling) agent (a stored
   title that still says "Grilling ·" shows as "Interview ·"), "Research · Sample ticket 5" and the like for the other
   kinds, and only the name you typed for a generic agent ("Sample customer email"). They follow the agent when it
-  renames itself. A meeting agent's chip is named after the ticket it is grilling (see The meeting panel, below).
+  renames itself. A meeting agent's chip is named after the ticket it is grilling (see The running meeting, below).
   Click the name to open the agent. Pointing at the name of an agent of another project names that project
   ("Agent of the project example-org/sample-project-2"). Keyboard focus stays on a chip when agents start, stop or
   change state; when the chip you are on goes, the chip beside it takes the focus.
@@ -1375,8 +1375,8 @@ The meeting screen's record button arrives with its own story; the capture under
   including notification sounds.
 - **Sound level:** while a recording runs, the capture reports how loud the sound is about ten times a second, as
   one number from 0 (silence) to 1 (the loudest sound it can hold); it reads 0 once the recording stops. The level
-  rises in even steps of loudness, so quiet speech already moves it. The meeting bar that shows it arrives with the
-  live Meeting page.
+  rises in even steps of loudness, so quiet speech already moves it. The meeting bar shows it while recording (see The
+  running meeting, below).
 - **Sound check:** the capture can open the chosen source (the picked microphone, or the call audio) only to
   measure that level. Nothing heard in a sound check is kept or sent anywhere: no sound leaves the window, only the
   level number. Stopping it frees the microphone, so a recording can start right after; picking another microphone
@@ -1400,7 +1400,7 @@ The meeting screen's record button arrives with its own story; the capture under
 
 ### Grilling session
 
-The meeting panel's controls arrive with their own story; the session logic underneath them works on its own.
+The running meeting on the Meeting page drives it (see The running meeting, below); the session logic underneath works on its own.
 
 - **Starting** a session creates its file in the project's Grillo folder, `.grillo/sessions/<date>-<time>.md`, named
   by the moment it started (UTC). Only one session runs on a laptop at a time.
@@ -1443,7 +1443,7 @@ The meeting panel's controls arrive with their own story; the session logic unde
 ### Meeting grilling skill
 
 The agent that runs a live session is the skill `grillo-meeting`, shipped into the project folder with the other
-Grillo skills. Grillo types `/grillo-meeting` when the host starts a live session; the meeting panel's controls then
+Grillo skills. Grillo types `/grillo-meeting` when the host starts a live session; the Meeting page's controls then
 drive it by typing the protocol messages (`resources/skills/README.md`).
 
 - **Which ticket comes next:** the open ticket with the lowest number whose blockers are all closed and whose domains
@@ -1480,7 +1480,7 @@ drive it by typing the protocol messages (`resources/skills/README.md`).
   Tickets screen. The skill's own release on Done, Skip and Jump is unchanged.
 - **The question at hand:** just before each question the agent writes three things into the `question` file of its
   hold folder: the question's code (`Q3.2`), its place `<n> of <m>` and up to four short answers the room can pick
-  from, one per line. The host's question card shows the place (see The meeting panel, below); the code, the answers
+  from, one per line. The answer row of the running meeting shows the place (see The running meeting, below); the code, the answers
   and the moment Grillo first saw the question reach the window too, for the question card of the redesigned Meeting
   page. The older one-line file, `<n> of <m>` alone, is still read.
 - **What happened:** right after it records an answer, cannot record one, skips a question, or finds no ticket to
@@ -1516,14 +1516,13 @@ meeting button any more). With no meeting running in the project the page is the
   project" in neutral grey; red "Recording", with the time recorded so far counting on and the sound source ("People
   in this room" or "People on a call"), while a meeting records; dark "Not recording · paused at 10:15" (or "the
   microphone stopped at …") with the time recorded when it is paused or stopped by itself. While this project's
-  meeting runs, **Go to the meeting** on the bar opens its meeting agent's tab.
+  meeting runs, the page is the running meeting itself (see The running meeting, below).
 - **Answer together** says what a meeting is in four lines, that sound is turned into text on this laptop and not
   kept while the text is saved in the project, and offers one button: **Start a meeting**.
 - **Pressing it** fills the page with the four get-ready steps (see Getting ready for a meeting, below) and, behind
   them, starts the meeting (the host ticked present) and a grilling agent in the project folder that types
-  `/grillo-meeting`, named "Interview · Live session". While this project's meeting agent runs and the steps are
-  done, it opens that agent's tab instead of starting a second one; while the steps are under way, it shows them again
-  where they were left.
+  `/grillo-meeting`, named "Interview · Live session". Once the steps are done the page shows the running meeting,
+  never a second start; while the steps are under way, it shows them again where they were left.
 - **Tickets not sorted by subject** (an open ticket with no subject that is not marked open to anyone, the rule of the
   Tickets page's banner): pressing Start a meeting first says "The tickets are not sorted by subject yet." with
   **Start anyway** (goes on as above) and **Sort tickets by subject first** (starts the sorting agent and opens
@@ -1533,19 +1532,20 @@ meeting button any more). With no meeting running in the project the page is the
   the agent building them when it runs on this laptop.
 - **A meeting running in another project:** Grillo runs one meeting at a time on this laptop, so the bar names that
   project before any click, the button is greyed out with "A meeting is running in `<project>`. Grillo runs one
-  meeting at a time on this laptop.", and two buttons lead out: **Go to that meeting** opens its meeting agent's tab,
-  and **End that meeting…** asks in a confirm box first; End that meeting then stops its recording, ends the meeting
+  meeting at a time on this laptop.", and two buttons lead out: **Go to that meeting** opens that project's Meeting
+  page, where the meeting runs, and **End that meeting…** asks in a confirm box first; End that meeting then stops its recording, ends the meeting
   (its transcript saved in that project) and stops its meeting agents. Cancel changes nothing.
 - **A closed project:** the button is greyed out with "Closed project. Reopen it to hold a meeting."; a screen reader
   reads that reason with the button.
 - **Earlier meetings** lists every stored meeting of the project, newest first, as "Meeting 2 · 21 Oct 2026" with the
   people who were there (their name on GitHub, else their GitHub name). With none it says "None yet. After a meeting,
-  it is listed here with its date and the people who were there." The meeting running now is not listed.
+  it is listed here with its date and the people who were there." The meeting running now is not listed: it is the
+  running meeting's own page, named by its place among them ("Meeting 3 · 24 Oct").
 - **Leaving the page never stops a meeting.** The recording, its clock and the meeting agents live in the window's
   meeting controller, not in the page: open Tickets or any other page during a meeting and come back, and the bar's
   clock has counted on, the transcript has grown and the agents still run.
 - **Developers:** `npx vitest run src/renderer/screens/meeting/meeting.test.ts -t "the Meeting page"` runs the page
-  against the real agent runtime, meeting and meeting panel, with fake terminals, a fake microphone and the in-memory
+  against the real agent runtime, meeting and meeting agents, with fake terminals, a fake microphone and the in-memory
   store; `meeting-controller.test.ts` and `start-data.test.ts` beside it cover the controller and the page's rules.
 
 ### Getting ready for a meeting
@@ -1578,94 +1578,97 @@ exits), the steps end with it: coming back shows the start page with **Start a m
    source; **Begin without recording (typed answers only)** records nothing.
 
 After either begin button, "Starting the meeting" says the agent is getting ready, shows what is heard so far and the
-tickets up next, and opens the agent's tab as soon as it is ready. Recording cannot start before the tick in any way:
-there is no start button, the meeting panel's Record stays off, and the app's main part refuses it.
+tickets up next, and, as soon as it is ready, the steps close and the page shows the running meeting. Recording cannot
+start before the tick in any way: there is no start button, no other page offers one, and the app's main part refuses
+it.
+
+**Start recording…** on the bar of a meeting begun with typed answers only opens the same steps on the meeting under
+way: at "Read aloud" while nobody ticked, at "Start" once someone did. Leaving them (**← Meeting**) only closes them:
+the meeting and its agent go on.
 A sound check and a recording never run together: both use the meeting's one capture, and recording takes it over.
 
 - **Developers:** `npx vitest run src/renderer/screens/meeting/meeting.test.ts -t "four steps"` runs the steps
-  against the real meeting, agent runtime and panel with a fake microphone, a fake speech-model download and the
+  against the real meeting and agent runtime with a fake microphone, a fake speech-model download and the
   in-memory store; `get-ready/*.test.ts` cover the ticket-fit rule and the step order.
 
-### The meeting panel
+### The running meeting
 
-The meeting screen sits on a meeting agent's own tab (a grilling agent started with `/grillo-meeting`); there is no
-separate session screen. **Start a meeting** on the Meeting page starts one (see Starting a meeting, above).
+While a project's meeting runs, its Meeting page is the meeting: "Meeting 1 · 21 Oct" (its place among the project's
+meetings by start, and its day), the meeting bar, today's answer row, what was heard, the agent's terminal folded and
+the meeting's agents. A meeting agent's own tab shows its terminal only: the Present, Consent and Recording cards and
+the old meeting panel are gone. Leaving the page and coming back keeps the recording, its clock, what was heard and
+any corrections.
 
-- **Opening the tab** joins the project's running meeting (the get-ready steps start it before its agent; the tab
-  never starts one, and says "No meeting is running in this project. Start one from the Meeting page." when none
-  runs), ticks the host present if nobody is ticked yet, and once
-  the agent has gone quiet after starting types `session: <session file>` and `present: <host>` into it (and
-  `mode: listen` if the meeting already records), so every answer it records cites the session, whether it hears
-  the meeting or not.
-- **Present:** one tick per member, with their domains and a Host badge on the member signed in. Each tick is
-  written to the session file and typed into the agent as a new `present:` message.
-- **Preparing speech model:** before the first recording on a laptop the speech model downloads, with its progress.
-  Record stays off until it is ready; a failed download says why and offers "Try again". Type answers work meanwhile.
-- **Consent:** the line to read aloud (on a public project it also says the transcript is public), then "Everyone
-  here agreed". Record stays disabled until the host ticks it;
-  the card then says who ticked and when.
-- **Record** captures the source chosen above it (see Recording source, below) and shows the red Recording banner with the
-  time since Record went on, and tells every meeting agent `mode: listen`. Switching it off pauses the recording: the
-  transcript file is saved, the agents are told `mode: type`, and the words held for each agent stay held, unsent.
-  Switching it on again resumes in the same file, and the next words join the held ones. If the microphone
-  cannot be opened, the recording turns back off and the reason shows. The session has one microphone: every
-  grilling agent's tab shows the same Record switch, and turning it off in any tab stops the capture, even one
-  started in a tab whose agent has since stopped.
-- **The question card**, above the terminal, names the ticket the agent holds, its domain tags and "Question 2 of 3",
-  once the agent has gone quiet after asking. With no ticket held the row stays away; an agent that has not said which
-  question it asks shows the ticket and tags with no count. The question's own words stay in the terminal or chat.
-- **Use it** records the answer: it sends everything said about the question since it was asked (held while this
-  agent hears the meeting) with `record:`, the whole room's answer, as one message; there is no Listen / Type
-  choice any more. **Skip question** and **Jump to ticket** type `skip` and `jump <number>` and drop what was held
-  for the question. **Import a transcript** pastes or uploads a text file and sends it with `use it`.
-- **The transcript strip** under the terminal shows each transcribed line with the time it appeared.
-- **Hears the meeting**, the switch on every agent's page while the meeting records (see The agent tab, above),
-  turns on or off whether what is said is held for that agent until Use it. It is no longer inside the agent's
-  tab, and it cannot be turned on while nothing records.
-- **Grilling agents** (shown once consent is ticked) lists the session's grilling agents by tab name, this tab's agent
-  highlighted, each with "Hears the meeting" or "Does not hear the meeting"; one opened from here carries a New badge
-  until it hears the meeting. **Open another grilling agent** starts one more grilling agent with `/grillo-meeting` in
-  the same session and opens its tab: it is told the same session file, who is present and, while recording,
-  `mode: listen`, and starts
-  not hearing the meeting. Each agent gets what is said only while "Hears the meeting" is on, on its own page, and each takes a
-  different ticket (see Meeting grilling skill, above). If the agent cannot start, the reason shows and you stay on
-  this tab.
-- **The tab's name** follows the ticket the agent holds: "Interview · Live session" until it takes one, then
-  "Interview · <ticket title>" once it goes quiet after taking it (for example "Interview · Sample ticket 3"), renamed
-  each time it moves to another ticket (Done, Skip past the last question, Jump), and back to "Interview · Live
-  session" while it holds none. The Grilling agents card lists the same names. A ticket added during the meeting is
-  read afresh, and appears under Jump to ticket too.
-- **The title bar** names the meeting's project while its tab is open, and Map, Tickets and PRD then open on it.
-- **Stopping the last meeting agent** ends the session, its transcript saved; while another one runs, the session
-  goes on and the stopped one leaves the list.
-- **Developers:** `npx vitest run src/renderer/screens/meeting src/main/features/session` runs the panel against the
-  real session, agent runtime and in-memory store, with fake terminals, a fake transcriber and no microphone.
+- **The meeting bar** never goes while the meeting runs, in four looks: red "Recording 12:40 · People in this room"
+  with an eight-bar sound level; dark "Not recording · paused 10:15 · 02:10" (the time since the pause) with **Resume
+  recording**; dark "Not recording · microphone unplugged 10:15 · 01:32 missed" (or "call sound stopped") with
+  **Resume recording** and **Use the call's sound instead** (or **Use this laptop's microphone instead**); and grey
+  "Not recording · typed answers only" with **Start recording…**. A **Public project** pill stays on it for the whole
+  meeting of a public project, and when GitHub cannot say. **Pause**, **More ▾** (holds **Show the whole meeting so
+  far**) and **End meeting** (a plain confirm box; ends the meeting and its agents as before) are always there.
+- **Ctrl+Shift+P** pauses a recording and resumes one paused or stopped; holding it down counts as one press. Screen readers hear "Recording started",
+  "Recording paused" or "Recording stopped: the microphone was unplugged" once per change.
+- **Start recording…** opens the get-ready steps at "Read aloud" while nobody ticked, else at "Start" (see Getting
+  ready for a meeting, above). Nothing records before the tick.
+- **The answer row** keeps today's words: the ticket at hand with its subjects and "Question 2 of 3" once the agent
+  has said which question it asks; **Record this answer** sends everything heard for the question (held while the
+  agent hears the meeting) with `record:` as one message; **Skip question** and **Switch ticket…** type `skip` and
+  `jump <number>`; **Answer from a pasted transcript…** pastes or uploads a text file and sends it with `use it`, only
+  at the agent's prompt.
+- **Heard for this question** sits under the question: each line with its clock time, the last three lines from before
+  the question muted, the divider "Question 2 asked at 10:13", "About 5 seconds could not be written down." where a
+  piece of sound was lost, "Paused 10:15 to 10:17" and "10:15 to 10:17 not recorded" stretches, and, while paused or
+  stopped, "Paused at 10:15 · nothing after this is written down". **Show the whole meeting** shows every line so far.
+  **Correct what was heard** turns the question's lines into fields; **Save the corrections** saves them in the
+  transcript, marks each "corrected", and the corrected words are what Record this answer sends.
+- **Messages:** "Grillo is about 15 seconds behind in writing down what is said." while more than 10 seconds of sound
+  wait for speech-to-text; "Grillo hears no speech." after 20 seconds of recording with nothing said, with **Test the
+  sound**, which shows the level of the running recording.
+- **Agent terminal** is folded: "what the meeting agent (an AI assistant) is doing. Nothing you need is only in here."
+  Opened, it shows the agent's output since it started, and **Note for the agent** with **Send note**. A note goes
+  only at the agent's prompt: with a numbered list on its screen nothing is typed, no key is pressed, and the note
+  comes back with the reason.
+- **Grilling agents** lists the meeting's running agents, each with "Hears the meeting" or "Does not hear the
+  meeting"; one opened from here carries a New badge until it hears the meeting. The page answers for the one
+  selected (the meeting's own agent until another is picked); **Open its page** opens an agent's tab. **Open another
+  grilling agent** starts one more with `/grillo-meeting` in the same meeting and opens its tab; it is told the same
+  session file and who is present, and starts not hearing the meeting. If it cannot start, the reason shows and the
+  page stays.
+- **The page stays as you left it** for as long as the meeting runs, after another page or after Start recording…:
+  the agent picked, the terminal opened or folded, the whole meeting or the question, and what you typed and did not
+  send (each agent's note, the pasted transcript, corrections not yet saved). A new meeting starts from nothing.
+- **Behind the scenes, for as long as each meeting agent runs:** once it is ready it is told `session: <file>` and
+  `present: <logins>`; each time it goes quiet Grillo reads its ticket and question for the answer row and names its
+  tab after the ticket ("Interview · Sample ticket 3", back to "Interview · Live session" while it holds none); the
+  title bar names the meeting's project while its tab is open. Stopping the last meeting agent ends the meeting, its
+  transcript saved; while another runs, the meeting goes on.
+- **Developers:** `npx vitest run src/renderer/screens/meeting src/main/features/session` runs the page against the
+  real session, agent runtime and in-memory store, with fake terminals, a fake transcriber and a fake microphone.
 
 ### Recording source
 
-- **Where:** the Recording card of the meeting panel, above Record: **Room microphone** (the people in this room) or
-  **Call audio** (the virtual meeting's sound playing on this laptop). Room microphone is the default.
-- **Record** starts the capture of the chosen source (see Audio capture and Mac call audio, above). On a Mac, call
-  audio goes through the same permission check as before; if it is missing, the recording turns back off and the
+- **Where:** chosen in the get-ready step Sound: **People in this room** (this laptop's microphone) or **People on a
+  call** (the call's sound playing on this laptop). The meeting has one source and one capture, whichever agent the
+  page answers for.
+- **While recording** the bar offers no other source. After a recording stops by itself, the bar offers the other one
+  (**Use the call's sound instead** or **Use this laptop's microphone instead**), which resumes on it.
+- On a Mac, call audio goes through the same permission check as before; if it is missing, the bar turns dark and the
   reason shows, with no extra screen.
-- **Locked while recording:** both choices are greyed out and the card says "Turn Record off to change the source."
-  Turn Record off, pick the other source, and turn Record on again.
-- **One choice for the session:** every grilling agent's tab shows the same choice, as it shows the same Record switch.
 
 ### When spoken words could be lost
 
-- **Microphone unplugged, or call audio no longer shared:** the recording stops by itself, Record turns off, the red
-  banner goes, and the meeting panel says why in red. The computer also plays its own alert sound once, and Grillo's
+- **Microphone unplugged, or call audio no longer shared:** the recording stops by itself, the meeting bar turns dark
+  at once with a clock counting what is missed, and the Meeting page says why in red; the page stays usable. The computer also plays its own alert sound once, and Grillo's
   icon asks for attention once: on Windows the taskbar icon flashes and stays lit until you click back into Grillo,
   on a Mac the dock icon bounces one time. (A Mac does not bounce the icon while Grillo is the app in front; a muted
   computer plays no sound.) Everything heard before that is kept in the transcript; nothing said after it is
   recorded. Once the last words still with the speech model are in, the agents are told `mode: type`, and those
-  words go with the next Use it. Plug the microphone back in (or pick the other source), then turn Record on
-  again; the session goes on in the same file.
-- **Transcription behind:** when more than two slices wait for the speech model (a busy laptop can take longer than
-  a slice lasts), a yellow line above the transcript strip says how many and about how many seconds of talk. Their
-  words come late; a slice the model takes more than 15 seconds over is still left out (see the next point), and the
-  panel does not count those. The line goes once the model catches up.
+  words go with the next Record this answer. Plug the microphone back in and press **Resume recording**, or press
+  the bar's other source; the meeting goes on in the same file.
+- **Transcription behind:** when more than 10 seconds of sound wait for the speech model (a busy laptop can take
+  longer than a piece lasts), "Heard for this question" says "Grillo is about 15 seconds behind in writing down what
+  is said." Their words come late; a piece the model takes more than 15 seconds over is still left out (see the next
+  point), shown as "About 5 seconds could not be written down.". The message goes once the model catches up.
 - **A slow slice:** each slice gets 15 seconds from the moment the speech model starts on it. Slices queued behind a
   slow one keep their full time, and a slice the model never answers is left out alone; the ones behind it go on.
   The model works on one slice at a time and cannot stop one midway, so a slice left out keeps working in the
@@ -1678,10 +1681,10 @@ separate session screen. **Start a meeting** on the Meeting page starts one (see
   pressing Enter, so a long message is never left unsent in the input box. If the message never shows, Enter is
   pressed anyway after 10 seconds.
 - **A choice menu on the agent's screen** (a question with numbered options the agent asks, a permission prompt):
-  nothing is typed into it. A control (Use it, a typed answer, Skip, Jump, a mode change, a presence change, Done,
+  nothing is typed into it. A control (Record this answer or Use it, a typed answer, Skip, Jump, a mode change, a presence change, Done,
   an imported transcript) presses Esc first, which closes the menu without picking an option, waits until the screen
   is quiet, then types its message: the control wins over the menu. Lines heard meanwhile are held with the others
-  and go, in order, with the next Use it, none lost, even if "Hears the meeting" was turned off meanwhile. With no menu showing, no Esc is sent, so a running
+  and go, in order, with the next recorded answer, none lost, even if "Hears the meeting" was turned off meanwhile. With no menu showing, no Esc is sent, so a running
   turn is never interrupted. Grillo takes the screen for a menu when the prompt glyph stands beside a number and a full
   stop ("1. Yes"), not right after the input box's rule. The one exception is text Grillo itself typed (a control, a
   transcript line, a message: "2. ...", "1.2.3 ..."), unsent or just sent, with no next numbered option after it: a

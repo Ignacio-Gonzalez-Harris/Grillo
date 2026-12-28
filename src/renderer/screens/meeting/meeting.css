@@ -1,23 +1,17 @@
 /*
- * The meeting screen, ported from the UX prototype's screen-meeting (docs/ux/prototypes/grillo/index.html): the
- * prototype's helper classes it needs, kept under .meeting so no other screen is touched. Every colour, spacing,
- * radius and size comes from theme/tokens.css.
+ * The Meeting page, ported from the UX prototype's screen-meeting (docs/ux/prototypes/grillo/index.html): the
+ * prototype's helper classes it needs, kept under .meeting and .meeting-page so no other screen is touched. Every
+ * colour, spacing, radius and size comes from theme/tokens.css.
  */
 .meeting .strong { font-weight: var(--font-weight-strong); }
 .meeting .card > :last-child { margin-bottom: 0; }
 .meeting [hidden], .meeting .file-input { display: none; }
-
-/* ---------- Ticks, switches, the answer mode ---------- */
-.meeting .check { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-.meeting input[type="checkbox"] { accent-color: var(--color-accent); margin: 0; }
-.meeting .switch input.rec:checked { background: var(--color-danger); border-color: var(--color-danger); }
-.meeting .seg { display: inline-flex; justify-self: start; flex-wrap: wrap; padding: var(--space-0); gap: var(--space-0); border-radius: var(--radius-pill); background: var(--color-disabled-fill); }
-.meeting .seg button { font: inherit; border: 0; background: none; padding: var(--space-1) var(--space-4); border-radius: var(--radius-pill); color: var(--color-text-muted); cursor: pointer; min-height: var(--size-switch-height); }
-.meeting .seg button[aria-pressed="true"] { background: var(--color-glass-fill-strong-fallback); color: var(--color-text); font-weight: var(--font-weight-strong); box-shadow: 0 var(--border-width) var(--space-1) var(--color-glass-shadow); }
-.meeting .seg button:disabled { color: var(--color-text-disabled); cursor: not-allowed; }
 .meeting .reason { font-size: var(--font-size-s); color: var(--color-warning); }
 
-/* ---------- The session's grilling agents, this tab's agent selected ---------- */
+/* A status dot inside the meeting sits on the red or dark band: white, as the band's words. */
+.meeting .sdot { display: inline-block; width: var(--size-dot); height: var(--size-dot); border-radius: var(--radius-pill); background: var(--color-text-on-danger); flex: none; }
+
+/* ---------- The meeting's agents, its own agent selected ---------- */
 .meeting .rows > li.selected { background: var(--color-accent-soft); border-radius: var(--radius-s); padding-left: var(--space-2); padding-right: var(--space-2); }
 
 /* ---------- Domain tags ---------- */
@@ -28,54 +22,66 @@
 .meeting .tag.d4 { background: var(--color-tag-4); }
 .meeting .tag.none { background: var(--color-tag-none); }
 
-/* ---------- Consent script, notes, the speech model ---------- */
-.meeting .script { font-style: italic; padding: var(--space-3); border-left: var(--focus-ring-width) solid var(--color-accent); background: var(--color-accent-soft); border-radius: var(--radius-s); }
+/* ---------- Notes ---------- */
 .meeting .note { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-accent-soft); }
 .meeting .note.ok { background: var(--color-success-soft); }
 .meeting .note.err { background: var(--color-danger-soft); }
 .meeting .note.warn { background: var(--color-warning-soft); }
-.meeting .progress { width: 100%; height: var(--size-dot); accent-color: var(--color-accent); }
 
 /* ---------- Fields ---------- */
-.meeting select, .meeting textarea { font: inherit; color: var(--color-text); background: var(--color-input-fill); border: var(--border-width) solid var(--color-input-border); border-radius: var(--radius-s); padding: var(--space-2) var(--space-3); min-height: var(--size-control-height); width: 100%; }
+.meeting select, .meeting textarea, .meeting .heard-lines input { font: inherit; color: var(--color-text); background: var(--color-input-fill); border: var(--border-width) solid var(--color-input-border); border-radius: var(--radius-s); padding: var(--space-2) var(--space-3); min-height: var(--size-control-height); width: 100%; }
 .meeting select.w-auto { width: auto; }
 .meeting textarea { min-height: var(--size-textarea-min); resize: vertical; }
 .meeting select:disabled, .meeting textarea:disabled { background: var(--color-disabled-fill); color: var(--color-text-disabled); }
 
-/* ---------- The red Recording banner and the running transcript strip ---------- */
-.meeting .rec-banner:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-danger); color: var(--color-text-on-danger); font-weight: var(--font-weight-strong); }
-.meeting .sdot { display: inline-block; width: var(--size-dot); height: var(--size-dot); border-radius: var(--radius-pill); background: var(--color-text-on-danger); flex: none; }
-.meeting .transcript { padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-glass-fill-strong); border: var(--border-width) solid var(--color-divider); font-size: var(--font-size-s); max-height: calc(var(--size-textarea-min) + var(--space-6)); overflow-y: auto; }
-.meeting .transcript p { margin: 0 0 var(--space-1); }
-
 /*
- * On a meeting agent's tab (the prototype's `.split`): the banner across the top, Present, Consent and Recording in
- * the column on the left, and the transcript strip below the terminal. The panel's wrappers step aside
- * (`display: contents`) so its parts take their places in the tab's grid (agent-tab.css); the speech model and the
- * question card are in the tab's slot above the terminal.
- */
-.agent-tab:has(.meeting-panel:not([hidden])) .agent-tab-controls,
-.agent-tab:has(.meeting-panel:not([hidden])) .agent-tab-control,
-.meeting-panel:not([hidden]) { display: contents; }
-.meeting-panel .rec-banner { grid-area: banner; margin-bottom: var(--space-5); }
-.meeting-panel .meeting-side { grid-area: side; align-self: start; width: var(--size-side-column); margin-right: var(--space-5); }
-.meeting-panel .meeting-foot { grid-area: foot; margin-top: var(--space-5); }
-
-/*
- * ---------- The Meeting page (prototype screen-meeting, states start-page to closed-project) ----------
+ * ---------- The Meeting page (prototype screen-meeting, states start-page to closed-project, live to typed-only) ----------
  * The session bar is always there, in three looks: the shared red banner while recording, the shared dark one when
- * paused or stopped, and neutral glass with a grey dot before a meeting starts. Its reason lines use the shared lock.
+ * paused or stopped, and neutral glass with a grey dot before a meeting starts or while it has typed answers only.
  */
 .meeting-page .m0 { margin: 0; }
 .meeting-page .session-bar { align-items: center; }
 .meeting-page .session-bar.idle { background: var(--color-glass-fill-strong); border-color: var(--color-divider); border-left-color: var(--color-text-muted); }
+.meeting-page .session-bar.idle .sdot { background: var(--color-text-muted); }
 .meeting-page .session-bar .fill > p { font-size: var(--font-size-l); }
 .meeting-page .session-bar strong { font-weight: var(--font-weight-strong); }
+.meeting-page .session-bar .bar-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+/* A pill on the red or dark band needs a solid base to stay readable. */
+.meeting-page .session-bar.rec .badge, .meeting-page .session-bar.stopped .badge { background: var(--color-glass-fill-strong-fallback); }
+/* A menu hung from the red or dark band keeps the normal text and focus colours. */
+.meeting-page .session-bar .menu { color: var(--color-text); font-weight: var(--font-weight-regular); }
+.meeting-page .session-bar .menu :focus-visible { outline-color: var(--color-focus-ring); }
 .meeting-page .start-steps { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-2); max-width: var(--size-doc-measure); }
 .meeting-page .rows .grow { flex: 1; min-width: 0; }
 
+/* Sound level on the bar: small bars in the band's own colour; the test's meter is the large one. */
+.meeting-page .session-bar .level { display: inline-flex; align-items: center; gap: var(--space-0); vertical-align: middle; margin-left: var(--space-2); color: inherit; }
+.meeting-page .session-bar .level > span { width: var(--space-1); height: var(--space-3); }
+.meeting-page .level.large { margin-left: 0; gap: var(--space-1); color: var(--color-accent); }
+
+/* ---------- The running meeting ---------- */
+.meeting-page .live-meeting { gap: var(--space-4); }
+/* A part not on show stays out of sight, whatever display its own class gives it. */
+.meeting-page .live-meeting [hidden] { display: none; }
+.meeting-page .question-at-hand { font-size: var(--font-size-l); }
+.meeting-page .paste-pane { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); border: var(--border-width) solid var(--color-accent); background: var(--color-glass-fill-strong); }
+
+/* "Heard for this question": the words Grillo is writing down, directly under the question. */
+.meeting-page .heard-lines > .before, .meeting-page .heard-lines > .lost { color: var(--color-text-muted); }
+.meeting-page .heard-lines > .lost { font-style: italic; }
+.meeting-page .heard-lines > .divider { display: flex; align-items: center; gap: var(--space-3); font-size: var(--font-size-s); font-weight: var(--font-weight-strong); color: var(--color-text-muted); }
+.meeting-page .heard-lines > .divider::before, .meeting-page .heard-lines > .divider::after { content: ""; flex: 1; height: var(--border-width); background: var(--color-input-border); }
+.meeting-page .heard-lines > .divider.off { color: var(--color-text); }
+
+/* The agent's terminal is folded during a meeting: nothing the room needs lives only in it. */
+.meeting-page .agent-fold > summary { cursor: pointer; font-weight: var(--font-weight-strong); }
+.meeting-page .agent-fold > summary .muted { font-weight: var(--font-weight-regular); }
+.meeting-page .agent-fold .agent-view { display: grid; gap: var(--space-3); margin-top: var(--space-3); }
+.meeting-page .agent-fold .agent-terminal { min-height: calc(var(--size-terminal-min) / 2); }
+.meeting-page .agent-fold .msgbox { display: flex; gap: var(--space-2); align-items: flex-end; }
+.meeting-page .agent-fold .msgbox textarea { flex: 1; min-width: 0; min-height: var(--size-control-height); max-height: calc(var(--size-textarea-min) * 2); resize: none; field-sizing: content; }
+
 /* ---------- Phone width (breakpoint-narrow in tokens.css) ---------- */
 @media (max-width: 760px) {
-  .meeting-panel .meeting-side { width: auto; margin-right: 0; margin-bottom: var(--space-5); }
   .meeting-page .rows .grow { flex-basis: 100%; }
 }

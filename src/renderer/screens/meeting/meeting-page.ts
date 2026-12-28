@@ -25,6 +25,9 @@ import { el, messageOf, note, type Content } from '../map/view';
 import type { MeetingController } from './meeting-controller';
 import { beginGetReady } from './get-ready/progress';
 import { createGetReadyView } from './get-ready/get-ready-view';
+import { createLiveMeeting, type LiveMeeting } from './live/live-meeting';
+import { SOURCE_WORDS } from './live/meeting-bar';
+import { clockText, minutesOf } from './live/times';
 import {
   BUILDING_REASON,
   checkedMeetings,
@@ -47,6 +50,8 @@ export interface MeetingPageDeps {
 
 /** The Tickets page, where the sorting agent's work shows once it is started from here. */
 const TICKETS_SCREEN = 'tickets';
+/** This page, opened on another project's running meeting by "Go to that meeting". */
+const MEETING_SCREEN = 'meeting';
 
 export const PURPOSE = 'Answer the open questions together, in a room or on a call.';
 export const NOT_RUNNING = 'no meeting is running in this project';
@@ -72,26 +77,10 @@ const STEPS: ReadonlyArray<[lead: string, rest: string]> = [
 ];
 export const WHERE_IT_GOES = 'Sound is turned into text on this laptop and the sound is not kept. The text is saved in the project for its members.';
 const YOU_HOST = 'You host: this laptop listens and writes down what is said. Nothing is recorded before everyone agrees.';
-/** The recording sources in the words of the prototype's get-ready step. */
-const SOURCE_WORDS = { microphone: 'People in this room', call: 'People on a call' } as const;
 const SECOND_MS = 1000;
 const REASON_ID = 'meeting-start-why';
 
-const pad = (value: number) => String(value).padStart(2, '0');
-
-/** A recording clock: "08:15", and "1:02:03" past an hour. */
-export function clockText(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / SECOND_MS));
-  const hours = Math.floor(seconds / 3600);
-  const rest = `${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}`;
-  return hours > 0 ? `${hours}:${rest}` : rest;
-}
-
-/** "10:15", the laptop's time of an ISO moment. */
-function timeOf(moment: string | null): string {
-  const at = moment === null ? new Date(Number.NaN) : new Date(moment);
-  return Number.isNaN(at.getTime()) ? '' : `${pad(at.getHours())}:${pad(at.getMinutes())}`;
-}
+export { clockText };
 
 interface Loaded {
   project: ProjectId;
@@ -99,6 +88,8 @@ interface Loaded {
   /** The project's folder on this laptop; null when it could not be opened: then no agent of it is known. */
   folder: string | null;
   meetings: GrillingSession[];
+  /** In doubt, true: the bar's "Public project" pill shown needlessly costs a glance, missing it costs consent. */
+  isPublic: boolean;
 }
 
 type Phase = { name: 'loading' } | { name: 'failed'; message: string } | { name: 'ready'; loaded: Loaded };
@@ -120,15 +111,18 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
   let timer: ReturnType<typeof setInterval> | undefined;
   /** The get-ready checklist, drawn in place of the start page while one is under way for this project. */
   const getReady = createGetReadyView({ grillo, navigate, controller, tabs: () => tabs, redraw: () => draw() });
+  /** The running meeting of this project, while it shows. */
+  let live: LiveMeeting | null = null;
 
   // ---------- Reading ----------
   async function read(project: ProjectId): Promise<Loaded> {
-    const [view, meetings, folder] = await Promise.all([
+    const [view, meetings, folder, isPublic] = await Promise.all([
       readMapView(store, project),
       store.listSessions(project).then((value: unknown) => checkedMeetings(value, project)),
       projectFolder(store, project).catch(() => null),
+      store.isPublicRepository(project).catch(() => true),
     ]);
-    return { project, view, folder, meetings };
+    return { project, view, folder, meetings, isPublic };
   }
 
   async function load(): Promise<void> {
@@ -255,7 +249,9 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
   }
 
   // ---------- Drawing ----------
+  /** Opens a running meeting where it lives, its project's Meeting page; a meeting agent left without one, its tab. */
   function goTo(project: ProjectId, label: string): HTMLButtonElement[] {
+    if (controller.state()?.project === project) return [button(label, { small: true, disabled: busy, onClick: () => navigate(MEETING_SCREEN, { project }) })];
     const agentId = agentOf(project);
     return agentId === null ? [] : [button(label, { small: true, disabled: busy, onClick: () => navigate(AGENT_SCREEN, { agentId }) })];
   }
@@ -277,7 +273,7 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
     }
     const why = state.recordingState === 'paused' ? 'paused' : state.stopReason === 'call' ? 'the call sound stopped' : 'the microphone stopped';
     const lead = here ? 'Not recording' : 'Not recording in another project';
-    return { look: 'stopped', words: [el('strong', '', [lead]), ...where, ` · ${why} at ${timeOf(state.recordingSince)} · recorded`], counts: true };
+    return { look: 'stopped', words: [el('strong', '', [lead]), ...where, ` · ${why} at ${minutesOf(state.recordingSince)} · recorded`], counts: true };
   }
 
   function sessionBar(project: ProjectId): HTMLElement {
@@ -379,15 +375,42 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
     } else {
       const { loaded } = phase;
       const checklist = controller.getReady();
+      const state = controller.state();
       if (checklist !== null && checklist.project === loaded.project) {
         clock = null;
+        closeLive();
         root.replaceChildren(...getReady.draw(checklist));
+      } else if (state !== null && state.project === loaded.project) {
+        clock = null;
+        getReady.idle();
+        showLive(loaded, state);
       } else {
         getReady.idle();
+        closeLive();
         root.replaceChildren(head, sessionBar(loaded.project), startCard(loaded), earlierCard(loaded));
       }
     }
     tickWhileCounting();
+  }
+
+  /** The running meeting of this project: built once, then drawn again in place, so nothing typed in it is lost. */
+  function showLive(loaded: Loaded, state: SessionState): void {
+    live ??= createLiveMeeting({ store, grillo, navigate, controller });
+    live.update({
+      project: loaded.project,
+      state,
+      members: loaded.view.project.members,
+      tickets: loaded.view.tickets.filter((ticket) => ticket.state === 'open'),
+      meetings: loaded.meetings,
+      isPublic: loaded.isPublic,
+      tabs,
+    });
+    if (root.firstElementChild !== live.el || root.childElementCount !== 1) root.replaceChildren(live.el);
+  }
+
+  function closeLive(): void {
+    live?.dispose();
+    live = null;
   }
 
   /** The bar's clock counts on each second while it shows a recording; the controller keeps the time itself. */
@@ -430,6 +453,7 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
 
   return () => {
     disposed = true;
+    closeLive();
     getReady.dispose();
     stopTabs();
     stopController();

@@ -1,0 +1,1 @@
+A running meeting now lives on its Meeting page: a bar that always says in words whether Grillo records, what was heard right under the question with corrections, and the agent's terminal folded away, so the host never has to read a terminal during a meeting.

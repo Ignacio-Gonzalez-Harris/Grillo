@@ -1,19 +1,21 @@
 /**
  * The meeting controller: what a meeting needs to outlive any page. The shell takes a page down on every navigation, so
  * the sound capture, the clocks and the list of meeting agents live here, for as long as the window does; the Meeting
- * page and the controls on a meeting agent's tab only show them and act through them (decision record for the UX
+ * page and each meeting agent's invisible tab panel only show them and act through them (decision record for the UX
  * redesign, section 6 · Meetings).
  *
  * The meeting itself runs in main (`session:*`): the controller follows its announcements (`session:changed`) once the
  * Meeting screen's start hook asks it to, so any page can tell whether a meeting runs, in which project, and for how
  * long it has recorded.
  */
+import type { Ticket } from '../../../main/store/types';
 import type { AgentId } from '../../../shared/agents';
 import type { CaptureSource, InputDevice, StartCaptureResult } from '../../../shared/audio';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
-import { SessionError, type SessionState } from '../../../shared/session';
+import { SessionError, type QuestionAtHand, type SessionState } from '../../../shared/session';
 import { createSessionClient, type SessionClient } from '../../../shared/session-ipc';
 import { createBrowserAudioCapture, type SoundCapture } from '../../audio';
+import type { TerminalView } from '../../components/terminal/terminal-view';
 import { messageOf } from '../map/view';
 import type { GetReady } from './get-ready/progress';
 import { meetingAgents, type MeetingAgents } from './meeting-agents';
@@ -52,6 +54,11 @@ export interface MeetingController {
   stopCapture(): Promise<void>;
   /** Told why, each time the capture stopped by itself (the microphone unplugged). */
   onCaptureEnded(listener: (why: string) => void): Unsubscribe;
+  /**
+   * The capture that stopped by itself, and when, until the meeting says it no longer records or a capture starts
+   * again: the meeting learns of the stop only once the last words are in, and the page shows it at once.
+   */
+  stoppedByItself(): { source: CaptureSource; at: string } | null;
   /** Ends the running meeting, its capture stopped and its transcript saved, then stops every meeting agent of `project`. */
   endMeeting(grillo: GrilloApi, project: string): Promise<void>;
   /**
@@ -73,6 +80,49 @@ export interface MeetingController {
   getReady(): GetReady | null;
   /** Replaces the checklist under way and tells every `onChange` listener. */
   setGetReady(next: GetReady | null): void;
+  /** What a meeting agent last said it works on, read each time it goes quiet; null before it said, or once it stopped. */
+  atHand(agentId: AgentId): AtHand | null;
+  /** Keeps what a meeting agent works on now and tells every `onChange` listener; null forgets it. */
+  setAtHand(agentId: AgentId, next: AtHand | null): void;
+  /** The places in the running meeting's line list (`SessionState.lines`) of the lines a person corrected. */
+  corrected(meetingId: string): ReadonlySet<number>;
+  /** Marks a line of the meeting as corrected; the marks go with the meeting. */
+  markCorrected(meetingId: string, line: number): void;
+  /**
+   * What the member picked, opened and typed on the running meeting's page and has not sent, kept with the meeting: a
+   * page drawn anew (after another page, after "Start recording…") shows it as the member left it. Another meeting
+   * starts from nothing. The page changes it in place.
+   */
+  livePage(meetingId: string): LivePageMemory;
+  /**
+   * A meeting agent's terminal as the Meeting page shows it, folded: kept for as long as the agent runs, so the page
+   * shows what the agent wrote before it was opened. Undefined for any other agent.
+   */
+  terminal(agentId: AgentId): TerminalView | undefined;
+  /** Keeps (or, with undefined, forgets) a meeting agent's terminal. */
+  setTerminal(agentId: AgentId, view: TerminalView | undefined): void;
+}
+
+/** The running meeting's page as the member left it (`MeetingController.livePage`). */
+export interface LivePageMemory {
+  /** The agent the page answers for; null for the meeting's own agent. */
+  picked: AgentId | null;
+  /** True while "Heard" shows the whole meeting rather than the question at hand. */
+  wholeMeeting: boolean;
+  /** True while the agent terminal is unfolded. */
+  terminalOpen: boolean;
+  /** The note typed for each agent and not sent. */
+  notes: Map<AgentId, string>;
+  /** The pasted transcript's text while its field is open; null while it is closed. */
+  paste: string | null;
+  /** While correcting what was heard: each line's text as typed, by its place in the line list; null otherwise. */
+  corrections: Map<number, string> | null;
+}
+
+/** A meeting agent's ticket at hand and the question it says it asks on it (null until it says). */
+export interface AtHand {
+  ticket: Ticket;
+  asked: QuestionAtHand | null;
 }
 
 export function createMeetingController({ agents, capture, now = () => new Date() }: MeetingControllerOptions): MeetingController {
@@ -82,7 +132,14 @@ export function createMeetingController({ agents, capture, now = () => new Date(
   /** Sound checks asked for whose source is still opening. */
   let checksOpening = 0;
   let getReady: GetReady | null = null;
+  const atHand = new Map<AgentId, AtHand>();
+  const terminals = new Map<AgentId, TerminalView>();
+  /** The corrected lines of the meeting running now, under its id: the marks go when another meeting runs. */
+  let corrected: { meetingId: string; lines: Set<number> } | null = null;
+  /** The running meeting's page as the member left it, under the meeting's id. */
+  let page: { meetingId: string; memory: LivePageMemory } | null = null;
   let since: number | null = null;
+  let endedBy: { source: CaptureSource; at: string } | null = null;
   /** The session client of the last capture started, through which a capture that stopped by itself is reported. */
   let reporter: SessionClient | undefined;
   let state: SessionState | null = null;
@@ -97,6 +154,7 @@ export function createMeetingController({ agents, capture, now = () => new Date(
   function take(next: SessionState | null): void {
     state = next;
     receivedAt = now().getTime();
+    if (next?.recordingState !== 'recording') endedBy = null;
     if (getReady !== null && meetingGone(getReady, next)) getReady = null;
     tell();
   }
@@ -122,6 +180,7 @@ export function createMeetingController({ agents, capture, now = () => new Date(
         const stoppedSource = capturing;
         if (stoppedSource === null) return;
         stopped();
+        endedBy = { source: stoppedSource, at: now().toISOString() };
         for (const listener of [...ended]) listener(why);
         tell();
         // A last transcript write that fails is said too, as when Record is turned off by hand.
@@ -200,11 +259,13 @@ export function createMeetingController({ agents, capture, now = () => new Date(
       if (started.ok) {
         capturing = source;
         since = now().getTime();
+        endedBy = null;
         tell();
       }
       return started;
     },
     stopCapture,
+    stoppedByItself: () => endedBy,
     onCaptureEnded(listener) {
       ended.add(listener);
       return () => {
@@ -254,8 +315,32 @@ export function createMeetingController({ agents, capture, now = () => new Date(
       getReady = next;
       tell();
     },
+    atHand: (agentId) => atHand.get(agentId) ?? null,
+    setAtHand(agentId, next) {
+      if (next === null) atHand.delete(agentId);
+      else atHand.set(agentId, next);
+      tell();
+    },
+    corrected: (meetingId) => (corrected?.meetingId === meetingId ? corrected.lines : new Set<number>()),
+    markCorrected(meetingId, line) {
+      if (corrected?.meetingId !== meetingId) corrected = { meetingId, lines: new Set() };
+      corrected.lines.add(line);
+      tell();
+    },
+    livePage(meetingId) {
+      if (page?.meetingId !== meetingId) {
+        const memory = { picked: null, wholeMeeting: false, terminalOpen: false, notes: new Map(), paste: null, corrections: null };
+        page = { meetingId, memory };
+      }
+      return page.memory;
+    },
+    terminal: (agentId) => terminals.get(agentId),
+    setTerminal(agentId, view) {
+      if (view === undefined) terminals.delete(agentId);
+      else terminals.set(agentId, view);
+    },
   };
 }
 
-/** The one controller of the window, shared by the Meeting page and the controls on every meeting agent's tab. */
+/** The one controller of the window, shared by the Meeting page and every meeting agent's tab panel. */
 export const meetingController = createMeetingController({ agents: meetingAgents, capture: createBrowserAudioCapture });
