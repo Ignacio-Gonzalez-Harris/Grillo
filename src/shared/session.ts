@@ -3,6 +3,7 @@
  * session state, the one error its callers handle, and the protocol messages a session types into an agent
  * (`resources/skills/README.md`, Screen-to-agent protocol).
  */
+import type { SessionEnd } from '../main/store/types';
 import type { AgentId } from './agents';
 import type { CaptureSource } from './audio';
 
@@ -215,4 +216,21 @@ export interface SessionState {
   waitingSeconds: number;
   /** The questions answered and skipped in this meeting, both zero when it starts; kept for the running meeting only. */
   questions: QuestionCounts;
+}
+
+/**
+ * A meeting the host ended (`SessionHost.endSession`): the session it was, and how it ended, as written into its
+ * session file. The meeting ended whether or not that write went through.
+ */
+export interface EndedMeeting {
+  project: string;
+  id: string;
+  /** The session file, where the transcript is saved. */
+  file: string;
+  /** The ISO moment the meeting started: its session file was made. */
+  date: string;
+  present: string[];
+  end: SessionEnd;
+  /** Why how it ended could not be written into the session file; null once it was. */
+  notSaved: string | null;
 }

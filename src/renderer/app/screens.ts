@@ -91,6 +91,12 @@ export interface ShellContext {
    * Tickets. Optional as `setHeader` is.
    */
   markNavItem?(item: ProjectNavItem | null): void;
+  /**
+   * Room view (the Meeting page, for a projector or a shared screen): true hides the header, the navigation row and the
+   * agents row; false shows them again. It lasts until it is called again or the member leaves the screen; a call after
+   * that is ignored. Optional as `setHeader` is.
+   */
+  setRoomView?(on: boolean): void;
 }
 
 /** What a screen adds to the page title row the shell draws above it. */

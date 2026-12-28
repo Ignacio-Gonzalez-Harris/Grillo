@@ -4,7 +4,7 @@
  * are sorted by subject, the agent still building them, and the rows of "Earlier meetings". Plain functions; the
  * page draws them.
  */
-import type { GrillingSession, Member, ProjectId, Ticket } from '../../../main/store/types';
+import type { GrillingSession, Member, ProjectId, SessionEnd, Ticket } from '../../../main/store/types';
 import type { AgentInfo } from '../../../shared/agents';
 import { StoreError } from '../../../shared/store';
 import { calendarDate } from '../../project-summary/dates';
@@ -82,9 +82,22 @@ export function checkedMeetings(value: unknown, project: ProjectId): GrillingSes
     if (!Array.isArray(meeting.present) || !meeting.present.every(isText)) unreadable(project);
     if (seen.has(meeting.id)) continue;
     seen.add(meeting.id);
-    meetings.push(entry as GrillingSession);
+    const { end, ...rest } = entry as GrillingSession;
+    // How it ended, only when it is one the page can draw: anything else reads as not recorded.
+    meetings.push(isSessionEnd(end) ? { ...rest, end } : rest);
   }
   return meetings;
+}
+
+const isWholeNumber = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+/** How a meeting ended, in the shape the store gives it: the end time, the seconds recorded and the four lists. */
+export function isSessionEnd(value: unknown): value is SessionEnd {
+  const end = value as Partial<Record<keyof SessionEnd, unknown>> | null | undefined;
+  if (typeof end !== 'object' || end === null || !isText(end.endedAt) || !isWholeNumber(end.recordedSeconds)) return false;
+  const texts = (list: unknown) => Array.isArray(list) && list.every(isText);
+  const numbers = (list: unknown) => Array.isArray(list) && list.every(isWholeNumber);
+  return texts(end.answered) && texts(end.skipped) && numbers(end.finished) && numbers(end.leftOpen);
 }
 
 /** "a", "a and b", "a, b and c". */
@@ -104,12 +117,14 @@ function nameOf(login: string, members: readonly Member[]): string {
  * id) is not an earlier one.
  */
 export function meetingRows(meetings: readonly GrillingSession[], members: readonly Member[], running: string | null): MeetingRow[] {
+  return earlierMeetings(meetings, running).map((meeting, at, shown) => ({
+    title: `Meeting ${shown.length - at} · ${calendarDate(meeting.date)}`,
+    people: meeting.present.length === 0 ? NO_ONE_PRESENT : listed(meeting.present.map((login) => nameOf(login, members))),
+  }));
+}
+
+/** The stored meetings but the one running now (`running`, its id), newest first: the order of `meetingRows`. */
+export function earlierMeetings(meetings: readonly GrillingSession[], running: string | null): GrillingSession[] {
   const held = meetings.filter(({ id }) => id !== running);
-  const inOrder = [...held].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
-  return inOrder
-    .map((meeting, at) => ({
-      title: `Meeting ${at + 1} · ${calendarDate(meeting.date)}`,
-      people: meeting.present.length === 0 ? NO_ONE_PRESENT : listed(meeting.present.map((login) => nameOf(login, members))),
-    }))
-    .reverse();
+  return [...held].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)).reverse();
 }

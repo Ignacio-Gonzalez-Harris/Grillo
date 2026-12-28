@@ -20,6 +20,7 @@ export function meetingScreen(controller: MeetingController): ScreenModule {
         navigate: shell.navigate,
         onAgentTabs: shell.onAgentTabs,
         controller,
+        setRoomView: shell.setRoomView,
       }),
   };
 }

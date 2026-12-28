@@ -29,6 +29,10 @@ export interface HandOvers {
    */
   read(agentId: AgentId, held: readonly TicketHold[], outcomes: string | undefined, now: Date): HandOver;
   counts(): QuestionCounts;
+  /** The codes of the questions answered, and of those skipped and not answered since, each once, in the order said. */
+  questions(): { answered: string[]; skipped: string[] };
+  /** Every ticket an agent was seen holding in the meeting, lowest number first. */
+  tickets(): number[];
 }
 
 /** What the meeting remembers of one agent. */
@@ -145,6 +149,15 @@ export function createHandOvers(): HandOvers {
 
     counts() {
       return { answered: answered.size, skipped: skipped.size };
+    },
+
+    questions() {
+      return { answered: [...answered], skipped: [...skipped] };
+    },
+
+    tickets() {
+      const seen = new Set([...traces.values()].flatMap((trace) => [...trace.tickets]));
+      return [...seen].sort((a, b) => a - b);
     },
   };
 }

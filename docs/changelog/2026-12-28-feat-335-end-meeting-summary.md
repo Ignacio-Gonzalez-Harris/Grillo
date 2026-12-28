@@ -1,0 +1,1 @@
+Ending a meeting now asks what stops and what is saved, then shows a summary kept in the session file; earlier meetings list their facts, summary and transcript, and Room view shows only the question for a shared screen.

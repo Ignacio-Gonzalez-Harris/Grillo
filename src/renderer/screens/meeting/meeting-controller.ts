@@ -12,7 +12,7 @@ import type { Login, Ticket } from '../../../main/store/types';
 import type { AgentId } from '../../../shared/agents';
 import type { CaptureSource, InputDevice, StartCaptureResult } from '../../../shared/audio';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
-import { SessionError, type QuestionAtHand, type SeenOutcome, type SessionState } from '../../../shared/session';
+import { type EndedMeeting, SessionError, type QuestionAtHand, type SeenOutcome, type SessionState } from '../../../shared/session';
 import { createSessionClient, type SessionClient } from '../../../shared/session-ipc';
 import { createBrowserAudioCapture, type SoundCapture } from '../../audio';
 import type { TerminalView } from '../../components/terminal/terminal-view';
@@ -59,8 +59,18 @@ export interface MeetingController {
    * again: the meeting learns of the stop only once the last words are in, and the page shows it at once.
    */
   stoppedByItself(): { source: CaptureSource; at: string } | null;
-  /** Ends the running meeting, its capture stopped and its transcript saved, then stops every meeting agent of `project`. */
-  endMeeting(grillo: GrilloApi, project: string): Promise<void>;
+  /**
+   * Ends the running meeting, its capture stopped and its transcript saved, then stops every meeting agent of `project`.
+   * Answers the meeting as it ended; undefined when none was running any more. With `summary`, the Meeting page then
+   * shows the meeting's summary in its place (`ended`).
+   */
+  endMeeting(grillo: GrilloApi, project: string, options?: { summary?: boolean }): Promise<EndedMeeting | undefined>;
+  /** The project whose meeting is being ended right now; null while none is. */
+  ending(): string | null;
+  /** The meeting whose summary the Meeting page shows in its place, once ended; null while none is shown. */
+  ended(): EndedMeeting | null;
+  /** Takes away the summary of the meeting just ended: the page that showed it has gone. */
+  forgetEnded(): void;
   /**
    * Starts the sound check of the get-ready steps on the meeting's one capture: refused while a recording runs, so a
    * sound check never opens a second microphone stream beside a recording.
@@ -305,6 +315,9 @@ export function createMeetingController({ agents, capture, now = () => new Date(
   /** The session client of the last capture started, through which a capture that stopped by itself is reported. */
   let reporter: SessionClient | undefined;
   let state: SessionState | null = null;
+  /** The project whose meeting `endMeeting` is ending, and the meeting whose summary the page shows. */
+  let endingIn: string | null = null;
+  let endedMeeting: EndedMeeting | null = null;
   /** When `state` arrived, in milliseconds: a recording clock counts on from it. */
   let receivedAt = 0;
   /** True while a `follow` subscription runs. */
@@ -315,6 +328,8 @@ export function createMeetingController({ agents, capture, now = () => new Date(
 
   function take(next: SessionState | null): void {
     state = next;
+    // A meeting that runs is no longer one just ended.
+    if (next !== null) endedMeeting = null;
     receivedAt = now().getTime();
     if (next?.recordingState !== 'recording') endedBy = null;
     if (getReady !== null && meetingGone(getReady, next)) getReady = null;
@@ -548,15 +563,32 @@ export function createMeetingController({ agents, capture, now = () => new Date(
         ended.delete(listener);
       };
     },
-    async endMeeting(grillo, project) {
-      await stopCapture().catch((error: unknown) => console.warn('Grillo could not stop the capture cleanly; the meeting ends all the same.', error));
+    async endMeeting(grillo, project, { summary = false } = {}) {
+      endingIn = project;
+      tell();
       try {
-        await createSessionClient(grillo).endSession();
-      } catch (error) {
-        // A meeting that ended meanwhile (its last agent stopped) has nothing left to end.
-        if (!(error instanceof SessionError && error.kind === 'no-session')) throw error;
+        await stopCapture().catch((error: unknown) => console.warn('Grillo could not stop the capture cleanly; the meeting ends all the same.', error));
+        let ended: EndedMeeting | undefined;
+        try {
+          ended = await createSessionClient(grillo).endSession();
+        } catch (error) {
+          // A meeting that ended meanwhile (its last agent stopped) has nothing left to end.
+          if (!(error instanceof SessionError && error.kind === 'no-session')) throw error;
+        }
+        if (summary && ended !== undefined) endedMeeting = ended;
+        await Promise.all(agents.of(project).map((id: AgentId) => grillo.invoke('agents:stop', { id })));
+        return ended;
+      } finally {
+        endingIn = null;
+        tell();
       }
-      await Promise.all(agents.of(project).map((id: AgentId) => grillo.invoke('agents:stop', { id })));
+    },
+    ending: () => endingIn,
+    ended: () => endedMeeting,
+    forgetEnded() {
+      if (endedMeeting === null) return;
+      endedMeeting = null;
+      tell();
     },
     async startSoundCheck(source) {
       checksOpening += 1;

@@ -29,6 +29,19 @@ describe('the meetings the store gives', () => {
     const once = meeting('2026-10-21-090000', '2026-10-21T09:00:00.000Z', []);
     expect(checkedMeetings([once, { ...once }], PROJECT)).toHaveLength(1);
   });
+
+  it('keeps how a meeting ended when it reads right, and lists the meeting without it when it does not (issue #335)', () => {
+    const end = { endedAt: '2026-10-21T09:42:00.000Z', recordedSeconds: 2100, answered: ['Q1.1'], skipped: [], finished: [1], leftOpen: [] };
+    const held = meeting('2026-10-21-090000', '2026-10-21T09:00:00.000Z', []);
+    const broken = [{ ...end, recordedSeconds: -1 }, { ...end, finished: ['1'] }, { ...end, answered: [1] }, { ...end, endedAt: 7 }, 'ended'];
+
+    expect(checkedMeetings([{ ...held, end }], PROJECT)[0]?.end).toEqual(end);
+    for (const value of broken) {
+      const [kept] = checkedMeetings([{ ...held, end: value }], PROJECT);
+      expect(kept?.id).toBe(held.id);
+      expect(kept?.end).toBeUndefined();
+    }
+  });
 });
 
 describe('the rows of Earlier meetings', () => {

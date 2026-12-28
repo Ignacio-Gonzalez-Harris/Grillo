@@ -11,14 +11,14 @@
  */
 import './meeting.css';
 import type { Store } from '../../../main/store/store';
-import type { GrillingSession, ProjectId } from '../../../main/store/types';
+import type { GrillingSession, ProjectId, SessionEnd } from '../../../main/store/types';
 import { isRunning, type AgentId, type AgentInfo } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
-import type { SessionState } from '../../../shared/session';
+import type { EndedMeeting, SessionState } from '../../../shared/session';
 import { AGENT_SCREEN, noProjectLine } from '../../app/navigation';
 import type { ScreenParams } from '../../app/screens';
-import { button, pageTitle } from '../../theme/components';
-import { openConfirmBox } from '../../theme/overlays';
+import { button, loadingLine, pageTitle } from '../../theme/components';
+import { openConfirmBox, type OverlayHandle } from '../../theme/overlays';
 import { startTaggingRound } from '../map/agents';
 import { mapIsDone, projectFolder, projectFrom, readMapView, type MapView } from '../map/map-data';
 import { el, messageOf, note, type Content } from '../map/view';
@@ -28,10 +28,13 @@ import { createGetReadyView } from './get-ready/get-ready-view';
 import { createLiveMeeting, type LiveMeeting } from './live/live-meeting';
 import { SOURCE_WORDS } from './live/meeting-bar';
 import { clockText, minutesOf } from './live/times';
+import { endedCard, openSummaryPanel, openTranscriptPanel, type SummaryMeeting } from './end/end-view';
+import { earlierFacts, endedBarWords, ENDING_WORDS, meetingName, OPEN_SUMMARY, OPEN_TRANSCRIPT } from './end/end-words';
 import {
   BUILDING_REASON,
   checkedMeetings,
   CLOSED_REASON,
+  earlierMeetings,
   meetingRows,
   notSorted,
   otherMeetingReason,
@@ -46,6 +49,8 @@ export interface MeetingPageDeps {
   navigate(screenId: string, params?: ScreenParams): void;
   onAgentTabs(listener: (agents: readonly AgentInfo[]) => void): Unsubscribe;
   controller: MeetingController;
+  /** Hides the shell's header, navigation row and agents row for Room view, or shows them again (`ShellContext.setRoomView`). */
+  setRoomView?(on: boolean): void;
 }
 
 /** The Tickets page, where the sorting agent's work shows once it is started from here. */
@@ -62,7 +67,7 @@ export const WATCH = 'Watch it work';
 export const GO_TO_THAT = 'Go to that meeting';
 export const GO_TO_OURS = 'Go to the meeting';
 export const END_THAT = 'End that meeting…';
-export const NO_EARLIER = 'None yet. After a meeting, it is listed here with its date and the people who were there.';
+export const NO_EARLIER = 'None yet. After a meeting, its summary and its transcript are listed here.';
 const NOT_SORTED_LEAD = 'The tickets are not sorted by subject yet.';
 const NOT_SORTED_WHY = 'Until they are, the meeting cannot pick the tickets that fit the people who are here.';
 const INTRO =
@@ -113,6 +118,8 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
   const getReady = createGetReadyView({ grillo, navigate, controller, tabs: () => tabs, redraw: () => draw() });
   /** The running meeting of this project, while it shows. */
   let live: LiveMeeting | null = null;
+  /** What the summary of the meeting just ended was last drawn for; empty while it does not show. */
+  let endedKey = '';
 
   // ---------- Reading ----------
   async function read(project: ProjectId): Promise<Loaded> {
@@ -244,7 +251,10 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
       text: `Recording stops and the meeting agents of ${name} are stopped. What was said so far stays in that project’s transcript.`,
       confirmLabel: 'End that meeting',
       danger: true,
-      onConfirm: () => void act(() => controller.endMeeting(grillo, project)),
+      onConfirm: () =>
+        void act(async () => {
+          await controller.endMeeting(grillo, project);
+        }),
     });
   }
 
@@ -348,19 +358,73 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
     ]);
   }
 
+  // ---------- The end of a meeting, and the meetings held before ----------
+  /** A side panel open over the page: an earlier meeting's summary or a transcript. It goes with the page. */
+  let panel: OverlayHandle | null = null;
+
+  /** Leaves the page from a summary: a panel open over it goes first. */
+  function leaveTo(screenId: string, params?: ScreenParams): void {
+    panel?.close();
+    navigate(screenId, params);
+  }
+
+  function summaryOf(loaded: Loaded, meeting: Pick<GrillingSession, 'id' | 'date'>, end: SessionEnd): SummaryMeeting {
+    return {
+      project: loaded.project,
+      meeting,
+      end,
+      name: meetingName(loaded.meetings, meeting),
+      tickets: loaded.view.tickets,
+      members: loaded.view.project.members,
+    };
+  }
+
+  function showTranscript(loaded: Loaded, meeting: Pick<GrillingSession, 'id' | 'date'>): void {
+    panel = openTranscriptPanel(store, loaded.project, meeting, meetingName(loaded.meetings, meeting));
+  }
+
+  function showSummary(loaded: Loaded, meeting: GrillingSession, end: SessionEnd): void {
+    panel = openSummaryPanel(summaryOf(loaded, meeting, end), { navigate: leaveTo, openTranscript: () => showTranscript(loaded, meeting) });
+  }
+
   function earlierCard(loaded: Loaded): HTMLElement {
     const state = controller.state();
     const running = state !== null && state.project === loaded.project ? state.id : null;
     const rows = meetingRows(loaded.meetings, loaded.view.project.members, running);
-    const body =
-      rows.length === 0
-        ? el('p', 'muted m0', [NO_EARLIER])
-        : el(
-            'ul',
-            'rows',
-            rows.map(({ title, people }) => el('li', '', [el('span', 'grow', [el('strong', '', [title]), el('br', ''), el('span', 'muted', [people])])])),
-          );
-    return el('div', 'card stack', [el('h3', 'm0', ['Earlier meetings']), body]);
+    const meetings = earlierMeetings(loaded.meetings, running);
+    const row = ({ title, people }: (typeof rows)[number], at: number): HTMLElement => {
+      const meeting = meetings[at];
+      const { end } = meeting;
+      const open = [
+        ...(end === undefined ? [] : [button(OPEN_SUMMARY, { small: true, onClick: () => showSummary(loaded, meeting, end) })]),
+        button(OPEN_TRANSCRIPT, { small: true, onClick: () => showTranscript(loaded, meeting) }),
+      ];
+      return el('li', '', [el('span', 'grow', [el('strong', '', [title]), el('br', ''), el('span', 'muted', [`${people} · ${earlierFacts(meeting)}`])]), ...open]);
+    };
+    const body = rows.length === 0 ? el('p', 'muted m0', [NO_EARLIER]) : el('ul', 'rows', rows.map(row));
+    return el('div', 'card stack earlier', [el('h3', 'm0', ['Earlier meetings']), body]);
+  }
+
+  /** The page while the meeting is being ended: the bar says so, and nothing can be pressed. */
+  function endingView(): HTMLElement[] {
+    const bar = el('div', 'banner session-bar idle', [el('span', 'sdot'), el('div', 'fill', [el('p', '', [el('strong', '', ['Not recording']), ' · the meeting is ending'])])]);
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', 'Recording');
+    return [pageTitle({ title: 'Meeting', sub: PURPOSE }), bar, el('div', 'card stack', [loadingLine(ENDING_WORDS)])];
+  }
+
+  /** The meeting just ended, in place of the live page: its bar says when it ended, then the summary. */
+  function endedView(loaded: Loaded, ended: EndedMeeting): HTMLElement[] {
+    const summary = summaryOf(loaded, ended, ended.end);
+    const words = el('p', '', [el('strong', '', ['Not recording']), endedBarWords(summary.name, ended.end)]);
+    words.setAttribute('role', 'status');
+    const bar = el('div', 'banner session-bar idle', [el('span', 'sdot'), el('div', 'fill', [words])]);
+    bar.querySelector('.sdot')?.setAttribute('aria-hidden', 'true');
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', 'Recording');
+    const problems = [ended.notSaved, message].filter((problem): problem is string => problem !== null);
+    const card = endedCard(summary, { navigate: leaveTo, openTranscript: () => showTranscript(loaded, ended) }, problems);
+    return [pageTitle({ title: summary.name }), bar, card];
   }
 
   function draw(): void {
@@ -376,6 +440,9 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
       const { loaded } = phase;
       const checklist = controller.getReady();
       const state = controller.state();
+      // The summary drawn last; only the branch that shows it keeps it.
+      const shownKey = endedKey;
+      endedKey = '';
       if (checklist !== null && checklist.project === loaded.project) {
         clock = null;
         closeLive();
@@ -384,6 +451,23 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
         clock = null;
         getReady.idle();
         showLive(loaded, state);
+      } else if (controller.ended()?.project === loaded.project) {
+        clock = null;
+        getReady.idle();
+        closeLive();
+        const ended = controller.ended() as EndedMeeting;
+        // Drawn once per meeting ended, and again only when what it shows changed, so the focus moves onto it once.
+        const key = JSON.stringify([ended.id, loaded.view.tickets.map(({ id, assignee, state: open }) => [id.number, assignee, open]), loaded.meetings.length, message]);
+        endedKey = key;
+        if (key !== shownKey) {
+          root.replaceChildren(...endedView(loaded, ended));
+          if (shownKey === '') root.querySelector<HTMLElement>('.meeting-ended')?.focus();
+        }
+      } else if (state === null && controller.ending() === loaded.project) {
+        clock = null;
+        getReady.idle();
+        closeLive();
+        root.replaceChildren(...endingView());
       } else {
         getReady.idle();
         closeLive();
@@ -395,7 +479,18 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
 
   /** The running meeting of this project: built once, then drawn again in place, so nothing typed in it is lost. */
   function showLive(loaded: Loaded, state: SessionState): void {
-    live ??= createLiveMeeting({ store, grillo, navigate, controller });
+    live ??= createLiveMeeting({
+      store,
+      grillo,
+      navigate,
+      controller,
+      setRoomView: deps.setRoomView,
+      // A failure that arrives once the meeting has gone from the page (it ended meanwhile) is said on the page itself.
+      failed: (text) => {
+        message = text;
+        draw();
+      },
+    });
     live.update({
       project: loaded.project,
       state,
@@ -461,6 +556,9 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
     stopTabs();
     stopController();
     stopAgents();
+    panel?.close();
+    // The summary of the meeting just ended goes with the page: coming back finds it under "Earlier meetings".
+    controller.forgetEnded();
     if (timer !== undefined) clearInterval(timer);
     timer = undefined;
   };

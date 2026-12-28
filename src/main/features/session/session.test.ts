@@ -679,6 +679,122 @@ describe('grilling session: tickets the meeting agents still hold when it ends',
   });
 });
 
+describe('grilling session: how a meeting ends (issue #335)', () => {
+  /**
+   * A scripted meeting: two made-up tickets, the meeting agent `tab-1` holding both, its outcomes file as the test
+   * writes it, and the tickets left open as the skill's left marks would say.
+   */
+  async function endingRig(overrides: Parameters<typeof rig>[0] = {}) {
+    const held: TicketHold[] = [];
+    const written = new Map<string, string>();
+    const reports: string[] = [];
+    const released: number[][] = [];
+    const leftMarks: number[] = [];
+    const setup = await rig({
+      holds: async () => [...held],
+      outcomes: async (_folder, _sessionId, agentId) => written.get(agentId),
+      left: async () => [...leftMarks],
+      releaseTickets: async (_project, tickets) => void released.push([...tickets]),
+      report: (message) => void reports.push(message),
+      ...overrides,
+    });
+    const { store } = setup;
+    await store.createMap(PROJECT, { destination: 'A PRD for a made-up product', notes: '', fog: [], outOfScope: [] });
+    const questions = { question: 'A made-up question?', whyItMatters: 'Made up.', assumptions: [], kind: 'grilling' as const, blockers: [] };
+    const one = await store.createTicket(PROJECT, { ...questions, title: 'Made-up ticket one', questions: ['First question.', 'Second question.'] });
+    const two = await store.createTicket(PROJECT, { ...questions, title: 'Made-up ticket two', questions: ['Only question.'] });
+    setup.agents.add('tab-1');
+    held.push({ ticket: one.id.number, agentId: 'tab-1', heldAt: 1 }, { ticket: two.id.number, agentId: 'tab-1', heldAt: 2 });
+    leftMarks.push(two.id.number);
+    const writes = (line: string) => void written.set('tab-1', `${written.get('tab-1') ?? ''}${line}\n`);
+    return { ...setup, held, writes, reports, released, one, two };
+  }
+
+  it('writes the end facts into the session file and answers them: lasted from the start, recorded without the pause, the questions said, and the tickets held sorted by the store', async () => {
+    const { host, store, bus, agents, writes, released, one, two } = await endingRig();
+    const { id } = await host.startSession(PROJECT);
+    await host.setPresent([HOST, OTHER]);
+    await host.tickConsent(HOST);
+    const telling = host.tellSession('tab-1');
+    await settle();
+    await telling;
+    await host.setRecording(true);
+    bus.publish(slice(0));
+    await settle();
+    await host.ticketAtHand('tab-1');
+    moveTo(600);
+    await stopRecording(host);
+    moveTo(900);
+    await host.setRecording(true);
+    // Said just before the end and never read by the screen: the end reads it.
+    writes(`recorded Q${one.id.number}.1`);
+    writes(`recorded Q${one.id.number}.2`);
+    writes(`skipped Q${two.id.number}.1`);
+    await store.closeTicket(one.id);
+    moveTo(1500);
+
+    const ending = host.endSession();
+    await settle();
+    const ended = await ending;
+
+    const end = { endedAt: at(1500), recordedSeconds: 1200, answered: [`Q${one.id.number}.1`, `Q${one.id.number}.2`], skipped: [`Q${two.id.number}.1`], finished: [one.id.number], leftOpen: [two.id.number] };
+    expect(ended).toEqual({ project: PROJECT, id, file: `.grillo/sessions/${id}.md`, date: START.toISOString(), present: [HOST, OTHER], end, notSaved: null });
+    const file = await sessionFile(store, id);
+    expect(file.end).toEqual(end);
+    expect(file.transcript).toBe('Words 0.');
+    // The tickets still held were released before the facts were read; the agent itself is stopped by the window.
+    expect(released).toEqual([[one.id.number, two.id.number]]);
+    expect(agents.list().map((agent) => agent.id)).toEqual(['tab-1']);
+    expect(host.state()).toBeNull();
+  });
+
+  it('ends the meeting all the same when how it ended cannot be written, and says so in its answer and to the screens', async () => {
+    let refuseEnd = true;
+    const setup = await rig();
+    const store: SessionStore = {
+      currentMember: (...args) => setup.store.currentMember(...args),
+      createSession: (...args) => setup.store.createSession(...args),
+      getTicket: (...args) => setup.store.getTicket(...args),
+      updateSession: (project, sessionId, patch) =>
+        refuseEnd && patch.end !== undefined ? Promise.reject(new StoreError('backend', 'GitHub is down')) : setup.store.updateSession(project, sessionId, patch),
+    };
+    const { host, reports } = await endingRig({ store });
+    const { id } = await host.startSession(PROJECT);
+
+    const ended = await host.endSession();
+
+    const said = `Grillo could not write how the meeting ended into its session file (.grillo/sessions/${id}.md); the transcript is saved: GitHub is down`;
+    expect(ended.notSaved).toBe(said);
+    expect(reports).toEqual([said]);
+    expect(host.state()).toBeNull();
+    refuseEnd = false;
+    expect((await setup.store.getSession(PROJECT, id)).end).toBeUndefined();
+  });
+
+  it('keeps the meeting running when its transcript cannot be saved: nothing is ended and no end facts are written', async () => {
+    let failing = false;
+    const setup = await rig();
+    const store: SessionStore = {
+      currentMember: (...args) => setup.store.currentMember(...args),
+      createSession: (...args) => setup.store.createSession(...args),
+      updateSession: (...args) => (failing ? Promise.reject(new StoreError('backend', 'GitHub is down')) : setup.store.updateSession(...args)),
+    };
+    const host = createSessionHost({ store, slices: setup.bus, transcriber: setup.transcriber, agents: setup.agents, now: () => now });
+    const { id } = await host.startSession(PROJECT);
+    await host.tickConsent(HOST);
+    await host.setRecording(true);
+    failing = true;
+    setup.bus.publish(slice(0));
+
+    const ending = refusal(host.endSession());
+    await settle();
+
+    expect(await ending).toBe('store');
+    expect(host.state()?.id).toBe(id);
+    expect((await setup.store.getSession(PROJECT, id)).end).toBeUndefined();
+  });
+});
+
 describe('grilling session: what the store hands back', () => {
   function storeAnswering(changes: Partial<SessionStore>, real: MemoryStore): SessionStore {
     return {
