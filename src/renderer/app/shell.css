@@ -49,6 +49,8 @@
 .project-switcher .caret { color: var(--color-text-muted); }
 /* Last, so a part of the header that is not shown stays hidden whatever its own display. */
 .app-header [hidden], .app-header .popover-host[hidden] { display: none; }
+/* Room view hides the whole header. */
+.app-header[hidden] { display: none; }
 
 /* ---------- Navigation row (prototype screen-shell-kit, state shell-project): only inside an open project ---------- */
 .app-nav { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-4); background: var(--color-glass-fill-strong); border-bottom: var(--border-width) solid var(--color-divider); }

@@ -1538,9 +1538,13 @@ meeting button any more). With no meeting running in the project the page is the
 - **A closed project:** the button is greyed out with "Closed project. Reopen it to hold a meeting."; a screen reader
   reads that reason with the button.
 - **Earlier meetings** lists every stored meeting of the project, newest first, as "Meeting 2 · 21 Oct 2026" with the
-  people who were there (their name on GitHub, else their GitHub name). With none it says "None yet. After a meeting,
-  it is listed here with its date and the people who were there." The meeting running now is not listed: it is the
-  running meeting's own page, named by its place among them ("Meeting 3 · 24 Oct").
+  people who were there (their name on GitHub, else their GitHub name) and how it went ("42 min · 2 tickets finished ·
+  8 questions answered"), with **Open the summary** and **Open the transcript** (each read-only, in a side panel; the
+  summary's **Send to someone…** opens that ticket on the Tickets page). A meeting stored before Grillo kept how it
+  ended says "the rest was not recorded" and has only Open the transcript. All of it is read from the session files,
+  so it is there after a restart. With none it says "None yet. After a meeting, its summary and its transcript are
+  listed here." The meeting running now is not listed: it is the running meeting's own page, named by its place
+  among them ("Meeting 3 · 24 Oct").
 - **Leaving the page never stops a meeting.** The recording, its clock and the meeting agents live in the window's
   meeting controller, not in the page: open Tickets or any other page during a meeting and come back, and the bar's
   clock has counted on, the transcript has grown and the agents still run.
@@ -1605,8 +1609,27 @@ any corrections.
   **Resume recording** and **Use the call's sound instead** (or **Use this laptop's microphone instead**); and grey
   "Not recording · typed answers only" with **Start recording…**. A **Public project** pill stays on it for the whole
   meeting of a public project, and when GitHub cannot say. **Pause**, **More ▾** (holds **Work on a second ticket at
-  the same time**, **Change who is here…**, **Change the sound source…** and **Show the whole meeting so far**) and
-  **End meeting** (a plain confirm box; ends the meeting and its agents as before) are always there.
+  the same time**, **Change who is here…**, **Change the sound source…** and **Show the whole meeting so far**),
+  **Room view** and **End meeting** are always there.
+- **End meeting** asks first in a box named after the meeting ("End Meeting 1?") that says what happens: recording
+  stops and the transcript is saved in the project; what was said for the question in hand is not recorded as an
+  answer (with how long it was); how many tickets still have questions (they stay in Tickets); the meeting agent
+  stops; and, while an answer sent is still being written down, that it may not be saved. **Keep going** changes
+  nothing. **End meeting** waits for a change to who is here still being saved, stops recording, saves the
+  transcript, frees the tickets the agents held, writes how the meeting ended into its session file (when it ended,
+  how long was recorded, the questions answered and skipped, the tickets finished and left open) and stops every
+  meeting agent; its chip leaves the agents row. A meeting that ends because Grillo quits writes none of that.
+- **Meeting ended** then takes the meeting's place: how long it lasted (from its start), how long was recorded
+  (pauses and stops left out), tickets finished (held this meeting and settled at the end), questions answered and
+  skipped; the finished tickets; the tickets left open (held this meeting, questions still to answer) with how many
+  and who has them, each with **Send to someone…** (opens it on the Tickets page); where the transcript is, with
+  **Open the transcript**; **See the tickets** and **Go to Home**. A failure while ending (how it ended could not be
+  written, a change to who is here refused) shows on it, never hidden. Leaving the page puts it away; Earlier
+  meetings keeps it.
+- **Room view** (for a projector or a shared screen) keeps only the bar with the recording state, the question, its
+  answers, what is heard and Record this answer: the header, the pages row, the agents row, the page title, the
+  chips, the terminal and the side column go, and so do the question card's and the heard card's extra buttons.
+  **Leave Room view** (on the bar) brings everything back, as does leaving the page.
 - **Who is here and the consent given** sit under the bar's words as two chips, "Here: Ana, Ben, Carla" (first names,
   the GitHub name for someone with no name) and, once someone ticked "Everyone here agreed", "Consent 10:02 · Ana" (a
   typed-only meeting nobody ticked has no consent chip).

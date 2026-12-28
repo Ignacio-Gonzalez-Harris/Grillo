@@ -12,6 +12,7 @@ import { type AudioSlice, type CaptureSource, isCaptureSource, SLICE_SECONDS } f
 import type { Unsubscribe } from '../../../shared/ipc';
 import {
   type AgentMode,
+  type EndedMeeting,
   type HeardLine,
   jumpLine,
   modeLine,
@@ -32,7 +33,7 @@ import { StoreError } from '../../../shared/store';
 import { GRILLO_FILES, isLogin, isSessionId, sameLogin } from '../../store/github/repo/names';
 import { GRILLO_LINE_START, holdsGrilloLine } from '../../store/github/repo/records';
 import type { Store } from '../../store/store';
-import type { Consent, GrillingSession } from '../../store/types';
+import type { Consent, GrillingSession, SessionEnd, Ticket } from '../../store/types';
 import { type AgentRuntime, ENTER_AFTER_QUIET_MS } from '../agents/runtime';
 import type { SliceListener } from '../audio/slices';
 import type { Transcriber } from '../transcription/transcriber';
@@ -62,8 +63,11 @@ const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/g;
 const NON_SPEECH_MARKER = /\[[^\]]*\]/g;
 const WHITESPACE = /\s+/g;
 
-/** The store calls a session makes. */
-export type SessionStore = Pick<Store, 'currentMember' | 'createSession' | 'updateSession'>;
+/**
+ * The store calls a session makes. `getTicket` tells, as a meeting ends, which tickets it held are finished; without
+ * it none can be told, and every ticket held is left out of how the meeting ended.
+ */
+export type SessionStore = Pick<Store, 'currentMember' | 'createSession' | 'updateSession'> & Partial<Pick<Store, 'getTicket'>>;
 
 export interface SessionHostDeps {
   store: SessionStore;
@@ -133,8 +137,14 @@ export interface SessionHost {
   captureStopped(reason: StopReason): Promise<void>;
   /** Picks the sound source the meeting records next; refused while it records. */
   setSource(source: CaptureSource): Promise<void>;
-  /** Stops the recording, closes every channel, says so at once (`changed`), then releases tickets and forgets the session. */
-  endSession(): Promise<void>;
+  /**
+   * Stops the recording and saves the transcript (refused, the meeting going on, when it cannot be saved), reads what
+   * the meeting agents said one last time, closes every channel and says so at once (`changed`), releases the tickets
+   * still held, then writes how the meeting ended into the session file and forgets the session. Answers the meeting
+   * as it ended; a failed write of how it ended is reported (`report`) and named in the answer, and the meeting ends
+   * all the same. The meeting agents themselves are stopped by the caller.
+   */
+  endSession(): Promise<EndedMeeting>;
   /**
    * Open: the agent hears the meeting, so each transcribed line is held for it until its answer is recorded. Nothing
    * is typed into its input box meanwhile. Opening is refused (`not-recording`) unless the meeting records and is not
@@ -328,6 +338,11 @@ function correctedLine(text: unknown): string {
   if (line === '') throw new SessionError('invalid', 'A corrected line cannot be empty');
   refuseGrilloLine(line, 'A corrected line');
   return line;
+}
+
+/** A ticket left open by a meeting: still open, with a question to answer. Any other is finished. */
+function stillToAnswer(ticket: Ticket): boolean {
+  return ticket.state === 'open' && ticket.questions.some((question) => !question.answered);
 }
 
 function isConsent(value: unknown): value is Consent {
@@ -802,10 +817,11 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
   /**
    * The tickets the session's meeting agents still hold as it ends, released on the store: in each running agent's
    * project folder, the holds of this session. A failure is reported, never thrown: the session ends all the same.
+   * Answers the tickets that were held.
    */
-  async function releaseLeftTickets(current: RunningSession): Promise<void> {
+  async function releaseLeftTickets(current: RunningSession): Promise<number[]> {
     const { holds, releaseTickets } = deps;
-    if (!holds || !releaseTickets) return;
+    if (!holds) return [];
     // Every listed agent's folder, stopped ones included: a hold a stop failed to let go of is released here too.
     const folders = new Set(deps.agents.list().map((agent) => agent.folder));
     const tickets: number[] = [];
@@ -816,7 +832,68 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
         deps.report?.(`Grillo could not read the tickets the meeting agents held, to release them: ${messageOf(error)}`);
       }
     }
-    await releaseTickets(current.project, tickets);
+    await releaseTickets?.(current.project, tickets);
+    return tickets;
+  }
+
+  /** What the meeting's agents said one last time, so how it ended counts an answer recorded just before. */
+  async function catchUpOnEveryAgent(): Promise<void> {
+    const meetingAgents = [...boxes.values()].filter((box) => box.meeting).map((box) => box.id);
+    await Promise.all(meetingAgents.map((id) => catchUpOnOutcomes(id)));
+  }
+
+  /** The tickets the meeting's grilling agents left with questions open, in every listed agent's folder; none when unreadable. */
+  async function ticketsLeft(current: RunningSession): Promise<number[]> {
+    const { left } = deps;
+    if (!left) return [];
+    const folders = [...new Set(deps.agents.list().map((agent) => agent.folder))];
+    const read = await Promise.all(folders.map((folder) => left(folder, current.id).catch(() => [] as number[])));
+    return read.flat();
+  }
+
+  /**
+   * How the meeting ended, at `endedAt`: the tickets it held (seen held, held at the end, or left with questions
+   * open) sorted into finished and left open by what the store says now. A ticket that cannot be read is reported
+   * and left out of both, so nothing is said that is not known.
+   */
+  async function endFacts(current: RunningSession, heldAtEnd: readonly number[], endedAt: Date): Promise<SessionEnd> {
+    const held = [...new Set([...current.handOvers.tickets(), ...heldAtEnd, ...(await ticketsLeft(current))])].sort((a, b) => a - b);
+    const finished: number[] = [];
+    const leftOpen: number[] = [];
+    for (const number of held) {
+      const ticket = await readTicket(current.project, number);
+      if (ticket === undefined) continue;
+      if (stillToAnswer(ticket)) leftOpen.push(number);
+      else finished.push(number);
+    }
+    const { recordedMs } = recordingFacts(current.recording, endedAt.getTime());
+    const { answered, skipped } = current.handOvers.questions();
+    return { endedAt: endedAt.toISOString(), recordedSeconds: Math.floor(recordedMs / 1000), answered, skipped, finished, leftOpen };
+  }
+
+  async function readTicket(project: string, number: number): Promise<Ticket | undefined> {
+    const { getTicket } = deps.store;
+    try {
+      if (!getTicket) throw new Error('this laptop cannot read tickets');
+      return await getTicket({ project, number });
+    } catch (error) {
+      // A ticket that no longer exists was neither finished nor left open: there is nothing to say about it.
+      if (error instanceof StoreError && error.kind === 'not-found') return undefined;
+      deps.report?.(`Grillo could not read ticket ${number} to tell whether this meeting finished it, so the summary leaves it out: ${messageOf(error)}`);
+      return undefined;
+    }
+  }
+
+  /** Writes how the meeting ended into its session file; answers why it could not, or null once it did. */
+  async function writeEnd(current: RunningSession, end: SessionEnd): Promise<string | null> {
+    try {
+      await inOrder(() => deps.store.updateSession(current.project, current.id, { end }));
+      return null;
+    } catch (error) {
+      const why = `Grillo could not write how the meeting ended into its session file (${current.file}); the transcript is saved: ${messageOf(error)}`;
+      deps.report?.(why);
+      return why;
+    }
   }
 
   function snapshot(current: RunningSession): SessionState {
@@ -940,15 +1017,20 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
       ending = true;
       try {
         await halt(current, PAUSED);
+        await catchUpOnEveryAgent();
         closeEveryChannel();
         forgetEveryAgent();
         deps.changed?.();
-        await releaseLeftTickets(current);
+        const heldAtEnd = await releaseLeftTickets(current);
+        const end = await endFacts(current, heldAtEnd, now());
+        const notSaved = await writeEnd(current, end);
         await storeQueue;
         // No sound outlives the meeting it was heard for, whatever happened while it ended.
         stopListening?.();
         stopListening = undefined;
         session = undefined;
+        const { project, id, file, date, present } = current;
+        return { project, id, file, date, present: [...present], end, notSaved };
       } finally {
         ending = false;
       }

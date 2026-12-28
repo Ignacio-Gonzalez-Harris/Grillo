@@ -1,0 +1,18 @@
+/*
+ * The end of a meeting (prototype screen-meeting, states ended and the "Earlier meetings" rows): the summary's facts,
+ * its two lists side by side, and the transcript read in a side panel. Every value comes from theme/tokens.css.
+ */
+.meeting-page .m0, .meeting-summary .m0, .meeting-transcript .m0 { margin: 0; }
+.summary-facts { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); margin: 0; }
+.summary-facts > div { display: grid; gap: 0; }
+.summary-facts dt { color: var(--color-text-muted); }
+.summary-facts dd { margin: 0; font-size: var(--font-size-xl); font-weight: var(--font-weight-strong); }
+.meeting-ended .grid-2, .meeting-summary .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); align-items: start; }
+.end-column h4 { margin: 0 0 var(--space-2); }
+.meeting-ended .actions, .meeting-page .earlier .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+.meeting-page .earlier .rows > li { align-items: center; gap: var(--space-2); }
+.transcript-lines { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-1); }
+
+@media (max-width: 760px) {
+  .meeting-ended .grid-2, .meeting-summary .grid-2 { grid-template-columns: minmax(0, 1fr); }
+}

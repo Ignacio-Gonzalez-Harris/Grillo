@@ -46,6 +46,7 @@ import {
 import { NO_SPEECH, NO_SPEECH_AFTER_MS, TEST_SOUND } from './live/live-meeting';
 import { ACTS_ON_PRESS, SWITCH_TO } from './tickets/what-is-left';
 import { clockText } from './live/times';
+import { ENDED_TITLE, GO_HOME, KEEP_GOING, OPEN_SUMMARY, OPEN_TRANSCRIPT, SEE_TICKETS, SEND_TO, whoNotSaved } from './end/end-words';
 import { meetingAgentPanel } from './live/meeting-agent-panel';
 import {
   START_RECORDING as BAR_START_RECORDING,
@@ -58,6 +59,8 @@ import {
   PAUSE_FIRST,
   PUBLIC_PILL,
   RESUME,
+  LEAVE_ROOM_VIEW,
+  ROOM_VIEW,
   SHOW_WHOLE_SO_FAR,
 } from './live/meeting-bar';
 import { CONSENT_TIP, CONSENT_TITLE, DONE, HERE_TIP, refusedWords } from './people/bar-chips';
@@ -573,7 +576,7 @@ describe('the meeting bar: its four looks', () => {
     expect(liveBar().classList.contains('idle')).toBe(true);
     expect(liveBar().getAttribute('aria-label')).toBe('Recording');
     expect(barWords()).toBe('Not recording · typed answers only');
-    expect(barButtons()).toEqual([BAR_START_RECORDING, MORE, END_MEETING]);
+    expect(barButtons()).toEqual([BAR_START_RECORDING, ROOM_VIEW, MORE, END_MEETING]);
     expect(text(heardCard().querySelector('p.muted'))).toBe(NOTHING_RECORDED);
     expect(heardShown()).toEqual([]);
   });
@@ -634,7 +637,7 @@ describe('the meeting bar: its four looks', () => {
     expect(captureCalls()).toContain('start microphone');
     expect(liveBar().classList.contains('rec')).toBe(true);
     expect(barWords()).toMatch(/^Recording 00:0\d · People in this room$/);
-    expect(barButtons()).toEqual([PAUSE, MORE, END_MEETING]);
+    expect(barButtons()).toEqual([PAUSE, ROOM_VIEW, MORE, END_MEETING]);
   });
 
   it('"Start recording…" after the tick opens the steps at "Start"; "← Meeting" there closes them and the meeting goes on', async () => {
@@ -698,7 +701,7 @@ describe('the meeting bar: its four looks', () => {
     expect(host.state()).toMatchObject({ recording: false, recordingState: 'paused' });
     expect((await store.getSession(PROJECT, host.state()!.id)).transcript).toBe('Sample words 6.');
     expect(liveBar().classList.contains('stopped')).toBe(true);
-    expect(barButtons()).toEqual([RESUME, CHANGE_SOURCE, MORE, END_MEETING]);
+    expect(barButtons()).toEqual([RESUME, CHANGE_SOURCE, ROOM_VIEW, MORE, END_MEETING]);
     expect(barWords()).toMatch(new RegExp(`^Not recording · paused ${TIME} · 00:0\\d · People in this room$`));
     expect(heardShown().at(-1)).toMatch(new RegExp(`^Paused at ${TIME} · nothing after this is written down$`));
     const missed = () => text(liveBar().querySelector('.clock'));
@@ -776,11 +779,11 @@ describe('the meeting bar: its four looks', () => {
     await startMeeting();
     await harness.recordFromPage();
 
-    expect(barButtons()).toEqual([PAUSE, MORE, END_MEETING]);
+    expect(barButtons()).toEqual([PAUSE, ROOM_VIEW, MORE, END_MEETING]);
     expect(host.state()?.source).toBe('microphone');
     expect(captureCalls().filter((call) => call.startsWith('start '))).toEqual(['start microphone']);
     await click(buttonNamed(liveBar(), PAUSE));
-    expect(barButtons()).toEqual([RESUME, CHANGE_SOURCE, MORE, END_MEETING]);
+    expect(barButtons()).toEqual([RESUME, CHANGE_SOURCE, ROOM_VIEW, MORE, END_MEETING]);
   });
 
   it('Recording stopped by itself: an unplugged microphone turns the bar dark at once with the clock counting, the page says why, the agent is told to type once the last words are in, and "Resume recording" goes on', async () => {
@@ -805,7 +808,7 @@ describe('the meeting bar: its four looks', () => {
 
     expect(host.state()).toMatchObject({ recording: false, recordingState: 'stopped', stopReason: 'microphone' });
     expect(barWords()).toMatch(new RegExp(`^Not recording · microphone unplugged ${TIME} · 00:\\d\\d missed$`));
-    expect(barButtons()).toEqual([RESUME, 'Use the call’s sound instead', MORE, END_MEETING]);
+    expect(barButtons()).toEqual([RESUME, 'Use the call’s sound instead', ROOM_VIEW, MORE, END_MEETING]);
     expect(text(liveNote('err'))).toBe(MICROPHONE_ENDED);
     expect(heardShown().at(-1)).toMatch(new RegExp(`^Recording stopped at ${TIME} · nothing after this is written down$`));
     expect(pty.written).toEqual(['mode: type', ENTER]);
@@ -943,8 +946,9 @@ describe('the meeting bar: its four looks', () => {
 
     await click(buttonNamed(liveBar(), END_MEETING));
     const box = () => document.querySelector<HTMLElement>('.modal') as HTMLElement;
-    expect(text(box().querySelector('h3'))).toBe('End the meeting?');
-    await click(buttonNamed(box(), 'Cancel'));
+    // Issue #335: the box names the meeting and says what stops, what is saved and what stays open.
+    expect(text(box().querySelector('h3'))).toBe('End Meeting 1?');
+    await click(buttonNamed(box(), KEEP_GOING));
     expect(host.state()?.project).toBe(PROJECT);
 
     await click(buttonNamed(liveBar(), END_MEETING));
@@ -954,7 +958,9 @@ describe('the meeting bar: its four looks', () => {
     expect(await grillo.invoke('agents:list', undefined)).toEqual([]);
     expect(meetingAgents.count()).toBe(0);
     expect(document.querySelector('.meeting-page .live-meeting')).toBeNull();
-    expect(text(document.querySelector('.meeting-page .page-title h3'))).toBe('Meeting');
+    // Issue #335: the summary takes the meeting's place.
+    expect(text(document.querySelector('.meeting-page .page-title h3'))).toBe('Meeting 1 · 24 Oct');
+    expect(text(document.querySelector('.meeting-page .meeting-ended h3'))).toBe(ENDED_TITLE);
   });
 
   it.each([
@@ -1478,7 +1484,7 @@ describe('meeting screen: a card for every dead moment (issue #333)', () => {
     expect(text(momentCard().querySelector('p'))).toMatch(/is ticked as here\.$/);
     expect(momentButtons()).toEqual([END_MEETING, CHANGE_WHO, PICK_ANY]);
     expect(mainButtons()).toEqual([PICK_ANY]);
-    expect(barButtons()).toEqual([BAR_START_RECORDING, MORE, END_MEETING]);
+    expect(barButtons()).toEqual([BAR_START_RECORDING, ROOM_VIEW, MORE, END_MEETING]);
 
     pty.written.length = 0;
     livePage().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
@@ -1498,8 +1504,8 @@ describe('meeting screen: a card for every dead moment (issue #333)', () => {
     await talkThenWait(pty);
 
     await click(buttonNamed(momentCard(), END_MEETING));
-    expect(text(confirmBox().querySelector('h3'))).toBe('End the meeting?');
-    await click(buttonNamed(confirmBox(), 'Cancel'));
+    expect(text(confirmBox().querySelector('h3'))).toBe('End Meeting 1?');
+    await click(buttonNamed(confirmBox(), KEEP_GOING));
     expect(host.state()?.project).toBe(PROJECT);
 
     await click(buttonNamed(momentCard(), CHANGE_WHO));
@@ -1553,7 +1559,7 @@ describe('meeting screen: a card for every dead moment (issue #333)', () => {
     expect(text(momentCard())).toContain('The meeting agent stopped. Recording is still on.');
     expect(text(momentCard())).toContain('Restarting returns to “Sample ticket 1”.');
     expect(mainButtons()).toEqual([RESTART]);
-    expect(barButtons()).toEqual([PAUSE, MORE, END_MEETING]);
+    expect(barButtons()).toEqual([PAUSE, ROOM_VIEW, MORE, END_MEETING]);
 
     held.splice(0);
     await click(buttonNamed(momentCard(), RESTART));
@@ -2413,7 +2419,11 @@ describe('the Meeting page', () => {
 
     await openMeeting();
     // Ada has a name on GitHub; Ben has none, so the row gives Ben's GitHub name.
-    expect(rows()).toEqual(['Meeting 2 · 23 Oct 2026Nobody was marked as present', `Meeting 1 · 21 Oct 2026Ada Example and ${BEN}`]);
+    // Issue #335: meetings stored before Grillo kept how they ended say the rest was not recorded; their transcript opens.
+    expect(rows()).toEqual([
+      `Meeting 2 · 23 Oct 2026Nobody was marked as present · the rest was not recorded${OPEN_TRANSCRIPT}`,
+      `Meeting 1 · 21 Oct 2026Ada Example and ${BEN} · the rest was not recorded${OPEN_TRANSCRIPT}`,
+    ]);
 
     // The meeting running now is not an earlier one: it is the third, named by its place among them and its day.
     await startMeeting();
@@ -3521,5 +3531,206 @@ describe('meeting screen: who is here and the consent given stay one press away 
     await click(buttonNamed(liveBar(), RESUME));
     expect(captureCalls().filter((call) => call.startsWith('start '))).toEqual(['start microphone', 'start call']);
     expect(barWords()).toMatch(/^Recording 00:\d\d · People on a call$/);
+  });
+
+  it('"End meeting" waits for a change to who is here still being saved; refused, it is said on the summary, never lost (issue #335)', async () => {
+    const harness = await app();
+    const { host, store, startMeeting } = harness;
+    benJoined(store);
+    await startMeeting();
+    const sessionId = host.state()?.id as string;
+    let refuse: () => void = () => undefined;
+    vi.spyOn(host, 'setPresent').mockImplementationOnce(
+      () => new Promise<void>((_resolve, reject) => void (refuse = () => reject(new SessionError('store', 'A made-up refusal from the store.')))),
+    );
+    await click(barChip(HERE_TIP));
+    await flip(hereBox(BEN), true);
+    await click(buttonNamed(herePopover(), DONE));
+
+    await click(buttonNamed(liveBar(), END_MEETING));
+    await click(buttonNamed(document.querySelector<HTMLElement>('.modal') as HTMLElement, END_MEETING));
+    // The end waits for the save in flight: the meeting still runs until the store answers.
+    expect(host.state()?.id).toBe(sessionId);
+    refuse();
+    await settle();
+
+    expect(host.state()).toBeNull();
+    const card = document.querySelector<HTMLElement>('.meeting-page .meeting-ended') as HTMLElement;
+    expect(text(card.querySelector('.note.err, [role="alert"]'))).toBe(whoNotSaved('A made-up refusal from the store.'));
+    expect((await store.getSession(PROJECT, sessionId)).present).toEqual([HOST]);
+  });
+});
+
+describe('meeting screen: the end, its summary, the earlier meetings and Room view (issue #335)', () => {
+  const endedCard = () => document.querySelector<HTMLElement>('.meeting-page .meeting-ended') as HTMLElement;
+  const factsShown = (scope: HTMLElement) => [...scope.querySelectorAll('.summary-facts > div')].map((pair) => [text(pair.querySelector('dt')), text(pair.querySelector('dd'))]);
+  const column = (scope: HTMLElement, heading: string) =>
+    [...scope.querySelectorAll<HTMLElement>('.end-column')].find((part) => text(part.querySelector('h4')) === heading) as HTMLElement;
+  const sidePanel = () => document.querySelector<HTMLElement>('.side-panel') as HTMLElement;
+  const earlierRows = () => [...(document.querySelector<HTMLElement>('.meeting-page .card.earlier') as HTMLElement).querySelectorAll<HTMLElement>('li')];
+  const agentChips = () => [...document.querySelectorAll('nav.agents-row .agent-chip:not([hidden])')];
+  const closePanel = async () => {
+    sidePanel().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle();
+  };
+
+  /**
+   * A meeting that records two slices, whose agent held both made-up tickets: it answered the first one's question and
+   * settled it, and left the second with its question open, as the skill's left mark says.
+   */
+  async function meetingWithWork() {
+    const harness = await app();
+    const { store, held, left, writes, bus, startMeeting } = harness;
+    const [one, five] = await store.listTickets(PROJECT, { state: 'open' });
+    const { id } = await startMeeting();
+    await harness.recordFromPage();
+    bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(1) });
+    bus.publish({ source: 'microphone', index: 1, pcm: Int16Array.of(2) });
+    await settle();
+    held.push({ ticket: one.id.number, agentId: id, heldAt: 1 }, { ticket: five.id.number, agentId: id, heldAt: 2 });
+    writes(id, `recorded Q${one.id.number}.1`);
+    await store.closeTicket(one.id);
+    left.push(five.id.number);
+    await openMeetingPage();
+    return { ...harness, one, five, sessionId: harness.host.state()?.id as string };
+  }
+
+  it('"End meeting" says what stops, what is saved and what stays open; "Keep going" changes nothing', async () => {
+    const { host, startMeeting } = await app();
+    await startMeeting();
+
+    await click(buttonNamed(liveBar(), END_MEETING));
+    const box = document.querySelector<HTMLElement>('.modal') as HTMLElement;
+    const said = text(box.querySelector('p'));
+    expect(said).toContain('Recording stops and the transcript is saved in the project.');
+    expect(said).toContain('The meeting agent stops.');
+    expect(said).toContain('you can start a new meeting at any time');
+    // The words never name a source code: the transcript is "saved in the project".
+    expect(said).not.toMatch(/\bS\d+\b|source/i);
+    expect([...box.querySelectorAll('button')].map(text)).toEqual([KEEP_GOING, END_MEETING]);
+
+    await click(buttonNamed(box, KEEP_GOING));
+    expect(document.querySelector('.modal')).toBeNull();
+    expect(host.state()?.project).toBe(PROJECT);
+    expect(visible(livePage())).toBe(true);
+  });
+
+  it('ends with the summary the session file keeps: the facts, finished and left-open tickets, the transcript, and the meeting agent gone', async () => {
+    const { host, store, sessionId, one, five, content } = await meetingWithWork();
+    expect(agentChips()).toHaveLength(1);
+
+    await click(buttonNamed(liveBar(), END_MEETING));
+    await click(buttonNamed(document.querySelector<HTMLElement>('.modal') as HTMLElement, END_MEETING));
+
+    expect(host.state()).toBeNull();
+    const file = await store.getSession(PROJECT, sessionId);
+    expect(file.end).toMatchObject({ answered: [`Q${one.id.number}.1`], skipped: [], finished: [one.id.number], leftOpen: [five.id.number] });
+    expect(file.transcript).toContain('Sample words 1.');
+    // What the card shows is what the session file says.
+    expect(text(endedCard().querySelector('h3'))).toBe(ENDED_TITLE);
+    expect(factsShown(endedCard())).toEqual([
+      ['Lasted', 'under 1 min'],
+      ['Recorded', 'under 1 min'],
+      ['Tickets finished', '1'],
+      ['Questions answered', '1'],
+      ['Skipped', '0'],
+    ]);
+    expect(text(column(endedCard(), 'Finished').querySelector('li'))).toBe(`${one.title}Settled`);
+    expect(text(column(endedCard(), 'Left open').querySelector('li'))).toContain(five.title);
+    expect(text(endedCard())).toContain('The transcript is saved in the project, under “Meeting 1 · 24 Oct” in Earlier meetings.');
+    expect(text(endedCard())).not.toMatch(/\bS\d+\b|source/i);
+    expect(agentChips()).toHaveLength(0);
+
+    await click(buttonNamed(endedCard(), OPEN_TRANSCRIPT));
+    expect(text(sidePanel().querySelector('h3'))).toBe('Transcript · Meeting 1 · 24 Oct');
+    expect([...sidePanel().querySelectorAll('.transcript-lines > li')].map(text).join(' ')).toContain('Sample words 2.');
+    await closePanel();
+
+    await click(buttonNamed(column(endedCard(), 'Left open'), SEND_TO));
+    expect(text(content().querySelector('.tk-head'))).toContain(five.title);
+  });
+
+  it('"See the tickets" leaves the summary; the meeting is then listed under Earlier meetings with its facts, its summary and its transcript', async () => {
+    const { content, sessionId, store } = await meetingWithWork();
+    await click(buttonNamed(liveBar(), END_MEETING));
+    await click(buttonNamed(document.querySelector<HTMLElement>('.modal') as HTMLElement, END_MEETING));
+    expect([...endedCard().querySelectorAll('.actions button')].map(text)).toEqual([SEE_TICKETS, GO_HOME]);
+
+    await click(buttonNamed(endedCard(), SEE_TICKETS));
+    expect(document.querySelector('.meeting-page')).toBeNull();
+    expect(content().querySelector('.tk-head, .tickets-page, .card')).not.toBeNull();
+
+    await openMeetingPage();
+    // Read afresh from the store: the summary is not shown again, the meeting is an earlier one.
+    expect(document.querySelector('.meeting-page .meeting-ended')).toBeNull();
+    const [row] = earlierRows();
+    expect(text(row)).toBe(`Meeting 1 · 24 Oct 2026Ada Example · under 1 min · 1 ticket finished · 1 question answered${OPEN_SUMMARY}${OPEN_TRANSCRIPT}`);
+    await click(buttonNamed(row, OPEN_SUMMARY));
+    expect(text(sidePanel().querySelector('h3'))).toBe('Summary · Meeting 1 · 24 Oct');
+    expect(factsShown(sidePanel()).map(([label]) => label)).toEqual(['Lasted', 'Recorded', 'Tickets finished', 'Questions answered', 'Skipped']);
+    await closePanel();
+
+    await click(buttonNamed(earlierRows()[0], OPEN_TRANSCRIPT));
+    expect(text(sidePanel().querySelector('h3'))).toBe('Transcript · Meeting 1 · 24 Oct');
+    expect((await store.getSession(PROJECT, sessionId)).end?.finished).toHaveLength(1);
+  });
+
+  it('"Go to Home" leaves the summary for Home', async () => {
+    const { content } = await meetingWithWork();
+    await click(buttonNamed(liveBar(), END_MEETING));
+    await click(buttonNamed(document.querySelector<HTMLElement>('.modal') as HTMLElement, END_MEETING));
+
+    await click(buttonNamed(endedCard(), GO_HOME));
+
+    expect(document.querySelector('.meeting-page')).toBeNull();
+    expect(content().textContent).not.toContain(ENDED_TITLE);
+  });
+
+  it('Room view keeps only the bar, the question and what is heard; "Leave Room view" brings the rest back', async () => {
+    const { startMeeting } = await app();
+    await startMeeting();
+    const header = () => document.querySelector<HTMLElement>('header.app-header') as HTMLElement;
+    const navRow = () => document.querySelector<HTMLElement>('nav.app-nav') as HTMLElement;
+    const agentsRow = () => document.querySelector<HTMLElement>('nav.agents-row') as HTMLElement;
+    const parts = () => [header(), navRow(), agentsRow(), livePage().querySelector('.page-title'), livePage().querySelector('.agent-fold'), livePage().querySelector('.meet-side')];
+    expect(parts().map(visible)).toEqual([true, true, true, true, true, true]);
+
+    await click(buttonNamed(liveBar(), ROOM_VIEW));
+
+    expect(parts().map(visible)).toEqual([false, false, false, false, false, false]);
+    expect(livePage().classList.contains('room')).toBe(true);
+    // By the real stylesheets too: a part's own display must not beat its hidden mark (the side column did, once).
+    const sheets = ['meeting.css', '../../app/shell.css'].map((file) => {
+      const sheet = document.createElement('style');
+      sheet.textContent = readFileSync(resolve(__dirname, file), 'utf8');
+      document.head.append(sheet);
+      return sheet;
+    });
+    const display = (el: Element | null) => getComputedStyle(el as HTMLElement).display;
+    expect([header(), ...['.page-title', '.agent-fold', '.meet-side', '.q-head > button', '.q-live > .typed'].map((selector) => livePage().querySelector(selector))].map(display)).toEqual(
+      ['none', 'none', 'none', 'none', 'none', 'none'],
+    );
+    sheets.forEach((sheet) => sheet.remove());
+    expect(barButtons()).toEqual([BAR_START_RECORDING, LEAVE_ROOM_VIEW]);
+    expect(visible(answerRow())).toBe(true);
+    expect(visible(heardCard())).toBe(true);
+
+    await click(buttonNamed(liveBar(), LEAVE_ROOM_VIEW));
+
+    expect(parts().map(visible)).toEqual([true, true, true, true, true, true]);
+    expect(barButtons()).toEqual([BAR_START_RECORDING, ROOM_VIEW, MORE, END_MEETING]);
+  });
+
+  it('leaving the page in Room view gives the header, the navigation and the agents back', async () => {
+    const { startMeeting } = await app();
+    await startMeeting();
+    await click(buttonNamed(liveBar(), ROOM_VIEW));
+
+    shell?.navigate('tickets', { project: PROJECT });
+    await settle();
+
+    expect(visible(document.querySelector('header.app-header'))).toBe(true);
+    expect(visible(document.querySelector('nav.app-nav'))).toBe(true);
+    expect(visible(document.querySelector('nav.agents-row'))).toBe(true);
   });
 });

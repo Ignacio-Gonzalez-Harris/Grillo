@@ -5,7 +5,8 @@
  * hears no speech…" with "Test the sound"), the question card (../question/), "Heard for this question", the agent's
  * terminal folded and the meeting's agents; beside them what is left (../tickets/): "Questions of this ticket", "Up
  * next", the day's counts and the switch list. While the page is open Ctrl+Shift+P pauses and resumes, Ctrl+Enter
- * records the answer and Ctrl+Right goes to the next question.
+ * records the answer and Ctrl+Right goes to the next question. "End meeting" asks first (../end/), and Room view
+ * (state room-view) keeps the bar, the question and what is heard only.
  *
  * The view holds nothing a meeting needs: the capture, the clocks, what each agent works on, the corrected lines and
  * the page as the member left it (the agent picked, what is open, what is typed and not sent) live in the meeting
@@ -22,7 +23,9 @@ import type { SessionState } from '../../../../shared/session';
 import { createSessionClient, type SessionClient } from '../../../../shared/session-ipc';
 import type { ScreenParams } from '../../../app/screens';
 import { button } from '../../../theme/components';
-import { openConfirmBox, type OverlayHandle } from '../../../theme/overlays';
+import type { OverlayHandle } from '../../../theme/overlays';
+import { openEndConfirm } from '../end/end-view';
+import { type EndAsk, whoNotSaved } from '../end/end-words';
 import { calendarDate } from '../../../project-summary/dates';
 import { el, messageOf, note } from '../../map/view';
 import { sendUseIt } from '../../own-time/agents';
@@ -57,8 +60,6 @@ const NO_SPEECH_ADVICE = {
   microphone: 'Check that the microphone is on and close enough, or that “People in this room” is the right choice.',
   call: 'Check that the call’s sound plays on this laptop, or that “People on a call” is the right choice.',
 } as const;
-const END_TITLE = 'End the meeting?';
-const END_TEXT = 'Recording stops and the meeting agents are stopped. What was said so far stays in the project’s transcript.';
 const SECOND_MS = 1000;
 /** The PRD page, which "End meeting and open the PRD" opens. */
 const PRD_SCREEN = 'prd';
@@ -97,6 +98,10 @@ export interface LiveMeetingDeps {
   navigate(screenId: string, params?: ScreenParams): void;
   controller: MeetingController;
   now?: () => Date;
+  /** Hides the shell's header, navigation row and agents row for Room view, or shows them again. */
+  setRoomView?(on: boolean): void;
+  /** Told a failure that arrives after the view has gone, such as one while the meeting ended: the page says it. */
+  failed?(text: string): void;
 }
 
 /** What the page read and follows for the meeting on show. */
@@ -143,6 +148,8 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
   let message: { text: string; error: boolean } | null = null;
   let noSpeech = false;
   let testing = false;
+  /** True in Room view: only what the room needs shows, and the shell hides its header, navigation and agents. */
+  let room = false;
   /** The page as the member left it, kept with the running meeting (the agent picked); null before the first drawing. */
   const memory = (): LivePageMemory | null => (facts === null ? null : controller.livePage(facts.state.id));
   /** One agent's place on the page, kept with the running meeting: its question, what was heard and typed for it. */
@@ -169,6 +176,7 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     showWholeMeeting: () => heard.showWhole(),
     secondTicket: () => void openSecond(),
     end: () => confirmEnd(),
+    roomView: (on) => setRoom(on),
   });
 
   const meter = el('span', 'level large', Array.from({ length: LEVEL_BARS }, () => el('span', '')));
@@ -235,10 +243,8 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
   /** What the tickets this meeting left were last read for, so they are read again only after an agent's turn. */
   let leftReadFor = '';
   // The question comes first in the reading order; the side column with what is left is drawn on its left.
-  const split = el('div', 'split live-split', [
-    el('div', 'meet-main', [moment.el, card.el, heard.el, fold.el]),
-    el('div', 'meet-side', [inProgress.el, questions.el, upNextCard.el]),
-  ]);
+  const side = el('div', 'meet-side', [inProgress.el, questions.el, upNextCard.el]);
+  const split = el('div', 'split live-split', [el('div', 'meet-main', [moment.el, card.el, heard.el, fold.el]), side]);
   const root = el('div', 'meeting stack live-meeting', [head, bar.el, noSpeechBanner, soundTest, notes, mapDone.el, secondNotice.el, split]);
 
   const stopLevels = controller.onLevel((value) => {
@@ -320,6 +326,8 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
       if (done !== undefined) message = { text: done, error: false };
     } catch (error) {
       message = { text: messageOf(error), error: true };
+      // The view went meanwhile (the meeting ended under it): the page says it, so no failure is lost.
+      if (disposed) deps.failed?.(message.text);
     } finally {
       busy = false;
       draw();
@@ -380,20 +388,56 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     beginGetReady(facts.project, { store, grillo, controller }, { steps: stepsToRecord(facts.state), joined: true });
   }
 
-  /** Every way to end the meeting asks first, as the bar's "End meeting" does; `then` runs once it ended. */
+  /**
+   * Every way to end the meeting asks first, naming what stops, what is saved and what stays open. Once it ended, the
+   * page shows its summary; with `then`, `then` runs instead (it leaves the page).
+   */
   function confirmEnd(then?: () => void): void {
-    const project = facts?.project;
-    if (project === undefined || busy) return;
-    openConfirmBox({
-      title: END_TITLE,
-      text: END_TEXT,
-      confirmLabel: 'End meeting',
-      danger: true,
-      onConfirm: () =>
-        void act(() => controller.endMeeting(grillo, project)).then((ended) => {
-          if (ended) then?.();
-        }),
+    const ask = endAsk();
+    if (ask === null || busy) return;
+    const { project } = ask;
+    openEndConfirm(ask, () => void endMeeting(project, then));
+  }
+
+  /** What the confirm box says about the meeting in hand; null before the first drawing. */
+  function endAsk(): (EndAsk & { project: ProjectId }) | null {
+    if (facts === null) return null;
+    const state = shownState(facts.state);
+    const agent = meetingAgent();
+    const asked = agent === null ? null : (controller.atHand(agent)?.asked ?? null);
+    const talk = asked === null ? null : questionTalk(heardRows(state, asked, false));
+    const { taken, left } = controller.progress(state.id);
+    const held = new Set([...taken, ...left]);
+    const stillOpen = facts.tickets.filter(
+      (ticket) => held.has(ticket.id.number) && ticket.state === 'open' && ticket.questions.some((question) => !question.answered),
+    ).length;
+    const running = runningAgents();
+    const writing = running.some((id) => controller.livePage(state.id, id).writing !== null);
+    return {
+      project: facts.project,
+      name: meetingTitle(facts.meetings, state),
+      talk: talk === null ? null : clockText(talk.ms),
+      stillOpen,
+      agents: running.length,
+      writing,
+    };
+  }
+
+  /**
+   * Ends the meeting once every change to who is here has been saved or refused: a refusal still standing is said on
+   * the page that follows, never lost with the meeting.
+   */
+  async function endMeeting(project: ProjectId, then?: () => void): Promise<void> {
+    const { failed } = deps;
+    const who: { refused: string | null } = { refused: null };
+    const ended = await act(async () => {
+      who.refused = await chips.saved();
+      // A refusal is said on the summary, so the page stays rather than leave for `then`.
+      await controller.endMeeting(grillo, project, { summary: then === undefined || who.refused !== null });
     });
+    if (!ended) return;
+    if (who.refused === null) then?.();
+    else failed?.(whoNotSaved(who.refused));
   }
 
   /** The sound source changes only while nothing records: main refuses it otherwise, and the bar offers it only then. */
@@ -578,7 +622,7 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     const atHand = agent === null ? null : controller.atHand(agent);
     noSpeech = hearsNoSpeech(state, now());
     title.textContent = meetingTitle(facts.meetings, state);
-    bar.update({ state, isPublic: facts.isPublic, busy, noSecond: noSecond() });
+    bar.update({ state, isPublic: facts.isPublic, busy, noSecond: noSecond(), room });
     chips.update({ state, members: facts.members, tickets: facts.tickets, isPublic: facts.isPublic, me: facts.me });
     noSpeechBanner.hidden = !noSpeech;
     noSpeechWords.replaceChildren(el('strong', '', [NO_SPEECH]), ` ${NO_SPEECH_ADVICE[state.source]}`);
@@ -652,6 +696,29 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     const progress = controller.progress(state.id);
     questions.update({ project: facts.project, ticket: known?.inHand ?? null, asked: atHand?.asked ?? null, progress, members: facts.members, busy, memory: kept });
     if (known !== null) upNextCard.update({ next: upNext(known), declared, counts: state.questions, canSwitch: canSwitch(agent) });
+    showRoomView();
+  }
+
+  /**
+   * Room view (prototype state room-view): only the recording state, the question, its answers, what is heard and the
+   * answer button. The page's title, the bar's chips, the notices about tickets, the terminal and the side column go;
+   * the messages under the bar stay, so no failure is hidden. The question card's and the heard card's own extra
+   * controls go by the `room` look (meeting.css).
+   */
+  function showRoomView(): void {
+    root.classList.toggle('room', room);
+    for (const part of [head, chips.el, side, fold.el]) part.hidden = room;
+    if (room) {
+      mapDone.el.hidden = true;
+      secondNotice.el.hidden = true;
+    }
+  }
+
+  function setRoom(on: boolean): void {
+    if (room === on || disposed) return;
+    room = on;
+    deps.setRoomView?.(on);
+    draw();
   }
 
   return {
@@ -661,6 +728,8 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
       draw();
     },
     dispose() {
+      // The shell's header, navigation and agents come back with the page: the meeting ended, or it is left.
+      if (room) deps.setRoomView?.(false);
       disposed = true;
       clearInterval(timer);
       document.removeEventListener('keydown', onKey);

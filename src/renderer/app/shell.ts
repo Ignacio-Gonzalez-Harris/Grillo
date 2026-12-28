@@ -132,6 +132,8 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   let firstRun = false;
   /** What the open screen asked of the header, since it was opened. */
   let headerRequest: HeaderRequest | null = null;
+  /** True while the open screen asked for Room view: the header, the navigation row and the agents row are hidden. */
+  let roomView = false;
   /** The ticket the open screen said it has open since it was opened (null: none); undefined until it says. */
   let ticketShown: number | null | undefined;
   /** Counts the screens opened, so a screen that has been left can no longer change the header. */
@@ -346,6 +348,11 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
         navItemMarked = isProjectPage(item ?? undefined) ? item : null;
         drawNavRow();
       },
+      setRoomView(on) {
+        if (opened !== openedScreens || disposed || on === roomView) return;
+        roomView = on;
+        drawHeader();
+      },
       continueStart() {
         if (opened !== openedScreens || opened !== failedStartSettings || disposed) return;
         failedStartSettings = null;
@@ -409,7 +416,9 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
       current: navItemOf(current.screenId, screens.get(current.screenId)),
       wizard: variant === 'wizard' ? wizardWords() : null,
     });
-    agentsRow.el.hidden = WITHOUT_AGENTS_ROW.has(variant);
+    // Room view hides the header, the navigation row and the agents row: the page alone fills the window.
+    header.el.hidden = roomView;
+    agentsRow.el.hidden = roomView || WITHOUT_AGENTS_ROW.has(variant);
     agentsRow.setProject(project, facts?.visibility === 'closed');
     closedBanner.show(variant === 'project' && project !== null && facts?.visibility === 'closed' ? { project, name: facts.name ?? project } : null);
     if (project !== null && pillsRead !== project && insideProject()) {
@@ -423,7 +432,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
   function drawNavRow(): void {
     const item = navItemOf(current.screenId, screens.get(current.screenId));
     navRow.render({
-      shown: insideProject(),
+      shown: insideProject() && !roomView,
       current: navItemMarked ?? (isProjectPage(item) ? item : undefined),
       pills: project === null ? new Map() : navPills.of(project),
     });
@@ -548,6 +557,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     titleParts = null;
     titlePartsSet += 1;
     navItemMarked = null;
+    roomView = false;
     ticketShown = undefined;
     if (screenId !== START_SCREEN) firstRun = false;
     awaitingFirstScreen = false;

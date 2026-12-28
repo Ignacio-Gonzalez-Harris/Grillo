@@ -62,6 +62,11 @@ export interface BarChips {
    * closed (`refusedWords`); null while the pop-over is open, which says it itself, or once a later save went through.
    */
   refusal(): string | null;
+  /**
+   * Settles once every change to who is here asked for so far has been saved or refused, answering the refusal that
+   * stands then (null when the last one went through), whether or not the pop-over is open.
+   */
+  saved(): Promise<string | null>;
   dispose(): void;
 }
 
@@ -228,6 +233,15 @@ export function createBarChips(deps: BarChipsDeps): BarChips {
     },
     openHere,
     refusal: () => (here?.isOpen() || problem === null ? null : problem),
+    async saved() {
+      // A change ticked while waiting joins the chain: wait until no newer one was added.
+      let waited: Promise<void>;
+      do {
+        waited = saving;
+        await waited;
+      } while (waited !== saving);
+      return problem;
+    },
     dispose() {
       disposed = true;
       here?.close();

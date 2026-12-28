@@ -5,7 +5,8 @@
  * microphone unplugged 10:15 · 1:32 missed" with "Resume recording" and the other source; and "Not recording · typed
  * answers only" with "Start recording…". A "Public project" pill stays on it for the whole meeting, and under its words
  * the chips of who is here and of the consent given (../people/bar-chips.ts). "More" (a second ticket at the same time,
- * "Change who is here…", "Change the sound source…", the whole meeting so far) and "End meeting" are always there. The
+ * "Change who is here…", "Change the sound source…", the whole meeting so far), "Room view" and "End meeting" are always
+ * there; in Room view the bar keeps its recording buttons and "Leave Room view" only. The
  * sound source changes only while nothing records: "More" says to pause first, and the paused bar offers "Change sound
  * source" and names the source recording resumes on.
  *
@@ -27,6 +28,9 @@ export const RESUME = 'Resume recording';
 export const START_RECORDING = 'Start recording…';
 export const MORE = 'More ▾';
 export const END_MEETING = 'End meeting';
+export const ROOM_VIEW = 'Room view';
+export const ROOM_VIEW_TIP = 'Show only the question, the answers and what is heard: for a projector or a shared screen';
+export const LEAVE_ROOM_VIEW = 'Leave Room view';
 export const SHOW_WHOLE_SO_FAR = 'Show the whole meeting so far';
 export const PUBLIC_PILL = 'Public project';
 export const CHANGE_WHO_MENU = 'Change who is here…';
@@ -74,6 +78,8 @@ export interface MeetingBarDeps {
   /** "Work on a second ticket at the same time": one more meeting agent, while the host stays on the question in hand. */
   secondTicket(): void;
   end(): void;
+  /** "Room view" (on) and "Leave Room view" (off). */
+  roomView(on: boolean): void;
 }
 
 export interface MeetingBarView {
@@ -82,6 +88,8 @@ export interface MeetingBarView {
   busy: boolean;
   /** Why a second ticket cannot be opened now; null while it can. */
   noSecond: string | null;
+  /** True in Room view: the bar keeps its words and its main button, and offers only "Leave Room view" beside them. */
+  room: boolean;
 }
 
 export interface MeetingBar {
@@ -228,7 +236,7 @@ export function createMeetingBar(deps: MeetingBarDeps): MeetingBar {
     return popoverHost(change, 'menu');
   }
 
-  function buttons(state: SessionState, busy: boolean): HTMLElement[] {
+  function buttons(state: SessionState, busy: boolean, room: boolean): HTMLElement[] {
     const main: HTMLElement[] = [];
     if (state.recordingState === 'recording') {
       main.push(withTip(button(PAUSE, { small: true, disabled: busy, onClick: () => deps.pause() }), `Pause the recording (${PAUSE_SHORTCUT})`));
@@ -242,7 +250,9 @@ export function createMeetingBar(deps: MeetingBarDeps): MeetingBar {
         main.push(button(other.label, { small: true, disabled: busy, onClick: () => deps.resume(other.source) }));
       }
     }
-    return [...main, moreButton(busy), button(END_MEETING, { small: true, disabled: busy, onClick: () => deps.end() })];
+    if (room) return [...main, button(LEAVE_ROOM_VIEW, { small: true, onClick: () => deps.roomView(false) })];
+    const roomView = withTip(button(ROOM_VIEW, { small: true, onClick: () => deps.roomView(true) }), ROOM_VIEW_TIP);
+    return [...main, roomView, moreButton(busy), button(END_MEETING, { small: true, disabled: busy, onClick: () => deps.end() })];
   }
 
   function look(state: SessionState): string {
@@ -260,8 +270,8 @@ export function createMeetingBar(deps: MeetingBarDeps): MeetingBar {
     el: root,
     update(view) {
       shown = view;
-      const { state, isPublic, busy } = view;
-      const key = [state.recordingState, state.recordingSince, state.stopReason, state.source, isPublic, busy].join(' ');
+      const { state, isPublic, busy, room } = view;
+      const key = [state.recordingState, state.recordingSince, state.stopReason, state.source, isPublic, busy, room].join(' ');
       announce(state);
       if (key !== drawn) {
         drawn = key;
@@ -270,7 +280,7 @@ export function createMeetingBar(deps: MeetingBarDeps): MeetingBar {
         // A press that changes the look keeps the focus on the bar's main button.
         // While the press is under way every button is off, so the focus waits for the bar's next look.
         focusBack ||= actions.contains(document.activeElement);
-        actions.replaceChildren(...buttons(state, busy));
+        actions.replaceChildren(...buttons(state, busy, room));
         const target = actions.querySelector<HTMLButtonElement>('button:not(:disabled)');
         if (focusBack && target !== null) {
           target.focus();
