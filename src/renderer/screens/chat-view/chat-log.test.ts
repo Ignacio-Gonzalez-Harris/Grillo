@@ -183,6 +183,23 @@ describe('chat log: every chat agent message from the moment Grillo starts, for 
     expect([...listeners.values()].every((set) => set.size === 0)).toBe(true);
   });
 
+  it('keeps the history of an agent a chat view follows once it has ended, and hands on what it says once started again', () => {
+    const { grillo, send } = fakeGrillo();
+    const log = createChatLog(grillo);
+    send('agent-chat:message', { id: 'a-1', message: { type: 'assistant', text: 'Sample before' } });
+    const view = follow(log, 'a-1');
+
+    send('agent-chat:exited', { id: 'a-1', exitCode: 1 });
+    send('agent-chat:message', { id: 'a-1', message: { type: 'assistant', text: 'Sample after the start' } });
+    const replayed = follow(log, 'a-1').messages;
+
+    expect(view.messages).toEqual([
+      { type: 'assistant', text: 'Sample before' },
+      { type: 'assistant', text: 'Sample after the start' },
+    ]);
+    expect(replayed).toEqual(view.messages);
+  });
+
   it('hands each message with the moment the window received it, the same moment on a later replay', () => {
     const { grillo, send } = fakeGrillo();
     let now = new Date(2026, 11, 27, 16, 20);

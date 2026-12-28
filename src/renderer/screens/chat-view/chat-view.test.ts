@@ -23,16 +23,35 @@ import { createMemoryStore } from '../../../main/store/memory';
 import { createGrilloApi } from '../../../preload/bridge';
 import { CANNOT_GO_ON } from '../../../shared/agent-chat';
 import { agentTitle, type AgentKind, type AgentRuntimeChoice } from '../../../shared/agents';
-import { registerScreens, type ScreenModule } from '../../app/screens';
+import type { GitHubReach, LaptopReport } from '../../../shared/tools';
+import { registerScreens, type ScreenModule, type ScreenParams } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
 import { FakeTerminalView } from '../../components/terminal/fake-terminal-view';
 import { firstMessage } from '../generic-agent/material';
-import { CLOSE_AGENT, createAgentTabs, START_AGAIN, STOPPED_HAPPENED, type AgentTabs } from '../agent-tab/agent-tabs';
+import { CLOSE_AGENT, createAgentTabs, START_AGAIN, type AgentTabs } from '../agent-tab/agent-tabs';
+import { OWN_TIME_SCREEN } from '../own-time/agent-panel';
+import { createOwnTimeAgents } from '../own-time/agents';
 import { registerTabPanels } from '../agent-tab/tab-panels';
 import { terminalPanel } from '../agent-tab/terminal-panel';
 import { placeChatCard } from './chat-cards';
 import { createChatLog, MAX_RAW_LINES } from './chat-log';
-import { ALLOW_ONCE, ALLOWED_ONCE, ANSWERED_ELSEWHERE, ASKS_PERMISSION, DONT_ALLOW, KIND_WORDS, NOT_ALLOWED } from './permission-card';
+import {
+  ANSWER_IN_A_FORM,
+  ANSWER_IN_A_FORM_INSTEAD,
+  ASKED_TO_REPEAT,
+  BOX_STOPPED,
+  BOX_UNREACHABLE,
+  LATER_TODAY,
+  REPEAT_LAST_STEP,
+  STARTED_AGAIN,
+  STILL_UNREACHABLE,
+  STOPPED_SENTENCE,
+  TRY_AGAIN,
+  usageBack,
+  usageTitle,
+  WRITE_NOW,
+} from './cannot-go-on';
+import { AGENT_STOPPED, ALLOW_ONCE, ALLOWED_ONCE, ANSWERED_ELSEWHERE, ASKS_PERMISSION, DONT_ALLOW, KIND_WORDS, NOT_ALLOWED } from './permission-card';
 import {
   chatViewPanel,
   CLOSE_AGENT_ASKS,
@@ -83,6 +102,12 @@ async function app(choice: AgentRuntimeChoice = 'chat') {
   const processes: FakeChatProcess[] = [];
   const ptys: FakePty[] = [];
   const tools = { findClaude: () => '/opt/made-up/bin/claude', shipSkills: async () => undefined, env: {} };
+  // Grillo's own check of GitHub, as "Try again" asks it: made up, each answer set by the test.
+  const githubCheck = { reach: 'reached' as GitHubReach, asked: 0 };
+  ipc.handle('tools:check', async () => {
+    githubCheck.asked += 1;
+    return { githubReach: githubCheck.reach } as LaptopReport;
+  });
   const hub = createChatEventHub();
   const driver = registerAgentChatChannels(
     ipc,
@@ -123,9 +148,10 @@ async function app(choice: AgentRuntimeChoice = 'chat') {
   const grillo = createGrilloApi(fake.renderer);
   // As the chat view's index.ts does when the shell starts: the log hears every agent from its first message.
   const log = createChatLog(grillo);
+  const answering = createOwnTimeAgents();
   const panels = registerTabPanels({}, [
     terminalPanel(() => new FakeTerminalView()),
-    chatViewPanel({ log: () => log, terminal: terminalPanel(() => new FakeTerminalView()) }),
+    chatViewPanel({ log: () => log, terminal: terminalPanel(() => new FakeTerminalView()), answering }),
   ]);
   let tabs: AgentTabs | undefined;
   const agentTabScreen: ScreenModule = {
@@ -139,7 +165,13 @@ async function app(choice: AgentRuntimeChoice = 'chat') {
   };
   const root = document.createElement('div');
   document.body.append(root);
-  shell = createShell(root, { grillo, screens: registerScreens({ '/src/renderer/screens/agent-tab/index.ts': agentTabScreen }) });
+  // The answering page, made up: it only records how it was opened.
+  const formsOpened: ScreenParams[] = [];
+  const ownTimeScreen: ScreenModule = { id: OWN_TIME_SCREEN, title: 'Answering', mount: (_el, params) => void formsOpened.push(params) };
+  shell = createShell(root, {
+    grillo,
+    screens: registerScreens({ '/src/renderer/screens/agent-tab/index.ts': agentTabScreen, '/src/renderer/screens/own-time/index.ts': ownTimeScreen }),
+  });
 
   const content = () => root.querySelector('main') as HTMLElement;
   const chat = () => content().querySelector<HTMLElement>('.chat-view') as HTMLElement;
@@ -149,6 +181,9 @@ async function app(choice: AgentRuntimeChoice = 'chat') {
     [...chat().querySelectorAll<HTMLButtonElement>('button')].find((button) => withoutNumber(button.textContent ?? '').startsWith(name)) as HTMLButtonElement;
   return {
     ipc,
+    githubCheck,
+    formsOpened,
+    answering,
     grillo,
     host,
     bus,
@@ -556,9 +591,11 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(process.stopped).toBe(true);
     expect(view.tab(id)).not.toBeNull();
     expect(await view.grillo.invoke('agents:list', undefined)).toEqual([expect.objectContaining({ id, state: 'stopped' })]);
-    // The chat gives way to the error card with its one way on, and the page keeps its name and "Close agent".
-    expect(view.content().querySelector('.chat-view')).toBeNull();
-    expect(view.content().querySelector('.error-card .error-title')?.textContent).toBe(`Problem${STOPPED_HAPPENED}`);
+    // The chat stays, with the stopped card and its one way on as its last item (issue #351), and the page keeps its
+    // name and "Close agent".
+    expect(view.chat().querySelector('.msgs > :last-child')?.classList.contains('error-card')).toBe(true);
+    expect(view.content().querySelectorAll('.error-card')).toHaveLength(1);
+    expect(view.content().querySelector('.error-card .error-title')?.textContent).toBe(`Problem${CANNOT_GO_ON.stopped.text}`);
     expect([...view.content().querySelectorAll('.error-card .actions button')].map((one) => one.textContent)).toEqual([START_AGAIN]);
     expect([...document.querySelectorAll('.page-head .page-title .actions button')].map((one) => one.textContent)).toEqual([CLOSE_AGENT]);
     expect(document.querySelector('.page-head .page-title h3')?.textContent).toBe('Sample customer email');
@@ -579,7 +616,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(inChat).toEqual([expect.stringContaining("Error: made-up option '--sample' is not known\nSee claude --help.")]);
     expect(await view.grillo.invoke('agents:list', undefined)).toEqual([expect.objectContaining({ id, state: 'stopped', exitCode: 1 })]);
     const shown = view.content().textContent ?? '';
-    expect(shown).toContain(STOPPED_HAPPENED);
+    expect(shown).toContain(CANNOT_GO_ON.stopped.text);
     expect(shown).toContain('exit code 1');
     expect(shown).toContain("Error: made-up option '--sample' is not known\nSee claude --help.");
   });
@@ -770,7 +807,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(view.bubbles().at(-1)?.text).toContain('Still here');
   });
 
-  it('shows why the agent cannot go on as a plain line, a stopped step as stopped, and never as a message it cannot read', async () => {
+  it('shows why the agent cannot go on as a card, a stopped step as stopped, and never as a message it cannot read', async () => {
     const view = await app();
     const { id, process } = await view.startAgent('generic', 'Sample customer email');
 
@@ -783,11 +820,14 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     view.ipc.send('agent-chat:message', { id, message: { type: 'result', isError: true, text: '' } });
     process.emit(recorded.toolUse('t-1', 'Bash', { command: 'gh issue list' }));
 
-    const notes = [...view.chat().querySelectorAll('.msgs .note')].map((note) => [note.className, note.textContent]);
-    expect(notes).toEqual([
-      ['note small chat-text', CANNOT_GO_ON.usage.text],
+    const shown = [...view.chat().querySelectorAll('.msgs .note, .msgs .error-card')].map((note) => [
+      note.className,
+      note.querySelector('.error-title')?.textContent ?? note.textContent,
+    ]);
+    expect(shown).toEqual([
+      ['error-card', `Problem${usageTitle(usageBack(new Date(1_800_000_000_000).toISOString(), new Date()))}`],
       ['note err small', "The agent's turn ended with an error: "],
-      ['note small chat-text', CANNOT_GO_ON.unreachable.text],
+      ['error-card', `Problem${CANNOT_GO_ON.unreachable.text}`],
       ['note small chat-text', STOPPED_STEP],
     ]);
   });
@@ -1528,5 +1568,237 @@ describe('chat view: permission is a card that names the kind of step in plain w
     expect(card.querySelectorAll('button')).toHaveLength(0);
     expect(card.textContent).toContain(ANSWERED_ELSEWHERE);
     expect(answersWritten(process)).toHaveLength(1);
+  });
+});
+
+/** The made-up ticket an interview agent answers in these tests. */
+const INTERVIEW_TICKET = { project: PROJECT, number: 7 };
+
+/** The live card of an agent that cannot go on, as the last error card in the conversation. */
+function lastCard(chat: HTMLElement): HTMLElement {
+  return [...chat.querySelectorAll<HTMLElement>('.msgs .error-card')].at(-1) as HTMLElement;
+}
+
+/** The card's own buttons: its one way on (Copy sits apart, under the technical details). */
+const cardButtons = (card: HTMLElement) => [...card.querySelectorAll('.actions button')].map((one) => one.textContent);
+
+/** The messages Grillo wrote into the agent after its start, as the member's plain text. */
+const textsWritten = (process: FakeChatProcess) =>
+  process.writtenEvents.slice(1).flatMap((event) => {
+    const content = (event as { message?: { content?: unknown } }).message?.content;
+    return typeof content === 'string' ? [content] : [];
+  });
+
+describe('chat view: when an agent cannot go on, the chat says why and offers one way forward (issue #351)', () => {
+  it('keeps the conversation after Claude Code ends with an error: the stopped card is its last item and the box is off with its reason', async () => {
+    const view = await app();
+    const { process } = await view.startAgent('generic', 'Sample customer email', 'Sample start');
+    process.emit(recorded.init, recorded.assistantText('A made-up first answer.'), recorded.result('Sample turn end'));
+    await flush();
+
+    process.printError('Error: made-up stream closed before the result\n');
+    process.exit(1);
+    await flush();
+
+    expect(view.bubbles()).toEqual([{ me: false, text: expect.stringContaining('A made-up first answer.') }]);
+    const card = lastCard(view.chat());
+    expect(view.chat().querySelector('.msgs > :last-child')).toBe(card);
+    expect(card.querySelector('.error-title')?.textContent).toBe(`Problem${CANNOT_GO_ON.stopped.text}`);
+    expect(card.getAttribute('role')).toBe('alert');
+    expect(cardButtons(card)).toEqual([START_AGAIN]);
+    // Technical details: Claude Code's own last lines, and Copy.
+    const details = card.querySelector('details.tech') as HTMLElement;
+    expect(details.querySelector('pre')?.textContent).toContain('exit code 1');
+    expect(details.querySelector('pre')?.textContent).toContain('Error: made-up stream closed before the result');
+    expect([...details.querySelectorAll('button')].map((one) => one.textContent)).toEqual(['Copy']);
+    const reason = view.chat().querySelector('.reason') as HTMLElement;
+    expect(reason.textContent).toBe(BOX_STOPPED);
+    expect(view.box().disabled).toBe(true);
+    expect(view.sendButton().disabled).toBe(true);
+    expect(view.box().getAttribute('aria-describedby')?.split(' ')).toContain(reason.id);
+    expect(view.head()).toEqual({ state: 'Stopped', tone: ['err'], sentence: STOPPED_SENTENCE });
+  });
+
+  it("'Start it again' starts the agent once and it goes on in the same conversation, its start-up line in the technical log", async () => {
+    const view = await app();
+    const { id, process } = await view.startAgent('generic', 'Sample customer email', 'Sample start');
+    process.emit(recorded.init, recorded.assistantText('A made-up first answer.'));
+    process.exit(1);
+    await flush();
+
+    const again = view.buttonNamed(START_AGAIN);
+    const held = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true });
+    again.dispatchEvent(held);
+    again.click();
+    again.click();
+    await flush();
+    const restarted = view.processes.at(-1) as FakeChatProcess;
+    restarted.emit(recorded.init, recorded.assistantText('A made-up answer after the start.'));
+    await flush();
+
+    expect(held.defaultPrevented).toBe(true);
+    expect(view.processes).toHaveLength(2);
+    expect(await view.grillo.invoke('agents:list', undefined)).toEqual([expect.objectContaining({ id, state: 'working' })]);
+    expect(view.bubbles().map(({ text }) => text)).toEqual([
+      expect.stringContaining('A made-up first answer.'),
+      expect.stringContaining('A made-up answer after the start.'),
+    ]);
+    expect(view.chat().querySelector('.error-card')).toBeNull();
+    expect(view.chat().querySelector('.msgs')?.textContent).toContain(STARTED_AGAIN);
+    expect(view.chat().querySelector('.msgs')?.textContent).not.toContain('Sample start');
+    expect(view.techLog().textContent?.split('Sample start')).toHaveLength(3);
+    expect(view.box().disabled).toBe(false);
+    expect((view.chat().querySelector('.reason') as HTMLElement).hidden).toBe(true);
+  });
+
+  it('takes the buttons off a question and a permission still waiting when the agent stops, and says why', async () => {
+    const view = await app();
+    const { process } = await view.startAgent('generic', 'Sample customer email');
+    process.emit(recorded.questionRequest, recorded.permissionRequest);
+    await flush();
+
+    process.exit(1);
+    await flush();
+
+    const options = [...view.chat().querySelectorAll<HTMLButtonElement>('.msgs .opt')];
+    expect(options.length).toBeGreaterThan(0);
+    expect(options.every((option) => option.disabled)).toBe(true);
+    expect(view.chat().querySelectorAll('.msgs .perm-card button')).toHaveLength(0);
+    expect(view.chat().querySelector('.msgs')?.textContent?.split(AGENT_STOPPED)).toHaveLength(3);
+  });
+
+  it('names what the list of changes shows as saved in the stopped card, and the general sentence otherwise', async () => {
+    const view = await app();
+    const saved = await view.startAgent('grilling', 'Sample ticket 4');
+    view.ipc.send('agent-changes:changed', { id: saved.id, changes: [SAVED_ANSWER] });
+    await flush();
+    saved.process.exit(1);
+    await flush();
+    const named = lastCard(view.chat()).textContent;
+
+    const other = await view.startAgent('generic', 'Sample customer email');
+    other.process.exit(1);
+    await flush();
+
+    expect(named).toContain('What it recorded is saved: your answer to question 1.');
+    expect(lastCard(view.chat()).textContent).toContain('What it already recorded is saved.');
+  });
+
+  it('shows the reset time Claude Code gave in local time in the card, the head and the box, and opens the box once it has passed', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 28, 9, 0));
+    const view = await app();
+    const { id, process } = await view.startAgent('generic', 'Sample customer email');
+
+    process.emit(recorded.usage('rejected', new Date(2026, 11, 28, 14, 0).getTime() / 1000));
+    await flush();
+    const card = lastCard(view.chat());
+    const before = { head: view.head(), reason: view.chat().querySelector('.reason')?.textContent, off: view.box().disabled };
+    vi.setSystemTime(new Date(2026, 11, 28, 14, 1));
+    view.ipc.send('agents:list-changed', await view.grillo.invoke('agents:list', undefined));
+    await flush();
+
+    expect(card.querySelector('.error-title')?.textContent).toBe(
+      'ProblemYour own Claude subscription has no usage left until 14:00, so the agent cannot go on.',
+    );
+    expect(card.textContent).not.toMatch(/\b(pro|max|team|enterprise|plan|price|cost)\b|[$€£]/i);
+    // A generic agent has no form to answer in: its card has no button, and nothing to press.
+    expect(cardButtons(card)).toEqual([]);
+    expect(card.textContent).not.toContain(WRITE_NOW);
+    expect(before).toEqual({
+      head: { state: 'Paused', tone: ['err'], sentence: 'It can go on at 14:00.' },
+      reason: 'The agent can read new messages again at 14:00.',
+      off: true,
+    });
+    expect(await view.grillo.invoke('agents:list', undefined)).toEqual([expect.objectContaining({ id, state: 'paused' })]);
+    expect(view.box().disabled).toBe(false);
+    expect(view.head().sentence).toBe('Its usage was due back at 14:00: write to it to go on.');
+  });
+
+  it("says 'later today' without a reset time, and an interview agent's card opens the answering form on its ticket", async () => {
+    const view = await app();
+    const { id, process } = await view.startAgent('grilling', 'Sample ticket 7', '/grillo-answer 7');
+    view.answering.remember(id, INTERVIEW_TICKET);
+
+    process.emit(recorded.usage('rejected'));
+    await flush();
+    const card = lastCard(view.chat());
+    const shown = { head: view.head(), reason: view.chat().querySelector('.reason')?.textContent, off: view.box().disabled };
+    const writeNow = [...card.querySelectorAll<HTMLButtonElement>('.text-link')].find((link) => link.textContent === WRITE_NOW);
+    writeNow?.click();
+    const opened = !view.box().disabled && document.activeElement === view.box();
+    view.buttonNamed(ANSWER_IN_A_FORM).click();
+    await flush();
+
+    expect(card.querySelector('.error-title')?.textContent).toBe(
+      `ProblemYour own Claude subscription has no usage left until ${LATER_TODAY}, so the agent cannot go on.`,
+    );
+    expect(cardButtons(card)).toEqual([ANSWER_IN_A_FORM]);
+    expect(shown).toEqual({
+      head: { state: 'Paused', tone: ['err'], sentence: `It can go on ${LATER_TODAY}.` },
+      reason: `The agent can read new messages again ${LATER_TODAY}.`,
+      off: true,
+    });
+    expect(opened).toBe(true);
+    expect(view.formsOpened).toEqual([{ project: PROJECT, ticket: '7', way: 'form' }]);
+  });
+
+  it("offers 'Answer in a form instead' in the menu of an interview agent only, and it opens the form on its ticket", async () => {
+    const view = await app();
+    const generic = await view.startAgent('generic', 'Sample customer email');
+    view.more().click();
+    const genericItems = view.menuItems().map((item) => item.textContent);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const unknownTicket = await view.startAgent('grilling', 'Sample ticket 8');
+    view.more().click();
+    const noTicketItems = view.menuItems().map((item) => item.textContent);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const interview = await view.startAgent('grilling', 'Sample ticket 7');
+    view.answering.remember(interview.id, INTERVIEW_TICKET);
+
+    view.more().click();
+    const items = view.menuItems().map((item) => item.textContent);
+    view.menuItems().find((item) => item.textContent === ANSWER_IN_A_FORM_INSTEAD)?.click();
+    await flush();
+
+    expect(generic.id).not.toBe(unknownTicket.id);
+    expect(genericItems).not.toContain(ANSWER_IN_A_FORM_INSTEAD);
+    expect(noTicketItems).not.toContain(ANSWER_IN_A_FORM_INSTEAD);
+    expect(items).toEqual([SHOW_TECHNICAL_LOG, ANSWER_IN_A_FORM_INSTEAD, CLOSE_AGENT_ASKS]);
+    expect(view.formsOpened).toEqual([{ project: PROJECT, ticket: '7', way: 'form' }]);
+  });
+
+  it("'Try again' keeps the card while GitHub is still out of reach, and once it answers asks the agent once to repeat its last step", async () => {
+    const view = await app();
+    const { id, process } = await view.startAgent('generic', 'Sample customer email');
+    endTurn(process);
+    const failedSave = { type: 'unreachable', text: CANNOT_GO_ON.unreachable.text, command: 'gh issue comment 5 --body-file answer.md', details: 'error connecting to api.github.com' } as const;
+    view.ipc.send('agent-chat:message', { id, message: failedSave });
+    view.ipc.send('agent-chat:message', { id, message: { ...failedSave, command: 'gh issue view 5' } });
+    await flush();
+    const card = lastCard(view.chat());
+    const blocked = { reason: view.chat().querySelector('.reason')?.textContent, off: view.box().disabled, cards: view.chat().querySelectorAll('.error-card').length };
+
+    view.githubCheck.reach = 'unreachable';
+    view.buttonNamed(TRY_AGAIN).click();
+    await flush();
+    const still = { text: card.textContent, written: textsWritten(process), off: view.box().disabled, buttons: cardButtons(card) };
+    view.githubCheck.reach = 'reached';
+    view.buttonNamed(TRY_AGAIN).click();
+    await flush();
+
+    expect(card.querySelector('.error-title')?.textContent).toBe(`Problem${CANNOT_GO_ON.unreachable.text}`);
+    expect(card.querySelector('details.tech pre')?.textContent).toBe('gh issue comment 5 --body-file answer.md\nerror connecting to api.github.com');
+    expect(blocked).toEqual({ reason: BOX_UNREACHABLE, off: true, cards: 1 });
+    expect(still.text).toContain(STILL_UNREACHABLE);
+    expect(still.written).toEqual([]);
+    expect(still.off).toBe(true);
+    expect(still.buttons).toEqual([TRY_AGAIN]);
+    expect(view.githubCheck.asked).toBe(2);
+    expect(textsWritten(process)).toEqual([REPEAT_LAST_STEP]);
+    expect(cardButtons(card)).toEqual([]);
+    expect(card.hasAttribute('role')).toBe(false);
+    expect(card.textContent).toContain(ASKED_TO_REPEAT);
+    expect(view.box().disabled).toBe(false);
   });
 });
