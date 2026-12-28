@@ -47,7 +47,7 @@ import {
   type ProjectForm,
   type Step,
 } from './form';
-import { matchingPeople, peopleTyped, type Managers } from './invitees';
+import { listedPeople, matchingPeople, peopleTyped, type Managers } from './invitees';
 import { CONTINUE_PARAM, forgetKeptSteps, formOfKept, keepSteps, keptFormOf, newKeptStepsId, readKeptSteps, type KeptSteps } from './kept-steps';
 import { readLastMembership } from './membership';
 import { checkPlace, placeIdOf, takenPlace, type NameCheck } from './name-check';
@@ -609,6 +609,13 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
       go();
       return;
     }
+    // A check is running: its answer changes the field, so what is left is decided once it is in, never checked twice.
+    if (pendingNameChecks > 0) {
+      void nameChecks.then(() => {
+        if (!disposed) withTypedNames(go);
+      });
+      return;
+    }
     void addTyped().then(() => {
       if (disposed) return;
       if (drafts.invite.trim() === '') {
@@ -756,7 +763,17 @@ export function mountProjectCreation(container: HTMLElement, params: ScreenParam
 
   /** Create waits for the names being checked: a name that cannot be listed takes the member to People, where it is. */
   function create(): void {
-    withTypedNames(() => void createNow());
+    const reviewed = [...form.invites];
+    withTypedNames(() => {
+      // GitHub confirmed someone the review did not show: the review shows them first, and the next press creates.
+      const confirmed = form.invites.filter(({ login }) => !reviewed.some((person) => sameLogin(person.login, login)));
+      if (confirmed.length === 0) {
+        void createNow();
+        return;
+      }
+      changedOnGitHub = `GitHub has just confirmed ${listedPeople(confirmed)}, so the review now lists ${confirmed.length === 1 ? 'them' : 'each of them'}. Read it again, then press the button.`;
+      drawKeepingFocus();
+    });
   }
 
   async function createNow(): Promise<void> {

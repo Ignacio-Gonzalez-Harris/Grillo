@@ -14,6 +14,7 @@ const FILES = { 'sample-notes.txt': 'Sample notes about the idea.', 'sample-call
 const GO_BACK = 'Go back';
 const BEN = { login: 'ben-example', name: 'Ben Example' };
 const GONE = { login: 'gone-example', name: 'Gone Example' };
+const LISTED_SINCE = 'GitHub has just confirmed Ben Example (ben-example), so the review now lists them. Read it again, then press the button.';
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -270,7 +271,7 @@ describe('kept steps: a continued draft is checked again', () => {
     expect(text(root.querySelector('.invite-card .field-error:not([hidden])'))).toContain('No GitHub account is called gone-example.');
   });
 
-  it('on Review, says the people are being checked, holds Create until GitHub answered, then shows and invites the ones it knows', async () => {
+  it('on Review, says the people are being checked, holds Create until GitHub answered, shows the ones it knows, and creates on the next press', async () => {
     const settings = app().settings;
     settings.set(KEPT_STEPS_KEY, [storedDraft('draft-1', '2026-10-21T09:00:00.000Z', { projectName: 'Sample draft', ideaText: IDEA, repositoryName: 'sample-draft', invites: [BEN] }, 'review')]);
     const context = app({ settings });
@@ -288,9 +289,57 @@ describe('kept steps: a continued draft is checked again', () => {
     expect(starts).toEqual([]);
     expect(await store.listProjects()).toEqual([]);
 
+    // Review said nobody was confirmed yet: it shows the person first, and only the next press creates.
     answer();
-    await until(() => starts.length === 1, 'the project to be created once the people are checked');
+    await until(() => text(peopleOnReview(root)).includes('Will be invitedBen Example (ben-example)'), 'Review with the person GitHub confirmed');
+    await flush();
+    expect(starts).toEqual([]);
+    expect(text(root.querySelector('.note.warn'))).toBe(LISTED_SINCE);
+
+    click(root, 'Create project');
+    await until(() => starts.length === 1, 'the project to be created');
     expect((await store.listMembers('example-org/sample-draft')).map(({ login }) => login)).toEqual(['ada-example', 'ben-example']);
+  });
+
+  it('on Review, when GitHub answers again only on Create, shows the person it lists instead of creating', async () => {
+    const settings = app().settings;
+    settings.set(KEPT_STEPS_KEY, [storedDraft('draft-1', '2026-10-21T09:00:00.000Z', { projectName: 'Sample draft', ideaText: IDEA, repositoryName: 'sample-draft', invites: [BEN] }, 'review')]);
+    const { root, store, starts, open } = app({ settings });
+    vi.spyOn(store, 'checkAccounts').mockRejectedValueOnce(new StoreError('backend', 'gh api users/ben-example failed (HTTP 502)'));
+    await open({ continue: 'draft-1' });
+    await until(() => text(peopleOnReview(root)).includes('ben-example is on People but not listed: Grillo could not check'), 'the failed check named on Review');
+    expect(text(peopleOnReview(root))).toContain('Will be invitedNobody yet');
+
+    click(root, 'Create project');
+    await until(() => text(peopleOnReview(root)).includes('Will be invitedBen Example (ben-example)'), 'Review with the person GitHub listed');
+    await flush();
+    expect(pageNow(root)).toBe('Review');
+    expect(starts).toEqual([]);
+    expect(await store.listProjects()).toEqual([]);
+
+    click(root, 'Create project');
+    await until(() => starts.length === 1, 'the project to be created');
+    expect((await store.listMembers('example-org/sample-draft')).map(({ login }) => login)).toEqual(['ada-example', 'ben-example']);
+  });
+
+  it('Create pressed while the people are checked puts a name GitHub does not know in the field once', async () => {
+    const settings = app().settings;
+    settings.set(KEPT_STEPS_KEY, [storedDraft('draft-1', '2026-10-21T09:00:00.000Z', { projectName: 'Sample draft', ideaText: IDEA, repositoryName: 'sample-draft', invites: [BEN, GONE] }, 'review')]);
+    const { root, store, starts, open } = app({ settings });
+    let answer: () => void = () => undefined;
+    const accounts = vi.spyOn(store, 'checkAccounts');
+    accounts.mockImplementationOnce(
+      (names) => new Promise((resolve) => (answer = () => resolve(names.map((asked) => ({ asked, account: asked === 'ben-example' ? BEN : null }))))),
+    );
+    await open({ continue: 'draft-1' });
+    await until(() => accounts.mock.calls.length === 1, 'the people to be checked');
+
+    click(root, 'Create project');
+    answer();
+    await until(() => pageNow(root) === 'People', 'People, where the name is');
+    await flush();
+    expect(value(root, NAMES)).toBe('gone-example');
+    expect(starts).toEqual([]);
   });
 
   it('on Review, names a listed person GitHub no longer knows, and Create takes the member to People where the name is', async () => {
