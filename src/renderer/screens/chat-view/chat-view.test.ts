@@ -1211,6 +1211,46 @@ describe('chat view: messages read like a conversation, and answers are a number
     ]);
   });
 
+  it('keeps ignoring the held Enter that picked "Something else" when another key held with it is let go first', async () => {
+    const view = await app();
+    const { process } = await view.startAgent('grilling', 'Sample ticket 4');
+    process.emit(recorded.questionRequest);
+    view.box().value = 'Heard sample words already in the box';
+    const own = view.buttonNamed('Something else');
+    own.focus();
+    const key = (type: 'keydown' | 'keyup', target: Element, init: KeyboardEventInit) => {
+      const event = new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init });
+      target.dispatchEvent(event);
+      return event;
+    };
+
+    key('keydown', own, { key: 'Shift', code: 'ShiftLeft', shiftKey: true });
+    key('keydown', own, { key: 'Enter', code: 'Enter', shiftKey: true });
+    key('keyup', view.box(), { key: 'Shift', code: 'ShiftLeft' });
+    const repeat = key('keydown', view.box(), { key: 'Enter', code: 'Enter', repeat: true });
+    await flush();
+    const whileHeld = { answers: answersWritten(process).length, box: view.box().value, ignored: repeat.defaultPrevented };
+    key('keyup', view.box(), { key: 'Enter', code: 'Enter' });
+    key('keydown', view.box(), { key: 'Enter', code: 'Enter' });
+    await flush();
+
+    expect(whileHeld).toEqual({ answers: 0, box: 'Heard sample words already in the box', ignored: true });
+    expect(answersWritten(process)).toHaveLength(1);
+  });
+
+  it('leaves held keys in the box alone after "Something else" was picked with the mouse', async () => {
+    const view = await app();
+    const { process } = await view.startAgent('generic', 'Sample customer email');
+    process.emit(recorded.questionRequest);
+
+    view.buttonNamed('Something else').click();
+    const held = new KeyboardEvent('keydown', { key: 'Backspace', code: 'Backspace', repeat: true, bubbles: true, cancelable: true });
+    view.box().dispatchEvent(held);
+
+    expect(document.activeElement).toBe(view.box());
+    expect(held.defaultPrevented).toBe(false);
+  });
+
   it.each([
     ['Deny', false],
     ['Allow', true],

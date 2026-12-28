@@ -1297,8 +1297,9 @@ label is in English.
   exactly the option's label, through Claude Code's own answer path, never as a key press. "Something else" lets you
   type your own answer in the message box; Send then answers with it (transcript words the box holds go with that
   answer and are no longer held), and the options stay off while it is on its way. Picking it with a key puts focus
-  in the box, but that key's repeats while held neither type nor send there: what the box holds goes only on a fresh
-  Enter or Send. A prompt with several questions,
+  in the box, but that key's repeats while held neither type nor send there, even when another key held with it
+  (such as Shift) is let go first: what the box holds goes only on a fresh Enter or Send. A pick with the mouse leaves
+  the keys alone. A prompt with several questions,
   or one that takes several picks, is answered with **Send answers** once each question has a pick (several picks go
   as one answer, joined with commas). While an answer is on its way, its options are greyed out; once answered, they
   stay greyed out, your pick stays checked (for screen readers too), and focus stays on the answered question, never

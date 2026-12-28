@@ -487,19 +487,28 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
   let ownAnswer: { id: string; sending(): void; done(): void; failed(reason: string): void; dropped(): void } | undefined;
   /** The questions drawn so far, so each question's text has an id of its own to name its options by. */
   let questionCount = 0;
+  /** The keys down in this view now, by the physical key (its `code`). */
+  const keysDown = new Set<string>();
   /**
-   * "Something else" moved focus to the box while the key that picked it may still be down. Until that key is let go
-   * or a fresh key is pressed, its repeats do nothing: a held Enter must never send what the box holds as the answer.
+   * The keys that were down when "Something else" moved focus to the box: each one's repeats do nothing until that key
+   * itself is let go (or pressed afresh, when its letting go was missed), however other keys come and go meanwhile; so
+   * do the repeats of a key whose press this view never saw. A held Enter must never send what the box holds as the
+   * answer. A pick with the mouse holds no key.
    */
-  let pickKeyMayBeHeld = false;
+  const keysOfThePick = new Set<string>();
+  const keyOf = (event: KeyboardEvent) => event.code || event.key;
   root.addEventListener(
     'keydown',
     (event) => {
-      if (!pickKeyMayBeHeld) return;
+      const key = keyOf(event);
       if (!event.repeat) {
-        pickKeyMayBeHeld = false;
+        keysOfThePick.delete(key);
+        keysDown.add(key);
         return;
       }
+      // Held since the pick, or held with no press this view saw: either may be the key that picked.
+      const mayBeThePick = keysOfThePick.has(key) || (keysOfThePick.size > 0 && !keysDown.has(key));
+      if (!mayBeThePick) return;
       event.preventDefault();
       event.stopPropagation();
     },
@@ -507,8 +516,9 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
   );
   root.addEventListener(
     'keyup',
-    () => {
-      pickKeyMayBeHeld = false;
+    (event) => {
+      keysDown.delete(keyOf(event));
+      keysOfThePick.delete(keyOf(event));
     },
     true,
   );
@@ -642,7 +652,7 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
           };
           input.placeholder = OWN_ANSWER_PLACEHOLDER;
           // The key that picked it may still be down: its repeats must not type or send in the box.
-          pickKeyMayBeHeld = true;
+          keysDown.forEach((key) => keysOfThePick.add(key));
           input.focus();
         });
         choices.push(own);
