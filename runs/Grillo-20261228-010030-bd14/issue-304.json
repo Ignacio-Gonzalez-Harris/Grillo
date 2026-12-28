@@ -1,0 +1,54 @@
+{
+  "run_id": "Grillo-20261228-010030-bd14",
+  "issue": 304,
+  "title": "People helps when inviting is not simple: names while typing, people to ask for, approvals",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-28T01:00:30Z",
+  "finished_at": "2026-12-28T01:49:14Z",
+  "outcome": "merged",
+  "pr": 448,
+  "summary": "On the People page, typing two letters lists the organisation's matching people by real name; someone who may change but not manage the project gets a live 'People to ask for' list (shared with New project) with a message for an admin; every person a waiting pull request adds shows 'Waiting for approval' until it is merged.",
+  "agents": [
+    {
+      "name": "dev-304",
+      "model": "opus",
+      "tokens_total": 345591,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-304-r1",
+      "model": "opus",
+      "tokens_total": 194134,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-304-r2",
+      "model": "opus",
+      "tokens_total": 203450,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1757,
+    "review_seconds": 908,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "The confirming review found a user-visible must-fix whose fix needed the store, outside the issue's seam; the orchestrator allowed a minimal additive store field (addsMembers on PullRequestNotice) and merged on green CI with no further review, per the rule for confirming-review findings a user would see."
+  ],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/people/people.ts readWaiting and the store's waiting saves",
+      "what": "After Grillo restarts, reads see main alone, so a person whose invitation still waits in an open pull request has no row at all, and inviting them again opens a second, conflicting pull request.",
+      "why": "Waiting saves are kept in memory for one run of the app only; the member is invisible and a duplicate invitation can conflict.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

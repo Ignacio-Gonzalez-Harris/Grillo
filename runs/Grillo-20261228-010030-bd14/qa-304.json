@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261228-010030-bd14",
+  "issue": 304,
+  "title": "People helps when inviting is not simple: names while typing, people to ask for, approvals",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 448,
+  "merged_at": "2026-12-28T01:49:07Z",
+  "merge_commit": "7e9d9ff116864bdd0896ad59962f36f9ef21fc15",
+  "seam": "src/renderer/screens/people/",
+  "story": "On the People page, typing two letters in the invite field now lists the matching people of the project's organisation by their real names, and picking one fills the field. Someone who may change the project but not manage it no longer sees a greyed-out field: they get a live 'People to ask for' list, kept on this laptop and shared with the New project steps, with a message to copy for whoever can add them. A newly invited person whose change waits for approval on a protected main shows 'Waiting for approval' until it is merged, and 'Where it is kept' says changes may wait for approval there.",
+  "checks": [
+    {
+      "key": "people/invite-by-name-typing",
+      "criterion": "Two typed letters list the matching people of the organisation and nobody outside it; picking one fills the field.",
+      "steps": "Start Grillo with GRILLO_STORE=memory and a fresh profile. Create a project kept with the organisation example-org. Open its People page. Click 'Their GitHub name' and type 'Ex'. Click 'Ben Example' in the list. Press Send invitation.",
+      "expected": "The list shows Ben Example with 'ben-example · in example-org' and ends with 'Someone else? Type their GitHub name in full.'; Cleo Example and you are not listed. After the click the field reads ben-example and the list closes. After Send, 'Ben Example is invited.' shows and his row reads 'Invited, not joined yet'."
+    },
+    {
+      "key": "people/ask-for-when-not-admin",
+      "criterion": "With permission to change the project but not to manage it, 'Send invitation' is replaced by the 'People to ask for' list, and the copied message names the people and the project; it names a person only when the store returned one.",
+      "steps": "With GRILLO_STORE=memory, create a project connected to example-org/team-code (write access only) and open its People page. Type 'cleo-example' and press Add. Then type 'Be' and press Enter on Ben Example. Press Remove on Cleo Example.",
+      "expected": "The card is titled 'People to ask for' and says you can change the project but not manage it, and that only an admin of example-org/team-code can invite. There is no Send invitation button. Cleo, then Ben, appear as 'To ask for' rows. The message reads 'Hello, could an admin of example-org/team-code please add … to it on GitHub, for our Grillo project, team-code?' and names no admin. The button reads 'Copy a message for an admin'. Remove takes Cleo off and puts the keyboard back in the field."
+    },
+    {
+      "key": "people/ask-for-from-new-project",
+      "criterion": "People listed to ask for during New project show here after the project is created.",
+      "steps": "With GRILLO_STORE=memory, go through New project, keep the project in example-org/team-code (write access only), and on the People step add a person to ask for. Create the project, then open its People page.",
+      "expected": "The People to ask for card lists the same person as 'To ask for', with the message for an admin."
+    },
+    {
+      "key": "people/cannot-check-permission",
+      "criterion": "A failed permission check shows exactly one recovery button and invites nobody.",
+      "steps": "Open the People page of a project while GitHub cannot be reached (for example signed out of gh, or offline), then reconnect and press Check again.",
+      "expected": "One error card: 'Grillo could not check whether you may invite people to this project.' with one button, Check again. The name field and Send invitation are off with 'Grillo has to know first that you may invite people here.' Close project… is off with its reason. After Check again works, the card goes and inviting is on."
+    },
+    {
+      "key": "people/waiting-for-approval",
+      "criterion": "A waiting save that adds a member marks that row 'Waiting for approval'; once it is merged the mark goes at the next refresh.",
+      "steps": "In a project whose main branch on GitHub is protected so changes become pull requests, invite a teammate from People. Then merge that pull request on GitHub and press Refresh in Grillo.",
+      "expected": "Right after the invitation, the person's row has an amber 'Waiting for approval' pill and reads 'Invited just now. Others see (name) here once the change is approved.' Where it is kept says a change made in Grillo may wait there until it is approved. After the merge and Refresh, the row reads 'Invited, not joined yet'."
+    }
+  ],
+  "no_qa_reason": null
+}
