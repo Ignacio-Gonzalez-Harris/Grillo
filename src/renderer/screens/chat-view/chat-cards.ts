@@ -4,7 +4,7 @@
  * and while it is there the message box's Send reads the label the card asks for ("Reply to Support").
  *
  * A card placed before the agent's chat view is on screen shows once it is; the cards of an agent whose chat view
- * goes (the agent stopped) go with it.
+ * goes (the agent was closed) go with it.
  */
 import type { AgentId } from '../../../shared/agents';
 
@@ -64,7 +64,7 @@ export function sendLabelOf(agentId: AgentId): string | undefined {
 
 /**
  * The agent's chat view follows its cards: the ones placed so far first, then each one placed or removed. Stopping
- * drops the agent's cards, since its conversation has gone.
+ * to follow (the agent was closed) drops the agent's cards, since its conversation has gone.
  */
 export function followChatCards(agentId: AgentId, listener: ChatCardListener): () => void {
   const entry = cardsOf(agentId);

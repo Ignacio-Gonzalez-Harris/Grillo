@@ -8,12 +8,19 @@
  * read-only (a chat agent has no terminal). A terminal agent's tab (`GRILLO_AGENT_RUNTIME=terminal`) keeps the
  * built-in terminal body.
  *
+ * When the agent cannot go on (issue #351, `cannot-go-on.ts`) a card says why, as the last thing in the conversation,
+ * with one way on: "Start it again" once it stopped, "Try again" once a save to GitHub failed for want of a connection,
+ * and, for an interview agent whose usage is used up, "Answer in a form". The message box is off meanwhile, with its
+ * reason under it. A stopped agent's conversation stays readable until it is closed, and goes on in the same view once
+ * it is started again. An interview agent's "⋯" menu also opens the answering form.
+ *
  * Everything goes through the agent chat protocol's channels (`agent-chat:*`) with the tab's id, which the chat
  * agent shares. While the session holds live transcript words for an agent that hears the meeting, the box shows
  * them and the meeting's "Use it" sends them (the session holds them in main and sends them as one message).
  */
 import './chat-view.css';
 import {
+  CANNOT_GO_ON,
   readRelayMark,
   type ChatActionResult,
   type ChatAnswer,
@@ -25,19 +32,54 @@ import type { AgentChange } from '../../../shared/agent-changes';
 import type { AgentAsks, AgentInfo, AgentState } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import { createSessionClient } from '../../../shared/session-ipc';
+import { SETTINGS_SCREEN } from '../../app/navigation';
 import { interruptAgent } from '../../components/terminal/agent-terminal';
 import { kindWords, STATE_WORDS } from '../../components/terminal/status-line';
 import { BOX_PLACEHOLDER, createTypeBox } from '../../components/terminal/type-box';
-import { badge, button, iconButton } from '../../theme/components';
+import { badge, button, iconButton, type BadgeTone, type Content } from '../../theme/components';
 import { copyButton } from '../../theme/copy-button';
 import { openMenu, popoverHost } from '../../theme/overlays';
+import { FAILED_HAPPENED, START_AGAIN, technicalDetails } from '../agent-tab/agent-tabs';
 import { terminalPanel } from '../agent-tab/terminal-panel';
 import type { MountedPanel, TabPanel, TabPanelContext } from '../agent-tab/tab-panels';
+import { OWN_TIME_SCREEN } from '../own-time/agent-panel';
+import { ownTimeAgents, type OwnTimeAgents } from '../own-time/agents';
 import { el } from '../own-time/view';
 import { renderPrdMarkdown } from '../prd/render';
+import {
+  ANSWER_IN_A_FORM,
+  ANSWER_IN_A_FORM_INSTEAD,
+  ASKED_TO_REPEAT,
+  BOX_STOPPED,
+  BOX_UNREACHABLE,
+  cannotGoOnCard,
+  CHECK_ONLINE,
+  FAILED_AGAIN_ADVICE,
+  FAILED_SENTENCE,
+  FORM_MEANWHILE,
+  NOT_CHECKED,
+  NOTHING_LOST,
+  OPEN_HELP,
+  OPEN_SETTINGS,
+  pausedBoxReason,
+  pausedSentence,
+  REPEAT_LAST_STEP,
+  savedSentence,
+  START_AGAIN_ADVICE,
+  STARTED_AGAIN,
+  STILL_UNREACHABLE,
+  STOPPED_SENTENCE,
+  textLink,
+  TRY_AGAIN,
+  UNREACHABLE_SENTENCE,
+  usageBack,
+  usageTitle,
+  WRITE_NOW,
+  type CannotGoOnCard,
+} from './cannot-go-on';
 import { followChatCards, sendLabelOf } from './chat-cards';
 import { appChatLog, MAX_RAW_LINES, type ChatLog } from './chat-log';
-import { permissionCard, type PermissionCard, type PermissionRequest } from './permission-card';
+import { AGENT_STOPPED, permissionCard, type PermissionCard, type PermissionRequest } from './permission-card';
 import {
   ANSWER_HINT,
   CHANGE_THIS_ANSWER,
@@ -99,12 +141,20 @@ const TURN_RUNS: ReadonlySet<ChatMessage['type']> = new Set(['user', 'init', 'as
 const TURN_ENDS: ReadonlySet<ChatMessage['type']> = new Set(['result', 'failed']);
 /** The messages after which the agent no longer runs the step it said it was on. */
 const STEP_ENDS: ReadonlySet<ChatMessage['type']> = new Set(['user', 'question', 'permission', 'interrupted', 'result']);
+/** The states in which the agent's Claude Code no longer runs: the stopped card shows. */
+const ENDED_STATES: ReadonlySet<AgentState> = new Set(['stopped', 'failed']);
+/** The head's tone where it differs from the agents row's (prototype screen-chat-view, agent-stopped, usage-limit). */
+const HEAD_TONES: Partial<Record<AgentState, BadgeTone>> = { stopped: 'err', failed: 'err', paused: 'err' };
+/** The longest wait a timer can hold; a reset time further off is read again on the next redraw. */
+const LONGEST_TIMER_MS = 2_147_483_647;
 
 export interface ChatViewOptions {
   /** The chat log the view reads from; the app's own, started with the shell, by default. */
   log?(grillo: GrilloApi): ChatLog;
   /** The body of a terminal agent's tab; the built-in terminal by default. */
   terminal?: TabPanel;
+  /** Which ticket an interview agent answers; the answering screens' own record by default. */
+  answering?: Pick<OwnTimeAgents, 'ticketOf'>;
 }
 
 function messageOf(error: unknown): string {
@@ -127,6 +177,11 @@ function writtenLine(text: string): string {
 }
 
 let mountCount = 0;
+
+/** The note for a turn that ended with an error, with Claude Code's own words when it gave any. */
+function turnError(text: string): string {
+  return text.trim() === '' ? "The agent's turn ended with an error." : `The agent's turn ended with an error: ${text}`;
+}
 
 function errorNote(text: string): HTMLElement {
   return el('p', 'note err small', [text]);
@@ -172,7 +227,12 @@ function chooseByKeys(group: HTMLElement, choices: HTMLButtonElement[]): void {
   });
 }
 
-function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelContext, log: ChatLog): MountedPanel {
+function mountChatView(
+  root: HTMLElement,
+  { agent, grillo, shell }: TabPanelContext,
+  log: ChatLog,
+  answering: Pick<OwnTimeAgents, 'ticketOf'>,
+): MountedPanel {
   const name = agentName(agent);
   const stops: Unsubscribe[] = [];
   mountCount += 1;
@@ -195,6 +255,11 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
   const { input, action: send } = typeBox;
   const hint = el('p', 'chat-hint small muted', [USE_IT_SENDS_THE_BOX]);
   hint.hidden = true;
+  // Why the box is off while the agent cannot go on, in words (prototype screen-chat-view, agent-stopped).
+  const boxReason = el('p', 'reason');
+  boxReason.id = `chat-box-reason-${mountCount}`;
+  boxReason.hidden = true;
+  const describedBy = { input: input.getAttribute('aria-describedby') ?? '', send: send.getAttribute('aria-describedby') ?? '' };
 
   // The technical log: under the message box, read-only, plain text.
   const logText = el('pre', 'tech-text');
@@ -212,7 +277,7 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
   technicalLog.setAttribute('aria-labelledby', logTitleId);
   technicalLog.hidden = true;
 
-  root.append(el('div', 'chat-view', [el('div', 'card chat', [head, msgs, typeBox.el, hint]), technicalLog]));
+  root.append(el('div', 'chat-view', [el('div', 'card chat', [head, msgs, typeBox.el, boxReason, hint]), technicalLog]));
 
   const logShown = (): boolean => technicalLog.hidden !== true;
 
@@ -225,12 +290,24 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
     } else if (focusWasInside) more.focus();
   }
 
+  /** The ticket an interview agent answers; undefined for any other agent. */
+  function interviewTicket() {
+    return agent.kind === 'grilling' ? answering.ticketOf(agent.id) : undefined;
+  }
+
+  /** The answering form on the agent's ticket, as the Tickets page opens it; the agent keeps its state. */
+  function openForm(): void {
+    const ticket = interviewTicket();
+    if (ticket !== undefined) shell.navigate(OWN_TIME_SCREEN, { project: ticket.project, ticket: String(ticket.number), way: 'form' });
+  }
+
   function openAgentMenu(): void {
     openMenu(more, {
       name: MORE_FOR_AGENT,
       align: 'right',
       items: [
         { label: logShown() ? HIDE_TECHNICAL_LOG : SHOW_TECHNICAL_LOG, onSelect: () => showLog(!logShown()) },
+        ...(interviewTicket() === undefined ? [] : [{ label: ANSWER_IN_A_FORM_INSTEAD, onSelect: openForm }]),
         ...(shell.closeAgent ? [{ label: CLOSE_AGENT_ASKS, danger: true, onSelect: () => shell.closeAgent?.(agent.id) }] : []),
       ],
     });
@@ -247,9 +324,29 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
   let stepSentence: string | undefined;
   /** Stop was pressed and the agent has not stopped yet: a second press, or a held key, sends nothing more. */
   let stopAsked = false;
+  /** A message from the box is on its way: Send stays off until it is through. */
+  let sending = false;
   let drawnHead = '';
+  /** When a paused agent's usage comes back, as the agent list says; undefined when Claude Code gave no time. */
+  let pausedUntil: string | undefined = agent.pausedUntil;
+  /** The member chose to write to a paused agent whose reset time is not known ("try writing to it now"). */
+  let writeAnyway = false;
+  /** The live card of a failed save to GitHub, until "Try again" reached GitHub and asked the agent to repeat. */
+  let unreachableCard: CannotGoOnCard | undefined;
+  /** The live usage card, until the agent is no longer paused. */
+  let usageCard: CannotGoOnCard | undefined;
+  /** The redraw at the reset time, when the box opens again. */
+  let pauseTimer: ReturnType<typeof setTimeout> | undefined;
+  let pauseTimerAt: number | undefined;
+
+  const ended = (): boolean => ENDED_STATES.has(state);
+  const pausedBack = () => usageBack(pausedUntil, new Date());
 
   function headSentence(): string {
+    if (state === 'stopped') return STOPPED_SENTENCE;
+    if (state === 'failed') return FAILED_SENTENCE;
+    if (state === 'paused') return pausedSentence(pausedBack(), new Date());
+    if (unreachableCard !== undefined) return UNREACHABLE_SENTENCE;
     if (state === 'working') return stepSentence ?? STATE_WORDS.working.sentence;
     if (state !== 'needs-you') return (STATE_WORDS[state] ?? STATE_WORDS.working).sentence;
     if (asks !== 'choice') return WAITS_FOR_MESSAGE;
@@ -259,12 +356,40 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
   function drawHead(): void {
     const { words, tone } = STATE_WORDS[state] ?? STATE_WORDS.working;
     const sentence = headSentence();
+    const shownTone = HEAD_TONES[state] ?? tone;
     // Drawn only when it changes, so a screen reader hears each state once.
-    const key = JSON.stringify([words, sentence]);
+    const key = JSON.stringify([words, shownTone, sentence]);
     if (key === drawnHead) return;
     drawnHead = key;
-    statePill.replaceChildren(badge(words, tone));
+    statePill.replaceChildren(badge(words, shownTone));
     stateSentence.textContent = sentence;
+  }
+
+  /** The paused agent's box opens at the reset time: the view draws itself again then. */
+  function wakeAtReset(): void {
+    const at = state === 'paused' ? pausedBack().time?.getTime() : undefined;
+    if (at === pauseTimerAt) return;
+    clearTimeout(pauseTimer);
+    pauseTimerAt = undefined;
+    const wait = at === undefined ? undefined : at - Date.now();
+    if (wait === undefined || wait <= 0 || wait > LONGEST_TIMER_MS) return;
+    pauseTimerAt = at;
+    // Armed again on the redraw it causes: a clock set back meanwhile makes it fire before the time has come.
+    pauseTimer = setTimeout(() => {
+      pauseTimerAt = undefined;
+      draw();
+    }, wait);
+  }
+
+  /** Why the member cannot write to the agent now, or undefined when they can. */
+  function boxBlocked(): string | undefined {
+    if (ended()) return BOX_STOPPED;
+    if (state === 'paused') {
+      const back = pausedBack();
+      const over = back.time !== undefined && Date.now() >= back.time.getTime();
+      if (!over && !writeAnyway) return pausedBoxReason(back);
+    }
+    return unreachableCard === undefined ? undefined : BOX_UNREACHABLE;
   }
 
   /** Stop while a step runs and nothing waits for the member; otherwise Send, under the label a card asks for. */
@@ -273,9 +398,18 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
     if (!stepRuns) stopAsked = false;
     typeBox.setSendLabel(sendLabelOf(agent.id));
     typeBox.setWorking(stepRuns);
+    const blocked = boxBlocked();
+    // A box that cannot be written to is off, with its reason under it; Stop still stops a step that runs.
+    input.disabled = blocked !== undefined;
+    send.disabled = sending || (blocked !== undefined && !stepRuns);
+    boxReason.textContent = blocked ?? '';
+    boxReason.hidden = blocked === undefined;
+    input.setAttribute('aria-describedby', blocked === undefined ? describedBy.input : `${describedBy.input} ${boxReason.id}`.trim());
+    send.setAttribute('aria-describedby', blocked === undefined ? describedBy.send : `${describedBy.send} ${boxReason.id}`.trim());
     // While the held words' Use it is the main action, Send is not.
-    send.classList.toggle('primary', !stepRuns && hint.hidden === true);
+    send.classList.toggle('primary', !stepRuns && hint.hidden === true && blocked === undefined);
     drawWorking(stepRuns);
+    wakeAtReset();
   }
 
   // The working bubble (prototype screen-chat-view, state working): the last thing in the conversation while a step
@@ -323,13 +457,30 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
     typeBox.say(refused ?? '');
   }
 
+  /** The agent as last listed: its exit code and last lines go into the stopped card's technical details. */
+  let listedAgent: AgentInfo = agent;
+  /** The conversation is drawn: from then on a change of state may place or take away a card. */
+  let ready = false;
+  /** "Start it again" was pressed and the agent's new state has not come yet: the focus follows that state. */
+  let restartPressed = false;
+  /** The agent was started again from its card: the box takes the focus once it is drawn open. */
+  let focusBoxOnDraw = false;
+
   stops.push(
     shell.onAgentTabs((list) => {
       const now = list.find((each) => each?.id === agent.id);
       if (now === undefined) return;
+      const was = state;
+      listedAgent = now;
       state = now.state ?? 'working';
       asks = now.asks;
+      pausedUntil = now.pausedUntil;
+      if (ready) followState(was);
       draw();
+      if (focusBoxOnDraw) {
+        focusBoxOnDraw = false;
+        input.focus();
+      }
     }),
   );
   draw();
@@ -517,11 +668,13 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
   );
   /** How to take away the buttons of each question and permission shown, should Claude Code withdraw it. */
   const withdrawals = new Map<string, () => void>();
+  /** How to take away the buttons of each question and permission still waiting, should the agent stop. */
+  const endings = new Map<string, () => void>();
   /** Why Claude Code ended, when it ended badly: the tab says it once the chat has gone. */
   let failure: string | undefined;
   /** The member stopped the step: the turn's end that follows is that stop, not an error. */
   let stoppedByMember = false;
-  /** A plain line in the chat: until the chat frame and its cards draw them, what the agent's state means. */
+  /** A plain line in the chat: the member's own stop of a step. */
   const plainNote = (words: string) => el('p', 'note small chat-text', [words]);
 
   /** The "Something else" of question `id` no longer waits for the next message: its mark goes, and the box's hint. */
@@ -562,6 +715,7 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
       lock(true);
       forgetOwnAnswer(id);
       check(chosen);
+      endings.delete(id);
     };
     const fail = (reason: string) => problem.replaceChildren(errorNote(`The answer was not sent: ${reason}`));
 
@@ -668,6 +822,13 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
       forgetOwnAnswer(id);
       problem.replaceChildren(el('p', 'small muted', [QUESTION_WITHDRAWN]));
     });
+    endings.set(id, () => {
+      answering = true;
+      lock(true);
+      answerRow.remove();
+      forgetOwnAnswer(id);
+      problem.replaceChildren(el('p', 'small muted', [AGENT_STOPPED]));
+    });
     return bubble([name], [...blocks, answerRow, problem], at);
   }
 
@@ -682,13 +843,181 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
     const card = permissionCard(request, {
       sentenceId: `chat-permission-${mountCount}-${permissionCount}`,
       answer: (channel) => act(() => grillo.invoke(channel, { id })),
-      answered: (allowed) => settleAskedStep(id, allowed),
+      answered: (allowed) => {
+        endings.delete(id);
+        settleAskedStep(id, allowed);
+      },
     });
     permissionCards.set(id, card);
     withdrawals.set(id, () => {
       settleAskedStep(id, false);
       card.withdraw();
     });
+    endings.set(id, () => {
+      settleAskedStep(id, false);
+      card.agentStopped();
+    });
+    return card.el;
+  }
+
+  /** The agent stopped: every question and permission still waiting loses its buttons, and nothing waits any more. */
+  function endWaitingRequests(): void {
+    endings.forEach((end) => end());
+    endings.clear();
+    withdrawals.clear();
+    permissionCards.clear();
+    openAsks.clear();
+    turnRunning = false;
+    stepSentence = undefined;
+  }
+
+  /** A card that turned the box off takes the focus the box had, so a key still held there presses nothing. */
+  function takeFocusFromBox(card: HTMLElement): void {
+    if (!replaying && document.activeElement === input) card.focus();
+  }
+
+  const copyOf = (details: () => string) => copyButton('Copy', details).root;
+
+  /** The stopped card shown now, and the facts it was drawn from, so it is drawn again only when they change. */
+  let endCard: { card: CannotGoOnCard; drawn: string } | undefined;
+  /** The agent ended: the next time it is sent its first message, that is the start-up line, not the member's. */
+  let startLineDue = false;
+  /** The changes the agent reported, for the sentence about what is saved. */
+  const reported: AgentChange[] = [];
+
+  /** "Start it again": the agent's own restart path, once; a refusal says why on the card. */
+  async function startAgain(card: CannotGoOnCard): Promise<void> {
+    card.say('');
+    restartPressed = true;
+    try {
+      await grillo.invoke('agents:restart', { id: agent.id });
+    } catch (error) {
+      card.say(messageOf(error));
+    }
+  }
+
+  /** The stopped card (prototype screen-chat-view, agent-stopped): the last thing in the conversation. */
+  function stoppedCard(): CannotGoOnCard {
+    const failed = state === 'failed';
+    const help: Content = shell.openHelp === undefined ? [] : [' If it keeps stopping, ', textLink(OPEN_HELP, () => shell.openHelp?.()), '.'];
+    const details = technicalDetails(listedAgent, []);
+    const card: CannotGoOnCard = cannotGoOnCard({
+      happened: failed ? FAILED_HAPPENED : CANNOT_GO_ON.stopped.text,
+      advice: [`${savedSentence(reported)} ${failed ? FAILED_AGAIN_ADVICE : START_AGAIN_ADVICE}`, ...help],
+      wayOn: { label: START_AGAIN, run: () => startAgain(card) },
+      details,
+      copy: copyOf,
+    });
+    return card;
+  }
+
+  /** Places, redraws or takes away the stopped card, and settles the usage card once the agent is no longer paused. */
+  function followState(was: AgentState): void {
+    if (was === 'paused' && state !== 'paused') {
+      usageCard?.settle();
+      usageCard = undefined;
+    }
+    if (ended()) {
+      const drawn = JSON.stringify([state, listedAgent.exitCode, listedAgent.lastLines]);
+      if (endCard?.drawn === drawn) return;
+      endWaitingRequests();
+      startLineDue = true;
+      unreachableCard?.settle();
+      unreachableCard = undefined;
+      usageCard?.settle();
+      usageCard = undefined;
+      const previous = endCard;
+      endCard = { card: stoppedCard(), drawn };
+      // The pressed button is turned off while the restart runs, which takes the focus off it: the card keeps it.
+      const focusWasInside = previous?.card.el.contains(document.activeElement) === true || restartPressed;
+      restartPressed = false;
+      if (previous === undefined) showAt(endCard.card.el, new Date());
+      else previous.card.el.replaceWith(endCard.card.el);
+      if (focusWasInside) endCard.card.el.focus();
+      else takeFocusFromBox(endCard.card.el);
+      return;
+    }
+    if (endCard !== undefined) {
+      // Started again: the card goes, and the conversation goes on in the same view.
+      focusBoxOnDraw = endCard.card.el.contains(document.activeElement) || restartPressed;
+      restartPressed = false;
+      endCard.card.el.remove();
+      endCard = undefined;
+      const line = el('p', 'chat-event', [STARTED_AGAIN]);
+      showAt(line, new Date());
+    }
+  }
+
+  /** The usage card (prototype screen-chat-view, usage-limit): until when, and the form for an interview agent. */
+  function usageCardOf(message: Extract<ChatMessage, { type: 'usage' }>): HTMLElement {
+    usageCard?.settle();
+    writeAnyway = false;
+    const back = usageBack(message.resetsAt, new Date());
+    const ticket = interviewTicket();
+    const goesOn = ticket === undefined ? `The agent can go on ${back.at}.` : FORM_MEANWHILE;
+    const anyway: Content =
+      back.time === undefined
+        ? [
+            ' You can also ',
+            textLink(WRITE_NOW, () => {
+              writeAnyway = true;
+              drawBox();
+              input.focus();
+            }),
+            '.',
+          ]
+        : [];
+    const card = cannotGoOnCard({
+      happened: usageTitle(back),
+      advice: [`${savedSentence(reported)} ${goesOn}`, ...anyway],
+      wayOn: ticket === undefined ? undefined : { label: ANSWER_IN_A_FORM, run: openForm },
+      details: message.details,
+      copy: copyOf,
+    });
+    usageCard = card;
+    return card.el;
+  }
+
+  /** "Try again": Grillo's own check of GitHub first, then one plain message asking the agent to repeat its last step. */
+  async function tryAgain(card: CannotGoOnCard): Promise<void> {
+    card.say('');
+    let reach: string;
+    try {
+      reach = (await grillo.invoke('tools:check', { force: true })).githubReach;
+    } catch (error) {
+      card.say(`Grillo could not check GitHub, so nothing was sent to the agent: ${messageOf(error)}`);
+      return;
+    }
+    if (reach !== 'reached') {
+      card.say(reach === 'unreachable' ? STILL_UNREACHABLE : NOT_CHECKED);
+      return;
+    }
+    const sent = await act(() => grillo.invoke('agent-chat:send', { id: agent.id, text: REPEAT_LAST_STEP }));
+    if (!sent.ok) {
+      card.say(`GitHub answers again, but the message to the agent was not sent: ${sent.reason}`);
+      return;
+    }
+    card.settle(ASKED_TO_REPEAT);
+    if (unreachableCard === card) unreachableCard = undefined;
+    draw();
+  }
+
+  /** The unreachable card (prototype screen-chat-view, store-unreachable): nothing the member wrote is lost. */
+  function unreachableCardOf(message: Extract<ChatMessage, { type: 'unreachable' }>): HTMLElement | undefined {
+    // One live card at a time: a second failed step while it shows says nothing new.
+    if (unreachableCard !== undefined) return undefined;
+    const settings: Content = shell.hasScreen?.(SETTINGS_SCREEN) === false
+      ? []
+      : [' If it is online, ', textLink(OPEN_SETTINGS, () => shell.navigate(SETTINGS_SCREEN)), ' to see whether GitHub is connected.'];
+    const details = `${message.command}\n${message.details}`;
+    const card: CannotGoOnCard = cannotGoOnCard({
+      happened: CANNOT_GO_ON.unreachable.text,
+      advice: [`${savedSentence(reported)} ${NOTHING_LOST} ${CHECK_ONLINE}`, ...settings],
+      wayOn: { label: TRY_AGAIN, run: () => tryAgain(card) },
+      details,
+      copy: copyOf,
+    });
+    unreachableCard = card;
     return card.el;
   }
 
@@ -721,28 +1050,38 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
         const stopped = stoppedByMember;
         stoppedByMember = false;
         if (stopped) return plainNote(STOPPED_STEP);
-        return message.isError ? errorNote(`The agent's turn ended with an error: ${message.text}`) : undefined;
+        if (!message.isError) return undefined;
+        // A card that says why the agent cannot go on is the one problem shown: the turn's error joins its details.
+        const live = usageCard ?? unreachableCard;
+        if (live === undefined) return errorNote(turnError(message.text));
+        if (message.text.trim() !== '') live.addDetails(message.text);
+        return undefined;
       }
       case 'interrupted':
         stoppedByMember = true;
         return undefined;
       case 'usage':
+        return usageCardOf(message);
       case 'unreachable':
-        return plainNote(message.text);
+        return unreachableCardOf(message);
       case 'error':
         return errorNote(message.message);
       case 'failed':
+        // The stopped card says it, with these lines in its technical details, once the agent is listed as stopped.
         failure = message.message;
-        return el('p', 'note err small chat-text', [message.message]);
+        startLineDue = true;
+        return undefined;
       case 'cancelled':
         withdrawals.get(message.id)?.();
         withdrawals.delete(message.id);
+        endings.delete(message.id);
         permissionCards.delete(message.id);
         return undefined;
       case 'answered':
         permissionCards.get(message.id)?.answeredElsewhere();
         permissionCards.delete(message.id);
         withdrawals.delete(message.id);
+        endings.delete(message.id);
         return undefined;
       case 'working':
       case 'init':
@@ -769,23 +1108,34 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
    * The start-up line: the message Grillo wrote into the agent when it started it, which is the first one the log holds
    * when the view first reads it (the member can write only once the view is there). It goes to the technical log, not
    * into the conversation; when it is the Add material form's block, the conversation shows the material the member
-   * handed in, never the command.
+   * handed in, never the command. An agent started again is sent the same line again, which goes to the log as well.
    */
   let replaying = true;
   let firstMessage = true;
+  /** The start-up line, as the agent was first sent it. */
+  let startUpText: string | undefined;
   function isStartUpLine(message: ChatMessage): message is Extract<ChatMessage, { type: 'user' }> {
     const first = firstMessage;
     firstMessage = false;
-    return replaying && first && message.type === 'user' && readRelayMark(message.text) === undefined;
+    if (message.type !== 'user' || readRelayMark(message.text) !== undefined) return false;
+    if (replaying && first) {
+      startUpText = message.text;
+      return true;
+    }
+    const again = startLineDue && message.text === startUpText;
+    startLineDue = false;
+    return again;
   }
 
   stops.push(
     log.follow(agent.id, {
       message: (message, at) => {
         track(message);
+        const firstStart = startUpText === undefined;
         if (isStartUpLine(message)) {
           addRaw(writtenLine(message.text));
-          const block = readFilingBlock(message.text);
+          // The material is shown once: started again, the agent is sent the same block, and only the log shows it.
+          const block = firstStart ? readFilingBlock(message.text) : undefined;
           if (block) showAt(filingBubble(block, at), at);
         } else if (message.type === 'working') {
           if (message.step !== undefined) countStep(message.step, at);
@@ -795,14 +1145,21 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
           if (node) showAt(node, at);
           else if (TURN_ENDS.has(message.type)) showSteps();
           if (node && message.type === 'permission') offerFocus(node);
+          if (node && (message.type === 'usage' || message.type === 'unreachable')) takeFocusFromBox(node);
         }
         draw();
       },
       raw: addRaw,
-      changes: (changes, at) => changes.filter(isSavedAnswer).forEach((change) => showAt(savedAnswerNote(change), at)),
+      changes: (changes, at) => {
+        reported.push(...changes);
+        changes.filter(isSavedAnswer).forEach((change) => showAt(savedAnswerNote(change), at));
+      },
     }),
   );
   replaying = false;
+  ready = true;
+  followState('working');
+  draw();
 
   stops.push(
     followChatCards(agent.id, {
@@ -903,7 +1260,10 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
     const target = ownAnswer;
     const shown = shownHeld;
     setShownHeld('');
-    send.disabled = true;
+    sending = true;
+    // What the member writes is theirs, never a start-up line.
+    startLineDue = false;
+    drawBox();
     // While a typed answer is on its way, the question's options send nothing.
     target?.sending();
     // An answer made from held words takes them: the meeting's Use it must not send them again.
@@ -915,7 +1275,8 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
       : sessionKnowsTheBox
         ? await sendWithHeld(value, shown)
         : await act(() => grillo.invoke('agent-chat:send', { id: agent.id, text: value }));
-    send.disabled = false;
+    sending = false;
+    drawBox();
     if (!result.ok) {
       input.value = joined(value, input.value);
       // The session forgot the box when it went out; it shows text again, which Use it must send.
@@ -943,7 +1304,10 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
       reportEdit();
     },
     endNote: () => failure,
+    // The view itself says that the agent stopped, under the conversation it keeps until the agent is closed.
+    showsEnd: true,
     dispose() {
+      clearTimeout(pauseTimer);
       stops.forEach((stop) => stop());
       log.forget(agent.id);
     },
@@ -954,13 +1318,14 @@ function mountChatView(root: HTMLElement, { agent, grillo, shell }: TabPanelCont
 export function chatViewPanel(options: ChatViewOptions = {}): TabPanel {
   const terminal = options.terminal ?? terminalPanel();
   const logFor = options.log ?? appChatLog;
+  const answering = options.answering ?? ownTimeAgents;
   return {
     kinds: 'all',
     slot: 'body',
     priority: CHAT_VIEW_PRIORITY,
     mount(el, context) {
       if (context.agent.runtime !== 'chat') return terminal.mount(el, context);
-      return mountChatView(el, context, logFor(context.grillo));
+      return mountChatView(el, context, logFor(context.grillo), answering);
     },
   };
 }

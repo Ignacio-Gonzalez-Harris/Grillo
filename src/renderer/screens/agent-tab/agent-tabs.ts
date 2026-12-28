@@ -20,10 +20,14 @@ export interface AgentTabs {
   dispose(): void;
 }
 
-/** One running agent's panels. They live as long as the agent runs, so output and typed text survive page changes. */
+/**
+ * One running agent's panels. They live as long as the agent runs, so output and typed text survive page changes; when
+ * the body panel shows the end itself (`showsEnd`), as long as the agent is listed, stopped included.
+ */
 interface Session {
   root: HTMLElement;
   mounted: MountedPanel[];
+  showsEnd: boolean;
 }
 
 /** One agent's page on screen: under the shell's title row, the panels or what stands in for them. */
@@ -75,6 +79,7 @@ function asMounted(result: unknown): MountedPanel {
     const fn: unknown = (result as Record<string, unknown>)[hook];
     if (typeof fn === 'function') hooks[hook] = fn.bind(result);
   }
+  if ((result as MountedPanel).showsEnd === true) hooks.showsEnd = true;
   return hooks;
 }
 
@@ -95,7 +100,7 @@ function block(tag: 'div' | 'span' | 'p', className: string): HTMLElement {
 }
 
 /** The exit code and the last lines an ended agent left, then why a panel says it ended: the card's technical details. */
-function technicalDetails(agent: AgentInfo, notes: readonly string[]): string {
+export function technicalDetails(agent: AgentInfo, notes: readonly string[]): string {
   const lines = agent.lastLines ?? [];
   const facts =
     agent.state === 'failed'
@@ -113,9 +118,10 @@ function technicalDetails(agent: AgentInfo, notes: readonly string[]): string {
  * down. Nothing is mounted inside the agent's chip in the agents row.
  *
  * An agent's page starts with its name, one line saying what kind of agent it is and "Close agent" (none on an agent
- * of the running meeting, which is ended on the Meeting page). Under it: the panels while the agent runs, the error card
- * with "Start it again" once it stopped or could not start, the loading line until the agent list knows the agent, and
- * a closed line once it has left the list.
+ * of the running meeting, which is ended on the Meeting page). Under it: the panels while the agent runs (and once it
+ * stopped, when its body panel shows the end itself: the chat view), the error card with "Start it again" once it
+ * stopped or could not start, the loading line until the agent list knows the agent, and a closed line once it has left
+ * the list.
  */
 export function createAgentTabs(shell: ShellContext, panels: TabPanels): AgentTabs {
   const sessions = new Map<AgentId, Session>();
@@ -184,7 +190,7 @@ export function createAgentTabs(shell: ShellContext, panels: TabPanels): AgentTa
     }
     root.append(...around('above'), ...around('status'), bodySlot, ...around('aside'));
 
-    return { root, mounted };
+    return { root, mounted, showsEnd: body.showsEnd === true };
   }
 
   function close(agentId: AgentId, session: Session): void {
@@ -305,11 +311,11 @@ export function createAgentTabs(shell: ShellContext, panels: TabPanels): AgentTa
     const agents = list.filter(isAgentInfo);
     listed = new Map(agents.map((agent) => [agent.id, agent]));
     agents.forEach(({ id }) => seen.add(id));
-    // A stopped or failed agent stays listed, but only one that runs has panels.
+    // A stopped or failed agent stays listed, but only one that runs has panels, unless its body shows the end itself.
     const running = agents.filter(isRunning);
-    const runningIds = new Set(running.map(({ id }) => id));
+    const keptIds = new Set(agents.filter((agent) => isRunning(agent) || sessions.get(agent.id)?.showsEnd === true).map(({ id }) => id));
     for (const [id, session] of sessions) {
-      if (!runningIds.has(id)) close(id, session);
+      if (!keptIds.has(id)) close(id, session);
     }
     for (const agent of running) {
       endNotes.delete(agent.id);

@@ -25,6 +25,7 @@ export const ALLOWED_ONCE = 'You allowed this step, once.';
 export const NOT_ALLOWED = 'You did not allow this step.';
 export const WITHDRAWN = 'The agent withdrew this request.';
 export const ANSWERED_ELSEWHERE = 'This request was answered.';
+export const AGENT_STOPPED = 'The agent stopped before this was answered.';
 /** The sentence when the request carries none of its own and the agent gave no words. */
 export const ONE_STEP = 'The agent asks to take one step.';
 
@@ -92,6 +93,8 @@ export interface PermissionCard {
   withdraw(): void;
   /** The request was answered without this card (the agent says so): its buttons go. */
   answeredElsewhere(): void;
+  /** The agent stopped while the request waited: its buttons go and the card says so. */
+  agentStopped(): void;
 }
 
 export function permissionCard(request: PermissionRequest, options: PermissionCardOptions): PermissionCard {
@@ -209,6 +212,9 @@ export function permissionCard(request: PermissionRequest, options: PermissionCa
     },
     answeredElsewhere() {
       if (!settled && !answering) close(ANSWERED_ELSEWHERE);
+    },
+    agentStopped() {
+      if (!settled) close(AGENT_STOPPED);
     },
   };
 }

@@ -292,6 +292,8 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     },
     projectChanged,
     closeAgent,
+    // A screen started once, such as the agent tabs, opens Help too: a stopped agent's card links to it.
+    openHelp: (topic) => help.open(topic === 'words' ? 'words' : 'how-it-works'),
   };
 
   /** The context a screen starts with: the shell's, plus the pill of its own navigation item. */

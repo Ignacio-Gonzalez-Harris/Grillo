@@ -1253,13 +1253,15 @@ label is in English.
 
 - **The head** holds only the agent's kind in the new words ("Interview agent", "Filing agent", "Agent",
   "Support", "Research agent", …; never "Grilling agent" or "Generic agent"), its state in words with its tone
-  ("Working…", "Needs you", "Finished", "Paused") and one sentence: while it works, what its step does ("Reading
+  ("Working…", "Needs you", "Finished", "Paused" and "Stopped", the last two in red) and one sentence: while it works, what its step does ("Reading
   the tickets and files of this project.") when it said so; while it needs you, "Choose an answer to its question.",
   "It asks your permission for one step." or "It waits for your message: write it below.". The ticket's title shows
   once, in the page title. The "Hears the meeting" badge is gone from the head: the switch of that name sits in the
   page's status row.
 - **The "⋯" menu** ("More for this agent") at the right of the head holds **Show technical log** (**Hide technical
-  log** while it shows) and **Close agent…**, which asks the same question as the page's **Close agent**. It opens
+  log** while it shows), on an interview agent answering a ticket **Answer in a form instead** (it opens the
+  answering form on that ticket, as the Tickets page does; the agent keeps running), and **Close agent…**, which asks
+  the same question as the page's **Close agent**. It opens
   with Enter or Space, moves with the arrow keys, and closes on Escape with focus back on "⋯". Nothing in it is about
   how agents are shown: the chat view is turned on with the start-up setting only.
 - **Bubbles:** what the agent says on the left, what was written to it on the right as "You": your own messages,
@@ -1323,10 +1325,19 @@ label is in English.
 - **Withdrawn questions:** when Claude Code withdraws a question or permission prompt before you answer it, its
   buttons disappear and "The agent withdrew this question." (or "this request.") shows in their place. A
   "Something else" answer you had started for it is dropped: the next Send is a plain message.
-- **When Claude Code fails:** if the agent's Claude Code ends with an error (it could not start, or stopped with
-  an exit code other than 0), the chat shows a red note with the exit code and the last 10 lines of Claude Code's
-  own error text (for example a flag it does not know). The chat then closes, and the same note is kept in the error
-  card's Technical details, under the exit code and the last lines, while you are on that tab.
+- **When the agent stopped** (issue #351): once its Claude Code ended (an error, an exit code, or Grillo ending a
+  step it could not stop), the conversation stays readable and a red card is its last item: "This agent stopped
+  before it could finish.", what is saved ("What it recorded is saved: your answer to question 1." when the agent's
+  own list of changes shows it, else "What it already recorded is saved."), "Start it again and it begins once more
+  with its first message. If it keeps stopping, open Help." (a text link), one button **Start it again**, and
+  **Technical details** folded with the exit code, the last 10 lines of Claude Code's own error text and **Copy**.
+  The head reads **Stopped** ("It is not running. What it recorded is saved."); the message box is greyed out with
+  "Start the agent again to write to it." under it; a question or permission still waiting loses its buttons ("The
+  agent stopped before this was answered."). **Start it again** goes through the agent's own restart, once per press
+  (a double click or a held key starts nothing more); the card goes, "You started the agent again." marks the place,
+  and the agent goes on in the same conversation, its start-up line again in the technical log only. A start that
+  fails shows "This agent could not start." with the same button. The conversation is kept until the agent is closed.
+  An agent that could not start at all (no conversation yet) still shows the page's own error card.
 - **The message box** is the terminal view's: it grows with its lines, Enter sends, Shift+Enter starts a new line,
   and pasted text keeps its lines. **Stop:** while a step runs and nothing waits for you, the button reads **Stop**
   ("Stop ends what the agent is doing now. It keeps what it already recorded."); pressing it sends Claude Code's own
@@ -1336,11 +1347,30 @@ label is in English.
   Enter or Send writes one chat message to the agent. A message that cannot be sent, an answer
   that is refused, an error the agent reports, a turn that ends in error, or a message Grillo cannot read shows as a
   red note in the chat; the agent carries on.
-- **Why it cannot go on, and a stopped step,** show as one plain (not red) line until the chat frame and its cards
-  arrive: "Your own Claude subscription has no usage left, so the agent cannot go on.", "Grillo cannot reach
-  GitHub, where the project is kept, so the agent could not save there.", and, for a turn you stopped, "You stopped
-  this step. Write to the agent to go on." in place of the turn's error. A paused agent's chip reads "Needs you",
-  and closing it asks first, as for any agent that waits for you.
+- **Claude usage used up** (issue #351): a red card "Your own Claude subscription has no usage left until 14:00, so
+  the agent cannot go on." (the reset time Claude Code gave, in this laptop's local time, with the day when it is not
+  today; "until later today" when it gave none; never a plan or a price), what is saved, and on an interview agent
+  "Meanwhile you can keep answering in a form, which needs no agent." with one button **Answer in a form** (the
+  answering form on its ticket); any other agent gets no button ("The agent can go on at 14:00."). Without a reset
+  time the card also offers the text link "try writing to it now", which opens the box. The head reads **Paused**
+  ("It can go on at 14:00." / "later today"), and the box is greyed out with "The agent can read new messages again
+  at 14:00." until that time has passed (a clock set back meanwhile only delays it to the real time). Technical
+  details hold Claude Code's own usage line and **Copy**. While this card or the GitHub card below shows, a turn
+  Claude Code ends with an error adds its words to that card's Technical details instead of a second red note; an
+  error turn end with no words of its own reads "The agent's turn ended with an error."
+- **GitHub unreachable** (issue #351): a red card "Grillo cannot reach GitHub, where the project is kept, so the
+  agent cannot read or save there now." (true whether the failed step read or saved), what is saved, "Nothing you
+  wrote is lost: it is still in this conversation. What the agent had not saved yet is not saved yet. Check that
+  this laptop is online, then try again. If it is online, open Settings to see whether GitHub is connected." (a text
+  link), one button **Try again**, and the failed command with its error in Technical details. The head says "Grillo
+  cannot reach GitHub, so nothing can be saved now." and the box is greyed out
+  ("Nothing can be saved until GitHub can be reached again."); Stop still stops a step that runs. **Try again**
+  first runs Grillo's own check of GitHub: still out of reach, the card stays and says "Grillo still cannot reach
+  GitHub, so nothing was sent to the agent. …"; once GitHub answers, the agent is sent one plain message, "GitHub
+  can be reached again. Please repeat your last step.", the card says so and loses its button, and the box opens. A
+  second failed step while the card shows adds no second card.
+- **A step you stopped** shows "You stopped this step. Write to the agent to go on." in place of the turn's error.
+  A paused agent's chip reads "Needs you", and closing it asks first, as for any agent that waits for you.
 - **The technical log** (opened from "⋯", Show technical log) is a panel under the message box, never between the
   messages and the box: "For troubleshooting. You never need to read this. …", the agent's raw event stream (the
   start-up line, then one JSON line per event, as Claude Code printed it) as plain text, read-only: a chat agent has

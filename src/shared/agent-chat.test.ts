@@ -9,7 +9,7 @@ describe('cannotGoOn', () => {
     });
     expect(cannotGoOn({ type: 'unreachable' })).toEqual({
       reason: 'unreachable',
-      text: 'Grillo cannot reach GitHub, where the project is kept, so the agent could not save there.',
+      text: 'Grillo cannot reach GitHub, where the project is kept, so the agent cannot read or save there now.',
       wayOn: 'try-again',
     });
     expect(cannotGoOn({ type: 'failed', message: 'Claude Code stopped with exit code 1.' })).toEqual({

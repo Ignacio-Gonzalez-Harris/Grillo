@@ -130,7 +130,7 @@ export const CANNOT_GO_ON: Readonly<Record<CannotGoOnReason, CannotGoOn>> = {
   usage: { reason: 'usage', text: 'Your own Claude subscription has no usage left, so the agent cannot go on.' },
   unreachable: {
     reason: 'unreachable',
-    text: 'Grillo cannot reach GitHub, where the project is kept, so the agent could not save there.',
+    text: 'Grillo cannot reach GitHub, where the project is kept, so the agent cannot read or save there now.',
     wayOn: 'try-again',
   },
   stopped: { reason: 'stopped', text: 'This agent stopped before it could finish.', wayOn: 'start-again' },

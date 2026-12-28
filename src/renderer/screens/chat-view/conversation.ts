@@ -122,7 +122,7 @@ export function filingFoldLine({ kind, text }: FilingBlock): string {
 }
 
 /** The number of a question within its ticket, from its code `Q<ticket>.<k>`; undefined for any other text. */
-function questionNumber(code: string | null): string | undefined {
+export function questionNumber(code: string | null): string | undefined {
   return code === null ? undefined : /^Q[1-9]\d*\.([1-9]\d*)$/.exec(code)?.[1];
 }
 

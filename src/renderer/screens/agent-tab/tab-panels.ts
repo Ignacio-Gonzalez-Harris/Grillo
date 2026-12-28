@@ -57,10 +57,15 @@ export interface MountedPanel {
   shown?(): void;
   /** Body panels: puts text into the type box. */
   setInput?(text: string): void;
-  /** Called when the agent stops running and its tab goes away. */
+  /** Called when the agent's panels go: it stopped running (or, with `showsEnd`, it was closed). */
   dispose?(): void;
   /** Called just before `dispose`: why the agent ended, if the panel knows, shown under "This agent is not running". */
   endNote?(): string | undefined;
+  /**
+   * Body panels: true when the panel itself shows that its agent stopped or could not start again (the chat view's
+   * card), so the agent's panels stay mounted while it stays listed, and the tab draws no error card of its own.
+   */
+  showsEnd?: boolean;
 }
 
 export interface TabPanel {
@@ -68,7 +73,10 @@ export interface TabPanel {
   slot: PanelSlot;
   /** Higher comes first; for `body`, the highest is the only one shown. */
   priority: number;
-  /** Mounts once per agent, when its tab appears, into an element that lives as long as the agent runs. */
+  /**
+   * Mounts once per agent, when its tab appears, into an element that lives as long as the agent runs (as long as it
+   * is listed, when the body panel `showsEnd`).
+   */
   mount(el: HTMLElement, context: TabPanelContext): MountedPanel | void;
 }
 

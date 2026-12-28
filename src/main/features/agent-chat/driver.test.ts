@@ -980,7 +980,7 @@ describe('chat driver: GitHub out of reach', () => {
     expect(said).toEqual([
       {
         type: 'unreachable',
-        text: 'Grillo cannot reach GitHub, where the project is kept, so the agent could not save there.',
+        text: 'Grillo cannot reach GitHub, where the project is kept, so the agent cannot read or save there now.',
         command: COMMENT,
         details: GH_OFFLINE,
       },

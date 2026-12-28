@@ -30,7 +30,7 @@ export interface ChatLogListener {
 export interface ChatLog {
   /** Hands `listener` everything the agent said so far, then each new message and raw line as it comes. */
   follow(agentId: AgentId, listener: ChatLogListener): Unsubscribe;
-  /** Drops an agent's history: its tab has gone. */
+  /** Drops an agent's history: the agent was closed. */
   forget(agentId: AgentId): void;
   /** Stops listening to the chat channels. */
   dispose(): void;
@@ -240,9 +240,12 @@ export function createChatLog(grillo: GrilloApi, now: () => Date = () => new Dat
     grillo.on('agent-chat:message', addMessage),
     grillo.on('agent-chat:raw', addRaw),
     grillo.on('agent-changes:changed', addChanges),
+    // An agent no chat view follows is forgotten once it ended. One a view follows keeps its history, so the stopped
+    // agent's conversation stays readable and goes on in the same view once it is started again: the view forgets it
+    // when the agent is closed.
     grillo.on('agent-chat:exited', (payload: unknown) => {
       const agentId = agentOf(payload);
-      if (agentId !== undefined) forget(agentId);
+      if (agentId !== undefined && (histories.get(agentId)?.listeners.size ?? 0) === 0) forget(agentId);
     }),
   ];
 
