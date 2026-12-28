@@ -1,0 +1,62 @@
+{
+  "run_id": "Grillo-20261228-125711-ea7f",
+  "issue": 349,
+  "title": "Chat messages read like a conversation, and answers are a numbered single-choice list",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-28T12:57:12Z",
+  "finished_at": "2026-12-28T13:50:28Z",
+  "outcome": "merged",
+  "pr": 461,
+  "summary": "A chat agent's view reads like a conversation: bubbles say who and when, day lines, one plain steps line (a step asking permission counts only once allowed), a working bubble while a step runs, agent text with safe formatting, long text folded; a question's options are a numbered single-choice list ending with 'Something else', where a click, Enter or the number sends the agent's own answer once and a held key never types or sends in the box; saved answers show a green note with 'Change this answer'.",
+  "agents": [
+    {
+      "name": "dev-349",
+      "model": "opus",
+      "tokens_total": 361755,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-349-r1",
+      "model": "opus",
+      "tokens_total": 193526,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-349-r2",
+      "model": "opus",
+      "tokens_total": 161221,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-349-r3",
+      "model": "opus",
+      "tokens_total": 166655,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 2012,
+    "review_seconds": 1078,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 3,
+    "ci": 1
+  },
+  "friction": [
+    "Two rounds went to held-key handling on 'Something else' (focus moved into the message box, then any keyup cleared the guard); the fix tracks each held key until its own release."
+  ],
+  "lessons_learned": [
+    "When a pick moves focus into a text box, guard the picking key's repeats by key code until that key's own keyup; any-keyup guards fail on modifier or rollover releases."
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/chat-view/chat-panel.ts 'Something else'",
+      "what": "'Something else' is drawn only on one-question, one-pick prompts; multi-pick and multi-part prompts have none.",
+      "why": "A member whose answer is not listed there cannot give their own; the issue's scope says options always end with 'Something else'.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

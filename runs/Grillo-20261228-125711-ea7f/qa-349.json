@@ -1,0 +1,56 @@
+{
+  "run_id": "Grillo-20261228-125711-ea7f",
+  "issue": 349,
+  "title": "Chat messages read like a conversation, and answers are a numbered single-choice list",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 461,
+  "merged_at": "2026-12-28T13:50:21Z",
+  "merge_commit": "2f36d075510dc57d9e84991d59f97982e3253d12",
+  "seam": "src/renderer/screens/chat-view/",
+  "story": "The chat view of a chat agent now reads like a conversation. Each bubble says who wrote it ('You' or the agent's kind) and when it came, a day line marks each new day, and the steps the agent took between messages show as one plain line. A step that asks permission counts there only once it is allowed. While a step runs, a working bubble with a spinner sits last. The agent's text keeps its bold, lists and line breaks, while raw HTML and file links show as plain text. A message of more than ten lines, and the Add material block, are folded behind a 'Show …' line. A question's options are now a numbered single-choice list ending with 'Something else'. A click, Enter or the option's number sends the agent's own answer once, and the arrow keys only move between options. A key held on 'Something else' neither types nor sends in the box until that key itself is let go. An answer the agent reports it saved shows a green note with 'Change this answer'. This replaces the plain toggle buttons (aria-pressed) and the plain-text agent bubbles of the earlier chat view.",
+  "checks": [
+    {
+      "key": "chat-view/answer-numbered-list",
+      "criterion": "Options form one radio group named by the question; the arrow keys move, and Enter or the number picks; an answered question's options are disabled and the chosen one is marked for screen readers.",
+      "steps": "Start Grillo with GRILLO_AGENT_RUNTIME=chat on a made-up project. Open an agent that asks a single question with options. Press Tab until an option has focus, press the down arrow twice, then hold the key of an option's number (for example 2) for a second.",
+      "expected": "The options read '1. …', '2. …' and end with 'Something else'. The arrow keys only move the focus ring. Holding the number sends that option once: the agent receives exactly its label, every option greys out, the picked one stays highlighted, and nothing is typed into the message box."
+    },
+    {
+      "key": "chat-view/something-else-typed-answer",
+      "criterion": "'Something else' is the last option of every single question and takes the next message as the answer; a key held on it never types or sends in the box.",
+      "steps": "When the agent asks a single question, type 'Half-written made-up words' in the message box. Tab to an option, then on 'Something else' hold Shift and Enter together, let go of Shift first and keep Enter down for a second, then let go and press Enter once more.",
+      "expected": "'Something else' is marked and focus moves to the box. While Enter is held, even after Shift is let go, nothing is sent and the box is unchanged. The fresh Enter sends the box's words as the answer, and a 'You' bubble shows them."
+    },
+    {
+      "key": "chat-view/day-line-and-times",
+      "criterion": "Each bubble says who and the time; a message from yesterday sits under a 'Yesterday' line.",
+      "steps": "Open a chat agent tab that has messages from today; leave the app open past midnight (or open a tab kept from yesterday) and return to the tab.",
+      "expected": "Each bubble shows 'You' or the agent's kind and a time such as 09:41. Today's messages sit under 'Today', and yesterday's under 'Yesterday' once you come back to the tab."
+    },
+    {
+      "key": "chat-view/saved-answer-note",
+      "criterion": "A reported 'answer recorded' change shows the green note; 'Change this answer' sends exactly one message to the agent.",
+      "steps": "Answer an interview or filing agent's question so that it records the answer and then waits. Press 'Change this answer' twice quickly.",
+      "expected": "A green note 'Saved your answer to question N: “…”' appears with 'Change this answer'. One message 'Please open question Q….N again: I want to change my answer.' goes to the agent, and the button stays off."
+    },
+    {
+      "key": "chat-view/unsafe-agent-text",
+      "criterion": "Agent text with a script tag, raw HTML or a link to a file is shown as harmless text; lists, bold text and line breaks keep their shape.",
+      "steps": "Have a made-up agent reply with **bold**, a two-item list, two lines in a row, a <script> tag, an <img onerror> tag and a link to file:///C:/made-up.txt.",
+      "expected": "Bold, the list and the line break show formatted. The script and img tags show as text and run nothing. The file link shows as plain text, while a web link stays a link."
+    },
+    {
+      "key": "chat-view/fold-long-text",
+      "criterion": "The start-up command is not drawn as a bubble and is present in the technical log; a pasted text of more than ten lines is folded and opens in place.",
+      "steps": "Hand in an 11-line made-up email with '+ Add material'. Open the filing agent's tab, press 'Show the email (11 lines)', then type an 11-line message and send it, and press 'Show all 11 lines'. Open '⋯' > 'Show technical log'.",
+      "expected": "The material shows as a 'You' bubble ('An email or message from …') with the folded email, which opens in place. Your 11-line message shows its first line and 'Show all 11 lines', which opens the whole message. No bubble shows '/grillo-generic', and the technical log's first line is the start-up message."
+    },
+    {
+      "key": "chat-view/working-bubble-steps-line",
+      "criterion": "What the agent did between messages is one plain line, and while it works the last bubble says what it is doing, with a spinner; a step waiting for permission is not counted until allowed, and a refused one never.",
+      "steps": "Give an agent work that reads files, and watch its tab while it works and after it replies. Then give it a step that asks permission, and press Deny; next time, press Allow.",
+      "expected": "While it works, the last bubble reads 'Working… Reading the tickets and files of this project.' with a spinner. After it replies, one centred line such as 'Steps: reading the tickets and files of this project (2).' sits just above its reply. No steps line counts the step while its permission card waits. After Deny, no line ever counts it; after Allow, it shows in the next steps line."
+    }
+  ],
+  "no_qa_reason": null
+}
