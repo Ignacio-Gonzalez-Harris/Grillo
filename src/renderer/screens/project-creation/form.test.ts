@@ -15,6 +15,9 @@ describe('the new-project form', () => {
   it.each([
     ['example-org/sample-repo-1', { owner: 'example-org', name: 'sample-repo-1' }],
     ['  example-org/sample.repo_2  ', { owner: 'example-org', name: 'sample.repo_2' }],
+    ['ann_example/kickoff-notes', { owner: 'ann_example', name: 'kickoff-notes' }],
+    ['_ann/kickoff-notes', null],
+    ['ann_/kickoff-notes', null],
     ['example-org/sample-repo-1\nexample-org/other', null],
     ['[example-org/sample-repo-1]', null],
     ['example-org:sample-repo-1', null],
@@ -40,6 +43,16 @@ describe('the new-project form', () => {
     ['-ben', 'is not a GitHub login'],
     ['ben--example', 'is not a GitHub login'],
     ['b'.repeat(40), 'is not a GitHub login'],
+    ['ben_example', null],
+    ['mona-cat_octo', null],
+    [`${'b'.repeat(31)}_example`, null],
+    [`${'b'.repeat(32)}_example`, 'is not a GitHub login'],
+    ['_ben', 'is not a GitHub login'],
+    ['ben_', 'is not a GitHub login'],
+    ['ben__example', 'is not a GitHub login'],
+    ['ben_ex_ample', 'is not a GitHub login'],
+    ['ben-_example', 'is not a GitHub login'],
+    ['ben_ex-ample', 'is not a GitHub login'],
   ])('checks the login %j before it goes on the invite list', (login, problem) => {
     const result = inviteProblem(login, ['Carla-Example'], 'ada-example');
     if (problem === null) expect(result).toBeNull();

@@ -174,6 +174,7 @@ describe('issue bodies: whose answer it is, the answer-from line', () => {
     ['one member', ['ben-example'], '[//]: # (grillo:answer-from: ben-example)'],
     ['several members', ['ben-example', 'cy-example', '2412345678'], '[//]: # (grillo:answer-from: ben-example, cy-example, 2412345678)'],
     ['the whole room or not said', [], '[//]: # (grillo:answer-from:)'],
+    ['a member with a company-managed account', ['ben_example'], '[//]: # (grillo:answer-from: ben_example)'],
   ])('writes an answer from %s on one line after the header, and reads it back', (_case, answerFrom, line) => {
     const answer = { kind: 'answer' as const, ...header, from: null, answerFrom, text: 'Line one.\n\nLine two.\n' };
 
@@ -208,7 +209,7 @@ describe('issue bodies: whose answer it is, the answer-from line', () => {
     ['a login with a hash', '[//]: # (grillo:answer-from: #ben-example)\n\nText.'],
     ['a login with an equals sign', '[//]: # (grillo:answer-from: ben=cy)\n\nText.'],
     ['a login with a bracket inside', '[//]: # (grillo:answer-from: ben(cy))\n\nText.'],
-    ['a name that is no login', '[//]: # (grillo:answer-from: ben_example)\n\nText.'],
+    ['a name that is no login', '[//]: # (grillo:answer-from: ben_example_)\n\nText.'],
     ['a login named twice', '[//]: # (grillo:answer-from: ben-example, ben-example)\n\nText.'],
     ['a login named twice in other capitals', '[//]: # (grillo:answer-from: ben-example, Ben-Example)\n\nText.'],
     ['an empty item', '[//]: # (grillo:answer-from: ben-example,, cy-example)\n\nText.'],

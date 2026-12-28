@@ -187,9 +187,13 @@ export function withGitHubAnswers(form: ProjectForm, answers: GitHubAnswers): Pr
 export const NO_REPOSITORY_PICKED = 'Pick a project first.';
 export const PICK_A_USABLE_ONE = 'Pick a project that can be used first.';
 const REPOSITORY_NAME = /^[A-Za-z0-9._-]+$/;
-const REPOSITORY_ID = /^([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)$/;
-/** GitHub's rule for a login: letters, digits and single hyphens, not at either end, at most 39 characters. */
-const GITHUB_LOGIN = /^(?=.{1,39}$)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
+/**
+ * GitHub's rule for a login, as the store checks it: letters, digits and single hyphens, not at either end, then for a
+ * company-managed account one underscore and the company's code of letters and digits; at most 39 characters.
+ */
+const GITHUB_LOGIN_SHAPE = '[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?:_[A-Za-z0-9]+)?';
+const GITHUB_LOGIN = new RegExp(`^(?=.{1,39}$)${GITHUB_LOGIN_SHAPE}$`);
+const REPOSITORY_ID = new RegExp(`^(${GITHUB_LOGIN_SHAPE})/([A-Za-z0-9._-]+)$`);
 
 /** A repository name suggested from the project name: `Sample project 1` becomes `sample-project-1`. */
 export function suggestedRepositoryName(projectName: string): string {
@@ -285,7 +289,7 @@ export function matchingRepositories(repositories: readonly RepositoryAccess[], 
 /** Why this login cannot go on the invite list, or null when it can. */
 export function inviteProblem(login: string, invites: readonly Login[], me: Login | null): string | null {
   const typed = login.trim();
-  if (!GITHUB_LOGIN.test(typed)) return `"${typed}" is not a GitHub login: letters, digits and single hyphens only.`;
+  if (!GITHUB_LOGIN.test(typed)) return `"${typed}" is not a GitHub login: letters, digits and single hyphens, and one underscore for a company account.`;
   if (me !== null && typed.toLowerCase() === me.toLowerCase()) return 'That is you: you are a member already.';
   if (invites.some((entry) => entry.toLowerCase() === typed.toLowerCase())) return `${typed} is on the list already.`;
   return null;

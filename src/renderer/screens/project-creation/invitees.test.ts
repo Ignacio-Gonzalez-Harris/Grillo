@@ -35,8 +35,8 @@ describe('the people named in the field of step 2', () => {
     ['a name listed already, which is taken as it is', 'BEN-EXAMPLE', [BEN], { added: [], left: [], reason: null }],
     ['the same name twice', 'raj-example, raj-example', [], { added: [RAJ], left: [], reason: null }],
     ['the member', 'ada-example', [], { added: [], left: ['ada-example'], reason: 'That is you: you are a member already.' }],
-    ['a real name', 'Carla Example', [], { added: [], left: ['Carla Example'], reason: '"Carla Example" is not a GitHub login: letters, digits and single hyphens only.' }],
-    ['a line break', 'ben\ncarla', [], { added: [], left: ['ben\ncarla'], reason: '"ben\ncarla" is not a GitHub login: letters, digits and single hyphens only.' }],
+    ['a real name', 'Carla Example', [], { added: [], left: ['Carla Example'], reason: '"Carla Example" is not a GitHub login: letters, digits and single hyphens, and one underscore for a company account.' }],
+    ['a line break', 'ben\ncarla', [], { added: [], left: ['ben\ncarla'], reason: '"ben\ncarla" is not a GitHub login: letters, digits and single hyphens, and one underscore for a company account.' }],
     ['only commas', ' , ,', [], { added: [], left: [], reason: null }],
   ])('takes %s', async (_case, typed, listed, answer) => {
     expect(await peopleTyped(store(), typed, listed, 'ada-example')).toEqual(answer);
