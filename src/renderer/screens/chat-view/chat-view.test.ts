@@ -42,6 +42,7 @@ import {
   BOX_STOPPED,
   BOX_UNREACHABLE,
   LATER_TODAY,
+  OPEN_HELP,
   REPEAT_LAST_STEP,
   STARTED_AGAIN,
   STILL_UNREACHABLE,
@@ -1617,6 +1618,12 @@ describe('chat view: when an agent cannot go on, the chat says why and offers on
     expect(view.sendButton().disabled).toBe(true);
     expect(view.box().getAttribute('aria-describedby')?.split(' ')).toContain(reason.id);
     expect(view.head()).toEqual({ state: 'Stopped', tone: ['err'], sentence: STOPPED_SENTENCE });
+    // Its other way on is a text link: Help opens beside the page.
+    const help = [...card.querySelectorAll<HTMLButtonElement>('.text-link')];
+    expect(help.map((link) => link.textContent)).toEqual([OPEN_HELP]);
+    help[0]?.click();
+    await flush();
+    expect(document.querySelector('.help-panel')).not.toBeNull();
   });
 
   it("'Start it again' starts the agent once and it goes on in the same conversation, its start-up line in the technical log", async () => {
@@ -1627,6 +1634,7 @@ describe('chat view: when an agent cannot go on, the chat says why and offers on
     await flush();
 
     const again = view.buttonNamed(START_AGAIN);
+    again.focus();
     const held = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true });
     again.dispatchEvent(held);
     again.click();
@@ -1649,6 +1657,8 @@ describe('chat view: when an agent cannot go on, the chat says why and offers on
     expect(view.techLog().textContent?.split('Sample start')).toHaveLength(3);
     expect(view.box().disabled).toBe(false);
     expect((view.chat().querySelector('.reason') as HTMLElement).hidden).toBe(true);
+    // The pressed button went with its card: the box takes the focus, so the keyboard is not left nowhere.
+    expect(document.activeElement).toBe(view.box());
   });
 
   it('takes the buttons off a question and a permission still waiting when the agent stops, and says why', async () => {

@@ -451,6 +451,10 @@ function mountChatView(
   let listedAgent: AgentInfo = agent;
   /** The conversation is drawn: from then on a change of state may place or take away a card. */
   let ready = false;
+  /** "Start it again" was pressed and the agent's new state has not come yet: the focus follows that state. */
+  let restartPressed = false;
+  /** The agent was started again from its card: the box takes the focus once it is drawn open. */
+  let focusBoxOnDraw = false;
 
   stops.push(
     shell.onAgentTabs((list) => {
@@ -463,6 +467,10 @@ function mountChatView(
       pausedUntil = now.pausedUntil;
       if (ready) followState(was);
       draw();
+      if (focusBoxOnDraw) {
+        focusBoxOnDraw = false;
+        input.focus();
+      }
     }),
   );
   draw();
@@ -870,6 +878,7 @@ function mountChatView(
   /** "Start it again": the agent's own restart path, once; a refusal says why on the card. */
   async function startAgain(card: CannotGoOnCard): Promise<void> {
     card.say('');
+    restartPressed = true;
     try {
       await grillo.invoke('agents:restart', { id: agent.id });
     } catch (error) {
@@ -909,7 +918,9 @@ function mountChatView(
       usageCard = undefined;
       const previous = endCard;
       endCard = { card: stoppedCard(), drawn };
-      const focusWasInside = previous?.card.el.contains(document.activeElement) === true;
+      // The pressed button is turned off while the restart runs, which takes the focus off it: the card keeps it.
+      const focusWasInside = previous?.card.el.contains(document.activeElement) === true || restartPressed;
+      restartPressed = false;
       if (previous === undefined) showAt(endCard.card.el, new Date());
       else previous.card.el.replaceWith(endCard.card.el);
       if (focusWasInside) endCard.card.el.focus();
@@ -918,12 +929,12 @@ function mountChatView(
     }
     if (endCard !== undefined) {
       // Started again: the card goes, and the conversation goes on in the same view.
-      const focusWasInside = endCard.card.el.contains(document.activeElement);
+      focusBoxOnDraw = endCard.card.el.contains(document.activeElement) || restartPressed;
+      restartPressed = false;
       endCard.card.el.remove();
       endCard = undefined;
       const line = el('p', 'chat-event', [STARTED_AGAIN]);
       showAt(line, new Date());
-      if (focusWasInside) input.focus();
     }
   }
 
