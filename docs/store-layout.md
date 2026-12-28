@@ -15,17 +15,18 @@ others. The records themselves are PRD section 6.1; the interface over them is `
 7. [Comment markers](#comment-markers)
 8. [Tags set by hand](#tags-set-by-hand)
 9. [Can't-answer notes](#cant-answer-notes)
-10. [Codes: S, Q and v](#codes-s-q-and-v)
-11. [The claim rule](#the-claim-rule)
-12. [Ticket history](#ticket-history)
-13. [Saves to a protected main](#saves-to-a-protected-main)
-14. [Merging and reopening tickets](#merging-and-reopening-tickets)
-15. [Recent projects](#recent-projects)
-16. [Invitations](#invitations)
-17. [Find my projects](#find-my-projects)
-18. [Describing a place](#describing-a-place)
-19. [People look-ups](#people-look-ups)
-20. [The PRD writer's progress file](#the-prd-writers-progress-file)
+10. [Question options](#question-options)
+11. [Codes: S, Q and v](#codes-s-q-and-v)
+12. [The claim rule](#the-claim-rule)
+13. [Ticket history](#ticket-history)
+14. [Saves to a protected main](#saves-to-a-protected-main)
+15. [Merging and reopening tickets](#merging-and-reopening-tickets)
+16. [Recent projects](#recent-projects)
+17. [Invitations](#invitations)
+18. [Find my projects](#find-my-projects)
+19. [Describing a place](#describing-a-place)
+20. [People look-ups](#people-look-ups)
+21. [The PRD writer's progress file](#the-prd-writers-progress-file)
 
 ## One project, one repository
 
@@ -358,7 +359,8 @@ Every screen needs a member.
 - **Questions:** one line per question, `- Q<issue number>.<k> <text>`, in order. The ticket's issue number
   is known only once the issue exists, so the questions are written by an edit right after the issue is
   created. A removed question keeps its line as `- Q<n>.<k> (removed)`, so the next question takes the
-  highest `k` plus one and a code is never reused.
+  highest `k` plus one and a code is never reused. A question's answer options and its own why are not in the body:
+  see [Question options](#question-options).
 - **Why it matters:** on a ticket an engine skill writes, it starts with the name of the PRD structure section
   its answers feed, exactly as `structure.json` spells it, then `: ` (`Users and roles: every screen needs a
   member.`).
@@ -436,7 +438,7 @@ main alone, never with this laptop's waiting saves over it (see "Saves to a prot
 not passed the repository's own rules and neither agents nor other laptops can see it. So while main holds no members
 file, or a waiting save holds a new member's line, those organisation members do not count; the owner and collaborators
 do. A damaged members file refuses the read rather than counting nobody. Any other value, or none, means the comment
-does not exist for the store: no answer, discussion, decision, tags-by-hand marker, can't-answer note or plain comment, and it cannot damage a
+does not exist for the store: no answer, discussion, decision, tags-by-hand marker, can't-answer note, question options or plain comment, and it cannot damage a
 ticket. The value is read afresh every time, so **once GitHub stops calling someone a collaborator after they leave,
 their comments stop counting** (GitHub's documentation does not say when the value changes, and this was not tried
 against real GitHub): their answers read as unanswered again and their decisions as gone, though the map's settled
@@ -509,6 +511,46 @@ Carla knows what the law asks us to keep.
 - A Grillo older than notes passes the comment over, as it does every Grillo marker it does not know, and a note's
   words may not hold a line that starts like a line after the header (`[//]: # (grillo:`), so later facts can be added
   the same way as on the other records. Grillo sends no message to anyone a note names.
+
+## Question options
+
+A question may store the answers offered for it, so the form, the interview and the meeting offer the same choices,
+and its own one-line "why it matters". They are kept in **one comment on the ticket**, never in its body: under a
+question line of the Questions section an extra line makes a Grillo older than this format refuse the ticket as
+damaged (tried on the reader of 2026-12-28: "every line of 'Questions' must start with '- '"). The comment's first line
+is `<!-- grillo:question-options -->`; then, per question that stores anything, its code alone on a `- ` line, then,
+indented by two spaces, at most one `- why: <text>` line first and up to four `- option: <text>` lines, each on one
+line:
+
+```
+<!-- grillo:question-options -->
+- Q12.1
+  - why: It decides who can join.
+  - option: GitHub only
+  - option: GitHub and Google
+- Q12.3
+  - option: Yes
+  - option: No
+```
+
+- **Written** by the engine skill that creates the ticket, right after the questions, for each question with natural
+  choices; by the store when a ticket is created with options. A question with neither options nor a why has no
+  entry; four options at most (the limit the meeting agent hands the screen), none empty and none twice.
+- **Kept through every rewrite of the body:** changing a question's words leaves its entry as it is. **Removing a
+  question** takes its entry off the comment (rewritten, or deleted when no question is left in it); an entry left
+  behind (the edit failed, or an older Grillo removed the question) is never shown, because a removed question shows
+  nothing. Should a question appear in two such comments, the later one counts.
+- **The answer recorded** for a picked option is the option's words; the reasons typed under it follow after one empty
+  line (`GitHub only\n\nOur members all have accounts.`). "Something else" records what was typed. Opened again, the
+  option whose words open the answer that way is ticked and the rest shows as the reasons; any other answer shows
+  under "Something else".
+- **Never damage:** a comment that cannot be read (a line of another kind, a fifth option, an option twice, a why after
+  an option, a question with neither) is passed over, so its ticket reads as a ticket with no options and is never
+  flagged for repair. A comment in a public repository counts only from a collaborator (see [Comments in a public
+  repository](#comments-in-a-public-repository)). Option and why words are data: every screen shows them as plain
+  text.
+- A Grillo older than this format passes the comment over, as it does every Grillo marker it does not know, and reads
+  the ticket's questions as before. Tickets written before it keep their plain questions; nothing is rewritten.
 
 ## Codes: S, Q and v
 

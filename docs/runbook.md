@@ -1768,6 +1768,16 @@ Grillo cannot check, a warning says to write as if anyone could.
   the new one is saved when you leave the box (new answer first, then the old one deleted); **Cancel the change**
   keeps it and writes nothing. Leaving a box without changing its words, or leaving it empty, writes nothing:
   every save adds a source, and sources are only ever added, never changed or deleted.
+- **A question with answer options** (stored on the ticket by the agent that wrote it, format in
+  `docs/store-layout.md`, Question options) shows its "Why it matters: …" line when it has one, then one choice per
+  option and **Something else**, then the box **Add your reasons (optional)**. **Picking an option saves it by
+  itself** as the answer (the option's words); reasons typed in the box are saved after it, one empty line between,
+  when you leave the box. **Something else** puts the cursor in the box, now called **Your answer**, and records what
+  you type; typing with nothing ticked does the same. **Change this answer** ticks the option the answer starts with
+  and puts the rest in the box; an answer that starts with no option shows under Something else. A question with no
+  stored options, and every ticket written before options existed, keeps the plain box. Option words are shown as
+  plain text, whatever they hold. The Tickets page's add and edit form does not change options: it keeps one line per
+  question and leaves the stored options as they are.
 - **Words not yet saved are kept on this laptop** (`unsavedAnswers` in the settings file, by project, ticket and
   question; never shared with another laptop) and shown again when you come back; they are cleared once saved.
 - **A failed save** keeps the words in the box and on this laptop, marks the question "Not saved", and shows an
@@ -1868,6 +1878,8 @@ check, then the source file pushed to `main`, then the answer comment.
   ticket for you (a ticket someone else holds is refused, naming who holds it), then asks its open questions one at a
   time, with follow-up questions. Each answer is saved with your words as an own-time source ("Grillo, own-time chat
   on ticket #<n>"); an answer that took follow-up questions also keeps the exchange, word for word, as its discussion.
+  A question with answer options stored on the ticket is offered exactly those options, as clickable choices; you may
+  still answer in your own words. The meeting agent hands the same stored options to the meeting's question card.
 - **Done** (the screen types `done`, or you say it): every question answered posts the decision, closes the ticket,
   adds its line under Settled on the map, and starts `/grillo-prd` when no open ticket and no fog are left. Questions
   still open release the ticket back to the pool, unlocked, with the open ones named. The agent then stops.
