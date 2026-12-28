@@ -402,7 +402,8 @@ The first page once set-up is done, and the one shown whenever no project is ope
   GitHub no longer knows goes back into the names field with the reason. The public tick is asked again too. On
   Review, the People row says "Checking…" until GitHub answered, a person it no longer knows (or could not check) is
   named there with the reason, and **Create project** waits for the check and then takes you to People when a name is
-  left. While GitHub cannot answer, keeping the draft again keeps those people.
+  left. When that check confirms someone the review did not show, the review lists them with a note ("GitHub has just
+  confirmed …") instead of creating; the next press creates. While GitHub cannot answer, keeping the draft again keeps those people.
   **Delete draft** deletes it at once and shows "The draft “(name)” is deleted." with **Undo** for 10 seconds; after
   that, or after hiding the strip, leaving the page or closing Grillo, it cannot be brought back. A draft goes by itself
   only once its project is created; never because of its age. Nothing of a draft is sent to GitHub. Drafts are kept in
