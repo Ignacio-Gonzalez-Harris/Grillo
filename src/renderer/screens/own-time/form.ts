@@ -112,6 +112,10 @@ interface Question {
   /** The box's words are kept on this laptop. */
   kept: boolean;
   keepTimer: ReturnType<typeof setTimeout> | undefined;
+  /** A mouse or finger press began inside the card and its click has not landed yet. */
+  pressed: boolean;
+  /** The box or a choice lost the cursor to that press: whether the question was left is decided once it lands. */
+  leftWhilePressed: boolean;
   /** The can't-answer note on the open question; null when it has none. */
   note: QuestionNote | null;
   /** The answers the ticket offers for this question; empty when it offers none, and the box alone takes the answer. */
@@ -237,6 +241,8 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
       knownAt: 0,
       kept: false,
       keepTimer: undefined,
+      pressed: false,
+      leftWhilePressed: false,
       note: question.note,
       options: question.options,
       choices: picker?.inputs ?? [],
@@ -598,9 +604,9 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
       console.warn('Grillo saved an answer but could not read the ticket back.', error);
       stale = true;
     }
-    // Words typed while it saved, a box the person came back to, or an option just picked (its reasons may follow)
-    // stay open; any other box folds to its answer.
-    q.changing = changed(q) || answering(q);
+    // Words typed while it saved, a box the person came back to, an option just picked (its reasons may follow), or a
+    // press inside the card whose click has not landed yet stay open; any other box folds to its answer.
+    q.changing = changed(q) || answering(q) || q.pressed;
     q.replaced = q.changing ? q.recorded?.id || null : null;
     await keepNow(q);
   }
@@ -667,19 +673,61 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
     void keepNow(q);
   }
 
-  /** Picking an option saves the answer by itself, as leaving the box does; "Something else" puts the cursor in the box. */
+  /**
+   * A choice is ticked. Picked with the mouse, an option saves the answer by itself and "Something else" puts the cursor
+   * in the box. Ticked with the keyboard (the arrow keys tick each choice they pass), it is saved when the question is
+   * left, so moving through the options writes nothing.
+   */
   function pick(q: Question, choice: HTMLInputElement): void {
     if (disposed || blocked) return;
     keepSoon(q);
-    if (choice.value === ELSE_VALUE) {
+    if (q.pressed && choice.value === ELSE_VALUE) {
       draw();
       q.box.focus();
-    } else if (changed(q)) {
+    } else if (q.pressed && changed(q)) {
       void save(q);
     } else {
       draw();
     }
   }
+
+  /** A box or choice of the question lost the cursor: to one of its own controls, to a press inside its card, or away. */
+  function losing(q: Question, event: FocusEvent): void {
+    if (event.relatedTarget === q.cancel || answering(q, event.relatedTarget)) return;
+    // A press on the card's words takes the cursor to nothing before its click lands: wait for the click.
+    if (event.relatedTarget === null && q.pressed) {
+      q.leftWhilePressed = true;
+      return;
+    }
+    leave(q);
+  }
+
+  const usable = (control: HTMLTextAreaElement | HTMLInputElement): boolean => !control.disabled && control.closest('[hidden]') === null;
+
+  /**
+   * The press that took the cursor has landed. A press inside the card is no reason to leave the question: the cursor
+   * goes back to the choice ticked or to the box, where leaving the question later saves it. A press that moved the
+   * cursor somewhere else, or one whose question has no usable control left, leaves the question.
+   */
+  function landed(q: Question): void {
+    q.pressed = false;
+    if (!q.leftWhilePressed) return;
+    q.leftWhilePressed = false;
+    const active = document.activeElement;
+    if (answering(q, active)) return;
+    if (active === null || active === document.body) {
+      const choice = ticked(q);
+      const target = choice !== undefined && choice.value !== ELSE_VALUE && usable(choice) ? choice : q.box;
+      if (usable(target)) target.focus();
+      if (document.activeElement === target) return;
+    }
+    leave(q);
+  }
+
+  /** A press ends: its click, and the choice it ticks, are handled before the question decides whether it was left. */
+  const pressEnded = (): void => {
+    for (const q of questions) if (q.pressed) setTimeout(() => landed(q), 0);
+  };
 
   function startChange(q: Question): void {
     if (blocked) return;
@@ -788,17 +836,15 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
       keepSoon(q);
       draw();
     });
-    q.box.addEventListener('blur', (event: FocusEvent) => {
-      // Cancel the change is pressed from the box, or one of its choices is picked: leaving for it is no reason to save.
-      if (event.relatedTarget === q.cancel || answering(q, event.relatedTarget)) return;
-      leave(q);
-    });
+    // Cancel the change, one of the question's choices, or a press on its card's words: leaving for it is no reason to save.
+    q.box.addEventListener('blur', (event: FocusEvent) => losing(q, event));
     for (const choice of q.choices) {
       choice.addEventListener('change', () => pick(q, choice));
-      choice.addEventListener('blur', (event: FocusEvent) => {
-        if (event.relatedTarget !== q.cancel && !answering(q, event.relatedTarget)) leave(q);
-      });
+      choice.addEventListener('blur', (event: FocusEvent) => losing(q, event));
     }
+    q.card.addEventListener('pointerdown', () => {
+      q.pressed = true;
+    });
     q.box.addEventListener('keydown', (event: KeyboardEvent) => {
       if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
       event.preventDefault();
@@ -810,6 +856,9 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
     q.cancel.addEventListener('click', () => cancelChange(q));
     q.cantAnswer.addEventListener('click', () => openNote(q));
   }
+  // A press may end anywhere, even outside the card it began in.
+  document.addEventListener('pointerup', pressEnded, true);
+  document.addEventListener('pointercancel', pressEnded, true);
   draw();
 
   return {
@@ -837,6 +886,8 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
     dispose() {
       // The page closes: words not yet kept are kept now; nothing is saved to the store for it.
       for (const q of questions) if (q.keepTimer !== undefined) void keepNow(q);
+      document.removeEventListener('pointerup', pressEnded, true);
+      document.removeEventListener('pointercancel', pressEnded, true);
       disposed = true;
     },
   };

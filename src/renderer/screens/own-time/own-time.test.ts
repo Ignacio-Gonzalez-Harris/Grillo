@@ -1932,13 +1932,20 @@ describe("own-time answering: a question's answer options", () => {
   const choiceNamed = (card: HTMLElement, label: string) =>
     choicesIn(card).find((choice) => text(choice.closest('label')) === label) ?? (() => { throw new Error(`No choice '${label}'`); })();
   const fieldLabel = (card: HTMLElement) => text(card.querySelector('label.field')?.firstChild as Element);
-  /** Picks a choice as a person does: the cursor lands on it, and it is ticked. */
-  async function pick(card: HTMLElement, label: string): Promise<void> {
-    const choice = choiceNamed(card, label);
-    choice.focus();
-    choice.click();
+  /**
+   * A mouse press on something in a card, as the browser does it: the press takes the focus off the box or choice
+   * holding it (to nothing, since words cannot hold it) before the click lands.
+   */
+  async function pressOn(target: HTMLElement): Promise<void> {
+    target.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    (document.activeElement as HTMLElement | null)?.blur();
+    target.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+    target.click();
     await idle();
   }
+  /** Picks a choice as a person does with the mouse: a press on the choice's words. */
+  const pick = (card: HTMLElement, label: string) => pressOn(choiceNamed(card, label).closest('label') as HTMLElement);
+  const sourceWords = async (store: Store) => (await store.listSources(PROJECT)).map(({ text: words }) => words);
   const answersTo = async (store: Store, id: TicketId, code: string) =>
     (await store.listAnswers(id)).filter(({ question }) => question === code).map(({ text: words }) => words);
 
@@ -2046,6 +2053,72 @@ describe("own-time answering: a question's answer options", () => {
     await pick(card, OPTIONS[2]);
 
     expect(await answersTo(store, id, code(1))).toEqual([OPTIONS[2]]);
+  });
+
+  it.each([
+    ['an answer under Something else being changed', 'Reasons first.', null, OPTIONS[2], `${OPTIONS[2]}\n\nReasons first.`],
+    ['an option being changed, with reasons typed', OPTIONS[0], 'Some reasons.', OPTIONS[2], `${OPTIONS[2]}\n\nSome reasons.`],
+    ['an unanswered question with reasons typed first', null, 'Reasons first.', OPTIONS[1], `${OPTIONS[1]}\n\nReasons first.`],
+  ])('records the option pressed with the mouse while the cursor is in the box, on %s', async (_case, recorded, typed, option, expected) => {
+    const { store, content, code, id, openIt } = await withOptions();
+    if (recorded !== null) await store.createAnswer(id, answerFrom(code(1), recorded));
+    await openIt();
+    const card = cardFor(content(), code(1));
+    if (recorded !== null) await click(card, 'Change this answer');
+    const box = answerField(content(), code(1)) as HTMLTextAreaElement;
+    box.focus();
+    if (typed !== null) typeInto(box, typed);
+
+    await pick(card, option);
+
+    expect(choiceNamed(card, option).checked).toBe(true);
+    expect(await answersTo(store, id, code(1))).toEqual([expected]);
+    expect(await sourceWords(store)).toEqual([expected]);
+    expect(shownField(content(), code(1))).not.toBeNull();
+  });
+
+  it('keeps the question open when the mouse presses its other words, and saves once the question is left', async () => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await openIt();
+    const card = cardFor(content(), code(1));
+    const box = answerField(content(), code(1)) as HTMLTextAreaElement;
+    box.focus();
+    typeInto(box, 'Only on weekdays.');
+
+    await pressOn(card.querySelector('.question') as HTMLElement);
+
+    expect(await store.listAnswers(id)).toEqual([]);
+    expect(document.activeElement).toBe(box);
+    answerField(content(), code(2))?.focus();
+    await idle();
+    expect(await answersTo(store, id, code(1))).toEqual(['Only on weekdays.']);
+  });
+
+  it('with the keyboard, moving through the options saves nothing; leaving the question records the last one once', async () => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await openIt();
+    const card = cardFor(content(), code(1));
+    // The arrow keys move the cursor to the next choice and tick it; Space ticks the one the cursor is on.
+    const keyTo = async (label: string) => {
+      const choice = choiceNamed(card, label);
+      choice.focus();
+      choice.checked = true;
+      choice.dispatchEvent(new Event('change', { bubbles: true }));
+      await idle();
+    };
+    await keyTo(OPTIONS[0]);
+    await keyTo(OPTIONS[1]);
+    await keyTo(OPTIONS[2]);
+    expect(await store.listAnswers(id)).toEqual([]);
+
+    const box = answerField(content(), code(1)) as HTMLTextAreaElement;
+    box.focus();
+    typeInto(box, 'The clinic decides.');
+    answerField(content(), code(2))?.focus();
+    await idle();
+
+    expect(await answersTo(store, id, code(1))).toEqual([`${OPTIONS[2]}\n\nThe clinic decides.`]);
+    expect(await sourceWords(store)).toEqual([`${OPTIONS[2]}\n\nThe clinic decides.`]);
   });
 
   it('shows option words from the ticket as plain text, never as markup', async () => {
