@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261228-142222-24a9",
+  "issue": 351,
+  "title": "When an agent cannot go on, the chat says why and offers one way forward",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 463,
+  "merged_at": "2026-12-28T15:14:24Z",
+  "merge_commit": "a32861dfa2a9655b07cadf119e52198c07c2644d",
+  "seam": "src/renderer/screens/chat-view/",
+  "story": "When a chat agent stops, runs out of Claude usage or cannot reach GitHub, its conversation stays readable and a red card at its end says why, what is saved, and offers one way forward: Start it again, Answer in a form, or Try again. The message box is off with its reason in words, and an interview agent's menu gains Answer in a form instead.",
+  "checks": [
+    {
+      "key": "chat-view/agent-stopped-start-again",
+      "criterion": "After the agent's process ends with an error the bubbles stay, the stopped card is the last item and the box is off; Start it again returns the agent to work in the same conversation",
+      "steps": "Start an interview agent with GRILLO_AGENT_RUNTIME=chat, exchange one message, end its Claude Code process from outside by its process id, read the chat, then press Start it again twice quickly",
+      "expected": "Bubbles kept; last item is a red card 'This agent stopped before it could finish.' with one button 'Start it again', an 'open Help' link and folded Technical details holding Claude Code's last lines and Copy; head 'Stopped'; box greyed with 'Start the agent again to write to it.'. After the press: one new process, 'You started the agent again.', head 'Needs you', box open and focused"
+    },
+    {
+      "key": "chat-view/usage-limit",
+      "criterion": "Usage used up shows the reset time in the card, the head and the box reason, 'later today' without one, Answer in a form only for an interview agent, and the card stays the only and last problem shown",
+      "steps": "Feed the chat agent a made-up Claude Code usage-limit event with a reset time, followed by an error turn end; then another without a reset time; press Answer in a form on the interview agent's card",
+      "expected": "Card 'Your own Claude subscription has no usage left until <local time>, so the agent cannot go on.' with no plan or price, last in the conversation with no red note under it, and the error turn's words inside its Technical details; head 'Paused · It can go on at <time>.'; box reason 'The agent can read new messages again at <time>.'; without a time all say 'later today' and a 'try writing to it now' link opens the box; Answer in a form opens the answering form on the agent's ticket"
+    },
+    {
+      "key": "chat-view/github-unreachable-try-again",
+      "criterion": "Try again while GitHub is out of reach keeps the card and says so; once GitHub answers the agent is asked once to repeat its last step",
+      "steps": "Make the agent's gh step fail with a connection error while gh cannot reach GitHub, press Try again, bring GitHub back, then press Try again twice quickly",
+      "expected": "Card 'Grillo cannot reach GitHub, where the project is kept, so the agent cannot read or save there now.' saying nothing written is lost, one button Try again, box off. First press: 'Grillo still cannot reach GitHub, so nothing was sent to the agent…'. After GitHub is back: exactly one message 'GitHub can be reached again. Please repeat your last step.' is sent, the card says so and loses its button, box open"
+    },
+    {
+      "key": "chat-view/answer-in-a-form-menu",
+      "criterion": "The interview agent's '⋯' menu has 'Answer in a form instead', which opens the answering form on its ticket; other agents do not have it",
+      "steps": "Open an interview agent's chat, open '⋯', press Answer in a form instead; open '⋯' on a non-interview agent",
+      "expected": "Interview menu: Show technical log, Answer in a form instead, Close agent…; the press opens the form on the agent's ticket; a non-interview agent's menu has no such item"
+    }
+  ],
+  "no_qa_reason": null
+}

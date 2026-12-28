@@ -1,0 +1,52 @@
+{
+  "run_id": "Grillo-20261228-142222-24a9",
+  "issue": 351,
+  "title": "When an agent cannot go on, the chat says why and offers one way forward",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-28T14:22:22Z",
+  "finished_at": "2026-12-28T15:14:31Z",
+  "outcome": "merged",
+  "pr": 463,
+  "summary": "When a chat agent stops, runs out of Claude usage or cannot reach GitHub, its conversation stays readable and a red card at its end says why, what is saved, and offers one way forward (Start it again, Answer in a form, or Try again); the message box is off with its reason in words; the GitHub sentence is now true for reads and saves.",
+  "agents": [
+    {
+      "name": "dev-351",
+      "model": "opus",
+      "tokens_total": 206714,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-351-r1",
+      "model": "opus",
+      "tokens_total": 214125,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-351-r2",
+      "model": "opus",
+      "tokens_total": 152832,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 2259,
+    "review_seconds": 779,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "agents-row chip",
+      "what": "A crashed agent's tab and a failed agent start show '✓ Finished' in the agents row while the chat now says 'Stopped'.",
+      "why": "A failed or crashed agent looks like finished work; deferred from issues #333, #350 and #351.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
