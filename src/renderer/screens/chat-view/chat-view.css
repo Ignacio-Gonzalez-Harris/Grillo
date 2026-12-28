@@ -6,10 +6,10 @@
  */
 /* An element the view hides stays hidden whatever display a class gives it (`.row` is flex). */
 .chat-view [hidden] { display: none; }
-.chat-view { display: grid; gap: var(--space-3); grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
+.chat-view { display: grid; gap: var(--space-3); grid-template-rows: minmax(var(--size-terminal-min), 1fr) auto; min-height: 0; }
 .chat-view .chat { display: grid; gap: var(--space-3); grid-template-rows: auto minmax(0, 1fr) auto auto; min-height: 0; }
 .chat-view .chat-head { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-.chat-view .chat-head > .fill { flex: 1; min-width: 0; }
+.chat-view .row > .fill, .chat-view .chat-head > .fill { flex: 1; min-width: 0; }
 .chat-view .strong { font-weight: var(--font-weight-strong); }
 .chat-view .msgs { display: grid; gap: var(--space-3); align-content: start; min-height: 0; overflow-y: auto; }
 .chat-view .bubble { justify-self: start; margin-right: var(--space-7); padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-glass-fill-strong); border: var(--border-width) solid var(--color-glass-border); box-shadow: 0 var(--border-width) var(--space-2) var(--color-glass-shadow); }
