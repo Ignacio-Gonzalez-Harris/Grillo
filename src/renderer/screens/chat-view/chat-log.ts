@@ -4,10 +4,15 @@
  *
  * The events come from Claude Code through main, so their shape is checked here: a message that cannot be read
  * becomes one `error` message, the one error path the chat view shows; an event that names no agent is dropped.
+ *
+ * Each message keeps the moment the window received it, the time its bubble shows (issue #349). The changes an agent
+ * reports (`src/shared/agent-changes.ts`) join its history in order with its messages, each change once.
  */
 import type { ChatMessage, ChatQuestionItem, PermissionReach } from '../../../shared/agent-chat';
+import type { AgentChange } from '../../../shared/agent-changes';
 import type { AgentId } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
+import { readableChanges } from '../agent-changes/words';
 
 /** The start of the error a message that cannot be read becomes. */
 export const UNREADABLE_MESSAGE = 'Grillo could not read a message from the agent';
@@ -15,8 +20,11 @@ export const UNREADABLE_MESSAGE = 'Grillo could not read a message from the agen
 export const MAX_RAW_LINES = 2000;
 
 export interface ChatLogListener {
-  message(message: ChatMessage): void;
+  /** One message, with the moment the window received it. */
+  message(message: ChatMessage, receivedAt: Date): void;
   raw(line: string): void;
+  /** The changes the agent reported that it had not reported before, oldest first, with when the window heard of them. */
+  changes?(changes: AgentChange[], receivedAt: Date): void;
 }
 
 export interface ChatLog {
@@ -28,12 +36,29 @@ export interface ChatLog {
   dispose(): void;
 }
 
+/** One thing in an agent's history, in the order the window received it. */
+type Entry =
+  | { message: ChatMessage; receivedAt: Date }
+  | { changes: AgentChange[]; receivedAt: Date };
+
 interface AgentHistory {
-  messages: ChatMessage[];
+  entries: Entry[];
   raw: string[];
   /** Ids of the questions and permissions shown, so one Claude Code repeats is shown, and answered, once. */
   requestIds: Set<string>;
+  /** How many times each change was reported so far, by its fields: a list announced again hands on only what is new. */
+  changeCounts: Map<string, number>;
   listeners: Set<ChatLogListener>;
+}
+
+/** A change by the fields the agent wrote; the undone mark is Grillo's, so undoing a change makes it no new one. */
+function changeKey({ kind, ticket, question, source, before, after, who, at }: AgentChange): string {
+  return JSON.stringify([kind, ticket, question, source, before, after, who, at]);
+}
+
+function handOn(entry: Entry, listener: ChatLogListener): void {
+  if ('message' in entry) listener.message(entry.message, entry.receivedAt);
+  else listener.changes?.(entry.changes, entry.receivedAt);
 }
 
 type Fields = Record<string, unknown>;
@@ -79,7 +104,16 @@ function checked(value: unknown): ChatMessage | string {
       break;
     case 'permission':
       if (isText(m['id']) && m['id'] !== '' && isText(m['toolName']) && isObject(m['input']) && isText(m['description'])) {
-        return { type: 'permission', id: m['id'], toolName: m['toolName'], input: m['input'], description: m['description'] };
+        const reach = m['reach'];
+        return {
+          type: 'permission',
+          id: m['id'],
+          toolName: m['toolName'],
+          input: m['input'],
+          description: m['description'],
+          // Grillo's own sorting of the step, when it is one of the three kinds: the chat view counts the step by it.
+          ...(isReach(reach) ? { reach } : {}),
+        };
       }
       break;
     case 'result':
@@ -130,16 +164,21 @@ function agentOf(payload: unknown): AgentId | undefined {
   return isText(id) && id !== '' ? id : undefined;
 }
 
-export function createChatLog(grillo: GrilloApi): ChatLog {
+export function createChatLog(grillo: GrilloApi, now: () => Date = () => new Date()): ChatLog {
   const histories = new Map<AgentId, AgentHistory>();
 
   function historyOf(agentId: AgentId): AgentHistory {
     let history = histories.get(agentId);
     if (!history) {
-      history = { messages: [], raw: [], requestIds: new Set(), listeners: new Set() };
+      history = { entries: [], raw: [], requestIds: new Set(), changeCounts: new Map(), listeners: new Set() };
       histories.set(agentId, history);
     }
     return history;
+  }
+
+  function add(history: AgentHistory, entry: Entry): void {
+    history.entries.push(entry);
+    history.listeners.forEach((listener) => handOn(entry, listener));
   }
 
   function addMessage(payload: unknown): void {
@@ -154,8 +193,26 @@ export function createChatLog(grillo: GrilloApi): ChatLog {
       if (history.requestIds.has(message.id)) return;
       history.requestIds.add(message.id);
     }
-    history.messages.push(message);
-    history.listeners.forEach((listener) => listener.message(message));
+    add(history, { message, receivedAt: now() });
+  }
+
+  /**
+   * An agent's list of changes, announced whole: only the rows not reported before join its history. A list for an
+   * agent the log has no history of is not a chat agent's (every chat agent starts with a message) and is dropped.
+   */
+  function addChanges(payload: unknown): void {
+    const agentId = agentOf(payload);
+    const history = agentId === undefined ? undefined : histories.get(agentId);
+    if (history === undefined) return;
+    const counted = new Map<string, number>();
+    const fresh = readableChanges((payload as Fields)['changes']).filter((change) => {
+      const key = changeKey(change);
+      const seen = (counted.get(key) ?? 0) + 1;
+      counted.set(key, seen);
+      return seen > (history.changeCounts.get(key) ?? 0);
+    });
+    counted.forEach((count, key) => history.changeCounts.set(key, Math.max(count, history.changeCounts.get(key) ?? 0)));
+    if (fresh.length > 0) add(history, { changes: fresh, receivedAt: now() });
   }
 
   function addRaw(payload: unknown): void {
@@ -178,6 +235,7 @@ export function createChatLog(grillo: GrilloApi): ChatLog {
   const stops: Unsubscribe[] = [
     grillo.on('agent-chat:message', addMessage),
     grillo.on('agent-chat:raw', addRaw),
+    grillo.on('agent-changes:changed', addChanges),
     grillo.on('agent-chat:exited', (payload: unknown) => {
       const agentId = agentOf(payload);
       if (agentId !== undefined) forget(agentId);
@@ -187,7 +245,7 @@ export function createChatLog(grillo: GrilloApi): ChatLog {
   return {
     follow(agentId, listener) {
       const history = historyOf(agentId);
-      history.messages.forEach((message) => listener.message(message));
+      history.entries.forEach((entry) => handOn(entry, listener));
       history.raw.forEach((line) => listener.raw(line));
       history.listeners.add(listener);
       return () => {

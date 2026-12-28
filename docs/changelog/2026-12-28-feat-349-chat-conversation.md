@@ -1,0 +1,1 @@
+The chat view reads like a conversation: times and day lines, one line for the agent's steps, formatted agent text shown safely, long pastes folded, a green note for a saved answer, and answers as a numbered single-choice list that sends once by mouse, number or Enter.
