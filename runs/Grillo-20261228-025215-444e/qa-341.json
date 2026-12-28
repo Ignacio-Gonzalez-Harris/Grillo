@@ -1,0 +1,50 @@
+{
+  "run_id": "Grillo-20261228-025215-444e",
+  "issue": 341,
+  "title": "The form offers each question's answer options as choices to tick, as the interview does",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 451,
+  "merged_at": "2026-12-28T04:57:54Z",
+  "merge_commit": "c9b5bb244f4bfd04300ea51e314a3601b1ff3253",
+  "seam": "src/renderer/screens/own-time/ (own-time form) and src/main/store/github/issues/ (question options comment)",
+  "story": "A question can now store up to four answer options and a one-line why, in a marked comment on its ticket. The own-time form offers them as choices to tick, plus Something else and an optional reasons box. While a mouse or finger press is under way, no question folds, saves or redraws; once the click lands, each question decides from where the cursor went. A press on the question's own words gives the cursor back to the control that had it. Only a click saves a pick at once; with the keyboard, the ticked option is saved once, when the question is left. The interview offers the same stored options, and the meeting agent hands them to the screen. Older tickets keep the plain box.",
+  "checks": [
+    {
+      "key": "options-shown",
+      "criterion": "A question with stored options shows its why line, one choice per option and Something else",
+      "steps": "Open a ticket whose questions have stored options in the own-time Form",
+      "expected": "A 'Why it matters: …' line, one radio card per option plus Something else, and the box labelled 'Add your reasons (optional)'"
+    },
+    {
+      "key": "click-with-box-focused",
+      "criterion": "A picked option is recorded as the answer text, with the reasons after it when given",
+      "steps": "Click in the box, type reasons, then click the words of an option's card (not the radio dot)",
+      "expected": "That option is ticked and the answer on record is the option's words, an empty line, then the reasons; one new source"
+    },
+    {
+      "key": "next-question-while-open",
+      "criterion": "Clicking an option of the next question while the card above is still open records it",
+      "steps": "Click an option of question 1 (its card stays open), then at once click an option of question 2, on its words and again on its dot",
+      "expected": "Question 2's option is ticked and recorded; question 1 folds only after the click"
+    },
+    {
+      "key": "cursor-back-to-box",
+      "criterion": "A press on the question's own words keeps the cursor where it was",
+      "steps": "Click an option, click in the reasons box and type, click the question's words, then type more",
+      "expected": "The cursor stays in the box and the new words follow the first ones"
+    },
+    {
+      "key": "touch-tap",
+      "criterion": "A finger tap on an option records it once, with any reasons already typed",
+      "steps": "On a touch screen, type reasons in an unanswered option question's box, then tap an option",
+      "expected": "One answer and one source: the option's words, an empty line, then the reasons"
+    },
+    {
+      "key": "keyboard-once",
+      "criterion": "With the keyboard, moving through the options writes nothing, also just after a press on the scrollbar; leaving the question saves once",
+      "steps": "Click an option, press the window's scrollbar, press the down arrow at once, then Tab out of the question",
+      "expected": "Nothing is saved by the arrow; one answer and one source are added after leaving"
+    }
+  ],
+  "no_qa_reason": null
+}

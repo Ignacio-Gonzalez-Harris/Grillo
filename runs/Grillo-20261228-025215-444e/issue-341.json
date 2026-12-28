@@ -1,0 +1,68 @@
+{
+  "run_id": "Grillo-20261228-025215-444e",
+  "issue": 341,
+  "title": "The form offers each question's answer options as choices to tick, as the interview does",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-28T02:52:15Z",
+  "finished_at": "2026-12-28T04:58:02Z",
+  "outcome": "merged",
+  "pr": 451,
+  "summary": "A question can store up to four answer options and a one-line why in a marked comment on its ticket; the own-time form offers them as choices to tick plus Something else and an optional reasons box; the interview and the meeting agent use the same stored options; older tickets keep the plain box. Mouse, touch and keyboard input each save exactly once.",
+  "agents": [
+    {
+      "name": "dev-341",
+      "model": "opus",
+      "tokens_total": 294086,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-341-r1",
+      "model": "opus",
+      "tokens_total": 201162,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-341-r2",
+      "model": "opus",
+      "tokens_total": 202487,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-341-r3",
+      "model": "opus",
+      "tokens_total": 228252,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-341-r4",
+      "model": "opus",
+      "tokens_total": 166857,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 4767,
+    "review_seconds": 2445,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 4,
+    "ci": 1
+  },
+  "friction": [
+    "Three review rounds went to focus-and-click races in the form: the suite's helpers clicked with element.click() or focused first, so only reviewers driving real mouse and touch input through the DevTools protocol found the lost and stray saves."
+  ],
+  "lessons_learned": [
+    "For any form that saves on blur, test with Chrome's real event order (pointerdown, focusout with no relatedTarget, pointerup, click; touch sends pointerup first) and drive the app with real input, not element.click()."
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "Tickets page, merging two tickets",
+      "what": "Merging moves the open questions as plain text, so a moved question loses its stored answer options and its why.",
+      "why": "The answerer of the merged ticket gets a plain box where the options were; the options are silently lost.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
