@@ -1912,3 +1912,181 @@ describe("own-time answering: sending a ticket that needs someone else, when the
     expect(buttonNamed(outcome(content()), 'Send to someone…')).toBeDefined();
   });
 });
+
+describe("own-time answering: a question's answer options", () => {
+  const WHY = 'a late cancellation leaves a slot nobody can fill.';
+  const OPTIONS = ['Yes, up to 2 hours before', 'Yes, at any time', 'No, only the clinic'];
+
+  /** The app with a second ticket in the pool: its first question offers options and a why, its second is plain. */
+  async function withOptions() {
+    const context = await app();
+    const created = await context.store.createTicket(PROJECT, {
+      ...ticketInput('Sample ticket with options'),
+      questions: [{ text: 'Sample question: can a patient cancel on the day?', why: WHY, options: OPTIONS }, 'Sample question: a plain one.'],
+    });
+    const code = (k: number) => `Q${created.id.number}.${k}`;
+    return { ...context, id: created.id, code, openIt: () => context.open({ project: PROJECT, ticket: String(created.id.number) }) };
+  }
+
+  const choicesIn = (card: HTMLElement) => [...card.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+  const choiceNamed = (card: HTMLElement, label: string) =>
+    choicesIn(card).find((choice) => text(choice.closest('label')) === label) ?? (() => { throw new Error(`No choice '${label}'`); })();
+  const fieldLabel = (card: HTMLElement) => text(card.querySelector('label.field')?.firstChild as Element);
+  /** Picks a choice as a person does: the cursor lands on it, and it is ticked. */
+  async function pick(card: HTMLElement, label: string): Promise<void> {
+    const choice = choiceNamed(card, label);
+    choice.focus();
+    choice.click();
+    await idle();
+  }
+  const answersTo = async (store: Store, id: TicketId, code: string) =>
+    (await store.listAnswers(id)).filter(({ question }) => question === code).map(({ text: words }) => words);
+
+  it('offers the options as choices with Something else and the reasons box, and the why; a question with none keeps the plain box', async () => {
+    const { content, code, openIt } = await withOptions();
+    await openIt();
+
+    const card = cardFor(content(), code(1));
+    expect(choicesIn(card).map((choice) => text(choice.closest('label')))).toEqual([...OPTIONS, 'Something else']);
+    expect(choicesIn(card).every((choice) => !choice.checked && choice.name === choicesIn(card)[0].name)).toBe(true);
+    expect(text(card.querySelector('legend.visually-hidden'))).toBe('Your answer to question 1');
+    expect(text(card.querySelector('.question + p.muted'))).toBe(`Why it matters: ${WHY}`);
+    expect(fieldLabel(card)).toBe('Add your reasons (optional)');
+    expect(text(card.querySelector('.save-status'))).toBe('Saved by itself when you pick an answer or leave the box.');
+    const plain = cardFor(content(), code(2));
+    expect(plain.querySelector('fieldset')).toBeNull();
+    expect(plain.textContent).not.toContain('Why it matters');
+    expect(fieldLabel(plain)).toBe('Your answer');
+    expect(text(content().querySelector('.answer-form > .hint'))).toContain('when you pick an option or leave its box');
+  });
+
+  it('records a picked option by itself as the answer, citing an own-time source with its words, and keeps the card open for reasons', async () => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await openIt();
+
+    await pick(cardFor(content(), code(1)), OPTIONS[1]);
+
+    expect(await answersTo(store, id, code(1))).toEqual([OPTIONS[1]]);
+    expect((await store.listSources(PROJECT)).map(({ kind, text: words, recordedBy }) => ({ kind, words, recordedBy }))).toEqual([
+      { kind: 'own-time-answer', words: OPTIONS[1], recordedBy: 'ada-example' },
+    ]);
+    expect(cardBadges(content())).toEqual(['Answered', 'To answer']);
+    expect(choiceNamed(cardFor(content(), code(1)), OPTIONS[1]).checked).toBe(true);
+    expect(shownField(content(), code(1))).not.toBeNull();
+  });
+
+  it('records the reasons after the picked option, one empty line between, in place of the answer without them', async () => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await openIt();
+    const card = cardFor(content(), code(1));
+    await pick(card, OPTIONS[0]);
+
+    await answer(content(), code(1), '  Later than that, the clinic does it.  ');
+
+    expect(await answersTo(store, id, code(1))).toEqual([`${OPTIONS[0]}\n\nLater than that, the clinic does it.`]);
+    expect(text(card.querySelector('.stack > p'))).toBe(`“${OPTIONS[0]}\n\nLater than that, the clinic does it.”`);
+  });
+
+  it('records what was typed under Something else, which puts the cursor in the box', async () => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await openIt();
+    const card = cardFor(content(), code(1));
+
+    await pick(card, 'Something else');
+    expect(document.activeElement).toBe(answerField(content(), code(1)));
+    expect(fieldLabel(card)).toBe('Your answer');
+    expect(await store.listAnswers(id)).toEqual([]);
+    await answer(content(), code(1), 'Only with a note from a doctor.');
+
+    expect(await answersTo(store, id, code(1))).toEqual(['Only with a note from a doctor.']);
+  });
+
+  it('takes words typed with nothing ticked as an answer of their own, under Something else', async () => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await openIt();
+
+    typeInto(answerField(content(), code(1)), 'Typed straight away.');
+    expect(choiceNamed(cardFor(content(), code(1)), 'Something else').checked).toBe(true);
+    expect(fieldLabel(cardFor(content(), code(1)))).toBe('Your answer');
+    await answer(content(), code(1), 'Typed straight away.');
+
+    expect(await answersTo(store, id, code(1))).toEqual(['Typed straight away.']);
+  });
+
+  it.each([
+    ['the option alone', OPTIONS[2], OPTIONS[2], ''],
+    ['the option with reasons after one empty line', `${OPTIONS[2]}\n\nThe clinic decides.`, OPTIONS[2], 'The clinic decides.'],
+    ['words no option opens', 'Only on weekdays.', 'Something else', 'Only on weekdays.'],
+    ['an option followed by a single line break', `${OPTIONS[2]}\nThe clinic decides.`, 'Something else', `${OPTIONS[2]}\nThe clinic decides.`],
+    ['an option that only opens a longer word', `${OPTIONS[1]}s`, 'Something else', `${OPTIONS[1]}s`],
+  ])('opens an answer with %s again with the right choice ticked, and leaving it unchanged writes nothing', async (_case, recorded, choice, box) => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await store.createAnswer(id, answerFrom(code(1), recorded));
+    await openIt();
+    const card = cardFor(content(), code(1));
+    const before = (await store.listAnswers(id)).map(({ id: answerId }) => answerId);
+
+    await click(card, 'Change this answer');
+
+    expect(choicesIn(card).filter((each) => each.checked).map((each) => text(each.closest('label')))).toEqual([choice]);
+    expect(answerField(content(), code(1))?.value).toBe(box);
+    answerField(content(), code(1))?.blur();
+    await idle();
+    expect((await store.listAnswers(id)).map(({ id: answerId }) => answerId)).toEqual(before);
+    expect(shownField(content(), code(1))).toBeNull();
+  });
+
+  it('changes an answer by picking another option: the new one is recorded, then the old one deleted', async () => {
+    const { store, content, code, id, openIt } = await withOptions();
+    await store.createAnswer(id, answerFrom(code(1), OPTIONS[0]));
+    await openIt();
+    const card = cardFor(content(), code(1));
+    await click(card, 'Change this answer');
+
+    await pick(card, OPTIONS[2]);
+
+    expect(await answersTo(store, id, code(1))).toEqual([OPTIONS[2]]);
+  });
+
+  it('shows option words from the ticket as plain text, never as markup', async () => {
+    const { store, content, open } = await app();
+    const hostile = ['<img src=x onerror="window.hacked=1">', '<b>bold</b> & "quoted"'];
+    const created = await store.createTicket(PROJECT, { ...ticketInput('Sample ticket with markup'), questions: [{ text: 'Sample question?', why: '<i>why</i>', options: hostile }] });
+
+    await open({ project: PROJECT, ticket: String(created.id.number) });
+
+    const card = cardFor(content(), `Q${created.id.number}.1`);
+    expect(choicesIn(card).map((choice) => text(choice.closest('label')))).toEqual([...hostile, 'Something else']);
+    expect(text(card.querySelector('.question + p.muted'))).toBe('Why it matters: <i>why</i>');
+    expect(card.querySelector('img, b, i')).toBeNull();
+  });
+
+  it('keeps the picked option and the reasons when the save fails, on this laptop too, and Try again records them once', async () => {
+    const { store, settings, content, code, id, openIt } = await withOptions();
+    await openIt();
+    const card = cardFor(content(), code(1));
+    vi.spyOn(store, 'createAnswer').mockRejectedValueOnce(new StoreError('backend', OFFLINE_GH));
+
+    await pick(card, OPTIONS[0]);
+
+    expect(text(card.querySelector('.save-status'))).toBe('Not saved · kept on this laptop');
+    expect(choiceNamed(card, OPTIONS[0]).checked).toBe(true);
+    expect(unsavedOnLaptop(settings)).toEqual({ [PROJECT]: { [String(id.number)]: { [code(1)]: OPTIONS[0] } } });
+    await click(card, 'Try again');
+    expect(await answersTo(store, id, code(1))).toEqual([OPTIONS[0]]);
+    expect((await store.listSources(PROJECT)).map(({ text: words }) => words)).toEqual([OPTIONS[0]]);
+    expect(choiceNamed(card, OPTIONS[0]).checked).toBe(true);
+  });
+
+  it('brings back a picked option with its reasons that were kept on this laptop, ready to save', async () => {
+    const { settings, content, code, id, openIt } = await withOptions();
+    settings.set('unsavedAnswers', { [PROJECT]: { [String(id.number)]: { [code(1)]: `${OPTIONS[1]}\n\nKept words.` } } });
+
+    await openIt();
+
+    const card = cardFor(content(), code(1));
+    expect(choiceNamed(card, OPTIONS[1]).checked).toBe(true);
+    expect(answerField(content(), code(1))?.value).toBe('Kept words.');
+    expect(text(card.querySelector('.save-status'))).toBe('Not saved yet · kept on this laptop. It saves when you leave the box.');
+  });
+});

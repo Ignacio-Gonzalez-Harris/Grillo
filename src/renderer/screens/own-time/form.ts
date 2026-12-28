@@ -11,13 +11,13 @@
 import type { Store } from '../../../main/store/store';
 import type { Answer, Member, QuestionNote, TicketId } from '../../../main/store/types';
 import type { GrilloApi } from '../../../shared/ipc';
-import { badge, button, element, errorCard } from '../../theme/components';
+import { badge, button, element, errorCard, radioCards } from '../../theme/components';
 import { copyButton } from '../../theme/copy-button';
 import { popoverHost } from '../../theme/overlays';
 import { sameLogin } from '../tickets/tickets-data';
 import { noteLine, recordedLine } from './page';
 import { saveFailureWords } from './save-failure';
-import { readNote, readTicketView, saveAnswer, saveAnswerAgain, type TicketView } from './ticket';
+import { answerWithOption, readNote, readTicketView, saveAnswer, saveAnswerAgain, splitAnswer, type TicketView } from './ticket';
 import { keepUnsavedAnswer } from './unsaved-answers';
 import { messageOf, note as noteBand } from './view';
 
@@ -26,6 +26,16 @@ export const KEEP_AFTER_MS = 300;
 
 const FORM_HINT =
   'There is no Save button: each answer is saved by itself when you leave its box. Ctrl+Enter saves and goes to the next question that is still to answer.';
+/** The hint when a question offers answer options: picking one saves too. */
+const FORM_HINT_WITH_OPTIONS =
+  'There is no Save button: each answer is saved by itself when you pick an option or leave its box. Ctrl+Enter saves and goes to the next question that is still to answer.';
+
+const ANSWER_LABEL = 'Your answer';
+/** The box under a picked option holds the reasons that follow it in the answer. */
+const REASONS_LABEL = 'Add your reasons (optional)';
+const SOMETHING_ELSE = 'Something else';
+/** The value of the "Something else" choice; an option's value is its place among the options. */
+const ELSE_VALUE = 'else';
 
 const CANT_ANSWER = 'I can’t answer this';
 const NEEDS = 'Needs someone else';
@@ -104,6 +114,14 @@ interface Question {
   keepTimer: ReturnType<typeof setTimeout> | undefined;
   /** The can't-answer note on the open question; null when it has none. */
   note: QuestionNote | null;
+  /** The answers the ticket offers for this question; empty when it offers none, and the box alone takes the answer. */
+  options: string[];
+  /** One radio button per option, then "Something else"; empty when the question offers no options. */
+  choices: HTMLInputElement[];
+  /** The options and "Something else"; null when the question offers no options. */
+  choiceGroup: HTMLFieldSetElement | null;
+  /** The words above the box: "Your answer", or "Add your reasons (optional)" under a picked option. */
+  fieldWords: Text;
   /** The note field is open: "I can't answer this" or "Change the note" was pressed. */
   noteOpen: boolean;
   /** The newest read of the store that already knows the last change of the note; older reads do not undo it. */
@@ -143,6 +161,21 @@ function describedBy(control: HTMLElement, note: HTMLElement, id: string): void 
   control.setAttribute('aria-describedby', id);
 }
 
+/**
+ * The question's answer options as radio buttons, then "Something else" (prototype state form); null when it offers
+ * none. Option words come from the ticket, so they are shown as plain text, never as markup.
+ */
+function choicesFor(options: readonly string[], index: number): { root: HTMLFieldSetElement; inputs: HTMLInputElement[] } | null {
+  if (options.length === 0) return null;
+  const picker = radioCards({
+    legend: `Your answer to question ${index}`,
+    name: `own-time-choice-${index}`,
+    choices: [...options.map((option, place) => ({ value: String(place), title: option })), { value: ELSE_VALUE, title: SOMETHING_ELSE }],
+  });
+  picker.root.querySelector('legend')?.classList.add('visually-hidden');
+  return picker;
+}
+
 export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<string, string>, deps: AnswerFormDeps): AnswerForm {
   const { store, grillo, now } = deps;
   const id = initial.ticket.id;
@@ -166,12 +199,25 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
     const statusRow = element('div', ['row'], [status, element('span', ['spacer']), cantAnswer, cancel]);
     const meta = element('p', ['q-meta']);
     const onRecord = element('div', ['stack']);
-    const field = element('label', ['field'], ['Your answer', box]);
+    const fieldWords = document.createTextNode(ANSWER_LABEL);
+    const field = element('label', ['field'], [fieldWords, box]);
     const noteBox = element('textarea', []);
     noteBox.rows = 2;
     const noteArea = element('div', []);
     const problem = element('div', []);
-    const card = element('div', ['question-card'], [meta, element('p', ['question'], [question.text]), onRecord, field, statusRow, noteArea, problem]);
+    const picker = choicesFor(question.options, position + 1);
+    const why = question.why === null ? [] : [element('p', ['muted'], [`Why it matters: ${question.why}`])];
+    const card = element('div', ['question-card'], [
+      meta,
+      element('p', ['question'], [question.text]),
+      ...why,
+      onRecord,
+      ...(picker === null ? [] : [picker.root]),
+      field,
+      statusRow,
+      noteArea,
+      problem,
+    ]);
     card.dataset['question'] = question.code;
     describedBy(box, status, `own-time-save-${position + 1}`);
     noteBox.setAttribute('aria-describedby', `own-time-note-hint-${position + 1}`);
@@ -192,6 +238,10 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
       kept: false,
       keepTimer: undefined,
       note: question.note,
+      options: question.options,
+      choices: picker?.inputs ?? [],
+      choiceGroup: picker?.root ?? null,
+      fieldWords,
       noteOpen: false,
       noteKnownAt: 0,
       noteBusy: false,
@@ -212,7 +262,33 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
     };
   });
 
-  const words = (q: Question): string => q.box.value.trim();
+  const ticked = (q: Question): HTMLInputElement | undefined => q.choices.find((choice) => choice.checked);
+  /** The option ticked; null when "Something else" is, or nothing. */
+  const pickedOption = (q: Question): string | null => {
+    const choice = ticked(q);
+    return choice === undefined || choice.value === ELSE_VALUE ? null : q.options[Number(choice.value)];
+  };
+  /** The answer as it stands: the box alone, or the option ticked with the box as its reasons. */
+  const answerText = (q: Question): string => {
+    const option = pickedOption(q);
+    return option === null ? q.box.value : answerWithOption(option, q.box.value);
+  };
+  const words = (q: Question): string => answerText(q).trim();
+  /** The cursor is in the question's box or on one of its choices. */
+  const answering = (q: Question, target: EventTarget | null = document.activeElement): boolean =>
+    target === q.box || q.choices.includes(target as HTMLInputElement);
+
+  /** Puts an answer into the question's controls: its option ticked and the rest as reasons, or all of it in the box. */
+  function showAnswer(q: Question, text: string): void {
+    if (q.options.length === 0) {
+      q.box.value = text;
+      return;
+    }
+    const { option, rest } = splitAnswer(text, q.options);
+    const value = option !== null ? String(q.options.indexOf(option)) : rest === '' ? null : ELSE_VALUE;
+    for (const choice of q.choices) choice.checked = choice.value === value;
+    q.box.value = rest;
+  }
   const recordedWords = (q: Question): string => q.recorded?.text.trim() ?? '';
   /** The box holds words that are not on record yet. */
   const changed = (q: Question): boolean => words(q) !== '' && words(q) !== recordedWords(q);
@@ -247,7 +323,10 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
 
   const root = element('div', ['split'], [
     element('div', ['card', 'stack'], [listHeading, list, footer]),
-    element('div', ['answer-form'], [element('p', ['hint'], [FORM_HINT]), ...questions.map((q) => q.card)]),
+    element('div', ['answer-form'], [
+      element('p', ['hint'], [questions.some((q) => q.options.length > 0) ? FORM_HINT_WITH_OPTIONS : FORM_HINT]),
+      ...questions.map((q) => q.card),
+    ]),
   ]);
 
   // ---------- Drawing: only words, classes and states change; the elements stay ----------
@@ -284,12 +363,13 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
   }
 
   function statusOf(q: Question): { text: string; tone?: 'ok' | 'err'; working?: boolean } {
+    const savesWhen = q.options.length > 0 ? 'Saved by itself when you pick an answer or leave the box.' : 'Saved by itself when you leave the box.';
     if (q.saving !== null) return { text: 'Saving…', working: true };
     if (q.failure !== null) return { text: q.kept ? 'Not saved · kept on this laptop' : 'Not saved', tone: 'err' };
     if (q.answered && q.changing) return { text: 'The new answer replaces the one on record when you leave the box.' };
-    if (changed(q)) return { text: q.kept ? 'Not saved yet · kept on this laptop. It saves when you leave the box.' : 'Saved by itself when you leave the box.' };
+    if (changed(q)) return { text: q.kept ? 'Not saved yet · kept on this laptop. It saves when you leave the box.' : savesWhen };
     if (q.answered && q.savedAt !== null) return { text: `Saved ${clock(q.savedAt)}`, tone: 'ok' };
-    return { text: 'Saved by itself when you leave the box.' };
+    return { text: savesWhen };
   }
 
   function drawCard(q: Question): void {
@@ -310,6 +390,9 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
     });
     q.field.hidden = !shown;
     q.box.readOnly = blocked;
+    if (q.choiceGroup !== null) q.choiceGroup.hidden = !shown;
+    for (const choice of q.choices) choice.disabled = blocked;
+    q.fieldWords.data = q.options.length > 0 && ticked(q)?.value !== ELSE_VALUE ? REASONS_LABEL : ANSWER_LABEL;
     if (q.failure !== null) q.box.setAttribute('aria-invalid', 'true');
     else q.box.removeAttribute('aria-invalid');
     const { text, tone, working } = statusOf(q);
@@ -452,7 +535,7 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
   async function keepNow(q: Question): Promise<void> {
     clearTimeout(q.keepTimer);
     q.keepTimer = undefined;
-    const text = changed(q) ? q.box.value : null;
+    const text = changed(q) ? answerText(q) : null;
     try {
       await keepUnsavedAnswer(grillo, id, q.code, text);
       q.kept = text !== null;
@@ -486,7 +569,7 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
   }
 
   async function saveOnce(q: Question): Promise<void> {
-    const text = q.box.value;
+    const text = answerText(q);
     q.failure = null;
     draw();
     try {
@@ -515,8 +598,9 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
       console.warn('Grillo saved an answer but could not read the ticket back.', error);
       stale = true;
     }
-    // Words typed while it saved, or a box the person came back to, stay open; any other box folds to its answer.
-    q.changing = changed(q) || document.activeElement === q.box;
+    // Words typed while it saved, a box the person came back to, or an option just picked (its reasons may follow)
+    // stay open; any other box folds to its answer.
+    q.changing = changed(q) || answering(q);
     q.replaced = q.changing ? q.recorded?.id || null : null;
     await keepNow(q);
   }
@@ -577,17 +661,31 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
     if (q.changing) {
       q.changing = false;
       q.replaced = null;
-      if (q.recorded !== null) q.box.value = q.recorded.text;
+      if (q.recorded !== null) showAnswer(q, q.recorded.text);
     }
     draw();
     void keepNow(q);
+  }
+
+  /** Picking an option saves the answer by itself, as leaving the box does; "Something else" puts the cursor in the box. */
+  function pick(q: Question, choice: HTMLInputElement): void {
+    if (disposed || blocked) return;
+    keepSoon(q);
+    if (choice.value === ELSE_VALUE) {
+      draw();
+      q.box.focus();
+    } else if (changed(q)) {
+      void save(q);
+    } else {
+      draw();
+    }
   }
 
   function startChange(q: Question): void {
     if (blocked) return;
     q.changing = true;
     q.replaced = q.recorded?.id || null;
-    if (!changed(q)) q.box.value = q.recorded?.text ?? '';
+    if (!changed(q)) showAnswer(q, q.recorded?.text ?? '');
     draw();
     q.box.focus();
   }
@@ -597,7 +695,7 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
     q.changing = false;
     q.replaced = null;
     q.failure = null;
-    q.box.value = q.recorded?.text ?? '';
+    showAnswer(q, q.recorded?.text ?? '');
     void keepNow(q);
   }
 
@@ -671,7 +769,7 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
 
   for (const q of questions) {
     const kept = unsaved.get(q.code);
-    q.box.value = kept ?? (q.answered ? (q.recorded?.text ?? '') : '');
+    showAnswer(q, kept ?? (q.answered ? (q.recorded?.text ?? '') : ''));
     if (kept !== undefined && changed(q)) {
       q.kept = true;
       // An earlier save of these words may have stopped part-way: read the store before writing them.
@@ -685,14 +783,22 @@ export function createAnswerForm(initial: TicketView, unsaved: ReadonlyMap<strin
       void keepNow(q);
     }
     q.box.addEventListener('input', () => {
+      // Words typed with no choice ticked are the answer itself, as under "Something else".
+      if (q.choices.length > 0 && ticked(q) === undefined) q.choices[q.choices.length - 1].checked = true;
       keepSoon(q);
       draw();
     });
     q.box.addEventListener('blur', (event: FocusEvent) => {
-      // Cancel the change is pressed from the box: leaving for it is no reason to save.
-      if (event.relatedTarget === q.cancel) return;
+      // Cancel the change is pressed from the box, or one of its choices is picked: leaving for it is no reason to save.
+      if (event.relatedTarget === q.cancel || answering(q, event.relatedTarget)) return;
       leave(q);
     });
+    for (const choice of q.choices) {
+      choice.addEventListener('change', () => pick(q, choice));
+      choice.addEventListener('blur', (event: FocusEvent) => {
+        if (event.relatedTarget !== q.cancel && !answering(q, event.relatedTarget)) leave(q);
+      });
+    }
     q.box.addEventListener('keydown', (event: KeyboardEvent) => {
       if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
       event.preventDefault();

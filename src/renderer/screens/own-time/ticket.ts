@@ -7,6 +7,7 @@
  */
 import type { Answer, Member, ProjectId, QuestionNote, Source, Ticket, TicketId } from '../../../main/store/types';
 import type { NewDecision, Store } from '../../../main/store/store';
+import { MAX_ANSWER_OPTIONS } from '../../../shared/session';
 import { StoreError } from '../../../shared/store';
 
 /** One question as the screen shows it: its saved answer, when it has one. */
@@ -18,6 +19,10 @@ export interface QuestionView {
   answer: Answer | null;
   /** The can't-answer note on an open question; null when it has none, or when the note cannot be read. */
   note: QuestionNote | null;
+  /** Why this question matters, as the ticket stores it; null when it stores none. */
+  why: string | null;
+  /** The answers offered for it, as plain text, each once, at most `MAX_ANSWER_OPTIONS`; empty when it has none. */
+  options: string[];
 }
 
 export interface TicketView {
@@ -95,8 +100,53 @@ function questionViews(ticket: Ticket, answers: unknown): QuestionView[] {
   });
   return firstOfEachCode.map((question) => {
     const { code, text, answered } = question;
-    return { code, text, answered, answer: answered ? (latest.get(code) ?? null) : null, note: answered ? null : readNote(question.note) };
+    return {
+      code,
+      text,
+      answered,
+      answer: answered ? (latest.get(code) ?? null) : null,
+      note: answered ? null : readNote(question.note),
+      why: readWhy(question.why),
+      options: readOptions(question.options),
+    };
   });
+}
+
+const isOneLine = (text: string): boolean => !/[\r\n]/.test(text);
+
+/** A question's why when it is one line of words; anything else is left out, as a question with none. */
+function readWhy(why: unknown): string | null {
+  return isText(why) && why.trim() !== '' && isOneLine(why) ? why.trim() : null;
+}
+
+/** A question's answer options: the ones that are one line of words, each once, no more than a question may have. */
+function readOptions(options: unknown): string[] {
+  if (!Array.isArray(options)) return [];
+  const readable = options.filter((option): option is string => isText(option) && option.trim() !== '' && isOneLine(option)).map((option) => option.trim());
+  return [...new Set(readable)].slice(0, MAX_ANSWER_OPTIONS);
+}
+
+/** Between a picked option and the reasons after it, in the answer recorded. */
+const REASONS_BREAK = '\n\n';
+
+/** The answer a picked option records: the option's words, then the reasons after one empty line when there are any. */
+export function answerWithOption(option: string, reasons: string): string {
+  const words = reasons.trim();
+  return words === '' ? option : `${option}${REASONS_BREAK}${words}`;
+}
+
+/**
+ * The option an answer opens with and the reasons after it, read back exactly as `answerWithOption` writes them; an
+ * answer no option opens that way has no option, and all of it is the answer typed under "Something else".
+ */
+export function splitAnswer(text: string, options: readonly string[]): { option: string | null; rest: string } {
+  const words = text.trim();
+  const option = options.find((candidate) => words === candidate || words.startsWith(`${candidate}${REASONS_BREAK}`));
+  if (option !== undefined) {
+    const rest = words.slice(option.length).trim();
+    if (answerWithOption(option, rest) === words) return { option, rest };
+  }
+  return { option: null, rest: words };
 }
 
 /** A question's note when every part of it can be read: a note is only ever a hint, so one that cannot is left out. */
