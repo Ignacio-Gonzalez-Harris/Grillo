@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261228-074320-92e7",
+  "issue": 332,
+  "title": "See what is left: this ticket's questions, what is up next, a safe way to switch ticket",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-28T07:43:20Z",
+  "finished_at": "2026-12-28T08:39:12Z",
+  "outcome": "merged",
+  "pr": 455,
+  "summary": "The running meeting shows what is left beside the question: this ticket's questions (Answered with 'Change this answer', Now, Skipped, To answer), 'Up next' with the next three tickets the agent would pick, and today's counts; 'Switch ticket…' is now a list in two groups where picking a row changes nothing until 'Switch to this ticket' is pressed; Tab in every dialog passes over folded groups.",
+  "agents": [
+    {
+      "name": "dev-332",
+      "model": "opus",
+      "tokens_total": 183581,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-332-r1",
+      "model": "opus",
+      "tokens_total": 218888,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-332-r2",
+      "model": "opus",
+      "tokens_total": 187114,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 2273,
+    "review_seconds": 998,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}

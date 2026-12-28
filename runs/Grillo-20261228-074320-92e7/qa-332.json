@@ -1,0 +1,50 @@
+{
+  "run_id": "Grillo-20261228-074320-92e7",
+  "issue": 332,
+  "title": "See what is left: this ticket's questions, what is up next, a safe way to switch ticket",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 455,
+  "merged_at": "2026-12-28T08:39:05Z",
+  "merge_commit": "8f046f6fa505a97d042601e297c4860ae76cacd1",
+  "seam": "src/renderer/screens/meeting/tickets/",
+  "story": "The running meeting now shows what is left in a column beside the question: this ticket's questions (Answered with the answer and 'Change this answer', Now, Skipped, To answer), 'Up next' with the next three tickets the agent would pick, and today's counts. 'Switch ticket…' used to be a dropdown, where the first arrow key switched at once. It now opens a list in two groups, 'Fit the people here' and 'Other open tickets', and each row says why the agent would pass it over. Picking a row only picks it; nothing changes until 'Switch to this ticket' is pressed. In every dialog, Tab now passes over the rows of a folded group instead of getting stuck on its heading.",
+  "checks": [
+    {
+      "key": "meeting-tickets/questions-list",
+      "criterion": "The questions list marks the question at hand as Now and follows each answer recorded and each question skipped",
+      "steps": "Start Grillo with a made-up project whose ticket has three questions on your subject; start a meeting with only you present and begin without recording; answer the first question by pressing one of its answers; skip the second",
+      "expected": "'Questions of this ticket · 1 of 3 answered' shows row 1 Answered, row 2 Skipped, row 3 Now, and 'Today: 1 answered · 1 skipped'"
+    },
+    {
+      "key": "meeting-tickets/change-answer",
+      "criterion": "'Change this answer' saves through the store and the row shows the new text",
+      "steps": "In a running meeting with one answered question, unfold its row in 'Questions of this ticket', press 'Change this answer', replace the text with 'Both, until two hours before', go to the Tickets page and back, press 'Save the answer'",
+      "expected": "The typed words are still there after the page change; after saving, the row shows “Both, until two hours before” and the ticket's answer has the new text"
+    },
+    {
+      "key": "meeting-tickets/up-next",
+      "criterion": "Up next lists the tickets the agent would pick, in the same order, leaving out tickets this meeting left",
+      "steps": "In a running meeting with five open tickets on your subject, look at 'Up next'; skip the ticket in hand so that the agent leaves it and takes the next one",
+      "expected": "'Ticket 1 of 5 for the people here' with the next three tickets by lowest number and 'and 1 more'; after the leave, the left ticket is no longer in Up next and the count moves on"
+    },
+    {
+      "key": "meeting-tickets/switch-list-keys",
+      "criterion": "Picking a row in the switch list changes nothing until 'Switch to this ticket'; arrow keys never switch; Tab reaches the buttons",
+      "steps": "In a running meeting press 'Switch ticket…'; press the Down arrow three times, then Enter and Space; press Tab until the focus reaches 'Cancel' and 'Switch to this ticket'; press Escape; open it again, pick a row and press 'Switch to this ticket'",
+      "expected": "The arrows, Enter and Tab only move the pick or the focus and nothing is sent to the agent; Tab goes past the folded 'Other open tickets' heading to Cancel, then 'Switch to this ticket'; Escape closes the list; only the button press switches, and the agent receives one 'jump <number>'"
+    },
+    {
+      "key": "meeting-tickets/switch-list-other-group",
+      "criterion": "A waiting ticket, or one whose subject nobody here has, sits in the second group with its reason and can still be switched to",
+      "steps": "With a ticket that waits for another open ticket and a ticket on a subject nobody present has, open 'Switch ticket…' and unfold 'Other open tickets'",
+      "expected": "Rows read 'Waits for “<other ticket title>”' and 'nobody here has this subject'; picking one and pressing 'Switch to this ticket' switches to it"
+    },
+    {
+      "key": "meeting-tickets/no-switch-while-writing",
+      "criterion": "No switch is offered while an answer is being written",
+      "steps": "In a running meeting press one of the question's answers and, before it is recorded, look at 'Switch ticket…' and Up next",
+      "expected": "'Switch ticket…', every 'Switch to this ticket' and 'and N more' are off until the answer is recorded"
+    }
+  ],
+  "no_qa_reason": null
+}
