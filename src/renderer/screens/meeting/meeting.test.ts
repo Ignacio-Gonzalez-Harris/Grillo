@@ -45,6 +45,7 @@ import {
   WHOLE_TITLE,
 } from './live/heard-panel';
 import { NO_SPEECH, NO_SPEECH_AFTER_MS, TEST_SOUND } from './live/live-meeting';
+import { SWITCH_TO } from './tickets/what-is-left';
 import { meetingAgentPanel } from './live/meeting-agent-panel';
 import { START_RECORDING as BAR_START_RECORDING, END_MEETING, MORE, PAUSE, PUBLIC_PILL, RESUME, SHOW_WHOLE_SO_FAR } from './live/meeting-bar';
 import { agentTitle } from '../../../shared/agents';
@@ -412,6 +413,12 @@ const heardShown = () => [...heardCard().querySelectorAll('.heard-lines > li')].
 const answerRow = () => livePage().querySelector<HTMLElement>('.question-card') as HTMLElement;
 const atHandLine = () => answerRow().querySelector<HTMLElement>('.question-at-hand') as HTMLElement;
 const agentsCard = () => cardNamed(livePage(), AGENTS_TITLE);
+/** The switch list over the page (issue #332), and its rows: the ticket's title and the line under it. */
+const switchBox = () => document.querySelector<HTMLElement>('.switch-list') as HTMLElement;
+const switchChoices = () =>
+  [...switchBox().querySelectorAll<HTMLLabelElement>('label.choice')].map((row) => ({ title: text(row.querySelector('strong')), words: text(row.querySelector('.muted')) }));
+const switchChoice = (title: string) =>
+  [...switchBox().querySelectorAll<HTMLLabelElement>('label.choice')].find((row) => text(row.querySelector('strong')) === title)?.querySelector('input') as HTMLInputElement;
 const agentRows = () => [...agentsCard().querySelectorAll('li')];
 /** Each row of the agents card: the agent's name (with "New" when it is one), then whether it hears the meeting. */
 const agentRowWords = () => agentRows().map((row) => text(row).replace(OPEN_PAGE, ''));
@@ -1390,7 +1397,7 @@ describe("meeting screen: each meeting agent's tab names its ticket", () => {
     expect(text(atHandLine().querySelector('.question-count'))).toBe('question 2 of 3');
     // The ticket comes first on the question card (issue #331), with Skip apart on its line and the main button below.
     expect(answerRow().firstElementChild?.contains(atHandLine())).toBe(true);
-    expect([...(atHandLine().parentElement as HTMLElement).querySelectorAll('button')].map(text)).toEqual([SKIP_QUESTION]);
+    expect([...(atHandLine().parentElement as HTMLElement).querySelectorAll('button')].map(text)).toEqual([SKIP_QUESTION, SWITCH_TICKET]);
     expect(buttonNamed(answerRow(), RECORD_ANSWER).classList.contains('record-btn')).toBe(true);
 
     // The agent moves on and has not said which question yet: the row names the ticket and no count.
@@ -1527,14 +1534,16 @@ describe('meeting screen: the page calls the session', () => {
     pty.written.length = 0;
 
     await click(buttonNamed(answerRow(), SKIP_QUESTION));
-    const jump = answerRow().querySelector<HTMLSelectElement>('select[aria-label="Switch ticket"]') as HTMLSelectElement;
-    expect([...jump.options].map(text)).toEqual([SWITCH_TICKET, 'Sample ticket 1', 'Sample ticket 5']);
-    jump.value = String(five.id.number);
-    jump.dispatchEvent(new Event('change'));
-    await settle();
+    await click(buttonNamed(answerRow(), SWITCH_TICKET));
+    expect(switchChoices().map(({ title }) => title)).toEqual(['Sample ticket 1', 'Sample ticket 5']);
+    // Picking a row only picks it: nothing is typed until "Switch to this ticket" is pressed.
+    await flip(switchChoice('Sample ticket 5'), true);
+    expect(pty.written).toEqual(['skip', ENTER]);
+
+    await click(buttonNamed(switchBox(), SWITCH_TO));
 
     expect(pty.written).toEqual(['skip', ENTER, `jump ${five.id.number}`, ENTER]);
-    expect(jump.value).toBe('');
+    expect(document.querySelector('.switch-list')).toBeNull();
   });
 
   it('types a pasted transcript with "use it" on its own last line', async () => {

@@ -109,7 +109,23 @@
 .meeting-page .agent-fold .msgbox { display: flex; gap: var(--space-2); align-items: flex-end; }
 .meeting-page .agent-fold .msgbox textarea { flex: 1; min-width: 0; min-height: var(--size-control-height); max-height: calc(var(--size-textarea-min) * 2); resize: none; field-sizing: content; }
 
+/* What is left, beside the question: the question first in the reading order, the side column drawn on its left. */
+.meeting-page .split { display: grid; grid-template-columns: var(--size-side-column) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+.meeting-page .split > .meet-main, .meeting-page .split > .meet-side { display: grid; gap: var(--space-4); min-width: 0; }
+.meeting-page .split > .meet-side { order: -1; }
+.meeting-page .meet-side .rows > li { padding: var(--space-2) 0; }
+/* In the narrow side column a row's button goes under its text. */
+.meeting-page .meet-side .stacked > li > .grow { flex-basis: 100%; }
+.meeting-page .meet-side .rows details { flex: 1; min-width: 0; }
+.meeting-page .meet-side .rows summary { cursor: pointer; font-weight: var(--font-weight-regular); }
+.meeting-page .meet-side .rows details[open] { display: grid; gap: var(--space-2); justify-items: start; }
+/* The switch list opens over the page: its folded second group. */
+.switch-list .switch-other > summary { cursor: pointer; font-weight: var(--font-weight-strong); }
+.switch-list .switch-other[open] { display: grid; gap: var(--space-2); }
+
 /* ---------- Phone width (breakpoint-narrow in tokens.css) ---------- */
 @media (max-width: 760px) {
   .meeting-page .rows .grow { flex-basis: 100%; }
+  .meeting-page .split { grid-template-columns: minmax(0, 1fr); }
+  .meeting-page .split > .meet-side { order: 0; }
 }

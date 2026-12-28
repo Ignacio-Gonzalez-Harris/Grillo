@@ -403,6 +403,7 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
       tickets: loaded.view.tickets.filter((ticket) => ticket.state === 'open'),
       meetings: loaded.meetings,
       isPublic: loaded.isPublic,
+      me: loaded.view.member.login,
       tabs,
     });
     if (root.firstElementChild !== live.el || root.childElementCount !== 1) root.replaceChildren(live.el);

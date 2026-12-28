@@ -99,6 +99,11 @@ export interface MeetingController {
    */
   livePage(meetingId: string): LivePageMemory;
   /**
+   * What the running meeting got through so far, kept with the meeting: the questions its agents said they answered
+   * or skipped, the tickets they held, and the tickets it left. Another meeting starts from nothing.
+   */
+  progress(meetingId: string): MeetingProgress;
+  /**
    * A meeting agent's terminal as the Meeting page shows it, folded: kept for as long as the agent runs, so the page
    * shows what the agent wrote before it was opened. Undefined for any other agent.
    */
@@ -136,6 +141,28 @@ export interface LivePageMemory {
    * false after a typed answer, a pressed option or a pasted transcript.
    */
   fromTalk: boolean;
+  /** "Questions of this ticket" as the member left it: the answered questions unfolded, and an answer being changed. */
+  listed: ListedQuestionsMemory;
+}
+
+/** "Questions of this ticket" as the member left it (`LivePageMemory.listed`). */
+export interface ListedQuestionsMemory {
+  /** The codes of the answered questions unfolded to show their answer. */
+  open: Set<string>;
+  /** While "Change this answer" is open: the question, the answer's id and its text as typed; null otherwise. */
+  changing: { code: string; answerId: string; text: string } | null;
+}
+
+/** What the running meeting got through so far (`MeetingController.progress`). */
+export interface MeetingProgress {
+  /** The questions an agent said it recorded an answer for in this meeting, by code. */
+  answered: Set<string>;
+  /** The questions an agent said it skipped in this meeting and that were not answered since, by code. */
+  skipped: Set<string>;
+  /** Every ticket a meeting agent held in this meeting, by number. */
+  taken: Set<number>;
+  /** The tickets the meeting left with questions open, as last read (`leftTickets`); empty until read. */
+  left: readonly number[];
 }
 
 /** An answer sent to a meeting agent, which writes it down and then reports what happened. */
@@ -175,6 +202,8 @@ export function createMeetingController({ agents, capture, now = () => new Date(
   let corrected: { meetingId: string; lines: Set<number> } | null = null;
   /** The running meeting's page as the member left it, under the meeting's id. */
   let page: { meetingId: string; memory: LivePageMemory } | null = null;
+  /** What the running meeting got through so far, under the meeting's id. */
+  let got: { meetingId: string; progress: MeetingProgress } | null = null;
   let since: number | null = null;
   let endedBy: { source: CaptureSource; at: string } | null = null;
   /** The session client of the last capture started, through which a capture that stopped by itself is reported. */
@@ -208,6 +237,22 @@ export function createMeetingController({ agents, capture, now = () => new Date(
   function stopped(): void {
     capturing = null;
     since = null;
+  }
+
+  function progressOf(meetingId: string): MeetingProgress {
+    if (got?.meetingId !== meetingId) got = { meetingId, progress: { answered: new Set(), skipped: new Set(), taken: new Set(), left: [] } };
+    return got.progress;
+  }
+
+  /** An answer recorded or a question skipped, as an agent said it in the running meeting; answered after a skip, it is no longer skipped. */
+  function count(outcome: SeenOutcome): void {
+    if (state === null || (outcome.kind !== 'recorded' && outcome.kind !== 'skipped')) return;
+    const { answered, skipped } = progressOf(state.id);
+    if (outcome.kind === 'recorded') {
+      answered.add(outcome.question);
+      skipped.delete(outcome.question);
+    } else if (!answered.has(outcome.question)) skipped.add(outcome.question);
+    tell();
   }
 
   function audioCapture(): SoundCapture {
@@ -262,6 +307,7 @@ export function createMeetingController({ agents, capture, now = () => new Date(
         news += 1;
         take(changed);
       });
+      const stopCounting = grillo.on('session:outcome', ({ outcome }) => count(outcome));
       const asked = news;
       session.state().then(
         (answer) => {
@@ -272,6 +318,7 @@ export function createMeetingController({ agents, capture, now = () => new Date(
       return () => {
         following = false;
         stopListening();
+        stopCounting();
       };
     },
     state: () => state,
@@ -356,6 +403,7 @@ export function createMeetingController({ agents, capture, now = () => new Date(
     setAtHand(agentId, next) {
       if (next === null) atHand.delete(agentId);
       else atHand.set(agentId, next);
+      if (next !== null && state !== null) progressOf(state.id).taken.add(next.ticket.id.number);
       tell();
     },
     report: (agentId) => reports.get(agentId) ?? null,
@@ -385,11 +433,13 @@ export function createMeetingController({ agents, capture, now = () => new Date(
           movedOn: null,
           changing: null,
           fromTalk: false,
+          listed: { open: new Set(), changing: null },
         };
         page = { meetingId, memory };
       }
       return page.memory;
     },
+    progress: progressOf,
     terminal: (agentId) => terminals.get(agentId),
     setTerminal(agentId, view) {
       if (view === undefined) terminals.delete(agentId);

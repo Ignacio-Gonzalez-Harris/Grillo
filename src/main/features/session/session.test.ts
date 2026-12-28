@@ -125,7 +125,7 @@ interface Rig {
 let now: Date;
 
 async function rig(
-  overrides: Partial<Pick<SessionHostDeps, 'holds' | 'outcomes' | 'outcomeSeen' | 'releaseTickets' | 'report' | 'changed'>> & { store?: SessionStore } = {},
+  overrides: Partial<Pick<SessionHostDeps, 'holds' | 'left' | 'outcomes' | 'outcomeSeen' | 'releaseTickets' | 'report' | 'changed'>> & { store?: SessionStore } = {},
 ): Promise<Rig> {
   now = new Date(START);
   const store = createMemoryStore({ now: () => now });

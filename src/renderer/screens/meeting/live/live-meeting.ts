@@ -2,8 +2,9 @@
  * The running meeting on the Meeting page (prototype `screen-meeting`, states live, more-menu, paused,
  * capture-stopped, behind, no-speech and typed-only): the meeting's name, the meeting bar, plain messages ("Grillo
  * hears no speech…" with "Test the sound"), the question card (../question/), "Heard for this question", the agent's
- * terminal folded and the meeting's agents. While the page is open Ctrl+Shift+P pauses and resumes, Ctrl+Enter records
- * the answer and Ctrl+Right goes to the next question.
+ * terminal folded and the meeting's agents; beside them what is left (../tickets/): "Questions of this ticket", "Up
+ * next", the day's counts and the switch list. While the page is open Ctrl+Shift+P pauses and resumes, Ctrl+Enter
+ * records the answer and Ctrl+Right goes to the next question.
  *
  * The view holds nothing a meeting needs: the capture, the clocks, what each agent works on, the corrected lines and
  * the page as the member left it (the agent picked, what is open, what is typed and not sent) live in the meeting
@@ -12,7 +13,7 @@
  * still under way when the view goes writes nothing.
  */
 import type { Store } from '../../../../main/store/store';
-import type { GrillingSession, Member, ProjectId, Ticket } from '../../../../main/store/types';
+import type { GrillingSession, Login, Member, ProjectId, Ticket } from '../../../../main/store/types';
 import type { AgentId, AgentInfo } from '../../../../shared/agents';
 import type { CaptureSource } from '../../../../shared/audio';
 import type { GrilloApi } from '../../../../shared/ipc';
@@ -21,7 +22,7 @@ import { createSessionClient, type SessionClient } from '../../../../shared/sess
 import { AGENT_SCREEN } from '../../../app/navigation';
 import type { ScreenParams } from '../../../app/screens';
 import { button } from '../../../theme/components';
-import { openConfirmBox } from '../../../theme/overlays';
+import { openConfirmBox, type OverlayHandle } from '../../../theme/overlays';
 import { calendarDate } from '../../../project-summary/dates';
 import { el, messageOf, note } from '../../map/view';
 import { sendUseIt } from '../../own-time/agents';
@@ -35,9 +36,13 @@ import { createAgentsCard } from './agents-card';
 import { TRANSCRIPT_SENT } from '../question/paste-pane';
 import { createQuestionCard } from '../question/question-card';
 import { stillWriting } from '../question/question-words';
-import { createHeardPanel } from './heard-panel';
+import { createHeardPanel, heardRows, questionTalk } from './heard-panel';
 import { createMeetingBar } from './meeting-bar';
-import { msSince } from './times';
+import { clockText, msSince } from './times';
+import { createQuestionsPanel } from '../tickets/questions-panel';
+import { openSwitchList } from '../tickets/switch-list';
+import { createUpNext } from '../tickets/up-next';
+import { switchGroups, switchWords, upNext, type TicketsLeftFacts } from '../tickets/what-is-left';
 
 /** Recording this long with no piece of sound that held speech, and the page says Grillo hears no speech. */
 export const NO_SPEECH_AFTER_MS = 20_000;
@@ -94,6 +99,8 @@ export interface LiveFacts {
   tickets: readonly Ticket[];
   meetings: readonly GrillingSession[];
   isPublic: boolean;
+  /** The member at this laptop: a ticket they hold is "With you". */
+  me: Login;
   /** The running agent tabs. */
   tabs: readonly AgentInfo[];
 }
@@ -157,7 +164,7 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     saveTyped: (text, answerFrom) => answer((agent) => session.saveTypedAnswer(agent, text, answerFrom), { talk: null, fromTalk: false }),
     retry: () => void answer((agent) => session.retryRecord(agent), { talk: null, fromTalk: true }),
     skip: () => void actFor((agent) => session.skip(agent)),
-    jump: (ticket) => void actFor((agent) => session.jump(agent, ticket)),
+    switchTicket: () => openSwitch(),
     useTranscript: (text) => answer((agent) => sendUseIt(grillo, agent, text), { talk: null, fromTalk: false }, TRANSCRIPT_SENT),
     failed: (text) => {
       message = { text, error: true };
@@ -182,7 +189,18 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     },
     open: (agentId) => deps.navigate(AGENT_SCREEN, { agentId }),
   });
-  const root = el('div', 'meeting stack live-meeting', [head, bar.el, noSpeechBanner, soundTest, notes, card.el, heard.el, fold.el, agentsCard.el]);
+  const questions = createQuestionsPanel({ store, redraw: () => draw() });
+  const upNextCard = createUpNext((ticket) => openSwitch(ticket));
+  /** The switch list while it is open. */
+  let switchList: OverlayHandle | null = null;
+  /** What the tickets this meeting left were last read for, so they are read again only after an agent's turn. */
+  let leftReadFor = '';
+  // The question comes first in the reading order; the side column with what is left is drawn on its left.
+  const split = el('div', 'split live-split', [
+    el('div', 'meet-main', [card.el, heard.el, fold.el, agentsCard.el]),
+    el('div', 'meet-side', [questions.el, upNextCard.el]),
+  ]);
+  const root = el('div', 'meeting stack live-meeting', [head, bar.el, noSpeechBanner, soundTest, notes, split]);
 
   const stopLevels = controller.onLevel((value) => {
     const lit = Math.round(Math.min(1, Math.max(0, value)) * LEVEL_BARS);
@@ -344,6 +362,70 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     });
   }
 
+  // ---------- What is left ----------
+  /** The ticket the agent the page acts for holds, as last read: the newer reading of the open tickets when it has it. */
+  function ticketInHand(agent: AgentId | null): Ticket | null {
+    const held = agent === null ? null : (controller.atHand(agent)?.ticket ?? null);
+    if (held === null || facts === null) return held;
+    return facts.tickets.find(({ id }) => id.number === held.id.number) ?? held;
+  }
+
+  function leftFacts(agent: AgentId | null): TicketsLeftFacts | null {
+    if (facts === null) return null;
+    const heldElsewhere = new Set(
+      runningAgents()
+        .filter((id) => id !== agent)
+        .flatMap((id) => controller.atHand(id)?.ticket.id.number ?? []),
+    );
+    return {
+      tickets: facts.tickets,
+      members: facts.members,
+      present: facts.state.present,
+      me: facts.me,
+      inHand: ticketInHand(agent),
+      heldElsewhere,
+      progress: controller.progress(facts.state.id),
+    };
+  }
+
+  /** True while a switch can be asked for: an agent to ask, nothing under way, and no answer waiting to be written. */
+  function canSwitch(agent: AgentId | null): boolean {
+    if (facts === null || agent === null || busy) return false;
+    const { writing } = controller.livePage(facts.state.id);
+    return writing === null || writing.agent !== agent;
+  }
+
+  /** Opens the switch list, `ticket` picked when given; only its own button sends the jump, to the agent the page acts for. */
+  function openSwitch(ticket?: number): void {
+    const agent = meetingAgent();
+    const known = leftFacts(agent);
+    if (facts === null || known === null || !canSwitch(agent) || switchList?.isOpen()) return;
+    const talk = questionTalk(heardRows(shownState(facts.state), controller.atHand(agent as AgentId)?.asked ?? null, false));
+    switchList = openSwitchList({
+      groups: switchGroups(known),
+      words: switchWords(known.inHand, talk === null ? null : clockText(talk.ms)),
+      declared: [...new Set(facts.members.flatMap((member) => member.domains))],
+      ...(ticket === undefined ? {} : { picked: ticket }),
+      onSwitch: (picked) => void actFor((to) => session.jump(to, picked)),
+    });
+  }
+
+  /** Reads again the tickets this meeting left, once an agent took its turn: they then show in place in Up next and the switch list. */
+  function readLeft(meetingId: string): void {
+    const turns = runningAgents().map((id) => `${id} ${controller.report(id)?.readAt ?? ''} ${controller.atHand(id)?.ticket.id.number ?? ''}`);
+    const key = `${meetingId} ${turns.join(' ')}`;
+    if (key === leftReadFor) return;
+    leftReadFor = key;
+    session.leftTickets().then(
+      (left) => {
+        if (disposed || facts?.state.id !== meetingId) return;
+        controller.progress(meetingId).left = left;
+        draw();
+      },
+      (error: unknown) => console.warn('Grillo could not read the tickets this meeting left; Up next shows what it read before.', error),
+    );
+  }
+
   function toggleSoundTest(): void {
     testing = !testing;
     draw();
@@ -394,6 +476,11 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
     fold.update(agent, kept);
     const tabs = facts.tabs;
     agentsCard.update({ agents: runningAgents().flatMap((id) => tabs.filter((tab) => tab.id === id)), selected: agent, hearing: state.channels, busy });
+    readLeft(state.id);
+    const known = leftFacts(agent);
+    const progress = controller.progress(state.id);
+    questions.update({ project: facts.project, ticket: known?.inHand ?? null, asked: atHand?.asked ?? null, progress, members: facts.members, busy, memory: kept });
+    if (known !== null) upNextCard.update({ next: upNext(known), declared, counts: state.questions, canSwitch: canSwitch(agent) });
   }
 
   return {
@@ -409,6 +496,7 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
       stopLevels();
       stopEnded();
       bar.dispose();
+      switchList?.close();
     },
   };
 }

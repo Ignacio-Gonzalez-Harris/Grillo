@@ -71,7 +71,8 @@ export interface QuestionCardDeps {
   /** Sends the lines of the answer not written down again. */
   retry(): void;
   skip(): void;
-  jump(ticket: number): void;
+  /** "Switch ticket…": opens the list of tickets to switch to, which acts only on its own button. */
+  switchTicket(): void;
   /** Sends a pasted transcript as the answer; true once it went. */
   useTranscript(text: string): Promise<boolean>;
   /** Says something could not be done, such as a file that is not a transcript. */
@@ -94,7 +95,7 @@ export interface QuestionCardView {
   members: readonly Member[];
   /** The subjects of the project's members, in the order their tag colours follow. */
   declared: readonly string[];
-  /** The open tickets "Switch ticket…" offers. */
+  /** The open tickets, where an answer shown finds the question it answers. */
   tickets: readonly Ticket[];
   /** False while the meeting has no agent to answer. */
   canAnswer: boolean;
@@ -131,14 +132,10 @@ export function createQuestionCard(deps: QuestionCardDeps): QuestionCard {
   const skip = button(SKIP_QUESTION, { small: true, quiet: true, onClick: () => askToSkip() });
   skip.title = SKIP_TIP;
   skip.setAttribute('aria-keyshortcuts', 'Control+ArrowRight');
-  const jump = el('select', 'w-auto');
-  jump.setAttribute('aria-label', 'Switch ticket');
-  jump.addEventListener('change', () => {
-    const ticket = Number(jump.value);
-    jump.value = '';
-    if (Number.isInteger(ticket) && ticket > 0) deps.jump(ticket);
-  });
-  const head = el('div', 'q-head', [meta, skip, jump]);
+  // A button that opens a list, never a drop-down: an arrow key on a closed drop-down would switch at once.
+  const switchTicket = button(SWITCH_TICKET, { small: true, quiet: true, onClick: () => deps.switchTicket() });
+  switchTicket.setAttribute('aria-haspopup', 'dialog');
+  const head = el('div', 'q-head', [meta, skip, switchTicket]);
 
   // ---------- The question, why it matters, the answers to choose from ----------
   const question = el('p', 'question');
@@ -199,8 +196,8 @@ export function createQuestionCard(deps: QuestionCardDeps): QuestionCard {
   root.setAttribute('role', 'group');
 
   let shown: QuestionCardView | null = null;
-  /** What the options, the people and the tickets were drawn from, so each is drawn again only when it changes. */
-  const drawn = { options: '', people: '', tickets: '' };
+  /** What the options and the people were drawn from, so each is drawn again only when it changes. */
+  const drawn = { options: '', people: '' };
   /** The outcome whose answer was last shown, so the keyboard goes to a new one once. */
   let focusedBack: string | null = null;
   /** What the error card and the writing line were drawn from, so they are built again only when it changes. */
@@ -322,22 +319,6 @@ export function createQuestionCard(deps: QuestionCardDeps): QuestionCard {
     }
   }
 
-  function drawTickets(tickets: readonly Ticket[]): void {
-    const key = tickets.map((ticket) => `${ticket.id.number} ${ticket.title}`).join('\n');
-    if (key === drawn.tickets) return;
-    drawn.tickets = key;
-    const pick = el('option', '', [SWITCH_TICKET]);
-    pick.value = '';
-    jump.replaceChildren(
-      pick,
-      ...tickets.map((ticket) => {
-        const option = el('option', '', [ticket.title]);
-        option.value = String(ticket.id.number);
-        return option;
-      }),
-    );
-  }
-
   /** The line under a blocked main button: why, the one button that fixes it, and for "behind" what that costs. */
   function blockedWords(state: MainButton): { why: string; fix: HTMLButtonElement | null; after: string } {
     if (state.kind === 'writing') return { why: WRITING_REASON, fix: null, after: '' };
@@ -426,8 +407,7 @@ export function createQuestionCard(deps: QuestionCardDeps): QuestionCard {
     else root.setAttribute('aria-labelledby', ids.question);
     skip.hidden = recorded !== null;
     skip.disabled = off || !view.canAnswer;
-    jump.disabled = off || !view.canAnswer;
-    drawTickets(view.tickets);
+    switchTicket.disabled = off || !view.canAnswer;
 
     back.el.hidden = recorded === null;
     if (recorded !== null && focusedBack !== recorded.at) {
