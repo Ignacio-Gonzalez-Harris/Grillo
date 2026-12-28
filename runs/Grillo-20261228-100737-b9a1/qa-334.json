@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261228-100737-b9a1",
+  "issue": 334,
+  "title": "Who is here and the consent that was given stay one press away during the meeting",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 457,
+  "merged_at": "2026-12-28T11:03:11Z",
+  "merge_commit": "2017bab497bd00030df36289fdabb02ceda651ae",
+  "seam": "src/renderer/screens/meeting/people/",
+  "story": "During a meeting, the bar shows 'Here: …' and 'Consent HH:MM · Name' chips. 'Here' (or More ▾ → Change who is here…, or the no-tickets card) opens a pop-over to tick who is here: each change is saved and typed as present: … into the meeting agents, and a refused save is said in the pop-over, or under the bar if the pop-over is already closed. 'Consent' shows who ticked, when, and the exact line read aloud. The sound source changes only while paused (paused bar button or More menu).",
+  "checks": [
+    {
+      "key": "here-chip",
+      "criterion": "Who is here is one press away and can be changed during the meeting",
+      "steps": "Start a meeting with Ada here and Ben joined; press the 'Here: Ada' chip; tick Ben; press Done",
+      "expected": "Pop-over 'Who is here (2 of 3)' with the counts following the tick; chip reads 'Here: Ada, Ben'; focus back on the chip"
+    },
+    {
+      "key": "consent-chip",
+      "criterion": "The consent sentence shown is word for word the one given",
+      "steps": "In a recorded meeting, press the 'Consent' chip",
+      "expected": "Shows who ticked and when, the exact line read aloud (with the public addition on a public project) and where sound and text go; nothing in it can be changed"
+    },
+    {
+      "key": "refusal-after-close",
+      "criterion": "A refused who-is-here save always reaches the host",
+      "steps": "Make the save fail slowly; tick Ben; press Done before the refusal comes back",
+      "expected": "Chip goes back to 'Here: Ada'; a red note under the bar says the change did not go through and why; reopening the pop-over shows the reason there; the next save that goes through clears it"
+    },
+    {
+      "key": "sound-source",
+      "criterion": "The sound source changes only while nothing records",
+      "steps": "While recording open More ▾; then pause and press Change sound source",
+      "expected": "While recording the item is off with 'Pause the recording first.'; paused, both sources are offered, the one in use is ticked, and the paused bar names the new one"
+    }
+  ],
+  "no_qa_reason": null
+}

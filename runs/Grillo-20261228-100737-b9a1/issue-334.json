@@ -1,0 +1,48 @@
+{
+  "run_id": "Grillo-20261228-100737-b9a1",
+  "issue": 334,
+  "title": "Who is here and the consent that was given stay one press away during the meeting",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-28T10:07:37Z",
+  "finished_at": "2026-12-28T11:03:19Z",
+  "outcome": "merged",
+  "pr": 457,
+  "summary": "During a meeting the bar shows 'Here: …' and 'Consent HH:MM · Name' chips: Here opens a pop-over to change who is here at any time (saved, typed as present: into every meeting agent, a refusal shown in the pop-over or under the bar); Consent shows who ticked, when and the exact sentence read aloud; the sound source changes only while paused.",
+  "agents": [
+    {
+      "name": "dev-334",
+      "model": "opus",
+      "tokens_total": 121302,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-334-r1",
+      "model": "opus",
+      "tokens_total": 183762,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-334-r2",
+      "model": "opus",
+      "tokens_total": 142029,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 2676,
+    "review_seconds": 597,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "The confirming review found a swallowed refusal (pop-over closed before the store answered); fixed in one more dev round and merged on green CI with no further review, per the confirming-review exception."
+  ],
+  "lessons_learned": [
+    "A pop-over that saves asynchronously must show a late failure outside the pop-over too: 'tick, then Done' closes it before a slow store answers."
+  ],
+  "deferred": []
+}
