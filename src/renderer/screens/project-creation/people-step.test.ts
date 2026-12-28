@@ -1,15 +1,32 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StoreError } from '../../../shared/store';
-import { app, buttonNamed, click, describeProject, openStep, pageNow, text, texts, type, until, useExisting, walkTo, type App, type AppOptions } from './fake-app';
+import {
+  app,
+  buttonNamed,
+  checked,
+  click,
+  describeProject,
+  findByAddress,
+  openStep,
+  pageNow,
+  projectRow,
+  text,
+  texts,
+  type,
+  until,
+  useExisting,
+  walkTo,
+  type App,
+  type AppOptions,
+} from './fake-app';
 import { LAST_MEMBERSHIP_KEY } from './membership';
 import { SEARCH_PAUSE_MS, SOMEONE_ELSE } from './name-field';
 
 // Made-up organisations, people, repositories and ideas only.
 const NAMES = '#new-project-people-names';
-const SEARCH = 'input[aria-label="Search repositories"]';
 const TEAM_CODE = 'example-org/team-code';
-const PLACE_REFUSED = 'gh api repos/example-org/team-code/collaborators failed (HTTP 403)';
+const NO_ANSWER = 'gh api repos/example-org/team-code failed (HTTP 502)';
 
 const clipboard = vi.fn<(copied: string) => Promise<void>>();
 
@@ -52,9 +69,8 @@ async function backFromExisting(context: App, repository: string): Promise<void>
   const { root } = context;
   await walkTo(root, 'Where it is kept');
   useExisting(root);
-  type(root, SEARCH, repository);
-  click(root, 'Check access');
-  await until(() => root.querySelector('.rows .badge.warn, .rows .badge.ok') !== null, 'the access check');
+  findByAddress(root, repository);
+  await checked(root);
   click(root, 'Back');
 }
 
@@ -297,9 +313,17 @@ describe('step 2, People: where the member may not invite', () => {
   });
 
   it('names nobody when GitHub does not say who manages the project, and keeps the people listed', async () => {
-    const context = await atPeople();
+    const context = await atPeople({
+      seed: {
+        repositories: [
+          { repository: { owner: 'example-org', name: 'team-code' }, permission: 'write', issuesEnabled: true, admins: [{ login: 'dana-example', name: 'Dana Example' }] },
+        ],
+      },
+    });
     const { root, store } = context;
-    vi.spyOn(store, 'describePlace').mockRejectedValue(new StoreError('forbidden', PLACE_REFUSED));
+    // GitHub lists an organisation's admins only to some people: the store then names nobody.
+    const describe = store.describePlace.bind(store);
+    vi.spyOn(store, 'describePlace').mockImplementation(async (id) => ({ ...(await describe(id)), managers: [] }));
     typeName(root, 'carla-example');
     click(root, 'Invite');
     await until(() => rows(root).length === 1, 'the check');
@@ -314,31 +338,29 @@ describe('step 2, People: where the member may not invite', () => {
     typeName(root, 'ben-example');
     click(root, 'Invite');
     await until(() => rows(root).length === 1, 'the check');
-    const permission = vi.spyOn(store, 'viewerPermission').mockRejectedValueOnce(new StoreError('backend', 'gh api repos/example-org/team-code failed (HTTP 502)'));
+    const describe = store.describePlace.bind(store);
+    const place = vi.spyOn(store, 'describePlace').mockRejectedValueOnce(new StoreError('backend', NO_ANSWER));
     await walkTo(root, 'Where it is kept');
     useExisting(root);
-    type(root, SEARCH, 'example-org/team-code');
-    click(root, 'Check access');
-    await until(() => root.querySelector('.rows .badge')?.textContent === 'Access not known', 'the failed check');
+    findByAddress(root, TEAM_CODE);
+    await checked(root);
+    expect(text(projectRow(root, TEAM_CODE)?.querySelector('.badge'))).toBe('Not checked');
+    // Nobody is invited unchecked: the steps wait on Where it is kept until the project is checked.
+    expect(buttonNamed(root, 'Next')?.disabled).toBe(true);
+    expect(text(root.querySelector('#new-project-next-reason'))).toBe('Grillo could not check team-code. Check again, or pick another project.');
     click(root, 'Back');
 
     expect(text(card(root))).toContain('Grillo could not check whether you may invite here.');
     expect(texts(card(root).querySelectorAll('button'))).toEqual(['Check again']);
     expect(rows(root)).toEqual(['Ben Example · ben-exampleWaiting for the check']);
-    await walkTo(root, 'Review');
-    expect(texts(root.querySelectorAll('.review .note.warn'))).toEqual([
-      'Grillo could not check whether you may invite on example-org/team-code, so nobody is invited. Grillo keeps the people to ask for with the project on this laptop.',
-    ]);
-    const people = [...root.querySelectorAll('.review > li')].find((row) => text(row.querySelector('.strong')) === 'People') as HTMLElement;
-    click(people, 'Change');
 
-    permission.mockResolvedValueOnce('admin');
+    place.mockImplementationOnce(async (id) => ({ ...(await describe(id)), permission: 'admin' }));
     click(card(root), 'Check again');
     await until(() => buttonNamed(card(root), 'Invite') !== undefined, 'the access');
     expect(rows(root)).toEqual(['Ben Example · ben-exampleWill be invitedRemove']);
   });
 
-  it('leaves a typed name unchecked while the card has no names field, shows it there, and reaches the review that says so', async () => {
+  it('leaves a typed name unchecked while the card has no names field, shows it there, and holds the way back to the review until the project is checked', async () => {
     const context = await atPeople();
     const { root, store } = context;
     await walkTo(root, 'Review');
@@ -346,20 +368,15 @@ describe('step 2, People: where the member may not invite', () => {
     click(peopleRow(), 'Change');
     typeName(root, 'raj-patel');
     const accounts = vi.spyOn(store, 'checkAccounts');
-    vi.spyOn(store, 'viewerPermission').mockRejectedValueOnce(new StoreError('backend', 'gh api repos/example-org/team-code failed (HTTP 502)'));
+    vi.spyOn(store, 'describePlace').mockRejectedValueOnce(new StoreError('backend', NO_ANSWER));
     openStep(root, 'Where it is kept');
     useExisting(root);
-    type(root, SEARCH, TEAM_CODE);
-    click(root, 'Check access');
-    await until(() => root.querySelector('.rows .badge')?.textContent === 'Access not known', 'the failed check');
-    click(root, 'Back to review');
-    await until(() => pageNow(root) === 'Review', 'the review');
+    findByAddress(root, TEAM_CODE);
+    await checked(root);
 
+    expect(buttonNamed(root, 'Back to review')?.disabled).toBe(true);
+    openStep(root, 'People');
     expect(accounts).not.toHaveBeenCalled();
-    expect(texts(root.querySelectorAll('.review .note.warn'))).toContain(
-      'You typed raj-patel on People, but it is not listed: Grillo checks names once it knows whether you may invite on example-org/team-code.',
-    );
-    click(peopleRow(), 'Change');
     expect(text(card(root))).toContain('Typed, not listed yet: raj-patel. Grillo checks it once it knows whether you may invite here.');
     expect(texts(card(root).querySelectorAll('button'))).toEqual(['Check again']);
   });

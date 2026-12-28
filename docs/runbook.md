@@ -448,11 +448,23 @@ opened with a project, this screen just starts the steps.
        once that anyone on the internet will be able to read the project.
      - **Use the usual choice again** folds the choices away: the usual owner, private, the folder named after the
        project.
-     - **Use a project that already exists on GitHub…** opens the list of your repositories with your access to each.
-       Search narrows the list; pick one. Read access only says it cannot be connected. Picking a public repository
-       shows a warning; it can still be connected. "Check access" asks GitHub again, and also checks a repository typed
-       in full as `owner/repository` that the list does not hold. "Create a new repository" at the top goes back to the
-       choices; what was typed for each is kept.
+     - **Use a project that already exists on GitHub…** opens the list of your projects on GitHub. Each row says in
+       words what can be done there: "Can be used", "Can be used · you cannot invite here" (write access, not admin),
+       "Cannot be used · read-only" (its radio button is off), or "Grillo project" with **Open it**. "Public" sits
+       beside a row anyone can read. The search narrows the list; with no match it offers **Clear search** and opens
+       **Not in the list? Enter its address**, where **Find** takes a project by `owner/name` (also one that belongs
+       to someone else).
+     - **Picking a row checks it at once** in one question to GitHub: "Checking…" shows on that row only, and Back,
+       Close, the search and the other rows stay live. Next stays off, with its reason under it, until the picked project
+       is checked and can be used. What the check finds shows on the row: Issues switched off (one error card with
+       **Check again** and the technical details folded away), GitHub not answering ("Not checked" with **Check
+       again**), a Grillo project already there (**Open it** and **Copy my idea text**), read-only or archived. Where
+       the main branch has a protection rule, the row says Grillo saves there may have to wait for someone's approval
+       (never certainly: whether a save waits is known only when it is tried). Where you cannot invite, the row says so
+       and names who gets the message on the People step: the owner of a personal-account project, the admins GitHub
+       returned, otherwise "an admin of (project)". A public project shows the same warning as a new public one.
+     - **No project at all** on GitHub shows **Create a new place instead**, with every answer kept; so does
+       "← Create a new place instead" at the top of the list.
   4. **Review.** Four cards (Idea, People, Where it is kept, PRD sections), each with **Change**, and for a new project
      a card that says what pressing the button will do and names who will be invited. Nothing is created until you press
      the button at the bottom.
@@ -462,9 +474,12 @@ opened with a project, this screen just starts the steps.
      - **A public project** leads the page with a warning. The button reads **Create public project** and stays off, with
        its reason, until "I understand this project is public" is ticked; another owner, or another choice of who can
        see it, needs a new tick. **Make it private instead** opens step 3.
-     - The review also says when your access is read only, when the people listed will only be asked for, and when a
-       subject was typed but never added, because none of these stops the project. A public repository you connect shows its warning on
-       the "Where it is kept" card, with no tick.
+     - The review also says when the people listed will only be asked for, and when a subject was typed but never
+       added, because none of these stops the project.
+     - **A project that already exists on GitHub** is reviewed under "Check and start", with the button **Connect and
+       start**: where it is kept, who can see it, and, where the main branch is protected, that saves may need approval.
+       A public one gets the same warning and tick as a new public project; its button reads **Connect public project
+       and start**, and **Pick another project instead** opens step 3. Picking another project needs a new tick.
 - **The PRD sections of a new project.** The row on the review opens them as a numbered list to read; **Change the
   sections…** opens the editor, where nothing counts until **Save sections**.
   - **Start from** takes Grillo's default of 13 sections or an earlier project's; **Reset to Grillo default** does the
@@ -506,9 +521,14 @@ opened with a project, this screen just starts the steps.
   - **"There is now a project with this name on GitHub":** GitHub never answered the try, and the name exists now.
     Grillo cannot tell whether that project is its own or a colleague's, so it leaves it alone. **Choose another name**,
     or look at it on GitHub and, if it is yours, connect it with "Use a project that already exists on GitHub…".
-- **A repository that already holds a Grillo project** is not connected twice: "Open it" opens that project. One
-  that cannot be connected (issues turned off, read access only) says why, with "Check again". Both offer "Pick
-  another repository", which goes back to "Where it is kept" with every answer kept.
+- **A repository that already holds a Grillo project** is not connected twice: its row on "Where it is kept" offers
+  "Open it" instead. There is no separate page after the last button any more: whatever stops a project on GitHub
+  shows on its row when it is picked. **Connect and start checks the project once more** before anything is added: if
+  it became a Grillo project in the meantime (a colleague connected it), or can no longer be used, or GitHub does not
+  answer, nothing is added and "Where it is kept" opens with the problem on its row. If it can still be used but
+  something the review says changed (it became public or private, you may no longer invite there, or saves may now
+  wait for approval), nothing is added either: the review is drawn again with a note to read it again, and a project
+  that became public needs its tick first.
 - **Your last role and subjects** are kept in the app data folder's `settings.json` under `lastMembership`.
   Joining or creating a project and "Save my role and subjects" on the People page all write them; the next project
   you join or create starts from them.

@@ -176,6 +176,22 @@ export function useExisting(root: HTMLElement): void {
   changePlace(root);
   click(root, 'Use a project that already exists on GitHub…');
 }
+export const SEARCH = 'input[aria-label="Search your projects on GitHub"]';
+export const ADDRESS = 'input[aria-label="Address on GitHub (owner/name)"]';
+/** On the list of projects on GitHub: finds one by its address under "Not in the list?", which checks it at once. */
+export function findByAddress(root: HTMLElement, address: string): void {
+  type(root, ADDRESS, address);
+  click(root, 'Find');
+}
+/** The row of the list of projects on GitHub for `owner/name`. */
+export function projectRow(root: HTMLElement, address: string): HTMLElement | undefined {
+  const [owner, name] = address.split('/');
+  return [...root.querySelectorAll<HTMLElement>('.rows > li')].find((row) => text(row.querySelector('strong')) === name && text(row.querySelector('.muted')) === `· ${owner}`);
+}
+/** Waits until no row of the list of projects on GitHub is being checked. */
+export function checked(root: HTMLElement): Promise<void> {
+  return until(() => root.querySelector('.rows .badge.busy') === null, 'the check of the picked project');
+}
 /** The radio button of a group whose card has this title. */
 export function choice(root: HTMLElement, group: string, title: string): HTMLInputElement {
   const cards = [...root.querySelectorAll('fieldset')].find((set) => text(set.querySelector('legend')) === group)?.querySelectorAll('.choice') ?? [];
