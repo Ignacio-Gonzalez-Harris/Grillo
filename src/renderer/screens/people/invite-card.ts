@@ -59,9 +59,9 @@ const ERROR_ID = 'people-invite-error';
 const HINT_ID = 'people-invite-hint';
 const REASON_ID = 'people-invite-reason';
 
-const HINT =
-  'Several people? Put commas between the names. Don’t know a GitHub name? It shows when they point at their own name, top right in their Grillo window. They choose their own role and subjects when they join.';
+/** Under the field while listing people to ask for; inviting adds what happens once they join. */
 const ASK_HINT = 'Several people? Put commas between the names. Don’t know a GitHub name? It shows when they point at their own name, top right in their Grillo window.';
+const HINT = `${ASK_HINT} They choose their own role and subjects when they join.`;
 
 function line(classes: string[], id: string, text = ''): HTMLParagraphElement {
   const el = element('p', classes, [text]);
