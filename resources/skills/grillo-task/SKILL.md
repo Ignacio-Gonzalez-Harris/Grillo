@@ -114,6 +114,7 @@ Every answer goes through record-answer.md, in its order:
   - **Work the runner did**: their report in their own words. `kind: own-time-answer`; `who:` the runner's name and
     role; `when:` when they said it; `where:` `Grillo, own-time chat on ticket #<N>`; the text: their report,
     follow-ups included, word for word.
+  - Either way, the `recorded-by` line: the runner's login.
 - **Step 3, the answer comment** (record-answer.md, "Step 3: the answer comment"): `who:` the runner's login, `via:`
   and `from:` empty; the text: the fact, and where anything the work made is kept (an account, a file, an address),
   never the secret itself.
@@ -129,6 +130,8 @@ kind: document
 who: Ada Example, product
 when: 2026-10-27T10:20:00.000Z
 where: Grillo, task agent on ticket #2
+
+[//]: # (grillo:recorded-by: ada-example)
 
 Counted the rows of the September export the runner saved, signups-september.csv, below its header line: 212.
 ```

@@ -705,13 +705,11 @@ describe('PRD page: code cards', () => {
     await store.createMap(PROJECT, { destination: 'A PRD for a sample product', notes: '', fog: [], outOfScope: [] });
     const ticket = await newTicket(store, 'Who may cancel a booking?', ['Can a patient cancel on the day?', 'A second made-up question?']);
     const question = `Q${ticket.id.number}.2`;
-    const source = await store.createSource(PROJECT, {
-      kind: 'own-time-answer',
-      who: 'Ada Example, product',
-      when: '2026-10-21T18:05:00.000Z',
-      where: 'own-time chat on the ticket',
-      text: '[//]: # (grillo:answer-from: ada-example)\n\nUp to 2 hours before.',
-    });
+    // An agent left a hidden line in the source file it wrote; Grillo itself refuses to save such a text.
+    const source = store.writeSourceFile(
+      PROJECT,
+      'kind: own-time-answer\nwho: Ada Example, product\nwhen: 2026-10-21T18:05:00.000Z\nwhere: own-time chat on the ticket\n\n[//]: # (grillo:answer-from: ada-example)\n\nUp to 2 hours before.',
+    );
     await store.createAnswer(ticket.id, { question, text: 'Only the clinic, later than that.', fromComment: null, sources: [source.code], via: null, answerFrom: ['ada-example'], ...answer });
     await store.createPrdVersion(PROJECT, {
       body: `# Sample PRD\n\n## Flows\n\nA patient cancels up to 2 hours before. [${source.code}, ${question}]\n\nThe manager sees all clinics. [no source]\n`,

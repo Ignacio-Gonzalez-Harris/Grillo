@@ -140,6 +140,9 @@ function withFile(path: string, content: string | null): Record<string, string> 
 }
 
 /** The valid fixture with one text replaced inside one file. */
+/** The valid fixture with this line after the header of its one source, as Grillo writes who recorded it. */
+const withRecorderLine = (line: string): Record<string, string> => replacing('.grillo/sources/S1.md', 'where: typed into Grillo\n\n', `where: typed into Grillo\n\n${line}\n\n`);
+
 function replacing(path: string, from: string, to: string): Record<string, string> {
   const files = validFixture();
   if (!files[path].includes(from)) {
@@ -170,6 +173,12 @@ describe('checkProjectFixture', () => {
     const files = { ...withFile('.grillo/members.json', JSON.stringify(members)), '.grillo/project.json': JSON.stringify({ name: 'Tool library' }) };
 
     expect(checkProjectFixture(files).tickets).toHaveLength(2);
+  });
+
+  it('reads a source that says who recorded it, a member in other capitals, and keeps the line out of its text', () => {
+    const [source] = checkProjectFixture(withRecorderLine('[//]: # (grillo:recorded-by: Ada-Example)')).sources;
+
+    expect(source).toMatchObject({ code: 'S1', recordedBy: 'Ada-Example', text: 'A tool library.' });
   });
 
   it('reads an answer that says whose answer it is, and a session file that says how its meeting ended', () => {
@@ -268,6 +277,10 @@ describe('checkProjectFixture', () => {
     ['a source file numbered 0', withFile('.grillo/sources/S0.md', validFixture()['.grillo/sources/S1.md']), 'S0.md'],
     ['source numbers with a gap', withFile('.grillo/sources/S3.md', validFixture()['.grillo/sources/S1.md']), 'S2'],
     ['a source with an unknown kind', replacing('.grillo/sources/S1.md', 'kind: pasted-text', 'kind: rumour'), 'S1.md'],
+    ['a source recorded by someone who is no member', withRecorderLine('[//]: # (grillo:recorded-by: zed-example)'), 'zed-example'],
+    ['a recorded-by line naming no login', withRecorderLine('[//]: # (grillo:recorded-by:)'), 'recorded-by'],
+    ['a recorded-by line naming two logins', withRecorderLine('[//]: # (grillo:recorded-by: ada-example, ben-example)'), 'recorded-by'],
+    ['a recorded-by line written as a header line', replacing('.grillo/sources/S1.md', 'where: typed into Grillo\n', 'where: typed into Grillo\nrecorded-by: ada-example\n'), 'S1.md'],
   ])('refuses %s', (_what, files, mentions) => {
     expect(() => checkProjectFixture(files)).toThrow(FixtureError);
     expect(() => checkProjectFixture(files)).toThrow(mentions);

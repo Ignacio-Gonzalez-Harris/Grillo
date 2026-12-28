@@ -1216,7 +1216,7 @@ describe('in-memory store: sources, structure, PRD versions and scores', () => {
     await store.createSource(PROJECT, input);
     const second = await store.createSource(PROJECT, { ...input, kind: 'meeting' });
 
-    expect(second).toEqual({ ...input, kind: 'meeting', code: 'S2' });
+    expect(second).toEqual({ ...input, kind: 'meeting', code: 'S2', recordedBy: 'ada-example' });
     expect(await store.getSource(PROJECT, 'S2')).toEqual(second);
     expect((await store.listSources(PROJECT)).map((source) => source.code)).toEqual(['S1', 'S2']);
     expect(await refusal(store.getSource(PROJECT, 'S9'))).toBe('not-found');

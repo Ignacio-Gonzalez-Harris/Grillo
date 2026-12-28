@@ -768,15 +768,19 @@ Its title row reads "Map" with two segments,
     building, this card shows too, since their agent does not run here.
   - Once the first tickets exist and the agent is quiet, the Overview shows. The page also reads GitHub again whenever
     an agent starts, goes quiet (its tab's dot) or stops.
-- **Sources** lists every source in a table: Code, What (its name and kind), From, When and Used by (how many recorded
-  answers name it, read from GitHub only while Sources shows; "Not read" with the reason above the table when that read
-  is refused). Above it, a search over the full text of every source (plain words, upper and lower case alike: every
+- **Sources** lists every source in a table: Code, What (its name and kind), From (who said or sent it, as typed),
+  Recorded by, When and Used by (how many recorded answers name it, read from GitHub only while Sources shows; "Not
+  read" with the reason above the table when that read is refused). Recorded by is the member who saved the source:
+  "You", or the member's name with their GitHub name on hover (their GitHub name when GitHub has no name for them),
+  with "(host)" after a meeting's host; a source saved in Grillo is recorded by whoever is signed in, one an agent saves
+  by the member whose agent it is. A source saved before Grillo kept this says "Not recorded". Above it, a search over the full text of every source (plain words, upper and lower case alike: every
   character is looked for as typed) and one chip per kind with its count; several chips show the sources of any of
   those kinds. A search shows "Showing 3 of 7 · “cancel” found in 8 places", each hit with its number of places and
   the first one marked, and **Clear the search**; no hit says "No source contains “…”" and offers **Clear the
   search**. Both run in the window on the sources already read.
   - A code or a name opens the source in a side panel as tall as the window, the list behind it with its row marked:
-    kind, date and how many answers use it; From, When and Where; "Used by N answers in M tickets", each ticket a link
+    kind, date and how many answers use it; From, Recorded by (on its own line, as in the table), When and Where;
+    "Used by N answers in M tickets", each ticket a link
     to it on Tickets; the full text with **Find in this text** (filled in with the list's search) and **Copy the text**.
     The panel's × and Escape close it, and the focus goes back to the source's code in the list. Leaving Sources
     closes it.

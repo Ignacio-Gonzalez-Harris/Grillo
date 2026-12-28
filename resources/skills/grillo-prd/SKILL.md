@@ -184,7 +184,8 @@ heading with nothing decided under it.
    its Why it matters names: the ticket's title and number, its decision, and for each live question its code, its
    text, and its latest answer (who, when, sources, comment id, text). Then tell the screen `reading-discussions`, read
    every source file, and every session file a discussion names, and note under each section what they add that the
-   answers do not say.
+   answers do not say. A source file's `recorded-by` line (`[//]: # (grillo:recorded-by: …)`) and the empty line
+   after it say who saved it, not what was said: they are never part of its words, in the notes or the appendix.
 5. **Write the sections** (stage 2), one structure section at a time, in the structure's order, from that section's
    notes and the latest version (if any) only. Before each section, tell the screen `writing-sections` and the
    section's name. Each decision becomes one or more statements, in plain words a

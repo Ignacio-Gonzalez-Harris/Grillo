@@ -169,6 +169,7 @@ function checkedSources(value: unknown, id: ProjectId): Source[] {
       !isText(source.who) ||
       !isText(source.when) ||
       !isText(source.where) ||
+      (source.recordedBy !== undefined && !isText(source.recordedBy)) ||
       !isText(source.text)
     ) {
       unreadable(`the sources of ${id}`);

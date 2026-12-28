@@ -252,6 +252,7 @@ describe('own-time answering: in a form', () => {
         who: 'Ada Example, developer',
         when: NOW.toISOString(),
         where: `Grillo, own-time form on ticket #${ticket.id.number}`,
+        recordedBy: 'ada-example',
         text: 'Sample answer being typed.',
       },
     ]);

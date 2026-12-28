@@ -119,6 +119,15 @@ describe('checkPrdFixture', () => {
     expect(() => checkPrdFixture(withChange(path, from, to))).toThrow(why);
   });
 
+  it('passes an appendix quoting a source that says who recorded it without that line, and refuses one quoting the line', () => {
+    expect(fixture['.grillo/sources/S8.md']).toContain('\n\n[//]: # (grillo:recorded-by: ada-example)\n\n');
+    expect(checkPrdFixture(fixture).versions[1].sources.find((entry) => entry.code === 'S8')?.words).not.toContain('recorded-by');
+
+    const quotingTheLine = withChange(V2, '\n> Yes. The screen lists', '\n> [//]: # (grillo:recorded-by: ada-example)\n>\n> Yes. The screen lists');
+
+    expect(() => checkPrdFixture(quotingTheLine)).toThrow(/entry S8 is not the source file's who, when, where and exact words/);
+  });
+
   it('refuses an appendix entry with no fields before its exact words', () => {
     const files = withChange(V2, '### S2\n- Kind: own-time-answer\n', '### S2\n');
 

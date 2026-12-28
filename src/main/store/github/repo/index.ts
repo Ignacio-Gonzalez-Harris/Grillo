@@ -613,9 +613,13 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
         refuse('invalid', `'${String(kind)}' is not a source kind`);
       }
       const fields = { who: checkText(who, 'who'), when: checkText(when, 'when'), where: checkText(where, 'where'), text: checkText(text, 'text') };
+      if (holdsGrilloLine(fields.text)) {
+        refuse('invalid', `A source's text cannot hold a line starting with '${GRILLO_LINE_START}'`);
+      }
+      const recordedBy = (await api.identity()).login;
       return save(id, async (files) => {
         const number = await nextNumber(files, GRILLO_FILES.sources, 'S', '.md');
-        const source = { code: `S${number}`, kind, ...fields };
+        const source = { code: `S${number}`, kind, who: fields.who, when: fields.when, where: fields.where, recordedBy, text: fields.text };
         return { changes: [{ path: GRILLO_FILES.source(number), content: formatSource(source) }], message: `grillo: add source ${source.code}`, result: source };
       });
     },

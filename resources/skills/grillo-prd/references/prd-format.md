@@ -116,7 +116,8 @@ line `None.`
 **`## Sources`**: one entry per source code the body cites, in number order, each cited code exactly once and no
 code the body does not cite. An entry is `### S<n>`, then four lines copied from the source file's header lines,
 then an empty line, then the source's text **word for word** as quote lines (`> ` before each line; an empty line
-of the text becomes `>`):
+of the text becomes `>`). A source's text leaves out its `recorded-by` line (`[//]: # (grillo:recorded-by: …)`) and
+the empty line after it:
 
 - `- Kind:` its `kind:`.
 - `- Who:` its `who:`.

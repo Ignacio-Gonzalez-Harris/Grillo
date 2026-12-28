@@ -234,8 +234,10 @@ the map, the tickets and their questions **alone**: no conversation is needed be
 
 1. Run Step 0.
 2. Read the source file at the given path, relative to the project folder. It holds the header lines `kind:`, `who:`,
-   `when:`, `where:`, an empty line, then the idea word for word; its code is its file name (`S1`). If the file is
-   missing or not in that shape, say so and stop.
+   `when:`, `where:`, an empty line, the `recorded-by` line saying who saved it (record-answer.md, "Step 2: the
+   source file") and one more empty line, then the idea word for word; a source saved before that line was kept has
+   no such line and no second empty line, and is read the same way. Its code is its file name (`S1`). If the file is
+   missing or not in that shape, say so and stop. The `recorded-by` line is never part of the idea.
 3. **If the map already exists**, never create a second one: work this source into the existing map (steps 5 and 7
    against the tickets already there, with the duplicate search), then run the structure-section step and stop as
    step 9 does.

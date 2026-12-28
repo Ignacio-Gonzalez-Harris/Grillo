@@ -288,6 +288,11 @@ export interface Source {
   when: IsoDateTime;
   /** Where it came from ("kick-off call", "email to Ada"). */
   where: string;
+  /**
+   * The login of the member who recorded it, apart from who said it: the signed-in member who saved it, the member
+   * whose agent wrote it, or a meeting's host. Left out when not recorded, as on every source saved before it was kept.
+   */
+  recordedBy?: Login;
   /** The text or segment, word for word. */
   text: string;
 }
