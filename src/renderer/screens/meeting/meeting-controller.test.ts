@@ -7,7 +7,8 @@ import { createGrilloApi } from '../../../preload/bridge';
 import { createAudioCapture } from '../../audio/capture';
 import type { AudioSlice, CaptureEndReason, StartCaptureResult } from '../../../shared/audio';
 import type { GrilloApi } from '../../../shared/ipc';
-import type { SessionState } from '../../../shared/session';
+import type { Ticket } from '../../../main/store/types';
+import type { SeenOutcome, SessionState } from '../../../shared/session';
 import { createSessionClient, type SessionResult } from '../../../shared/session-ipc';
 import type { SoundCapture } from '../../audio';
 import { createMeetingAgents } from './meeting-agents';
@@ -47,7 +48,7 @@ function sessionState(patch: Partial<SessionState>): SessionState {
 /** The window's way to main, played by the test: it answers the session channels it is given and keeps every call. */
 function fakeMain(answers: Record<string, () => Promise<SessionResult<unknown>> | SessionResult<unknown>>) {
   const calls: Array<[string, unknown]> = [];
-  let changed: ((state: SessionState | null) => void) | undefined;
+  const listeners = new Map<string, (payload: unknown) => void>();
   const grillo = {
     async invoke(channel: string, payload: unknown) {
       calls.push([channel, payload]);
@@ -56,14 +57,20 @@ function fakeMain(answers: Record<string, () => Promise<SessionResult<unknown>> 
       if (answer === undefined) throw new Error(`No answer for ${channel}`);
       return answer();
     },
-    on(channel: string, listener: (state: SessionState | null) => void) {
-      if (channel === 'session:changed') changed = listener;
+    on(channel: string, listener: (payload: unknown) => void) {
+      listeners.set(channel, listener);
       return () => {
-        changed = undefined;
+        listeners.delete(channel);
       };
     },
   } as unknown as GrilloApi;
-  return { grillo, calls, announce: (state: SessionState | null) => changed?.(state) };
+  return {
+    grillo,
+    calls,
+    announce: (state: SessionState | null) => listeners.get('session:changed')?.(state),
+    /** Main read something a meeting agent says happened, for the first time. */
+    outcome: (outcome: SeenOutcome) => listeners.get('session:outcome')?.({ agentId: 'tab-1', outcome }),
+  };
 }
 
 class FakeCapture implements SoundCapture {
@@ -142,6 +149,30 @@ describe('the meeting controller', () => {
     stop();
     main.announce(null);
     expect(controller.state()?.project).toBe(OTHER);
+  });
+
+  it('keeps what the running meeting got through with the meeting: answers and skips its agents said, the tickets they held; another meeting starts from nothing', async () => {
+    const { controller } = controllerAt({ now: START });
+    const main = fakeMain({ 'session:state': () => ({ ok: true, value: null }) });
+    controller.follow(main.grillo);
+    await flush();
+    const at = '2026-10-24T09:16:00.000Z';
+    const ticket = { id: { project: PROJECT, number: 5 } } as unknown as Ticket;
+
+    // Said before any meeting runs: nothing to keep it with.
+    main.outcome({ kind: 'recorded', question: 'Q5.9', at });
+    main.announce(sessionState({}));
+    main.outcome({ kind: 'skipped', question: 'Q5.1', at });
+    main.outcome({ kind: 'skipped', question: 'Q5.2', at });
+    main.outcome({ kind: 'recorded', question: 'Q5.2', at });
+    main.outcome({ kind: 'skipped', question: 'Q5.2', at });
+    main.outcome({ kind: 'not-recorded', reason: 'A made-up reason.', at });
+    controller.setAtHand('tab-1', { ticket, asked: null });
+    controller.progress('2026-10-24-091500').left = [3];
+
+    expect(controller.progress('2026-10-24-091500')).toEqual({ answered: new Set(['Q5.2']), skipped: new Set(['Q5.1']), taken: new Set([5]), left: [3] });
+    main.announce(sessionState({ id: '2026-10-24-101500' }));
+    expect(controller.progress('2026-10-24-101500')).toEqual({ answered: new Set(), skipped: new Set(), taken: new Set(), left: [] });
   });
 
   it('holds the one capture and its clock, and tells every listener once when it stops by itself', async () => {

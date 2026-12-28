@@ -148,6 +148,31 @@ describe('the confirm box', () => {
     expect(focused()).toBe(verb);
   });
 
+  it('passes over the controls inside a folded group: Tab from its summary goes on to Cancel, and they count once unfolded', () => {
+    const { opener } = page();
+    const group = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = 'Other open tickets (2)';
+    const hidden = document.createElement('input');
+    hidden.type = 'radio';
+    group.append(summary, hidden);
+    const box = confirmFrom(opener, { field: group });
+    const [cancel, verb] = buttonsOf(box.root);
+
+    summary.focus();
+    press('Tab');
+    expect(focused()).toBe(cancel);
+    press('Tab', { shiftKey: true });
+    expect(focused()).toBe(summary);
+    press('Tab', { shiftKey: true });
+    expect(focused()).toBe(verb);
+
+    group.open = true;
+    summary.focus();
+    press('Tab');
+    expect(focused()).toBe(hidden);
+  });
+
   it('closes on Escape as a Cancel would, and gives focus back to the control that opened it', () => {
     const { opener } = page();
     const onCancel = vi.fn();

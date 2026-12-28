@@ -6,10 +6,12 @@ import type { AgentInfo } from '../../../shared/agents';
 import { MAX_ANSWER_OPTIONS, MAX_OPTION_LENGTH, MAX_REASON_LENGTH } from '../../../shared/session';
 import {
   heldTicketsIn,
+  LEFT_FOLDER,
   MEETING_HOLDS_FOLDER,
   outcomeFrom,
   OUTCOMES_FOLDER,
   QUESTION_FILE,
+  readLeftTickets,
   readOutcomes,
   readTicketHolds,
   releaseHoldsOf,
@@ -295,6 +297,27 @@ describe('reading what a meeting agent says happened', () => {
     expect(await readTicketHolds(folder, SESSION)).toEqual([]);
     expect(heldTicketsIn(folder, SESSION)).toEqual([]);
     expect(releaseHoldsOf(folder, 'tab-1')).toEqual([]);
+  });
+});
+
+describe('reading the tickets a session left with questions open', () => {
+  it('reads each ticket folder under left/, lowest number first, and never a left mark as a hold', async () => {
+    const folder = projectWith({ '4': 'tab-1' });
+    for (const entry of ['12', '3', 'notes', '0', '07']) mkdirSync(join(folder, MEETING_HOLDS_FOLDER, SESSION, LEFT_FOLDER, entry), { recursive: true });
+    writeFileSync(join(folder, MEETING_HOLDS_FOLDER, SESSION, LEFT_FOLDER, '9'), 'a file, not a mark');
+
+    expect(await readLeftTickets(folder, SESSION)).toEqual([3, 12]);
+    expect((await readTicketHolds(folder, SESSION)).map(({ ticket }) => ticket)).toEqual([4]);
+    expect(releaseHoldsOf(folder, 'tab-1')).toEqual([{ session: SESSION, ticket: 4 }]);
+    expect(await readLeftTickets(folder, SESSION)).toEqual([3, 12]);
+  });
+
+  it('reads none before the session left a ticket, or held one, and refuses what is no session id', async () => {
+    const folder = projectWith({});
+
+    expect(await readLeftTickets(folder, SESSION)).toEqual([]);
+    expect(await readLeftTickets(folder, '2026-10-30-150000')).toEqual([]);
+    await expect(readLeftTickets(folder, '../..')).rejects.toThrow("'../..' is not a session id");
   });
 });
 

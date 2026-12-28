@@ -36,6 +36,7 @@ export const SESSION_METHODS = [
   'ticketAtHand',
   'questionAtHand',
   'lastOutcome',
+  'leftTickets',
 ] as const satisfies readonly (keyof SessionHost)[];
 
 export type SessionMethod = (typeof SESSION_METHODS)[number];

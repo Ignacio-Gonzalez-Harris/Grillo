@@ -1,0 +1,1 @@
+The running meeting shows what is left beside the question (this ticket's questions, Up next, today's counts), and "Switch ticket…" is a list that switches only on its button, so no arrow key jumps a ticket by mistake.

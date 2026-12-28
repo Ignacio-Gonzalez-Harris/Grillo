@@ -45,6 +45,8 @@ import {
   WHOLE_TITLE,
 } from './live/heard-panel';
 import { NO_SPEECH, NO_SPEECH_AFTER_MS, TEST_SOUND } from './live/live-meeting';
+import { ACTS_ON_PRESS, SWITCH_TO } from './tickets/what-is-left';
+import { clockText } from './live/times';
 import { meetingAgentPanel } from './live/meeting-agent-panel';
 import { START_RECORDING as BAR_START_RECORDING, END_MEETING, MORE, PAUSE, PUBLIC_PILL, RESUME, SHOW_WHOLE_SO_FAR } from './live/meeting-bar';
 import { agentTitle } from '../../../shared/agents';
@@ -195,12 +197,15 @@ async function app() {
   const holdsFail = { next: false };
   // The outcomes files of the meeting agents, as the skill's command would write them; the test adds the lines.
   const outcomes = new Map<string, string>();
+  // The tickets the meeting's agents left with questions open, as the skill's left marks would say; the test fills it in.
+  const left: number[] = [];
   const host = createSessionHost({
     store,
     slices: bus,
     transcriber,
     agents: runtime,
     sliceHeard: changed,
+    changed,
     holds: async () => {
       if (holdsFail.next) {
         holdsFail.next = false;
@@ -209,6 +214,9 @@ async function app() {
       return held;
     },
     outcomes: async (_folder, _sessionId, agentId) => outcomes.get(agentId),
+    // As main wires it: each outcome is sent to the window once, the first time it is read.
+    outcomeSeen: (agentId, outcome) => ipc.send('session:outcome', { agentId, outcome }),
+    left: async () => [...left],
   });
   registerSessionChannels(ipc, host);
   // As in main, a second ask while the model is being prepared joins the one under way: one answer settles them all.
@@ -284,6 +292,7 @@ async function app() {
     store,
     host,
     held,
+    left,
     /** The next read of the hold folders fails once, as when the disk is busy. */
     failHoldsOnce: () => void (holdsFail.next = true),
     /** The agent adds lines to its outcomes file, as `/grillo-meeting` does after it records an answer or cannot. */
@@ -412,6 +421,12 @@ const heardShown = () => [...heardCard().querySelectorAll('.heard-lines > li')].
 const answerRow = () => livePage().querySelector<HTMLElement>('.question-card') as HTMLElement;
 const atHandLine = () => answerRow().querySelector<HTMLElement>('.question-at-hand') as HTMLElement;
 const agentsCard = () => cardNamed(livePage(), AGENTS_TITLE);
+/** The switch list over the page (issue #332), and its rows: the ticket's title and the line under it. */
+const switchBox = () => document.querySelector<HTMLElement>('.switch-list') as HTMLElement;
+const switchChoices = () =>
+  [...switchBox().querySelectorAll<HTMLLabelElement>('label.choice')].map((row) => ({ title: text(row.querySelector('strong')), words: text(row.querySelector('.muted')) }));
+const switchChoice = (title: string) =>
+  [...switchBox().querySelectorAll<HTMLLabelElement>('label.choice')].find((row) => text(row.querySelector('strong')) === title)?.querySelector('input') as HTMLInputElement;
 const agentRows = () => [...agentsCard().querySelectorAll('li')];
 /** Each row of the agents card: the agent's name (with "New" when it is one), then whether it hears the meeting. */
 const agentRowWords = () => agentRows().map((row) => text(row).replace(OPEN_PAGE, ''));
@@ -1390,7 +1405,7 @@ describe("meeting screen: each meeting agent's tab names its ticket", () => {
     expect(text(atHandLine().querySelector('.question-count'))).toBe('question 2 of 3');
     // The ticket comes first on the question card (issue #331), with Skip apart on its line and the main button below.
     expect(answerRow().firstElementChild?.contains(atHandLine())).toBe(true);
-    expect([...(atHandLine().parentElement as HTMLElement).querySelectorAll('button')].map(text)).toEqual([SKIP_QUESTION]);
+    expect([...(atHandLine().parentElement as HTMLElement).querySelectorAll('button')].map(text)).toEqual([SKIP_QUESTION, SWITCH_TICKET]);
     expect(buttonNamed(answerRow(), RECORD_ANSWER).classList.contains('record-btn')).toBe(true);
 
     // The agent moves on and has not said which question yet: the row names the ticket and no count.
@@ -1527,14 +1542,16 @@ describe('meeting screen: the page calls the session', () => {
     pty.written.length = 0;
 
     await click(buttonNamed(answerRow(), SKIP_QUESTION));
-    const jump = answerRow().querySelector<HTMLSelectElement>('select[aria-label="Switch ticket"]') as HTMLSelectElement;
-    expect([...jump.options].map(text)).toEqual([SWITCH_TICKET, 'Sample ticket 1', 'Sample ticket 5']);
-    jump.value = String(five.id.number);
-    jump.dispatchEvent(new Event('change'));
-    await settle();
+    await click(buttonNamed(answerRow(), SWITCH_TICKET));
+    expect(switchChoices().map(({ title }) => title)).toEqual(['Sample ticket 1', 'Sample ticket 5']);
+    // Picking a row only picks it: nothing is typed until "Switch to this ticket" is pressed.
+    await flip(switchChoice('Sample ticket 5'), true);
+    expect(pty.written).toEqual(['skip', ENTER]);
+
+    await click(buttonNamed(switchBox(), SWITCH_TO));
 
     expect(pty.written).toEqual(['skip', ENTER, `jump ${five.id.number}`, ENTER]);
-    expect(jump.value).toBe('');
+    expect(document.querySelector('.switch-list')).toBeNull();
   });
 
   it('types a pasted transcript with "use it" on its own last line', async () => {
@@ -2650,5 +2667,187 @@ describe('the Meeting page: the four steps before a meeting', () => {
     expect(bar()).toBe('Not recording · typed answers only');
     expect(recordingStarts(harness.captureCalls())).toEqual([]);
     expect(harness.host.state()?.recordingState).toBe('not-started');
+  });
+});
+
+// ---------- What is left: the questions of this ticket, Up next and a safe switch (issue #332) ----------
+describe('meeting screen: what is left', () => {
+  const side = () => livePage().querySelector<HTMLElement>('.meet-side') as HTMLElement;
+  const questionsCard = () => side().querySelector<HTMLElement>('.questions-panel') as HTMLElement;
+  const questionStates = () =>
+    [...questionsCard().querySelectorAll<HTMLElement>(':scope > .rows > li')].map((row) => [text(row.querySelector('summary, .grow')), text(row.querySelector(':scope > .badge'))]);
+  const upNextCard = () => side().querySelector<HTMLElement>('.up-next') as HTMLElement;
+  const upNextTitles = () => [...upNextCard().querySelectorAll('li strong')].map(text);
+  const today = () => text(upNextCard().querySelector(':scope > p:last-child'));
+
+  async function ticketWith(store: ReturnType<typeof createMemoryStore>, title: string, patch: { questions?: string[]; blockers?: number[] } = {}) {
+    const { questions = ['Sample question.'], blockers = [] } = patch;
+    return store.createTicket(PROJECT, { title, question: 'A made-up question?', whyItMatters: 'Made up.', assumptions: [], kind: 'grilling', blockers, questions });
+  }
+
+  it('lists the questions of the ticket in hand, the one asked as Now, and moves on as the agent records an answer or skips one; Today counts them', async () => {
+    const { store, held, writes, startMeeting } = await app();
+    const ticket = await ticketWith(store, 'Sample ticket 7', { questions: ['Sample question one?', 'Sample question two?', 'Sample question three?'] });
+    const [first, second, third] = [1, 2, 3].map((at) => `Q${ticket.id.number}.${at}`);
+    const { id, pty } = await startMeeting();
+    held.push({ ticket: ticket.id.number, agentId: id, heldAt: 1, question: { at: 1, of: 3, code: first, options: [] } });
+    await talkThenWait(pty);
+
+    expect(text(questionsCard().querySelector('h4'))).toBe('Questions of this ticket · 0 of 3 answered');
+    expect(questionStates()).toEqual([
+      ['1. Sample question one?', 'Now'],
+      ['2. Sample question two?', 'To answer'],
+      ['3. Sample question three?', 'To answer'],
+    ]);
+    expect(questionsCard().querySelector('[aria-current="step"]')?.textContent).toContain('Sample question one?');
+    expect(today()).toBe('Today: nothing answered yet');
+
+    // The agent writes the answer on the ticket, says so, and asks the next question.
+    await store.createAnswer(ticket.id, { question: first, text: 'Yes.', fromComment: null, answerFrom: [HOST], sources: [], via: null });
+    writes(id, `recorded ${first}`);
+    held[0] = { ...held[0], question: { at: 2, of: 3, code: second, options: [] } };
+    await talkThenWait(pty);
+
+    expect(text(questionsCard().querySelector('h4'))).toBe('Questions of this ticket · 1 of 3 answered');
+    expect(questionStates().map(([, state]) => state)).toEqual(['Answered', 'Now', 'To answer']);
+    expect(today()).toBe('Today: 1 answered · 0 skipped');
+
+    writes(id, `skipped ${second}`);
+    held[0] = { ...held[0], question: { at: 3, of: 3, code: third, options: [] } };
+    await talkThenWait(pty);
+
+    expect(questionStates().map(([, state]) => state)).toEqual(['Answered', 'Skipped', 'Now']);
+    expect(today()).toBe('Today: 1 answered · 1 skipped');
+  });
+
+  it('"Change this answer" saves through the store, and the row shows the new text, also after the page was left', async () => {
+    const { store, held, startMeeting } = await app();
+    const ticket = await ticketWith(store, 'Sample ticket 7', { questions: ['Sample question one?', 'Sample question two?'] });
+    const [first, second] = [1, 2].map((at) => `Q${ticket.id.number}.${at}`);
+    await store.createAnswer(ticket.id, { question: first, text: 'Only the clinic.', fromComment: null, answerFrom: [BEN], sources: [], via: null });
+    const { id, pty } = await startMeeting();
+    held.push({ ticket: ticket.id.number, agentId: id, heldAt: 1, question: { at: 2, of: 2, code: second, options: [] } });
+    await talkThenWait(pty);
+    const answered = () => questionsCard().querySelector<HTMLDetailsElement>('.rows details') as HTMLDetailsElement;
+
+    answered().open = true;
+    await settle();
+    expect(text(answered().querySelector('p'))).toBe(`“Only the clinic.” from ${BEN}`);
+    await click(buttonNamed(answered(), 'Change this answer'));
+    const field = answered().querySelector('textarea') as HTMLTextAreaElement;
+    expect(field.value).toBe('Only the clinic.');
+    field.value = 'The patient and the clinic.';
+    field.dispatchEvent(new Event('input'));
+    await leaveAndReturn(id);
+    expect((answered().querySelector('textarea') as HTMLTextAreaElement).value).toBe('The patient and the clinic.');
+
+    await click(buttonNamed(answered(), 'Save the answer'));
+
+    expect((await store.listAnswers(ticket.id)).map(({ text: words }) => words)).toEqual(['The patient and the clinic.']);
+    expect(answered().querySelector('textarea')).toBeNull();
+    expect(text(answered().querySelector('p'))).toBe(`“The patient and the clinic.” from ${BEN}`);
+  });
+
+  it('Up next lists the tickets the agent would pick, lowest first, without the ones this meeting left; its "Switch to this ticket" opens the list with that ticket picked', async () => {
+    const { store, held, left, startMeeting } = await app();
+    const [one, five] = await store.listTickets(PROJECT, { state: 'open' });
+    const more = [];
+    for (const title of ['Sample ticket 8', 'Sample ticket 9', 'Sample ticket 10', 'Sample ticket 11']) more.push(await ticketWith(store, title));
+    const { id, pty } = await startMeeting();
+    held.push({ ticket: one.id.number, agentId: id, heldAt: 1 });
+    left.push(five.id.number);
+    await talkThenWait(pty);
+
+    expect(upNextTitles()).toEqual(['Sample ticket 8', 'Sample ticket 9', 'Sample ticket 10']);
+    expect(text(upNextCard().querySelector('p.muted'))).toBe('Ticket 1 of 5 for the people here');
+    expect(buttonNamed(upNextCard(), 'and 1 more')).toBeDefined();
+    pty.written.length = 0;
+
+    await click(buttonNamed(upNextCard().querySelectorAll('li')[1] as HTMLElement, SWITCH_TO));
+
+    expect(switchChoice('Sample ticket 9').checked).toBe(true);
+    expect(pty.written).toEqual([]);
+    await click(buttonNamed(switchBox(), SWITCH_TO));
+    expect(pty.written).toEqual([`jump ${more[1].id.number}`, ENTER]);
+  });
+
+  it('puts a ticket that waits for another, or whose subject nobody here has, in the second group with its reason, and switches to it only on the press', async () => {
+    const { store, held, left, startMeeting } = await app();
+    const [one, five] = await store.listTickets(PROJECT, { state: 'open' });
+    const waiting = await ticketWith(store, 'Sample ticket 8', { blockers: [one.id.number] });
+    const absent = await ticketWith(store, 'Sample ticket 9');
+    // Ben has this subject, and Ben is not here.
+    await store.updateTicket(absent.id, { domains: ['developer'] });
+    const bens = await ticketWith(store, 'Sample ticket 10');
+    await store.sendTicket(bens.id, BEN);
+    const { id, pty } = await startMeeting();
+    held.push({ ticket: one.id.number, agentId: id, heldAt: 1 });
+    left.push(five.id.number);
+    await talkThenWait(pty);
+    pty.written.length = 0;
+
+    await click(buttonNamed(answerRow(), SWITCH_TICKET));
+
+    expect(text(switchBox().querySelector('h3'))).toBe('Switch to another ticket');
+    expect(text(switchBox().querySelector('legend'))).toBe('Fit the people here (2)');
+    expect(text(switchBox().querySelector('.switch-other summary'))).toBe('Other open tickets (2)');
+    expect(switchChoices()).toEqual([
+      { title: 'Sample ticket 5', words: '1 question to answer · Free · skipped earlier in this meeting' },
+      { title: 'Sample ticket 10', words: `1 question to answer · With ${BEN}` },
+      { title: 'Sample ticket 8', words: '1 question to answer · Free · Waits for “Sample ticket 1”' },
+      { title: 'Sample ticket 9', words: '1 question to answer · Free · nobody here has this subject' },
+    ]);
+    expect(text(switchBox().querySelector('p'))).toBe(`“Sample ticket 1” keeps its 1 question to answer and stays in this list. ${ACTS_ON_PRESS}`);
+    expect(buttonNamed(switchBox(), SWITCH_TO).disabled).toBe(true);
+
+    // Tab from the summary of the folded group passes over its hidden rows and goes on to Cancel.
+    const otherGroup = switchBox().querySelector('.switch-other summary') as HTMLElement;
+    expect((otherGroup.parentElement as HTMLDetailsElement).open).toBe(false);
+    otherGroup.focus();
+    otherGroup.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(buttonNamed(switchBox(), 'Cancel'));
+
+    // Picking a row, by click or by the keys that move between rows, only picks it; Escape closes the list and sends nothing.
+    await flip(switchChoice('Sample ticket 8'), true);
+    switchChoice('Sample ticket 8').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    switchChoice('Sample ticket 8').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle();
+    expect(pty.written).toEqual([]);
+    switchBox().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle();
+    expect(document.querySelector('.switch-list')).toBeNull();
+    expect(pty.written).toEqual([]);
+
+    await click(buttonNamed(answerRow(), SWITCH_TICKET));
+    await flip(switchChoice('Sample ticket 8'), true);
+    await click(buttonNamed(switchBox(), SWITCH_TO));
+
+    expect(pty.written).toEqual([`jump ${waiting.id.number}`, ENTER]);
+  });
+
+  it('says the words said for the question stay in the transcript and are not recorded, and offers no switch while an answer is being written', async () => {
+    const harness = await app();
+    const { bus, store, held, startMeeting } = harness;
+    const [one] = await store.listTickets(PROJECT, { state: 'open' });
+    const { id, pty } = await startMeeting();
+    await harness.recordFromPage();
+    await hearOn(id, true);
+    await openMeetingPage();
+    held.push({ ticket: one.id.number, agentId: id, heldAt: 1 });
+    await talkThenWait(pty);
+    bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(1) });
+    await settle();
+
+    await click(buttonNamed(answerRow(), SWITCH_TICKET));
+    expect(text(switchBox().querySelector('p'))).toContain(
+      `The ${clockText(SLICE_SECONDS * 1000)} said for the current question is not recorded as an answer; it stays in the meeting’s transcript.`,
+    );
+    await click(buttonNamed(switchBox(), 'Cancel'));
+
+    pty.echoTyping = true;
+    await click(buttonNamed(answerRow(), RECORD_ANSWER));
+    expect(answerRow().querySelector('.loading-line')).not.toBeNull();
+    expect(buttonNamed(answerRow(), SWITCH_TICKET).disabled).toBe(true);
+    expect([...upNextCard().querySelectorAll('button')].every((control) => control.disabled)).toBe(true);
   });
 });

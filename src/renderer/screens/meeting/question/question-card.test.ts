@@ -79,7 +79,7 @@ const TALK = [
 ];
 
 function freshMemory(): LivePageMemory {
-  return { picked: null, wholeMeeting: false, terminalOpen: false, notes: new Map(), paste: null, corrections: null, typed: '', answerFrom: null, writing: null, movedOn: null, changing: null, fromTalk: false };
+  return { picked: null, wholeMeeting: false, terminalOpen: false, notes: new Map(), paste: null, corrections: null, typed: '', answerFrom: null, writing: null, movedOn: null, changing: null, fromTalk: false, listed: { open: new Set(), changing: null } };
 }
 
 function report(outcome: SeenOutcome | null, readAt = LATER): AgentReport {
@@ -110,7 +110,7 @@ function setup(patch: Partial<QuestionCardView> = {}) {
     saveTyped: vi.fn(async () => true),
     retry: vi.fn(),
     skip: vi.fn(),
-    jump: vi.fn(),
+    switchTicket: vi.fn(),
     useTranscript: vi.fn(async () => true),
     failed: vi.fn(),
     resume: vi.fn(),
@@ -258,7 +258,7 @@ describe('the question card', () => {
     expect(reasonWords()).toBe(WRITING_REASON);
     expect(optionButtons()).toEqual([...OPTIONS, SOMETHING_ELSE]);
     expect([...card().querySelectorAll<HTMLButtonElement>('.opt, .q-head button, .typed button')].filter(shows).every((control) => control.disabled)).toBe(true);
-    expect([...card().querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('.q-head select, .from input, .typed textarea')].every((control) => control.disabled)).toBe(true);
+    expect([...card().querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('.from input, .typed textarea')].every((control) => control.disabled)).toBe(true);
 
     view().memory.writing = null;
     redraw({ writing: false, report: report({ kind: 'recorded', question: 'Q5.2', at: LATER }) });

@@ -7,7 +7,7 @@ import { speechModelPathIn } from '../transcription/model';
 import { createTranscriber } from '../transcription/transcriber';
 import { createWhisperEngine } from '../transcription/whisper-engine';
 import { announcingTranscriber, registerSessionChannels } from './channels';
-import { heldTicketsIn, readOutcomes, readTicketHolds, releaseHoldsOf, releasingHoldsOfStoppedTabs } from './holds';
+import { heldTicketsIn, readLeftTickets, readOutcomes, readTicketHolds, releaseHoldsOf, releasingHoldsOfStoppedTabs } from './holds';
 import { createSessionHost, type SessionHost } from './session';
 import { skippingQuietSlices } from './silence';
 import { releasingOnQuit, releasingStoppedTab, releasingTickets } from './ticket-release';
@@ -50,6 +50,7 @@ export function register({ ipc, settings }: FeatureContext): void {
     sliceHeard: changed,
     changed,
     holds: readTicketHolds,
+    left: readLeftTickets,
     outcomes: readOutcomes,
     outcomeSeen: (agentId, outcome) => ipc.send('session:outcome', { agentId, outcome }),
     releaseTickets,
