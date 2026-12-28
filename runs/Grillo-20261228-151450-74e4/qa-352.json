@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261228-151450-74e4",
+  "issue": 352,
+  "title": "In a meeting the chat shows what was heard, with one big 'Record this answer'",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 464,
+  "merged_at": "2026-12-28T16:30:43Z",
+  "merge_commit": "13141509e66c04b5c2f084196d2b90bdada5aaeb",
+  "seam": "src/renderer/screens/chat-view/",
+  "story": "In a meeting, the chat view of the agent that hears the meeting shows 'Heard so far for this question' in the place of the message box. It lists each held line with its time, one field per line to correct a word, 'Or type the answer' and a big 'Record this answer'. That button uses the Meeting page's own record path and blocking, so 'Use it' and held words in the message box are gone.",
+  "checks": [
+    {
+      "key": "chat-view/heard-area",
+      "criterion": "Nothing heard shows before the consent tick; once recording, what was heard takes the place of the message box, with times, talk length and line count, and no 'Use it', 'Listen' or 'Type' words",
+      "steps": "Start a meeting with an interview agent and open its chat before ticking consent, then tick consent and start recording, speak two sentences and open the chat again",
+      "expected": "No heard area before consent; afterwards 'Heard so far for this question' lists each spoken line with its time, the message box is hidden, and 'Record this answer' is the biggest button"
+    },
+    {
+      "key": "chat-view/record-heard-answer",
+      "criterion": "One deliberate press records the held lines once, with the Meeting page's 'Answer from', through the Meeting page's own path, and never a second time once the Meeting page recorded or the meeting paused",
+      "steps": "Speak an answer, choose one person under 'Answer from' on the Meeting page, then double-click 'Record this answer' in the chat (or hold Ctrl+Enter); then speak again, press Record in the chat and at once Pause on the Meeting page",
+      "expected": "The agent gets one message (the lines, then 'record: <login>'); the list empties; the button stays off with the Meeting page's reason while the agent writes the answer down; after the pause nothing more is sent and the chat shows the paused reason"
+    },
+    {
+      "key": "chat-view/correct-heard-line",
+      "criterion": "A corrected word replaces the heard line in the transcript and is what gets recorded, even when typed while new words arrive and recorded straight after typing",
+      "steps": "Start correcting a word in one heard line while people keep talking, finish typing, then click 'Record this answer' at once",
+      "expected": "The line keeps the keyboard and the half-typed words as new lines appear; the Meeting page marks that line 'corrected', and the agent's message carries the corrected words"
+    },
+    {
+      "key": "chat-view/type-instead",
+      "criterion": "'Or type the answer' brings the message box back without sending what was heard; 'Back to what was heard' shows it again",
+      "steps": "Press 'Or type the answer', type a message, press Send, then press 'Back to what was heard'",
+      "expected": "The keyboard is in the box; only the typed message is sent; the heard lines come back still held and the keyboard lands on them"
+    }
+  ],
+  "no_qa_reason": null
+}

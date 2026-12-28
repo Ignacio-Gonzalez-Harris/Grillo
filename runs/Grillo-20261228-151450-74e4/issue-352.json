@@ -1,0 +1,63 @@
+{
+  "run_id": "Grillo-20261228-151450-74e4",
+  "issue": 352,
+  "title": "In a meeting the chat shows what was heard, with one big 'Record this answer'",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-28T15:14:50Z",
+  "finished_at": "2026-12-28T16:30:50Z",
+  "outcome": "merged",
+  "pr": 464,
+  "summary": "In a meeting, the chat view of the agent that hears the meeting shows 'Heard so far for this question' in the place of the message box: each held line with its time and a field to correct it, 'Or type the answer', and one big 'Record this answer' that uses the Meeting page's own record path and blocking; 'Use it' and held words in the message box are gone.",
+  "agents": [
+    {
+      "name": "dev-352",
+      "model": "opus",
+      "tokens_total": 246969,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-352-r1",
+      "model": "opus",
+      "tokens_total": 229359,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-352-r2",
+      "model": "opus",
+      "tokens_total": 179709,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-352-r3",
+      "model": "opus",
+      "tokens_total": 124552,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 3355,
+    "review_seconds": 1323,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 3,
+    "ci": 1
+  },
+  "friction": [
+    "The first app trial could not produce speech; round 1 required a trial with real words, done with Chromium's fake audio file fed by made-up synthesized speech, which found a further bug (Record right after a correction recorded nothing)."
+  ],
+  "lessons_learned": [
+    "For screens fed by speech, run the app trial with --use-fake-device-for-media-stream --use-file-for-fake-audio-capture=<made-up synthesized WAV kept in the scratchpad>; the empty fake microphone hides real-words bugs.",
+    "A list a person types into must update rows in place (keyed), never replaceChildren on each draw, or the field being typed in loses the keyboard."
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/chat-view/heard-area.ts heard.slice",
+      "what": "After the agent reports an answer 'not recorded', the chat shows only the held lines while Record also re-sends that answer's earlier lines, which cannot be corrected in the chat.",
+      "why": "Misleads the member about what is recorded; the Meeting page shows them all.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
