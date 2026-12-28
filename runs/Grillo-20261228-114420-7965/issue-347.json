@@ -1,0 +1,57 @@
+{
+  "run_id": "Grillo-20261228-114420-7965",
+  "issue": 347,
+  "title": "Grillo can stop a chat agent's current step and can tell why an agent cannot go on",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-28T11:44:20Z",
+  "finished_at": "2026-12-28T12:26:49Z",
+  "outcome": "merged",
+  "pr": 459,
+  "summary": "Grillo can stop a chat agent's running step with Claude Code's own interrupt request (and end a stuck agent so it can be started again), each working message names the kind of step, and Grillo tells 'your own Claude subscription has no usage left' (agent shown as Paused) apart from 'GitHub cannot be reached'; the opt-in chat view shows these as plain lines until the chat frame and cannot-go-on cards draw them.",
+  "agents": [
+    {
+      "name": "dev-347",
+      "model": "opus",
+      "tokens_total": 297143,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-347-r1",
+      "model": "opus",
+      "tokens_total": 174921,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-347-r2",
+      "model": "opus",
+      "tokens_total": 174676,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1579,
+    "review_seconds": 871,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "dev-347 ran the real Claude Code once in a scratch folder to learn event shapes, against the run's standing rule; no real data reached the fixtures (checked by review). Reading the installed program's type notes without running it is the allowed way.",
+    "dev-347 departed from a binding Decision: 'allowed_warning' usage counts as still allowed, not used up; both reviewers judged it factually right (Claude Code's own type notes), the owner is told."
+  ],
+  "lessons_learned": [
+    "Name the allowed way to learn an external tool's event shapes in the dev brief (read its installed type notes, never run it), so a dev does not run the real tool."
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/shared/agent-chat.ts CANNOT_GO_ON.unreachable.text",
+      "what": "Every failed gh step with a connection error says '…so the agent could not save there', also when the step only read.",
+      "why": "A member is told a save failed when nothing was being saved; issue #351 owns the final words.",
+      "owner": "issue #351"
+    }
+  ]
+}

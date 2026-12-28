@@ -1,0 +1,13 @@
+{
+  "run_id": "Grillo-20261228-114420-7965",
+  "issue": 347,
+  "title": "Grillo can stop a chat agent's current step and can tell why an agent cannot go on",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 459,
+  "merged_at": "2026-12-28T12:26:42Z",
+  "merge_commit": "863ed766ca91da747c13ad7bc80072f856ba4022",
+  "seam": "src/main/features/agent-chat/",
+  "story": "Grillo can now stop the step a chat agent is running without closing it. It sends Claude Code's own interrupt request, and if Claude Code will not stop, Grillo ends it and the agent shows as stopped so it can be started again. Each working message names the kind of step, and Grillo can tell 'your own Claude subscription has no usage left' (the agent shows as Paused) apart from 'GitHub cannot be reached'. Before this, an interrupt on a chat agent was refused. Until the chat frame story and the cannot-go-on cards story draw them, the opt-in chat view shows these reasons as one plain line, and a turn the member stopped as 'You stopped this step'.",
+  "checks": [],
+  "no_qa_reason": "This is a contract story. A person cannot press Stop on a chat agent until the chat frame story ships. The plain lines and the Paused state appear only with a real used-up subscription or a real GitHub outage, which a stranger cannot cause on purpose."
+}
