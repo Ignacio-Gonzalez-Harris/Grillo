@@ -74,6 +74,11 @@ describe('chat log: every chat agent message from the moment Grillo starts, for 
     ['a cancel whose id is empty', { type: 'cancelled', id: '' }],
     ['a cancel whose id is null', { type: 'cancelled', id: null }],
     ['a failed end with no message', { type: 'failed' }],
+    ['work on a step that is not a kind of step', { type: 'working', step: 'deletes', sentence: 'Sample' }],
+    ['work on a step with no words', { type: 'working', step: 'reads' }],
+    ['a usage message with no text', { type: 'usage', details: '' }],
+    ['a usage message whose reset time is not text', { type: 'usage', text: 'Sample', details: '', resetsAt: 5 }],
+    ['an unreachable message with no command', { type: 'unreachable', text: 'Sample', details: '' }],
   ])('turns %s into the one error the view shows, and carries on', (_case, message) => {
     const { grillo, send } = fakeGrillo();
     const log = createChatLog(grillo);
@@ -107,13 +112,18 @@ describe('chat log: every chat agent message from the moment Grillo starts, for 
     warn.mockRestore();
   });
 
-  it('hands on what the agent is doing: an answer sent, a withdrawn request, work, a failed end', () => {
+  it('hands on what the agent is doing: an answer sent, a withdrawn request, work and its step, a stopped step, why it cannot go on, a failed end', () => {
     const { grillo, send } = fakeGrillo();
     const log = createChatLog(grillo);
     const status: ChatMessage[] = [
       { type: 'answered', id: 'q-1' },
       { type: 'cancelled', id: 'p-1' },
       { type: 'working' },
+      { type: 'working', step: 'changes', sentence: 'Saving to the project.' },
+      { type: 'interrupted' },
+      { type: 'usage', text: 'Sample usage words', details: 'Sample details' },
+      { type: 'usage', text: 'Sample usage words', resetsAt: '2027-01-15T08:00:00.000Z', details: 'Sample details' },
+      { type: 'unreachable', text: 'Sample unreachable words', command: 'gh issue list', details: 'Sample error' },
       { type: 'failed', message: 'Claude Code stopped with exit code 1.' },
     ];
 

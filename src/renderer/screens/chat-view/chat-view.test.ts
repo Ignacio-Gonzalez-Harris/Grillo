@@ -21,6 +21,7 @@ import { createMainIpc } from '../../../main/ipc/bridge';
 import { createFakeIpc } from '../../../main/ipc/fake-ipc';
 import { createMemoryStore } from '../../../main/store/memory';
 import { createGrilloApi } from '../../../preload/bridge';
+import { CANNOT_GO_ON } from '../../../shared/agent-chat';
 import { agentTitle, type AgentKind, type AgentRuntimeChoice } from '../../../shared/agents';
 import { registerScreens, type ScreenModule } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
@@ -29,7 +30,7 @@ import { CLOSE_AGENT, createAgentTabs, START_AGAIN, STOPPED_HAPPENED, type Agent
 import { registerTabPanels } from '../agent-tab/tab-panels';
 import { terminalPanel } from '../agent-tab/terminal-panel';
 import { createChatLog, MAX_RAW_LINES } from './chat-log';
-import { chatViewPanel, RAW_STREAM_HEADER, USE_IT_SENDS_THE_BOX } from './chat-panel';
+import { chatViewPanel, RAW_STREAM_HEADER, STOPPED_STEP, USE_IT_SENDS_THE_BOX } from './chat-panel';
 
 // Made-up project, member, tickets and speech only.
 const PROJECT = 'example-org/chat-view-demo';
@@ -515,6 +516,28 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
 
     expect(view.chat().querySelector('.msgs .note.err')?.textContent).toContain('could not read a message');
     expect(view.bubbles().at(-1)?.text).toContain('Still here');
+  });
+
+  it('shows why the agent cannot go on as a plain line, a stopped step as stopped, and never as a message it cannot read', async () => {
+    const view = await app();
+    const { id, process } = await view.startAgent('generic', 'Sample customer email');
+
+    process.emit(recorded.usage('rejected', 1_800_000_000), recorded.interruptedResult);
+    view.ipc.send('agent-chat:message', {
+      id,
+      message: { type: 'unreachable', text: CANNOT_GO_ON.unreachable.text, command: 'gh issue list', details: 'Sample error' },
+    });
+    view.ipc.send('agent-chat:message', { id, message: { type: 'interrupted' } });
+    view.ipc.send('agent-chat:message', { id, message: { type: 'result', isError: true, text: '' } });
+    process.emit(recorded.toolUse('t-1', 'Bash', { command: 'gh issue list' }));
+
+    const notes = [...view.chat().querySelectorAll('.msgs .note')].map((note) => [note.className, note.textContent]);
+    expect(notes).toEqual([
+      ['note small chat-text', CANNOT_GO_ON.usage.text],
+      ['note err small', "The agent's turn ended with an error: "],
+      ['note small chat-text', CANNOT_GO_ON.unreachable.text],
+      ['note small chat-text', STOPPED_STEP],
+    ]);
   });
 
   it('fills the message box with the live transcript while the channel is open, and Use it sends it as one message', async () => {

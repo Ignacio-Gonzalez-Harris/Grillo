@@ -104,9 +104,10 @@ describe('the agents row: each agent as a chip with its state in words', () => {
       agent('n1', 'Research · Sample ticket 2', 'needs-you', { asks: 'text' }),
       agent('f1', 'Sample customer email', 'finished', { kind: 'generic' }),
       agent('m1', 'Interview · Live session', 'needs-you', { kind: 'grilling' }),
+      agent('p1', 'Task · Sample ticket 3', 'paused', { runtime: 'chat' }),
     ]);
 
-    expect(['w1', 'n1', 'f1', 'm1'].map((id) => stateOf(root, id))).toEqual(['Working', 'Needs you', 'Finished', 'Needs you']);
+    expect(['w1', 'n1', 'f1', 'm1', 'p1'].map((id) => stateOf(root, id))).toEqual(['Working', 'Needs you', 'Finished', 'Needs you', 'Needs you']);
     expect(chip(root, 'w1')?.querySelector('.agent-state .spinner')).not.toBeNull();
     expect(chip(root, 'n1')?.querySelector('.badge.warn')).not.toBeNull();
 
@@ -150,6 +151,7 @@ describe('the agents row: closing an agent', () => {
   it.each([
     ['working', 'This agent is still working.'],
     ['needs-you', 'This agent waits for you.'],
+    ['paused', 'This agent waits for you.'],
   ] as const)('asks first for a %s agent in a confirm box, and stops it only on yes', async (state, words) => {
     const { root, stops } = await openWindow([agent('a1', 'Task · Sample ticket 1', state)]);
 

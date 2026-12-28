@@ -5,7 +5,7 @@
  * The events come from Claude Code through main, so their shape is checked here: a message that cannot be read
  * becomes one `error` message, the one error path the chat view shows; an event that names no agent is dropped.
  */
-import type { ChatMessage, ChatQuestionItem } from '../../../shared/agent-chat';
+import type { ChatMessage, ChatQuestionItem, PermissionReach } from '../../../shared/agent-chat';
 import type { AgentId } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 
@@ -41,6 +41,9 @@ type Fields = Record<string, unknown>;
 const isText = (value: unknown): value is string => typeof value === 'string';
 const isObject = (value: unknown): value is Fields =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const REACHES: ReadonlySet<unknown> = new Set<PermissionReach>(['reads', 'changes', 'runs']);
+const isReach = (value: unknown): value is PermissionReach => REACHES.has(value);
 
 function isQuestionItem(value: unknown): value is ChatQuestionItem {
   return (
@@ -89,7 +92,22 @@ function checked(value: unknown): ChatMessage | string {
       if (isText(m['id']) && m['id'] !== '') return { type: m['type'], id: m['id'] };
       break;
     case 'working':
-      return { type: 'working' };
+      if (m['step'] === undefined && m['sentence'] === undefined) return { type: 'working' };
+      if (isReach(m['step']) && isText(m['sentence'])) return { type: 'working', step: m['step'], sentence: m['sentence'] };
+      break;
+    case 'interrupted':
+      return { type: 'interrupted' };
+    case 'usage':
+      if (isText(m['text']) && isText(m['details']) && (m['resetsAt'] === undefined || isText(m['resetsAt']))) {
+        const resetsAt = m['resetsAt'];
+        return { type: 'usage', text: m['text'], details: m['details'], ...(resetsAt === undefined ? {} : { resetsAt }) };
+      }
+      break;
+    case 'unreachable':
+      if (isText(m['text']) && isText(m['command']) && isText(m['details'])) {
+        return { type: 'unreachable', text: m['text'], command: m['command'], details: m['details'] };
+      }
+      break;
     case 'error':
     case 'failed':
       if (isText(m['message'])) return { type: m['type'], message: m['message'] };

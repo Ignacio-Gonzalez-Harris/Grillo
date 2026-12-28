@@ -24,6 +24,8 @@ export const CHAT_VIEW_PRIORITY = 10;
 export const RAW_STREAM_HEADER = 'Raw event stream · Claude Code in machine-readable mode · read-only';
 export const USE_IT_SENDS_THE_BOX =
   "Use it sends what the message box shows, your edits included, as one message; the agent distils the answer and keeps the whole talk as the question's discussion.";
+/** The line a turn the member stopped ends with, in place of an error: the stop was theirs. */
+export const STOPPED_STEP = 'You stopped this step. Write to the agent to go on.';
 const BOX_PLACEHOLDER = 'Write to the agent…';
 const OWN_ANSWER_PLACEHOLDER = 'Type your own answer, then Send…';
 const SOMETHING_ELSE = 'Something else';
@@ -160,6 +162,10 @@ function mountChatView(root: HTMLElement, { agent, grillo }: TabPanelContext, lo
   const withdrawals = new Map<string, () => void>();
   /** Why Claude Code ended, when it ended badly: the tab says it once the chat has gone. */
   let failure: string | undefined;
+  /** The member stopped the step: the turn's end that follows is that stop, not an error. */
+  let stoppedByMember = false;
+  /** A plain line in the chat: until the chat frame and its cards draw them, what the agent's state means. */
+  const plainNote = (words: string) => el('p', 'note small chat-text', [words]);
 
   function forgetOwnAnswer(id: string): void {
     if (ownAnswer?.id !== id) return;
@@ -313,8 +319,18 @@ function mountChatView(root: HTMLElement, { agent, grillo }: TabPanelContext, lo
         return questionBubble(message.id, message.questions);
       case 'permission':
         return permissionBubble(message.id, message.toolName, message.input, message.description);
-      case 'result':
+      case 'result': {
+        const stopped = stoppedByMember;
+        stoppedByMember = false;
+        if (stopped) return plainNote(STOPPED_STEP);
         return message.isError ? errorNote(`The agent's turn ended with an error: ${message.text}`) : undefined;
+      }
+      case 'interrupted':
+        stoppedByMember = true;
+        return undefined;
+      case 'usage':
+      case 'unreachable':
+        return plainNote(message.text);
       case 'error':
         return errorNote(message.message);
       case 'failed':

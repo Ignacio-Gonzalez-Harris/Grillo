@@ -1275,6 +1275,11 @@ label is in English.
 - **The message box:** Enter or Send writes one chat message to the agent. A message that cannot be sent, an answer
   that is refused, an error the agent reports, a turn that ends in error, or a message Grillo cannot read shows as a
   red note in the chat; the agent carries on.
+- **Why it cannot go on, and a stopped step,** show as one plain (not red) line until the chat frame and its cards
+  arrive: "Your own Claude subscription has no usage left, so the agent cannot go on.", "Grillo cannot reach
+  GitHub, where the project is kept, so the agent could not save there.", and, for a turn you stopped, "You stopped
+  this step. Write to the agent to go on." in place of the turn's error. A paused agent's chip reads "Needs you",
+  and closing it asks first, as for any agent that waits for you.
 - **Show terminal** reveals the agent's raw event stream (one JSON line per event, as Claude Code printed it) under
   the chat, read-only: a chat agent has no terminal to type into. Questions and permission prompts are highlighted,
   prompts written into the agent and tool results have colours of their own. Only the newest 2000 lines are kept,
