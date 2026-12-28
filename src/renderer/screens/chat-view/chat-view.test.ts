@@ -156,11 +156,15 @@ async function app(choice: AgentRuntimeChoice = 'chat') {
   const grillo = createGrilloApi(fake.renderer);
   // The session calls the test makes main refuse, by channel, with the refusal's words, as the session channels send it.
   const refusals = new Map<string, string>();
-  const invoke = grillo.invoke;
-  grillo.invoke = ((channel: string, payload: unknown) =>
-    refusals.has(channel)
-      ? Promise.resolve({ ok: false, error: { kind: 'invalid', message: refusals.get(channel) } })
-      : (invoke as (channel: string, payload: unknown) => Promise<unknown>)(channel, payload)) as typeof grillo.invoke;
+  // The session calls main answers only once the test lets them go, by channel: a call still on its way.
+  const waits = new Map<string, Promise<void>>();
+  const invoke = grillo.invoke as (channel: string, payload: unknown) => Promise<unknown>;
+  grillo.invoke = (async (channel: string, payload: unknown) => {
+    await waits.get(channel);
+    return refusals.has(channel)
+      ? { ok: false, error: { kind: 'invalid', message: refusals.get(channel) } }
+      : invoke(channel, payload);
+  }) as typeof grillo.invoke;
   // As the chat view's index.ts does when the shell starts: the log hears every agent from its first message.
   const log = createChatLog(grillo);
   const answering = createOwnTimeAgents();
@@ -210,6 +214,15 @@ async function app(choice: AgentRuntimeChoice = 'chat') {
   return {
     ipc,
     refusals,
+    /** Holds every call on `channel` until the returned function lets them go. */
+    hold(channel: string): () => void {
+      let release = (): void => undefined;
+      waits.set(channel, new Promise<void>((done) => (release = done)));
+      return () => {
+        waits.delete(channel);
+        release();
+      };
+    },
     githubCheck,
     formsOpened,
     answering,
@@ -1062,6 +1075,32 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(view.heardField(0)).toBe(field);
     expect(field.value).toBe('Words ze');
     expect(view.heardLines().map(({ words }) => words)).toEqual(['Words ze', 'Words 1.']);
+  });
+
+  it('records, with the correction, when "Record this answer" is pressed straight after typing, while leaving the line still saves it', async () => {
+    const view = await app();
+    const { id, process } = await view.startAgent('grilling', 'Sample ticket 3');
+    await hearMeeting(view, id);
+    await view.hear(0);
+    const field = view.heardField(0);
+
+    field.focus();
+    field.value = 'Words zero, as corrected.';
+    field.dispatchEvent(new Event('input'));
+    const release = view.hold('session:correctLine');
+    // A mouse press on the button takes the keyboard from the line first: the line's change starts saving it.
+    field.dispatchEvent(new Event('change'));
+    await flush();
+    const whileSaving = view.recordButton().disabled;
+    view.recordButton().click();
+    await flush();
+    const beforeSaved = view.messagesTo(process);
+    release();
+    await flush();
+
+    expect(whileSaving).toBe(false);
+    expect(beforeSaved).toEqual([]);
+    expect(view.messagesTo(process)).toEqual(['Words zero, as corrected.\nrecord:']);
   });
 
   it('"Or type the answer" brings the message box back and keeps what was heard, which "Back to what was heard" shows again', async () => {

@@ -150,7 +150,6 @@ export function createHeardArea(options: HeardAreaOptions): HeardArea {
   let recording = false;
   /** The corrections being saved, one batch after another. */
   let saving: Promise<void> = Promise.resolve();
-  let savingNow = 0;
   /** Counts the held words told: a read older than the newest is dropped. */
   let told = 0;
   let wasShown = false;
@@ -185,9 +184,12 @@ export function createHeardArea(options: HeardAreaOptions): HeardArea {
     return blockedWhy(main, recorded);
   }
 
-  /** "Record this answer" can be pressed: words are held, nothing is on its way, and the Meeting page would record. */
+  /**
+   * "Record this answer" can be pressed: words are held, no answer is on its way, and the Meeting page would record. A
+   * correction still being saved does not turn it off (a mouse press saves the line it leaves): the press waits for it.
+   */
   function canRecord(state: SessionState): boolean {
-    return shown() && lines.length > 0 && !recording && savingNow === 0 && blockedNow(state) === '';
+    return shown() && lines.length > 0 && !recording && blockedNow(state) === '';
   }
 
   function talk(): string | null {
@@ -297,8 +299,6 @@ export function createHeardArea(options: HeardAreaOptions): HeardArea {
         return wanted !== '' && wanted !== text ? [{ line, text: wanted }] : [];
       });
       if (state === null || edits.length === 0) return;
-      savingNow += 1;
-      draw();
       try {
         await correctHeardLines(session, controller, state.id, edits);
         edits.forEach(({ line, text }) => {
@@ -309,7 +309,6 @@ export function createHeardArea(options: HeardAreaOptions): HeardArea {
         say(notCorrected(messageOf(error)));
         throw error;
       } finally {
-        savingNow -= 1;
         draw();
       }
     });
