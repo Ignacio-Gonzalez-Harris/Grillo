@@ -11,7 +11,6 @@
 .support-agent .support-start { display: grid; gap: var(--space-3); }
 .support-agent .chat-event { justify-self: center; margin: 0; font-size: var(--font-size-s); color: var(--color-text-muted); }
 .support-agent .greeting { margin: 0; }
-.support-agent .chat-event[hidden], .support-agent .reason[hidden] { display: none; }
 .support-agent .support-start .small:empty { display: none; }
 
 /* ---------- Notes ---------- */
