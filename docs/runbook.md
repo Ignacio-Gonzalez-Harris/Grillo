@@ -1632,11 +1632,30 @@ any corrections.
     the same lines again (only after an answer from what was said: a typed answer is typed again); every other
     control still works.
   - **Skip question** (Ctrl+Right) acts at once with nothing said for the question; with words heard it asks first
-    ("Skip without recording the 00:42 just said?", **Keep listening** or **Skip question**). **Switch ticket…** types
-    `jump <number>`. Ctrl+Right on a recorded answer is **Next question**. The two shortcuts do nothing while typing in
-    a field, and a key held down counts once.
+    ("Skip without recording the 00:42 just said?", **Keep listening** or **Skip question**). **Switch ticket…** opens
+    the switch list (below). Ctrl+Right on a recorded answer is **Next question**. The two shortcuts do nothing while
+    typing in a field, and a key held down counts once.
   - **Answer from a pasted transcript…** pastes or uploads a text file (.txt, .md, .vtt or .srt; any other file is
     refused with a plain sentence) and sends it with `use it`, only at the agent's prompt.
+- **What is left** sits in a column beside the question (under it on a narrow window).
+  - **Questions of this ticket · 1 of 3 answered** lists the questions of the ticket the picked agent holds, in order:
+    **Answered** (unfold it for the answer and whose it was, and **Change this answer**, saved on the ticket; the row
+    then shows the new text), **Now** (the question asked), **Skipped** (in this meeting, not answered since) or **To
+    answer**. It follows each answer recorded and each question skipped.
+  - **Up next · Ticket 2 of 7 for the people here** lists the next three tickets the agent would pick by its own rule
+    (they fit the people here, lowest number first; not one this meeting left, another meeting agent holds or another
+    member holds), each with its subjects, its size and **Switch to this ticket**, then **and 3 more**. **Today: 3
+    answered · 1 skipped** counts the meeting so far. The agent still picks by itself; when another laptop takes a
+    ticket in the same moment, the list can differ for a moment.
+  - **The switch list** (from **Switch ticket…**, **Switch to this ticket** or **and 3 more**) shows every open
+    ticket but the one in hand in two groups, **Fit the people here (6)** and, folded, **Other open tickets (2)**. Each
+    row says how many questions are left, who has it ("With you", "With Ben", "Free") and why the agent would pass it
+    over ("skipped earlier in this meeting", "another meeting agent of this meeting has it", "Waits for “…”", "nobody
+    here has this subject"); every one can be switched to. The list says the ticket in hand keeps its open questions,
+    that the words said for the question are not recorded (they stay in the transcript), and that nothing changes
+    before **Switch to this ticket**: picking a row, by click or arrow keys, only picks it. The press types `jump
+    <number>`; if the agent refuses (another laptop took the ticket), it says so in one line in its terminal and the ticket in hand
+    goes on. No switch is offered while an answer is being written.
 - **Heard for this question** sits under the question: each line with its clock time, the last three lines from before
   the question muted, the divider "Question 2 asked at 10:13", "About 5 seconds could not be written down." where a
   piece of sound was lost, "Paused 10:15 to 10:17" and "10:15 to 10:17 not recorded" stretches, and, while paused or
