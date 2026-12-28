@@ -8,20 +8,34 @@ import { createMemorySettings } from '../../../main/store/memory/settings';
 import { createGrilloApi } from '../../../preload/bridge';
 import type { ChatActionResult, ChatMessage } from '../../../shared/agent-chat';
 import { AGENT_KINDS, type AgentInfo, type AgentKind, type StartAgentRequest } from '../../../shared/agents';
-import type { IdentityResult } from '../../../shared/tools';
+import type { IdentityResult, LaptopReport } from '../../../shared/tools';
 import { registerScreens, type ScreenModule, type ShellContext } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
 import * as supportAgentScreen from './index';
 import { RELAYED_HINT, relayNotePanel } from './relay-note';
-import { NO_PROJECT, SUPPORT_COMMAND, SUPPORT_TITLE } from './support-agent';
+import {
+  FAILED_ADVICE,
+  FAILED_HAPPENED,
+  NO_PROJECT,
+  OPEN_SETTINGS,
+  SIGNED_OUT_ADVICE,
+  SIGNED_OUT_HAPPENED,
+  STARTING,
+  SUPPORT_COMMAND,
+  SUPPORT_TITLE,
+} from './support-agent';
+import { supportPlaces } from './support-place';
 
-// Made-up projects, logins, tab names and messages only.
+// Made-up projects, logins, tab names, pages and messages only.
 const PROJECT = 'example-org/sample-project-1';
 const folderOf = (project: string) => `/memory/Grillo/${project}`;
 const MEMBER = 'member-example';
 const TARGET = 'Grilling · Sample ticket 3';
 /** How the agents row names that grilling agent: "Interview" where its stored title says "Grilling". */
 const TARGET_CHIP = 'Interview · Sample ticket 3';
+/** What Help hands over when "Ask a question" is pressed on the Tickets page with ticket 7 open. */
+const FROM_TICKETS = { project: PROJECT, page: 'Tickets', ticket: '7' };
+const FIRST_MESSAGE = '/grillo-support Opened from page "Tickets", ticket #7';
 
 const flush = async () => {
   for (let i = 0; i < 6; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
@@ -40,12 +54,15 @@ interface AppOptions {
   startFails?: string;
   identity?: IdentityResult;
   relayAnswer?: ChatActionResult;
+  /** What the laptop check says of Claude Code after a failed start; it fails when left out. */
+  claude?: { installed: boolean; signedIn: boolean };
 }
 
 /**
  * The app as it runs, in process: the in-memory store behind the real store IPC, a stand-in agent runtime that only
- * records what is started and sent, a stand-in agent chat relay, and the shell with this screen registered as
- * discovery would (the agent tab itself only records that it was opened).
+ * records what is started, stopped and sent (and, like the real one, keeps an agent that could not start listed as
+ * failed), a stand-in agent chat relay, and the shell with this screen registered as discovery would (the agent tab
+ * itself only records that it was opened).
  */
 async function app(options: AppOptions = {}) {
   const fake = createFakeIpc();
@@ -55,18 +72,25 @@ async function app(options: AppOptions = {}) {
 
   let running: AgentInfo[] = [];
   const starts: StartAgentRequest[] = [];
+  const stops: string[] = [];
   const sent: Array<{ id: string; text: string }> = [];
   const relays: Array<{ targetAgentId: string; member: string; text: string }> = [];
   const announce = () => ipc.send('agents:list-changed', running);
   ipc.handle('agents:list', () => running);
   let startFails = options.startFails;
   ipc.handle('agents:start', (request) => {
-    if (startFails) throw new Error(startFails);
     starts.push(request);
     const id = `agent-${starts.length}`;
-    running = [...running, { id, kind: request.kind, title: request.title, folder: request.folder, waiting: false }];
+    const failed = startFails ? { state: 'failed' as const, lastLines: [startFails] } : {};
+    running = [...running, { id, kind: request.kind, title: request.title, folder: request.folder, waiting: false, ...failed }];
     announce();
+    if (startFails) throw new Error(startFails);
     return id;
+  });
+  ipc.handle('agents:stop', ({ id }) => {
+    stops.push(id);
+    running = running.filter((agent) => agent.id !== id);
+    announce();
   });
   ipc.handle('agents:send', (request) => {
     sent.push(request);
@@ -105,6 +129,8 @@ async function app(options: AppOptions = {}) {
     screens: registerScreens({
       '/src/renderer/screens/support-agent/index.ts': supportAgentScreen,
       '/src/renderer/screens/agent-tab/index.ts': recorder('agent-tab'),
+      '/src/renderer/screens/settings/index.ts': recorder('settings'),
+      '/src/renderer/screens/tickets/index.ts': { ...recorder('tickets'), title: 'Tickets' },
       '/src/renderer/screens/map/index.ts': {
         ...recorder('map'),
         start(shellContext: ShellContext) {
@@ -114,12 +140,19 @@ async function app(options: AppOptions = {}) {
     }),
   });
   await flush();
+  // Answered only once the shell has opened, so the start-up check of a later start never runs on it.
+  ipc.handle('tools:check', () => {
+    if (!options.claude) throw new Error('The sample laptop check failed.');
+    return { claude: { ...options.claude, version: null, guidance: null } } as unknown as LaptopReport;
+  });
 
   return {
     root,
+    store,
     grillo,
     context: () => context as ShellContext,
     starts,
+    stops,
     sent,
     relays,
     visited,
@@ -127,7 +160,7 @@ async function app(options: AppOptions = {}) {
     fixStart() {
       startFails = undefined;
     },
-    /** Another agent appears on the tab bar, as the runtime announces it. */
+    /** Another agent appears in the agents row, as the runtime announces it. */
     run(id: string, kind: AgentKind, title: string) {
       running = [...running, { id, kind, title, folder: folderOf(PROJECT), waiting: false }];
       announce();
@@ -151,174 +184,214 @@ async function app(options: AppOptions = {}) {
 }
 
 const text = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
-/** The names of the chips in the agents row, the Support chip included. */
+/** The names of the chips in the agents row. */
 const agentTabLabels = (root: HTMLElement) =>
   [...root.querySelectorAll('nav .agent-chips > .agent-chip')].map((tab) => text(tab.querySelector('.agent-name') ?? tab));
-const supportTab = (root: HTMLElement) => root.querySelector<HTMLButtonElement>('nav .support-tab .agent-name');
 const screenContent = (root: HTMLElement) => root.querySelector('main') as HTMLElement;
-async function openSupport(root: HTMLElement): Promise<void> {
-  supportTab(root)?.click();
+const pageTitleRow = (root: HTMLElement) => root.querySelector('.page-head') as HTMLElement;
+const buttonsIn = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>('button')];
+const buttonNamed = (el: HTMLElement, name: string) => buttonsIn(el).find((candidate) => text(candidate) === name);
+/** Opens Support the way Help's "Ask a question" does, with where the member is. */
+async function openSupport(handOver: Record<string, string> = FROM_TICKETS): Promise<void> {
+  shell?.navigate('support-agent', handOver);
   await flush();
+}
+/** Presses Help in the header, then "Ask a question" in its panel, as a person does. */
+function askAQuestion(root: HTMLElement): void {
+  buttonNamed(root.querySelector('header') as HTMLElement, 'Help')?.click();
+  const panel = document.querySelector('.side-panel.help-panel') as HTMLElement;
+  buttonNamed(panel, 'Ask a question')?.click();
 }
 const MARKED = `[from Support, for ${MEMBER}] Please ask about the sample edge case.`;
 const relayRequest = (to: string, message: string) => ['I will pass it on.', '```grillo-relay', `to: ${to}`, '', message, '```'].join('\n');
 
-describe('support agent tab: registration', () => {
+describe('support agent: registration', () => {
   it('registers as the Support screen through screen discovery', () => {
     const registry = registerScreens({ '/src/renderer/screens/support-agent/index.ts': supportAgentScreen });
     expect(registry.get('support-agent')?.title).toBe('Support');
   });
 });
 
-describe('support agent tab: on the tab bar', () => {
-  it('shows Support as the first agent tab, before any agent runs and before agents started earlier', async () => {
+describe('support agent: reached through Help', () => {
+  it('has no Support entry among the agents until "Ask a question" is pressed', async () => {
     const { root, run } = await app();
-    expect(agentTabLabels(root)).toEqual(['Support']);
+    expect(agentTabLabels(root)).toEqual([]);
 
     run('grilling-1', 'grilling', TARGET);
     await flush();
-    expect(agentTabLabels(root)).toEqual(['Support', TARGET_CHIP]);
+    expect(agentTabLabels(root)).toEqual([TARGET_CHIP]);
     const controls = [...root.querySelectorAll<HTMLElement>('nav.agents-row button')].filter((control) => control.closest('nav.agents-row [hidden]') === null);
     expect(text(controls.at(-1))).toBe('+ Add material');
   });
 
-  it('marks Support as the open tab while its screen shows, and not after leaving it', async () => {
-    const { root, run } = await app({ opened: false });
-    await openSupport(root);
-    const tab = root.querySelector('nav .support-tab') as HTMLElement;
-    expect(tab.classList.contains('active')).toBe(true);
-    expect(tab.querySelector('.agent-name')?.getAttribute('aria-current')).toBe('page');
-
+  it('pressing "Ask a question" twice starts one agent, first among the agents, with the page and the ticket in its first message', async () => {
+    const { root, run, starts, visited } = await app();
     run('grilling-1', 'grilling', TARGET);
-    shell?.navigate('map');
+    shell?.navigate('tickets', { project: PROJECT, ticket: '7' });
     await flush();
-    expect(tab.classList.contains('active')).toBe(false);
-    expect(tab.querySelector('.agent-name')?.hasAttribute('aria-current')).toBe(false);
-  });
 
-  it('becomes the running support agent\'s own tab, kept first, and comes back when that agent stops', async () => {
-    const { root, run, stop } = await app();
-    run('grilling-1', 'grilling', TARGET);
-    await openSupport(root);
+    askAQuestion(root);
+    shell?.navigate('tickets', { project: PROJECT, ticket: '7' });
+    askAQuestion(root);
+    await flush();
 
+    expect(starts).toEqual([{ kind: 'support', folder: folderOf(PROJECT), firstMessage: FIRST_MESSAGE, title: SUPPORT_TITLE }]);
     expect(agentTabLabels(root)).toEqual([SUPPORT_TITLE, TARGET_CHIP]);
-    expect(root.querySelector('nav .support-tab')).toBeNull();
-    const first = root.querySelector('nav .agent-chips > .agent-chip') as HTMLElement;
-    expect(first.dataset['agentId']).toBe('agent-1');
-
-    run('grilling-2', 'grilling', 'Grilling · Sample ticket 4');
-    await flush();
-    expect(agentTabLabels(root)).toEqual([SUPPORT_TITLE, TARGET_CHIP, 'Interview · Sample ticket 4']);
-
-    stop('agent-1');
-    await flush();
-    expect(agentTabLabels(root)).toEqual(['Support', TARGET_CHIP, 'Interview · Sample ticket 4']);
-    expect(root.querySelector('nav .support-tab')).not.toBeNull();
-  });
-
-  it('takes the Support tab off the tab bar when the shell closes', async () => {
-    const { root } = await app();
-    shell?.dispose();
-    shell = undefined;
-    expect(root.querySelector('nav .support-tab')).toBeNull();
-  });
-});
-
-describe('support agent tab: Answering about the project', () => {
-  it('starts the support agent in the project folder with /grillo-support on first open, and opens its agent tab', async () => {
-    const { root, starts, visited } = await app();
-    await openSupport(root);
-
-    expect(SUPPORT_COMMAND).toBe('/grillo-support');
-    expect(starts).toEqual([
-      { kind: 'support', folder: folderOf(PROJECT), firstMessage: SUPPORT_COMMAND, title: SUPPORT_TITLE },
-    ]);
     expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'agent-1' } });
+    const chip = root.querySelector('nav .agent-chips > .agent-chip .agent-name') as HTMLElement;
+    expect(chip.getAttribute('aria-current')).toBe('page');
+  });
+
+  it('closing Support takes it off the agents, and Help then starts a fresh one', async () => {
+    const { root, context, starts, stops } = await app();
+    shell?.navigate('tickets', { project: PROJECT, ticket: '7' });
+    await flush();
+    askAQuestion(root);
+    await flush();
+
+    context().closeAgent?.('agent-1');
+    buttonNamed(document.body, 'Close agent')?.click();
+    await flush();
+    expect(stops).toEqual(['agent-1']);
+    expect(agentTabLabels(root)).toEqual([]);
+
+    askAQuestion(root);
+    await flush();
+    expect(starts.map(({ kind }) => kind)).toEqual(['support', 'support']);
+    expect(agentTabLabels(root)).toEqual([SUPPORT_TITLE]);
   });
 
   it('opens the running support agent instead of starting a second one', async () => {
     const { root, starts, visited, run } = await app();
     run('support-1', 'support', SUPPORT_TITLE);
     await flush();
-    shell?.navigate('support-agent');
-    await flush();
+    await openSupport();
 
     expect(starts).toEqual([]);
     expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'support-1' } });
     expect(agentTabLabels(root)[0]).toBe(SUPPORT_TITLE);
   });
 
-  it('starts a stopped support agent again under its id instead of starting a second one', async () => {
-    const { starts, visited, run, end, restarts } = await app();
+  it('counts a stopped support agent as not running: takes it off the list and starts a fresh one where the member is now', async () => {
+    const { root, starts, stops, visited, run, end, restarts } = await app();
     run('support-1', 'support', SUPPORT_TITLE);
     end('support-1');
     await flush();
 
-    shell?.navigate('support-agent');
-    await flush();
+    await openSupport();
 
-    expect(starts).toEqual([]);
-    expect(restarts).toEqual(['support-1']);
-    expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'support-1' } });
+    expect(stops).toEqual(['support-1']);
+    expect(restarts).toEqual([]);
+    expect(starts.map(({ firstMessage }) => firstMessage)).toEqual([FIRST_MESSAGE]);
+    expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'agent-1' } });
+    expect(agentTabLabels(root)).toEqual([SUPPORT_TITLE]);
   });
 
-  it('starts one support agent only, however often Support is pressed while it starts', async () => {
-    const { root, starts } = await app();
-    supportTab(root)?.click();
-    supportTab(root)?.click();
-    await flush();
+  it('starts with the command alone when it was opened from no page', async () => {
+    const { starts } = await app();
+    await openSupport({});
 
-    expect(starts).toHaveLength(1);
+    expect(starts.map(({ firstMessage }) => firstMessage)).toEqual([SUPPORT_COMMAND]);
   });
 
-  it('shows the support agent card while it starts, styled from the prototype', async () => {
+  it('says it is starting, with the two help pages and the kind of agent in the title row', async () => {
     const { root } = await app();
-    supportTab(root)?.click();
+    shell?.navigate('support-agent', FROM_TICKETS);
 
-    const card = screenContent(root).querySelector('.support-agent .card.chat') as HTMLElement;
-    expect([...card.querySelectorAll('.chat-head > span')].map((span) => text(span))).toEqual([
-      'Support agent',
-      '· tips, side questions and messages to other agents',
-    ]);
-    expect(text(card.querySelector('.chat-event'))).toBe(
-      'Opening the Support tab: Grillo starts the support agent with /grillo-support.',
+    expect(text(screenContent(root).querySelector('.support-agent .loading-line'))).toBe(STARTING);
+    expect(buttonsIn(pageTitleRow(root).querySelector('.actions') as HTMLElement).map(text)).toEqual(['How Grillo works', 'Words Grillo uses']);
+    expect(text(pageTitleRow(root).querySelector('.sub'))).toBe(
+      'An agent (an AI assistant) that answers questions and passes messages on. It reads this project and never changes it itself.',
     );
-    expect(card.querySelector('.chat-event code')?.textContent).toBe(SUPPORT_COMMAND);
     await flush();
+  });
+
+  it("records for the agent's page where it was opened from, with the ticket's title and whether the project is closed", async () => {
+    const { store } = await app();
+    await store.createMap(PROJECT, { destination: 'A made-up PRD.', notes: '', fog: [], outOfScope: [] });
+    const ticket = await store.createTicket(PROJECT, {
+      title: 'Who may cancel a booking?',
+      question: 'Who may cancel a booking?',
+      whyItMatters: 'A made-up reason.',
+      assumptions: [],
+      kind: 'grilling',
+      blockers: [],
+      questions: ['Made-up question 1?'],
+    });
+    await store.archiveProject(PROJECT);
+
+    await openSupport({ ...FROM_TICKETS, ticket: String(ticket.id.number) });
+
+    expect(supportPlaces.get('agent-1')).toEqual({
+      page: 'Tickets',
+      ticket: ticket.id.number,
+      ticketTitle: 'Who may cancel a booking?',
+      closed: true,
+      back: expect.objectContaining({ label: expect.stringMatching(/^← /) }),
+    });
   });
 
   it('asks for a project and starts nothing when the member has opened none', async () => {
     const { root, starts } = await app({ opened: false });
-    await openSupport(root);
+    await openSupport({ page: 'Projects' });
 
     expect(text(screenContent(root).querySelector('.note.warn'))).toBe(NO_PROJECT);
-    expect(screenContent(root).querySelector('.chat-event')).toBeNull();
     expect(starts).toEqual([]);
   });
+});
 
-  it('shows why the agent did not start, with Try again', async () => {
-    const { root, visited } = await app({ startFails: 'Claude Code is not installed.' });
-    await openSupport(root);
+describe('support agent: when it cannot start', () => {
+  const errorCards = (root: HTMLElement) => [...screenContent(root).querySelectorAll<HTMLElement>('.error-card')];
 
-    expect(text(screenContent(root).querySelector('.note.err'))).toBe(
-      'The support agent did not start: Claude Code is not installed.',
-    );
+  it('shows one error card with "Open Settings" when the laptop check says Claude is signed out, and the help pages still open', async () => {
+    const { root, visited } = await app({ startFails: 'Claude Code: not signed in (exit code 1)', claude: { installed: true, signedIn: false } });
+    await openSupport();
+
+    const [card, ...more] = errorCards(root);
+    expect(more).toEqual([]);
+    expect(text(card.querySelector('.error-title'))).toBe(`Problem${SIGNED_OUT_HAPPENED}`);
+    expect(text(card.querySelector('.error-title + p'))).toBe(SIGNED_OUT_ADVICE);
+    expect(buttonsIn(card.querySelector('.actions') as HTMLElement).map(text)).toEqual([OPEN_SETTINGS]);
+    expect(text(card.querySelector('details pre'))).toBe(`Claude Code: not signed in (exit code 1) Started with: ${FIRST_MESSAGE}`);
     expect(visited.some(({ screenId }) => screenId === 'agent-tab')).toBe(false);
-    expect(screenContent(root).querySelector('.chat-event')).toBeNull();
-    const again = [...screenContent(root).querySelectorAll('button')].find((button) => text(button) === 'Try again');
-    expect(again).toBeDefined();
+
+    buttonNamed(pageTitleRow(root), 'Words Grillo uses')?.click();
+    expect(document.querySelector('.side-panel.help-panel .side-panel-head h3')?.textContent).toBe('Words Grillo uses');
+    buttonNamed(pageTitleRow(root), 'How Grillo works')?.click();
+    expect(document.querySelector('.side-panel.help-panel .side-panel-head h3')?.textContent).toBe('How Grillo works');
+
+    buttonNamed(card, OPEN_SETTINGS)?.click();
+    expect(visited.at(-1)?.screenId).toBe('settings');
   });
 
-  it('starts the agent on Try again once the cause is fixed', async () => {
+  it.each([
+    ['Claude is signed in', { installed: true, signedIn: true }],
+    ['Claude is not installed', { installed: false, signedIn: false }],
+    ['the laptop check fails', undefined],
+  ])('offers "Start it again" when %s', async (_case, claude) => {
+    const { root } = await app({ startFails: 'Claude Code could not start.', claude });
+    await openSupport();
+
+    const [card, ...more] = errorCards(root);
+    expect(more).toEqual([]);
+    expect(text(card.querySelector('.error-title'))).toBe(`Problem${FAILED_HAPPENED}`);
+    expect(text(card.querySelector('.error-title + p'))).toBe(FAILED_ADVICE);
+    expect(buttonsIn(card.querySelector('.actions') as HTMLElement).map(text)).toEqual(['Start it again']);
+  });
+
+  it('"Start it again" takes the failed agent off the list and starts a fresh one once the cause is fixed', async () => {
     const harness = await app({ startFails: 'Claude Code is not installed.' });
-    await openSupport(harness.root);
+    await openSupport();
+    expect(agentTabLabels(harness.root)).toEqual([SUPPORT_TITLE]);
     harness.fixStart();
-    const again = [...screenContent(harness.root).querySelectorAll('button')].find((button) => text(button) === 'Try again');
-    again?.click();
+
+    buttonNamed(errorCards(harness.root)[0], 'Start it again')?.click();
     await flush();
 
-    expect(harness.starts.map((start) => start.firstMessage)).toEqual([SUPPORT_COMMAND]);
-    expect(harness.visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'agent-1' } });
+    expect(harness.stops).toEqual(['agent-1']);
+    expect(harness.starts.map((start) => start.firstMessage)).toEqual([FIRST_MESSAGE, FIRST_MESSAGE]);
+    expect(harness.visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'agent-2' } });
+    expect(agentTabLabels(harness.root)).toEqual([SUPPORT_TITLE]);
   });
 });
 
@@ -327,7 +400,7 @@ describe('support agent tab: Relayed, seen in the target tab', () => {
   async function targetTab(options: { supportRuns: boolean }) {
     const harness = await app();
     harness.run('grilling-1', 'grilling', TARGET);
-    if (options.supportRuns) await openSupport(harness.root);
+    if (options.supportRuns) await openSupport();
     const slot = document.createElement('div');
     document.body.append(slot);
     relayNotePanel().mount(slot, {
@@ -388,11 +461,11 @@ describe('support agent tab: Relayed, seen in the target tab', () => {
   });
 });
 
-describe('support agent tab: keyboard focus', () => {
-  it("keeps focus on the support agent's tab, kept first, through every agent-list change", async () => {
+describe('support agent: keyboard focus', () => {
+  it("keeps focus on the support agent's chip, kept first, through every agent-list change", async () => {
     const { root, run, stop } = await app();
     run('grilling-1', 'grilling', TARGET);
-    await openSupport(root);
+    await openSupport();
     const support = root.querySelector<HTMLElement>('nav [data-agent-id="agent-1"] .agent-name') as HTMLElement;
     support.focus();
 
@@ -410,7 +483,7 @@ describe('support agent tab: Relay waiting for Send, then Relayed', () => {
   async function withSupport(options: AppOptions = {}) {
     const harness = await app(options);
     harness.run('grilling-1', 'grilling', TARGET);
-    await openSupport(harness.root);
+    await openSupport();
     return harness;
   }
 

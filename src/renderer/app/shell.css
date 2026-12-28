@@ -122,7 +122,6 @@
 .agents-none { color: var(--color-text-muted); }
 .agent-chips { display: contents; }
 .agent-chip { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--size-control-height-s); max-width: 100%; padding: 0 0 0 var(--space-3); border-radius: var(--radius-pill); border: var(--border-width) solid var(--color-divider); background: var(--color-glass-fill-strong); }
-.agent-chip.support-tab { padding-right: var(--space-3); }
 .agent-chip.active { border-color: var(--color-accent); background: var(--color-accent-soft); }
 .agent-chip .agent-name { font: inherit; padding: 0; border: 0; background: none; cursor: pointer; color: var(--color-text); text-decoration: none; max-width: var(--size-side-column); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-chip .agent-name:hover { text-decoration: underline; }

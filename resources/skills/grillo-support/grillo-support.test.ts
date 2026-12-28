@@ -11,6 +11,7 @@ import { relay } from '../../../src/main/features/agent-chat/relay';
 import type { ChatMessage } from '../../../src/shared/agent-chat';
 import { readCommandCatalogue } from '../catalogue';
 import { checkProjectFixture, readFixtureFolder } from '../fixture-check';
+import { supportFirstMessage } from '../../../src/renderer/screens/support-agent/support-place';
 import { readRelayRequests, RELAY_MARK_START } from './relay-request';
 
 /**
@@ -294,6 +295,34 @@ describe('the fixture of one support run', () => {
     ['inside longer words and numbers', 'issue#2 Q2.1.4 XQ2.1 #2x &#3 Q2.10', [], ['Q2.10']],
   ])('reads the ticket numbers and question codes a relayed message names %s', (_case, text, tickets, questions) => {
     expect(codesIn(text)).toEqual({ tickets, questions });
+  });
+});
+
+const greetingRun = JSON.parse(await readFile(join(SKILL_FOLDER, 'fixtures', 'support-greeting.json'), 'utf8')) as { first: string; greeting: string };
+
+describe('the fixture of a greeting, started from Help', () => {
+  const FIRST_LINE = /^\/grillo-support Opened from page "([^"\n]+)"(?:, ticket #([1-9]\d*))?$/;
+
+  it('starts with the very line Grillo types, in the shape the skill teaches', async () => {
+    const taught = /```text\n(.+)\n```/.exec(sectionOf(await readSkill(), 'Greeting the member'))?.[1];
+
+    expect(greetingRun.first).toBe(supportFirstMessage({ page: 'Tickets', ticket: 2 }));
+    expect(taught).toBe(greetingRun.first);
+    expect(greetingRun.first).toMatch(FIRST_LINE);
+    expect(supportFirstMessage({ page: 'Map', ticket: null })).toMatch(FIRST_LINE);
+  });
+
+  it('greets in one sentence naming the page and the ticket by its title and number, and asks nothing', () => {
+    const [, page, number] = FIRST_LINE.exec(greetingRun.first) ?? [];
+    const ticket = project.tickets.find((candidate) => candidate.number === Number(number));
+    const sentences = greetingRun.greeting.split(/(?<=[.!?])\s+/).filter((part) => part.trim() !== '');
+
+    expect(ticket).toBeDefined();
+    expect(sentences).toHaveLength(1);
+    expect(greetingRun.greeting).toContain(page);
+    expect(greetingRun.greeting).toContain(`"${ticket?.title}" (#${number})`);
+    expect(greetingRun.greeting).not.toContain('?');
+    expect(greetingRun.greeting).not.toMatch(/where are you|which page|which ticket/i);
   });
 });
 
