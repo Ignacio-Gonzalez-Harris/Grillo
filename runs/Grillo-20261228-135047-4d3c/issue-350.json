@@ -1,0 +1,52 @@
+{
+  "run_id": "Grillo-20261228-135047-4d3c",
+  "issue": 350,
+  "title": "Permission is a card that names the kind of step in plain words",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-28T13:50:47Z",
+  "finished_at": "2026-12-28T14:22:03Z",
+  "outcome": "merged",
+  "pr": 462,
+  "summary": "When a chat agent asks permission, the chat shows a card naming the kind of step (Only reads, Changes the project, Runs something on your laptop) with a sentence, the exact command folded, and only 'Allow once' and 'Don’t allow'; on a 'runs' card Enter never allows; after a choice the card states it and loses its buttons; only a waiting card is an alert.",
+  "agents": [
+    {
+      "name": "dev-350",
+      "model": "opus",
+      "tokens_total": 254015,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-350-r1",
+      "model": "opus",
+      "tokens_total": 160564,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-350-r2",
+      "model": "opus",
+      "tokens_total": 140269,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1084,
+    "review_seconds": 706,
+    "ci_seconds": 200
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "agent tabs, agent start",
+      "what": "When starting an agent failed, a chip for that agent still appeared reading '✓ Finished'.",
+      "why": "A failed start looks like finished work; same family as a crashed agent's tab reading '✓ Finished'.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

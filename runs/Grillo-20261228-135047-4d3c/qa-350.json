@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261228-135047-4d3c",
+  "issue": 350,
+  "title": "Permission is a card that names the kind of step in plain words",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 462,
+  "merged_at": "2026-12-28T14:21:55Z",
+  "merge_commit": "f5a83311d3ca149a9d1a9e7725adf46908392f75",
+  "seam": "src/renderer/screens/chat-view/",
+  "story": "When a chat agent asks permission for a step, the chat now shows a card instead of the old Allow/Deny prompt. The card names the kind of step (Only reads, Changes the project, or Runs something on your laptop), says what the step does, folds the exact command behind 'Show the exact command', and offers only 'Allow once' and 'Don’t allow'. On a 'runs' card neither button is highlighted and Enter never allows. After a choice the card says what was chosen and its buttons go; a withdrawn request says so. Only a waiting card is read out as an alert.",
+  "checks": [
+    {
+      "key": "chat-view/permission-card-kinds",
+      "criterion": "Each of the three kinds draws its label, its sentence and exactly the two buttons 'Allow once' and 'Don’t allow'; 'Allow once' is highlighted on reads and changes, and no button is highlighted on runs.",
+      "steps": "Start Grillo with GRILLO_AGENT_RUNTIME=chat and a made-up project. Start an agent and ask it to read one made-up file, then save a made-up answer to the project, then run a made-up command that is not on Grillo's list (for example 'made-up-tool --sample').",
+      "expected": "Three cards appear in turn. 'Only reads' has a grey label and 'Allow once' highlighted. 'Changes the project' is amber with 'Allow once' highlighted. '⚠ Runs something on your laptop' is amber with a stronger left edge, no highlighted button, and the line 'Pressing Enter does not allow this: press a button.' Each card has a sentence and a closed 'Show the exact command' fold, and no third button such as 'Always allow'."
+    },
+    {
+      "key": "chat-view/permission-enter-on-runs",
+      "criterion": "On a 'runs' card, pressing Enter with focus on the card, on either button or in the message box allows nothing.",
+      "steps": "With a 'Runs something on your laptop' card waiting: click the card's sentence and press Enter. Press Tab until 'Allow once' has focus, press Enter, then hold Enter for two seconds. Click the message box and press Enter on the empty box.",
+      "expected": "The card still shows both buttons and nothing was allowed: the agent keeps waiting and the head still reads 'It asks your permission for one step.'"
+    },
+    {
+      "key": "chat-view/permission-answer-once",
+      "criterion": "'Allow once' allows and 'Don’t allow' refuses that request only; after the choice the card states it and its buttons are gone; a double press answers once.",
+      "steps": "On an 'Only reads' card, double-click 'Allow once'. When the next card appears, click 'Don’t allow'.",
+      "expected": "The first card reads 'You allowed this step, once.' and the second reads 'You did not allow this step.'; both have lost their buttons, and the agent went on once after each answer. A later request of the same kind shows a new card with live buttons."
+    },
+    {
+      "key": "chat-view/permission-focus",
+      "criterion": "The card has the role alert while it waits; it takes the keyboard focus only when its page is shown and the person is not typing; a settled card is not read out again.",
+      "steps": "Click an empty part of the agent's page so that no text field has focus, then have the agent ask permission. Next, type a few words into the message box and leave the cursor there while the agent asks permission again. Answer both cards, open another page, then come back to the agent's page with a screen reader on.",
+      "expected": "The first card takes the focus (a ring around the card, not on a button). The second time, the cursor stays in the message box with the typed words kept. Coming back to the page, the screen reader does not announce the answered cards again."
+    },
+    {
+      "key": "chat-view/permission-withdrawn",
+      "criterion": "A request the agent withdrew loses its buttons and says so.",
+      "steps": "Have the agent ask permission and then withdraw the request before you answer (for example stop the step from the agent's side).",
+      "expected": "The card's buttons go and it reads 'The agent withdrew this request.'"
+    }
+  ],
+  "no_qa_reason": null
+}
