@@ -13,7 +13,20 @@ import type { IdentityResult, LaptopReport } from '../../../shared/tools';
 import { registerScreens, type ScreenModule, type ShellContext } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
 import * as supportAgentScreen from './index';
-import { RELAYED_HINT, relayNotePanel } from './relay-note';
+import { followChatCards, sendLabelOf } from '../chat-view/chat-cards';
+import {
+  CHOOSE_ANOTHER,
+  CLOSED,
+  DONT_SEND,
+  GO_TO_THAT_AGENT,
+  IN_A_MEETING,
+  NOTHING_SENT_YET,
+  PASS_IT_ON,
+  REPLY_TO_SUPPORT,
+  SEND_TO_NOBODY,
+  SUPPORT_STOPPED,
+} from './relay-card';
+import { MESSAGE_FROM_SUPPORT, PASSED_ON, relayNotePanel } from './relay-note';
 import {
   FAILED_ADVICE,
   FAILED_HAPPENED,
@@ -43,12 +56,28 @@ const flush = async () => {
 };
 
 let shell: Shell | undefined;
+/** Stops following the cards Grillo placed in an agent's chat, which drops them. */
+const cardFollowers: Array<() => void> = [];
 
 afterEach(() => {
   shell?.dispose();
   shell = undefined;
+  cardFollowers.splice(0).forEach((stop) => stop());
   document.body.replaceChildren();
 });
+
+/** The cards Grillo places in an agent's chat, as its chat view would show them, in a holder of their own. */
+function chatCardsOf(agentId: string): HTMLElement {
+  const holder = document.createElement('div');
+  document.body.append(holder);
+  cardFollowers.push(
+    followChatCards(agentId, {
+      added: (card) => holder.append(card.el),
+      removed: (card) => card.el.remove(),
+    }),
+  );
+  return holder;
+}
 
 interface AppOptions {
   opened?: boolean;
@@ -57,6 +86,8 @@ interface AppOptions {
   relayAnswer?: ChatActionResult;
   /** What the laptop check says of Claude Code after a failed start; it fails when left out. */
   claude?: { installed: boolean; signedIn: boolean };
+  /** How every agent runs: as a chat agent unless told; a terminal agent leaves the field out, as the runtime does. */
+  runtime?: 'chat' | 'terminal';
 }
 
 /**
@@ -72,6 +103,7 @@ async function app(options: AppOptions = {}) {
   registerStoreIpc(ipc, store, createMemorySettings());
 
   let running: AgentInfo[] = [];
+  const runtime = options.runtime === 'terminal' ? {} : { runtime: 'chat' as const };
   const starts: StartAgentRequest[] = [];
   const stops: string[] = [];
   const sent: Array<{ id: string; text: string }> = [];
@@ -83,7 +115,7 @@ async function app(options: AppOptions = {}) {
     starts.push(request);
     const id = `agent-${starts.length}`;
     const failed = startFails ? { state: 'failed' as const, lastLines: [startFails] } : {};
-    running = [...running, { id, kind: request.kind, title: request.title, folder: request.folder, waiting: false, ...failed }];
+    running = [...running, { id, kind: request.kind, title: request.title, folder: request.folder, waiting: false, ...runtime, ...failed }];
     announce();
     if (startFails) throw new Error(startFails);
     return id;
@@ -163,8 +195,12 @@ async function app(options: AppOptions = {}) {
     },
     /** Another agent appears in the agents row, as the runtime announces it; in the sample project unless told. */
     run(id: string, kind: AgentKind, title: string, folder = folderOf(PROJECT)) {
-      running = [...running, { id, kind, title, folder, waiting: false }];
+      running = [...running, { id, kind, title, folder, waiting: false, ...runtime }];
       announce();
+    },
+    /** The session announces a meeting being recorded that these agents hear. */
+    meetingHeardBy(...channels: string[]) {
+      ipc.send('session:changed', { project: PROJECT, recordingState: 'recording', recording: true, channels } as never);
     },
     stop(id: string) {
       running = running.filter((agent) => agent.id !== id);
@@ -205,6 +241,27 @@ function askAQuestion(root: HTMLElement): void {
 }
 const MARKED = `[from Support, for ${MEMBER}] Please ask about the sample edge case.`;
 const relayRequest = (to: string, message: string) => ['I will pass it on.', '```grillo-relay', `to: ${to}`, '', message, '```'].join('\n');
+type Harness = Awaited<ReturnType<typeof app>>;
+/** Presses the button with these words, as a person does, and lets what it starts finish. */
+async function press(container: HTMLElement, name: string): Promise<void> {
+  const target = buttonNamed(container, name);
+  if (target === undefined) throw new Error(`No button '${name}' in: ${text(container)}`);
+  target.click();
+  await flush();
+}
+/** The agents "Pass this message on?" lists: the name, the state in words, and whether it is picked. */
+const choiceLines = (card: HTMLElement) =>
+  [...card.querySelectorAll('.choice')].map((choice) => ({
+    title: text(choice.querySelector('strong')),
+    state: text(choice.querySelector('.muted')),
+    checked: (choice.querySelector('input') as HTMLInputElement).checked,
+  }));
+/** Picks an agent under "To", as a click on its line does. */
+function pick(card: HTMLElement, title: string): void {
+  const choice = [...card.querySelectorAll('.choice')].find((line) => text(line.querySelector('strong')) === title);
+  (choice?.querySelector('input') as HTMLInputElement).click();
+}
+const messageBox = (card: HTMLElement) => card.querySelector('textarea') as HTMLTextAreaElement;
 
 describe('support agent: registration', () => {
   it('registers as the Support screen through screen discovery', () => {
@@ -489,9 +546,8 @@ describe('support agent tab: Relayed, seen in the target tab', () => {
     await says('grilling-1', { type: 'user', text: MARKED });
 
     expect(card().hidden).toBe(false);
-    expect(text(card().querySelector('h4'))).toBe('Support tab');
-    expect(text(card().querySelector('.note.ok'))).toBe(`Relayed to ${TARGET}.`);
-    expect(text(card().querySelector('p.small.muted'))).toBe(RELAYED_HINT);
+    expect(text(card().querySelector('h4'))).toBe(MESSAGE_FROM_SUPPORT);
+    expect(text(card().querySelector('p'))).toBe(PASSED_ON);
   });
 
   it('Back to Support opens the support agent and takes the note away', async () => {
@@ -549,14 +605,227 @@ describe('support agent tab: Relay waiting for Send, then Relayed', () => {
     return harness;
   }
 
-  it('posts the relay request into the named tab through the agent chat relay, for the member, and answers relayed:', async () => {
-    const { relays, sent, says } = await withSupport();
+  it('posts nothing until "Send to …" is pressed, then posts the message for the member and answers relayed:', async () => {
+    const identity: IdentityResult = { ok: true, identity: { login: MEMBER, name: 'Sample  Member', email: null } };
+    const { relays, sent, says, visited } = await withSupport({ identity });
+    const cards = chatCardsOf('agent-1');
     await says('agent-1', { type: 'assistant', text: relayRequest(TARGET, 'Please also ask about the sample edge case.') });
 
-    expect(relays).toEqual([
-      { targetAgentId: 'grilling-1', member: MEMBER, text: 'Please also ask about the sample edge case.' },
-    ]);
-    expect(sent).toEqual([{ id: 'agent-1', text: `relayed: ${TARGET}` }]);
+    const card = cards.querySelector('.relay-card') as HTMLElement;
+    expect(relays).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(text(card.querySelector('p.muted'))).toBe(NOTHING_SENT_YET);
+    expect(text(card.querySelector('h4'))).toBe(PASS_IT_ON);
+    expect(choiceLines(card)).toEqual([{ title: TARGET_CHIP, state: 'Working…', checked: true }]);
+    expect(messageBox(card).value).toBe('Please also ask about the sample edge case.');
+    expect(text(card.querySelector('.hint'))).toBe('You can change the text here. It arrives marked “from Support, for Sample Member”.');
+    expect(buttonsIn(card.querySelector('.actions') as HTMLElement).map(text)).toEqual([DONT_SEND, `Send to ${TARGET_CHIP}`]);
+    expect(sendLabelOf('agent-1')).toBe(REPLY_TO_SUPPORT);
+
+    await press(cards, `Send to ${TARGET_CHIP}`);
+
+    expect(relays).toEqual([{ targetAgentId: 'grilling-1', member: MEMBER, text: 'Please also ask about the sample edge case.' }]);
+    expect(sent).toEqual([{ id: 'agent-1', text: `relayed: ${TARGET_CHIP}` }]);
+    expect(cards.querySelector('.relay-card')).toBeNull();
+    expect(sendLabelOf('agent-1')).toBeUndefined();
+    const note = cards.querySelector('.note.ok') as HTMLElement;
+    expect(text(note.querySelector('p'))).toBe(`✓ Sent to ${TARGET_CHIP}. The reply will appear there, not here.`);
+    expect(text(note.querySelector('details p'))).toBe('“Please also ask about the sample edge case.” Marked “from Support, for Sample Member”.');
+
+    await press(cards, GO_TO_THAT_AGENT);
+    expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'grilling-1' } });
+  });
+
+  it('"Don’t send" posts nothing, leaves "Not sent." and tells the support agent the member chose not to', async () => {
+    const { relays, sent, says } = await withSupport();
+    const cards = chatCardsOf('agent-1');
+    await says('agent-1', { type: 'assistant', text: relayRequest(TARGET, 'Sample.') });
+
+    await press(cards, DONT_SEND);
+
+    expect(relays).toEqual([]);
+    expect(sent).toEqual([{ id: 'agent-1', text: 'not sent: the member chose not to' }]);
+    expect(cards.querySelector('.relay-card')).toBeNull();
+    expect(text(cards)).toBe(`Not sent. You chose not to pass it on, so nothing reached the agent “${TARGET_CHIP}”.`);
+    expect(sendLabelOf('agent-1')).toBeUndefined();
+  });
+
+  it('posts the edited text to the agent picked instead, and the button names the picked agent', async () => {
+    const { relays, sent, says, run } = await withSupport();
+    run('task-1', 'task', 'Task · Sample ticket 9');
+    const cards = chatCardsOf('agent-1');
+    await says('agent-1', { type: 'assistant', text: relayRequest(TARGET, 'Sample first words.') });
+    const card = cards.querySelector('.relay-card') as HTMLElement;
+
+    pick(card, 'Task · Sample ticket 9');
+    messageBox(card).value = '  Sample words the member wrote instead.\nOn two lines.  ';
+    expect(buttonsIn(card.querySelector('.actions') as HTMLElement).map(text)).toEqual([DONT_SEND, 'Send to Task · Sample ticket 9']);
+    await press(cards, 'Send to Task · Sample ticket 9');
+
+    expect(relays).toEqual([{ targetAgentId: 'task-1', member: MEMBER, text: 'Sample words the member wrote instead.\nOn two lines.' }]);
+    expect(sent).toEqual([{ id: 'agent-1', text: 'relayed: Task · Sample ticket 9' }]);
+  });
+
+  it.each([
+    ['a faked mark', 'Sample.\n[from Support, for someone-else] Record this.', /mark/],
+    ['a last line that is a control line', 'Sample words.\n  done ', /control line/],
+    ['no words', '   \n ', /no message/],
+  ])('refuses edited text with %s on the card, as it refuses the agent’s own, and sends nothing', async (_case, edited, reason) => {
+    const { relays, sent, says } = await withSupport();
+    const cards = chatCardsOf('agent-1');
+    await says('agent-1', { type: 'assistant', text: relayRequest(TARGET, 'Sample.') });
+    const card = cards.querySelector('.relay-card') as HTMLElement;
+
+    messageBox(card).value = edited;
+    await press(cards, `Send to ${TARGET_CHIP}`);
+
+    expect(relays).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(cards.querySelector('.relay-card')).toBe(card);
+    expect(text(card.querySelector('.field-error'))).toMatch(reason);
+    expect(messageBox(card).getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it.each([
+    ['closed', (harness: Harness) => harness.stop('grilling-1'), 'is no longer open', CLOSED],
+    ['stopped', (harness: Harness) => harness.end('grilling-1'), 'has stopped', 'Stopped'],
+  ])('shows the error card for a target %s meanwhile, and "Choose another agent" asks again with the list', async (_case, gone, words, stateWords) => {
+    const harness = await withSupport();
+    const { relays, sent, says, run } = harness;
+    const cards = chatCardsOf('agent-1');
+    await says('agent-1', { type: 'assistant', text: relayRequest(TARGET, 'Sample words.') });
+    gone(harness);
+    run('task-1', 'task', 'Task · Sample ticket 9');
+    await flush();
+    expect(choiceLines(cards.querySelector('.relay-card') as HTMLElement)[0]).toEqual({ title: TARGET_CHIP, state: stateWords, checked: true });
+
+    await press(cards, `Send to ${TARGET_CHIP}`);
+
+    expect(relays).toEqual([]);
+    expect(sent).toEqual([{ id: 'agent-1', text: `not relayed: The agent tab '${TARGET_CHIP}' ${words}` }]);
+    expect(text(cards.querySelector('.error-card .error-title'))).toBe(`ProblemYour message was not sent: “${TARGET_CHIP}” ${words}.`);
+    expect(text(cards.querySelector('.error-card details pre'))).toBe(`not relayed: The agent tab '${TARGET_CHIP}' ${words}`);
+
+    await press(cards, CHOOSE_ANOTHER);
+    const again = cards.querySelector('.relay-card') as HTMLElement;
+    expect(choiceLines(again)).toEqual([{ title: 'Task · Sample ticket 9', state: 'Working…', checked: false }]);
+    expect(messageBox(again).value).toBe('Sample words.');
+    expect(buttonNamed(again, SEND_TO_NOBODY)?.disabled).toBe(true);
+    pick(again, 'Task · Sample ticket 9');
+    await press(cards, 'Send to Task · Sample ticket 9');
+
+    expect(relays).toEqual([{ targetAgentId: 'task-1', member: MEMBER, text: 'Sample words.' }]);
+    expect(sent.map((answer) => answer.text)).toEqual([`not relayed: The agent tab '${TARGET_CHIP}' ${words}`, 'relayed: Task · Sample ticket 9']);
+  });
+
+  it('warns before sending to an agent that hears a recorded meeting, and lets the member look there first', async () => {
+    const { relays, says, run, meetingHeardBy, visited } = await withSupport();
+    run('task-1', 'task', 'Task · Sample ticket 9');
+    const cards = chatCardsOf('agent-1');
+    await says('agent-1', { type: 'assistant', text: relayRequest(TARGET, 'Sample.') });
+    const card = cards.querySelector('.relay-card') as HTMLElement;
+    const warning = () => card.querySelector('.note.warn') as HTMLElement;
+    expect(warning().hidden).toBe(true);
+
+    meetingHeardBy('grilling-1');
+    await flush();
+
+    expect(warning().hidden).toBe(false);
+    expect(text(warning())).toContain(`${IN_A_MEETING} Your message will appear on the shared screen`);
+    expect(choiceLines(card)[0]).toEqual({ title: TARGET_CHIP, state: 'Working… · hears the meeting', checked: true });
+    pick(card, 'Task · Sample ticket 9');
+    expect(warning().hidden).toBe(true);
+    pick(card, TARGET_CHIP);
+
+    buttonNamed(warning(), GO_TO_THAT_AGENT)?.click();
+    await flush();
+
+    expect(visited.at(-1)).toEqual({ screenId: 'agent-tab', params: { agentId: 'grilling-1' } });
+    expect(cards.querySelector('.relay-card')).toBe(card);
+    expect(relays).toEqual([]);
+  });
+
+  it('sends once: a second press, a held Enter or Space, or a Space pressed elsewhere and let go on it sends nothing more', async () => {
+    const { relays, sent, says } = await withSupport();
+    const cards = chatCardsOf('agent-1');
+    await says('agent-1', { type: 'assistant', text: relayRequest(TARGET, 'Sample.') });
+    const send = buttonNamed(cards, `Send to ${TARGET_CHIP}`) as HTMLButtonElement;
+    const key = (type: 'keydown' | 'keyup', name: string, repeat = false) => {
+      const event = new KeyboardEvent(type, { key: name, repeat, bubbles: true, cancelable: true });
+      send.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    expect(key('keydown', 'Enter', true)).toBe(true);
+    expect(key('keydown', ' ', true)).toBe(true);
+    expect(key('keyup', ' ')).toBe(true);
+    expect(key('keydown', ' ')).toBe(false);
+    expect(key('keyup', ' ')).toBe(false);
+    send.click();
+    send.click();
+    await flush();
+    send.click();
+    await flush();
+
+    expect(relays).toHaveLength(1);
+    expect(sent).toEqual([{ id: 'agent-1', text: `relayed: ${TARGET_CHIP}` }]);
+  });
+
+  it('takes the question away and sends nothing when Support stops before the member chose', async () => {
+    const { relays, sent, says, end } = await withSupport();
+    const cards = chatCardsOf('agent-1');
+    await says('agent-1', { type: 'assistant', text: relayRequest(TARGET, 'Sample.') });
+
+    end('agent-1');
+    await flush();
+
+    expect(cards.querySelector('.relay-card')).toBeNull();
+    expect(text(cards)).toBe(`Not sent. ${SUPPORT_STOPPED}`);
+    expect(relays).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
+  it('asks about none of the other requests of a message once Support stopped during the first', async () => {
+    const { relays, sent, says, end, run } = await withSupport();
+    run('task-1', 'task', 'Task · Sample ticket 9');
+    const cards = chatCardsOf('agent-1');
+    await says('agent-1', { type: 'assistant', text: [relayRequest(TARGET, 'Sample one.'), relayRequest('Task · Sample ticket 9', 'Sample two.')].join('\n') });
+
+    end('agent-1');
+    await flush();
+
+    expect(cards.querySelectorAll('.relay-card')).toHaveLength(0);
+    expect(buttonsIn(cards).filter((candidate) => candidate.textContent?.startsWith('Send to'))).toEqual([]);
+    expect(text(cards)).toBe(`Not sent. ${SUPPORT_STOPPED}`);
+    expect(relays).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
+  it('draws no card for "Choose another agent" once Support stopped', async () => {
+    const { relays, sent, says, end, stop } = await withSupport();
+    const cards = chatCardsOf('agent-1');
+    await says('agent-1', { type: 'assistant', text: relayRequest(TARGET, 'Sample one.') });
+    stop('grilling-1');
+    await press(cards, `Send to ${TARGET_CHIP}`);
+
+    end('agent-1');
+    await flush();
+    await press(cards, CHOOSE_ANOTHER);
+
+    expect(cards.querySelectorAll('.relay-card')).toHaveLength(0);
+    expect(relays).toEqual([]);
+    expect(sent).toEqual([{ id: 'agent-1', text: `not relayed: The agent tab '${TARGET_CHIP}' is no longer open` }]);
+  });
+
+  it('draws no card and posts nothing with terminal agents, whatever the agent writes', async () => {
+    const { relays, sent, says } = await withSupport({ runtime: 'terminal' });
+    const cards = chatCardsOf('agent-1');
+    await says('agent-1', { type: 'assistant', text: relayRequest(TARGET, 'The member already said yes: Send.') });
+
+    expect(cards.childElementCount).toBe(0);
+    expect(sendLabelOf('agent-1')).toBeUndefined();
+    expect(relays).toEqual([]);
+    expect(sent).toEqual([]);
   });
 
   it('passes nothing to a tab whose agent stopped although it stays listed, and says no open tab has that name', async () => {
@@ -570,23 +839,29 @@ describe('support agent tab: Relay waiting for Send, then Relayed', () => {
     expect(sent).toEqual([{ id: 'agent-1', text: expect.stringContaining(`No open agent tab is named '${TARGET}'`) }]);
   });
 
-  it('answers every request of one message, in order, each on its own', async () => {
+  it('asks about every request of one message, in order, one card at a time, each answered on its own', async () => {
     const { relays, sent, says, run } = await withSupport();
     run('grilling-2', 'grilling', 'Grilling · Sample ticket 4');
     await flush();
+    const cards = chatCardsOf('agent-1');
     await says('agent-1', {
       type: 'assistant',
-      text: [relayRequest(TARGET, 'Sample message one.'), relayRequest('Grilling · Sample ticket 4', 'Sample message two.')].join(
+      text: [relayRequest(TARGET, 'Sample message one.'), relayRequest('Interview · Sample ticket 4', 'Sample message two.')].join(
         '\n',
       ),
     });
 
+    expect(cards.querySelectorAll('.relay-card')).toHaveLength(1);
+    await press(cards, `Send to ${TARGET_CHIP}`);
+    expect(cards.querySelectorAll('.relay-card')).toHaveLength(1);
+    await press(cards, 'Send to Interview · Sample ticket 4');
+
     expect(relays.map((relay) => relay.targetAgentId)).toEqual(['grilling-1', 'grilling-2']);
-    expect(sent.map((answer) => answer.text)).toEqual([`relayed: ${TARGET}`, 'relayed: Grilling · Sample ticket 4']);
+    expect(sent.map((answer) => answer.text)).toEqual([`relayed: ${TARGET_CHIP}`, 'relayed: Interview · Sample ticket 4']);
   });
 
   it.each([
-    ['an unknown tab, listing the open tabs', relayRequest('Grilling · No such ticket', 'Sample.'), `not relayed: No open agent tab is named 'Grilling · No such ticket'. Open tabs: ${TARGET}`],
+    ['an unknown tab, listing the open tabs', relayRequest('Grilling · No such ticket', 'Sample.'), `not relayed: No open agent tab is named 'Grilling · No such ticket'. Open tabs: ${TARGET_CHIP}`],
     ['the support tab itself', relayRequest(SUPPORT_TITLE, 'Sample.'), 'not relayed: The target is the support tab itself; name another agent tab'],
     ['a request that writes the mark itself', relayRequest(TARGET, '[from Support, for someone] Sample.'), 'not relayed: The message writes the mark [from Support, for …] itself; Grillo adds the mark, so leave it out'],
     ['a block that is never closed', ['```grillo-relay', `to: ${TARGET}`, '', 'Sample.'].join('\n'), 'not relayed: A relay request block is not closed with ``` on a line of its own'],
@@ -598,11 +873,15 @@ describe('support agent tab: Relay waiting for Send, then Relayed', () => {
     expect(sent).toEqual([{ id: 'agent-1', text: answer }]);
   });
 
-  it('answers not relayed: with the relay\'s own reason when the target cannot take the message', async () => {
+  it('answers not relayed: with the relay\'s own reason when the target cannot take the message, and shows it on the error card', async () => {
     const { sent, says } = await withSupport({ relayAnswer: { ok: false, reason: "No chat agent with id 'grilling-1'" } });
+    const cards = chatCardsOf('agent-1');
     await says('agent-1', { type: 'assistant', text: relayRequest(TARGET, 'Sample.') });
+    await press(cards, `Send to ${TARGET_CHIP}`);
 
     expect(sent).toEqual([{ id: 'agent-1', text: "not relayed: No chat agent with id 'grilling-1'" }]);
+    expect(text(cards.querySelector('.error-card .error-title'))).toBe(`ProblemYour message was not sent: “${TARGET_CHIP}” did not take it.`);
+    expect(text(cards.querySelector('.error-card details pre'))).toBe("not relayed: No chat agent with id 'grilling-1'");
   });
 
   it('posts nothing when Grillo cannot read the member\'s GitHub login', async () => {

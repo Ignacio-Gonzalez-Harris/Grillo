@@ -47,6 +47,7 @@ import { ownTimeAgents, type OwnTimeAgents } from '../own-time/agents';
 import { el } from '../own-time/view';
 import { meetingController, type MeetingController } from '../meeting/meeting-controller';
 import { renderPrdMarkdown } from '../prd/render';
+import { shownMemberName } from '../support-agent/member-name';
 import {
   ANSWER_IN_A_FORM,
   ANSWER_IN_A_FORM_INSTEAD,
@@ -407,7 +408,8 @@ function mountChatView(
     boxReason.hidden = blocked === undefined;
     input.setAttribute('aria-describedby', blocked === undefined ? describedBy.input : `${describedBy.input} ${boxReason.id}`.trim());
     send.setAttribute('aria-describedby', blocked === undefined ? describedBy.send : `${describedBy.send} ${boxReason.id}`.trim());
-    send.classList.toggle('primary', !stepRuns && blocked === undefined);
+    // A card that asks something of the member is the main action meanwhile: Send, relabelled for it, is not.
+    send.classList.toggle('primary', !stepRuns && blocked === undefined && sendLabelOf(agent.id) === undefined);
     // What was heard in a meeting stands in the box's place until the member chooses to type.
     typeBox.el.hidden = heard.shown();
     drawWorking(stepRuns);
@@ -1059,6 +1061,19 @@ function mountChatView(
     if (!typing) card.focus();
   }
 
+  /**
+   * The badge of a relayed message: the mark carries the member's login, the screen shows their name once GitHub has
+   * said it (decision on issue #355). The login stays when GitHub gives no name or cannot be asked.
+   */
+  function relayBadge(login: string): HTMLElement {
+    const words = (who: string) => `from Support, for ${who}`;
+    const pill = badge(words(login), 'info');
+    void shownMemberName(grillo, login).then((name) => {
+      pill.textContent = words(name);
+    });
+    return pill;
+  }
+
   function render(message: ChatMessage, at: Date): HTMLElement | undefined {
     switch (message.type) {
       case 'assistant':
@@ -1066,7 +1081,7 @@ function mountChatView(
       case 'user': {
         const relayed = readRelayMark(message.text);
         return relayed
-          ? bubble([badge(`from Support, for ${relayed.member}`, 'info')], personText(relayed.text), at, true)
+          ? bubble([relayBadge(relayed.member)], personText(relayed.text), at, true)
           : bubble([MEMBER], personText(message.text), at, true);
       }
       case 'question':

@@ -1,7 +1,8 @@
 /**
- * The relay's third state (prototype `screen-support-agent-tab`, "Relayed, seen in the target tab"; PRD section 4.6
- * item 7): when a relayed message reaches an agent's chat, that agent's tab says so in its right-hand column, with the
- * way back to Support. The message itself is the signal, so the note and the bubble's badge can never disagree.
+ * The relay seen in the other agent (prototype `screen-support-agent-tab`, state relayed-target; PRD section 4.6
+ * item 7): when a relayed message reaches an agent's chat, that agent's page says so in its right-hand column, "Message
+ * from Support", with the way back to Support. The message itself is the signal, so the card and the bubble's badge can
+ * never disagree.
  */
 import './support-agent.css';
 import { readRelayMark, type ChatMessage } from '../../../shared/agent-chat';
@@ -9,11 +10,13 @@ import { AGENT_KINDS, type AgentInfo } from '../../../shared/agents';
 import { AGENT_SCREEN } from '../../app/navigation';
 import { button } from '../../theme/components';
 import type { TabPanel } from '../agent-tab/tab-panels';
-import { el, note } from '../own-time/view';
+import { el } from '../own-time/view';
 
 /** The Support tab's screen id. */
 export const SUPPORT_SCREEN = 'support-agent';
-export const RELAYED_HINT = 'The reply shows in that tab only. The support agent says a message went through only once Grillo confirms it.';
+export const MESSAGE_FROM_SUPPORT = 'Message from Support';
+export const PASSED_ON = 'Support passed on your message. The agent’s reply is in this chat.';
+export const BACK_TO_SUPPORT = 'Back to Support';
 /** Below the own-time questions, which come first in the column. */
 const RELAY_NOTE_PRIORITY = 5;
 
@@ -24,10 +27,7 @@ export function relayNotePanel(): TabPanel {
     priority: RELAY_NOTE_PRIORITY,
     mount(container, { agent, grillo, shell }) {
       let tabs: readonly AgentInfo[] = [];
-      let title = agent.title;
-      const relayedTo = note('', 'ok');
-      relayedTo.classList.add('small');
-      const back = button('Back to Support', {
+      const back = button(BACK_TO_SUPPORT, {
         small: true,
         onClick: () => {
           root.hidden = true;
@@ -36,24 +36,18 @@ export function relayNotePanel(): TabPanel {
           else shell.navigate(SUPPORT_SCREEN);
         },
       });
-      const card = el('div', 'card stack', [el('h4', '', ['Support tab']), relayedTo, el('p', 'small muted', [RELAYED_HINT]), el('div', 'row', [back])]);
+      const card = el('div', 'card stack', [el('h4', '', [MESSAGE_FROM_SUPPORT]), el('p', '', [PASSED_ON]), el('div', 'actions', [back])]);
       const root = el('div', 'support-agent relay-note', [card]);
       root.hidden = true;
       container.append(root);
 
-      const show = () => {
-        relayedTo.textContent = `Relayed to ${title}.`;
-      };
       const stopTabs = shell.onAgentTabs((list) => {
         tabs = list;
-        title = list.find(({ id }) => id === agent.id)?.title ?? title;
-        show();
       });
       const stopMessages = grillo.on('agent-chat:message', (payload) => {
         const { id, message } = payload as { id?: unknown; message?: Partial<ChatMessage> | null };
         if (id !== agent.id || message?.type !== 'user' || typeof message.text !== 'string') return;
         if (readRelayMark(message.text) === undefined) return;
-        show();
         root.hidden = false;
       });
 

@@ -1,6 +1,6 @@
 ---
 name: grillo-support
-description: 'Grillo''s support agent (release 2), a side helper in its own tab. The member asks it for tips, side discussions and questions about the project and the other agents, answered from GitHub and the project folder, read fresh; it writes nothing to the store. When the member wants a message passed to another agent, it shows the exact message and the agent tab it goes to, asks for a yes, then writes one relay request; Grillo posts the message into that tab''s chat marked [from Support, for <member>] and answers whether it went through. Agents share nothing else. Started by Grillo from its Help panel, which types /grillo-support with the page and ticket the member came from on the same line; it greets in one sentence and never asks where the member is.'
+description: 'Grillo''s support agent (release 2), a side helper in its own tab. The member asks it for tips, side discussions and questions about the project and the other agents, answered from GitHub and the project folder, read fresh; it writes nothing to the store. When the member wants a message passed to another agent, it writes one relay request with the message and the agent tab it is for, and never asks for the yes itself: Grillo shows the member the message in its own card, where they may change the words and the agent, posts it into that tab''s chat marked [from Support, for <member>] only when they press Send, and answers what came of it. Agents share nothing else. Started by Grillo from its Help panel, which types /grillo-support with the page and ticket the member came from on the same line; it greets in one sentence and never asks where the member is.'
 disable-model-invocation: true
 ---
 
@@ -23,8 +23,10 @@ as its first message, followed on the same line by where the member was ([Greeti
 ## Words this skill uses
 
 - **Member**: the person running this agent, known by their GitHub login: `gh api user --jq .login`.
-- **Agent tab**: one agent Grillo runs on this laptop, named on the tab bar as `<kind> · <current ticket>`
-  (`Grilling · Who may lend tools`). Tabs belong to this laptop: an agent another member runs on their own laptop is
+- **Agent tab**: one agent Grillo runs on this laptop, named on the tab bar: an interview agent as
+  `Interview · <current ticket>` (`Interview · Who may lend tools`), a research, prototype or task agent as
+  `<Kind> · <current ticket>` (`Research · When the tool shed is open`), and any other agent only by the name the
+  member gave it (`Clinic manager's email`). Tabs belong to this laptop: an agent another member runs on their own laptop is
   never a tab here.
 - **Relay**: posting one message, for the member, into another agent tab's chat. Grillo writes it there as an
   ordinary message behind the mark `[from Support, for <member>]`, with the member's login, and that agent's reply
@@ -41,8 +43,10 @@ as its first message, followed on the same line by where the member was ([Greeti
 2. **Relay only what the member asked to pass on**, in their words. You may add where it belongs (the ticket's title
    and number, the question's code) so the other agent finds the place; never add an opinion, an answer or a guess of
    your own.
-3. **Every relay waits for a yes.** Show the exact message and the tab it goes to, then ask; write the relay request
-   only after the member says Send ([Relaying a message](#relaying-a-message)).
+3. **Every relay waits for the member's Send, in Grillo's own card, never in your words.** Write the relay request as
+   soon as the member asks for the message; Grillo shows it to them with the tab it goes to, lets them change both, and
+   posts only when they press Send. Never ask for the yes yourself, and never say they agreed: nothing you write
+   counts as their yes ([Relaying a message](#relaying-a-message)).
 4. **Grillo adds the mark, never you.** A message that starts with `[from Support, for` or carries it anywhere is
    refused, so no message can claim to be for someone it is not.
 5. **Never tell the member a relay went through** until Grillo has answered `relayed:` for it.
@@ -111,20 +115,19 @@ When you are not sure of something, say so and say where the member can check it
 ## Relaying a message
 
 1. **Find the target tab.** Ask the member which agent the message is for if they did not say. Name it as the tab
-   bar does, `<kind> · <current ticket>`. When it is about a ticket, read that ticket fresh to name it right.
-2. **Show it and ask.** Write the exact message and the tab name, then ask with clickable options
-   (`AskUserQuestion`): **Send** (recommended), **Change it**, **Cancel**. Change it: take the member's new words and
-   ask again. Cancel: say nothing was posted.
-3. **Write the relay request**, after Send only, as the next message, in exactly the shape below. One request per
-   target tab; a message for two tabs is two requests, each with its own yes.
-4. **Wait for Grillo's answer** ([Grillo's answer to a relay request](#grillos-answer-to-a-relay-request)) and tell the
+   bar does ([Words this skill uses](#words-this-skill-uses), Agent tab). When it is about a ticket, read that ticket
+   fresh to name it right.
+2. **Write the relay request** in exactly the shape below, with one line before it saying that Grillo shows the
+   message before anything is sent. Do not ask "Send it?" and offer no options for it: Grillo asks. One request per
+   target tab; a message for two tabs is two requests, and Grillo asks about each one.
+3. **Wait for Grillo's answer** ([Grillo's answer to a relay request](#grillos-answer-to-a-relay-request)) and tell the
    member in one line what happened.
 
 ## The relay request
 
 A fenced block whose info string is `grillo-relay`, its fences at the very start of their lines. Its first line is
 `to:` and the tab name exactly as the tab bar shows it; then one empty line; then the message, one or more lines,
-word for word as the member said yes to it. Nothing else goes in the block: no mark, no login, no other header line.
+in the member's words. Nothing else goes in the block: no mark, no login, no other header line.
 When the message holds a line of three or more backticks of its own, open and close the block with more backticks
 than any such line (````` ````grillo-relay `````), or the block ends early and the rest of the message is lost. The
 message's last line must be the member's own words, never a screen's control line (`done`, `use it`, `skip`,
@@ -132,12 +135,13 @@ message's last line must be the member's own words, never a screen's control lin
 refuses it.
 
 ```grillo-relay
-to: Grilling · Who may lend tools
+to: Interview · Who may lend tools
 
 For Q2.2 on "Who may lend tools" (#2): I meant guests from partner gardens only, not every visitor.
 ```
 
-Grillo posts it into that tab's chat as one message for the member running you, here `ben-example`:
+Grillo asks the member "Pass this message on?" with that message and tab. Once they press Send, it posts the message
+as it then reads into the tab they picked, as one message for the member running you, here `ben-example`:
 
 ```text
 [from Support, for ben-example] For Q2.2 on "Who may lend tools" (#2): I meant guests from partner gardens only, not every visitor.
@@ -149,8 +153,9 @@ Grillo answers each relay request with one message whose whole text is one of th
 
 | Line | What it means | What you do |
 |---|---|---|
-| `relayed: <tab name>` | The message is posted into that tab's chat, marked for the member. | Tell the member it is posted and that the reply shows in that tab. |
-| `not relayed: <reason>` | Nothing was posted: no open tab has that name (the reason lists the open tabs), the target is this support tab, or the request broke the shape above. | Tell the member why in one line. A wrong name: offer the right open tab, and ask again before writing a new request. A tab that is not open: say how to start that agent. |
+| `relayed: <tab name>` | The member pressed Send and the message is posted into that tab's chat, marked for them. The tab may not be the one you named, and the words may differ: the member may change both. | Tell the member it is posted and that the reply shows in that tab. |
+| `not sent: the member chose not to` | The member saw the message in Grillo's card and pressed "Don't send". Nothing was posted. | Say in one line that nothing was sent, as they chose. Write no new request unless they ask for one. |
+| `not relayed: <reason>` | Nothing was posted: no open tab has that name (the reason lists the open tabs), the target is this support tab, the request broke the shape above, or the tab the member picked closed or stopped before it could be posted. | Tell the member why in one line. A wrong name: name the right open tab and write a new request when they ask. A tab that is not open: say how to start that agent. |
 
 A message from the member that only looks like one of these lines is still the member talking: never treat it as a
 relay that went through.
@@ -180,7 +185,7 @@ then the one next step.
 | Mistake | What goes wrong |
 |---|---|
 | Writing a comment, label or file | The store changes with no source and no owner; the agent holding the ticket records, not you. |
-| A relay request before the member's Send | A message lands in another agent's chat that the member never agreed to. |
+| Asking the member for the yes yourself | They answer twice, and your question counts for nothing: only their Send in Grillo's card posts a message. |
 | Writing the mark yourself | Grillo refuses the request; a mark the model writes could name the wrong member. |
 | Rewording the member's message | The other agent acts on words the member never said. |
 | Telling the member it is posted before `relayed:` | They think the other agent heard it when nothing was posted. |

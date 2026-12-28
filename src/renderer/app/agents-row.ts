@@ -100,10 +100,17 @@ const EAR = '\u{1F442}\u{FE0E}';
 const GRILLING_TITLE = 'Grilling · ';
 const INTERVIEW_TITLE = 'Interview · ';
 
-/** The name an agent shows: its title, with "Interview" where a grilling agent's stored title says "Grilling". */
-export function shownTitle({ kind, title }: Pick<AgentInfo, 'kind' | 'title'>): string {
-  const shown = kind === 'grilling' && title.startsWith(GRILLING_TITLE) ? INTERVIEW_TITLE + title.slice(GRILLING_TITLE.length) : title;
-  return limitText(shown);
+/**
+ * An agent's tab name in full, as the support skill names it: its title, with "Interview" where a grilling agent's
+ * stored title says "Grilling".
+ */
+export function tabName({ kind, title }: Pick<AgentInfo, 'kind' | 'title'>): string {
+  return kind === 'grilling' && title.startsWith(GRILLING_TITLE) ? INTERVIEW_TITLE + title.slice(GRILLING_TITLE.length) : title;
+}
+
+/** The name an agent shows in the row: its tab name, cut to the header's length. */
+export function shownTitle(agent: Pick<AgentInfo, 'kind' | 'title'>): string {
+  return limitText(tabName(agent));
 }
 
 /** The project an agent's folder belongs to: Grillo keeps each project in `<projects folder>/<owner>/<repo>`. */

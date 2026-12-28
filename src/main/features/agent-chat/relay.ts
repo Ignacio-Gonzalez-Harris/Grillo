@@ -1,4 +1,5 @@
 import { relayMark, type ChatActionResult, type ChatAgentId } from '../../../shared/agent-chat';
+import { relayTextRefusal } from '../../../../resources/skills/grillo-support/relay-request';
 import type { ChatDriver } from './driver';
 
 const WHITESPACE_RUN = /\s+/g;
@@ -23,5 +24,8 @@ export function relay(driver: ChatDriver, targetAgentId: ChatAgentId, member: st
   if (typeof text !== 'string' || text.trim() === '') {
     return { ok: false, reason: 'A relay needs a message' };
   }
+  // The same refusals as the support agent's request, whoever asks: a faked mark or a control line never reaches an agent.
+  const refusal = relayTextRefusal(text);
+  if (refusal !== undefined) return { ok: false, reason: refusal };
   return driver.send(targetAgentId, `${relayMark(prefixName(member))}${text}`);
 }
