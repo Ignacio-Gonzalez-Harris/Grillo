@@ -3,8 +3,11 @@
  * a meeting runs, it says in words whether Grillo records. Four looks: red "Recording 12:40 · People in this room" with
  * the sound level; dark "Not recording · paused 10:15 · 02:10" with "Resume recording"; dark "Not recording ·
  * microphone unplugged 10:15 · 1:32 missed" with "Resume recording" and the other source; and "Not recording · typed
- * answers only" with "Start recording…". A "Public project" pill stays on it for the whole meeting. "More" (a second
- * ticket at the same time, the whole meeting so far) and "End meeting" are always there.
+ * answers only" with "Start recording…". A "Public project" pill stays on it for the whole meeting, and under its words
+ * the chips of who is here and of the consent given (../people/bar-chips.ts). "More" (a second ticket at the same time,
+ * "Change who is here…", "Change the sound source…", the whole meeting so far) and "End meeting" are always there. The
+ * sound source changes only while nothing records: "More" says to pause first, and the paused bar offers "Change sound
+ * source" and names the source recording resumes on.
  *
  * The dark bar's clock counts what is being missed since the pause or the stop. Each change of the recording state is
  * said once to screen readers, by a live line of its own: the bar's words, which change every second, are not.
@@ -14,7 +17,7 @@ import type { RecordingState, SessionState, StopReason } from '../../../../share
 import { badge, button } from '../../../theme/components';
 import { openMenu, popoverHost } from '../../../theme/overlays';
 import { el, type Content } from '../../map/view';
-import { HEARD_LEVEL, LEVEL_BARS } from '../get-ready/get-ready-view';
+import { HEARD_LEVEL, LEVEL_BARS, SOURCES } from '../get-ready/get-ready-view';
 import type { MeetingController } from '../meeting-controller';
 import { SECOND_TICKET, SECOND_TICKET_TEXT } from '../moments/moment';
 import { clockText, minutesOf, msSince } from './times';
@@ -26,6 +29,13 @@ export const MORE = 'More ▾';
 export const END_MEETING = 'End meeting';
 export const SHOW_WHOLE_SO_FAR = 'Show the whole meeting so far';
 export const PUBLIC_PILL = 'Public project';
+export const CHANGE_WHO_MENU = 'Change who is here…';
+export const CHANGE_SOURCE_MENU = 'Change the sound source…';
+/** Why the sound source cannot change while recording: main refuses it too. */
+export const PAUSE_FIRST = 'Pause the recording first.';
+/** On the paused bar. */
+export const CHANGE_SOURCE = 'Change sound source';
+export const SOURCE_MENU = 'Sound source';
 /** The shortcut that pauses and resumes, in the words the buttons' tips use. */
 export const PAUSE_SHORTCUT = 'Ctrl+Shift+P';
 
@@ -49,6 +59,12 @@ const STOPPED_REASONS: Record<StopReason, string> = { microphone: 'the microphon
 export interface MeetingBarDeps {
   controller: MeetingController;
   now: () => Date;
+  /** The meeting's facts under the bar's words: who is here and the consent given (../people/bar-chips.ts). */
+  chips: HTMLElement;
+  /** Opens the "Here" pop-over. */
+  changeWho(): void;
+  /** The meeting records `source` from its next recording; only ever asked while nothing records. */
+  changeSource(source: CaptureSource): void;
   pause(): void;
   /** Recording goes on, on `source`: the meeting's own, or the other one after a stop. */
   resume(source: CaptureSource): void;
@@ -86,7 +102,7 @@ export function announcement(state: SessionState): string | null {
 export function createMeetingBar(deps: MeetingBarDeps): MeetingBar {
   const { controller } = deps;
   const said = el('p', '');
-  const facts = el('div', 'fill', [said]);
+  const facts = el('div', 'fill', [said, deps.chips]);
   const actions = el('span', 'bar-actions');
   const dot = el('span', 'sdot');
   dot.setAttribute('aria-hidden', 'true');
@@ -147,7 +163,8 @@ export function createMeetingBar(deps: MeetingBarDeps): MeetingBar {
     }
     if (state.recordingState === 'paused') {
       clock = clockOf('Paused for');
-      return [el('strong', '', ['Not recording']), ` · paused ${minutesOf(state.recordingSince)} · `, clock];
+      // The source recording resumes on, so a change of it shows at once.
+      return [el('strong', '', ['Not recording']), ` · paused ${minutesOf(state.recordingSince)} · `, clock, ` · ${SOURCE_WORDS[state.source]}`];
     }
     if (state.recordingState === 'stopped') {
       const what = STOPPED_WORDS[state.stopReason ?? state.source];
@@ -162,21 +179,53 @@ export function createMeetingBar(deps: MeetingBarDeps): MeetingBar {
     return made;
   }
 
+  /** The two sound sources, the one recorded now ticked; picking the other changes it. */
+  function openSources(opener: HTMLElement): void {
+    const current = shown?.state.source;
+    openMenu(opener, {
+      name: SOURCE_MENU,
+      align: 'right',
+      wide: true,
+      items: SOURCES.map(({ source, title, text }) => ({
+        label: title,
+        text,
+        checked: source === current,
+        onSelect: () => {
+          if (source !== current) deps.changeSource(source);
+        },
+      })),
+    });
+  }
+
   function moreButton(busy: boolean): HTMLElement {
     const more = button(MORE, { small: true, disabled: busy });
     more.addEventListener('click', () => {
       const noSecond = shown?.noSecond ?? null;
+      const recording = shown?.state.recordingState === 'recording';
       openMenu(more, {
         name: 'More actions',
         align: 'right',
         wide: true,
         items: [
           { label: SECOND_TICKET, text: noSecond ?? SECOND_TICKET_TEXT, disabled: noSecond !== null, onSelect: () => deps.secondTicket() },
+          { label: CHANGE_WHO_MENU, onSelect: () => deps.changeWho() },
+          {
+            label: CHANGE_SOURCE_MENU,
+            ...(recording ? { text: PAUSE_FIRST, disabled: true } : {}),
+            // The menu has closed and given focus back to "More": the sources hang from it in its place.
+            onSelect: () => openSources(more),
+          },
           { label: SHOW_WHOLE_SO_FAR, onSelect: () => deps.showWholeMeeting() },
         ],
       });
     });
     return popoverHost(more, 'menu');
+  }
+
+  function changeSourceButton(busy: boolean): HTMLElement {
+    const change = button(CHANGE_SOURCE, { small: true, disabled: busy });
+    change.addEventListener('click', () => openSources(change));
+    return popoverHost(change, 'menu');
   }
 
   function buttons(state: SessionState, busy: boolean): HTMLElement[] {
@@ -187,6 +236,7 @@ export function createMeetingBar(deps: MeetingBarDeps): MeetingBar {
       main.push(withTip(button(START_RECORDING, { small: true, disabled: busy, onClick: () => deps.startRecording() }), 'Opens the line to read aloud first'));
     } else {
       main.push(withTip(button(RESUME, { small: true, disabled: busy, onClick: () => deps.resume(state.source) }), `Resume recording (${PAUSE_SHORTCUT})`));
+      if (state.recordingState === 'paused') main.push(changeSourceButton(busy));
       if (state.recordingState === 'stopped' && state.stopReason !== null) {
         const other = OTHER_SOURCE[state.stopReason];
         main.push(button(other.label, { small: true, disabled: busy, onClick: () => deps.resume(other.source) }));
