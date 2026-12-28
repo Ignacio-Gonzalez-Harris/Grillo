@@ -139,6 +139,8 @@
  * the heard card's extra controls, and the question and what is heard grow, as the prototype draws them.
  */
 .live-meeting.room .split { grid-template-columns: minmax(0, 1fr); }
+/* The side column's own display (above) would otherwise beat the page's [hidden] rule. */
+.meeting-page .split > .meet-side[hidden] { display: none; }
 .live-meeting.room .q-head > button,
 .live-meeting.room .q-live > p.muted,
 .live-meeting.room .q-live > .typed,

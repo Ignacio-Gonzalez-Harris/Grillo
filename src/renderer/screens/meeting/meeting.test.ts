@@ -3699,6 +3699,18 @@ describe('meeting screen: the end, its summary, the earlier meetings and Room vi
 
     expect(parts().map(visible)).toEqual([false, false, false, false, false, false]);
     expect(livePage().classList.contains('room')).toBe(true);
+    // By the real stylesheets too: a part's own display must not beat its hidden mark (the side column did, once).
+    const sheets = ['meeting.css', '../../app/shell.css'].map((file) => {
+      const sheet = document.createElement('style');
+      sheet.textContent = readFileSync(resolve(__dirname, file), 'utf8');
+      document.head.append(sheet);
+      return sheet;
+    });
+    const display = (el: Element | null) => getComputedStyle(el as HTMLElement).display;
+    expect([header(), ...['.page-title', '.agent-fold', '.meet-side', '.q-head > button', '.q-live > .typed'].map((selector) => livePage().querySelector(selector))].map(display)).toEqual(
+      ['none', 'none', 'none', 'none', 'none', 'none'],
+    );
+    sheets.forEach((sheet) => sheet.remove());
     expect(barButtons()).toEqual([BAR_START_RECORDING, LEAVE_ROOM_VIEW]);
     expect(visible(answerRow())).toBe(true);
     expect(visible(heardCard())).toBe(true);
