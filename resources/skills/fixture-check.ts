@@ -26,7 +26,7 @@ import {
   parseTagsByHand,
   type TagsByHand,
 } from '../../src/main/store/github/issues/bodies';
-import { parseMembers, parseSession, parseSorting, parseSource, parseStructure } from '../../src/main/store/github/repo/records';
+import { GRILLO_LINE_START, holdsGrilloLine, parseMembers, parseSession, parseSorting, parseSource, parseStructure } from '../../src/main/store/github/repo/records';
 import { isLogin, isSessionId, sameLogin, sourceNumberOf } from '../../src/main/store/github/repo/names';
 import type { LastSorting, Source, TicketKind, TicketState } from '../../src/main/store/types';
 
@@ -275,7 +275,11 @@ function parsing<T>(parse: () => T): T {
 
 // The Grillo folder.
 
-function readSources(files: Record<string, string>): Map<string, Source> {
+/**
+ * Every source file, read as Grillo reads it. Who recorded a source is read strictly: Grillo would read a damaged
+ * `recorded-by` line as "not recorded" and show it as text, so a fixture holding one shows an agent that wrote it wrong.
+ */
+function readSources(files: Record<string, string>, isMember: (login: string) => boolean): Map<string, Source> {
   const sources = new Map<string, Source>();
   for (const path of Object.keys(files).filter((name) => name.startsWith(SOURCES_FOLDER))) {
     const code = SOURCE_FILE.exec(path)?.[1] ?? '';
@@ -284,6 +288,12 @@ function readSources(files: Record<string, string>): Map<string, Source> {
     }
     const source = parsing(() => parseSource(files[path], code, path));
     momentOf(source.when, `${path} when`);
+    if (holdsGrilloLine(source.text)) {
+      fail(`${path} holds a line starting with '${GRILLO_LINE_START}' that Grillo does not read: a recorded-by line not as Grillo writes it`);
+    }
+    if (source.recordedBy !== undefined && !isMember(source.recordedBy)) {
+      fail(`${path} was recorded by '${source.recordedBy}', who is no member`);
+    }
     sources.set(code, source);
   }
   // A source takes the next free number, so the numbers run from 1 with no gap.
@@ -331,10 +341,10 @@ export function checkProjectFixture(input: Record<string, string>): CheckedFixtu
   const { map: rawMap, tickets: rawTickets } = readManifest(files);
   const members = parsing(() => parseMembers(fileOf(files, MEMBERS_FILE), MEMBERS_FILE));
   const sections = parsing(() => parseStructure(fileOf(files, STRUCTURE_FILE), STRUCTURE_FILE)).sections.map((section) => section.name);
-  const sources = readSources(files);
+  const isMember = (login: string): boolean => members.some((member) => sameLogin(member.login, login));
+  const sources = readSources(files, isMember);
   const sorting = readSorting(files);
   const declaredDomains = new Set(members.flatMap((member) => member.domains));
-  const isMember = (login: string): boolean => members.some((member) => sameLogin(member.login, login));
 
   // The map issue.
   if (rawMap.title !== MAP_TITLE) {

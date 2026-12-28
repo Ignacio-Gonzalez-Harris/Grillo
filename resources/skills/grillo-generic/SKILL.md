@@ -101,7 +101,7 @@ Could guests from partner gardens borrow and lend? Best, Dana
   | something I heard | `own-time-answer` | the `From:` line: who said it | the `How it arrived:` line |
 
   `when:` is the `When:` day, as "Either way" below says. The member is still the login `gh api user` gives;
-  `Handed in by:` names the same member for the record.
+  `Handed in by:` names the same member for the record, and the source's `recorded-by` line holds that login.
 
 ### When it does not
 
@@ -208,7 +208,7 @@ October" written in a form Grillo and every agent can read.
 
 | Change | How it is marked |
 |---|---|
-| A source file | The commit message: `chore(grillo): add source S<n> (<login>, via generic agent, <YYYY-MM-DD>)`. The file's own header lines hold the material's origin, never yours. |
+| A source file | The commit message: `chore(grillo): add source S<n> (<login>, via generic agent, <YYYY-MM-DD>)`. The file's own header lines hold the material's origin, never yours; its `recorded-by` line (`record-answer.md`, "Step 2: the source file") holds the member's login. |
 | An answer, a discussion or a decision comment | `who:` the member's login, `when:` the moment, `via: generic-agent`. |
 | A new ticket | Its Why it matters ends with the mark: `Users and roles: guests would be a second kind of user. (ben-example, via generic agent, 2026-10-26)`. Created with its kind label only: the tagging round gives domains. |
 | A question added to an existing ticket | Its line ends with the mark: `- Q3.3 May guests lend power tools? (ben-example, via generic agent, 2026-10-26)`. |
@@ -264,6 +264,8 @@ who: Dana Example, chair of the made-up Oak Lane garden
 when: 2026-10-26T08:30:00.000Z
 where: email to Ben
 
+[//]: # (grillo:recorded-by: ben-example)
+
 Could guests from partner gardens borrow and lend? Best, Dana
 ```
 
@@ -272,6 +274,8 @@ kind: own-time-answer
 who: Ben Example, developer
 when: 2026-10-26T10:05:00.000Z
 where: Grillo, generic agent chat
+
+[//]: # (grillo:recorded-by: ben-example)
 
 The email wins. Guests from partner gardens may lend their own tools too, not only members with a key card.
 ```

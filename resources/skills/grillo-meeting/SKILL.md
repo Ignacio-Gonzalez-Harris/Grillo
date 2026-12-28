@@ -246,6 +246,8 @@ Every answer follows `.claude/skills/grillo-wayfinder/references/record-answer.m
    - `who:` the present members' logins, separated by `, `, as the latest presence message gave them
    - `when:` the moment of `record:`, or of the typed answer, in ISO 8601 UTC (`date -u +%Y-%m-%dT%H:%M:%S.000Z`)
    - `where:` the session file's path, from the `session:` message
+   - the `recorded-by` line: the host's login, the member you run for (`gh api user --jq .login`), never the logins
+     present
    - the text: for `record:` the whole talk, word for word, line breaks kept; for a typed answer the typed message
 
    ```
@@ -253,6 +255,8 @@ Every answer follows `.claude/skills/grillo-wayfinder/references/record-answer.m
    who: ada-example, ben-example
    when: 2026-10-26T14:12:00.000Z
    where: .grillo/sessions/2026-10-26-140000.md
+
+   [//]: # (grillo:recorded-by: ada-example)
 
    Who can take a tool out of the shed for good?
    The member who lent it, I'd say.

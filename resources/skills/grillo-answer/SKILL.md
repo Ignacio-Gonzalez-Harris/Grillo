@@ -104,7 +104,8 @@ one line that the command takes a ticket number or `pickup`, and stop.
    - Step 1, the contradiction check, exactly as written there.
    - Step 2, the source: `kind: own-time-answer`; `who:` the runner's name and role (`gh api user --jq .name`, and
      their `role` in `.grillo/members.json`); `when:` when they said it; `where:` `Grillo, own-time chat on ticket #<N>`;
-     the text: the runner's own words for this answer, follow-ups included, word for word.
+     the `recorded-by` line: the runner's login; the text: the runner's own words for this answer, follow-ups
+     included, word for word.
    - Step 3, the answer comment: `who:` the runner's login, `via:` and `from:` empty. Then delete the question's
      can't-answer notes, if it has any (Ground rules, rule 8).
    - **The discussion.** The chat is how this answer was reached: when it took follow-up questions, post a
@@ -182,8 +183,9 @@ it into the recorded answer, marked `via: github`, even on a ticket taken by or 
      record-answer.md says), or **leave it waiting** for its author (record nothing).
    - Step 2, the source, written once per comment however many questions it answers: `kind: own-time-answer`; `who:`
      the comment author's login; `when:` the comment's `created_at`, with milliseconds (`2026-10-24T12:00:00Z` is
-     written `2026-10-24T12:00:00.000Z`); `where:` `GitHub comment <id> on ticket #<N>`; the text: the comment's body
-     word for word. A source in `.grillo/sources/` whose `where:` already names this comment is cited instead of
+     written `2026-10-24T12:00:00.000Z`); `where:` `GitHub comment <id> on ticket #<N>`; the `recorded-by` line: the
+     runner's login (the member who recorded it, never the comment's author); the text: the comment's body word for
+     word. A source in `.grillo/sources/` whose `where:` already names this comment is cited instead of
      written again.
    - Step 3, one answer comment per question: `who:` the runner's login (the member who recorded it), `when:` now,
      `sources:` that source's code, `via: github`, `question:` its code, `from:` the comment's id; the text: the
@@ -203,6 +205,8 @@ who: cleo-example
 when: 2026-10-24T12:00:00.000Z
 where: GitHub comment 3001 on ticket #3
 
+[//]: # (grillo:recorded-by: ada-example)
+
 Only the rider who booked, or a volunteer on shift. Nobody else.
 ```
 
@@ -219,7 +223,7 @@ Only the rider who booked the slot, or a volunteer on shift, may cancel a bookin
 ```
 
 Together they say "cleo-example, via GitHub, 2026-10-24" (the source's `who:` and `when:`, the answer's `via:`), and
-the answer's `who:` names ada-example as the member who recorded it. **Undo** is deleting the answer comment: the
+the source's `recorded-by` line and the answer's `who:` name ada-example as the member who recorded it. **Undo** is deleting the answer comment: the
 plain comment waits again for the next pickup. When that pickup also closed the ticket, a member also reopens it
 (on the map screen), which takes its Settled line off; the pickup leaves closed tickets out, so until then the comment
 does not wait again.

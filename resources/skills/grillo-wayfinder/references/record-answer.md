@@ -54,13 +54,15 @@ Other laptops settle tickets at any moment, so what you read at the start of the
 ## Step 2: the source file
 
 Every answer rests on at least one source. A source is a file `.grillo/sources/S<n>.md` on `main`: four header lines,
-an empty line, then the words **word for word**, never a summary.
+an empty line, the `recorded-by` line, one more empty line, then the words **word for word**, never a summary.
 
 ```
 kind: own-time-answer
 who: Ada Example, product
 when: 2026-10-24T09:10:00.000Z
 where: Grillo, own-time chat on ticket #2
+
+[//]: # (grillo:recorded-by: ada-example)
 
 Members borrow at the shed: they hold their garden key card to the reader.
 ```
@@ -69,6 +71,13 @@ Members borrow at the shed: they hold their garden key card to the reader.
 after `<name>:`). A value is one line: a line break inside it is written as a space. Moments are ISO 8601 in UTC with
 milliseconds (`2026-10-24T09:15:00.000Z`). The first empty line ends the header lines; everything after it is the
 text, kept exactly as written.
+
+**The `recorded-by` line** says who recorded the source, apart from `who:`, who said or wrote it. Write it in every
+source you write: `[//]: # (grillo:recorded-by: <login>)`, where `<login>` is the GitHub login of the member this agent
+runs for (`gh api user --jq .login`). For a meeting source that member is the host, since every agent of a meeting
+runs for the host. It is **not a header line**: it comes after the empty line that ends the header lines, then one
+more empty line, then the text. Exactly one login, never empty, never a name. No other line of a source you write may
+start with `[//]: # (grillo:`. Sources written before the line was kept have no such line: never add one to them.
 
 **What to write, by where the answer came from:**
 

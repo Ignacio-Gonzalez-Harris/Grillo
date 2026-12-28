@@ -110,8 +110,8 @@ Every answer goes through record-answer.md, in its order:
 - **Step 1, the contradiction check** (record-answer.md, "Step 1: the contradiction check"), exactly as written there.
 - **Step 2, the source** (record-answer.md, "Step 2: the source file"): `kind: own-time-answer`; `who:` the runner's
   name and role (`gh api user --jq .name`, and their `role` in `.grillo/members.json`); `when:` when they said it;
-  `where:` `Grillo, own-time chat on ticket #<N>`; the text: the runner's own words about the prototype for this
-  answer, follow-ups included, word for word.
+  `where:` `Grillo, own-time chat on ticket #<N>`; the `recorded-by` line: the runner's login; the text: the runner's
+  own words about the prototype for this answer, follow-ups included, word for word.
 - **Step 3, the answer comment** (record-answer.md, "Step 3: the answer comment"): `who:` the runner's login, `via:`
   and `from:` empty; the text: what their reaction decided, never more than they said.
 - **The discussion, always.** The prototype is how the answer was reached: right after the answer, post a
@@ -126,6 +126,8 @@ kind: own-time-answer
 who: Ada Example, product
 when: 2026-10-26T14:05:00.000Z
 where: Grillo, own-time chat on ticket #2
+
+[//]: # (grillo:recorded-by: ada-example)
 
 One week. A month is too much to read on a phone, nobody plans that far ahead.
 ```

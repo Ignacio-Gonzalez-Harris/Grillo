@@ -114,7 +114,8 @@ Every finding goes through record-answer.md, in its order:
 - **Step 2, the source** (record-answer.md, "Step 2: the source file"): one source per document, written once however
   many findings cite it: `kind: document`; `who:` its author, or the organisation that publishes it; `when:` its date
   as the document gives it (the day at `T00:00:00.000Z`), or the moment you read it when it gives none; `where:` its
-  title, then a comma and its link; the text: the passage word for word. A source in `.grillo/sources/` whose `where:`
+  title, then a comma and its link; the `recorded-by` line: the runner's login, never the document's author; the
+  text: the passage word for word. A source in `.grillo/sources/` whose `where:`
   names the same link and whose text holds the same passage is cited instead of written again.
 - **Step 3, the answer comment** (record-answer.md, "Step 3: the answer comment"): `who:` the runner's login, `when:`
   now, `sources:` every document the finding rests on, `via:` and `from:` empty; the text: the finding, how sure you
@@ -127,6 +128,8 @@ kind: document
 who: Example Calendar Company
 when: 2026-09-30T00:00:00.000Z
 where: Example Calendar developer guide, Reading a shared calendar, https://calendar.example.com/docs/shared-calendars
+
+[//]: # (grillo:recorded-by: ada-example)
 
 Any app may read a shared calendar on the free plan. Writing to a shared calendar needs the Team plan.
 ```
