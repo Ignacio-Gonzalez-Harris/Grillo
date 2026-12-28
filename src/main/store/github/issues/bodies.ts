@@ -3,6 +3,7 @@
  * "Comment markers"), read and written. A body that does not match its format is refused as a `backend`
  * error naming the issue or comment, so a hand-edited body reaches callers as the one error type they handle.
  */
+import { MAX_ANSWER_OPTIONS } from '../../../../shared/session';
 import { StoreError } from '../../store';
 import { answerFromIn } from '../../answer-from';
 import type { IsoDateTime, Login, QuestionCode, SettledLine, SourceCode, TicketKind, Via } from '../../types';
@@ -261,8 +262,8 @@ export type MarkedComment = AnswerComment | DiscussionComment | DecisionComment;
 export type OmitEach<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 /** A comment as the records read it: a can't-answer note is one marker more these readers pass over (`other`). */
 export type IssueComment = MarkedComment | PlainComment | OtherComment;
-/** A comment as a ticket reads it: its questions also carry their can't-answer notes. */
-export type TicketComment = IssueComment | NoteComment;
+/** A comment as a ticket reads it: its questions also carry their can't-answer notes and their stored options. */
+export type TicketComment = IssueComment | NoteComment | OptionsComment;
 
 /** A comment as GitHub hands it over. */
 export interface RawComment {
@@ -379,8 +380,105 @@ function parseNote({ id, body }: RawComment): NoteComment | null {
   }
 }
 
-/** A comment as a ticket reads it: a note that cannot be read stays one more marker passed over, as in `parseComment`. */
-export const parseTicketComment = (raw: RawComment): TicketComment => parseNote(raw) ?? parseComment(raw);
+// Question options: the answers offered for a ticket's questions, and each one's own why, in one marked comment.
+
+export const QUESTION_OPTIONS_MARKER = marker('question-options');
+const OPTIONS_QUESTION_LINE = /^- (Q[1-9]\d*\.[1-9]\d*)$/;
+const WHY_START = '  - why: ';
+const OPTION_START = '  - option: ';
+
+/** What one question stores beside its words (docs/store-layout.md, "Question options"). */
+export interface QuestionOptions {
+  question: QuestionCode;
+  why: string | null;
+  options: string[];
+}
+
+/** A question-options comment on a ticket: Grillo older than it passes it over, as every marker it does not know. */
+export interface OptionsComment {
+  kind: 'options';
+  id: string;
+  questions: QuestionOptions[];
+}
+
+export function formatQuestionOptions(entries: QuestionOptions[]): string {
+  const lines = entries.flatMap(({ question, why, options }) => [
+    `${ITEM_START}${question}`,
+    ...(why === null ? [] : [`${WHY_START}${why}`]),
+    ...options.map((option) => `${OPTION_START}${option}`),
+  ]);
+  return [QUESTION_OPTIONS_MARKER, ...lines].join('\n');
+}
+
+export const isQuestionOptions = (body: string): boolean => unixLines(body).split('\n')[0] === QUESTION_OPTIONS_MARKER;
+
+function textAfter(line: string, start: string, question: string): string {
+  const text = line.slice(start.length).trim();
+  return text === '' ? malformed(`${question} has an empty '${start.trim()}' line`) : text;
+}
+
+/** Adds one line under the question it follows: at most one why, first, then up to `MAX_ANSWER_OPTIONS` options, each once. */
+function addOptionsLine(entry: QuestionOptions, line: string): void {
+  if (line.startsWith(WHY_START)) {
+    if (entry.why !== null || entry.options.length > 0) {
+      malformed(`${entry.question} may have one '- why:' line, before its options`);
+    }
+    entry.why = textAfter(line, WHY_START, entry.question);
+    return;
+  }
+  if (!line.startsWith(OPTION_START)) {
+    malformed(`'${line}' is neither a question line '- Q<n>.<k>' nor a '  - why:' or '  - option:' line`);
+  }
+  const option = textAfter(line, OPTION_START, entry.question);
+  if (entry.options.length === MAX_ANSWER_OPTIONS) {
+    malformed(`${entry.question} offers more than ${MAX_ANSWER_OPTIONS} options`);
+  }
+  if (entry.options.includes(option)) {
+    malformed(`${entry.question} offers '${option}' twice`);
+  }
+  entry.options.push(option);
+}
+
+/** A question-options comment, every rule of the format checked; anything else is refused as a `backend` error naming `what`. */
+export function parseQuestionOptions(body: string, what: string): QuestionOptions[] {
+  return reading(what, () => {
+    const [first, ...lines] = unixLines(body).split('\n');
+    if (first !== QUESTION_OPTIONS_MARKER) {
+      malformed(`its first line is not '${QUESTION_OPTIONS_MARKER}'`);
+    }
+    const entries: QuestionOptions[] = [];
+    for (const line of lines.map((each) => each.trimEnd()).filter((each) => each !== '')) {
+      const question = OPTIONS_QUESTION_LINE.exec(line)?.[1];
+      if (question === undefined) {
+        addOptionsLine(entries.at(-1) ?? malformed(`'${line}' comes before any question line '- Q<n>.<k>'`), line);
+      } else if (entries.some((entry) => entry.question === question)) {
+        malformed(`${question} appears twice`);
+      } else {
+        entries.push({ question, why: null, options: [] });
+      }
+    }
+    const empty = entries.find((entry) => entry.why === null && entry.options.length === 0);
+    if (empty !== undefined) {
+      malformed(`${empty.question} has neither a why nor an option`);
+    }
+    return entries.length === 0 ? malformed('it names no question') : entries;
+  });
+}
+
+/** A question-options comment as Grillo writes it; null for any other shape, so one that cannot be read never damages its ticket. */
+function parseOptionsComment({ id, body }: RawComment): OptionsComment | null {
+  if (!isQuestionOptions(body)) {
+    return null;
+  }
+  try {
+    return { kind: 'options', id, questions: parseQuestionOptions(body, `comment ${id}`) };
+  } catch {
+    return null;
+  }
+}
+
+/** A comment as a ticket reads it: a note or options that cannot be read stay one more marker passed over, as in `parseComment`. */
+export const parseTicketComment = (raw: RawComment): TicketComment => parseNote(raw) ?? parseOptionsComment(raw) ?? parseComment(raw);
 
 // The tags-by-hand marker: the domain tags a member set by hand, which a tagging round never changes.
 

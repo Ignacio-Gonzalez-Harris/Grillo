@@ -7,6 +7,7 @@ import { accountNameIn, matchesPerson, searchResult, searchTextOf, typedAccountN
 import { checkPrdVersionWhy } from '../prd-version-why';
 import { checkSessionEnd } from '../session-end';
 import { checkAnswerFrom } from '../answer-from';
+import { questionPartsOf } from '../question-options';
 import { GRILLO_LINE_START, holdsGrilloLine, lastSortingIn, parseSource } from '../github/repo/records';
 import { TICKET_KINDS } from '../github/issues/bodies';
 import { checkProjectName } from '../project-name';
@@ -164,7 +165,8 @@ interface TicketRecord {
   claim: TicketClaim | null;
   /** When it was closed and by whom; null while it is open. */
   closed: { at: IsoDateTime; by: Login } | null;
-  questions: { code: string; text: string }[];
+  /** Each question with its own why and its answer options, kept through every change of its words. */
+  questions: { code: string; text: string; why: string | null; options: string[] }[];
   nextQuestion: number;
   answers: Answer[];
   /** Answer id → the plain member comment it was turned from. */
@@ -309,9 +311,16 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
     return clone({
       ...record.ticket,
       duplicateOf: record.ticket.state === 'closed' && merge ? Number(merge[1]) : null,
-      questions: record.questions.map(({ code, text }) => {
+      questions: record.questions.map(({ code, text, why, options }) => {
         const note = answered.has(code) ? undefined : record.notes.get(code);
-        return { code, text, answered: answered.has(code), ...(note === undefined ? {} : { note }) };
+        return {
+          code,
+          text,
+          answered: answered.has(code),
+          ...(note === undefined ? {} : { note }),
+          ...(why === null ? {} : { why }),
+          ...(options.length === 0 ? {} : { options }),
+        };
       }),
       closedAt: record.closed?.at ?? null,
       closedBy: record.closed?.by ?? null,
@@ -694,6 +703,7 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       const record = writable(id);
       map(record);
       checkBlockers(record, input.blockers);
+      const questions = input.questions.map(questionPartsOf);
       const number = record.nextIssue++;
       const entry: TicketRecord = {
         ticket: {
@@ -711,7 +721,7 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
         },
         claim: null,
         closed: null,
-        questions: input.questions.map((text, index) => ({ code: `Q${number}.${index + 1}`, text })),
+        questions: questions.map(({ text, why, options }, index) => ({ code: `Q${number}.${index + 1}`, text: text as string, why, options })),
         nextQuestion: input.questions.length + 1,
         answers: [],
         answerSources: new Map(),
@@ -828,13 +838,13 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
 
     async addQuestion(id, text) {
       const entry = ticket(id);
-      entry.questions.push({ code: `Q${id.number}.${entry.nextQuestion++}`, text });
+      entry.questions.push({ code: `Q${id.number}.${entry.nextQuestion++}`, text, why: null, options: [] });
       return toTicket(entry);
     },
     async updateQuestion(id, code, text) {
       const entry = ticket(id);
       checkQuestion(entry, code);
-      entry.questions = entry.questions.map((question) => (question.code === code ? { code, text } : question));
+      entry.questions = entry.questions.map((question) => (question.code === code ? { ...question, text } : question));
       return toTicket(entry);
     },
     async removeQuestion(id, code) {

@@ -4,7 +4,7 @@
  * optional by omission, except `damaged`, which only a list item that could not be read carries (a ticket among them
  * also its `repair`, when one fits), a PRD version's
  * `why`, an answer's `answerFrom` and a session's `end`, each left out when its file or comment does not say, a
- * question's `note`, left out when it has none, and a
+ * question's `note`, `why` and `options`, each left out when it has none, and a
  * ticket's history (`claim`, `closedAt`, `closedBy`), which only a
  * ticket that was read carries. Every record survives a structured clone, so it crosses IPC unchanged.
  */
@@ -152,6 +152,10 @@ export interface Question {
   answered: boolean;
   /** The latest can't-answer note, while the question has no answer; left out when it has none. */
   note?: QuestionNote;
+  /** Why this question matters, in one line (docs/store-layout.md, "Question options"); left out when the ticket stores none. */
+  why?: string;
+  /** The answers offered for it, in order, at most four; left out when the ticket stores none. */
+  options?: string[];
 }
 
 /** Since when the member holding a ticket holds it, and who gave it to them (docs/store-layout.md, "Ticket history"). */

@@ -4,11 +4,14 @@ import {
   formatComment,
   formatMapBody,
   formatNote,
+  formatQuestionOptions,
   formatTagsByHand,
   formatTicketBody,
+  isQuestionOptions,
   isTagsByHand,
   parseComment,
   parseMapBody,
+  parseQuestionOptions,
   parseTagsByHand,
   parseTicketComment,
   parseTicketBody,
@@ -286,5 +289,74 @@ describe("issue bodies: the can't-answer note", () => {
   it('is a marker the answer, discussion and decision readers pass over, as a Grillo older than notes reads it', () => {
     expect(parseComment({ ...raw, body })).toEqual({ kind: 'other', id: '7' });
     expect(parseTicketComment({ ...raw, body: `${body.replace('question: Q12.1', 'question: Q12')}` })).toEqual({ kind: 'other', id: '7' });
+  });
+});
+
+describe('issue bodies: question options', () => {
+  const raw = { id: '8', author: 'ada-example', createdAt: '2026-10-25T10:00:00.000Z' };
+  const entries = [
+    { question: 'Q12.1', why: 'It decides who can join.', options: ['GitHub only', 'GitHub and Google'] },
+    { question: 'Q12.3', why: null, options: ['Yes', 'No'] },
+    { question: 'Q12.4', why: 'Only the reason is stored.', options: [] },
+  ];
+  const body = formatQuestionOptions(entries);
+
+  it('writes each question with its why and its options exactly as docs/store-layout.md shows it, and reads them back', () => {
+    expect(body).toBe(
+      [
+        '<!-- grillo:question-options -->',
+        '- Q12.1',
+        '  - why: It decides who can join.',
+        '  - option: GitHub only',
+        '  - option: GitHub and Google',
+        '- Q12.3',
+        '  - option: Yes',
+        '  - option: No',
+        '- Q12.4',
+        '  - why: Only the reason is stored.',
+      ].join('\n'),
+    );
+    expect(isQuestionOptions(body)).toBe(true);
+    expect(parseQuestionOptions(body.replace(/\n/g, '\r\n'), 'comment 8')).toEqual(entries);
+    expect(parseTicketComment({ ...raw, body })).toEqual({ kind: 'options', id: '8', questions: entries });
+  });
+
+  it('keeps option words as data: brackets, quotes, markup and a colon read back as they were written', () => {
+    const words = ['<b>Yes</b> & "no"', "It's `$5`: [x](y)", '- option: nested', '<!-- grillo:answer -->'];
+    const written = formatQuestionOptions([{ question: 'Q12.2', why: 'A [link](x) <i>why</i>', options: words }]);
+
+    expect(parseQuestionOptions(written, 'comment 8')).toEqual([{ question: 'Q12.2', why: 'A [link](x) <i>why</i>', options: words }]);
+  });
+
+  it('is a marker the answer, discussion and decision readers pass over, and one that cannot be read never damages its ticket', () => {
+    expect(parseComment({ ...raw, body })).toEqual({ kind: 'other', id: '8' });
+    expect(parseTicketComment({ ...raw, body: `${body}\n  - colour: red` })).toEqual({ kind: 'other', id: '8' });
+    const note = formatNote({ who: 'ada-example', when: raw.createdAt, question: 'Q12.1', text: 'x' });
+    expect([note, 'plain text', ''].map(isQuestionOptions)).toEqual([false, false, false]);
+    expect(backendRefusal(() => parseQuestionOptions(note, 'comment 42')).message).toContain('comment 42');
+  });
+
+  it.each([
+    ['no question at all', '<!-- grillo:question-options -->\n'],
+    ['a why or option line before any question', '<!-- grillo:question-options -->\n  - option: Yes\n- Q12.1\n  - option: No'],
+    ['a question with neither a why nor an option', '<!-- grillo:question-options -->\n- Q12.1\n- Q12.2\n  - option: No'],
+    ['one question twice', '<!-- grillo:question-options -->\n- Q12.1\n  - option: Yes\n- Q12.1\n  - option: No'],
+    ['two why lines', '<!-- grillo:question-options -->\n- Q12.1\n  - why: a\n  - why: b'],
+    ['a why after an option', '<!-- grillo:question-options -->\n- Q12.1\n  - option: Yes\n  - why: a'],
+    ['an empty option', '<!-- grillo:question-options -->\n- Q12.1\n  - option:   '],
+    ['an empty why', '<!-- grillo:question-options -->\n- Q12.1\n  - why:\n  - option: Yes'],
+    ['one option twice', '<!-- grillo:question-options -->\n- Q12.1\n  - option: Yes\n  - option: Yes'],
+    ['a fifth option', `<!-- grillo:question-options -->\n- Q12.1\n${['a', 'b', 'c', 'd', 'e'].map((option) => `  - option: ${option}`).join('\n')}`],
+    ['a line of another kind', '<!-- grillo:question-options -->\n- Q12.1\n  - colour: red'],
+    ['an option indented by four spaces', '<!-- grillo:question-options -->\n- Q12.1\n    - option: Yes'],
+    ['a question line with words after the code', '<!-- grillo:question-options -->\n- Q12.1 Which provider?\n  - option: Yes'],
+    ['a code in brackets', '<!-- grillo:question-options -->\n- [Q12.1]\n  - option: Yes'],
+    ['a code with a colon', '<!-- grillo:question-options -->\n- Q12:1\n  - option: Yes'],
+    ['a code with a hash', '<!-- grillo:question-options -->\n- #Q12.1\n  - option: Yes'],
+    ['a code with an equals sign', '<!-- grillo:question-options -->\n- Q12.1=\n  - option: Yes'],
+    ['a code numbered from zero', '<!-- grillo:question-options -->\n- Q12.0\n  - option: Yes'],
+  ])('refuses question options with %s as a backend error naming the comment', (_case, text) => {
+    expect(backendRefusal(() => parseQuestionOptions(text, 'comment 42')).message).toContain('comment 42');
+    expect(parseTicketComment({ ...raw, body: text }).kind).not.toBe('options');
   });
 });

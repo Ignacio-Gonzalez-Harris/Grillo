@@ -6,6 +6,7 @@ import { createGithubApi } from '../repo/github-api';
 import { isLogin, projectIdOf, repositoryOf, sameLogin, sourceNumberOf } from '../repo/names';
 import { withClosedTicket, withLatestGist, withReopenedTicket, withSettledLine } from '../../map-lines';
 import { checkAnswerFrom } from '../../answer-from';
+import { questionPartsOf } from '../../question-options';
 import { GRILLO_LINE_START, holdsGrilloLine } from '../repo/records';
 import {
   domainLabel,
@@ -13,6 +14,7 @@ import {
   formatComment,
   formatMapBody,
   formatNote,
+  formatQuestionOptions,
   formatTagsByHand,
   formatTicketBody,
   isCommentId,
@@ -43,7 +45,9 @@ import {
   type MarkedComment,
   type NoteComment,
   type OmitEach,
+  type OptionsComment,
   type PlainComment,
+  type QuestionOptions,
   type RawComment,
   type TicketBody,
 } from './bodies';
@@ -265,12 +269,28 @@ function withNote(question: Question, comments: TicketComment[]): Question {
   return latest === undefined ? question : { ...question, note: { text: latest.text, who: latest.who, when: latest.when } };
 }
 
+const optionsCommentsIn = (comments: TicketComment[]): OptionsComment[] => comments.filter((entry): entry is OptionsComment => entry.kind === 'options');
+
+/** What each question stores beside its words: comments come oldest first, so a later entry for a question wins. */
+const storedOptions = (comments: TicketComment[]): Map<string, QuestionOptions> =>
+  new Map(optionsCommentsIn(comments).flatMap((comment) => comment.questions.map((entry): [string, QuestionOptions] => [entry.question, entry])));
+
+/** The question with its stored why and options, each left out when it has none. */
+function withOptions(question: Question, stored: QuestionOptions | undefined): Question {
+  return {
+    ...question,
+    ...(stored === undefined || stored.why === null ? {} : { why: stored.why }),
+    ...(stored === undefined || stored.options.length === 0 ? {} : { options: [...stored.options] }),
+  };
+}
+
 const bodyOf = (issue: IssueData): TicketBody => parseTicketBody(issue.body, issue.number, `Issue #${issue.number}`);
 
 function toTicket(ref: RepositoryRef, issue: IssueData, comments: TicketComment[]): Ticket {
   const body = bodyOf(issue);
   const answered = new Set(answersIn(comments).map((answer) => answer.question));
   const merge = MERGE_POINTER.exec(decisionsIn(comments).at(-1)?.text ?? '');
+  const stored = storedOptions(comments);
   return {
     id: { project: projectIdOf(ref), number: issue.number },
     title: issue.title,
@@ -287,7 +307,7 @@ function toTicket(ref: RepositoryRef, issue: IssueData, comments: TicketComment[
       .filter((line) => line.text !== null)
       .map(({ k, text }) => {
         const code = questionCode(issue.number, k);
-        return withNote({ code, text: text ?? '', answered: answered.has(code) }, comments);
+        return withNote(withOptions({ code, text: text ?? '', answered: answered.has(code) }, stored.get(code)), comments);
       }),
     closedAt: issue.closedAt,
     closedBy: issue.closedBy,
@@ -735,6 +755,18 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
     return comments.filter((entry) => !notes.some((note) => note.id === entry.id));
   }
 
+  /** Takes a removed question out of every options comment that names it; a comment left with no question is deleted. */
+  async function dropOptions(ref: RepositoryRef, comments: TicketComment[], question: string): Promise<void> {
+    for (const comment of optionsCommentsIn(comments).filter((entry) => entry.questions.some((each) => each.question === question))) {
+      const rest = comment.questions.filter((entry) => entry.question !== question);
+      if (rest.length === 0) {
+        await api.deleteComment(ref, comment.id);
+      } else {
+        await api.editComment(ref, comment.id, formatQuestionOptions(rest));
+      }
+    }
+  }
+
   async function writeDecision(ref: RepositoryRef, number: number, decision: Omit<DecisionComment, 'id' | 'who' | 'when'>): Promise<DecisionComment> {
     const created = (await addComment(ref, number, decision)) as DecisionComment;
     await changeMap(ref, (map) => withSettledLine(map, number, created.gist));
@@ -788,7 +820,8 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
         refuse('invalid', 'A ticket needs a title');
       }
       const kind = checkKind(fields.kind);
-      const questions = Array.isArray(fields.questions) ? fields.questions.map(checkQuestionText) : refuse('invalid', "'questions' must be a list of text");
+      const given = Array.isArray(fields.questions) ? fields.questions.map(questionPartsOf) : refuse('invalid', "'questions' must be a list of text");
+      const questions = given.map(({ text }) => checkQuestionText(text));
       const body: TicketBody = {
         question: checkSectionText(fields.question, 'question'),
         whyItMatters: checkSectionText(fields.whyItMatters, 'whyItMatters'),
@@ -807,11 +840,19 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
         const numbered = { ...body, questions: questions.map((text, index) => ({ k: index + 1, text })) };
         issue = await api.editIssue(ref, issue.number, { body: formatTicketBody(numbered, issue.number) });
       }
+      const stored = given.flatMap(({ why, options }, index) =>
+        why === null && options.length === 0 ? [] : [{ question: questionCode(issue.number, index + 1), why, options }],
+      );
+      // A retry finds the options a failure halfway already wrote, and writes them no second time.
+      let comments = unfinished === null || stored.length === 0 ? [] : await commentsOf(ref, issue);
+      if (stored.length > 0 && optionsCommentsIn(comments).length === 0) {
+        comments = [...comments, parseTicketComment(await api.createComment(ref, issue.number, formatQuestionOptions(stored)))];
+      }
       if (!unfinished?.linked) {
         await api.addSubIssue(ref, map.number, issue.id);
       }
       await syncBlockers(ref, issue.number, blockers);
-      return toTicket(ref, issue, []);
+      return toTicket(ref, issue, comments);
     },
     async getTicket(id) {
       const { ref, issue, ticket } = await readTicket(id, false);
@@ -983,10 +1024,18 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
         refuse('conflict', `Question ${found} has an answer: delete the answer first`);
       }
       const k = parseQuestionCode(found)!.k;
-      return editBody(ref, issue, comments, (body) => ({
+      const removed = await editBody(ref, issue, comments, (body) => ({
         ...body,
         questions: body.questions.map((line) => (line.k === k ? { k, text: null } : line)),
       }));
+      // The question is removed: options this fails to take away are never shown, since a removed question shows none,
+      // so the failure is no reason to report the removal as failed.
+      await dropOptions(ref, comments, found).catch((error: unknown) => {
+        if (!(error instanceof StoreError)) {
+          throw error;
+        }
+      });
+      return removed;
     },
     async setQuestionNote(id, code, text) {
       const words = checkNoteText(text);

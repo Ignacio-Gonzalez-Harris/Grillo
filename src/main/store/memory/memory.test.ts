@@ -977,6 +977,62 @@ describe('in-memory store: questions', () => {
   });
 });
 
+describe('in-memory store: question options', () => {
+  const WHY = 'It decides who can join.';
+  const OPTIONS = ['GitHub only', 'GitHub and Google'];
+  const STORED = [
+    { code: 'Q2.1', text: 'Which provider?', answered: false, why: WHY, options: OPTIONS },
+    { code: 'Q2.2', text: 'Is single sign-on needed?', answered: false },
+    { code: 'Q2.3', text: 'Who hosts it?', answered: false, options: ['We do', 'GitHub'] },
+  ];
+
+  async function ticketWithOptions() {
+    const store = createMemoryStore({ now: clock().now });
+    await store.createProject({ newRepository: { organisation: 'example-org', name: 'grilling-demo' } });
+    await store.createMap(PROJECT, { destination: 'A PRD', notes: '', fog: [], outOfScope: [] });
+    const created = await store.createTicket(
+      PROJECT,
+      newTicket({ questions: [{ text: 'Which provider?', why: WHY, options: OPTIONS }, 'Is single sign-on needed?', { text: 'Who hosts it?', options: ['We do', 'GitHub'] }] }),
+    );
+    return { store, created, ticket: created.id };
+  }
+
+  it('keeps the options and whys of a new ticket, and every read shows them on their questions', async () => {
+    const { store, created, ticket } = await ticketWithOptions();
+
+    expect(created.questions).toEqual(STORED);
+    expect((await store.getTicket(ticket)).questions).toEqual(STORED);
+    expect((await store.listTickets(PROJECT))[0].questions).toEqual(STORED);
+  });
+
+  it("keeps a question's options and why when its words change, and takes them away with the question", async () => {
+    const { store, ticket } = await ticketWithOptions();
+
+    await store.updateQuestion(ticket, 'Q2.1', 'Which sign-in provider?');
+    await store.removeQuestion(ticket, 'Q2.3');
+    await store.addQuestion(ticket, 'Where is it hosted?');
+
+    expect((await store.getTicket(ticket)).questions).toEqual([
+      { ...STORED[0], text: 'Which sign-in provider?' },
+      STORED[1],
+      { code: 'Q2.4', text: 'Where is it hosted?', answered: false },
+    ]);
+  });
+
+  it.each([
+    ['a fifth option', { text: 'Which provider?', options: ['a', 'b', 'c', 'd', 'e'] }],
+    ['an option offered twice', { text: 'Which provider?', options: ['GitHub', ' GitHub '] }],
+    ['an empty option', { text: 'Which provider?', options: ['GitHub', ' \n '] }],
+    ['options that are not a list of text', { text: 'Which provider?', options: 'GitHub' as unknown as string[] }],
+    ['a why that is not text', { text: 'Which provider?', why: 42 as unknown as string }],
+  ])('refuses a new question with %s and keeps no ticket', async (_case, question) => {
+    const { store } = await ticketWithOptions();
+
+    expect(await refusal(store.createTicket(PROJECT, newTicket({ title: 'Hosting', questions: [question] })))).toBe('invalid');
+    expect(await store.listTickets(PROJECT)).toHaveLength(1);
+  });
+});
+
 describe("in-memory store: can't-answer notes", () => {
   const NOTE = 'Carla knows what the law asks us to keep.';
   const answer = (question: string) => ({ question, text: 'GitHub', sources: [], via: null, fromComment: null });

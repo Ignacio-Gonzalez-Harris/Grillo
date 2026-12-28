@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createMemorySettings } from '../memory/settings';
 import { createIssuesStore } from './issues';
-import { formatComment, parseComment } from './issues/bodies';
+import { formatComment, formatQuestionOptions, parseComment, parseQuestionOptions } from './issues/bodies';
 import { createFakeIssues } from './issues/fake-issues';
 import { createRepoStore } from './repo';
 import { createFakeGithub } from './repo/fake-github';
@@ -204,5 +204,15 @@ describe('the samples the older Grillo read', () => {
     expect(formatSession(session)).toBe(SESSION_WITH_END);
     expect(parseComment({ id: '2412345700', body: ANSWER_WITH_ANSWER_FROM, author: 'ada-example', createdAt: answer.when })).toEqual({ id: '2412345700', ...answer });
     expect(parseSession(SESSION_WITH_END, SESSION_ID, SESSION_PATH)).toEqual(session);
+  });
+
+  it('are exactly what this Grillo writes for question options, and read back as them', () => {
+    const entries = [
+      { question: 'Q2.1', why: 'It decides who can join.', options: ['GitHub only', 'GitHub and Google'] },
+      { question: 'Q2.2', why: null, options: ['Yes', 'No'] },
+    ];
+
+    expect(formatQuestionOptions(entries)).toBe(QUESTION_OPTIONS);
+    expect(parseQuestionOptions(QUESTION_OPTIONS, 'comment 2412345701')).toEqual(entries);
   });
 });
