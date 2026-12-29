@@ -1,0 +1,26 @@
+{
+  "run_id": "Grillo-20261229-233900-b0be",
+  "issue": 472,
+  "title": "Under a Windows contrast theme a switch looks the same on and off",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 502,
+  "merged_at": "2026-12-29T23:53:54Z",
+  "merge_commit": "2e31335d3df19dc7c50bad2c4d0570a4ace4be0e",
+  "seam": "src/renderer/theme/",
+  "story": "Under a Windows contrast theme, a switch used to look the same on and off: the knob vanished into the fill. Now every switch uses the theme's own colours. Off is the background with an edge and knob in the text colour, on is filled with the highlight colour with a light knob, and a disabled switch uses the theme's grey-text colour. Outside contrast themes nothing changed.",
+  "checks": [
+    {
+      "key": "theme/switch-contrast-theme",
+      "criterion": "Under a Windows contrast theme a switch reads differently on and off, in the theme's own colours.",
+      "steps": "1. In Windows, turn on a contrast theme (Settings > Accessibility > Contrast themes, e.g. Night sky). 2. Start Grillo and open Settings. 3. Click the 'Solid panels (no see-through effect)' switch on, then off. 4. Press Tab until the switch has keyboard focus.",
+      "expected": "Off: the background colour with an edge and a knob in the text colour, knob at the left. On: filled with the theme's highlight colour, knob in the highlighted-text colour at the right. A focus ring in the text colour shows around the switch. With the contrast theme off, the switch looks as before (green when on)."
+    },
+    {
+      "key": "agent-tab/hears-meeting-contrast-theme",
+      "criterion": "'Hears the meeting' on an agent's page reads differently on and off under a Windows contrast theme.",
+      "steps": "1. Turn on a Windows contrast theme. 2. In Grillo, open a made-up project, start any agent and start recording a meeting. 3. On the agent's page, click 'Hears the meeting' on, then off.",
+      "expected": "Off: the background colour with an edge and knob in the text colour. On: the highlight colour fill with a light knob at the right."
+    }
+  ],
+  "no_qa_reason": null
+}

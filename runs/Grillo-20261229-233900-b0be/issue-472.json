@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261229-233900-b0be",
+  "issue": 472,
+  "title": "Under a Windows contrast theme a switch looks the same on and off",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-29T23:39:00Z",
+  "finished_at": "2026-12-29T23:54:01Z",
+  "outcome": "merged",
+  "pr": 502,
+  "summary": "Under a Windows contrast theme every switch uses the theme's own colours, so on, off and disabled read differently; outside contrast themes nothing changed.",
+  "agents": [
+    {
+      "name": "dev-472",
+      "model": "opus",
+      "tokens_total": 151259,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-472-r1",
+      "model": "opus",
+      "tokens_total": 106751,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 557,
+    "review_seconds": 291,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}
