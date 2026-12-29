@@ -18,6 +18,8 @@ export interface GithubDeps {
   now?: () => Date;
   /** Told when a save reached a protected main as a pull request instead of a direct push. */
   onPullRequest?: (notice: PullRequestNotice) => void;
+  /** Told what a read left out and why, such as a waiting save whose branch cannot be read; the console when left out. */
+  warn?: (message: string) => void;
 }
 
 /** The GitHub store: the repository backend and the issues backend together make up the whole interface. */

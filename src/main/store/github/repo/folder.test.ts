@@ -58,8 +58,11 @@ afterEach(async () => {
   await Promise.all(tests.splice(0).map((base) => rm(base, { recursive: true, force: true })));
 });
 
-/** A copy of the bare repository and a project folder cloned from it: real git, no GitHub, no network. */
-async function setup() {
+/**
+ * A copy of the bare repository and a project folder cloned from it: real git, no GitHub, no network. `api` answers the
+ * GitHub questions a test expects; any other fails it.
+ */
+async function setup(api: Partial<GithubApi> = {}) {
   const base = await mkdtemp(join(tmpdir(), 'grillo-folder-'));
   tests.push(base);
   const remote = join(base, 'remote.git');
@@ -79,7 +82,7 @@ async function setup() {
   };
   const folders = createProjectFolders({
     gh: { text: unused, json: unused } as unknown as Gh,
-    api: { openPullRequestUrls: unused } as unknown as GithubApi,
+    api: { openPullRequestUrls: unused, waitingPullRequests: unused, ...api } as unknown as GithubApi,
     git,
     root,
     now: () => new Date('2026-12-11T10:00:00.000Z'),
@@ -92,8 +95,62 @@ async function setup() {
   const pushFromElsewhere = (): void => {
     run(remote, 'update-ref', 'refs/heads/main', second);
   };
-  return { folder, folders, hooks, pauses, pushFromElsewhere };
+  return { remote, folder, folders, hooks, pauses, pushFromElsewhere };
 }
+
+describe('Project folder: a save waiting for approval, read back from GitHub with real git', () => {
+  const head = 'grillo/save-1790000000000';
+  const url = `https://github.com/${REF.owner}/${REF.name}/pull/7`;
+  /** A commit main gets after the save branch started. */
+  let later: string;
+
+  /**
+   * Built once into the shared bare repository: the save branch starts from the second commit, changes the README,
+   * deletes notes.md and adds a source; the branch `later` adds a file to the second commit instead.
+   */
+  beforeAll(() => {
+    const author = join(template, 'save-author');
+    run(template, 'clone', '-q', join(template, 'remote.git'), author);
+    run(author, 'checkout', '-q', second);
+    writeFileSync(join(author, 'README.md'), '# Demo, as the pull request has it\n');
+    mkdirSync(join(author, '.grillo', 'sources'), { recursive: true });
+    writeFileSync(join(author, '.grillo', 'sources', 'S1.md'), 'Sample source\n');
+    run(author, 'rm', '-q', 'notes.md');
+    run(author, 'add', 'README.md', '.grillo/sources/S1.md');
+    run(author, 'commit', '-q', '-m', 'grillo: add source S1');
+    const saved = run(author, 'rev-parse', 'HEAD');
+    run(author, 'checkout', '-q', second);
+    writeFileSync(join(author, 'later.md'), 'Later on main\n');
+    run(author, 'add', 'later.md');
+    run(author, 'commit', '-q', '-m', 'docs: add later notes');
+    later = run(author, 'rev-parse', 'HEAD');
+    run(author, 'push', '-q', 'origin', `${saved}:refs/heads/${head}`, `${later}:refs/heads/later`);
+  });
+
+  it('reads the files its branch changes, adds and deletes over main, and leaves alone what main changed after it', async () => {
+    const { remote, folders } = await setup({
+      waitingPullRequests: async () => [{ project: `${REF.owner}/${REF.name}`, url, title: 'grillo: add source S1', head }],
+      openPullRequestUrls: async () => [url],
+    });
+    run(remote, 'update-ref', 'refs/heads/main', later);
+
+    const seen = await folders.reading(REF, async (files) => ({
+      readme: await files.read('README.md'),
+      notes: await files.read('notes.md'),
+      source: await files.read('.grillo/sources/S1.md'),
+      later: await files.read('later.md'),
+      sources: await files.list('.grillo/sources'),
+    }));
+
+    expect(seen).toEqual({
+      readme: '# Demo, as the pull request has it\n',
+      notes: null,
+      source: 'Sample source\n',
+      later: 'Later on main\n',
+      sources: ['S1.md'],
+    });
+  });
+});
 
 describe('Project folder: bringing it up to date with real git', () => {
   it('fast-forwards even when another git process left FETCH_HEAD with two entries marked for merge', async () => {

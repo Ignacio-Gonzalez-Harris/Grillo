@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_PRD_STRUCTURE } from '../../defaults';
-import { createGh } from '../../gh';
+import { createGh, type ProcessRunner } from '../../gh';
 import { createMemorySettings } from '../../memory/settings';
 import { PROJECT_NAME_MAX_LENGTH, projectNameOfDescription } from '../../project-name';
 import { StoreError, type NewSource } from '../../store';
@@ -753,6 +753,151 @@ describe('GitHub repository backend: saves to a protected main', () => {
     github.settlePullRequest(PROJECT, 3, 'close');
 
     await expect(restarted.listWaitingSaves(PROJECT)).resolves.toEqual([waiting(2, 'grillo: add source S2')]);
+  });
+
+  /** A second store over the same made-up GitHub and the same project folders: Grillo after a restart. */
+  const restart = ({ github, root }: Setup, warnings: string[] = [], notices: PullRequestNotice[] = []) =>
+    createRepoStore({
+      gh: github.gh,
+      git: github.git,
+      settings: createMemorySettings(),
+      folderRoot: root,
+      onPullRequest: (notice) => notices.push(notice),
+      warn: (message) => warnings.push(message),
+    });
+
+  it('after a restart, reads a member whose line only a waiting pull request holds, and refuses to invite them again without a second pull request', async () => {
+    const context = await setup();
+    const repository = context.seed(PROJECT, { protected: true });
+    await context.store.addMember(PROJECT, { login: 'ben-example', role: '', domains: [] });
+    const restarted = restart(context);
+
+    expect((await restarted.listMembers(PROJECT)).map((member) => member.login)).toEqual(['ada-example', 'ben-example']);
+    expect(await refusal(restarted.addMember(PROJECT, { login: 'ben-example', role: '', domains: [] }))).toMatchObject({
+      kind: 'conflict',
+      message: `ben-example is already a member of ${PROJECT}`,
+    });
+    expect(repository.pullRequests).toHaveLength(1);
+  });
+
+  it('after a restart, numbers a new source after the one a waiting save holds, and adds a change to a waiting session to its own pull request', async () => {
+    const context = await setup();
+    const repository = context.seed(PROJECT, { protected: true });
+    await context.store.createSource(PROJECT, SOURCE);
+    const started = await context.store.createSession(PROJECT, { present: ['ada-example'] });
+    const notices: PullRequestNotice[] = [];
+    const restarted = restart(context, [], notices);
+
+    await expect(restarted.createSource(PROJECT, { ...SOURCE, text: 'Second' })).resolves.toMatchObject({ code: 'S2' });
+    const updated = await restarted.updateSession(PROJECT, started.id, { transcript: 'Ada: hello.' });
+
+    expect(repository.pullRequests).toHaveLength(3);
+    expect(branchFiles(repository, 3)).toEqual(['.grillo/sources/S2.md']);
+    expect(repository.branches.get(repository.pullRequests[1].head)?.get(`.grillo/sessions/${started.id}.md`)).toContain('Ada: hello.');
+    expect(notices.map((notice) => notice.url)).toEqual([`https://github.com/${PROJECT}/pull/3`, `https://github.com/${PROJECT}/pull/2`]);
+    await expect(restarted.getSession(PROJECT, started.id)).resolves.toEqual(updated);
+  });
+
+  it('after a restart, leaves out a waiting pull request whose branch cannot be read, with a warning, and reads on from main and the other waiting saves', async () => {
+    const context = await setup();
+    const repository = context.seed(PROJECT, { protected: true });
+    await context.store.createSource(PROJECT, SOURCE);
+    const second = await context.store.createSource(PROJECT, { ...SOURCE, text: 'Second' });
+    repository.branches.delete(repository.pullRequests[0].head);
+    const warnings: string[] = [];
+
+    await expect(restart(context, warnings).listSources(PROJECT)).resolves.toEqual([second]);
+    expect(warnings).toEqual([
+      `Grillo reads ${PROJECT} without the save waiting in https://github.com/${PROJECT}/pull/1: its branch ${repository.pullRequests[0].head} could not be read. ` +
+        `git fetch failed in ${context.folder()}: fatal: couldn't find remote ref refs/heads/${repository.pullRequests[0].head}`,
+    ]);
+  });
+
+  it('after a restart, reads from main with a warning while GitHub does not list the open pull requests, and asks again at the next read', async () => {
+    const context = await setup();
+    context.seed(PROJECT, { protected: true });
+    await context.store.createSource(PROJECT, SOURCE);
+    context.github.refuse('gh pr list --repo github.com/', 'gh: HTTP 502');
+    const warnings: string[] = [];
+    const restarted = restart(context, warnings);
+
+    await expect(restarted.listSources(PROJECT)).resolves.toEqual([]);
+    await expect(restarted.listSources(PROJECT)).resolves.toEqual([]);
+
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]).toMatch(new RegExp(`^Grillo reads ${PROJECT} without its saves waiting for approval: they could not be read back from GitHub\\. .*HTTP 502`));
+  });
+
+  /**
+   * A store whose git, once `hold` is called, keeps the next pull running (its fetch and fast-forward already done)
+   * until `release`; `pulls` counts every pull on the made-up GitHub.
+   */
+  function holdingOnePull({ github, root }: Setup) {
+    let armed = false;
+    let pullRunning = (): void => undefined;
+    let release = (): void => undefined;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const git: ProcessRunner = async (command, args, options) => {
+      const result = await github.git(command, args, options);
+      if (armed && args.join(' ') === 'merge --ff-only @{upstream}') {
+        armed = false;
+        pullRunning();
+        await released;
+      }
+      return result;
+    };
+    return {
+      store: createRepoStore({ gh: github.gh, git, settings: createMemorySettings(), folderRoot: root }),
+      pulls: () => github.calls.filter((call) => call === 'git fetch origin').length,
+      hold: () => {
+        armed = true;
+        return new Promise<void>((resolve) => (pullRunning = resolve));
+      },
+      release: () => release(),
+    };
+  }
+
+  const logins = async (members: Promise<{ login: string }[]>): Promise<string[]> => (await members).map((member) => member.login);
+  /** Lets every answer already on its way arrive, so a call made just before is queued behind the running pull. */
+  const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+  it('lets three reads asked for while a pull runs share one pull that started after them: two pulls in all, none served the folder from before it was asked for', async () => {
+    const context = await setup();
+    context.seed();
+    const { store, pulls, hold, release } = holdingOnePull(context);
+    await store.listMembers(PROJECT);
+    const before = pulls();
+    const running = hold();
+    const first = logins(store.listMembers(PROJECT));
+    await running;
+    context.github.pushFromElsewhere(PROJECT, '.grillo/members.json', JSON.stringify([{ login: 'ada-example', role: 'developer', domains: [] }, { login: 'ben-example', role: '', domains: [] }]));
+
+    const later = [logins(store.listMembers(PROJECT)), logins(store.listMembers(PROJECT)), logins(store.listMembers(PROJECT))];
+    release();
+
+    await expect(first).resolves.toEqual(['ada-example']);
+    await expect(Promise.all(later)).resolves.toEqual([0, 1, 2].map(() => ['ada-example', 'ben-example']));
+    expect(pulls() - before).toBe(2);
+  });
+
+  it('pulls before every save, even when a pull that started after the save was asked for has just finished', async () => {
+    const context = await setup();
+    const repository = context.seed();
+    const { store, pulls, hold, release } = holdingOnePull(context);
+    await store.listMembers(PROJECT);
+    const before = pulls();
+    const running = hold();
+    const first = store.listMembers(PROJECT);
+    await running;
+
+    const read = store.listMembers(PROJECT);
+    const saved = store.createSource(PROJECT, SOURCE);
+    await settle();
+    release();
+
+    await Promise.all([first, read, saved]);
+    expect(pulls() - before).toBe(3);
+    expect(repository.files.has('.grillo/sources/S1.md')).toBe(true);
   });
 
   it('names every member a waiting pull request adds, a second invitation that joined it under the first title included, and none once it is merged', async () => {

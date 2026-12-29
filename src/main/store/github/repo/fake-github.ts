@@ -1,7 +1,8 @@
 /**
  * A made-up GitHub for tests: answers the `gh` commands the repository backend runs, and models `git` in a
- * project folder (clone, fetch and fast-forward, add, commit, push, reset) against each repository's main branch. A command it
- * does not know fails the test, so no test can reach the real `gh`, the real `git` or the network.
+ * project folder (clone, fetch and fast-forward, add, commit, push, reset) against each repository's main branch, and
+ * reads the branches saves were pushed to. A command it does not know fails the test, so no test can reach the real
+ * `gh`, the real `git` or the network.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -70,7 +71,12 @@ interface Clone {
   staged: Set<string>;
   /** False until the local branch has a commit: a clone of an empty repository starts without one. */
   born: boolean;
+  /** The branches fetched into `refs/remotes/origin/<branch>` by name: their files, and main's files where they started. */
+  copies: Map<string, { files: Map<string, string>; base: Map<string, string> }>;
 }
+
+/** Where a clone keeps its copy of a branch on GitHub. */
+const COPY = 'refs/remotes/origin/';
 
 const ok = (stdout = ''): RunResult => ({ exitCode: 0, stdout, stderr: '' });
 const failed = (stderr: string): RunResult => ({ exitCode: 1, stdout: '', stderr });
@@ -126,6 +132,8 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
   /** Repositories (`<owner>/<repo>`) GitHub refuses to read through GraphQL, as an organisation that wants its own sign-in does. */
   const unreadable = new Set<string>();
   const clones = new Map<string, Clone>();
+  /** By `<repository> <branch>`, main's files where a pushed branch's one commit started. */
+  const branchBases = new Map<string, Map<string, string>>();
   const calls: string[] = [];
   /** Runs once, just before the next push to a default branch: someone else saving first. */
   let beforePush: (() => void) | null = null;
@@ -349,7 +357,15 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
       const folder = args[3];
       mkdirSync(join(folder, '.git'), { recursive: true });
       repository.files.forEach((content, path) => writeTree(folder, path, content));
-      clones.set(folder, { repository: target, head: new Map(repository.files), base: repository.version, commits: [], staged: new Set(), born: repository.version > 0 });
+      clones.set(folder, {
+        repository: target,
+        head: new Map(repository.files),
+        base: repository.version,
+        commits: [],
+        staged: new Set(),
+        born: repository.version > 0,
+        copies: new Map(),
+      });
       return ok();
     }
     if (group === 'pr' && action === 'create') {
@@ -381,6 +397,38 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
     throw new Error(`The fake GitHub has no answer for 'gh ${args.join(' ')}'`);
   }
 
+  /**
+   * The git commands that read GitHub's branches through the clone's copies of them: list the copies under a name
+   * (`for-each-ref`, as if `git fetch origin` had just run), fetch one branch by name, name the files it changes
+   * since main where it started (`diff A...B`), and print one of them. Null for any other command.
+   */
+  function copyCommand(clone: Clone, repository: FakeRepository, args: string[]): RunResult | null {
+    const line = args.join(' ');
+    let match: RegExpExecArray | null;
+    if ((match = /^for-each-ref --format=%\(refname\) refs\/remotes\/origin\/(\S+)\*$/.exec(line))) {
+      const opening = match[1];
+      return ok([...repository.branches.keys()].filter((branch) => branch.startsWith(opening)).map((branch) => `${COPY}${branch}\n`).join(''));
+    }
+    if ((match = /^fetch origin \+refs\/heads\/(\S+):refs\/remotes\/origin\/(\S+)$/.exec(line)) && match[1] === match[2]) {
+      const branch = match[1];
+      const files = repository.branches.get(branch);
+      if (files === undefined) return failed(`fatal: couldn't find remote ref refs/heads/${branch}`);
+      clone.copies.set(branch, { files: new Map(files), base: branchBases.get(`${clone.repository} ${branch}`) ?? new Map(repository.files) });
+      return ok();
+    }
+    if ((match = /^diff --name-status --no-renames -z @\{upstream\}\.\.\.refs\/remotes\/origin\/(\S+)$/.exec(line))) {
+      const copy = clone.copies.get(match[1]);
+      if (copy === undefined) return failed(`fatal: ambiguous argument '@{upstream}...${COPY}${match[1]}': unknown revision or path not in the working tree.`);
+      const status = (path: string): string => (!copy.files.has(path) ? 'D' : copy.base.has(path) ? 'M' : 'A');
+      return ok(changedPaths(copy.base, copy.files).map((path) => `${status(path)}\0${path}\0`).join(''));
+    }
+    if ((match = /^cat-file blob refs\/remotes\/origin\/([^:]+):(.+)$/.exec(line))) {
+      const content = clone.copies.get(match[1])?.files.get(match[2]);
+      return content === undefined ? failed(`fatal: path '${match[2]}' does not exist in '${COPY}${match[1]}'`) : ok(content);
+    }
+    return null;
+  }
+
   function gitCommand(folder: string, args: string[]): RunResult {
     const clone = clones.get(folder);
     if (!clone) throw new Error(`git ran outside a clone: ${folder}`);
@@ -410,6 +458,10 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
       clone.head = new Map(repository.files);
       clone.base = repository.version;
       return ok();
+    }
+    const copied = copyCommand(clone, repository, args);
+    if (copied !== null) {
+      return copied;
     }
     if (failing?.step === args[0]) {
       const { stderr } = failing;
@@ -466,7 +518,9 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
     if (args[0] === 'push') {
       const destination = args[2].split(':')[1];
       if (destination.startsWith('refs/heads/')) {
-        repository.branches.set(destination.slice('refs/heads/'.length), new Map(clone.head));
+        const branch = destination.slice('refs/heads/'.length);
+        repository.branches.set(branch, new Map(clone.head));
+        branchBases.set(`${clone.repository} ${branch}`, clone.commits.at(-1)?.before ?? new Map(clone.head));
         return ok();
       }
       const hook = beforePush;
