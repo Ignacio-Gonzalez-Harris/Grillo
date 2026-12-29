@@ -274,6 +274,9 @@ export function createChatAgentRuntime(deps: ChatAgentRuntimeDeps): AgentRuntime
     },
     write: refuseTyping,
     keystrokes: refuseTyping,
+    async pressEnter(id) {
+      refuseTyping(id);
+    },
     send: sendChatMessage,
     /** A chat agent shows no numbered list, so a message meant for its prompt always goes. */
     async sendAtPrompt(id, text) {
@@ -284,9 +287,6 @@ export function createChatAgentRuntime(deps: ChatAgentRuntimeDeps): AgentRuntime
     showsMenu(id) {
       find(id);
       return false;
-    },
-    async dismissMenu(id) {
-      find(id);
     },
     async menuClosed(id) {
       find(id);

@@ -10,6 +10,7 @@
  * Escape does not close the panel: inside the agent's terminal it belongs to Claude Code.
  */
 import type { AgentId } from '../../../../shared/agents';
+import type { NotSent } from '../../../components/terminal/agent-terminal';
 import { button, CROSS, element, messageBox, plainButton } from '../../../theme/components';
 import { messageOf } from '../../project-creation/view';
 import { quoted, suggestionMessage, type Quote } from './message';
@@ -25,8 +26,11 @@ export interface SuggestPanelOptions {
   agent: AgentId | null;
   /** Starts the feedback agent with this first message. */
   start(message: string): Promise<AgentId>;
-  /** Sends a running agent one whole message. */
-  send(agent: AgentId, message: string): Promise<void>;
+  /**
+   * Sends a running agent one whole message at its prompt (`agents:send-at-prompt`); says why when it was not sent,
+   * and whether its text already sits typed in Claude Code's own input box.
+   */
+  send(agent: AgentId, message: string): Promise<NotSent | undefined>;
   /** Shows the agent's own view in the element; returns the function that takes it out again. */
   showAgent(el: HTMLElement, agent: AgentId): () => void;
   openFullSize(agent: AgentId): void;
@@ -123,15 +127,24 @@ export function suggestPanel(options: SuggestPanelOptions): SuggestPanel {
     agent = null;
   }
 
+  /**
+   * Starts the agent with the message, or sends it to the running one. Never sent because a numbered list showed, the
+   * words and the quote stay in the box; typed into Claude Code's own input box before a list held its Enter back,
+   * they leave the box, so they are never sent twice. Either way the reason shows under the box.
+   */
   async function send(text: string): Promise<void> {
     const message = suggestionMessage(quote, text);
     box.send.disabled = true;
     problem.textContent = '';
     try {
+      let notSent: NotSent | undefined;
       if (agent === null) showAgent(await options.start(message));
-      else await options.send(agent, message);
+      else notSent = await options.send(agent, message);
+      if (notSent !== undefined) problem.textContent = notSent.reason;
+      if (notSent?.typed === false) return;
       quote = null;
-      composing = false;
+      // The reason a typed message waits shows under the box, so the box stays.
+      composing = notSent !== undefined;
       box.input.value = '';
     } catch (error) {
       problem.textContent = messageOf(error);

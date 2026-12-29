@@ -10,7 +10,7 @@ import { createFakeIpc } from '../../../../main/ipc/fake-ipc';
 import { createMemoryStore } from '../../../../main/store/memory';
 import { createMemorySettings } from '../../../../main/store/memory/settings';
 import { createGrilloApi } from '../../../../preload/bridge';
-import type { AgentInfo, StartAgentRequest } from '../../../../shared/agents';
+import type { AgentInfo, PromptSendResult, StartAgentRequest } from '../../../../shared/agents';
 import { registerScreens, type ScreenModule } from '../../../app/screens';
 import { createShell, type Shell } from '../../../app/shell';
 import { FakeTerminalView } from '../../../components/terminal/fake-terminal-view';
@@ -21,6 +21,7 @@ import { createChatLog } from '../../chat-view/chat-log';
 import { chatViewPanel } from '../../chat-view/chat-panel';
 import * as prdScreen from '../index';
 import { mountPrdView } from '../prd-view';
+import { MENU_AFTER_TYPING_REASON, MENU_ON_SCREEN_SEND_REASON } from '../../../../main/features/agents/runtime';
 import { FINISH_UP_KEY } from './finish-kept';
 import { CONFIRM_WISH, REMOVE_WISH } from './message';
 
@@ -96,7 +97,12 @@ async function app(options: { runtime?: 'chat'; versions?: Array<typeof V1>; arc
     setAgents([...running, { id, kind: request.kind, title: request.title, folder: request.folder, waiting: false, ...runtime }]);
     return id;
   });
-  ipc.handle('agents:send', (request) => void sent.push(request));
+  // Every send goes at the prompt only; a test may make the next ones answer as a numbered list would.
+  let promptAnswer: PromptSendResult = { ok: true };
+  ipc.handle('agents:send-at-prompt', (request) => {
+    if (promptAnswer.ok) sent.push(request);
+    return promptAnswer;
+  });
   ipc.handle('agents:resize', () => undefined);
   ipc.handle('agents:write', () => undefined);
 
@@ -140,7 +146,10 @@ async function app(options: { runtime?: 'chat'; versions?: Array<typeof V1>; arc
   const content = () => root.querySelector('main') as HTMLElement;
   shell.navigate('prd', { project: PROJECT });
   await vi.waitFor(() => expect(content().querySelector('.prd-view > .prd-views')).not.toBeNull());
-  return { store, settings, starts, sent, setAgents, running: () => running, visited, content };
+  const answerAtPrompt = (answer: PromptSendResult) => {
+    promptAnswer = answer;
+  };
+  return { store, settings, starts, sent, setAgents, answerAtPrompt, running: () => running, visited, content };
 }
 
 const text = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
@@ -281,6 +290,27 @@ describe('PRD page: Suggest a change beside the document', () => {
     await vi.waitFor(() => expect(sent).toHaveLength(1));
 
     expect([starts.map(({ firstMessage }) => firstMessage), sent]).toEqual([[`/grillo-prd feedback ${message}`], [{ id: 'agent-1', text: message }]]);
+  });
+
+  it.each([
+    ['with a numbered list on the screen it is not typed: the words and the quote stay in the box', { ok: false, reason: MENU_ON_SCREEN_SEND_REASON, typed: false } as const, true],
+    ["with a list drawn before its Enter it waits in the agent's own input box: the panel's box empties, so it is never sent twice", { ok: false, reason: MENU_AFTER_TYPING_REASON, typed: true } as const, false],
+  ])('sends a running agent the next wish at its prompt only, and says why it did not go: %s', async (_case, answer, kept) => {
+    const { content, starts, sent, answerAtPrompt } = await app();
+    const quote = `You are writing about this sentence in “Sample section 1”: | “${STATEMENT_ONE}” | Remove the quote`;
+    await click(titleRow(content()), 'Suggest a change');
+    await send(content(), 'A made-up wish.');
+    await vi.waitFor(() => expect(starts).toHaveLength(1));
+
+    answerAtPrompt(answer);
+    const row = [...(list(content()) as HTMLElement).querySelectorAll('li')].find((each) => text(each).includes(STATEMENT_ONE)) as HTMLElement;
+    await click(row, 'Confirm it…');
+    await send(content());
+
+    const problem = (panel(content()) as HTMLElement).querySelector('.prd-suggest-box .note.err') as HTMLElement;
+    expect([text(problem), problem.hidden, sent]).toEqual([answer.reason, false, []]);
+    expect([box(content()).value, quoteShown(content())]).toEqual(kept ? [CONFIRM_WISH, quote] : ['', '']);
+    expect(box(content()).closest('[hidden]')).toBeNull();
   });
 
   it.each([

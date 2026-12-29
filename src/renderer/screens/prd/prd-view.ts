@@ -331,7 +331,11 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
         version: project.versions[0].number,
         agent: feedback?.id ?? null,
         start: (message) => startFeedback(grillo, project.folder, message),
-        send: (id, message) => grillo.invoke('agents:send', { id, text: message }),
+        // Only at the prompt, as the agent page's message box: never an Enter or Esc on a numbered list (issue #438).
+        send: async (id, message) => {
+          const result = await grillo.invoke('agents:send-at-prompt', { id, text: message });
+          return result.ok ? undefined : { reason: result.reason, typed: result.typed };
+        },
         showAgent: deps.showAgent,
         openFullSize: (agentId) => navigate(AGENT_SCREEN, { agentId }),
         onAgent: (id) => {

@@ -7,7 +7,7 @@ import { FakePty } from '../../../main/features/agents/fake-pty';
 import { ENTER_AFTER_QUIET_MS, MENU_ON_SCREEN_SEND_REASON, WAITING_AFTER_MS } from '../../../main/features/agents/runtime';
 import { createSliceBus } from '../../../main/features/audio/slices';
 import { announcingTranscriber, registerSessionChannels } from '../../../main/features/session/channels';
-import { createSessionHost } from '../../../main/features/session/session';
+import { createSessionHost, LIST_ON_SCREEN_REFUSAL } from '../../../main/features/session/session';
 import { registerStoreIpc } from '../../../main/features/store/ipc';
 import { createMainIpc } from '../../../main/ipc/bridge';
 import { createFakeIpc } from '../../../main/ipc/fake-ipc';
@@ -1143,6 +1143,37 @@ describe('the agent terminal, folded', () => {
     expect(pty.written).toEqual([]);
     expect(box().value).toBe('Sample second note');
     expect(text(fold.querySelector('[role="status"]'))).toBe(MENU_ON_SCREEN_SEND_REASON);
+  });
+});
+
+describe('a numbered list on the agent\'s screen while the terminal is folded (issue #438)', () => {
+  it('refuses "Record this answer" with the reason in the red line, pressing nothing (no Esc), keeping what was heard; once the member answered the list it sends', async () => {
+    const harness = await app();
+    const { bus, startMeeting } = harness;
+    const { id, pty } = await startMeeting();
+    await harness.recordFromPage();
+    await hearOn(id, true);
+    await openMeetingPage();
+    bus.publish({ source: 'microphone', index: 0, pcm: Int16Array.of(1) });
+    await settle();
+    pty.print(`${'─'.repeat(40)}\r\n Bash command\r\n   npm test\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. Yes, and don't ask again\r\n   3. No`);
+    await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS + ENTER_AFTER_QUIET_MS);
+    await settle();
+    pty.written.length = 0;
+
+    await click(buttonNamed(answerRow(), RECORD_ANSWER));
+
+    expect(pty.written).toEqual([]);
+    expect(text(liveNote('err'))).toBe(LIST_ON_SCREEN_REFUSAL);
+    expect(heardShown()).toEqual([expect.stringMatching(new RegExp(`^${SECONDS_TIME}Sample words 1\\.$`))]);
+    expect(buttonNamed(answerRow(), RECORD_ANSWER).disabled).toBe(false);
+    // The member answers the list in the terminal; Claude Code draws its input box again.
+    pty.print(`${'─'.repeat(40)}\r\n❯ `);
+    await settle();
+    pty.echoTyping = true;
+    await click(buttonNamed(answerRow(), RECORD_ANSWER));
+
+    expect(pty.written).toEqual([`Sample words 1.${LINE_BREAK}record:`, ENTER]);
   });
 });
 
