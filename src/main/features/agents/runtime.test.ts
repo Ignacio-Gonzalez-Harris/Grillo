@@ -13,6 +13,8 @@ import {
   ENTER_AFTER_QUIET_MS,
   findClaude,
   MENU_ON_SCREEN_REASON,
+  MENU_ON_SCREEN_SEND_REASON,
+  MenuOnScreenError,
   WAITING_AFTER_MS,
   type AgentRuntime,
   type AgentRuntimeDeps,
@@ -531,19 +533,17 @@ describe('agent runtime', () => {
         expect(says()).toEqual({ state: 'needs-you', asks: 'text', waiting: true });
       });
 
-      it('works on the output after Grillo presses Esc on a menu once the terminal resized', async () => {
+      it('works on the output after the member presses Esc on a menu once the terminal resized', async () => {
         const { pty, says, goQuiet, runtime, id } = await agentIn();
         pty.print(READY_PROMPT + NUMBERED_LIST);
         goQuiet();
         expect(says()).toEqual({ state: 'needs-you', asks: 'choice', waiting: true });
 
         runtime.resize(id, 100, 40);
-        const dismissed = runtime.dismissMenu(id);
+        runtime.keystrokes(id, '\x1b');
         pty.print('Sample work after the menu closed.');
 
         expect(says().state).toBe('working');
-        await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS);
-        await dismissed;
       });
 
       it('takes a resize after the turn that followed input, once the agent is quiet again, as a redraw again', async () => {
@@ -1324,17 +1324,18 @@ describe('agent runtime', () => {
         [`"1." unsent, then ${name}`, '1.', menu],
       ]),
       ['the first option\'s label unsent, then a question with it', '1. First floor', officeMenu(1)],
-    ])('still counts, and is dismissed with Esc, after text Grillo typed that it begins with: %s', async (_case, typed, menu) => {
+    ])('still counts, and a sent message is refused pressing nothing (no Esc), after text Grillo typed that it begins with: %s', async (_case, typed, menu) => {
       const { runtime, id, pty } = await readyAgent();
       runtime.write(id, typed);
       pty.print(`\x1b[2K❯ ${typed}`);
 
       pty.print(menu);
       const shows = runtime.showsMenu(id);
-      void runtime.dismissMenu(id);
+      const sending = runtime.send(id, 'Sample next request');
 
       expect(shows).toBe(true);
-      expect(pty.written).toEqual([typed, '\x1b']);
+      await expect(sending).rejects.toThrow(MENU_ON_SCREEN_SEND_REASON);
+      expect(pty.written).toEqual([typed]);
     });
 
     it('takes a line Grillo typed after the person pressed Enter by hand for no menu: the person\'s Enter forgot the text before', async () => {
@@ -1344,10 +1345,10 @@ describe('agent runtime', () => {
 
       runtime.write(id, '2. Ground floor, then 3. top floor.');
       pty.print('\x1b[2K❯ 2. Ground floor, then 3. top floor.');
-      void runtime.dismissMenu(id);
+      void runtime.send(id, 'Sample next request');
 
       expect(runtime.showsMenu(id)).toBe(false);
-      expect(pty.written).toEqual(['Sample words', '\r', '2. Ground floor, then 3. top floor.']);
+      expect(pty.written).toEqual(['Sample words', '\r', '2. Ground floor, then 3. top floor.', 'Sample next request']);
     });
 
     it('takes a line Grillo typed for no menu after a focus report from the terminal view, which changes nothing', async () => {
@@ -1357,55 +1358,53 @@ describe('agent runtime', () => {
 
       runtime.keystrokes(id, '\x1b[I');
       runtime.keystrokes(id, '\x1b[O');
-      void runtime.dismissMenu(id);
+      void runtime.send(id, 'Sample next request');
 
       expect(runtime.showsMenu(id)).toBe(false);
-      expect(pty.written).toEqual(['2. Ground floor, then 3. top floor.', '\x1b[I', '\x1b[O']);
+      expect(pty.written).toEqual(['2. Ground floor, then 3. top floor.', '\x1b[I', '\x1b[O', 'Sample next request']);
     });
 
-    it('is dismissed with Esc, and the call resolves only once the screen has gone quiet', async () => {
+    it.each(REAL_MENUS)('refuses a sent message with the reason while one shows, typing and pressing nothing, no Esc: %s', async (_case, menu) => {
+      const { runtime, id, pty } = await readyAgent();
+      pty.print(menu);
+
+      const refusal = await runtime.send(id, 'Sample next request').then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      await vi.advanceTimersByTimeAsync(ECHO_WAIT_MS + ENTER_AFTER_QUIET_MS);
+
+      expect(refusal).toBeInstanceOf(MenuOnScreenError);
+      expect((refusal as Error).message).toBe(MENU_ON_SCREEN_SEND_REASON);
+      expect(pty.written).toEqual([]);
+    });
+
+    it('sends a message (done, an imported transcript) once the list has gone, so it is never taken as the answer', async () => {
       const { runtime, id, pty } = await readyAgent();
       pty.print(QUESTION_MENU);
-      let dismissed = false;
+      await expect(runtime.send(id, 'done')).rejects.toThrow(MenuOnScreenError);
 
-      const dismissing = runtime.dismissMenu(id).then(() => {
-        dismissed = true;
-      });
-      expect(pty.written).toEqual(['\x1b']);
-      await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS - 1);
+      runtime.keystrokes(id, '1');
       pty.print(READY_PROMPT);
-      await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS - 1);
-      expect(dismissed).toBe(false);
-      await vi.advanceTimersByTimeAsync(1);
-      await dismissing;
-
-      expect(dismissed).toBe(true);
-      expect(pty.written).toEqual(['\x1b']);
-    });
-
-    it('is dismissed before a sent message (done, an imported transcript) is typed, so it is never taken as the answer', async () => {
-      const { runtime, id, pty } = await readyAgent();
-      pty.print(QUESTION_MENU);
-
       const sending = runtime.send(id, 'done');
-      expect(pty.written).toEqual(['\x1b']);
-      pty.print(READY_PROMPT);
-      await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
-      expect(pty.written).toEqual(['\x1b', 'done']);
+      expect(pty.written).toEqual(['1', 'done']);
       pty.print(`${RULE}❯ done`);
       await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
       await sending;
 
-      expect(pty.written).toEqual(['\x1b', 'done', '\r']);
+      expect(pty.written).toEqual(['1', 'done', '\r']);
     });
 
-    it('is never dismissed when none shows: no Esc reaches a running turn', async () => {
+    it('sends at once when none shows, even while the agent works: no Esc reaches a running turn', async () => {
       const { runtime, id, pty } = await readyAgent();
       pty.print(`${RULE}❯ \r\n✻ Thinking… (esc to interrupt)`);
 
-      await runtime.dismissMenu(id);
+      const sending = runtime.send(id, 'done');
+      pty.print(`${RULE}❯ done`);
+      await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+      await sending;
 
-      expect(pty.written).toEqual([]);
+      expect(pty.written).toEqual(['done', '\r']);
     });
 
     it('tells when it has closed, at once when none shows, and refuses once the agent ends', async () => {
@@ -1426,10 +1425,171 @@ describe('agent runtime', () => {
 
       pty.print(QUESTION_MENU);
       const lost = runtime.menuClosed(id);
-      const quieting = runtime.dismissMenu(id);
+      const holding = runtime.pressEnter(id);
       pty.exit(1);
       await expect(lost).rejects.toThrow(`The agent '${id}' has gone`);
-      await expect(quieting).rejects.toThrow(`The agent '${id}' has gone`);
+      await expect(holding).rejects.toThrow(`The agent '${id}' has gone`);
+    });
+
+    describe('drawn after a message was typed, before its Enter', () => {
+      /** The agent works: its spinner keeps the typed message's Enter waiting for quiet. */
+      async function workingAgentWithTypedMessage(held: () => void = () => undefined) {
+        const agent = await readyAgent();
+        const { runtime, id, pty } = agent;
+        pty.print(`\r\n${SPINNER}`);
+        const sending = runtime.send(id, 'Sample second suggestion', held);
+        pty.print(`\x1b[2K${RULE}❯ Sample second suggestion`);
+        // The spinner goes on, each frame well within the quiet moment, so the Enter keeps waiting.
+        for (let frame = 0; frame < 4; frame += 1) {
+          await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS - 100);
+          pty.print(`\r\n${SPINNER}`);
+        }
+        return { ...agent, sending };
+      }
+
+      /** The member answers the list with its number, and Claude Code draws its input box again, the message still in it. */
+      function listAnswered(runtime: AgentRuntime, id: string, pty: FakePty): void {
+        runtime.keystrokes(id, '1');
+        pty.print(`${READY_PROMPT}\x1b[2K${RULE}❯ Sample second suggestion`);
+      }
+
+      it.each(REAL_MENUS)('gets no Enter while it shows; `held` runs, and Grillo presses Enter once it has gone and the screen is quiet: %s', async (_case, menu) => {
+        let held = 0;
+        const { runtime, id, pty, sending } = await workingAgentWithTypedMessage(() => {
+          held += 1;
+        });
+        let sent = false;
+        void sending.then(() => {
+          sent = true;
+        });
+
+        pty.print(menu);
+        await vi.advanceTimersByTimeAsync(ECHO_WAIT_MS + WAITING_AFTER_MS);
+        expect([pty.written, held, sent]).toEqual([['Sample second suggestion'], 1, false]);
+        listAnswered(runtime, id, pty);
+        await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS - 1);
+        expect(pty.written).toEqual(['Sample second suggestion', '1']);
+        await vi.advanceTimersByTimeAsync(1);
+        await sending;
+
+        expect([pty.written, held, sent]).toEqual([['Sample second suggestion', '1', '\r'], 1, true]);
+      });
+
+      it('checks again just before the Enter: a list drawn again during the quiet moment gets none either', async () => {
+        const { runtime, id, pty, sending } = await workingAgentWithTypedMessage();
+        pty.print(PERMISSION_PROMPT);
+        await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+        listAnswered(runtime, id, pty);
+        await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS - 100);
+
+        pty.print(QUESTION_MENU);
+        await vi.advanceTimersByTimeAsync(ECHO_WAIT_MS);
+        expect(pty.written).toEqual(['Sample second suggestion', '1']);
+        listAnswered(runtime, id, pty);
+        await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+        await sending;
+
+        expect(pty.written).toEqual(['Sample second suggestion', '1', '1', '\r']);
+      });
+
+      it('presses no Enter when the member sent the message with their own Enter once the list had gone; an Enter on the list itself does not count', async () => {
+        const { runtime, id, pty, sending } = await workingAgentWithTypedMessage();
+        pty.print(PERMISSION_PROMPT);
+        await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+        // The member picks the option with Enter: that answers the list and sends nothing.
+        runtime.keystrokes(id, '\r');
+        pty.print(`${READY_PROMPT}\x1b[2K${RULE}❯ Sample second suggestion`);
+        runtime.keystrokes(id, '\r');
+        await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+        await sending;
+
+        expect(pty.written).toEqual(['Sample second suggestion', '\r', '\r']);
+      });
+
+      it.each([
+        ['sent', (runtime: AgentRuntime, id: string) => runtime.send(id, 'Sample third suggestion')],
+        ['sent at the prompt', (runtime: AgentRuntime, id: string) => runtime.sendAtPrompt(id, 'Sample third suggestion')],
+      ])('keeps the next message, %s, waiting until that Enter, so it never joins the text in the input box', async (_case, sendNext) => {
+        const { runtime, id, pty, sending } = await workingAgentWithTypedMessage();
+        pty.print(PERMISSION_PROMPT);
+        await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+        listAnswered(runtime, id, pty);
+
+        const next = sendNext(runtime, id);
+        expect(pty.written).toEqual(['Sample second suggestion', '1']);
+        await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+        await sending;
+        expect(pty.written).toEqual(['Sample second suggestion', '1', '\r', 'Sample third suggestion']);
+        pty.print(`\x1b[2K${RULE}❯ Sample third suggestion`);
+        await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+        await next;
+
+        expect(pty.written).toEqual(['Sample second suggestion', '1', '\r', 'Sample third suggestion', '\r']);
+      });
+
+      it('refuses the next message at once while the list still shows, rather than keeping it waiting', async () => {
+        const { runtime, id, pty } = await workingAgentWithTypedMessage();
+        pty.print(PERMISSION_PROMPT);
+        await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+
+        await expect(runtime.send(id, 'Sample third suggestion')).rejects.toThrow(MENU_ON_SCREEN_SEND_REASON);
+        expect(await runtime.sendAtPrompt(id, 'Sample fourth suggestion')).toEqual({ ok: false, reason: MENU_ON_SCREEN_SEND_REASON, typed: false });
+        expect(pty.written).toEqual(['Sample second suggestion']);
+      });
+
+      it('refuses the held message once the agent ends, pressing nothing', async () => {
+        const { pty, sending, id } = await workingAgentWithTypedMessage();
+        pty.print(PERMISSION_PROMPT);
+        await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+
+        pty.exit(1);
+
+        await expect(sending).rejects.toThrow(`The agent '${id}' has gone`);
+        expect(pty.written).toEqual(['Sample second suggestion']);
+      });
+
+      it('holds back the first message\'s Enter on a start-up list the same way: ready only once it has gone and Enter was pressed', async () => {
+        const { runtime, ptys } = setup();
+        const id = await runtime.startAgent(request);
+        const pty = ptys[0];
+        let ready = false;
+        void runtime.ready(id).then(() => {
+          ready = true;
+        });
+        pty.print(READY_PROMPT);
+        pty.print(`\x1b[2K${RULE}❯ ${request.firstMessage}`);
+
+        pty.print(`${RULE}\r\n New MCP server found in .mcp.json: sample-server\r\n ❯ 1. Use this and all future MCP servers\r\n   2. Use this MCP server\r\n   3. Continue without using this MCP server`);
+        await vi.advanceTimersByTimeAsync(ECHO_WAIT_MS);
+        expect([pty.written, ready]).toEqual([[request.firstMessage], false]);
+        runtime.keystrokes(id, '3');
+        pty.print(`${READY_PROMPT}\x1b[2K${RULE}❯ ${request.firstMessage}`);
+        await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+
+        expect([pty.written, ready]).toEqual([[request.firstMessage, '3', '\r'], true]);
+      });
+
+      it('holds back the Enter after a line Grillo typed itself (`pressEnter`) the same way, and presses it at once when none shows', async () => {
+        const { runtime, id, pty } = await readyAgent();
+        runtime.write(id, 'skip');
+        await runtime.pressEnter(id);
+        expect(pty.written).toEqual(['skip', '\r']);
+
+        runtime.write(id, 'mode: type');
+        pty.print(PERMISSION_PROMPT);
+        let held = false;
+        const entering = runtime.pressEnter(id, () => {
+          held = true;
+        });
+        await vi.advanceTimersByTimeAsync(ECHO_WAIT_MS);
+        expect([pty.written, held]).toEqual([['skip', '\r', 'mode: type'], true]);
+        runtime.keystrokes(id, '1');
+        pty.print(`${READY_PROMPT}\x1b[2K${RULE}❯ mode: type`);
+        await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS);
+        await entering;
+
+        expect(pty.written).toEqual(['skip', '\r', 'mode: type', '1', '\r']);
+      });
     });
   });
 

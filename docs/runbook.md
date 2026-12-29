@@ -1931,10 +1931,23 @@ any corrections.
   pressing Enter, so a long message is never left unsent in the input box. If the message never shows, Enter is
   pressed anyway after 10 seconds.
 - **A choice menu on the agent's screen** (a question with numbered options the agent asks, a permission prompt):
-  nothing is typed into it. A control (Record this answer or Use it, a typed answer, Skip, Jump, a mode change, a presence change, Done,
-  an imported transcript) presses Esc first, which closes the menu without picking an option, waits until the screen
-  is quiet, then types its message: the control wins over the menu. Lines heard meanwhile are held with the others
-  and go, in order, with the next recorded answer, none lost, even if "Hears the meeting" was turned off meanwhile. With no menu showing, no Esc is sent, so a running
+  nothing is typed into it and nothing is pressed on it, neither Esc nor Enter: Esc would turn a permission step down
+  or exit Claude Code, Enter would pick the line shown, and the folded terminal hides the menu from the host. A control
+  the host presses (Record this answer, Try again with the same words, Save typed answer, Skip, Switch ticket, and the
+  jump back of an agent started again) is refused at once, with "A numbered list is on the agent's screen, so nothing
+  was sent and nothing was lost. Open Agent terminal on the Meeting page, click in it and press the number you choose,
+  then try again." in the page's red line: the words heard stay held, the question stays at hand, a typed answer stays
+  in its field, the agent still hears the meeting, and the controls work again at once. Lines the session sends itself
+  (the session file, the mode, who is here) wait until the menu has gone, then go in order. If a menu appears after a
+  message was typed, before its Enter, Enter is not pressed: the control answers as sent (Record this answer shows its
+  usual "writing" state), the red note above the screen says "A numbered list appeared on the agent's screen before
+  Grillo pressed Enter, so Enter was not pressed. Open Agent terminal on the Meeting page, click in it and press the
+  number you choose: Grillo sends the message as soon as the list is gone.", and Grillo presses that Enter itself once
+  the list has gone and the screen has been quiet for half a second, checked again just before (none if you pressed
+  Enter in the terminal yourself); the agent's next message waits for it. In Room view the terminal is hidden: leave
+  Room view to answer the list. An agent's first message is held back the same way by a start-up list. Lines heard
+  meanwhile are held with the others and go, in order, with the next recorded answer, none lost, even if "Hears the
+  meeting" was turned off meanwhile. With no menu showing, no Esc is sent, so a running
   turn is never interrupted. Grillo takes the screen for a menu when the prompt glyph stands beside a number and a full
   stop ("1. Yes"), not right after the input box's rule. The one exception is text Grillo itself typed (a control, a
   transcript line, a message: "2. ...", "1.2.3 ..."), unsent or just sent, with no next numbered option after it: a
@@ -2601,7 +2614,11 @@ this laptop). A screen may open it on another project. The document comes first;
   feedback" tab with the quote and the words as one message on one line (line breaks, control characters and double
   quotes inside a quote are flattened, so nothing can send it early or end the quote). From then on the panel shows
   that agent as its own page does (the terminal, or the chat view when it was chosen at start-up), with **Open full
-  size** for its page; a later quote or wish goes to it as one message. Closing the panel leaves the agent running;
+  size** for its page; a later quote or wish goes to it as one message, only at its prompt, as the agent page's message
+  box sends: with a numbered list on a terminal agent's screen nothing is typed or pressed, the words and the quote
+  stay in the box and the reason shows under it; if a list appears after the words were typed, before their Enter,
+  Enter is not pressed, the words wait in the agent's own input box (the panel's box empties, so they are never sent
+  twice) and the line under the box says to answer the list, then press Enter in the terminal. Closing the panel leaves the agent running;
   once it stops, the panel offers the box again. Every opener works on the latest version of an open project only.
 - **Statements without a source:** above the text of the latest version, "To improve this PRD: 2 statements have no source · 3 weak
   areas" (each a link: to the list, to the Score view); at the end of the text, "Statements without a source (2)",
