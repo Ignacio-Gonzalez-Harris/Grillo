@@ -1,0 +1,20 @@
+{
+  "run_id": "Grillo-20261229-230507-dc1c",
+  "issue": 470,
+  "title": "Refusals show Electron's raw 'Error invoking remote method' text on several screens",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 500,
+  "merged_at": "2026-12-29T23:22:06Z",
+  "merge_commit": "effafc4db6fdd8fa5926e677414f4547ab9c071a",
+  "seam": "src/preload/",
+  "story": "When Grillo's main part refused something a screen asked for, such as an agent start, the screen used to show Electron's 'Error invoking remote method '<channel>': SomethingError:' in front of the reason. Now every screen shows the reason alone, for example on the Map page's 'Grillo could not finish the first tickets' card after Try again. The New project steps already removed the prefix themselves and look the same as before.",
+  "checks": [
+    {
+      "key": "preload/plain-refusal-on-map",
+      "criterion": "A refused agent start on the Map page shows the plain reason, without Electron's wrapping.",
+      "steps": "1. Start Grillo with the in-memory store (GRILLO_STORE=memory), a throwaway user-data folder, and the folder holding `claude` removed from PATH. 2. Press New project, type the name 'Sample refusal project' and a made-up idea, then press Next three times and Create project. 3. On the 'one step left' page, press 'open the project without questions'. 4. Open the Map tab. 5. On the card 'Grillo could not finish the first tickets', press Try again.",
+      "expected": "The card reads 'Trying again did not work: Claude Code was not found: there is no `claude` command on PATH. …', and Technical details show the same plain text. Neither shows 'Error invoking remote method' or 'ClaudeNotFoundError:'."
+    }
+  ],
+  "no_qa_reason": null
+}

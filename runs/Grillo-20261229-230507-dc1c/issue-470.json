@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261229-230507-dc1c",
+  "issue": 470,
+  "title": "Refusals show Electron's raw 'Error invoking remote method' text on several screens",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-29T23:05:07Z",
+  "finished_at": "2026-12-29T23:22:13Z",
+  "outcome": "merged",
+  "pr": 500,
+  "summary": "Every screen shows a refusal's plain reason instead of Electron's 'Error invoking remote method' prefix, stripped once in the preload bridge.",
+  "agents": [
+    {
+      "name": "dev-470",
+      "model": "opus",
+      "tokens_total": 145639,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-470-r1",
+      "model": "opus",
+      "tokens_total": 100233,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 724,
+    "review_seconds": 250,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}
