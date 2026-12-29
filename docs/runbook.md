@@ -115,6 +115,11 @@ and the screen below it.
   status pill (green, amber or red; no pill is blue) and every link use a darker tone of that colour, readable on
   the pill's soft fill. These values come from the redesigned UX prototype (December 2026). The screens keep their
   earlier layout until each one's redesign story lands, so until then the app does not look like the prototype.
+- **Switches under a Windows contrast theme** (Settings, Accessibility, Contrast themes) are drawn in the theme's
+  own colours, so on and off never look alike: off is the page's background with an edge and a knob in its text
+  colour; on is filled with its highlight colour, with the knob in the highlighted-text colour. A switch that cannot
+  be used is drawn in the theme's colour for unavailable text. Keyboard focus shows a ring in the theme's text
+  colour. "Solid panels" on the Settings page and "Hears the meeting" on an agent's page are two such switches.
 - **On a Mac, opened from the Dock or Finder.** Grillo finds Claude Code, `gh`, `git` and `node` exactly as your
   Terminal does, wherever they came from (the Claude Code installer's `~/.local/bin`, Homebrew, nvm, volta or fnm).
   At start-up it asks your login shell (the one in `SHELL`, or `/bin/zsh` when that is unset) for its PATH once, and
