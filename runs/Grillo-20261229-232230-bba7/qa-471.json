@@ -1,0 +1,26 @@
+{
+  "run_id": "Grillo-20261229-232230-bba7",
+  "issue": 471,
+  "title": "Agents' comment commands still pass a GitHub App's comment to the model in a private project",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 501,
+  "merged_at": "2026-12-29T23:38:36Z",
+  "merge_commit": "2f51e2ca5cc16147c96be95ebd156b65f7270855",
+  "seam": "resources/skills/",
+  "story": "When an agent working on a Grillo ticket reads the ticket's comments, a comment written by a GitHub App (an account named like example-app[bot]) is now left out, in a private project as well as a public one. Before, only a public project's command dropped comments, and it dropped them by standing, so in a private project an App's comment reached the agent as if a member had written it. People's comments, including company accounts with an underscore, are read as before.",
+  "checks": [
+    {
+      "key": "skills/app-comment-left-out-private",
+      "criterion": "In a private repository, the skills' comment command prints no comment by an author whose login ends in [bot], and still prints every other comment.",
+      "steps": "1. In bash, save a made-up comment list as comments.json with four entries: an OWNER comment by ben-example, a NONE comment by example-app[bot], a MEMBER comment by deploy-app[bot], and a MEMBER comment by ben_example. 2. Open resources/skills/grillo-answer/SKILL.md, Ground rules, rule 7, and copy the private command's --jq filter. 3. Run jq -c with that filter over comments.json.",
+      "expected": "Only the comments by ben-example and ben_example are printed. Neither [bot] comment appears."
+    },
+    {
+      "key": "skills/app-comment-left-out-public",
+      "criterion": "In a public repository, the existing filter still applies and also leaves out an App's comment.",
+      "steps": "1. Use the same comments.json. 2. Copy the public command's --jq filter from the same rule and replace <members> with \"ben_example\",\"deploy-app[bot]\". 3. Run jq -c with that filter over comments.json.",
+      "expected": "Only the comments by ben-example (OWNER) and ben_example (a listed MEMBER) are printed. deploy-app[bot] is left out even though it is listed and marked MEMBER."
+    }
+  ],
+  "no_qa_reason": null
+}

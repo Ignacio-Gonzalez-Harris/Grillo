@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261229-232230-bba7",
+  "issue": 471,
+  "title": "Agents' comment commands still pass a GitHub App's comment to the model in a private project",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-29T23:22:30Z",
+  "finished_at": "2026-12-29T23:38:44Z",
+  "outcome": "merged",
+  "pr": 501,
+  "summary": "Every shipped skill's comment commands now leave out comments by a GitHub App (login ending in [bot]) first, in private projects as well as public ones.",
+  "agents": [
+    {
+      "name": "dev-471",
+      "model": "opus",
+      "tokens_total": 134584,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-471-r1",
+      "model": "opus",
+      "tokens_total": 123132,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 598,
+    "review_seconds": 323,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}
