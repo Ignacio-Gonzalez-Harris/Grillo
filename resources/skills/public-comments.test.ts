@@ -2,12 +2,13 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ORGANISATION_ASSOCIATION, REPOSITORY_ASSOCIATIONS } from '../../src/main/store/github/issues/bodies';
+import { APP_SUFFIX } from '../../src/main/store/github/issues/issues-api';
 
 /**
  * A skill is read by a model, so a comment an agent reads through `gh` can only be left out by the command it is told
  * to run. What can be checked is that every instruction gives the same commands, that no other command reads comments,
  * and that the public command lets through exactly who the store lets through (docs/store-layout.md, "Comments in a
- * public repository").
+ * public repository"), with a GitHub App's comment left out of both, as the store leaves it out.
  */
 const SKILLS_ROOT = join(__dirname);
 /** Scores the PRD and nothing else: it reads no ticket and no comment. */
@@ -15,13 +16,18 @@ const READS_NO_COMMENTS = ['grillo-score'];
 
 const COMMENTS_PATH = 'gh api repos/{owner}/{repo}/issues/<N>/comments --paginate';
 const FIELDS = '{id, user: .user.login, author_association, created_at, body}';
-const PRIVATE_READ = `${COMMENTS_PATH} --jq '.[] | ${FIELDS}'`;
+/**
+ * Leaves out a GitHub App's comment, in a private repository too, by the store's own test (a login ending in `[bot]`,
+ * docs/store-layout.md, "Comments by a GitHub App"), before anything else is picked or printed.
+ */
+const NOT_AN_APP = `select(.user.login // "" | endswith("${APP_SUFFIX}") | not)`;
+const PRIVATE_READ = `${COMMENTS_PATH} --jq '.[] | ${NOT_AN_APP} | ${FIELDS}'`;
 const MEMBER_LOGINS =
   "gh api repos/{owner}/{repo}/contents/.grillo/members.json --jq '.content | @base64d | fromjson | map(.login | ascii_downcase | tojson) | join(\",\")'";
 /** Built from the store's own lists, so the store and the agents cannot drift apart on who counts. */
 const STANDING = (association: unknown): string => `.author_association == "${String(association)}"`;
 const IN_THE_PROJECT = `(${STANDING(ORGANISATION_ASSOCIATION)} and (.user.login // "" | ascii_downcase | IN(<members>)))`;
-const PUBLIC_READ = `${COMMENTS_PATH} --jq '.[] | select(${[...REPOSITORY_ASSOCIATIONS.map(STANDING), IN_THE_PROJECT].join(' or ')}) | ${FIELDS}'`;
+const PUBLIC_READ = `${COMMENTS_PATH} --jq '.[] | ${NOT_AN_APP} | select(${[...REPOSITORY_ASSOCIATIONS.map(STANDING), IN_THE_PROJECT].join(' or ')}) | ${FIELDS}'`;
 
 const RULE = [
   "**A public repository's comments are not all the team's.** Anyone can comment on a public repository, with Grillo's",
@@ -79,7 +85,7 @@ describe('agent instructions: comments in a public repository', () => {
     ['grillo-tagging', 'SKILL.md'],
   ])('%s asks GitHub for the standing in its own read of the comments', (skill, file) => {
     const text = oneLine(readFileSync(join(SKILLS_ROOT, skill, file), 'utf8'));
-    expect(text).toMatch(/--jq '\.\[\] \| \{id, user: \.user\.login, author_association,/);
+    expect(text).toContain(`--jq '.[] | ${NOT_AN_APP} | {id, user: .user.login, author_association,`);
   });
 
   it('checks every instruction file a project folder gets', () => {
@@ -104,6 +110,11 @@ describe('agent instructions: comments in a public repository', () => {
     ['a timeline with nothing picked from it', 'gh api repos/{owner}/{repo}/issues/<N>/timeline --paginate'],
     ['a GraphQL read', "gh api graphql -f query='{ repository { issue { comments { nodes { body } } } } }'"],
     ['a command wrapped over two lines', 'gh issue view <N>\n  --json comments'],
+    ["a private read that lets a GitHub App's comment through", `${COMMENTS_PATH} --jq '.[] | ${FIELDS}'`],
+    [
+      "a public read that lets a GitHub App's comment through",
+      PUBLIC_READ.replace(`${NOT_AN_APP} | `, ''),
+    ],
   ])('catches an unfiltered read: %s', (_case, command) => {
     const reads = commentReadsIn(`Read it with \`${command}\` first.`);
 

@@ -64,8 +64,8 @@ const HISTORY_TIMELINE_PAGES = 10;
 const MEMBERS_FILE = '.grillo/members.json';
 /** GitHub's name for an account that no longer exists. */
 const GHOST = 'ghost';
-/** What GitHub puts after the name of a GitHub App's own account. */
-const APP_SUFFIX = '[bot]';
+/** What GitHub puts after the name of a GitHub App's own account; the agents' comment commands match it too. */
+export const APP_SUFFIX = '[bot]';
 const HTTP_STATUS = /\(HTTP (\d{3})\)/;
 const NOT_FOUND = 404;
 const GONE = 410;

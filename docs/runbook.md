@@ -823,7 +823,8 @@ says the interview agent has not built the map.
   "/" jumps to the search, except while you type in a field.
 - **Comments by a GitHub App** (an account named `<name>[bot]`, such as a deploy or chat bot) never stop the tickets
   from opening and never count: they are no answer and never wait to be turned into one, in a private project too.
-  A company-managed account (a login with an underscore, such as `ben_example`) counts like any other member.
+  Agents never see them either: the commands their skills read comments with leave them out, in a private and a
+  public project. A company-managed account (a login with an underscore, such as `ben_example`) counts like any other member.
 
 - **Sort tickets by subject** sits in the title row beside **Add ticket**. While an open ticket has no subject yet, a
   banner says so instead: "30 tickets are not sorted by subject yet. Sorting reads each ticket and marks whose subject

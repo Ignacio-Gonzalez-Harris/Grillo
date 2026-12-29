@@ -461,8 +461,10 @@ App's comment, checks it like every comment, and then leaves it out, **in a priv
 marker, can't-answer note, question options or plain comment waiting to be turned into an answer, and it never makes a
 ticket or a list refuse. Its name is never kept, shown or written anywhere. An author that is neither a GitHub login, an
 App's name (a name as GitHub lists it, then `[bot]`) nor missing (an account that no longer exists, read as `ghost`)
-still refuses the read, as any comment of the wrong shape does. An agent's own command for a private repository (every
-`SKILL.md`, "Ground rules") still reads an App's comment and hands it to the model: only the store leaves it out there.
+still refuses the read, as any comment of the wrong shape does. An agent's two commands (every `SKILL.md`, "Ground
+rules"), the private one and the public one, leave out every comment whose author's login ends in `[bot]` before
+anything else, so an App's comment never reaches the model through them either. They check that ending alone, with no
+read to refuse: a comment by any other author ending in `[bot]` is simply left out there.
 
 ## Tags set by hand
 
