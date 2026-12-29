@@ -1,0 +1,46 @@
+{
+  "run_id": "Grillo-20261229-221853-57fa",
+  "issue": 438,
+  "title": "Grillo can approve a permission prompt the member never saw: a delayed Enter from agents:send lands on a numbered list",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-29T22:18:53Z",
+  "finished_at": "2026-12-29T22:42:28Z",
+  "outcome": "merged",
+  "pr": 498,
+  "summary": "Grillo never presses Esc or a late Enter on a numbered list the member did not answer: meeting controls refuse with a reason while a list shows, Grillo's own session lines wait for the list to go, a list that appears before Enter holds the Enter and tells the host, and Suggest a change sends only at the prompt.",
+  "agents": [
+    {
+      "name": "dev-438",
+      "model": "opus",
+      "tokens_total": 318071,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-438-r1",
+      "model": "opus",
+      "tokens_total": 174034,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1055,
+    "review_seconds": 299,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/meeting/live/meeting-agent-panel.ts goBack after restart",
+      "what": "A restarted meeting agent's jump back to the ticket its predecessor held is refused when a numbered list shows at that moment; the jump is already consumed, only logged with console.warn, and the agent takes the next ticket with no word to the host.",
+      "why": "The host silently loses the ticket the meeting was on.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

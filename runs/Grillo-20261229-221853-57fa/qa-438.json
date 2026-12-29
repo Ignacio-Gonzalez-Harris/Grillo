@@ -1,0 +1,32 @@
+{
+  "run_id": "Grillo-20261229-221853-57fa",
+  "issue": 438,
+  "title": "Grillo can approve a permission prompt the member never saw: a delayed Enter from agents:send lands on a numbered list",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 498,
+  "merged_at": "2026-12-29T22:42:21Z",
+  "merge_commit": "c8d3729c3c60594a4f8bccef1cf4b64303b5a7f9",
+  "seam": "src/main/features/agents/",
+  "story": "Grillo no longer presses Esc or a late Enter on a numbered list the member did not answer. On the Meeting page, Record this answer, Try again with the same words, Save typed answer, Skip and Switch ticket now refuse with a reason in the red line while a list is on the agent's screen. Before, they pressed Esc first and the control won over the list. Lines Grillo sends itself (session file, mode, who is here) wait for the list to go. If a list appears after typing, the Enter waits until the list has gone. Suggest a change on the PRD page now sends only at the prompt, like the agent page's message box.",
+  "checks": [
+    {
+      "key": "agents/meeting-control-on-list",
+      "criterion": "A meeting control pressed while a numbered list is on the agent's screen sends nothing and loses nothing, and the red line says why",
+      "steps": "Start a meeting with a made-up project and record. Turn Hears the meeting on and say a sentence. Make the meeting agent stop at a numbered list (a permission prompt or a question with numbered options) while the terminal stays folded. Press Record this answer.",
+      "expected": "The red line reads: A numbered list is on the agent's screen, so nothing was sent and nothing was lost. Open Agent terminal on the Meeting page, click in it and press the number you choose, then try again. The heard sentence is still under Heard for this question, nothing is typed into the agent, and the buttons work again at once. After answering the list in Agent terminal, Record this answer sends the sentence."
+    },
+    {
+      "key": "agents/meeting-held-enter",
+      "criterion": "A list that appears after Grillo typed a message, before its Enter, gets no Enter; the host is told, and Grillo sends the message once the list has gone",
+      "steps": "In a running meeting, press Record this answer while the agent works, so it stops at a permission prompt before Grillo presses Enter. Open Agent terminal and press 1.",
+      "expected": "The card shows its usual writing state, and a red note above the screen says the list appeared before Grillo pressed Enter. No option is picked by Grillo. After pressing 1 and a short quiet moment, Grillo presses Enter and the answer is sent."
+    },
+    {
+      "key": "agents/suggest-change-on-list",
+      "criterion": "Suggest a change sends a second wish only at the agent's prompt and says why when it did not go",
+      "steps": "Open a made-up project's PRD page and use Suggest a change to start the feedback agent. While it shows a numbered list in its terminal, use Confirm it on a statement without a source and press Send.",
+      "expected": "Nothing is typed into the agent. The wish and the quote stay in the box, and the line under the box reads: A numbered list is on the screen, so nothing was sent. Answer it first: press its number with Quick reply, or click in the terminal and press the number there."
+    }
+  ],
+  "no_qa_reason": null
+}
