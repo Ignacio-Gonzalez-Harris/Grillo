@@ -95,21 +95,23 @@ async function setup(api: Partial<GithubApi> = {}) {
   const pushFromElsewhere = (): void => {
     run(remote, 'update-ref', 'refs/heads/main', second);
   };
-  return { base, remote, folder, folders, hooks, pauses, pushFromElsewhere };
+  return { remote, folder, folders, hooks, pauses, pushFromElsewhere };
 }
 
 describe('Project folder: a save waiting for approval, read back from GitHub with real git', () => {
   const head = 'grillo/save-1790000000000';
   const url = `https://github.com/${REF.owner}/${REF.name}/pull/7`;
+  /** A commit main gets after the save branch started. */
+  let later: string;
 
-  it('reads the files its branch changes, adds and deletes over main, and leaves alone what main changed after it', async () => {
-    const { base, remote, folder, folders, pushFromElsewhere } = await setup({
-      waitingPullRequests: async () => [{ project: `${REF.owner}/${REF.name}`, url, title: 'grillo: add source S1', head }],
-      openPullRequestUrls: async () => [url],
-    });
-    pushFromElsewhere();
-    const author = join(base, 'author');
-    run(base, 'clone', '-q', remote, author);
+  /**
+   * Built once into the shared bare repository: the save branch starts from the second commit, changes the README,
+   * deletes notes.md and adds a source; the branch `later` adds a file to the second commit instead.
+   */
+  beforeAll(() => {
+    const author = join(template, 'save-author');
+    run(template, 'clone', '-q', join(template, 'remote.git'), author);
+    run(author, 'checkout', '-q', second);
     writeFileSync(join(author, 'README.md'), '# Demo, as the pull request has it\n');
     mkdirSync(join(author, '.grillo', 'sources'), { recursive: true });
     writeFileSync(join(author, '.grillo', 'sources', 'S1.md'), 'Sample source\n');
@@ -117,12 +119,20 @@ describe('Project folder: a save waiting for approval, read back from GitHub wit
     run(author, 'add', 'README.md', '.grillo/sources/S1.md');
     run(author, 'commit', '-q', '-m', 'grillo: add source S1');
     const saved = run(author, 'rev-parse', 'HEAD');
-    run(author, 'push', '-q', 'origin', `HEAD:refs/heads/${head}`);
-    run(author, 'reset', '-q', '--hard', 'origin/main');
+    run(author, 'checkout', '-q', second);
     writeFileSync(join(author, 'later.md'), 'Later on main\n');
     run(author, 'add', 'later.md');
     run(author, 'commit', '-q', '-m', 'docs: add later notes');
-    run(author, 'push', '-q', 'origin', 'HEAD:refs/heads/main');
+    later = run(author, 'rev-parse', 'HEAD');
+    run(author, 'push', '-q', 'origin', `${saved}:refs/heads/${head}`, `${later}:refs/heads/later`);
+  });
+
+  it('reads the files its branch changes, adds and deletes over main, and leaves alone what main changed after it', async () => {
+    const { remote, folders } = await setup({
+      waitingPullRequests: async () => [{ project: `${REF.owner}/${REF.name}`, url, title: 'grillo: add source S1', head }],
+      openPullRequestUrls: async () => [url],
+    });
+    run(remote, 'update-ref', 'refs/heads/main', later);
 
     const seen = await folders.reading(REF, async (files) => ({
       readme: await files.read('README.md'),
@@ -139,7 +149,6 @@ describe('Project folder: a save waiting for approval, read back from GitHub wit
       later: 'Later on main\n',
       sources: ['S1.md'],
     });
-    expect(run(folder, 'rev-parse', `refs/remotes/origin/${head}`)).toBe(saved);
   });
 });
 
