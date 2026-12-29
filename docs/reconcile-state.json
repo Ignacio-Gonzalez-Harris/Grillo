@@ -1,6 +1,6 @@
 {
-  "reconciled_at": "f4fbe0bb7d67d5371d36048e7ad1ab139896471e",
-  "last_reconcile": "2026-11-04",
+  "reconciled_at": "440f2fe4bfadeaaf299f3dea687522b71d31e0b4",
+  "last_reconcile": "2026-12-29",
   "accepted": [
     { "lens": "2", "issue": "82", "section": "docs/PRDs/PRD.md 4.4 item 5", "reason": "Turning GitHub comments into answers by a Pick up button is fine: the PRD says the agent may do it.", "on": "2026-10-24" },
     { "lens": "2", "issue": "57", "section": "none", "reason": "The closed demo-materials story cites section 7 for the made-up-data rule (it is in section 11); closed, nothing to build.", "on": "2026-10-24" },
@@ -17,6 +17,8 @@
     { "lens": "2", "issue": "213", "section": "docs/PRDs/PRD.md 11 and 12", "reason": "No pilot or demo check holds back an automatic release; the owner chose automatic releases knowingly.", "on": "2026-11-03" },
     { "lens": "2", "issue": "218", "section": "docs/PRDs/PRD.md 4.1 item 5", "reason": "Start-up details such as a failing start keeping the setting, a tab opened during the check winning, and earlier users seeing Setup once more are fine without a PRD line.", "on": "2026-11-04" },
     { "lens": "2", "issue": "223", "section": "docs/PRDs/PRD.md 5 row 2", "reason": "The guided-step details live in the prototype and need no PRD line.", "on": "2026-11-04" },
-    { "lens": "2", "issue": "219", "section": "docs/PRDs/PRD.md 10 item 2", "reason": "The do-not-build line on administrators stays true: the owner limit on a personal repository is GitHub's, and Grillo stores no role.", "on": "2026-11-04" }
+    { "lens": "2", "issue": "219", "section": "docs/PRDs/PRD.md 10 item 2", "reason": "The do-not-build line on administrators stays true: the owner limit on a personal repository is GitHub's, and Grillo stores no role.", "on": "2026-11-04" },
+    { "lens": "1", "issue": "101", "section": "docs/PRDs/PRD.md 11", "reason": "The owner closed the release-1 demo walkthrough as not planned on 2026-12-18; the section 11 checks stay the goal and are run when the owner chooses.", "on": "2026-12-29" },
+    { "lens": "1", "issue": "none", "section": "docs/PRDs/PRD.md 8 CI", "reason": "The Mac check is parked by the owner since 2026-12-21: merges go ahead on a green Windows check; the PRD line stays the goal.", "on": "2026-12-29" }
   ]
 }
