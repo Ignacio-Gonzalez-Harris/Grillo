@@ -1,6 +1,6 @@
 # ADR: The UX redesign of Grillo
 
-**Status: pending**
+**Status: folded into the PRD on 2026-12-29**
 
 Decided by the owner in chat between 2026-12-12 and 2026-12-18. The owner chose to record the redesign as one
 decision record, merged by the agent on green checks, and folded into the PRD later (`/reconcile`).
