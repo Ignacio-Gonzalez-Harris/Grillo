@@ -365,6 +365,17 @@ body.no-glass :is(.popover, .menu, .modal, .side-panel) { border-color: var(--co
   .popover, .menu, .modal, .side-panel, .undo-strip { border: var(--border-width) solid CanvasText; }
   /* The dim layer would turn see-through; solid, it still parts the box from the page. Opacity would fade the box inside it too. */
   .scrim { background-color: Canvas; }
+  /* A switch is only its fill and knob, which a contrast theme would paint alike on and off: it keeps them, in the
+     theme's own colours. Its focus ring keeps the theme's text colour, which it would otherwise lose with the rest. */
+  .switch input { forced-color-adjust: none; background: Canvas; border-color: CanvasText; }
+  .switch input::after { background: CanvasText; box-shadow: none; }
+  .switch input:checked { background: Highlight; border-color: Highlight; }
+  .switch input:checked::after { background: HighlightText; }
+  .switch input:focus-visible { outline-color: CanvasText; }
+  .switch input:disabled { border-color: GrayText; }
+  .switch input:disabled::after { background: GrayText; }
+  .switch input:disabled:checked { background: GrayText; }
+  .switch input:disabled:checked::after { background: Canvas; }
 }
 
 /* ---------- Motion: only when the system allows it ---------- */
