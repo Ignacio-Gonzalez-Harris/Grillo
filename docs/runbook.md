@@ -125,6 +125,9 @@ and the screen below it.
 - **When Grillo cannot start**, it shows the reason in the system's error dialog, titled "Grillo could not start"
   (for example "Feature 'agents' could not start: …"), and closes once you press OK. No Grillo process is left
   running in the background. Start Grillo again; if the same message comes back, pass it on to whoever supports you.
+- **A refusal reads as its reason alone.** When Grillo's main part refuses something a screen asked for (an agent
+  start, a save), every screen shows only the reason, such as "Claude Code is not signed in", never Electron's
+  "Error invoking remote method '…': Error:" in front of it.
 - **Developers.** A new screen is a new folder `src/renderer/screens/<name>/index.ts` exporting `id`, `title` and
   `mount(el, params, shell)`; no shared file changes. It may also export `start(shell)`, run once when the shell
   starts (for work that outlives the screen; it may return a cleanup function), and `shell.onAgentTabs(listener)`
