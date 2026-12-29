@@ -215,6 +215,7 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
     root: deps.folderRoot ?? DEFAULT_FOLDER_ROOT,
     now,
     onPullRequest: deps.onPullRequest ?? (() => undefined),
+    warn: deps.warn,
   });
   const timestamp = (): string => now().toISOString();
 
@@ -241,7 +242,7 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
   }
 
   /**
-   * By pull request address, the members that a save of this run still waiting for approval adds: lines in its
+   * By pull request address, the members that a known save still waiting for approval adds: lines in its
    * members file that main does not hold. Empty when that cannot be read: the list of saves never fails for it.
    */
   async function membersAddedByWaitingSaves(ref: RepositoryRef): Promise<Map<string, Login[]>> {
@@ -378,8 +379,9 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
     /** Only reads GitHub: no project folder is opened for it. */
     describePlace: async (id) => describePlace(api, repositoryOf(id)),
     /**
-     * Read from GitHub on every call: the saves this run remembers are only those it made itself. Of those, a pull
-     * request that holds the members file names every member it adds, since a later save joins it under its first title.
+     * Read from GitHub on every call: the saves the project folder knows are read back only at its first update in this
+     * run. Of those, a pull request that holds the members file names every member it adds, since a later save joins it
+     * under its first title.
      */
     async listWaitingSaves(id) {
       const ref = repositoryOf(id);

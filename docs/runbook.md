@@ -2806,7 +2806,10 @@ request (`docs/store-layout.md`, "Saves to a protected main"):
 - While it waits, the app reads it as saved: the next source or PRD version takes the next number, and a
   session or a version saved a moment ago can be updated or scored again. A change to the same record joins the
   same pull request, so the banner does not appear twice.
-- After a restart the app no longer knows about pull requests it opened before; merge them before saving more.
+- After a restart the app still knows the changes waiting in its open pull requests, once it has read the project
+  again: a person invited by a waiting change stays on People and cannot be invited twice, the next source or PRD
+  version skips the numbers a waiting change holds, and a change to the same record joins its pull request. A pull
+  request Grillo cannot read is left out with a warning in the log (the terminal, when started with `npm run dev`).
 
 ### Damaged records
 

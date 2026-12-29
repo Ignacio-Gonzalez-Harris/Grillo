@@ -652,12 +652,27 @@ While that pull request is open, the save is **waiting**:
   waiting save's branch is replaced by one commit holding both changes: one pull request per record, never two
   that conflict. A save that would build on two different waiting saves is refused as a conflict until one of
   them is merged. A save that touches neither opens a pull request of its own.
-- **Merged or closed, it stops waiting.** Before each read and save, while any of its saves waits, the app asks
+- **Merged or closed, it stops waiting.** Each time the folder is brought up to date for a read or a save, while any
+  of its saves waits, the app asks
   GitHub for the repository's open pull requests (`gh pr list --state open`); a save whose pull request is no
   longer open is forgotten, and `main` (merged, or not) has the last word again.
-- **Only for this run of the app.** The app remembers its waiting saves in memory. After a restart it reads
-  `main` alone again, so a save then can take a number an unmerged pull request also uses; GitHub then shows
-  the two pull requests in conflict, and one of them is renumbered by hand.
+- **Read back after a restart.** The app keeps its waiting saves in memory, and rebuilds them from GitHub at a
+  project's first read or save in each run of the app. Right after bringing the folder up to date, it looks for the
+  folder's copies of save branches (`git for-each-ref refs/remotes/origin/grillo/save-*`); only when there is one does
+  it ask GitHub for the open pull requests on save branches (the same question as `listWaitingSaves`, below), oldest
+  first. For each, it fetches the branch by name into its copy (`git fetch origin
+  +refs/heads/<branch>:refs/remotes/origin/<branch>`, never through `FETCH_HEAD`, which another git process may hold),
+  takes the files the branch changes against `main` where it started (`git diff --name-status --no-renames
+  @{upstream}...<copy>`, so a later change on `main` is not read as the pull request undoing it), and reads each one
+  from the copy; a file the branch deletes is held as deleted. So after a restart a member invited by a waiting save
+  is still a member, the next `S<n>` or `v<n>` still skips a number a waiting save holds, and a save that builds on a
+  waiting save still joins its pull request. A pull request whose branch cannot be read is left out, with a warning in
+  the log, and reads go on from `main` and the other waiting saves. When GitHub does not answer the question, the
+  read or save goes on from `main` alone, with a warning in the log, and the next one asks again. After that first
+  read back, the list changes only through the app's own saves and the merged-or-closed check above.
+- **Reads asked for together share one pull.** A read skips its own pull when a pull that started after the read
+  was asked for has already finished: reads asked for while one pull runs share the next pull, and no read is served
+  the folder as it was before it was asked for. A save always pulls first.
 - **The list of waiting saves comes from GitHub, not from that memory.** `listWaitingSaves` asks GitHub each time
   for the repository's open pull requests (`gh pr list --repo github.com/<owner>/<repo> --state open --json
   url,title,headRefName,isCrossRepository --limit 500`) and answers with those that hold a Grillo save, oldest
@@ -671,11 +686,13 @@ While that pull request is open, the save is **waiting**:
   The title is free text anyone with access may have changed: it is passed on as one plain line of at most 200
   characters, without line breaks, control characters or characters that cannot be seen, and never as markup.
 - **Who a waiting save adds.** A pull request keeps the title of the save that opened it, so a second invitation that
-  joins it is not in the title. For a pull request that one of this run's waiting saves opened and whose changes hold
+  joins it is not in the title. For a pull request that one of the app's known waiting saves holds (one this run
+  opened, or one read back after a restart once the project was read or saved in this run) and whose changes hold
   the members file, `listWaitingSaves` adds `addsMembers`: the GitHub names whose line is in that pull request's
   members file and not in `main`'s (the project folder is brought up to date with `main` for it). It is left out
-  for every other pull request, a save made before a restart included, and when the files cannot be read; the
-  list of waiting saves never fails for it, and while no such save waits nothing more is asked.
+  for every other pull request, a save made before a restart whose project was not yet read in this run included,
+  and when the files cannot be read; the list of waiting saves never fails for it, and while no such save is known
+  nothing more is asked.
 
 ## Merging and reopening tickets
 

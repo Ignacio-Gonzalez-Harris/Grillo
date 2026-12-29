@@ -475,12 +475,17 @@ function pullRequestNumber(url: unknown, ref: RepositoryRef): number | null {
 /** A pull request's address, written from the checked parts and never passed on as GitHub sent it. */
 const pullRequestAddress = (ref: RepositoryRef, number: number): string => `https://${HOST}/${projectIdOf(ref)}/pull/${number}`;
 
+/** An open pull request that holds a Grillo save, with the save's branch (`head`), already checked as one. */
+export interface WaitingPullRequest extends PullRequestNotice {
+  head: string;
+}
+
 /**
  * The open pull requests that hold Grillo saves, oldest first: on a save's branch, in this repository and not in a
  * stranger's copy of it. Any other row is left out, and a pull request is listed once.
  */
-function parseWaitingSaves(value: unknown, ref: RepositoryRef): PullRequestNotice[] {
-  const saves = new Map<number, PullRequestNotice>();
+function parseWaitingSaves(value: unknown, ref: RepositoryRef): WaitingPullRequest[] {
+  const saves = new Map<number, WaitingPullRequest>();
   for (const entry of list(value, 'pull requests')) {
     if (!isObject(entry) || entry.isCrossRepository !== false || !isSaveBranch(entry.headRefName)) {
       continue;
@@ -488,7 +493,7 @@ function parseWaitingSaves(value: unknown, ref: RepositoryRef): PullRequestNotic
     const number = pullRequestNumber(entry.url, ref);
     const title = typeof entry.title === 'string' ? plainLine(entry.title, WAITING_SAVE_TITLE_MAX_LENGTH) : '';
     if (number !== null && title !== '' && !saves.has(number)) {
-      saves.set(number, { project: projectIdOf(ref), url: pullRequestAddress(ref, number), title });
+      saves.set(number, { project: projectIdOf(ref), url: pullRequestAddress(ref, number), title, head: entry.headRefName });
     }
   }
   return [...saves.entries()].sort(([a], [b]) => a - b).map(([, save]) => save);
@@ -501,6 +506,12 @@ export type GithubApi = ReturnType<typeof createGithubApi>;
 export function createGithubApi(gh: Gh) {
   const account = (member: Login): Promise<GithubIdentity | null> =>
     unlessMissing(gh.json(['api', `users/${member}`, ...GITHUB_HOST], parseIdentity), null);
+
+  /** The repository's open pull requests that hold Grillo saves, oldest first, read from GitHub, each with its branch. */
+  function waitingPullRequests(ref: RepositoryRef): Promise<WaitingPullRequest[]> {
+    const question = ['--state', 'open', '--json', 'url,title,headRefName,isCrossRepository', '--limit', String(OPEN_PULL_REQUEST_LIMIT)];
+    return gh.json(['pr', 'list', '--repo', `${HOST}/${projectIdOf(ref)}`, ...question], (value) => parseWaitingSaves(value, ref));
+  }
 
   /** Page by page, unlike the other lists: a member of a large organisation reaches hundreds of repositories. */
   async function reachableRepositories(): Promise<ReachableRepository[]> {
@@ -699,10 +710,11 @@ export function createGithubApi(gh: Gh) {
       return unlessRefused(gh.json(['api', 'graphql', ...GITHUB_HOST, '--input', '-'], parseMembersPage, question), null);
     },
 
-    /** The repository's open pull requests that hold Grillo saves, oldest first, read from GitHub. */
-    waitingSaves(ref: RepositoryRef): Promise<PullRequestNotice[]> {
-      const question = ['--state', 'open', '--json', 'url,title,headRefName,isCrossRepository', '--limit', String(OPEN_PULL_REQUEST_LIMIT)];
-      return gh.json(['pr', 'list', '--repo', `${HOST}/${projectIdOf(ref)}`, ...question], (value) => parseWaitingSaves(value, ref));
+    waitingPullRequests,
+
+    /** The repository's open pull requests that hold Grillo saves, oldest first, as the member is told of them. */
+    async waitingSaves(ref: RepositoryRef): Promise<PullRequestNotice[]> {
+      return (await waitingPullRequests(ref)).map(({ project, url, title }) => ({ project, url, title }));
     },
 
     /** Opens a pull request and returns its address. */

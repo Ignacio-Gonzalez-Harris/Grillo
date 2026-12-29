@@ -69,6 +69,8 @@ export interface ProjectFoldersOptions {
   onPullRequest: (notice: PullRequestNotice) => void;
   /** Waits before a failed pull is tried again; a real timer when left out. */
   pause?: (ms: number) => Promise<void>;
+  /** Told what Grillo left out of a read and why; the console when left out. */
+  warn?: (message: string) => void;
 }
 
 /** How often a save is tried again after someone else pushed first. */
@@ -90,17 +92,36 @@ function refusalOf(stderr: string): PushRefusal {
 
 const unixLines = (text: string): string => text.replace(/\r\n/g, '\n');
 
+/** Where the project folder keeps its copy of a branch on GitHub, the way `git fetch origin` names it. */
+const tracking = (head: string): string => `refs/remotes/origin/${head}`;
+/** The copies of every save branch the folder has from GitHub. */
+const SAVE_BRANCH_COPIES = `${tracking(SAVE_BRANCH_OPENING)}*`;
+/** How `git diff --name-status` marks a file the branch deletes. */
+const DELETED = 'D';
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
 export type ProjectFolders = ReturnType<typeof createProjectFolders>;
 
 const waitFor = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function createProjectFolders({ gh, api, git, root, now, onPullRequest, pause = waitFor }: ProjectFoldersOptions) {
+export function createProjectFolders({ gh, api, git, root, now, onPullRequest, pause = waitFor, warn = console.warn }: ProjectFoldersOptions) {
   /** One operation per project folder at a time: two git commands in one clone would trip over its lock. */
   const queues = new Map<ProjectId, Promise<unknown>>();
-  /** Per project, the saves this run of Grillo sent to a pull request that is still open, oldest first. */
+  /**
+   * Per project, the saves still waiting in an open pull request, oldest first: read back from GitHub at the project's
+   * first update in this run of Grillo, then kept up to date by this run's own saves.
+   */
   const waiting = new Map<ProjectId, WaitingSave[]>();
-  /** Every branch name a save used in this run, so two saves in one millisecond never share a branch. */
+  /** The projects whose waiting saves this run has read back from GitHub. */
+  const readBack = new Set<ProjectId>();
+  /** Every branch name a save used, so two saves in one millisecond never share a branch. */
   const usedHeads = new Set<string>();
+  /** Counts up at every read asked for and every update started, so the two can be put in order. */
+  let moments = 0;
+  const nextMoment = (): number => ++moments;
+  /** Per project, the moment the last finished update started. */
+  const updatedFrom = new Map<ProjectId, number>();
 
   const waitingIn = (ref: RepositoryRef): WaitingSave[] => waiting.get(projectIdOf(ref)) ?? [];
 
@@ -194,17 +215,81 @@ export function createProjectFolders({ gh, api, git, root, now, onPullRequest, p
     }
   }
 
+  /** The files a save branch changes against main, read from the folder's copy of it; null for a file it deletes. */
+  async function filesOfBranch(ref: RepositoryRef, head: string): Promise<Map<string, string | null>> {
+    const copy = tracking(head);
+    await gitOk(ref, ['fetch', 'origin', `+refs/heads/${head}:${copy}`]);
+    const fields = (await gitOk(ref, ['diff', '--name-status', '--no-renames', '-z', `@{upstream}...${copy}`])).split('\0');
+    const files = new Map<string, string | null>();
+    for (let at = 0; at + 1 < fields.length; at += 2) {
+      const [status, path] = [fields[at], fields[at + 1]];
+      files.set(path, status === DELETED ? null : unixLines(await gitOk(ref, ['cat-file', 'blob', `${copy}:${path}`])));
+    }
+    return files;
+  }
+
+  /**
+   * Rebuilds the project's waiting saves from GitHub's open pull requests on Grillo's save branches, so a save made
+   * before a restart is read and joined as before. GitHub is asked only when the folder holds a save branch at all. A
+   * pull request whose branch cannot be read is left out with a warning: reads go on from main.
+   */
+  async function readWaitingSavesBack(ref: RepositoryRef): Promise<void> {
+    if ((await gitOk(ref, ['for-each-ref', '--format=%(refname)', SAVE_BRANCH_COPIES])).trim() === '') {
+      return;
+    }
+    const saves: WaitingSave[] = [];
+    for (const { url, title, head } of await api.waitingPullRequests(ref)) {
+      try {
+        saves.push({ head, url, title, files: await filesOfBranch(ref, head) });
+        usedHeads.add(head);
+      } catch (error) {
+        warn(`Grillo reads ${projectIdOf(ref)} without the save waiting in ${url}: its branch ${head} could not be read. ${messageOf(error)}`);
+      }
+    }
+    waiting.set(projectIdOf(ref), saves);
+  }
+
   /**
    * Clones the repository, or pulls it: every read and every save starts from main as GitHub has it, plus the saves
-   * still waiting in an open pull request.
+   * still waiting in an open pull request. Those are read back from GitHub at the project's first update in this run;
+   * when GitHub does not answer, reads go on from main and the next update asks again.
    */
   async function update(ref: RepositoryRef): Promise<void> {
+    const started = nextMoment();
     if (isClone(ref)) {
       await pull(ref);
     } else {
       await clone(ref);
     }
-    await forgetSettledSaves(ref);
+    const id = projectIdOf(ref);
+    const justReadBack = !readBack.has(id) && (await readsWaitingSavesBack(ref));
+    if (!justReadBack) {
+      await forgetSettledSaves(ref);
+    }
+    updatedFrom.set(id, started);
+  }
+
+  /** Reads the waiting saves back once per run; false, with a warning, when GitHub did not answer. */
+  async function readsWaitingSavesBack(ref: RepositoryRef): Promise<boolean> {
+    try {
+      await readWaitingSavesBack(ref);
+      readBack.add(projectIdOf(ref));
+      return true;
+    } catch (error) {
+      warn(`Grillo reads ${projectIdOf(ref)} without its saves waiting for approval: they could not be read back from GitHub. ${messageOf(error)}`);
+      return false;
+    }
+  }
+
+  /**
+   * Updates for a read asked for at `asked`, unless an update that started after that has already finished: reads
+   * asked for together share one pull, and none is served the folder as it was before it was asked for.
+   */
+  async function updateForRead(ref: RepositoryRef, asked: number): Promise<void> {
+    if ((updatedFrom.get(projectIdOf(ref)) ?? 0) > asked) {
+      return;
+    }
+    await update(ref);
   }
 
   /** The files on main, as the project folder has them. */
@@ -442,10 +527,14 @@ export function createProjectFolders({ gh, api, git, root, now, onPullRequest, p
   return {
     pathOf,
 
-    /** Reads from the project folder once it matches main on GitHub. */
+    /**
+     * Reads from the project folder once it matches main on GitHub, as it was at least when the read was asked for:
+     * reads asked for while a pull runs share the next one.
+     */
     reading<T>(ref: RepositoryRef, work: (files: FolderReader) => Promise<T>): Promise<T> {
+      const asked = nextMoment();
       return serially(ref, async () => {
-        await update(ref);
+        await updateForRead(ref, asked);
         return work(reader(ref));
       });
     },
@@ -460,16 +549,17 @@ export function createProjectFolders({ gh, api, git, root, now, onPullRequest, p
     },
 
     /**
-     * Each save of this run still waiting in an open pull request that holds `path`: the pull request's address, the
-     * file as that pull request has it (every save that joined it included), and the file on main once the folder
-     * matches main again. Opens no folder and asks GitHub nothing while no such save waits.
+     * Each known save still waiting in an open pull request that holds `path`: the pull request's address, the file as
+     * that pull request has it (every save that joined it included), and the file on main once the folder matches main
+     * again. Opens no folder and asks GitHub nothing while no such save is known.
      */
     async waitingVersions(ref: RepositoryRef, path: string): Promise<WaitingVersion[]> {
       if (!waitingIn(ref).some((save) => save.files.has(path))) {
         return [];
       }
+      const asked = nextMoment();
       return serially(ref, async () => {
-        await update(ref);
+        await updateForRead(ref, asked);
         const main = await mainReader(ref).read(path);
         return waitingIn(ref).flatMap((save) => (save.files.has(path) ? [{ url: save.url, waiting: save.files.get(path) ?? null, main }] : []));
       });

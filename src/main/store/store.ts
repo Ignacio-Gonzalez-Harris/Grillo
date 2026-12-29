@@ -168,7 +168,8 @@ export interface PullRequestNotice {
   title: string;
   /**
    * The GitHub names whose line in the members file this pull request adds, every save that joined it included. Only
-   * `listWaitingSaves` gives it, and only for a save this run of Grillo made; left out whenever that is not known.
+   * `listWaitingSaves` gives it, and only for a save the project folder knows (this run's own, or one read back from
+   * GitHub once the project was read in this run); left out whenever that is not known.
    */
   addsMembers?: Login[];
 }
