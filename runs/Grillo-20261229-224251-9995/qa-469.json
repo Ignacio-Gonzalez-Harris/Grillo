@@ -1,0 +1,26 @@
+{
+  "run_id": "Grillo-20261229-224251-9995",
+  "issue": 469,
+  "title": "Saves waiting for approval are forgotten after a restart, and every page queues its own pull",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 499,
+  "merged_at": "2026-12-29T23:04:40Z",
+  "merge_commit": "f33d578082ec13fa23eb8deec350a4a46959a082",
+  "seam": "src/main/store/github/repo/",
+  "story": "Before this change, after closing and reopening Grillo, a change still waiting for approval on GitHub (a protected main) was forgotten: the person it invited disappeared from People and could be invited again, a new source could take a number the waiting change already held, and a later change to the same record opened a second, conflicting pull request. Now Grillo reads the waiting changes back from GitHub the first time it opens a project after a restart, so all of these behave as they did before the restart. A waiting change whose branch cannot be read is skipped with a warning in the terminal. Pages that ask for the project's data at the same moment now share one 'bring up to date with GitHub' step instead of queuing one each.",
+  "checks": [
+    {
+      "key": "store/waiting-saves-after-restart",
+      "criterion": "After a restart, a member whose line only a waiting pull request holds is still a member, and inviting them again is refused without a second pull request.",
+      "steps": "1. Use a made-up test repository whose main branch is protected (GitHub branch protection: require a pull request). 2. In Grillo (npm run dev with a throwaway user-data folder), open that project and invite a made-up GitHub account such as a test account you own. 3. See the amber 'waits for approval' banner; do not merge the pull request. 4. Quit Grillo and start it again. 5. Open the project's People page. 6. Try to invite the same account again.",
+      "expected": "The invited account is still listed on People after the restart. The second invitation is refused with a message that the person is already a member. GitHub shows only one open pull request for the invitation."
+    },
+    {
+      "key": "store/waiting-saves-numbers-after-restart",
+      "criterion": "After a restart, a new source takes the number after the one a waiting save holds, and a change to a waiting record joins its pull request.",
+      "steps": "1. On the same protected made-up repository, add a pasted-text source with made-up text (it becomes S1 in a pull request) and start a session. 2. Do not merge either pull request. 3. Quit Grillo and start it again, then open the project. 4. Add another pasted-text source. 5. Add made-up transcript text to the session started in step 1.",
+      "expected": "The new source is numbered S2, not S1. The session change joins the session's existing pull request, so GitHub shows three open pull requests in all (S1, the session, S2) and none in conflict."
+    }
+  ],
+  "no_qa_reason": null
+}

@@ -1,0 +1,53 @@
+{
+  "run_id": "Grillo-20261229-224251-9995",
+  "issue": 469,
+  "title": "Saves waiting for approval are forgotten after a restart, and every page queues its own pull",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-29T22:42:52Z",
+  "finished_at": "2026-12-29T23:04:48Z",
+  "outcome": "merged",
+  "pr": 499,
+  "summary": "Grillo reads saves still waiting for approval back from GitHub the first time it opens a project after a restart, so invitees, source numbers and later changes to a waiting record behave as before the restart; pages asking for data at once share one pull.",
+  "agents": [
+    {
+      "name": "dev-469",
+      "model": "opus",
+      "tokens_total": 226172,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-469-r1",
+      "model": "opus",
+      "tokens_total": 138398,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 976,
+    "review_seconds": 285,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/main/store/github/repo/ listWaitingSaves and People",
+      "what": "On the first People load after a restart, a second invitee who joined an older waiting pull request may show as an ordinary member instead of 'Waiting for approval', because the folder read and the waiting-saves read run side by side.",
+      "why": "A member sees the wrong state for an invitation.",
+      "owner": "unowned — next harvest"
+    },
+    {
+      "severity": "medium",
+      "area": "src/main/store/github/repo/folder.ts joinWaitingSave",
+      "what": "Two people's Grillo on one protected project can both hold the same waiting pull request; each force-pushes from its own in-memory copy, so one person's invitee silently drops out of the pull request.",
+      "why": "An invitation is lost with no word to anyone.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
