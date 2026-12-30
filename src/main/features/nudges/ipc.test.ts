@@ -1,3 +1,5 @@
+import { rmSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGrilloApi } from '../../../preload/bridge';
 import { createStoreClient } from '../../../shared/store';
@@ -21,9 +23,13 @@ vi.mock('electron', () => ({
   },
 }));
 
+/** The throwaway roots the made-up store made for the folders a test opened, removed afterwards. */
+const madeRoots: string[] = [];
+
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
+  for (const root of madeRoots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 describe('the nudges feature in the app', () => {
@@ -51,7 +57,8 @@ describe('the nudges feature in the app', () => {
       questions: ['First question'],
     });
     await client.claimTicket(ticket.id);
-    await client.openProjectFolder(id);
+    // The made-up store makes it a real git folder at `<root>/<owner>/<repo>`.
+    madeRoots.push(dirname(dirname(await client.openProjectFolder(id))));
     await vi.advanceTimersByTimeAsync(4 * NUDGE_INTERVAL_MS);
 
     expect(shown).toHaveLength(1);

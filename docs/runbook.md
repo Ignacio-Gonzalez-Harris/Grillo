@@ -2917,8 +2917,14 @@ Grillo reads and writes its data through one store. Which one is picked when the
    GitHub, and the data is gone when the app closes, except the recent-projects list in the settings file. It
    starts with one organisation, three repositories to connect (`example-org/team-code` with write access,
    `example-org/team-docs` with admin, `example-org/company-handbook` read only) and one invitation
-   (`example-org/kickoff-notes`), signed in as `ada-example`, the account a project can also go under. Its project folders do not exist on disk, so starting a grilling agent is always
-   refused here.
+   (`example-org/kickoff-notes`), signed in as `ada-example`, the account a project can also go under. Ben Example
+   made the invited project and has already joined it (role "Product lead", subject `product`): accept the
+   invitation and open Kick-off notes to try the screens that pick a joined member, such as Send. Each project
+   folder is a real, empty git folder under a new throwaway folder for this run, inside the computer's temp folder
+   (`%TEMP%\grillo-made-up-store\<random name>\<owner>\<repo>` on Windows, the same under `$TMPDIR` on a Mac), made the
+   first time the app opens the project; nothing is made at the top of a drive. An agent starts there with whatever
+   `claude` command is on `PATH`. The folders stay after the app closes; delete `grillo-made-up-store` in the temp
+   folder to clear them.
 
 With any other value of `GRILLO_STORE` the app opens no window, and the terminal names the two allowed
 values. How the data lives in GitHub is pinned in `docs/store-layout.md`.

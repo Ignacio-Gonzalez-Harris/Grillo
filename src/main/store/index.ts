@@ -1,7 +1,7 @@
 import type { Settings } from '../app/settings';
 import { createGh, type Gh } from './gh';
 import { createGithubStore } from './github';
-import { createMemoryStore } from './memory';
+import { createTrialMemoryStore } from './memory/trial';
 import type { PullRequestNotice, Store } from './store';
 
 export type StoreKind = 'memory' | 'github';
@@ -16,7 +16,7 @@ export interface StoreOptions {
 
 /** The one place a backend is chosen; everything else sees only `Store`. */
 export function createStore(kind: StoreKind, { settings, gh = createGh(), onPullRequest }: StoreOptions): Store {
-  return kind === 'memory' ? createMemoryStore({ settings }) : createGithubStore({ gh, settings, onPullRequest });
+  return kind === 'memory' ? createTrialMemoryStore(settings) : createGithubStore({ gh, settings, onPullRequest });
 }
 
 /** The env variable that picks the backend; GitHub when unset. */
