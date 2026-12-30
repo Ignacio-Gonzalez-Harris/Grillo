@@ -534,7 +534,8 @@ Carla knows what the law asks us to keep.
 ## Question options
 
 A question may store the answers offered for it, so the form, the interview and the meeting offer the same choices,
-and its own one-line "why it matters". They are kept in **one comment on the ticket**, never in its body: under a
+and its own one-line "why it matters". They are kept in **one comment on the ticket** (plus one per question added
+later with any, below), never in its body: under a
 question line of the Questions section an extra line makes a Grillo older than this format refuse the ticket as
 damaged (tried on the reader of 2026-12-28: "every line of 'Questions' must start with '- '"). The comment's first line
 is `<!-- grillo:question-options -->`; then, per question that stores anything, its code alone on a `- ` line, then,
@@ -555,6 +556,12 @@ line:
 - **Written** by the engine skill that creates the ticket, right after the questions, for each question with natural
   choices; by the store when a ticket is created with options. A question with neither options nor a why has no
   entry; four options at most (the limit the meeting agent hands the screen), none empty and none twice.
+- **A question added later with a why or options** (a merge copies each question so) gets a question-options comment
+  of its own, holding its one entry, written **before** its line is added to the body under the code it is about to
+  take: an edit of the existing comment could undo another laptop's change made at the same moment, and a failure
+  between the two writes leaves an entry no question shows, never a question that lost its options. The next question
+  added takes that code: an equal entry is kept as it is, other options are written in a later comment (which counts),
+  and a question with neither has the leftover entry taken away first.
 - **Kept through every rewrite of the body:** changing a question's words leaves its entry as it is. **Removing a
   question** takes its entry off the comment (rewritten, or deleted when no question is left in it); an entry left
   behind (the edit failed, or an older Grillo removed the question) is never shown, because a removed question shows

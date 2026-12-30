@@ -275,6 +275,9 @@ const optionsCommentsIn = (comments: TicketComment[]): OptionsComment[] => comme
 const storedOptions = (comments: TicketComment[]): Map<string, QuestionOptions> =>
   new Map(optionsCommentsIn(comments).flatMap((comment) => comment.questions.map((entry): [string, QuestionOptions] => [entry.question, entry])));
 
+const sameOptions = (a: QuestionOptions, b: QuestionOptions): boolean =>
+  a.why === b.why && a.options.length === b.options.length && a.options.every((option, index) => option === b.options[index]);
+
 /** The question with its stored why and options, each left out when it has none. */
 function withOptions(question: Question, stored: QuestionOptions | undefined): Question {
   return {
@@ -798,6 +801,29 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
     }
   }
 
+  /**
+   * Writes a new question's why and options in a question-options comment of their own, under the code the question is
+   * about to take, and hands back the comments as they now stand. An entry already there for that code was left by an
+   * add that failed before its line was written: an equal one is kept, any other is outdone by the later comment, or
+   * taken away when the new question stores nothing.
+   */
+  async function storeNewOptions(ref: RepositoryRef, number: number, comments: TicketComment[], entry: QuestionOptions): Promise<TicketComment[]> {
+    const left = storedOptions(comments).get(entry.question);
+    if (entry.why === null && entry.options.length === 0) {
+      if (left === undefined) {
+        return comments;
+      }
+      await dropOptions(ref, comments, entry.question);
+      return comments.map((comment) =>
+        comment.kind === 'options' ? { ...comment, questions: comment.questions.filter((each) => each.question !== entry.question) } : comment,
+      );
+    }
+    if (left !== undefined && sameOptions(left, entry)) {
+      return comments;
+    }
+    return [...comments, parseTicketComment(await api.createComment(ref, number, formatQuestionOptions([entry])))];
+  }
+
   async function writeDecision(ref: RepositoryRef, number: number, decision: Omit<DecisionComment, 'id' | 'who' | 'when'>): Promise<DecisionComment> {
     await checkMap(ref);
     const created = (await addComment(ref, number, decision)) as DecisionComment;
@@ -1035,13 +1061,15 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
       return setAssignees(id, [], () => undefined);
     },
 
-    async addQuestion(id, text) {
+    async addQuestion(id, given) {
+      const { text, why, options } = questionPartsOf(given);
       const question = checkQuestionText(text);
       const { ref, issue, comments } = await readTicket(id, true);
-      return editBody(ref, issue, comments, (body) => {
-        const k = Math.max(0, ...body.questions.map((line) => line.k)) + 1;
-        return { ...body, questions: [...body.questions, { k, text: question }] };
-      });
+      const k = Math.max(0, ...bodyOf(issue).questions.map((line) => line.k)) + 1;
+      // Its why and options before its line: a failure between the two leaves an entry no question shows, which the
+      // next question added sets right, never a question that lost its options for good.
+      const stored = await storeNewOptions(ref, issue.number, comments, { question: questionCode(issue.number, k), why, options });
+      return editBody(ref, issue, stored, (body) => ({ ...body, questions: [...body.questions, { k, text: question }] }));
     },
     async updateQuestion(id, code, text) {
       const question = checkQuestionText(text);

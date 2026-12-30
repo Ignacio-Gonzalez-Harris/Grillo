@@ -1051,11 +1051,13 @@ describe('in-memory store: question options', () => {
     ['an empty option', { text: 'Which provider?', options: ['GitHub', ' \n '] }],
     ['options that are not a list of text', { text: 'Which provider?', options: 'GitHub' as unknown as string[] }],
     ['a why that is not text', { text: 'Which provider?', why: 42 as unknown as string }],
-  ])('refuses a new question with %s and keeps no ticket', async (_case, question) => {
-    const { store } = await ticketWithOptions();
+  ])('refuses a new question with %s and keeps no ticket, nor the question added to a ticket', async (_case, question) => {
+    const { store, ticket } = await ticketWithOptions();
 
     expect(await refusal(store.createTicket(PROJECT, newTicket({ title: 'Hosting', questions: [question] })))).toBe('invalid');
     expect(await store.listTickets(PROJECT)).toHaveLength(1);
+    expect(await refusal(store.addQuestion(ticket, question))).toBe('invalid');
+    expect((await store.getTicket(ticket)).questions).toEqual(STORED);
   });
 });
 

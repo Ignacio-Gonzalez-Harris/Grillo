@@ -6,9 +6,10 @@
  *
  * Both are several writes on two tickets. As with the ways back (way-back.ts), every step first reads whether it is
  * still needed, so one that failed halfway is finished by running it again: no question is copied twice and no second
- * close or decision is written. What a merge copied is kept in the page's memory only, for the rest of the visit.
+ * close or decision is written. What a merge copied is kept in the page's memory for the rest of the visit, and on this
+ * laptop while the merge is unfinished (unfinished-merges.ts). Each copy keeps the question's own why and answer options.
  */
-import type { Store } from '../../../main/store/store';
+import type { NewQuestion, Store } from '../../../main/store/store';
 import type { Question, QuestionCode, Ticket, TicketId } from '../../../main/store/types';
 import { StoreError } from '../../../shared/store';
 import { checkedTicket, mergeTicket, type CloseOutcome } from '../map/map-data';
@@ -50,6 +51,9 @@ function questionsOf(ticket: Ticket): Question[] {
 const wordsOf = (text: string): string => text.trim().replace(/\s+/g, ' ').toLowerCase();
 
 const isOpenQuestion = (question: Question): boolean => question.answered !== true;
+
+/** The copy a merge adds: the question's words with its own why and answer options, so the answer form offers the same choices. */
+const copyOf = ({ text, why, options }: Question): NewQuestion => ({ text, why: why ?? null, options: options ?? [] });
 
 async function readTicket(store: Store, id: TicketId): Promise<Ticket> {
   return checkedTicket(await store.getTicket(id), id.project);
@@ -120,7 +124,7 @@ export async function mergeInto(store: Store, merge: Merge): Promise<CloseOutcom
       continue;
     }
     const known = new Set(questions.map(({ code }) => code));
-    questions = questionsOf(checkedTicket(await store.addQuestion(merge.into, question.text), merge.into.project));
+    questions = questionsOf(checkedTicket(await store.addQuestion(merge.into, copyOf(question)), merge.into.project));
     const added = questions.find(({ code, text }) => !known.has(code) && wordsOf(text) === wordsOf(question.text));
     if (added === undefined) unreadable(`the question added to ticket ${merge.into.number}`);
     merge.copied.add(added.code);

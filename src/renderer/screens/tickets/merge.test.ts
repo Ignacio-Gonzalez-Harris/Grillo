@@ -12,7 +12,7 @@ const START = new Date('2026-10-22T10:00:00.000Z').getTime();
 /** The words `gh` prints when GitHub refuses a write, as the real tool does. */
 const REFUSED = () => new StoreError('backend', 'gh issue edit failed: HTTP 403: Resource not accessible by integration');
 
-function input(title: string, questions: string[]): NewTicket {
+function input(title: string, questions: NewTicket['questions']): NewTicket {
   return { title, question: `A made-up question for ${title}?`, whyItMatters: 'A made-up reason.', assumptions: [], kind: 'grilling', blockers: [], questions };
 }
 
@@ -85,6 +85,20 @@ describe('merging a ticket into another', () => {
     // Counted under neither Free nor Settled: a merged ticket is in no group of the list.
     const groups = groupTickets(await readMapView(store, project));
     expect(Object.values(groups).flat().map(({ id }) => id.number)).toEqual([two.number]);
+  });
+
+  it("each copy keeps the question's own why and answer options", async () => {
+    const { store, project, two } = await setup();
+    const why = 'A made-up reason for question E.';
+    const options = ['Sample option 1.', 'Sample option 2.', 'Sample option 3.'];
+    const three = await store.createTicket(project, input('Sample ticket 3', [{ text: 'Sample question E.', why, options }, 'Sample question F.']));
+
+    await mergeInto(store, newMerge(three.id, two));
+
+    expect((await store.getTicket(two)).questions.slice(1)).toEqual([
+      { code: `Q${two.number}.2`, text: 'Sample question E.', answered: false, why, options },
+      { code: `Q${two.number}.3`, text: 'Sample question F.', answered: false },
+    ]);
   });
 
   it('copies no question the chosen ticket already has open in the same words, and the undo leaves that one in place', async () => {

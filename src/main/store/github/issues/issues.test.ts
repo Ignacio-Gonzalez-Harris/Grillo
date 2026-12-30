@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GH_CALLS_AT_ONCE } from '../../gh';
 import { createMemorySettings } from '../../memory/settings';
-import { StoreError, type NewTicket, type Store, type StoreErrorKind } from '../../store';
+import { StoreError, type NewQuestion, type NewTicket, type Store, type StoreErrorKind } from '../../store';
 import type { TicketId } from '../../types';
 import { createIssuesStore } from '.';
 import { formatComment, formatNote, formatQuestionOptions, formatTagsByHand, parseTagsByHand } from './bodies';
@@ -1057,6 +1057,56 @@ describe('GitHub issues backend: question options', () => {
     const before = writes().length;
 
     expect(await refusal(store.createTicket(PROJECT, newTicket({ questions: [question] })))).toBe('invalid');
+    expect(writes()).toHaveLength(before);
+  });
+
+  it('writes the why and options of a question added later in a marked comment of its own, and every read shows them', async () => {
+    const { store, repository, ticket } = await ticketWithOptions();
+    const ADDED = { code: 'Q2.4', text: 'Who pays for it?', answered: false, why: 'Hosting costs money.', options: ['We do', 'The client', 'Shared'] };
+
+    const added = await store.addQuestion(ticket, { text: 'Who pays for it?', why: 'Hosting costs money.', options: ['We do', 'The client', 'Shared'] });
+
+    expect(added.questions).toEqual([...STORED, ADDED]);
+    expect((await store.getTicket(ticket)).questions).toEqual([...STORED, ADDED]);
+    expect(optionsOnTicket(repository)).toEqual([
+      formatQuestionOptions([{ question: 'Q2.1', why: WHY, options: OPTIONS }, { question: 'Q2.3', why: null, options: ['We do', 'GitHub'] }]),
+      formatQuestionOptions([{ question: 'Q2.4', why: 'Hosting costs money.', options: ['We do', 'The client', 'Shared'] }]),
+    ]);
+  });
+
+  it('an added question whose line was refused after its options were written: the retry writes the options no second time', async () => {
+    const { store, github, repository, ticket } = await projectWithTicket();
+    const question = { text: 'Who pays for it?', options: ['We do', 'The client'] };
+    github.failNext(`PATCH repos/${PROJECT}/issues/2`);
+
+    expect(await refusal(store.addQuestion(ticket, question))).toBe('backend');
+    expect(optionsOnTicket(repository)).toHaveLength(1);
+    const retried = await store.addQuestion(ticket, question);
+
+    expect(retried.questions.at(-1)).toEqual({ code: 'Q2.3', text: 'Who pays for it?', answered: false, options: ['We do', 'The client'] });
+    expect(optionsOnTicket(repository)).toEqual([formatQuestionOptions([{ question: 'Q2.3', why: null, options: ['We do', 'The client'] }])]);
+  });
+
+  it.each([
+    ['a plain question shows none of them, and the leftover entry is taken away', 'Where is it hosted?', { code: 'Q2.3', text: 'Where is it hosted?', answered: false }, 0],
+    ['a question with other options shows its own', { text: 'Where is it hosted?', why: 'It sets the cost.', options: ['GitHub'] }, { code: 'Q2.3', text: 'Where is it hosted?', answered: false, why: 'It sets the cost.', options: ['GitHub'] }, 2],
+  ])('the next question added after a failed add left options under its code: %s', async (_case, next, shown, comments) => {
+    const { store, github, repository, ticket } = await projectWithTicket();
+    github.failNext(`PATCH repos/${PROJECT}/issues/2`);
+    expect(await refusal(store.addQuestion(ticket, { text: 'Who pays for it?', options: ['We do', 'The client'] }))).toBe('backend');
+
+    const added = await store.addQuestion(ticket, next as string | NewQuestion);
+
+    expect(added.questions.at(-1)).toEqual(shown);
+    expect((await store.getTicket(ticket)).questions.at(-1)).toEqual(shown);
+    expect(optionsOnTicket(repository)).toHaveLength(comments as number);
+  });
+
+  it('refuses a question added with malformed options and writes nothing', async () => {
+    const { store, writes, ticket } = await projectWithTicket();
+    const before = writes().length;
+
+    expect(await refusal(store.addQuestion(ticket, { text: 'Who pays for it?', options: ['We do', ' We do '] }))).toBe('invalid');
     expect(writes()).toHaveLength(before);
   });
 
