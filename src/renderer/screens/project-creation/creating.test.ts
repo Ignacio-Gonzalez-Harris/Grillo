@@ -366,6 +366,10 @@ describe('creating a project: stopped after the project was made, then left', ()
     wizardHeader()?.onClose?.();
     expect(navigate).toHaveBeenLastCalledWith('projects');
     await until(() => text(root).includes('Set-up not finished'), 'the project in the list');
+    // The idea is not saved yet, so the row never says it is.
+    expect(texts(root.querySelectorAll('.project-status'))).toContain(
+      'The project is created on GitHub, but its set-up stopped before your idea was saved, so Grillo has not started building the tickets. · created today',
+    );
 
     // Grillo started again, over the same laptop settings and the same GitHub.
     document.body.replaceChildren();

@@ -280,7 +280,7 @@ function openButton({ id, name }: ProjectRow, state: PageState, options: ButtonO
 }
 
 function projectRow(row: ProjectRow, state: PageState, main: MainAction, actions: PageActions): HTMLElement {
-  const { id, name, closed, damaged, unfinishedSince } = row;
+  const { id, name, closed, damaged, unfinishedSince, ideaSaved } = row;
   const head = element('span', ['row'], [element('span', ['project-name'], [name]), visibilitySlot(row, state.isPublic)]);
   const about = element('div', ['grow'], [head]);
   const item = element('li', [], [about]);
@@ -301,7 +301,9 @@ function projectRow(row: ProjectRow, state: PageState, main: MainAction, actions
     head.append(badge('Set-up not finished', 'warn'));
     about.append(
       element('p', ['project-status'], [
-        'The project and your idea are saved, but Grillo could not start building the tickets.',
+        ideaSaved
+          ? 'The project and your idea are saved, but Grillo could not start building the tickets.'
+          : 'The project is created on GitHub, but its set-up stopped before your idea was saved, so Grillo has not started building the tickets.',
         ...dated(unfinishedSince, 'created '),
       ]),
     );
@@ -368,7 +370,7 @@ function lookUpResult(rows: readonly ProjectRow[], login: string, state: PageSta
   if (state.lookUp === null) return [];
   const lookUp = notListed(state.lookUp, rows);
   const rowOf = ({ id, name, archived, isPublic }: FoundProject): HTMLElement =>
-    projectRow({ id, name, closed: archived, damaged: null, unfinishedSince: null }, { ...state, isPublic: new Map([[id, isPublic]]) }, main, actions);
+    projectRow({ id, name, closed: archived, damaged: null, unfinishedSince: null, ideaSaved: true }, { ...state, isPublic: new Map([[id, isPublic]]) }, main, actions);
   const block = lookUpBlock({ lookUp, login, retryVariant: main, find: actions.find, rowOf });
   // The found projects are what the page is about now, so no other button is filled beside them.
   if (Array.isArray(lookUp) && lookUp.length > 0) main();
