@@ -8,7 +8,16 @@ import { parse as parseYaml } from 'yaml';
 import { domainOf, isDomainLabel, NO_DOMAIN_LABEL, parseComment, parseQuestionOptions } from '../../../src/main/store/github/issues/bodies';
 import { parseMembers, parseSession, parseSource } from '../../../src/main/store/github/repo/records';
 import { sameLogin } from '../../../src/main/store/github/repo/names';
-import { MEETING_HOLDS_FOLDER, outcomeFrom, OUTCOMES_FOLDER, QUESTION_FILE, readOutcomes, readTicketHolds, TAB_FILE } from '../../../src/main/features/session/holds';
+import {
+  MEETING_HOLDS_FOLDER,
+  outcomeFrom,
+  OUTCOMES_FOLDER,
+  QUESTION_FILE,
+  readOutcomes,
+  readTicketHolds,
+  releaseHoldsOf,
+  TAB_FILE,
+} from '../../../src/main/features/session/holds';
 import { AGENT_ID_VARIABLE } from '../../../src/shared/agents';
 import { recordLine, typedAnswerLine } from '../../../src/shared/session';
 import { readCommandCatalogue } from '../catalogue';
@@ -476,7 +485,7 @@ describe('holding a ticket in a live session', () => {
     const { hold, release } = await holdCommands();
     const paths = fill(`${hold} ${release}`, SESSION, 3)
       .split(/\s+/)
-      .filter((word) => word.includes(SESSION));
+      .filter((word) => word.includes(SESSION) || word.includes('meeting-holds'));
 
     expect(paths.length).toBeGreaterThan(0);
     expect(paths.filter((path) => !path.startsWith('.git/'))).toEqual([]);
@@ -489,21 +498,23 @@ describe('holding a ticket in a live session', () => {
     mkdirSync(join(project, '.git'));
     try {
       const outcome = (commands: string) => `{ ${commands}; } 2>/dev/null && echo free || echo held`;
-      // Two agents hold the same ticket at the same moment; then another ticket of this session and the same ticket in
-      // an earlier session are free, and once the holder lets go the ticket can be held again.
+      // Two agents hold the same ticket at the same moment; then another ticket of this session is free, the same
+      // ticket in another session is not (the laptop hold keeps it), and once the holder lets go the ticket can be held
+      // again.
       const script = [
         `(${fill(hold, SESSION, 3)}) 2>/dev/null & first=$!`,
         `(${fill(hold, SESSION, 3)}) 2>/dev/null & second=$!`,
         'wait $first && echo held-by-me || echo refused',
         'wait $second && echo held-by-me || echo refused',
-        outcome(`${fill(hold, SESSION, 8)} && ${fill(hold, EARLIER_SESSION, 3)}`),
+        outcome(fill(hold, SESSION, 8)),
+        outcome(fill(hold, EARLIER_SESSION, 3)),
         outcome(`${fill(release, SESSION, 3)} && ${fill(hold, SESSION, 3)}`),
       ].join('\n');
 
-      const [first, second, others, afterLettingGo] = await runInProject(script, project);
+      const [first, second, other, sameInAnotherSession, afterLettingGo] = await runInProject(script, project);
 
       expect([first, second].sort()).toEqual(['held-by-me', 'refused']);
-      expect([others, afterLettingGo]).toEqual(['free', 'free']);
+      expect([other, sameInAnotherSession, afterLettingGo]).toEqual(['free', 'held', 'free']);
     } finally {
       rmSync(project, { recursive: true, force: true });
     }
@@ -532,11 +543,75 @@ describe('holding a ticket in a live session', () => {
     }
   });
 
-  it("holds in the session instead of on the laptop, so it never refuses the ticket it holds itself", async () => {
+  it("skips the own-time agent's laptop hold its own hold already makes, so it never refuses the ticket it holds itself", async () => {
     const holding = sectionOf(await read('SKILL.md'), HOLDING);
 
     expect(holding).toContain('`grillo-wayfinder`, "Holding a ticket on this laptop"');
     expect(holding).toMatch(/skip/i);
+  });
+
+  describe('holding the ticket on the laptop too, so a meeting agent and an own-time agent never hold one ticket at once', () => {
+    const LAPTOP = 'no-session';
+    const asTab = (tab: string, command: string) => `export ${AGENT_ID_VARIABLE}=${tab}; ${command}`;
+    const outcome = (commands: string) => `{ ${commands}; } 2>/dev/null && echo free || echo held`;
+
+    /** The commands of a meeting agent's hold of ticket 3 and of an own-time agent's, as tab-1 and tab-2, and letting go of them. */
+    async function commandsForTicket3(): Promise<{ meeting: string; meetingRelease: string; ownTime: string }> {
+      const { hold, release } = await holdCommands();
+      const ownTime = codeBlocksOf(sectionOf(await read('../grillo-wayfinder/SKILL.md'), 'Holding a ticket on this laptop')).map((block) => block.trim());
+      expect(ownTime).toHaveLength(2);
+      return { meeting: asTab('tab-1', fill(hold, SESSION, 3)), meetingRelease: fill(release, SESSION, 3), ownTime: asTab('tab-2', fill(ownTime[0], SESSION, 3)) };
+    }
+
+    async function inEmptyProject(run: (project: string, isThere: (...path: string[]) => boolean) => Promise<void>): Promise<void> {
+      // A project folder as the commands see it: only its .git folder matters to them.
+      const project = mkdtempSync(join(tmpdir(), 'grillo-hold-'));
+      mkdirSync(join(project, '.git'));
+      try {
+        await run(project, (...path) => existsSync(join(project, MEETING_HOLDS_FOLDER, ...path)));
+      } finally {
+        rmSync(project, { recursive: true, force: true });
+      }
+    }
+
+    it('refuses an own-time agent the ticket a meeting agent holds, and a meeting agent one an own-time agent holds', async () => {
+      const { meeting, meetingRelease, ownTime } = await commandsForTicket3();
+      await inEmptyProject(async (project, isThere) => {
+        const said = await runInProject([meeting, outcome(ownTime), outcome(`${meetingRelease} && ${ownTime}`), outcome(meeting)].join('\n'), project);
+
+        expect(said).toEqual(['held', 'free', 'held']);
+        // The meeting agent's failed try left no session hold behind.
+        expect([isThere(SESSION, '3'), isThere(LAPTOP, '3')]).toEqual([false, true]);
+      });
+    });
+
+    it('refuses a meeting agent the ticket of a session hold left without its laptop hold, and takes back the laptop hold it made', async () => {
+      const { meeting } = await commandsForTicket3();
+      await inEmptyProject(async (project, isThere) => {
+        // A session hold made before this rule, by an agent of the session still working the ticket.
+        mkdirSync(join(project, MEETING_HOLDS_FOLDER, SESSION, '3'), { recursive: true });
+
+        expect(await runInProject(outcome(meeting), project)).toEqual(['held']);
+        expect(isThere(LAPTOP, '3')).toBe(false);
+      });
+    });
+
+    it('names the tab in both holds, so Grillo lets go of both once it stops, and letting go removes both', async () => {
+      const { meeting, meetingRelease, ownTime } = await commandsForTicket3();
+      await inEmptyProject(async (project, isThere) => {
+        await runInProject(meeting, project);
+        expect([isThere(SESSION, '3', TAB_FILE), isThere(LAPTOP, '3', TAB_FILE)]).toEqual([true, true]);
+        await runInProject(meetingRelease, project);
+        expect([isThere(SESSION, '3'), isThere(LAPTOP, '3')]).toEqual([false, false]);
+
+        expect(await runInProject([meeting, outcome(ownTime)].join('\n'), project)).toEqual(['held']);
+        expect(releaseHoldsOf(project, 'tab-1').sort((a, b) => a.session.localeCompare(b.session))).toEqual([
+          { session: SESSION, ticket: 3 },
+          { session: LAPTOP, ticket: 3 },
+        ]);
+        expect(await runInProject(outcome(ownTime), project)).toEqual(['free']);
+      });
+    });
   });
 
   it('marks a ticket left with questions open for the whole session: no other agent picks it, a jump still takes it', async () => {
@@ -716,7 +791,9 @@ describe('holding a ticket in a live session', () => {
       // Nothing ran: the project folder holds its `.git` and nothing else, and the hold folder only what the skill writes.
       expect(readdirSync(project)).toEqual(['.git']);
       expect(readdirSync(join(project, '.git'))).toEqual([MEETING_HOLDS_FOLDER.split(sep).at(-1)]);
-      expect(readdirSync(join(project, MEETING_HOLDS_FOLDER))).toEqual([SESSION]);
+      expect(readdirSync(join(project, MEETING_HOLDS_FOLDER)).sort()).toEqual([SESSION, 'no-session']);
+      expect(readdirSync(join(project, MEETING_HOLDS_FOLDER, 'no-session'))).toEqual(['3']);
+      expect(readdirSync(join(project, MEETING_HOLDS_FOLDER, 'no-session', '3'))).toEqual([TAB_FILE]);
       expect(readdirSync(holdFolder).sort()).toEqual(['3', OUTCOMES_FOLDER]);
       expect(readdirSync(join(holdFolder, '3')).sort()).toEqual([QUESTION_FILE, TAB_FILE].sort());
       expect(readdirSync(join(holdFolder, OUTCOMES_FOLDER))).toEqual(['tab-1']);
@@ -819,7 +896,9 @@ describe('holding a ticket in a live session', () => {
       cpSync(join(FIXTURES, TOLD_THE_SCREEN, 'meeting-holds'), join(copied, MEETING_HOLDS_FOLDER), { recursive: true });
       const [held] = await readTicketHolds(copied, SESSION);
 
-      expect(Object.keys(told).sort()).toEqual([`${SESSION}/6/${QUESTION_FILE}`, `${SESSION}/6/${TAB_FILE}`, `${SESSION}/${OUTCOMES_FOLDER}/tab-1`].map((path) => `meeting-holds/${path}`));
+      expect(Object.keys(told).sort()).toEqual(
+        [`${SESSION}/6/${QUESTION_FILE}`, `${SESSION}/6/${TAB_FILE}`, `${SESSION}/${OUTCOMES_FOLDER}/tab-1`, `no-session/6/${TAB_FILE}`].map((path) => `meeting-holds/${path}`),
+      );
       expect({ ticket: held.ticket, agentId: held.agentId, question: held.question }).toEqual({ ticket: 6, agentId: 'tab-1', question: { at: 2, of: 3, code: 'Q6.2', options } });
       expect(((await readOutcomes(copied, SESSION, 'tab-1')) ?? '').split('\n').map(outcomeFrom)).toEqual([
         { kind: 'recorded', question: 'Q3.2' },

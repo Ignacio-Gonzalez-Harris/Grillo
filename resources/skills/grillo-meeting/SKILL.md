@@ -147,27 +147,30 @@ host's laptop and act for the same member, so to GitHub they are one login and t
 apart. Before you claim any ticket, hold it in this session, so two grilling agents never work the same ticket:
 
 1. **Hold it**, in the project folder. `<session id>` is the session file's name without `.md`, from the `session:`
-   message (`no-session` before one arrives); `<ticket number>` is the ticket's number:
+   message; `<ticket number>` is the ticket's number. The command makes two folders, the laptop hold
+   (`no-session/<ticket number>`, the one an own-time agent makes too) and the session hold:
 
    ```bash
-   mkdir -p .git/meeting-holds/<session id> && mkdir .git/meeting-holds/<session id>/<ticket number> && printf '%s' "$GRILLO_AGENT_ID" > .git/meeting-holds/<session id>/<ticket number>/tab
+   mkdir -p .git/meeting-holds/<session id> .git/meeting-holds/no-session && mkdir .git/meeting-holds/no-session/<ticket number> && { mkdir .git/meeting-holds/<session id>/<ticket number> || { rmdir .git/meeting-holds/no-session/<ticket number>; false; }; } && printf '%s' "$GRILLO_AGENT_ID" > .git/meeting-holds/no-session/<ticket number>/tab && printf '%s' "$GRILLO_AGENT_ID" > .git/meeting-holds/<session id>/<ticket number>/tab
    ```
 
-   Only one agent can make that folder, and it lives inside `.git`, so it is never committed. Made: the ticket is
-   yours in this session, and its `tab` file names your tab (Grillo starts you with `GRILLO_AGENT_ID`), so the host's
-   screen titles your tab after the ticket. `mkdir` says it exists: another grilling agent of this session holds the ticket; say so in
-   one line, write nothing on it, and take the next ticket on the frontier (or refuse the jump). The ticket at hand
-   is already held by you.
+   Only one agent can make the laptop hold, and both live inside `.git`, so they are never committed. Made: the
+   ticket is yours on this laptop, and the `tab` files name your tab (Grillo starts you with `GRILLO_AGENT_ID`), so
+   the host's screen titles your tab after the ticket. Either `mkdir` saying it exists means another grilling agent
+   on this laptop holds the ticket, in this session or in its own time (the command then leaves nothing behind); say
+   so in one line, write nothing on it, and take the next ticket on the frontier (or refuse the jump). The ticket at
+   hand is already held by you. Before a `session:` message arrives there is no session hold: hold and let go with
+   the commands of `grillo-wayfinder`, "Holding a ticket on this laptop", instead.
 2. **Claim it** (`grillo-wayfinder`, "Claiming a ticket"). Skip its first step, the hold of
    `grillo-wayfinder`, "Holding a ticket on this laptop": the hold above stands for it. Lost to another login: let
    go of the hold and take the next ticket.
 3. **Let go** when you leave the ticket or lose its claim:
 
    ```bash
-   rm -r .git/meeting-holds/<session id>/<ticket number>
+   rm -r .git/meeting-holds/<session id>/<ticket number> .git/meeting-holds/no-session/<ticket number>
    ```
 
-   When your tab stops first, Grillo lets go of its holds.
+   When your tab stops first, Grillo lets go of both holds.
 
 ## Telling the screen the question at hand
 

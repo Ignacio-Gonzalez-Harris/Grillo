@@ -1,12 +1,17 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative, sep } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentInfo } from '../../../shared/agents';
 import { MAX_ANSWER_OPTIONS, MAX_OPTION_LENGTH, MAX_REASON_LENGTH } from '../../../shared/session';
 import {
+  forgetLiveAgents,
   heldTicketsIn,
+  HOLD_MAKING_LIMIT_MS,
+  isProcessAlive,
   LEFT_FOLDER,
+  LIVE_AGENTS_FOLDER,
   MEETING_HOLDS_FOLDER,
   outcomeFrom,
   OUTCOMES_FOLDER,
@@ -14,8 +19,12 @@ import {
   readLeftTickets,
   readOutcomes,
   readTicketHolds,
+  recordingLiveAgents,
+  recordLiveAgents,
   releaseHoldsOf,
+  releaseLeftBehindHolds,
   releasingHoldsOfStoppedTabs,
+  releasingLeftBehindHoldsOfStartedTabs,
   TAB_FILE,
 } from './holds';
 
@@ -300,6 +309,95 @@ describe('reading what a meeting agent says happened', () => {
   });
 });
 
+describe('reading what an agent hands over only from plain files inside the project', () => {
+  const QUESTION = 'Q3.2\n2 of 3\nYes\n';
+  const OUTCOMES = 'recorded Q3.2\n';
+  const questionAt = (folder: string) => join(folder, MEETING_HOLDS_FOLDER, SESSION, '3', QUESTION_FILE);
+  const outcomesAt = (folder: string) => join(folder, MEETING_HOLDS_FOLDER, SESSION, OUTCOMES_FOLDER, 'tab-1');
+
+  /** What Grillo reads of the question of ticket 3, which tab-1 holds, and of tab-1's outcomes. */
+  async function readBoth(folder: string): Promise<{ question: unknown; outcomes: unknown }> {
+    const holds = await readTicketHolds(folder, SESSION);
+    expect(holds.map(({ ticket, agentId }) => [ticket, agentId])).toEqual([[3, 'tab-1']]);
+    return { question: holds[0].question, outcomes: await readOutcomes(folder, SESSION, 'tab-1') };
+  }
+
+  it('reads both from plain files', async () => {
+    const folder = projectWith({ '3': 'tab-1' });
+    writeFileSync(questionAt(folder), QUESTION);
+    mkdirSync(dirname(outcomesAt(folder)));
+    writeFileSync(outcomesAt(folder), OUTCOMES);
+
+    expect(await readBoth(folder)).toEqual({ question: { at: 2, of: 3, code: 'Q3.2', options: ['Yes'] }, outcomes: OUTCOMES });
+  });
+
+  /** Makes something other than a plain file at `path`, standing for a file holding `text`; or nothing where the system refuses. */
+  type NotAPlainFile = (folder: string, path: string, text: string) => void;
+  const NOT_PLAIN_FILES: [string, NotAPlainFile][] = [
+    [
+      'a link to a file outside the hold folders',
+      (folder, path, text) => {
+        const target = join(folder, `sample-target-${relative(folder, path).split(sep).join('-')}`);
+        writeFileSync(target, text);
+        try {
+          symlinkSync(target, path);
+        } catch {
+          // Windows lets only some accounts make a link to a file. Without one the path stays empty, which reads nothing either.
+        }
+      },
+    ],
+    // A named pipe, whose read would wait for a writer for good; Windows makes none in a folder.
+    ...(process.platform === 'win32' ? [] : [['a named pipe', (_folder: string, path: string) => execFileSync('mkfifo', [path])] as [string, NotAPlainFile]]),
+  ];
+
+  it.each(NOT_PLAIN_FILES)('counts %s where the question or outcomes file should be as nothing said, at once', async (_what, make) => {
+    const folder = projectWith({ '3': 'tab-1' });
+    mkdirSync(dirname(outcomesAt(folder)));
+    make(folder, questionAt(folder), QUESTION);
+    make(folder, outcomesAt(folder), OUTCOMES);
+
+    expect(await readBoth(folder)).toEqual({ question: undefined, outcomes: undefined });
+  });
+
+  it.each([
+    ['the holds folder', (folder: string) => join(folder, MEETING_HOLDS_FOLDER)],
+    ['the session folder', (folder: string) => join(folder, MEETING_HOLDS_FOLDER, SESSION)],
+    ['the ticket folder and the outcomes folder', (folder: string) => [dirname(questionAt(folder)), dirname(outcomesAt(folder))]],
+  ])('reads neither through %s linked to a folder outside the project', async (_what, linksAt) => {
+    const folder = projectWith({});
+    const outside = mkdtempSync(join(tmpdir(), 'grillo-holds-outside-'));
+    const links = [linksAt(folder)].flat();
+    try {
+      for (const link of links) {
+        // What the link leads to: the same layout, with both files written, rooted where the link points.
+        const target = join(outside, relative(join(folder, MEETING_HOLDS_FOLDER), link));
+        const throughLink = (path: string) => join(target, relative(link, path));
+        mkdirSync(target, { recursive: true });
+        if (questionAt(folder).startsWith(link + sep)) {
+          mkdirSync(dirname(throughLink(questionAt(folder))), { recursive: true });
+          writeFileSync(throughLink(join(dirname(questionAt(folder)), TAB_FILE)), 'tab-1');
+          writeFileSync(throughLink(questionAt(folder)), QUESTION);
+        }
+        if (outcomesAt(folder).startsWith(link + sep)) {
+          mkdirSync(dirname(throughLink(outcomesAt(folder))), { recursive: true });
+          writeFileSync(throughLink(outcomesAt(folder)), OUTCOMES);
+        }
+        mkdirSync(dirname(link), { recursive: true });
+        // A junction, which Windows lets any account make; elsewhere the type is ignored and a plain folder link is made.
+        symlinkSync(target, link, 'junction');
+      }
+      if (!existsSync(join(dirname(questionAt(folder)), TAB_FILE))) writeFileSync(join(dirname(questionAt(folder)), TAB_FILE), 'tab-1');
+      expect(existsSync(questionAt(folder)) && existsSync(outcomesAt(folder))).toBe(true);
+
+      expect(await readBoth(folder)).toEqual({ question: undefined, outcomes: undefined });
+    } finally {
+      // Not rmSync: some Node 24 versions refuse to remove a folder link with it.
+      for (const link of links) if (existsSync(link)) unlinkSync(link);
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('reading the tickets a session left with questions open', () => {
   it('reads each ticket folder under left/, lowest number first, and never a left mark as a hold', async () => {
     const folder = projectWith({ '4': 'tab-1' });
@@ -321,25 +419,25 @@ describe('reading the tickets a session left with questions open', () => {
   });
 });
 
+const OUTSIDE_A_SESSION = 'no-session';
+const LEFT_MARKS = 'left';
+
+/** Every folder under the holds folder, as `<session>/<entry>[/<entry>]`, sorted. */
+function heldFolders(folder: string): string[] {
+  const root = join(folder, MEETING_HOLDS_FOLDER);
+  return readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => relative(root, join(entry.parentPath, entry.name)).split(sep).join('/'))
+    .sort();
+}
+
+function holdIn(folder: string, session: string, entry: string, tab: string | null): void {
+  const hold = join(folder, MEETING_HOLDS_FOLDER, session, entry);
+  mkdirSync(hold, { recursive: true });
+  if (tab !== null) writeFileSync(join(hold, TAB_FILE), tab);
+}
+
 describe('letting go of the holds of a tab that stopped', () => {
-  const OUTSIDE_A_SESSION = 'no-session';
-  const LEFT_MARKS = 'left';
-
-  /** Every folder under the holds folder, as `<session>/<entry>[/<entry>]`, sorted. */
-  function heldFolders(folder: string): string[] {
-    const root = join(folder, MEETING_HOLDS_FOLDER);
-    return readdirSync(root, { recursive: true, withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => relative(root, join(entry.parentPath, entry.name)).split(sep).join('/'))
-      .sort();
-  }
-
-  function holdIn(folder: string, session: string, entry: string, tab: string | null): void {
-    const hold = join(folder, MEETING_HOLDS_FOLDER, session, entry);
-    mkdirSync(hold, { recursive: true });
-    if (tab !== null) writeFileSync(join(hold, TAB_FILE), tab);
-  }
-
   it('lets go of every ticket the tab held, in a session or outside one, and nothing any other tab holds', () => {
     const folder = projectWith({ '3': 'tab-1\n', '8': 'tab-2', '12': null, notes: 'tab-1' });
     holdIn(folder, OUTSIDE_A_SESSION, '5', 'tab-1');
@@ -394,6 +492,326 @@ describe('letting go of the holds of a tab that stopped', () => {
     writeFileSync(join(folder, MEETING_HOLDS_FOLDER), 'tab-1');
 
     expect(releaseHoldsOf(folder, 'tab-1')).toEqual([]);
+  });
+});
+
+describe('clearing the holds left behind when an agent starts', () => {
+  /** A moment past the one-minute limit from now: every hold made in the test is then older than making one takes. */
+  const later = () => Date.now() + HOLD_MAKING_LIMIT_MS + 1_000;
+
+  it('lets go of the holds of agents not on the list, in a session and outside one, and keeps those of listed agents', () => {
+    const folder = projectWith({ '3': 'tab-gone\n', '8': 'tab-1', notes: 'tab-gone' });
+    holdIn(folder, OUTSIDE_A_SESSION, '5', 'tab-gone');
+    holdIn(folder, OUTSIDE_A_SESSION, '6', 'tab-2');
+    holdIn(folder, SESSION, `${LEFT_MARKS}/3`, null);
+    mkdirSync(join(folder, MEETING_HOLDS_FOLDER, SESSION, OUTCOMES_FOLDER));
+    writeFileSync(join(folder, MEETING_HOLDS_FOLDER, SESSION, OUTCOMES_FOLDER, 'tab-gone'), 'recorded Q3.1\n');
+
+    const released = releaseLeftBehindHolds(folder, ['tab-1', 'tab-2']);
+
+    expect(released.sort((a, b) => a.ticket - b.ticket)).toEqual([
+      { session: SESSION, ticket: 3 },
+      { session: OUTSIDE_A_SESSION, ticket: 5 },
+    ]);
+    expect(heldFolders(folder)).toEqual([
+      SESSION,
+      `${SESSION}/8`,
+      `${SESSION}/left`,
+      `${SESSION}/left/3`,
+      `${SESSION}/notes`,
+      `${SESSION}/outcomes`,
+      OUTSIDE_A_SESSION,
+      `${OUTSIDE_A_SESSION}/6`,
+    ]);
+  });
+
+  it('keeps a hold being made, with no tab file yet or an empty one, for a minute, then lets go of it', () => {
+    const folder = projectWith({ '3': null, '4': '' });
+
+    expect(releaseLeftBehindHolds(folder, ['tab-1'])).toEqual([]);
+    expect(heldFolders(folder)).toEqual([SESSION, `${SESSION}/3`, `${SESSION}/4`]);
+
+    expect(releaseLeftBehindHolds(folder, ['tab-1'], { now: later() }).sort((a, b) => a.ticket - b.ticket)).toEqual([
+      { session: SESSION, ticket: 3 },
+      { session: SESSION, ticket: 4 },
+    ]);
+    expect(heldFolders(folder)).toEqual([SESSION]);
+  });
+
+  it('lets go of a hold with an empty or blank tab file, as an agent run by hand outside Grillo writes, and frees its ticket', () => {
+    const folder = projectWith({ '3': '', '4': '  \n', '8': 'tab-1' });
+    holdIn(folder, OUTSIDE_A_SESSION, '5', '');
+
+    releaseLeftBehindHolds(folder, ['tab-1'], { now: later() });
+
+    expect(heldFolders(folder)).toEqual([SESSION, `${SESSION}/8`, OUTSIDE_A_SESSION]);
+    expect(heldTicketsIn(folder, SESSION)).toEqual([8]);
+  });
+
+  it('lets go of every hold that names a tab when no agent is listed, and never throws in a project with no holds or the wrong shape', () => {
+    const folder = projectWith({ '3': 'tab-1', '8': 'tab-2' });
+    expect(releaseLeftBehindHolds(folder, [])).toHaveLength(2);
+    expect(heldFolders(folder)).toEqual([SESSION]);
+
+    const empty = projectWith({});
+    expect(releaseLeftBehindHolds(join(empty, 'no-such-folder'), [])).toEqual([]);
+    mkdirSync(join(empty, '.git'));
+    writeFileSync(join(empty, MEETING_HOLDS_FOLDER), 'tab-1');
+    expect(releaseLeftBehindHolds(empty, [])).toEqual([]);
+  });
+
+  const agent = (id: string, folder: string): AgentInfo => ({ id, kind: 'grilling', title: 'Grilling · Own time', folder, waiting: false });
+
+  describe('beside another Grillo on the same laptop', () => {
+    // Made-up process ids: this Grillo is 1111, another one 4242.
+    const OWN = 1111;
+    const OTHER = 4242;
+    const recordAt = (folder: string, pid: number) => join(folder, MEETING_HOLDS_FOLDER, LIVE_AGENTS_FOLDER, String(pid));
+
+    it('keeps the holds of agents another running Grillo lists, and never reads its own record or anything but tab ids', () => {
+      const folder = projectWith({ '3': 'tab-a', '4': 'tab-own-record', '5': '../tab-a', '8': 'tab-1' });
+      recordLiveAgents(folder, OTHER, ['tab-a']);
+      writeFileSync(recordAt(folder, OTHER), 'tab-a\n../tab-a\n\n', { flag: 'a' });
+      recordLiveAgents(folder, OWN, ['tab-own-record']);
+
+      const released = releaseLeftBehindHolds(folder, ['tab-1'], { pid: OWN, isAlive: (pid) => pid === OTHER || pid === OWN });
+
+      expect(released.map(({ ticket }) => ticket).sort((a, b) => a - b)).toEqual([4, 5]);
+      expect(heldTicketsIn(folder, SESSION)).toEqual([3, 8]);
+    });
+
+    it("lets go of the holds a Grillo that no longer runs recorded, and removes its record", () => {
+      const folder = projectWith({ '3': 'tab-a' });
+      recordLiveAgents(folder, OTHER, ['tab-a']);
+
+      expect(releaseLeftBehindHolds(folder, [], { pid: OWN, isAlive: () => false })).toEqual([{ session: SESSION, ticket: 3 }]);
+      expect(existsSync(recordAt(folder, OTHER))).toBe(false);
+    });
+
+    it('tells a running process from a finished one by asking the system', () => {
+      const folder = projectWith({ '3': 'tab-running', '4': 'tab-finished' });
+      const finished = spawnSync(process.execPath, ['--version']).pid;
+      // This test's own process stands for the other Grillo that still runs.
+      recordLiveAgents(folder, process.pid, ['tab-running']);
+      recordLiveAgents(folder, finished, ['tab-finished']);
+
+      expect(releaseLeftBehindHolds(folder, [], { pid: OWN })).toEqual([{ session: SESSION, ticket: 4 }]);
+      expect(isProcessAlive(process.pid)).toBe(true);
+      expect(isProcessAlive(finished)).toBe(false);
+    });
+
+    it("keeps this Grillo's record in step with the agents it lists in each project folder, and removes it once none runs there", () => {
+      const garden = projectWith({});
+      const shed = mkdtempSync(join(tmpdir(), 'grillo-holds-shed-'));
+      const notAProject = mkdtempSync(join(tmpdir(), 'grillo-holds-plain-'));
+      try {
+        mkdirSync(join(garden, '.git'));
+        mkdirSync(join(shed, '.git'));
+        const listChanged = recordingLiveAgents(OWN, vi.fn());
+        const read = (folder: string) => readFileSync(recordAt(folder, OWN), 'utf8');
+
+        listChanged([agent('tab-1', garden), agent('tab-2', shed), agent('tab-3', garden), agent('tab-4', notAProject)]);
+        expect([read(garden), read(shed)]).toEqual(['tab-1\ntab-3\n', 'tab-2\n']);
+        // A folder that is no git project gets no `.git` folder made for the record.
+        expect(readdirSync(notAProject)).toEqual([]);
+
+        listChanged([agent('tab-1', garden)]);
+        expect([read(garden), existsSync(recordAt(shed, OWN))]).toEqual(['tab-1\n', false]);
+
+        listChanged([]);
+        expect(existsSync(recordAt(garden, OWN))).toBe(false);
+      } finally {
+        rmSync(shed, { recursive: true, force: true });
+        rmSync(notAProject, { recursive: true, force: true });
+      }
+    });
+
+    it('reports a record it cannot write, and never writes through a link to a folder outside the project', () => {
+      const folder = projectWith({});
+      const outside = mkdtempSync(join(tmpdir(), 'grillo-holds-outside-'));
+      const link = join(folder, MEETING_HOLDS_FOLDER, LIVE_AGENTS_FOLDER);
+      try {
+        mkdirSync(dirname(link), { recursive: true });
+        // A junction, which Windows lets any account make; elsewhere the type is ignored and a plain folder link is made.
+        symlinkSync(outside, link, 'junction');
+        const warn = vi.fn();
+
+        recordingLiveAgents(OWN, warn)([agent('tab-1', folder)]);
+
+        expect(readdirSync(outside)).toEqual([]);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not record its live agents'));
+      } finally {
+        // Not rmSync: some Node 24 versions refuse to remove a folder link with it.
+        if (existsSync(link)) unlinkSync(link);
+        rmSync(outside, { recursive: true, force: true });
+      }
+    });
+
+    it('keeps the old record when putting the new one in its place is refused, leaves no half-written one, and says why', () => {
+      const folder = projectWith({});
+      mkdirSync(join(folder, '.git'));
+      recordLiveAgents(folder, OWN, ['tab-1']);
+      const refused = () => {
+        throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+      };
+
+      expect(() => recordLiveAgents(folder, OWN, ['tab-1', 'tab-2'], refused)).toThrow('EPERM');
+      expect(readdirSync(dirname(recordAt(folder, OWN)))).toEqual([String(OWN)]);
+      expect(readFileSync(recordAt(folder, OWN), 'utf8')).toBe('tab-1\n');
+
+      // A new record left half made by a crash is no obstacle: it is made afresh, then takes the old one's place.
+      writeFileSync(`${recordAt(folder, OWN)}.new`, 'tab-');
+      recordLiveAgents(folder, OWN, ['tab-1', 'tab-2']);
+      expect(readdirSync(dirname(recordAt(folder, OWN)))).toEqual([String(OWN)]);
+      expect(readFileSync(recordAt(folder, OWN), 'utf8')).toBe('tab-1\ntab-2\n');
+    });
+
+    it('tries a record it could not write again at the next list change', () => {
+      const folder = projectWith({});
+      // A folder where the record goes: the new record cannot take its place.
+      mkdirSync(recordAt(folder, OWN), { recursive: true });
+      const warn = vi.fn();
+      const listChanged = recordingLiveAgents(OWN, warn);
+
+      listChanged([agent('tab-1', folder)]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      rmSync(recordAt(folder, OWN), { recursive: true });
+      listChanged([agent('tab-1', folder)]);
+
+      expect(readFileSync(recordAt(folder, OWN), 'utf8')).toBe('tab-1\n');
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads and removes only plain files as records: a folder in a dead process id place is left alone, and the clearing goes on', () => {
+      const folder = projectWith({ '3': 'tab-gone' });
+      mkdirSync(join(recordAt(folder, OTHER), 'inside'), { recursive: true });
+
+      expect(releaseLeftBehindHolds(folder, [], { pid: OWN, isAlive: () => false })).toEqual([{ session: SESSION, ticket: 3 }]);
+      expect(existsSync(join(recordAt(folder, OTHER), 'inside'))).toBe(true);
+    });
+  });
+
+  describe('when a link stands at .git or at the holds folder', () => {
+    /** Runs `check` with `linkAt` in the project made a junction to `target`, and takes the link away after. */
+    function withLink(linkAt: string, target: string, check: () => void): void {
+      mkdirSync(dirname(linkAt), { recursive: true });
+      // A junction, which Windows lets any account make; elsewhere the type is ignored and a plain folder link is made.
+      symlinkSync(target, linkAt, 'junction');
+      try {
+        check();
+      } finally {
+        // Not rmSync: some Node 24 versions refuse to remove a folder link with it.
+        unlinkSync(linkAt);
+      }
+    }
+
+    it('clears nothing through a holds folder that links outside the project, and records nothing there', () => {
+      const folder = projectWith({});
+      const outside = mkdtempSync(join(tmpdir(), 'grillo-holds-outside-'));
+      try {
+        mkdirSync(join(outside, 'photos', '2019'), { recursive: true });
+        writeFileSync(join(outside, 'photos', '2019', 'keep.txt'), 'made-up');
+        mkdirSync(join(outside, OUTSIDE_A_SESSION, '5'), { recursive: true });
+        writeFileSync(join(outside, OUTSIDE_A_SESSION, '5', TAB_FILE), 'tab-gone');
+
+        withLink(join(folder, MEETING_HOLDS_FOLDER), outside, () => {
+          expect(releaseLeftBehindHolds(folder, [], { now: later() })).toEqual([]);
+          expect(() => recordLiveAgents(folder, 1111, ['tab-1'])).toThrow();
+          forgetLiveAgents(folder, 1111);
+        });
+
+        expect(readdirSync(outside).sort()).toEqual([OUTSIDE_A_SESSION, 'photos']);
+        expect(existsSync(join(outside, 'photos', '2019', 'keep.txt'))).toBe(true);
+        expect(existsSync(join(outside, OUTSIDE_A_SESSION, '5', TAB_FILE))).toBe(true);
+      } finally {
+        rmSync(outside, { recursive: true, force: true });
+      }
+    });
+
+    it('clears nothing in a project whose .git is a link, where no Grillo records its agents', () => {
+      const folder = mkdtempSync(join(tmpdir(), 'grillo-holds-linked-git-'));
+      const realGit = mkdtempSync(join(tmpdir(), 'grillo-holds-real-git-'));
+      try {
+        mkdirSync(join(realGit, 'meeting-holds', OUTSIDE_A_SESSION, '5'), { recursive: true });
+        writeFileSync(join(realGit, 'meeting-holds', OUTSIDE_A_SESSION, '5', TAB_FILE), 'tab-b');
+
+        withLink(join(folder, '.git'), realGit, () => {
+          recordLiveAgents(folder, 4242, ['tab-b']);
+          expect(releaseLeftBehindHolds(folder, [], { pid: 1111, isAlive: () => true })).toEqual([]);
+        });
+
+        expect(readdirSync(join(realGit, 'meeting-holds'))).toEqual([OUTSIDE_A_SESSION]);
+        expect(existsSync(join(realGit, 'meeting-holds', OUTSIDE_A_SESSION, '5', TAB_FILE))).toBe(true);
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+        rmSync(realGit, { recursive: true, force: true });
+      }
+    });
+  });
+
+  it('clears only folders shaped like the holds Grillo makes: a session or no-session folder, then a ticket number', () => {
+    const folder = projectWith({ '3': 'tab-gone' });
+    for (const stranger of ['photos/2019', 'live-agents/7', 'not-a-session/5', '2026-10-30/5']) {
+      mkdirSync(join(folder, MEETING_HOLDS_FOLDER, stranger), { recursive: true });
+      writeFileSync(join(folder, MEETING_HOLDS_FOLDER, stranger, TAB_FILE), 'tab-gone');
+    }
+
+    expect(releaseLeftBehindHolds(folder, [], { now: later() })).toEqual([{ session: SESSION, ticket: 3 }]);
+    expect(heldFolders(folder)).toEqual(['2026-10-30', SESSION, '2026-10-30/5', 'live-agents', 'live-agents/7', 'not-a-session', 'not-a-session/5', 'photos', 'photos/2019']);
+  });
+
+  it('clears once the project folder of each agent that starts, before it works, with every listed agent kept', () => {
+    const release = vi.fn<(folder: string, listed: readonly string[]) => void>();
+    const listChanged = releasingLeftBehindHoldsOfStartedTabs(release, vi.fn());
+    const stopped: AgentInfo = { ...agent('tab-0', '/made-up/garden'), state: 'stopped', exitCode: 1 };
+
+    listChanged([stopped]);
+    listChanged([stopped, agent('tab-1', '/made-up/garden')]);
+    listChanged([stopped, agent('tab-1', '/made-up/garden'), agent('tab-2', '/made-up/shed'), agent('tab-3', '/made-up/shed')]);
+    listChanged([stopped, agent('tab-1', '/made-up/garden'), agent('tab-2', '/made-up/shed'), agent('tab-3', '/made-up/shed')]);
+
+    expect(release.mock.calls).toEqual([
+      ['/made-up/garden', ['tab-0', 'tab-1']],
+      ['/made-up/shed', ['tab-0', 'tab-1', 'tab-2', 'tab-3']],
+    ]);
+  });
+
+  it('clears again when a stopped agent is started again', () => {
+    const release = vi.fn<(folder: string, listed: readonly string[]) => void>();
+    const listChanged = releasingLeftBehindHoldsOfStartedTabs(release, vi.fn());
+    const working = agent('tab-1', '/made-up/garden');
+
+    listChanged([working]);
+    listChanged([{ ...working, state: 'stopped', exitCode: 1 }]);
+    listChanged([{ ...working, state: 'working' }]);
+
+    expect(release.mock.calls).toEqual([
+      ['/made-up/garden', ['tab-1']],
+      ['/made-up/garden', ['tab-1']],
+    ]);
+  });
+
+  it('reports a clearing that fails and still clears the other project folders', () => {
+    const warn = vi.fn();
+    const release = vi.fn((folder: string) => {
+      if (folder === '/made-up/garden') throw new Error('made-up disk failure');
+    });
+    const listChanged = releasingLeftBehindHoldsOfStartedTabs(release, warn);
+
+    expect(() => listChanged([agent('tab-1', '/made-up/garden'), agent('tab-2', '/made-up/shed')])).not.toThrow();
+
+    expect(release.mock.calls.map(([folder]) => folder)).toEqual(['/made-up/garden', '/made-up/shed']);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('made-up disk failure'));
+  });
+
+  it('frees the ticket an agent held when Grillo crashed for the agent that starts next, and keeps the new agent own hold', async () => {
+    // Grillo crashed while tab-gone held ticket 3; after a restart only tab-new is listed, and it holds ticket 8.
+    const folder = projectWith({ '3': 'tab-gone', '8': 'tab-new' });
+    const listChanged = releasingLeftBehindHoldsOfStartedTabs((projectFolder, listed) => releaseLeftBehindHolds(projectFolder, listed), vi.fn());
+
+    listChanged([agent('tab-new', folder)]);
+
+    expect((await readTicketHolds(folder, SESSION)).map(({ ticket, agentId }) => [ticket, agentId])).toEqual([[8, 'tab-new']]);
   });
 });
 

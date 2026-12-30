@@ -1,0 +1,1 @@
+Ticket holds a crash or a hand-run agent left behind clear themselves when the next agent starts, a meeting agent and an own-time agent can no longer hold one ticket at once, and Grillo reads an agent's hand-over files only when they are plain files.
