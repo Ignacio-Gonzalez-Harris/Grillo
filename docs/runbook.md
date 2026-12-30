@@ -1493,7 +1493,12 @@ The meeting screen arrives with its own story. What already works underneath it:
   a Mac. Its size and SHA-256 checksum are checked; a damaged or cut-short file is downloaded again.
 - Model updates follow the one Updates choice (see Updates): Off makes no check at all, not even a network call; Auto
   downloads a newer model by itself, at every start of Grillo and when the Settings page opens; Ask offers it on the
-  Settings page and waits. Choosing Off while a model update downloads lets that download finish. An older
+  Settings page and waits. Choosing Off while a model update downloads lets that download finish. While an update
+  downloads, the model already on the laptop keeps working: Record is ready at once, and the new file
+  (`ggml-base.en.bin.part` meanwhile) replaces it only once it has fully arrived and its checksum matches; a failed or
+  damaged update leaves the old model as it was. When the old file cannot be replaced because something holds it open
+  (Windows), the checked file waits beside it as `ggml-base.en.bin.ready` and replaces it at the next start of Grillo,
+  before the model is used; until then the old model stays in use and the update is not downloaded again. An older
   `speechModelUpdates` value in the app data folder's `settings.json` stays there and is no longer read.
 - Developers: the real-transcription smoke test (`*.model.test.ts`) joins `npm test` only on a machine where that
   model file exists; delete the file to leave it out again.

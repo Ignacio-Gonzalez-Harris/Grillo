@@ -41,9 +41,13 @@ describe('transcription feature over IPC', () => {
     const fake = createFakeIpc();
     const settings = createSettings(join(appData, SETTINGS_FILE_NAME));
     if (choice) settings.set(UPDATES_CHOICE_SETTING, choice);
-    const network = { offline: false };
+    const network = { offline: false, stalled: false };
     const download = vi.fn(async (url: string, destinationPath: string, onBytes: (receivedBytes: number) => void) => {
       if (network.offline) throw new Error('made-up lost connection');
+      if (network.stalled) {
+        writeFileSync(destinationPath, FILES[url].subarray(0, 1));
+        return new Promise<void>(() => undefined);
+      }
       writeFileSync(destinationPath, FILES[url]);
       onBytes(FILES[url].length);
     });
@@ -93,6 +97,18 @@ describe('transcription feature over IPC', () => {
     await feature.start();
 
     expect(modelOnDisk()).toEqual(expected);
+  });
+
+  it('prepares the model at once, with the file it has, while an update downloads at start', async () => {
+    const { grillo, feature, download, network } = connect('auto');
+    await grillo.invoke('transcription:ensure-model', undefined);
+    network.stalled = true;
+
+    void feature.start();
+    await vi.waitFor(() => expect(download).toHaveBeenCalledWith(PUBLISHED.url, expect.any(String), expect.any(Function)));
+
+    await expect(grillo.invoke('transcription:ensure-model', undefined)).resolves.toBeUndefined();
+    expect(modelOnDisk()).toEqual(MODEL_BYTES);
   });
 
   it('leaves the first download alone when Grillo starts with Auto and no model yet', async () => {
