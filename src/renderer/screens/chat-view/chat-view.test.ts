@@ -615,6 +615,12 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     ['two questions', { questions: [...QUESTION_INPUT.questions, { ...SAMPLE_DAYS, multiSelect: false }] }, { 'Which colour?': 'Red', 'Which sample days?': 'Only on weekdays' }],
     ['one several-pick question', { questions: [{ ...SAMPLE_DAYS, multiSelect: true }] }, { 'Which sample days?': 'Only on weekdays' }],
   ])('ends every question of a prompt of %s with "Something else", whose own field is sent as that question\'s answer', async (_prompt, input, answers) => {
+    // Under the real stylesheets, so a field the view hides is hidden on screen too.
+    for (const sheet of [GLASS_CSS, CHAT_VIEW_CSS]) {
+      const style = document.createElement('style');
+      style.textContent = readFileSync(sheet, 'utf8');
+      document.head.append(style);
+    }
     const view = await app();
     const { process } = await view.startAgent('research', 'Sample topic');
     process.emit(questionLine(OTHER_QUESTION_ID, input));
@@ -622,7 +628,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     const groups = [...view.chat().querySelectorAll<HTMLElement>('.msgs .options')];
     const optionIn = (group: HTMLElement, name: string) =>
       [...group.querySelectorAll<HTMLButtonElement>('button')].find((button) => withoutNumber(button.textContent ?? '').startsWith(name)) as HTMLButtonElement;
-    const ownFields = () => [...view.chat().querySelectorAll<HTMLElement>('.msgs .own-answer')].filter((field) => !field.hidden);
+    const ownFields = () => [...view.chat().querySelectorAll<HTMLElement>('.msgs .own-answer')].filter((field) => getComputedStyle(field).display !== 'none');
 
     const lastOptions = groups.map((group) => withoutNumber([...group.querySelectorAll('button')].at(-1)?.textContent ?? ''));
     const fieldsBefore = ownFields().length;
