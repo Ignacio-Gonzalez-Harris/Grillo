@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261230-004459-39e9",
+  "issue": 475,
+  "title": "People look-ups: one invitation with no inviter hides them all, and a name search stops at 500 people without saying so",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-30T00:44:59Z",
+  "finished_at": "2026-12-30T01:20:27Z",
+  "outcome": "merged",
+  "pr": 505,
+  "summary": "An invitation from a deleted GitHub account no longer hides every invitation: it is listed as 'a deleted GitHub account invited you' and its cards point to someone in the project; a name search in an organisation of more than 500 people says it looked through only the first 500.",
+  "agents": [
+    {
+      "name": "dev-475",
+      "model": "opus",
+      "tokens_total": 228604,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-475-r1",
+      "model": "opus",
+      "tokens_total": 132575,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-475-r2",
+      "model": "opus",
+      "tokens_total": 120173,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1210,
+    "review_seconds": 572,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}

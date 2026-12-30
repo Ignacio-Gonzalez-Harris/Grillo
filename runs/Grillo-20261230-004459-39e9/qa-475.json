@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261230-004459-39e9",
+  "issue": 475,
+  "title": "People look-ups: one invitation with no inviter hides them all, and a name search stops at 500 people without saying so",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 505,
+  "merged_at": "2026-12-30T01:20:20Z",
+  "merge_commit": "5c36b8c1ddf49f44d644880b1b5c4cf96f9c8d86",
+  "seam": "src/main/store/github/repo/",
+  "story": "Before, one invitation whose sender had deleted their GitHub account made GitHub's whole invitation list unreadable, so the Projects page showed none. Now every invitation is listed; that one reads 'a deleted GitHub account invited you', can be joined or declined, and both the box before declining and the card for a dead invitation point to someone in the project instead of the deleted sender. Typing a name in the people field (step 2 of New project and Invite a teammate on the People page) now says when Grillo looked through only the first 500 people of an organisation, where before it just said nobody matched.",
+  "checks": [
+    {
+      "key": "project-creation/name-search-cut-short",
+      "criterion": "A search in an organisation of more than 500 people whose match sits past person 500 says it looked through only the first 500.",
+      "steps": "Start the app on the in-memory store with a made-up seed in which example-org has 600 made-up members named member-0-example to member-599-example (Member 0 to Member 599). Open Grillo, press New project, type the name 'People trial' and a short made-up idea, press Next. In 'Invite a teammate' type member-550 and wait a moment.",
+      "expected": "The list under the field reads 'Nobody among the first 500 people of example-org matches “member-550”.' and ends with 'Someone else? Type their GitHub name in full.'"
+    },
+    {
+      "key": "project-creation/name-search-cut-short-with-match",
+      "criterion": "With matches in a cut-short search, a line under them says only the first 500 people were looked through.",
+      "steps": "Same set-up. In 'Invite a teammate' type member-55 and wait a moment, then press Enter.",
+      "expected": "Member 55 (member-55-example · in example-org) is listed, then 'Grillo looked through the first 500 people of example-org only.', then 'Someone else? Type their GitHub name in full.'. Enter adds Member 55 as 'Will be invited'."
+    },
+    {
+      "key": "project-creation/name-search-full",
+      "criterion": "A search that read every member keeps the old words.",
+      "steps": "Start the app on the in-memory store with its default made-up people. Press New project, fill in step 1, press Next, type zz-nobody in 'Invite a teammate' and wait.",
+      "expected": "'Nobody in example-org matches “zz-nobody”.' with no line about 500 people, then 'Someone else? Type their GitHub name in full.'"
+    },
+    {
+      "key": "projects/invitation-deleted-inviter",
+      "criterion": "An invitation with no inviter is listed beside the others, names a deleted GitHub account, and the box before declining it points to someone in the project.",
+      "steps": "Start the app on the in-memory store with a made-up seed holding two invitations: one from ben-example ('Kick-off notes') and one with inviter ghost and inviter name 'a deleted GitHub account' ('Old notes'). Open Grillo. On Projects press Decline on 'Old notes', read the box, then press 'Decline invitation'.",
+      "expected": "Both invitations are listed first, and 'Old notes' reads 'a deleted GitHub account invited you · <date>' with Decline and Join project. The box says 'You cannot bring it back yourself, and the person who sent it has deleted their GitHub account, but someone in Old notes can invite you again at any time.' After declining, only 'Kick-off notes' is left."
+    },
+    {
+      "key": "projects/invitation-deleted-inviter-gone",
+      "criterion": "A dead invitation from a deleted account tells the person to ask someone in the project, not the deleted sender.",
+      "steps": "Same seed as the check before. Make the 'Old notes' invitation stop working (for example, decline it through the store in the background) while the page still lists it, then press Join project on 'Old notes'.",
+      "expected": "One card: 'You could not join Old notes: this invitation no longer works.' and 'The person who sent it has deleted their GitHub account, so they cannot invite you again. Ask someone in Old notes to invite you instead. They need your GitHub name: …', with one button, 'Copy my GitHub name'. It never says 'Ask a deleted GitHub account'."
+    }
+  ],
+  "no_qa_reason": null
+}
