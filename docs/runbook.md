@@ -399,13 +399,16 @@ The first page once set-up is done, and the one shown whenever no project is ope
   answer, a card offers **Try again**.
 - **"Needs repair"** means Grillo cannot read the project (see Damaged records). Open is off, and **Copy details for a
   helper** copies the project's GitHub address and the reason, to send to whoever can repair it.
-- **"Set-up not finished"** means the grilling agent of a new project was refused, for example because Claude Code was
-  missing. **Finish set-up** starts that agent again and opens the project, also after closing Grillo and even if the
-  project's folder never opened. When it is refused again, the page shows the steps done before, the failed one and its
-  way out. Once the agent has started, the row is an ordinary one.
+- **"Set-up not finished"** means a new project was made on GitHub but its set-up stopped before the grilling agent
+  started: the agent was refused (for example because Claude Code was missing), or a later step stopped (saving your
+  role, an invite, the idea or an added file, say with no internet). **Finish set-up** runs only the steps left, in
+  order (it never invites anyone twice or saves the idea twice), then starts the agent and opens the project, also after
+  closing Grillo and even if the project's folder never opened. When a step stops again, the page shows the steps done
+  before, the failed one and its way out. Once the agent has started, the row is an ordinary one.
   If the project has a map by now, the row still says "Set-up not finished", because drawing the page does not look for
   a map; pressing **Finish set-up** once opens its Home, and the row is an ordinary one from then on. The refusals are kept in the app data folder's `settings.json` under
-  `unstartedGrillingAgents`.
+  `unstartedGrillingAgents`, with the steps left and the texts they need (your idea, the added files' text, your role
+  and subjects, the people still to invite) as plain text on this laptop only.
 - **"Draft"** is a new project whose steps were closed with **Keep as draft**: "Not created yet: you closed the steps
   before the end. Only you can see it · kept on this laptop · last changed 3 days ago", after the projects. Several drafts
   are several rows. **Continue** opens the steps where they were left, with every answer; what GitHub said is never
@@ -540,8 +543,10 @@ opened with a project, this screen just starts the steps.
     with Claude Code; then press **Finish set-up** on the project's row on the Projects page (the way back from Settings
     starts the agent too). A link opens the project without questions.
   - **Anything else,** such as no internet: **Try again** carries on from that step, and a finished step never runs
-    twice. While nothing is created yet, a link leads to changing where the project is kept. Close goes to Projects; an
-    idea that was not saved yet is lost then.
+    twice. While nothing is created yet, a link leads to changing where the project is kept, and Close goes to Projects,
+    where an idea that was not saved yet is lost. Once the project is on GitHub, the steps left are kept on this laptop
+    and the page says so: Close (or quitting Grillo) leaves the project on Projects as "Set-up not finished", and
+    **Finish set-up** there carries on.
   - **GitHub refused to create the repository** (an organisation that lets no member create one, or a name against
     its rules): nothing was made. The page gives GitHub's reason, and the link to change where the project is kept.
   - **"Grillo could not finish creating the project on GitHub":** the repository was made, or GitHub never answered. The
@@ -550,6 +555,10 @@ opened with a project, this screen just starts the steps.
   - **"There is now a project with this name on GitHub":** GitHub never answered the try, and the name exists now.
     Grillo cannot tell whether that project is its own or a colleague's, so it leaves it alone. **Choose another name**,
     or look at it on GitHub and, if it is yours, connect it with "Use a project that already exists on GitHub…".
+- **Invited people are named** by their real name on GitHub in the steps and their messages, by their GitHub name only
+  when GitHub knows no real name. Neither the review nor the steps promise an email. Home's first line after creating
+  says they find the project on their Projects page in Grillo, as an invitation or with **Find my projects** (GitHub
+  adds a member of the organisation straight away, with no invitation).
 - **A repository that already holds a Grillo project** is not connected twice: its row on "Where it is kept" offers
   "Open it" instead. There is no separate page after the last button any more: whatever stops a project on GitHub
   shows on its row when it is picked. **Connect and start checks the project once more** before anything is added: if

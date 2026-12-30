@@ -7,6 +7,7 @@ import type { ProjectId } from '../../../main/store/types';
 import { actionRow, button, errorCard, pageTitle, plainButton, stepList, type Content, type StepState } from '../../theme/components';
 import { asSentence } from '../../../shared/store';
 import { copyButton } from '../../theme/copy-button';
+import { nameOf } from '../people/words';
 import { listed, type Creation, type CreationStep, type RepositoryChoice, type StepFailure } from './create';
 import { el, plainReason, type PageWords } from './view';
 
@@ -64,7 +65,7 @@ export function creatingWords({ creation, projectName }: Pick<CreatingSubject, '
   if (failed === undefined) {
     const notInvited = creation.notInvited();
     if (done === total && notInvited.length > 0) {
-      return { title: `${projectName} is created`, lead: `Everything else is done, but GitHub did not invite ${listed(notInvited)}.`, header: 'Created' };
+      return { title: `${projectName} is created`, lead: `Everything else is done, but GitHub did not invite ${listed(notInvited.map(nameOf))}.`, header: 'Created' };
     }
     return {
       title: `Creating ${projectName}`,
@@ -153,7 +154,10 @@ function explain({ creation, repository }: CreatingSubject,step: CreationStep, f
   const cause = failure.refused ? `${asSentence(failure.message)} Sort that out, then try again.` : 'Check that this laptop is online, then try again.';
   if (onlyAgentLeft(creation)) return { happened, advice: [cause, ...withoutQuestions], recovery: tryAgain };
   const at = creation.steps.indexOf(step) + 1;
-  const carriesOn = ` Grillo carries on from step ${at}. Keep this page open until then: what is not saved yet is only here.`;
+  const later = creation.setUpKept()
+    ? 'If you close this page, the project waits on the Projects page: press “Finish set-up” beside it to carry on.'
+    : 'Keep this page open until then: what is not saved yet is only here.';
+  const carriesOn = ` Grillo carries on from step ${at}. ${later}`;
   const elsewhere = project === null && !halfMade ?[' You can also ', wayOn('change where the project is kept', actions.changePlace), '.'] : [];
   return { happened, advice: [cause, carriesOn, ...elsewhere], recovery: tryAgain };
 }

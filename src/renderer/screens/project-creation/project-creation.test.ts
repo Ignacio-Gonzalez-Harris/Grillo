@@ -155,7 +155,7 @@ describe('project creation: a new repository', () => {
     expect(texts(root.querySelectorAll('.step-list > li'))).toEqual([
       'Project created on GitHubDone',
       'Your role and subjects savedDone',
-      'ben-example invitedDone',
+      'Ben Example invitedDone',
       'Your idea savedDone',
       'The agent that writes the questions has startedDone',
     ]);
@@ -217,16 +217,16 @@ describe('project creation: a new repository', () => {
     await until(() => buttonNamed(root, 'Open the project') !== undefined, 'the creation to finish');
 
     const invites = [...root.querySelectorAll('.step-list > li')][2];
-    expect(text(invites.querySelector('.fill'))).toBe('ben-example invited');
+    expect(text(invites.querySelector('.fill'))).toBe('Ben Example invited');
     expect(text(invites.querySelector('.badge'))).toBe('Partly done');
-    expect(text(invites.querySelector('.detail'))).toBe('Not invited: ada-example (ada-example is already a member of example-org/sample-project-1).');
+    expect(text(invites.querySelector('.detail'))).toBe('Not invited: Ada Example (ada-example is already a member of example-org/sample-project-1).');
     expect((await store.listMembers('example-org/sample-project-1')).map((member) => member.login)).toEqual(['ada-example', 'ben-example']);
     expect((await store.listSources('example-org/sample-project-1')).map((source) => source.code)).toEqual(['S1']);
     expect(starts[0]).toMatchObject({ firstMessage: '/grillo-wayfinder .grillo/sources/S1.md' });
     expect(buttonNamed(root, 'Try again')).toBeUndefined();
 
     expect(text(root.querySelector('.page-title h3'))).toBe('Sample project 1 is created');
-    expect(text(root.querySelector('.page-title .sub'))).toBe('Everything else is done, but GitHub did not invite ada-example.');
+    expect(text(root.querySelector('.page-title .sub'))).toBe('Everything else is done, but GitHub did not invite Ada Example.');
     expect(wizardHeader()).toMatchObject({ step: 'New project · Created', onClose: expect.any(Function) as unknown });
     expect(texts(root.querySelectorAll('.btn.primary'))).toEqual(['Open the project']);
     expect(navigate).not.toHaveBeenCalled();
@@ -1646,11 +1646,11 @@ describe('project creation: the review of a new project', () => {
 
   it.each([
     [[], 'Grillo creates the project on GitHub. Nobody is invited yet.', 'Nobody yet'],
-    [['ben-example'], 'Grillo creates the project on GitHub and invites Ben Example (ben-example). GitHub sends them an email.', 'Ben Example (ben-example)'],
+    [['ben-example'], 'Grillo creates the project on GitHub and invites Ben Example (ben-example).', 'Ben Example (ben-example)'],
     [
       // raj-example has no real name on GitHub: the GitHub name stands alone.
       ['ben-example', 'carla-example', 'raj-example'],
-      'Grillo creates the project on GitHub and invites Ben Example (ben-example), Carla Example (carla-example) and raj-example. GitHub sends each of them an email.',
+      'Grillo creates the project on GitHub and invites Ben Example (ben-example), Carla Example (carla-example) and raj-example.',
       'Ben Example (ben-example), Carla Example (carla-example) and raj-example',
     ],
   ])('says what Create project will do and who is invited by name, %j, and creates nothing before it is pressed', async (invites, first, names) => {
