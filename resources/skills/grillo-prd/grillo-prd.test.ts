@@ -331,6 +331,12 @@ describe('telling the screen how far the writing is', () => {
 
     expect([...tell.matchAll(/<[a-z]+>/g)].map(([placeholder]) => placeholder)).toEqual(['<n>', '<step>', '<place>']);
     expect(sectionOf(skill, TELLING)).not.toContain("'\\''");
+    // Every other place that tells the screen the sections step gives the section's place too, never its name.
+    const tellingSentences = skill.replace(/\s+/g, ' ').split(/(?<=\.) /).filter((sentence) => sentence.includes('`writing-sections`'));
+    expect(tellingSentences.filter((sentence) => /section's name|section name/.test(sentence))).toEqual([]);
+    expect(sectionOf(skill, 'Writing a version').replace(/\s+/g, ' ')).toContain(
+      `[tell the screen]${LINK} \`writing-sections\` and the section's place in the structure (\`1\` for the first), never its name`,
+    );
     for (const place of names.map((_name, index) => index + 1)) {
       const filled = telling(tell, 3, 'writing-sections', place);
 

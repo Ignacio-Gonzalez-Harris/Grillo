@@ -188,8 +188,9 @@ heading with nothing decided under it.
    answers do not say. A source file's `recorded-by` line (`[//]: # (grillo:recorded-by: …)`) and the empty line
    after it say who saved it, not what was said: they are never part of its words, in the notes or the appendix.
 5. **Write the sections** (stage 2), one structure section at a time, in the structure's order, from that section's
-   notes and the latest version (if any) only. Before each section, tell the screen `writing-sections` and the
-   section's name. Each decision becomes one or more statements, in plain words a
+   notes and the latest version (if any) only. Before each section,
+   [tell the screen](#telling-the-screen-how-far-you-are) `writing-sections` and the section's place in the
+   structure (`1` for the first), never its name. Each decision becomes one or more statements, in plain words a
    newcomer follows, each ending with the codes of the answers it rests on and their sources. What the discussions,
    transcripts or sources add that no answer settled becomes a statement only when the section needs it to read
    whole, and then with `[no source]`. A section with no decision is never written (step 3 made sure there is none).
