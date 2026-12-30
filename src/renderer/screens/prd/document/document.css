@@ -6,13 +6,7 @@
 .prd-view .prd-document { grid-template-columns: var(--size-side-column) minmax(0, 1fr); }
 
 /* ---------- Contents ---------- */
-/*
- * The window grows with the page and the whole document scrolls, so the window body's `overflow: auto` never scrolls
- * but still holds a sticky column in place. On the PRD page it lets the column stick to the window instead; the
- * window still clips its rounded corners (`clip` makes no scroll box).
- */
-.window-body:has(.prd-view .prd-contents) { overflow: visible; }
-.window:has(.prd-view .prd-contents) { overflow: clip; }
+/* It sticks to the window as the whole document scrolls (the shell makes no scroll box around the page). */
 .prd-view .prd-contents { display: grid; align-content: start; align-self: start; gap: var(--space-2); position: sticky; top: var(--space-4); max-height: calc(100vh - var(--space-6)); overflow-y: auto; }
 .prd-view .prd-contents ol, .prd-view .prd-contents ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-0); }
 .prd-view .prd-contents .prd-contents-more { padding-top: var(--space-2); border-top: var(--border-width) solid var(--color-divider); }

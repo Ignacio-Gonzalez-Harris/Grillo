@@ -467,6 +467,19 @@ describe('app shell', () => {
     expect([frame.paddingTop, frame.paddingRight, frame.paddingBottom, frame.paddingLeft].map(pixels)).toEqual([0, 0, 0, 0]);
     expect(pixels(panel.borderTopLeftRadius)).toBe(0);
   });
+
+  it('makes no scroll box around the page, so a column a page makes sticky stays in view while the window scrolls', () => {
+    useRealStylesheets();
+    const root = start(registry(), fakeGrillo().grillo);
+    // An unset overflow reads as an empty string here; it means the initial value, `visible`.
+    const overflow = (selector: string) => getComputedStyle(root.querySelector(selector) as HTMLElement).overflow || 'visible';
+    const prdPageStyles = readFileSync(resolve(__dirname, '../screens/prd/document/document.css'), 'utf8');
+
+    // `visible` and `clip` are the two values that make no scroll box; the window clips without one.
+    expect(overflow('.window')).toBe('clip');
+    expect(overflow('main.window-body')).toBe('visible');
+    expect(prdPageStyles).not.toMatch(/\.window(-body)?\b[^{]*\{[^}]*overflow/);
+  });
 });
 
 describe('app shell: a save that became a pull request', () => {

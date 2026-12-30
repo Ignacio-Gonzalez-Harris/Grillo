@@ -112,6 +112,9 @@ and the screen below it.
   with the logo and "Grillo", anywhere but on its buttons) to move the window, and double-click it to maximise or
   restore. The system window buttons sit inside that header: minimise, maximise and close at the top right on Windows (hover over maximise
   for the snap layouts), the red, yellow and green buttons at the top left on Mac. Drag any window edge to resize.
+- **A long page scrolls the whole window**, header and rows included. A side column a page keeps in view stays at
+  the top of the window while the rest scrolls past it, on every page: the question list beside the answers when you
+  answer a ticket on your own (Own-time answering, below), and the Contents column of the PRD page.
 - **Windows fallback.** The panels are frosted glass. Where the blur is unavailable, or the system asks for less
   transparency (on Windows: Settings, Personalisation, Colours, Transparency effects off), they turn nearly opaque so
   text stays readable. To see it at any time, turn on "Solid panels" on the Settings page.
