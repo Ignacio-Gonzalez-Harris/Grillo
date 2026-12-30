@@ -12,6 +12,7 @@ import {
   readLeftTickets,
   readOutcomes,
   readTicketHolds,
+  recordingLiveAgents,
   releaseHoldsOf,
   releaseLeftBehindHolds,
   releasingHoldsOfStoppedTabs,
@@ -73,7 +74,11 @@ export function register({ ipc, settings }: FeatureContext): void {
   const releaseStoppedTab = releasingStoppedTab({ letGo: releaseHoldsOf, session: () => host.state(), release: releaseTickets });
   observeAgentList(releasingHoldsOfStoppedTabs(releaseStoppedTab, console.warn));
   // A hold whose agent is gone without Grillo seeing it stop (Grillo crashed, or the agent ran outside Grillo) would
-  // keep its ticket from every agent for good: an agent starting in that project folder clears it first.
+  // keep its ticket from every agent for good: an agent starting in that project folder clears it first. Each Grillo
+  // on the laptop records the agents it lists beside the holds, so the clearing never takes another live Grillo's.
+  const recordLiveAgents = recordingLiveAgents(process.pid, console.warn);
+  observeAgentList(recordLiveAgents);
+  app.on('will-quit', () => recordLiveAgents([]));
   observeAgentList(releasingLeftBehindHoldsOfStartedTabs((folder, listed) => releaseLeftBehindHolds(folder, listed), console.warn));
   // Before the agents feature's will-quit stops the tabs, while their hold folders still say what they hold.
   app.on(

@@ -12,9 +12,9 @@
  * by hand outside Grillo held it) is cleared once another agent starts in that project folder.
  */
 import type { Dirent, Stats } from 'node:fs';
-import { constants, lstatSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { constants, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { lstat, open, readdir, readFile, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { isRunning, type AgentId, type AgentInfo } from '../../../shared/agents';
 import { type AgentOutcome, MAX_ANSWER_OPTIONS, MAX_OPTION_LENGTH, MAX_REASON_LENGTH } from '../../../shared/session';
 import { parseQuestionCode } from '../../store/github/issues/bodies';
@@ -52,6 +52,14 @@ const MAX_OUTCOMES_BYTES = 256 * 1024;
 const READ_WITHOUT_WAITING = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0);
 /** How long a hold may stand without naming its tab before it counts as left behind: making one takes far less. */
 export const HOLD_MAKING_LIMIT_MS = 60_000;
+/**
+ * The folder beside the holds with one record per running Grillo process, named by its process id, listing the agents
+ * it runs in this project folder: a second Grillo on the laptop has agents of its own, which this one never lists.
+ */
+export const LIVE_AGENTS_FOLDER = 'live-agents';
+const PROCESS_ID = /^[1-9]\d*$/;
+/** How large a record of live agents may be, in bytes: room for far more tabs than anyone opens. */
+const MAX_LIVE_AGENTS_BYTES = 64 * 1024;
 const LINE_BREAK = /\r\n|\n|\r/;
 /** What would break a line or drive a terminal: control characters (escape codes among them), line and paragraph separators. */
 const BREAKS_A_LINE = /[\p{Cc}\p{Zl}\p{Zp}]/gu;
@@ -344,8 +352,8 @@ function changedAt(folder: string): number | undefined {
 }
 
 /**
- * Whether a hold was left behind: its tab file names an agent not on the list, or names none (missing, empty, or no
- * file) and the hold has stood so for longer than making one takes.
+ * Whether a hold was left behind: its tab file names an agent no live Grillo lists, or names none (missing, empty, or
+ * no file) and the hold has stood so for longer than making one takes.
  */
 function isLeftBehind(hold: TicketFolder, listed: ReadonlySet<AgentId>, now: number): boolean {
   if (hold.tab) return !listed.has(hold.tab);
@@ -353,15 +361,102 @@ function isLeftBehind(hold: TicketFolder, listed: ReadonlySet<AgentId>, now: num
   return changed !== undefined && now - changed > HOLD_MAKING_LIMIT_MS;
 }
 
+/** Whether the process with this id runs: one this user may not signal runs too. */
+export function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as { code?: unknown } | null)?.code === 'EPERM';
+  }
+}
+
+/** The record of the agents one Grillo process lists in the project folder, named by its process id. */
+function liveAgentsRecordOf(projectFolder: string, pid: number): string {
+  return join(projectFolder, MEETING_HOLDS_FOLDER, LIVE_AGENTS_FOLDER, String(pid));
+}
+
 /**
- * Lets go of every hold in the project folder, in every session folder and outside a session, that no agent on the
- * list can let go of: its tab file names an agent that is not listed (Grillo crashed while that agent held the
- * ticket), or names none, an empty one written by an agent run by hand outside Grillo included, for longer than
- * `HOLD_MAKING_LIMIT_MS` (a hold being made names its tab a moment later). Holds of listed agents, the session's marks
+ * Writes this Grillo process's record of the agents it lists in the project folder, one id a line, so a sweep run by
+ * another Grillo on this laptop (a second launch, a developer's copy beside the installed app) keeps their holds.
+ */
+export function recordLiveAgents(projectFolder: string, pid: number, ids: readonly AgentId[]): void {
+  const record = liveAgentsRecordOf(projectFolder, pid);
+  const folders = [join(projectFolder, '.git'), join(projectFolder, MEETING_HOLDS_FOLDER), dirname(record)];
+  // Never makes a `.git` folder, and never writes through a link that could lead outside the project.
+  if (!isRealFolder(folders[0])) return;
+  mkdirSync(dirname(record), { recursive: true });
+  if (!folders.every(isRealFolder)) throw new Error(`a link stands where Grillo keeps its record of live agents in ${projectFolder}`);
+  // A link in the record's place is taken away, never written through; the new record is made afresh.
+  rmSync(record, { force: true });
+  writeFileSync(record, ids.map((id) => `${id}\n`).join(''), { flag: 'wx' });
+}
+
+function isRealFolder(path: string): boolean {
+  try {
+    return lstatSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** Removes this Grillo process's record from the project folder: it lists no agent there any more. */
+export function forgetLiveAgents(projectFolder: string, pid: number): void {
+  rmSync(liveAgentsRecordOf(projectFolder, pid), { force: true });
+}
+
+/** The tab ids a record lists, when it is a plain file: anything that is no tab id is left out. */
+function idsInRecord(record: string): AgentId[] {
+  try {
+    const found = lstatSync(record);
+    if (!found.isFile() || found.size > MAX_LIVE_AGENTS_BYTES) return [];
+    return readFileSync(record, 'utf8')
+      .split(LINE_BREAK)
+      .filter((line) => TAB_ID.test(line));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The agents the other Grillo processes that still run list in the project folder. The record of a process that no
+ * longer runs (it crashed or was killed) protects nothing and is removed.
+ */
+function agentsOfOtherLiveGrillos(projectFolder: string, ownPid: number, isAlive: (pid: number) => boolean): AgentId[] {
+  const folder = join(projectFolder, MEETING_HOLDS_FOLDER, LIVE_AGENTS_FOLDER);
+  let names: string[];
+  try {
+    names = readdirSync(folder);
+  } catch {
+    return [];
+  }
+  return names.flatMap((name) => {
+    const pid = Number(name);
+    if (!PROCESS_ID.test(name) || !Number.isSafeInteger(pid) || pid === ownPid) return [];
+    if (isAlive(pid)) return idsInRecord(join(folder, name));
+    rmSync(join(folder, name), { force: true });
+    return [];
+  });
+}
+
+/** Who else may own a hold: this process's id, and how to tell whether another process still runs. */
+export interface LeftBehindOptions {
+  now?: number;
+  pid?: number;
+  isAlive?: (pid: number) => boolean;
+}
+
+/**
+ * Lets go of every hold in the project folder, in every session folder and outside a session, that no live Grillo on
+ * this laptop can let go of: its tab file names an agent that neither this Grillo lists (`listed`) nor another Grillo
+ * that still runs lists in its record (`recordLiveAgents`) — Grillo crashed while that agent held the ticket — or
+ * names none, an empty one written by an agent run by hand outside Grillo included, for longer than
+ * `HOLD_MAKING_LIMIT_MS` (a hold being made names its tab a moment later). Holds of live agents, the session's marks
  * of tickets left with questions open and the outcomes files stay. Synchronous, like `releaseHoldsOf`.
  */
-export function releaseLeftBehindHolds(projectFolder: string, listed: readonly AgentId[], now: number = Date.now()): ReleasedHold[] {
-  const known = new Set(listed);
+export function releaseLeftBehindHolds(projectFolder: string, listed: readonly AgentId[], options: LeftBehindOptions = {}): ReleasedHold[] {
+  const { now = Date.now(), pid = process.pid, isAlive = isProcessAlive } = options;
+  const known = new Set([...listed, ...agentsOfOtherLiveGrillos(projectFolder, pid, isAlive)]);
   const root = join(projectFolder, MEETING_HOLDS_FOLDER);
   const released: ReleasedHold[] = [];
   for (const session of foldersIn(root)) {
@@ -396,6 +491,39 @@ export function releasingLeftBehindHoldsOfStartedTabs(
       }
     }
     running = new Set(list.filter(isRunning).map((agent) => agent.id));
+  };
+}
+
+/**
+ * Watches the agent list and keeps this Grillo process's record of live agents (`recordLiveAgents`) in step with it in
+ * each project folder its listed agents run in: rewritten when the agents there change, removed once none is listed
+ * there (an empty list, as Grillo quits, removes them all). A record that cannot be written is reported, never thrown
+ * into the agent runtime that announced the list.
+ */
+export function recordingLiveAgents(pid: number, warn: (message: string) => void): (list: readonly AgentInfo[]) => void {
+  let written = new Map<string, string>();
+  return (list) => {
+    const now = new Map<string, AgentId[]>();
+    for (const agent of list) now.set(agent.folder, [...(now.get(agent.folder) ?? []), agent.id]);
+    const kept = new Map<string, string>();
+    for (const [folder, ids] of now) {
+      const text = ids.join('\n');
+      try {
+        if (written.get(folder) !== text) recordLiveAgents(folder, pid, ids);
+        kept.set(folder, text);
+      } catch (error) {
+        warn(`Grillo could not record its live agents in ${folder}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    for (const folder of written.keys()) {
+      if (now.has(folder)) continue;
+      try {
+        forgetLiveAgents(folder, pid);
+      } catch (error) {
+        warn(`Grillo could not remove its record of live agents in ${folder}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    written = kept;
   };
 }
 

@@ -2038,8 +2038,12 @@ The screen that starts it arrives with the project creation story; until then a 
   merges or releases the ticket, or finds it is another login's (the answer, research, prototype and task agents
   too, at Done); Grillo removes it when the tab stops. A hold left behind is cleared on its own: when any agent
   starts in the project folder, Grillo first removes every hold, in a session or outside one, whose `tab` file names
-  an agent not on its agent list (Grillo crashed while that agent held the ticket) or names none (an agent run by hand
-  outside Grillo, or a hold that never got its `tab` file) for more than a minute. Nothing has to be deleted by hand.
+  an agent no running Grillo on this laptop lists (Grillo crashed while that agent held the ticket) or names none (an
+  agent run by hand outside Grillo, or a hold that never got its `tab` file) for more than a minute. Each running
+  Grillo keeps a record of the agents it lists in the project folder, `.git/meeting-holds/live-agents/<its process
+  id>`, so a second Grillo window never takes the first one's holds; the record of a Grillo that no longer runs counts
+  for nothing and is removed. Nothing has to be deleted by hand. A Grillo older than this version writes no record:
+  while one runs beside a newer one on the same project, the newer one may clear the older one's holds.
 - **The map-done rule:** after every ticket the agent closes or merges, it re-reads the map; with no open ticket and no
   fog left it says the map is done and starts `/grillo-prd` itself, in the same agent.
 - **Release 1 runs grilling agents only.** Research, prototype and task tickets are created, and you work them as

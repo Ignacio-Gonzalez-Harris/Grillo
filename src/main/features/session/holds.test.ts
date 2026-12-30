@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -8,7 +8,9 @@ import { MAX_ANSWER_OPTIONS, MAX_OPTION_LENGTH, MAX_REASON_LENGTH } from '../../
 import {
   heldTicketsIn,
   HOLD_MAKING_LIMIT_MS,
+  isProcessAlive,
   LEFT_FOLDER,
+  LIVE_AGENTS_FOLDER,
   MEETING_HOLDS_FOLDER,
   outcomeFrom,
   OUTCOMES_FOLDER,
@@ -16,6 +18,8 @@ import {
   readLeftTickets,
   readOutcomes,
   readTicketHolds,
+  recordingLiveAgents,
+  recordLiveAgents,
   releaseHoldsOf,
   releaseLeftBehindHolds,
   releasingHoldsOfStoppedTabs,
@@ -526,7 +530,7 @@ describe('clearing the holds left behind when an agent starts', () => {
     expect(releaseLeftBehindHolds(folder, ['tab-1'])).toEqual([]);
     expect(heldFolders(folder)).toEqual([SESSION, `${SESSION}/3`, `${SESSION}/4`]);
 
-    expect(releaseLeftBehindHolds(folder, ['tab-1'], later()).sort((a, b) => a.ticket - b.ticket)).toEqual([
+    expect(releaseLeftBehindHolds(folder, ['tab-1'], { now: later() }).sort((a, b) => a.ticket - b.ticket)).toEqual([
       { session: SESSION, ticket: 3 },
       { session: SESSION, ticket: 4 },
     ]);
@@ -537,7 +541,7 @@ describe('clearing the holds left behind when an agent starts', () => {
     const folder = projectWith({ '3': '', '4': '  \n', '8': 'tab-1' });
     holdIn(folder, OUTSIDE_A_SESSION, '5', '');
 
-    releaseLeftBehindHolds(folder, ['tab-1'], later());
+    releaseLeftBehindHolds(folder, ['tab-1'], { now: later() });
 
     expect(heldFolders(folder)).toEqual([SESSION, `${SESSION}/8`, OUTSIDE_A_SESSION]);
     expect(heldTicketsIn(folder, SESSION)).toEqual([8]);
@@ -556,6 +560,92 @@ describe('clearing the holds left behind when an agent starts', () => {
   });
 
   const agent = (id: string, folder: string): AgentInfo => ({ id, kind: 'grilling', title: 'Grilling · Own time', folder, waiting: false });
+
+  describe('beside another Grillo on the same laptop', () => {
+    // Made-up process ids: this Grillo is 1111, another one 4242.
+    const OWN = 1111;
+    const OTHER = 4242;
+    const recordAt = (folder: string, pid: number) => join(folder, MEETING_HOLDS_FOLDER, LIVE_AGENTS_FOLDER, String(pid));
+
+    it('keeps the holds of agents another running Grillo lists, and never reads its own record or anything but tab ids', () => {
+      const folder = projectWith({ '3': 'tab-a', '4': 'tab-own-record', '5': '../tab-a', '8': 'tab-1' });
+      recordLiveAgents(folder, OTHER, ['tab-a']);
+      writeFileSync(recordAt(folder, OTHER), 'tab-a\n../tab-a\n\n', { flag: 'a' });
+      recordLiveAgents(folder, OWN, ['tab-own-record']);
+
+      const released = releaseLeftBehindHolds(folder, ['tab-1'], { pid: OWN, isAlive: (pid) => pid === OTHER || pid === OWN });
+
+      expect(released.map(({ ticket }) => ticket).sort((a, b) => a - b)).toEqual([4, 5]);
+      expect(heldTicketsIn(folder, SESSION)).toEqual([3, 8]);
+    });
+
+    it("lets go of the holds a Grillo that no longer runs recorded, and removes its record", () => {
+      const folder = projectWith({ '3': 'tab-a' });
+      recordLiveAgents(folder, OTHER, ['tab-a']);
+
+      expect(releaseLeftBehindHolds(folder, [], { pid: OWN, isAlive: () => false })).toEqual([{ session: SESSION, ticket: 3 }]);
+      expect(existsSync(recordAt(folder, OTHER))).toBe(false);
+    });
+
+    it('tells a running process from a finished one by asking the system', () => {
+      const folder = projectWith({ '3': 'tab-running', '4': 'tab-finished' });
+      const finished = spawnSync(process.execPath, ['--version']).pid;
+      // This test's own process stands for the other Grillo that still runs.
+      recordLiveAgents(folder, process.pid, ['tab-running']);
+      recordLiveAgents(folder, finished, ['tab-finished']);
+
+      expect(releaseLeftBehindHolds(folder, [], { pid: OWN })).toEqual([{ session: SESSION, ticket: 4 }]);
+      expect(isProcessAlive(process.pid)).toBe(true);
+      expect(isProcessAlive(finished)).toBe(false);
+    });
+
+    it("keeps this Grillo's record in step with the agents it lists in each project folder, and removes it once none runs there", () => {
+      const garden = projectWith({});
+      const shed = mkdtempSync(join(tmpdir(), 'grillo-holds-shed-'));
+      const notAProject = mkdtempSync(join(tmpdir(), 'grillo-holds-plain-'));
+      try {
+        mkdirSync(join(garden, '.git'));
+        mkdirSync(join(shed, '.git'));
+        const listChanged = recordingLiveAgents(OWN, vi.fn());
+        const read = (folder: string) => readFileSync(recordAt(folder, OWN), 'utf8');
+
+        listChanged([agent('tab-1', garden), agent('tab-2', shed), agent('tab-3', garden), agent('tab-4', notAProject)]);
+        expect([read(garden), read(shed)]).toEqual(['tab-1\ntab-3\n', 'tab-2\n']);
+        // A folder that is no git project gets no `.git` folder made for the record.
+        expect(readdirSync(notAProject)).toEqual([]);
+
+        listChanged([agent('tab-1', garden)]);
+        expect([read(garden), existsSync(recordAt(shed, OWN))]).toEqual(['tab-1\n', false]);
+
+        listChanged([]);
+        expect(existsSync(recordAt(garden, OWN))).toBe(false);
+      } finally {
+        rmSync(shed, { recursive: true, force: true });
+        rmSync(notAProject, { recursive: true, force: true });
+      }
+    });
+
+    it('reports a record it cannot write, and never writes through a link to a folder outside the project', () => {
+      const folder = projectWith({});
+      const outside = mkdtempSync(join(tmpdir(), 'grillo-holds-outside-'));
+      const link = join(folder, MEETING_HOLDS_FOLDER, LIVE_AGENTS_FOLDER);
+      try {
+        mkdirSync(dirname(link), { recursive: true });
+        // A junction, which Windows lets any account make; elsewhere the type is ignored and a plain folder link is made.
+        symlinkSync(outside, link, 'junction');
+        const warn = vi.fn();
+
+        recordingLiveAgents(OWN, warn)([agent('tab-1', folder)]);
+
+        expect(readdirSync(outside)).toEqual([]);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not record its live agents'));
+      } finally {
+        // Not rmSync: some Node 24 versions refuse to remove a folder link with it.
+        if (existsSync(link)) unlinkSync(link);
+        rmSync(outside, { recursive: true, force: true });
+      }
+    });
+  });
 
   it('clears once the project folder of each agent that starts, before it works, with every listed agent kept', () => {
     const release = vi.fn<(folder: string, listed: readonly string[]) => void>();
