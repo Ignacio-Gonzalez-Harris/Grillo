@@ -1,12 +1,14 @@
 /**
  * Where the member opened Support from (issue #354): the page and the ticket Help handed over, told to the support agent
  * in its first message and shown on its page as "Opened from <page> · <ticket>". Kept per support agent for as long as
- * the app runs, so the agent's page shows it however it is opened later (its chip, "Back to Support"). No CSS here:
- * the skill's own test builds the first message with this module.
+ * the app runs, so the agent's page shows it however it is opened later (its chip, "Back to Support"). Opened again from
+ * another place, the agent's page shows that place, and the agent is told it in front of the member's next message
+ * (issue #494). No CSS here: the skill's own test builds the first message with this module.
  */
 import type { AgentId } from '../../../shared/agents';
 import type { Unsubscribe } from '../../../shared/ipc';
 import type { BackLink } from '../../app/screens';
+import type { MessageLead } from '../agent-tab/message-leads';
 
 export const SUPPORT_COMMAND = '/grillo-support';
 
@@ -62,9 +64,15 @@ export function placeFromHandOver(params: Readonly<Record<string, string>>): Sup
  * `Opened from page "Tickets", ticket #7`. One line, so a terminal agent gets it with one Enter. The ticket's title is
  * left to the agent, which reads the ticket fresh (`grillo-support`, "Greeting the member").
  */
-export function supportFirstMessage({ page, ticket }: Pick<SupportPlace, 'page' | 'ticket'>): string {
-  if (page === null) return SUPPORT_COMMAND;
-  return `${SUPPORT_COMMAND} Opened from page "${page}"${ticket === null ? '' : `, ticket #${ticket}`}`;
+export function supportFirstMessage(place: Pick<SupportPlace, 'page' | 'ticket'>): string {
+  const line = placeLine(place);
+  return line === null ? SUPPORT_COMMAND : `${SUPPORT_COMMAND} ${line}`;
+}
+
+/** Where the member is, as the support agent reads it: `Opened from page "Tickets", ticket #7`; null when no page is known. */
+export function placeLine({ page, ticket }: Pick<SupportPlace, 'page' | 'ticket'>): string | null {
+  if (page === null) return null;
+  return `Opened from page "${page}"${ticket === null ? '' : `, ticket #${ticket}`}`;
 }
 
 /** The line on the agent's page: "Opened from Tickets · “Who may cancel a booking?”"; null when no page is known. */
@@ -75,6 +83,10 @@ export function openedFromLine({ page, ticket, ticketTitle }: SupportPlace): str
 }
 
 const places = new Map<AgentId, SupportPlace>();
+/** The place line each agent was last told: in its first message, or in front of a message of the member's. */
+const told = new Map<AgentId, string>();
+/** The place line each agent is still to be told, in front of the member's next message (issue #494). */
+const due = new Map<AgentId, string>();
 const listeners = new Set<(agentId: AgentId) => void>();
 
 function tell(agentId: AgentId): void {
@@ -87,12 +99,48 @@ function tell(agentId: AgentId): void {
   });
 }
 
-/** Every support agent's place, as the Support screen recorded it when it started the agent. */
+/** Every support agent's place, as the Support screen recorded it when it started the agent or opened it again. */
 export const supportPlaces = {
   get: (agentId: AgentId): SupportPlace | undefined => places.get(agentId),
+  /** The place of an agent just started, which its first message told it. */
   set(agentId: AgentId, place: SupportPlace): void {
     places.set(agentId, place);
+    const line = placeLine(place);
+    if (line === null) told.delete(agentId);
+    else told.set(agentId, line);
+    due.delete(agentId);
     tell(agentId);
+  },
+  /**
+   * The member opened a running agent again from `place`: its page shows that place and leads back there, and a place
+   * the agent was not yet told is due in front of the member's next message, once per change of place. What the store
+   * said of the ticket is kept only for the same ticket. True when the page or the ticket changed.
+   */
+  moveTo(agentId: AgentId, place: SupportPlace): boolean {
+    const before = places.get(agentId) ?? NO_PLACE;
+    const moved = before.page !== place.page || before.ticket !== place.ticket;
+    places.set(agentId, { ...place, ticketTitle: moved ? null : before.ticketTitle, closed: before.closed });
+    const line = placeLine(place);
+    if (line === null || line === told.get(agentId)) due.delete(agentId);
+    else due.set(agentId, line);
+    tell(agentId);
+    return moved;
+  },
+  /**
+   * The place line due for this agent, taken at once so a message sent meanwhile never carries it again. A message that
+   * did not go gives it back, unless the member moved again meanwhile.
+   */
+  takeDue(agentId: AgentId): MessageLead | undefined {
+    const line = due.get(agentId);
+    if (line === undefined) return undefined;
+    due.delete(agentId);
+    return {
+      line,
+      settle(sent) {
+        if (sent) told.set(agentId, line);
+        else if (places.has(agentId) && !due.has(agentId)) due.set(agentId, line);
+      },
+    };
   },
   /** Adds what the store said, once it answers; nothing for an agent whose place was forgotten meanwhile. */
   learn(agentId: AgentId, facts: Pick<SupportPlace, 'ticketTitle' | 'closed'>): void {
@@ -101,14 +149,9 @@ export const supportPlaces = {
     places.set(agentId, { ...place, ...facts });
     tell(agentId);
   },
-  /** A reused support agent's page leads back to where the member came from this time; what the agent was told stays. */
-  leadBack(agentId: AgentId, back: BackLink | undefined): void {
-    const told: SupportPlace = { ...(places.get(agentId) ?? NO_PLACE) };
-    delete told.back;
-    places.set(agentId, back ? { ...told, back } : told);
-    tell(agentId);
-  },
   forget(agentId: AgentId): void {
+    told.delete(agentId);
+    due.delete(agentId);
     if (places.delete(agentId)) tell(agentId);
   },
   onChange(listener: (agentId: AgentId) => void): Unsubscribe {

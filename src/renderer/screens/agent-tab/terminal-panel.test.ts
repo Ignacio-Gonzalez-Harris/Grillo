@@ -21,6 +21,7 @@ import { HELP_DISMISSED_KEY, TEXT_SIZE_KEY } from '../../components/terminal/ter
 import { SEND_HINT, STOP_HINT } from '../../components/terminal/type-box';
 import { chatViewPanel } from '../chat-view/chat-panel';
 import { createAgentTabs, type AgentTabs } from './agent-tabs';
+import { leadMessages } from './message-leads';
 import { registerTabPanels } from './tab-panels';
 import { terminalPanels } from './terminal-panel';
 
@@ -355,6 +356,28 @@ describe('The message box under the terminal', () => {
     expect(composing.defaultPrevented).toBe(false);
     expect(app.box().value).toBe('Sample line');
     expect(typedSince(pty)).toEqual([]);
+  });
+
+  it('puts a line due for the agent in front of the next message only, as one message with one Enter', async () => {
+    let due = true;
+    const stop = leadMessages('support', () => (due ? ((due = false), { line: 'Opened from page "Sample page"', settle: () => undefined }) : undefined));
+    try {
+      const app = grilloOn();
+      const { pty } = await app.startAgent('support');
+      await quietWith(pty, PROMPT);
+      typedSince(pty);
+
+      app.box().value = 'Sample question?';
+      pressEnter(app.box());
+      await sent();
+      app.box().value = 'Sample second question?';
+      pressEnter(app.box());
+      await sent();
+
+      expect(typedSince(pty)).toEqual(['Opened from page "Sample page"\nSample question?', '\r', 'Sample second question?', '\r']);
+    } finally {
+      stop();
+    }
   });
 
   it('sends two messages one after the other, never one inside the other', async () => {

@@ -3127,6 +3127,30 @@ describe('the tickets screen: one action row per ticket', () => {
     expect(starts.map(({ firstMessage }) => firstMessage)).toEqual([`/grillo-answer ${tickets.mine.id.number}`, `/grillo-answer ${tickets.anyone.id.number}`]);
   });
 
+  it('opens no answering page over the page the member went to before "Answer in a form" went through', async () => {
+    const { store, project, grillo, content, open, ownTimeOpens, mapOpens } = await app();
+    const tickets = await ownList(store, project);
+    await open({ project, ticket: String(tickets.mine.id.number) });
+    const invoke = grillo.invoke;
+    let kept: (() => void) | undefined;
+    // Keeping the way on this laptop waits, as a slow disk does.
+    grillo.invoke = (async (channel: string, payload: unknown) => {
+      if (channel === 'settings:set' && (payload as { key: string }).key === 'answerWay') await new Promise<void>((done) => (kept = done));
+      return (invoke as (c: string, p: unknown) => Promise<unknown>)(channel, payload);
+    }) as GrilloApi['invoke'];
+
+    await chooseWay(content(), 'Answer in a form');
+    shell?.navigate('map', { project });
+    await settle();
+    kept?.();
+    await settle();
+
+    expect(kept).toBeDefined();
+    expect(await keptWay(grillo)).toBe('form');
+    expect(ownTimeOpens).toEqual([]);
+    expect(mapOpens).toEqual([{ project }]);
+  });
+
   it('a ticket my own interview agent answers reads "With your agent", says when it waits for me, and opens the interview', async () => {
     const { store, project, grillo, ptys, starts, content, open } = await app();
     const tickets = await ownList(store, project);

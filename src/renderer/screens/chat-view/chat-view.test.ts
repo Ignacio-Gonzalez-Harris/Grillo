@@ -40,6 +40,7 @@ import { PAUSED_REASON, RECORD_ANSWER, TYPE_ANSWER, WRITING_REASON } from '../me
 import { createSessionClient } from '../../../shared/session-ipc';
 import { SLICE_SECONDS } from '../../../shared/audio';
 import { BACK_TO_HEARD, HEARD_SO_FAR, notCorrected, notRecorded } from './heard-area';
+import { leadMessages } from '../agent-tab/message-leads';
 import { registerTabPanels } from '../agent-tab/tab-panels';
 import { terminalPanel } from '../agent-tab/terminal-panel';
 import { placeChatCard } from './chat-cards';
@@ -1289,6 +1290,26 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
 
     expect(view.messagesTo(process)).toEqual(['Heard in the meeting:\nWords 0.\nWords 1.\n\nSample question about the opening hours?']);
     expect(await view.session.heardForQuestion(id)).toEqual([]);
+  });
+
+  it("puts a line due for the agent in front of the member's next message only, as one chat message", async () => {
+    let due = true;
+    const stop = leadMessages('support', () => (due ? ((due = false), { line: 'Opened from page "Sample page"', settle: () => undefined }) : undefined));
+    try {
+      const view = await app();
+      const { process } = await view.startAgent('support', 'Support');
+
+      for (const words of ['Sample question?', 'Sample second question?']) {
+        view.box().value = words;
+        view.sendButton().click();
+        await flush();
+        endTurn(process);
+      }
+
+      expect(view.messagesTo(process)).toEqual(['Opened from page "Sample page"\nSample question?', 'Sample second question?']);
+    } finally {
+      stop();
+    }
   });
 
   it('gives the keyboard to "Or type the answer" when "Back to what was heard" finds nothing heard yet', async () => {

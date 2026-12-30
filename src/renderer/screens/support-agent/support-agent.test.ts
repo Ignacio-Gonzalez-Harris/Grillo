@@ -9,6 +9,7 @@ import { createGrilloApi } from '../../../preload/bridge';
 import type { ChatActionResult, ChatMessage } from '../../../shared/agent-chat';
 import { AGENT_KINDS, type AgentInfo, type AgentKind, type StartAgentRequest } from '../../../shared/agents';
 import { StoreError } from '../../../shared/store';
+import type { GrilloApi } from '../../../shared/ipc';
 import type { IdentityResult, LaptopReport } from '../../../shared/tools';
 import { registerScreens, type ScreenModule, type ShellContext } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
@@ -38,6 +39,7 @@ import {
   SUPPORT_COMMAND,
   SUPPORT_TITLE,
 } from './support-agent';
+import { supportPagePanel } from './support-page';
 import { supportPlaces } from './support-place';
 
 // Made-up projects, logins, tab names, pages and messages only.
@@ -128,6 +130,11 @@ async function app(options: AppOptions = {}) {
   ipc.handle('agents:send', (request) => {
     sent.push(request);
   });
+  const chatSent: Array<{ id: string; text: string }> = [];
+  ipc.handle('agent-chat:send', (request): ChatActionResult => {
+    chatSent.push(request);
+    return { ok: true };
+  });
   const restarts: string[] = [];
   ipc.handle('agents:restart', ({ id }) => {
     restarts.push(id);
@@ -187,6 +194,7 @@ async function app(options: AppOptions = {}) {
     starts,
     stops,
     sent,
+    chatSent,
     relays,
     visited,
     /** The runtime starts agents again, as after the member installs Claude Code. */
@@ -262,6 +270,14 @@ function pick(card: HTMLElement, title: string): void {
   (choice?.querySelector('input') as HTMLInputElement).click();
 }
 const messageBox = (card: HTMLElement) => card.querySelector('textarea') as HTMLTextAreaElement;
+/** The support agent's page panel for the first agent started, a chat agent, mounted as its agent page mounts it. */
+function supportPageOf(grillo: GrilloApi, shellContext: ShellContext): HTMLElement {
+  const agent: AgentInfo = { id: 'agent-1', kind: 'support', title: SUPPORT_TITLE, folder: folderOf(PROJECT), waiting: false, runtime: 'chat' };
+  const slot = document.createElement('div');
+  document.body.append(slot);
+  supportPagePanel().mount(slot, { agent, grillo, shell: shellContext, setInput: () => undefined });
+  return slot;
+}
 
 describe('support agent: registration', () => {
   it('registers as the Support screen through screen discovery', () => {
@@ -330,25 +346,38 @@ describe('support agent: reached through Help', () => {
     expect(agentTabLabels(root)[0]).toBe(SUPPORT_TITLE);
   });
 
-  it("leads a reused support agent's page back to the page the member came from this time, and keeps what the agent was told", async () => {
-    const { root, starts, visited } = await app();
-    shell?.navigate('tickets', { project: PROJECT, ticket: '7' });
-    await flush();
-    askAQuestion(root);
-    await flush();
-
+  it("shows a reused support agent's new place on its page, leads back there, and tells the agent once, in front of the member's next message", async () => {
+    const { root, grillo, context, starts, chatSent, visited } = await app();
     shell?.navigate('map', { project: PROJECT });
     await flush();
     askAQuestion(root);
     await flush();
+    const slot = supportPageOf(grillo, context());
 
-    expect(starts).toHaveLength(1);
+    for (let opening = 0; opening < 2; opening += 1) {
+      shell?.navigate('tickets', { project: PROJECT, ticket: '7' });
+      await flush();
+      askAQuestion(root);
+      await flush();
+    }
+    await press(slot, 'Explain the page I was on');
+    shell?.navigate('tickets', { project: PROJECT, ticket: '7' });
+    await flush();
+    askAQuestion(root);
+    await flush();
+    await press(slot, 'What should I do next?');
+
+    expect(starts.map(({ firstMessage }) => firstMessage)).toEqual([`${SUPPORT_COMMAND} Opened from page "map"`]);
+    expect(text(slot.querySelector('.chat-event'))).toBe('Opened from Tickets · ticket 7');
+    expect(chatSent).toEqual([
+      { id: 'agent-1', text: 'Opened from page "Tickets", ticket #7\nExplain the page I was on' },
+      { id: 'agent-1', text: 'What should I do next?' },
+    ]);
     const place = supportPlaces.get('agent-1');
-    expect(place).toMatchObject({ page: 'Tickets', ticket: 7 });
-    expect(place?.back?.label).toBe('← map');
+    expect(place?.back?.label).toBe('← Tickets');
     place?.back?.onClick();
     await flush();
-    expect(visited.at(-1)).toEqual({ screenId: 'map', params: { project: PROJECT } });
+    expect(visited.at(-1)).toEqual({ screenId: 'tickets', params: { project: PROJECT, ticket: '7' } });
   });
 
   it('opens the running support agent without reading the project folder, so a folder the store refuses does not stop it', async () => {

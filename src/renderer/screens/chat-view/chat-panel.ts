@@ -42,6 +42,7 @@ import { badge, button, iconButton, type BadgeTone, type Content } from '../../t
 import { copyButton } from '../../theme/copy-button';
 import { openMenu, popoverHost } from '../../theme/overlays';
 import { FAILED_HAPPENED, START_AGAIN, technicalDetails } from '../agent-tab/agent-tabs';
+import { sendLed } from '../agent-tab/message-leads';
 import { terminalPanel } from '../agent-tab/terminal-panel';
 import type { MountedPanel, TabPanel, TabPanelContext } from '../agent-tab/tab-panels';
 import { OWN_TIME_SCREEN } from '../own-time/agent-panel';
@@ -1323,7 +1324,8 @@ function mountChatView(
       ? await act(() => grillo.invoke('agent-chat:answer', { id: target.id, option: value }))
       : throughSession
         ? await sendThroughSession(value)
-        : await sendWithHeard(value);
+        : // A line another folder has due for the agent goes in front (`message-leads.ts`).
+          await sendLed(agent, value, sendWithHeard, (answer) => answer.ok);
     sending = false;
     drawBox();
     if (!result.ok) {
