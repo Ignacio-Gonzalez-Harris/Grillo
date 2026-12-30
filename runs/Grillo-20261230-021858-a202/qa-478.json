@@ -1,0 +1,13 @@
+{
+  "run_id": "Grillo-20261230-021858-a202",
+  "issue": 478,
+  "title": "Ticket store: never send more reads at once than GitHub allows, and read only the comments that can be on a ticket",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 508,
+  "merged_at": "2026-12-30T02:32:37Z",
+  "merge_commit": "1865622c7955121c6ecc1104b4b1d608beafc59f",
+  "seam": "src/main/store/github/issues/",
+  "story": "Opening the Tickets page or the answers of a big project no longer fires every GitHub read at once: Grillo now runs at most 8 at a time, so GitHub stops refusing the list on a project with many tickets. When the project lives in a repository that already had issues and comments before Grillo, reading the project's answers and waiting comments no longer downloads all those older comments; it starts from when the first ticket was made. A project with no tickets reads no comments at all. Nothing on screen changed.",
+  "checks": [],
+  "no_qa_reason": "No screen, command or output a person can drive changed: the limit and the narrower comment read only show up as fewer and smaller GitHub calls, which the store tests prove on the made-up GitHub."
+}

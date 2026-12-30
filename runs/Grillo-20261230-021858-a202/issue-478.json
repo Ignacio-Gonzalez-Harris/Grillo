@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261230-021858-a202",
+  "issue": 478,
+  "title": "Ticket store: never send more reads at once than GitHub allows, and read only the comments that can be on a ticket",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-30T02:18:58Z",
+  "finished_at": "2026-12-30T02:32:44Z",
+  "outcome": "merged",
+  "pr": 508,
+  "summary": "The ticket store runs at most 8 GitHub reads at once and reads comments only from when the project's first ticket was made, so a big project's Tickets page is no longer refused and older repository comments are not downloaded.",
+  "agents": [
+    {
+      "name": "dev-478",
+      "model": "opus",
+      "tokens_total": 166297,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-478-r1",
+      "model": "opus",
+      "tokens_total": 124046,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 432,
+    "review_seconds": 340,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}
