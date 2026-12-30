@@ -1,0 +1,20 @@
+{
+  "run_id": "Grillo-20261230-055038-8977",
+  "issue": 487,
+  "title": "The PRD writer scores each new PRD version itself (it cannot start grillo-score)",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 516,
+  "merged_at": "2026-12-30T06:12:47Z",
+  "merge_commit": "801cbb5e3c11cd063355483bf0221cf1d0e06b4b",
+  "seam": "resources/skills/grillo-prd/",
+  "story": "The PRD writer used to tell its agent to start /grillo-score after saving a version. The grader is locked against agents, so that step could never run and new versions were left without a score. Now the writer reads the grader's own instructions and does the scoring itself in the same agent, so each version saved on main gets its score file. Score again on the PRD page works as before.",
+  "checks": [
+    {
+      "key": "grillo-prd/version-scored-after-save",
+      "criterion": "A version the PRD writer saves on main gets its score file, written by the same agent, without the agent trying to start /grillo-score as a skill.",
+      "steps": "1. In a made-up test project whose map is done and whose main is not protected, let Grillo start the PRD writer (or type /grillo-prd in a grilling agent). 2. Wait until the agent reports the new version vN. 3. Watch the same agent tab carry on.",
+      "expected": "In the same tab the agent goes on to score vN and does not try to start /grillo-score. A commit 'chore(grillo): score PRD version vN' lands on main, and the PRD page's Score view shows a score for vN without anyone pressing Score again."
+    }
+  ],
+  "no_qa_reason": null
+}

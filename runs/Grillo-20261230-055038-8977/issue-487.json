@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261230-055038-8977",
+  "issue": 487,
+  "title": "The PRD writer scores each new PRD version itself (it cannot start grillo-score)",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-30T05:50:38Z",
+  "finished_at": "2026-12-30T06:12:55Z",
+  "outcome": "merged",
+  "pr": 516,
+  "summary": "The PRD writer no longer tries to start the locked /grillo-score: it reads the grader's instructions and scores each new version itself in the same agent, writing and committing .grillo/prd/v<n>.score.json.",
+  "agents": [
+    {
+      "name": "dev-487",
+      "model": "opus",
+      "tokens_total": 116854,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-487-r1",
+      "model": "opus",
+      "tokens_total": 122473,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-487-r2",
+      "model": "opus",
+      "tokens_total": 103185,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 576,
+    "review_seconds": 693,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}
