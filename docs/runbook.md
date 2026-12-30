@@ -40,7 +40,10 @@ and the screen below it.
     invited does not count until they join, and there is no pill when GitHub cannot be read.
   - **Refresh**, on the right, loads the open page again as it was first opened and reads the pills again. Text you
     typed on the page and did not save is gone, as when you leave the page. **Updated … ago** beside it says how long
-    ago the page was loaded; a window narrower than 760 pixels leaves it out.
+    ago the page was loaded; a window narrower than 760 pixels leaves it out. When the project's last reading failed it
+    says **Not updated: GitHub did not answer** (GitHub could not be reached, also while Home shows what this laptop saw
+    last) or **Not updated: Grillo could not read the project** (any other failure) instead, until a reading from GitHub
+    comes back; then it says "Updated just now" again.
 - **With no project open**, "← Projects" above the screen's title opens Projects; a screen that needs a project
   says "No project is open. Choose one under Projects …". In a project, press the project button in the header.
   Where this run-book says "the Map tab", "the Tickets tab" and "the PRD tab" it means the items of the navigation row.

@@ -536,6 +536,94 @@ describe('the navigation row: Refresh and Updated', () => {
     expect(updated(root)).toBe('Updated just now');
   });
 
+  const refusal = (kind: string) => () => ({ ok: false, error: { kind, message: 'made-up failure' } });
+  /** A reading of the project kept on this laptop, as Home keeps it, for when GitHub cannot be read. */
+  const keptReading = {
+    project: PROJECT_A,
+    at: '2026-12-01T10:00:00.000Z',
+    stage: 'not-sorted',
+    counts: { tickets: 1, settled: 0, withSomeone: 0, withYou: 1, free: 0, waitingOnAnother: 0, fog: 0, sources: 0 },
+    prd: null,
+  };
+  const withKeptReading: Handler = (payload) =>
+    (payload as { key: string }).key === LAST_READING_KEY ? keptReading : readingSettings(payload);
+
+  it.each<[string, Record<string, Handler>, string]>([
+    ['GitHub cannot be reached and nothing is kept', { 'store:listTickets': refusal('backend') }, 'Not updated: GitHub did not answer'],
+    [
+      'GitHub cannot be reached and the reading kept on this laptop is shown',
+      { 'store:listTickets': refusal('backend'), 'settings:get': withKeptReading },
+      'Not updated: GitHub did not answer',
+    ],
+    ['GitHub answers with a refusal', { 'store:listTickets': refusal('forbidden') }, 'Not updated: Grillo could not read the project'],
+    ['the read itself fails', { 'store:listTickets': () => Promise.reject(new Error('made-up failure')) }, 'Not updated: Grillo could not read the project'],
+  ])('never says Updated when the project was not read: %s', async (_case, overrides, words) => {
+    const root = start(registry(...everyPage()), fakeGrillo(overrides).grillo);
+
+    shell?.navigate('home', { project: PROJECT_A });
+    await flush();
+
+    expect(updated(root)).toBe(words);
+  });
+
+  it('says Updated just now again only once GitHub answers, then counts from that answer as before', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    const minute = 60_000;
+    let answering = false;
+    const listTickets: Handler = () => (answering ? stored([]) : refusal('backend')());
+    const root = start(registry(...everyPage()), fakeGrillo({ 'store:listTickets': listTickets }).grillo);
+    shell?.navigate('home', { project: PROJECT_A });
+    await flush();
+    vi.advanceTimersByTime(2 * minute);
+    expect(updated(root)).toBe('Not updated: GitHub did not answer');
+
+    refresh(root).click();
+    expect(updated(root)).toBe('Not updated: GitHub did not answer');
+    await flush();
+    expect(updated(root)).toBe('Not updated: GitHub did not answer');
+
+    answering = true;
+    refresh(root).click();
+    await flush();
+    expect(updated(root)).toBe('Updated just now');
+    vi.advanceTimersByTime(minute);
+    expect(updated(root)).toBe('Updated 1 min ago');
+
+    item(root, 'Map').click();
+    expect(updated(root)).toBe('Updated just now');
+    await flush();
+    vi.advanceTimersByTime(3 * minute);
+    expect(updated(root)).toBe('Updated 3 min ago');
+  });
+
+  it("never shows one project's refusal on another, nor a late refusal over a newer answer", async () => {
+    const waiting: Array<{ project: string; answer: (result: unknown) => void }> = [];
+    const listTickets: Handler = (payload) => new Promise((done) => waiting.push({ project: idOf(payload), answer: done }));
+    const root = start(registry(...everyPage()), fakeGrillo({ 'store:listTickets': listTickets }).grillo);
+    shell?.navigate('home', { project: PROJECT_A });
+    shell?.navigate('home', { project: PROJECT_B });
+    await flush();
+    const [first, second] = waiting;
+    expect(waiting.map(({ project }) => project)).toEqual([PROJECT_A, PROJECT_B]);
+
+    first.answer(refusal('backend')());
+    await flush();
+    expect(updated(root)).toBe('Updated just now');
+
+    second.answer(stored([]));
+    await flush();
+    item(root, 'Map').click();
+    await flush();
+    waiting[2].answer(stored([]));
+    await flush();
+    expect(updated(root)).toBe('Updated just now');
+
+    shell?.navigate('map', { project: PROJECT_A });
+    await flush();
+    expect(waiting.at(-1)?.project).toBe(PROJECT_A);
+    expect(updated(root)).toBe('Not updated: GitHub did not answer');
+  });
+
   it('stops the clock and stops following the meeting when the shell closes', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
     const fake = fakeGrillo();
