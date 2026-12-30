@@ -89,11 +89,17 @@ export function lastSortedWords({ sortedAt, sortedBy }: LastSorting, member: Mem
 }
 
 /**
- * The members who joined since the last sorting: in the members file now with at least one subject, and not among the
- * members the sorting recorded. A member who only changed their subjects since is not one of them.
+ * The members who joined since the last sorting: in the members file now with at least one subject, and either not
+ * among the members the sorting recorded or joined after it. A member invited before the sorting is in its members
+ * list, but their subjects count only from `joinedAt`, when they first saved their own role and subjects. A member who
+ * only changed their subjects since is not one of them.
  */
-export function joinedSince({ members: sortedFor }: LastSorting, members: readonly Member[]): Member[] {
-  return members.filter((member) => trimmed(member.domains).size > 0 && !sortedFor.some((login) => sameLogin(login, member.login)));
+export function joinedSince({ members: sortedFor, sortedAt }: LastSorting, members: readonly Member[]): Member[] {
+  const sorted = Date.parse(sortedAt);
+  const joinedAfter = ({ joinedAt }: Member): boolean => joinedAt !== null && Date.parse(joinedAt) > sorted;
+  return members.filter(
+    (member) => trimmed(member.domains).size > 0 && (joinedAfter(member) || !sortedFor.some((login) => sameLogin(login, member.login))),
+  );
 }
 
 /** Prototype state `sort-again`. */

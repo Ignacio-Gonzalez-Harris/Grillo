@@ -288,7 +288,7 @@ describe('the Map: where the project stands', () => {
     expect(lines(page(), 'Out of scope')).toEqual(outOfScope);
   });
 
-  it('each part of the legend opens Tickets with the matching filter', async () => {
+  it('each part of the legend opens Tickets with the matching filter, only open tickets for every part but Settled', async () => {
     const { store, project, clock, page, ticketsOpens, open } = await app();
     await everyKind(store, project, clock);
 
@@ -299,9 +299,9 @@ describe('the Map: where the project stands', () => {
 
     expect(ticketsOpens).toEqual([
       { project, settled: '1' },
-      { project, who: 'me,ben-example' },
-      { project, who: 'nobody' },
-      { project, who: 'nobody', waiting: '1' },
+      { project, who: 'me,ben-example', open: '1' },
+      { project, who: 'nobody', open: '1' },
+      { project, who: 'nobody', waiting: '1', open: '1' },
     ]);
   });
 
@@ -334,10 +334,10 @@ describe('the Map: where the project stands', () => {
     await click(card(page(), 'Who has what') as HTMLElement, 'See everyone on People');
 
     expect(ticketsOpens).toEqual([
-      { project, who: 'me' },
-      { project, who: 'ben-example' },
-      { project, who: 'nobody' },
-      { project, who: 'nobody', waiting: '1' },
+      { project, who: 'me', open: '1' },
+      { project, who: 'ben-example', open: '1' },
+      { project, who: 'nobody', open: '1' },
+      { project, who: 'nobody', waiting: '1', open: '1' },
     ]);
     expect(peopleOpens).toEqual([{ project }]);
   });

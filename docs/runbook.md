@@ -740,7 +740,8 @@ Its title row reads "Map" with two segments,
   another ticket) and the same parts in words under it. A ticket left out of scope or merged into another is not
   counted, so the four parts always add up to the total. Each part opens Tickets already filtered: settled unfolds the
   Settled group, "with someone" picks the people who hold them, "free" picks Nobody, and "waiting" picks Nobody and
-  the tickets that wait for another. Under it: the fog count and the rule "Grillo writes the PRD by itself when every ticket is settled and
+  the tickets that wait for another; all but settled show open tickets only, so Tickets lists exactly what the part
+  counted. Under it: the fog count and the rule "Grillo writes the PRD by itself when every ticket is settled and
   no fog is left".
 - **Settled, Fog and Out of scope** each show a count, one line saying what they hold, and a line of their own when
   empty. Settled shows the five newest lines, each with the day it was settled ("today", "3 days ago", the day itself
@@ -770,7 +771,7 @@ Its title row reads "Map" with two segments,
 - **Who has what:** one row per member (you marked "You", someone invited and not joined yet marked so) with their
   subjects, how many open tickets they have and how long the oldest has been with them ("· sent by you" when somebody
   else gave it to them), then "Nobody yet" with the free tickets and those waiting on another. Every count opens
-  Tickets filtered on that person, on Nobody, or on Nobody and waiting. An agent works under its owner's name, so it has no row.
+  Tickets filtered on that person, on Nobody, or on Nobody and waiting, open tickets only, as the row counts them. An agent works under its owner's name, so it has no row.
   With nothing open the card says "Nobody has a ticket right now: all 30 are settled."
 - **A banner only when the whole project needs saying:** every ticket settled with fog left ("… so the PRD is not
   written yet. For each topic under Fog, choose: make it a ticket so that someone can answer it, or leave it out of
@@ -829,7 +830,7 @@ says the interview agent has not built the map.
   greyed, grey placeholder rows, and "Loading the tickets…" on the right.
 - **When the first read fails**, one error card says "Grillo could not read the tickets of this project from GitHub."
   with what to check and one button, **Try again**; what GitHub said is folded under the technical details.
-- **When a later read fails** (an action took, then reading the list again failed; or a read every few seconds), the
+- **When a later read fails** (an action took, then reading the list again failed; or a read every 30 seconds), the
   list read before stays, readable and searchable, for as long as you stay on the page (nothing is stored). An error
   card above it says the list may be out of date and "It was last read today at 14:02.", with **Try again**. Until a
   read works, every control that would change something stays in its place, greyed, with "Needs a connection to
@@ -858,9 +859,10 @@ says the interview agent has not built the map.
   - Pressing it starts the sorting agent (`/grillo-tagging`) in the project folder, in a tab named "Sorting tickets by
     subject" (the same agent Home's button and the Map's button start). While it works the banner reads "Sorting the
     tickets by subject… 12 of 30 done." with **Watch it work**, which opens its tab. The count is the open tickets that
-    have a subject or are open to anyone, read again every five seconds; it is an estimate, not a figure the agent
-    reports. The list fills in and stays usable, and no button can start a second sorting. A sorting started on Home
-    or the Map shows here the same way.
+    have a subject or are open to anyone, read again every 30 seconds and once more when the agent stops (gentle on
+    GitHub's per-minute limit with 80 tickets); it is an estimate, not a figure the agent reports. The list fills in and
+    stays usable, and no button can start a second sorting. Each re-read leaves the keyboard focus on the button it was
+    on (the same ticket's **Take for later**, say). A sorting started on Home or the Map shows here the same way.
   - When the agent goes quiet the list is read again and the banner says what came of it: "30 tickets are sorted by
     subject. 15 fit your subjects (product, pricing) or are open to anyone. 15 belong to other people’s subjects.",
     with **See the ones that fit me** (unfolds **Free, fits your subjects** and opens its first ticket) and × to hide
@@ -874,8 +876,9 @@ says the interview agent has not built the map.
     instead.
   - Only when it is true: "2 people joined since the tickets were last sorted. Sort again so they see their own
     questions first. Subjects that someone set by hand are kept." with **Sort again**, which starts the same sorting
-    agent. A person counts when they are in the members file now with at least one subject and were not a member at
-    the last sorting; someone who only changed their subjects does not. It shows only while every open ticket is
+    agent. A person counts when they are in the members file now with at least one subject and either were not a
+    member at the last sorting or joined after it (invited before, then first saved their role and subjects later);
+    someone who only changed their subjects does not. It shows only while every open ticket is
     sorted and no sorting runs, and never in a closed project.
   - A project sorted before the record was kept, a record that cannot be read, or one dated in the future shows no
     line and no prompt; nothing else on the page changes.
@@ -904,12 +907,14 @@ says the interview agent has not built the map.
   Answers from people, Research, A prototype and A task done. A chip with values reads "Subject: legal, privacy".
   Values of one filter add up (legal or privacy); filters together narrow (Carla's tickets on legal). Waiting shows
   every open ticket whose blocker is still open, whoever has it. While a filter is on, a line under the chips says
-  "Showing 11 of 80 tickets" (tickets in scope, as the summary counts them) with **Clear filters**; groups with
+  "Showing 11 of 80 tickets" (tickets in scope, as the summary counts them; ", open ones only" when the page was
+  opened for open tickets only) with **Clear filters**; groups with
   nothing to show are left out and the rest are unfolded. A filter that hides the open ticket leaves it open on the
   right. Filters last while you stay on the page, through every re-read of the list, and are never stored.
 - **Opening Tickets already filtered** (developers: what a link from another page passes): `who` (`me`, a login or
   `nobody`), `subject` (names separated by commas), `needs` (`grilling`, `research`, `prototype`, `task`, separated
-  by commas), `waiting=1`, and `settled=1`, which unfolds Settled without filtering. Unknown values are ignored. With a
+  by commas), `waiting=1`, `open=1` (open tickets only: the Map's links pass it), and `settled=1`, which unfolds
+  Settled without filtering. Unknown values are ignored. With a
   filter on and no ticket asked for, the first ticket the filtered list shows opens.
 - **Your list** comes in counted groups, in this order: **Needs repair** (a ticket Grillo cannot read, whoever has it; see
   Damaged records), **With you**, **Free, fits your subjects** (nobody has it, and
