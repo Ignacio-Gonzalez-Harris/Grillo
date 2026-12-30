@@ -752,18 +752,19 @@ Its title row reads "Map" with two segments,
     as the one question; change either. **Add ticket** makes the ticket first, then takes the topic off Fog, and opens
     the new ticket on Tickets, Free. If the second step fails, a note above the form says the ticket was added, with
     **Open the ticket**, and **Add ticket** again only finishes it; after **Cancel**, the topic's **Make it a ticket**
-    finishes it with no form. An open ticket with the form's title, while the topic is still under Fog, is used and
-    never made twice: one made by a press that failed halfway (even before the Map was left or Grillo restarted), or
-    on another laptop. A topic another laptop already took off Fog is refused, and no ticket is made.
+    finishes it with no form. An open ticket whose title, why it matters and questions all equal the form's, while the
+    topic is still under Fog, is used and never made twice: one made by a press that failed halfway (even before the
+    Map was left or Grillo restarted), or on another laptop. An open ticket that only shares the title is another
+    ticket: a new one is added. A topic another laptop already took off Fog is refused, and no ticket is made.
   - **Leave out of scope** asks first ("Leave "…" out of scope?"), with an optional reason. **Cancel** changes
     nothing. Confirmed, the topic moves under Out of scope as it was written, followed by " (left out: <reason>)" when
-    a reason was given; a `#` right before a number in the reason gets a space after it (`# 2`), so the line never
-    names a ticket. A strip "“…” is left out of scope." offers **Bring back**, which undoes it, and leaves by
+    a reason was given; a `#` right before a number, in the topic or the reason, gets a space after it (`# 2`), so
+    the line never names a ticket, and the topic keeps that space when it is brought back. A strip "“…” is left out of scope." offers **Bring back**, which undoes it, and leaves by
     itself after ten seconds.
   - **The last fog topic** left out with every ticket settled gets the map done: the page starts the PRD writer, once,
     and the done banner adds "Grillo is writing the PRD now." with **Open the PRD writer**.
-- **Out of scope: Bring back.** A line that names a ticket as `#<number>` reopens that ticket, Free. Any other line
-  goes back to Fog with its first words (the " (left out: …)" ending taken off). A line another laptop already took
+- **Out of scope: Bring back.** A line that closes a ticket (`(#<number>)`, or `#<number>` as its first word) reopens
+  that ticket, Free. Any other line, one that only mentions a ticket included, goes back to Fog with its first words (the " (left out: …)" ending taken off). A line another laptop already took
   off is refused, so a ticket somebody else brought back and took is never given back from here.
 - **An action that failed** says why above the Overview with **Try again**, which finishes it without writing
   anything twice (and starts the PRD writer only if it has not started). One refused because the map changed since
