@@ -5,6 +5,7 @@
  * Store results are checked before they are drawn. Anything Grillo cannot read is refused with one `StoreError`
  * (`backend`), the only error the screen handles; it shows that error's message.
  */
+import { closesTicket } from '../../../main/store/map-lines';
 import type { Store } from '../../../main/store/store';
 import type {
   Member,
@@ -299,8 +300,6 @@ export function outOfScopeLine(ticket: Ticket, why: string): string {
   return reason === '' ? `${ticket.title} (#${ticket.id.number})` : `${ticket.title}: ${reason} (#${ticket.id.number})`;
 }
 
-const namesTicket = (line: string, number: number): boolean => line.endsWith(`(#${number})`);
-
 /**
  * Closes a ticket as out of scope, as the engine does (resources/skills/grillo-wayfinder/SKILL.md): a line naming it
  * under Out of scope, then the close, with no decision. The line goes first, so a failed close leaves the ticket open;
@@ -309,7 +308,7 @@ const namesTicket = (line: string, number: number): boolean => line.endsWith(`(#
 export async function closeAsOutOfScope(store: Store, ticket: Ticket, why: string): Promise<CloseOutcome> {
   const { id } = ticket;
   const map = checkedMap(await store.getMap(id.project), id.project);
-  if (!map.outOfScope.some((line) => namesTicket(line, id.number))) {
+  if (!map.outOfScope.some((line) => closesTicket(line, id.number))) {
     await store.updateMap(id.project, { outOfScope: [...map.outOfScope, outOfScopeLine(ticket, why)] });
   }
   return checkedClose(await store.closeTicket(id), id);

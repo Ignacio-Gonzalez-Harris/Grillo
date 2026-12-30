@@ -434,6 +434,14 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
   const canonicalBody = (map: MapBody): string => formatMapBody(parseMapBody(formatMapBody(map), 'The changed map'));
 
   /**
+   * Reads and parses the map before a write that will change it, so a damaged map refuses the whole step with its
+   * damage named before anything is written, as every other store write does.
+   */
+  async function checkMap(ref: RepositoryRef): Promise<void> {
+    mapBodyOf(await mapIssue(ref));
+  }
+
+  /**
    * Reads the map afresh, changes it and writes its body back, then reads it again: GitHub has no conditional write
    * for an issue body, so another laptop's write can land on top of this one. While the fresh body does not hold the
    * change it is applied again to that body, so `change` must give the same result when applied twice.
@@ -791,6 +799,7 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
   }
 
   async function writeDecision(ref: RepositoryRef, number: number, decision: Omit<DecisionComment, 'id' | 'who' | 'when'>): Promise<DecisionComment> {
+    await checkMap(ref);
     const created = (await addComment(ref, number, decision)) as DecisionComment;
     await changeMap(ref, (map) => withSettledLine(map, number, created.gist));
     return created;
@@ -955,8 +964,11 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
     },
     async closeTicket(id) {
       const { ref, number, comments } = await readTicket(id, true);
-      await api.editIssue(ref, number, { state: 'closed', state_reason: 'completed' });
       const latest = decisionsIn(comments).at(-1);
+      if (latest !== undefined) {
+        await checkMap(ref);
+      }
+      await api.editIssue(ref, number, { state: 'closed', state_reason: 'completed' });
       if (latest !== undefined) {
         await changeMap(ref, (map) => withClosedTicket(map, number, latest.gist));
       }
@@ -1156,7 +1168,6 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
       const text = checkText(fields.text, 'text');
       const gist = oneLine(checkText(fields.gist, 'gist'));
       const { ref, number, ticket } = await readTicket(id, true);
-      await mapIssue(ref);
       return toDecision(ticket.id, await writeDecision(ref, number, { kind: 'decision', ...header, gist, text }));
     },
     async listDecisions(id) {
@@ -1171,8 +1182,12 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
       };
       const { ref, number, comments, ticket } = await readTicket(id, true);
       const decision = find<DecisionComment>(comments, 'decision', decisionId);
+      const followsOnMap = change.gist !== undefined && change.gist !== decision.gist && decisionsIn(comments).at(-1)?.id === decision.id;
+      if (followsOnMap) {
+        await checkMap(ref);
+      }
       const updated = await rewrite(ref, decision, change);
-      if (updated.gist !== decision.gist && decisionsIn(comments).at(-1)?.id === decision.id) {
+      if (followsOnMap) {
         await changeMap(ref, (map) => withLatestGist(map, number, updated.gist));
       }
       return toDecision(ticket.id, updated);

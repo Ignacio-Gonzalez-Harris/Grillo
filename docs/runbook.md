@@ -690,7 +690,12 @@ The map and ticket screens arrive with their own stories. What already works und
 - **The map** is one issue titled "Map" with the label `wayfinder:map`. Its body holds five sections: destination,
   notes, settled (one line per ticket, with its latest decision's gist, in ticket order), fog and out of scope. A
   map an older Grillo wrote out of order is put in order by its next settled line. A ticket closed as out
-  of scope shows only under Out of scope, even if it carried a decision. If two laptops change the map at the same
+  of scope shows only under Out of scope, even if it carried a decision. Only a line holding `(#<number>)`, or one
+  starting with `#<number>`, closes a ticket as out of scope, on the Tickets and Map screens alike: a line such as
+  "Mobile app: ruled out by the decision on #2" only mentions ticket 2, which still settles when it closes and keeps
+  that line when it is reopened. While the map's body is damaged, closing a ticket that carries a decision, and
+  recording or changing its latest decision, are refused with the map's damage named, and nothing is written: the
+  ticket stays open. If two laptops change the map at the same
   moment Grillo writes its change again on the fresh map; if that keeps failing it says the map keeps changing, and
   trying again in a moment works.
 - **A ticket** is an issue with exactly one kind label (`wayfinder:grilling`, `research`, `prototype` or `task`),

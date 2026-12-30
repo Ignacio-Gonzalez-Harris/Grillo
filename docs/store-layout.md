@@ -315,9 +315,14 @@ Free text.
 Settled holds one line per ticket, `- #<ticket issue number> <gist>`, with the gist of its latest decision: a new
 decision replaces the line, and editing or deleting the latest one follows on it (deleting it brings back the one
 before, or takes the line off). Settled lines are kept in ticket order, whatever order the tickets closed in; a map
-written out of order is put in order by its next settled line. Fog and out of scope hold one `- ` line per item. A line under Out of scope that
-names a ticket as `#<number>` means that ticket was closed as out of scope: it has no line under Settled, even if
-it carried a decision, until it is reopened. A fog line left out from the Map moves under Out of scope as it was
+written out of order is put in order by its next settled line. Fog and out of scope hold one `- ` line per item. A line under Out of scope closes
+a ticket when it holds `(#<number>)`, as Grillo and the engine write it (`<title>: <why> (#<number>)`), or when
+`#<number>` is its first word, the form older engine lines may use. Any other `#<number>` in a line is a mention
+(`Mobile app: ruled out by the decision on #2`) and changes nothing for that ticket. A ticket closed this way was
+closed as out of scope: it has no line under Settled, even if it carried a decision, until it is reopened, and
+reopening it takes off the line that closed it, never a line that only mentions it. Closing a ticket that carries a
+decision, and recording or changing a ticket's latest decision, read the map first: while its body is damaged, they
+are refused with the damage named before anything is written. A fog line left out from the Map moves under Out of scope as it was
 written, followed by ` (left out: <reason>)` when a reason was given, with a space put after any `#` right before a
 number in the reason (`# 2`) so the line never names a ticket; bringing it back takes that ending off and puts
 the line back under Fog.

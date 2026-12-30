@@ -64,6 +64,19 @@ describe('reopening a settled ticket', () => {
     expect((await store.listAnswers(id)).map(({ text }) => text)).toEqual(['Sample answer 1.', 'Sample answer 2.']);
   });
 
+  it('keeps a line that only mentions the ticket, and does not reopen it again for that line on the next press', async () => {
+    const { store, id } = await settled();
+    const mention = `Sample out-of-scope item 1: ruled out by the decision on #${id.number}`;
+    await store.updateMap(id.project, { outOfScope: [mention] });
+    await reopenAsFree(store, id);
+    const reopen = vi.spyOn(store, 'reopenTicket');
+
+    await reopenAsFree(store, id);
+
+    expect(reopen).not.toHaveBeenCalled();
+    expect(await where(store, id)).toEqual({ ...FREE, outOfScope: [mention] });
+  });
+
   it.each([
     ['reopening', 'reopenTicket'],
     ['giving it back', 'releaseTicket'],
@@ -111,6 +124,18 @@ describe('reopening a settled ticket', () => {
 });
 
 describe('bringing back a left-out ticket', () => {
+  it('a line that only mentions the ticket neither stops Leave out from writing its own line nor goes when it is brought back', async () => {
+    const { store, id, ticket } = await setup();
+    const mention = `Sample out-of-scope item 1: ruled out by the decision on #${id.number}`;
+    await store.updateMap(id.project, { outOfScope: [mention] });
+
+    await closeAsOutOfScope(store, ticket, 'a made-up reason');
+    expect(await where(store, id)).toMatchObject({ state: 'closed', outOfScope: [mention, `Sample ticket 1: a made-up reason (#${id.number})`] });
+    await reopenAsFree(store, id);
+
+    expect(await where(store, id)).toEqual({ ...FREE, outOfScope: [mention] });
+  });
+
   it('reopens it and gives it back: Free with its questions, its line off Out of scope', async () => {
     const { store, id, ticket } = await setup();
     await store.claimTicket(id);

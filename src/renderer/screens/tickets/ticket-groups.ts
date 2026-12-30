@@ -5,6 +5,7 @@
  *
  * Plain functions: nothing here reads the store or draws anything.
  */
+import { closesTicket } from '../../../main/store/map-lines';
 import type { Ticket } from '../../../main/store/types';
 import { inMyDomains, type MapView } from '../map/map-data';
 import { isMine } from './tickets-data';
@@ -19,15 +20,15 @@ export type TicketGroups = Readonly<Record<GroupId, Ticket[]>>;
 /** What the groups are worked out from: every ticket, the person looking, and the map's out-of-scope lines. */
 export type ListFacts = Pick<MapView, 'tickets' | 'member' | 'map'>;
 
-/** `#<number>` as a word of its own: the store's own rule for a left-out line (src/main/store/map-lines.ts). */
+/** `#<number>` as a word of its own: a line that names the ticket, whether or not it closes it. */
 export const namesTicket = (line: string, ticket: number): boolean => new RegExp(`(?<![\\w#])#${ticket}(?!\\w)`).test(line);
 
 export const isMerged = (ticket: Ticket): boolean => ticket.state === 'closed' && Number.isInteger(ticket.duplicateOf);
 
-/** The map's out-of-scope line that names this closed ticket; null when it was not left out. */
+/** The map's out-of-scope line that closed this ticket, by the store's own rule; null when it was not left out. */
 export function leftOutLine(ticket: Ticket, map: ListFacts['map']): string | null {
   if (ticket.state !== 'closed' || isMerged(ticket)) return null;
-  return (map?.outOfScope ?? []).find((line) => namesTicket(line, ticket.id.number)) ?? null;
+  return (map?.outOfScope ?? []).find((line) => closesTicket(line, ticket.id.number)) ?? null;
 }
 
 export const isLeftOut = (ticket: Ticket, map: ListFacts['map']): boolean => leftOutLine(ticket, map) !== null;

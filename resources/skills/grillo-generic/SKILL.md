@@ -215,7 +215,7 @@ October" written in a form Grillo and every agent can read.
 | An assumption added to an existing ticket | Its line ends with the mark. |
 | A fog line or an out-of-scope line added | The line ends with the mark. |
 | A fog line taken off, or a question removed | A line added to the map's Notes, ending with the mark: `Fog line taken off: <the line>. <why, such as "It is now the ticket <title> (#5).">` or `Question Q<n>.<k> removed: <why>`. The question's own line becomes `- Q<n>.<k> (removed)`. |
-| A ticket closed as out of scope | Its out-of-scope line names `#<N>` and ends with the mark. |
+| A ticket closed as out of scope | Its out-of-scope line closes it with `(#<N>)`, then ends with the mark: `- Mobile app: beyond this PRD (#5) (ben-example, via generic agent, 2026-10-26)`. Any other `#<N>` in a line only mentions the ticket. |
 
 Never change an existing ticket's title, Question, Why it matters, labels or question wording, an earlier comment,
 a source file or the destination: add a marked line or a new comment instead.

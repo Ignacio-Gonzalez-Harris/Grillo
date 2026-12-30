@@ -285,24 +285,27 @@ describe('the counts of a project', () => {
     expect(counts).toMatchObject({ tickets: 5, settled: 1, free: 3, waitingOnAnother: 1 });
   });
 
-  // The store's own rule (src/main/store/map-lines.ts): `#<number>` as a word of its own names the ticket.
+  // The store's own rule (src/main/store/map-lines.ts): a line closes the ticket when it holds `(#<number>)` or starts
+  // with `#<number>`; any other `#<number>` only mentions it.
   it.each<[string, string, boolean]>([
     ['at the end, in brackets', 'Sample ticket 2: not now (#2)', true],
+    ['inside the line, in brackets', 'Sample ticket 2 (#2): not now', true],
     ['at the start', '#2 is not for this version', true],
-    ['after a colon', 'left out:#2', true],
-    ['after an equals sign', 'ticket=#2', true],
-    ['in square brackets', 'left out [#2]', true],
-    ['before a line break', 'left out #2\nfor now', true],
+    ['in a mention of its decision', 'Mobile app: ruled out by the decision on #2', false],
+    ['after a colon', 'left out:#2', false],
+    ['after an equals sign', 'ticket=#2', false],
+    ['in square brackets', 'left out [#2]', false],
+    ['before a line break', 'left out #2\nfor now', false],
     ['as the start of a longer number', 'Sample ticket 21 (#21)', false],
     ['as the end of a longer number', 'Sample ticket 12 (#12)', false],
     ['with a letter after it', 'see #2a', false],
     ['after a second hash', 'see ##2', false],
     ['glued to a word', 'issue#2', false],
     ['without its hash', 'the 2 of them', false],
-  ])('a left-out line names ticket 2 %s: %j', (_case, line, named) => {
+  ])('a left-out line closes ticket 2 with #2 %s: %j', (_case, line, closes) => {
     const tickets = [ticket(1), ticket(2, { state: 'closed' })];
     const { counts } = readingOf(facts({ view: view({ tickets, map: map({ outOfScope: [line] }) }) }));
-    expect(counts).toMatchObject(named ? { tickets: 1, settled: 0 } : { tickets: 2, settled: 1 });
+    expect(counts).toMatchObject(closes ?{ tickets: 1, settled: 0 } : { tickets: 2, settled: 1 });
   });
 
   it('keeps a ticket that is open again in the count, though a left-out line still names it', () => {
