@@ -3,7 +3,7 @@ import { DEFAULT_PRD_STRUCTURE } from '../defaults';
 import { INVITATION_GONE } from '../invitations';
 import { withClosedTicket, withLatestGist, withReopenedTicket, withSettledLine } from '../map-lines';
 import { joinedAtAfterSave, memberOf, NO_MEMBER_DATES, type MemberDates } from '../member-dates';
-import { accountNameIn, matchesPerson, searchResult, searchTextOf, typedAccountNames } from '../people';
+import { accountNameIn, matchesPerson, PEOPLE_SEARCH_LIMIT, PEOPLE_SEARCH_MEMBERS_LIMIT, searchResult, searchTextOf, typedAccountNames } from '../people';
 import { checkPrdVersionWhy } from '../prd-version-why';
 import { checkSessionEnd } from '../session-end';
 import { checkAnswerFrom } from '../answer-from';
@@ -569,9 +569,15 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
     },
     async findPeople(organisation, text) {
       const wanted = searchTextOf(text);
+      // Like GitHub, it looks through the first 500 members only, unless those already fill the list.
       const members = (seed.people ?? []).filter((person) => person.organisation === organisation);
-      const matches = wanted === null ? [] : members.filter((person) => matchesPerson(person, wanted));
-      return searchResult(matches.map(({ login, name }) => ({ login, name })));
+      const read = members.slice(0, PEOPLE_SEARCH_MEMBERS_LIMIT);
+      const matches = wanted === null ? [] : read.filter((person) => matchesPerson(person, wanted));
+      const searchedAll = wanted === null || read.length === members.length || matches.length >= PEOPLE_SEARCH_LIMIT;
+      return searchResult(
+        matches.map(({ login, name }) => ({ login, name })),
+        searchedAll,
+      );
     },
     async checkAccounts(logins) {
       const known = accounts();

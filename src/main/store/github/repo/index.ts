@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { runProcess } from '../../gh';
 import { DEFAULT_PRD_STRUCTURE } from '../../defaults';
 import { joinedAtAfterSave, memberOf, NO_MEMBER_DATES } from '../../member-dates';
-import { searchTextOf, typedAccountNames } from '../../people';
+import { searchResult, searchTextOf, typedAccountNames } from '../../people';
 import { checkPrdVersionWhy } from '../../prd-version-why';
 import { checkSessionEnd } from '../../session-end';
 import { checkProjectName, projectDescriptionOf } from '../../project-name';
@@ -396,7 +396,7 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
         refuse('invalid', `'${String(organisation)}' is not an organisation`);
       }
       const wanted = searchTextOf(text);
-      return wanted === null ? [] : findPeople(api, organisation, wanted);
+      return wanted === null ? searchResult([], true) : findPeople(api, organisation, wanted);
     },
     checkAccounts: async (logins) => checkAccounts(api, typedAccountNames(logins)),
 

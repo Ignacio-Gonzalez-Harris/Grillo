@@ -7,7 +7,8 @@
  * Focus stays in the field while the list is open (a combobox), so typing goes on undisturbed.
  */
 import './name-field.css';
-import type { Login, Person } from '../../../main/store/types';
+import { PEOPLE_SEARCH_MEMBERS_LIMIT } from '../../../main/store/people';
+import type { Login, PeopleFound, Person } from '../../../main/store/types';
 import { button } from '../../theme/components';
 import { nameOf } from '../people/words';
 import { sameLogin } from '../tickets/tickets-data';
@@ -26,7 +27,7 @@ export interface NameSearchOptions {
   id: string;
   /** The people never offered, asked at each search: the member and those listed already. */
   leaveOut(): readonly Login[];
-  find(organisation: Login, text: string): Promise<Person[]>;
+  find(organisation: Login, text: string): Promise<PeopleFound>;
   /** A person was picked from the list. */
   onPick(person: Person): void;
   /** Enter with nobody marked: what was typed is to be taken as it is. */
@@ -55,7 +56,7 @@ export interface NameFieldOptions {
   /** The people never offered: the member and those listed already. */
   leaveOut: readonly Login[];
   buttonLabel: string;
-  find(organisation: Login, text: string): Promise<Person[]>;
+  find(organisation: Login, text: string): Promise<PeopleFound>;
   onInput(value: string): void;
   /** A person was picked from the list. */
   onPick(person: Person): void;
@@ -113,16 +114,25 @@ export function nameSearch(input: HTMLInputElement, options: NameSearchOptions):
     return item;
   }
 
-  /** Shows the answer of a search: the people found, or why there are none; the list always ends with how to name anyone else. */
-  function show(owner: Login, text: string, found: Person[] | null): void {
+  /**
+   * Shows the answer of a search: the people found, or why there are none, and whether only the first 500 people were
+   * looked through; the list always ends with how to name anyone else.
+   */
+  function show(owner: Login, text: string, found: PeopleFound | null): void {
     const leaveOut = options.leaveOut();
-    shown = (found ?? []).filter((person) => !leaveOut.some((login) => sameLogin(login, person.login)));
+    shown = (found?.people ?? []).filter((person) => !leaveOut.some((login) => sameLogin(login, person.login)));
     listbox.setAttribute('aria-label', `People in ${owner} whose name holds “${text.trim()}”`);
     listbox.replaceChildren(...shown.map((person, at) => optionOf(person, at, owner)));
     const lines: HTMLElement[] = [];
+    const firstPeople = `the first ${PEOPLE_SEARCH_MEMBERS_LIMIT} people of ${owner}`;
     if (found === null) lines.push(el('p', 'menu-line', [`Grillo could not list the people of ${owner}.`]));
-    else if (found.length === 0) lines.push(el('p', 'menu-line', [`Nobody in ${owner} matches “${text.trim()}”.`]));
-    else if (shown.length === 0) lines.push(el('p', 'menu-line', ['Everyone who matches is listed already, or is you.']));
+    else if (found.people.length === 0) {
+      const among = found.searchedAll ? `in ${owner}` : `among ${firstPeople}`;
+      lines.push(el('p', 'menu-line', [`Nobody ${among} matches “${text.trim()}”.`]));
+    } else {
+      if (shown.length === 0) lines.push(el('p', 'menu-line', ['Everyone who matches is listed already, or is you.']));
+      if (!found.searchedAll) lines.push(el('p', 'menu-line', [`Grillo looked through ${firstPeople} only.`]));
+    }
     const separator = el('div', 'sep');
     separator.setAttribute('aria-hidden', 'true');
     menu.replaceChildren(listbox, ...lines, ...(shown.length > 0 ? [separator] : []), el('p', 'menu-line', [SOMEONE_ELSE]));
@@ -146,7 +156,7 @@ export function nameSearch(input: HTMLInputElement, options: NameSearchOptions):
     }, SEARCH_PAUSE_MS);
   }
 
-  function answered(asked: number, owner: Login, text: string, found: Person[] | null): void {
+  function answered(asked: number, owner: Login, text: string, found: PeopleFound | null): void {
     if (asked === searches && owner === organisation && input.isConnected && input.value === text && document.activeElement === input) show(owner, text, found);
   }
 

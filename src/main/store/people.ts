@@ -3,7 +3,7 @@
  * person matches it, and how much one call may ask. Both backends check and match here, so they agree.
  */
 import { StoreError } from '../../shared/store';
-import type { Person } from './types';
+import type { PeopleFound, Person } from './types';
 
 /** A typed text with fewer letters and digits than this finds nobody. */
 const PEOPLE_SEARCH_MIN_LETTERS = 2;
@@ -16,6 +16,11 @@ const PEOPLE_SEARCH_MAX_LENGTH = 100;
 const PEOPLE_SEARCH_MAX_TYPED_LENGTH = 1000;
 /** How many people one search hands back at most, so a search never lists an organisation. */
 export const PEOPLE_SEARCH_LIMIT = 10;
+/**
+ * How many members of an organisation one search looks through at most: reading on through an organisation of
+ * thousands would take many seconds per keystroke. A search that stopped here with members left says so.
+ */
+export const PEOPLE_SEARCH_MEMBERS_LIMIT = 500;
 /** How many GitHub names one check takes at most. */
 const ACCOUNT_CHECK_LIMIT = 20;
 
@@ -49,10 +54,14 @@ export function matchesPerson({ login, name }: Person, wanted: string): boolean 
   return comparable(login).includes(wanted) || (name !== null && comparable(name).includes(wanted));
 }
 
-/** The people a search hands back: by real name (GitHub name when there is none), and never more than the limit. */
-export function searchResult(matches: Person[]): Person[] {
+/**
+ * What a search hands back: the people by real name (GitHub name when there is none), never more than the limit, and
+ * whether it looked through every member it needed to.
+ */
+export function searchResult(matches: Person[], searchedAll: boolean): PeopleFound {
   const shown = ({ login, name }: Person): string => name ?? login;
-  return [...matches].sort((a, b) => shown(a).localeCompare(shown(b)) || a.login.localeCompare(b.login)).slice(0, PEOPLE_SEARCH_LIMIT);
+  const people = [...matches].sort((a, b) => shown(a).localeCompare(shown(b)) || a.login.localeCompare(b.login)).slice(0, PEOPLE_SEARCH_LIMIT);
+  return { people, searchedAll };
 }
 
 /** The typed GitHub names, each without the spaces around it; anything but a list of at most 20 texts is refused as `invalid`. */

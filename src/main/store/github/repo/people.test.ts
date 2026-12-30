@@ -7,6 +7,8 @@ import { createFakeGithub } from './fake-github';
 
 const ORGANISATION = 'example-org';
 const isMembersQuestion = (call: string): boolean => call.includes('api graphql');
+/** A search that found nobody, and was not cut short. */
+const NOBODY = { people: [], searchedAll: true };
 
 /** The store on a made-up GitHub; `person` gives someone an account, and membership of `organisation` when one is named. */
 function setup() {
@@ -64,12 +66,15 @@ describe('GitHub repository backend: finding people of an organisation', () => {
     person('ben-elsewhere-example', 'Ben Elsewhere', 'other-org');
     person('ben-outside-example', 'Ben Outside', null);
 
-    await expect(store.findPeople(ORGANISATION, 'ben')).resolves.toEqual([
-      { login: 'ben-example', name: 'Ben Example' },
-      { login: 'zed-example', name: 'Benedict Zed' },
-      { login: 'benny-example', name: null },
-    ]);
-    await expect(store.findPeople('other-org', 'ben')).resolves.toEqual([{ login: 'ben-elsewhere-example', name: 'Ben Elsewhere' }]);
+    await expect(store.findPeople(ORGANISATION, 'ben')).resolves.toEqual({
+      people: [
+        { login: 'ben-example', name: 'Ben Example' },
+        { login: 'zed-example', name: 'Benedict Zed' },
+        { login: 'benny-example', name: null },
+      ],
+      searchedAll: true,
+    });
+    await expect(store.findPeople('other-org', 'ben')).resolves.toEqual({ people: [{ login: 'ben-elsewhere-example', name: 'Ben Elsewhere' }], searchedAll: true });
   });
 
   it.each([[''], ['b'], [' b '], ['b-'], ['--'], ['   '], ['\u200Bb\u200B']])('finds nobody for fewer than two letters (%j), and asks GitHub nothing', async (text) => {
@@ -77,7 +82,7 @@ describe('GitHub repository backend: finding people of an organisation', () => {
     person('ben-example', 'Ben Example');
     person('b-example', 'B');
 
-    await expect(store.findPeople(ORGANISATION, text)).resolves.toEqual([]);
+    await expect(store.findPeople(ORGANISATION, text)).resolves.toEqual(NOBODY);
     expect(github.calls).toEqual([]);
   });
 
@@ -92,7 +97,7 @@ describe('GitHub repository backend: finding people of an organisation', () => {
     person('ben-example', 'Ben Example');
     person('jose-example', 'José Bénard');
 
-    expect((await store.findPeople(ORGANISATION, text)).map(({ login }) => login)).toEqual(logins);
+    expect((await store.findPeople(ORGANISATION, text)).people.map(({ login }) => login)).toEqual(logins);
   });
 
   it('hands back ten people at most, and stops asking once it has them', async () => {
@@ -101,7 +106,9 @@ describe('GitHub repository backend: finding people of an organisation', () => {
 
     const found = await store.findPeople(ORGANISATION, 'member');
 
-    expect(found).toHaveLength(10);
+    expect(found.people).toHaveLength(10);
+    // The list is full: the members left unread could add nobody to it.
+    expect(found.searchedAll).toBe(true);
     expect(github.calls.filter(isMembersQuestion)).toHaveLength(1);
   });
 
@@ -109,15 +116,29 @@ describe('GitHub repository backend: finding people of an organisation', () => {
     const { store, github, person } = setup();
     for (let index = 0; index < 700; index += 1) person(`member-${String(index).padStart(3, '0')}-example`, `Member ${index}`);
 
-    await expect(store.findPeople(ORGANISATION, 'member-499')).resolves.toHaveLength(1);
-    await expect(store.findPeople(ORGANISATION, 'member-500')).resolves.toEqual([]);
+    await expect(store.findPeople(ORGANISATION, 'member-499')).resolves.toMatchObject({ people: [{ login: 'member-499-example' }] });
+    await expect(store.findPeople(ORGANISATION, 'member-500')).resolves.toEqual({ people: [], searchedAll: false });
     expect(github.calls).toHaveLength(10);
+  });
+
+  it.each<[string, number, string, string[], boolean]>([
+    ['of 600 members, whose match sits past member 500, says it was cut short', 600, 'member-550', [], false],
+    ['of 600 members, with a match among the first 500, still says it was cut short', 600, 'member-120', ['member-120-example'], false],
+    ['of exactly 500 members says it read every one', 500, 'member-550', [], true],
+    ['of 250 members says it read every one', 250, 'member-120', ['member-120-example'], true],
+  ])('a search in an organisation %s', async (_case, count, wanted, logins, searchedAll) => {
+    const { store, person } = setup();
+    for (let index = 0; index < count; index += 1) person(`member-${String(index).padStart(3, '0')}-example`, `Member ${index}`);
+
+    const found = await store.findPeople(ORGANISATION, wanted);
+
+    expect(found).toEqual({ people: logins.map((login) => expect.objectContaining({ login })), searchedAll });
   });
 
   it('never ends on a cursor that goes round in circles: five questions, then it stops', async () => {
     const { store, asked } = storeAnswering(() => page([{ login: 'cleo-example', name: 'Cleo Example' }], { hasNextPage: true, endCursor: 'same' }));
 
-    await expect(store.findPeople(ORGANISATION, 'ben')).resolves.toEqual([]);
+    await expect(store.findPeople(ORGANISATION, 'ben')).resolves.toEqual({ people: [], searchedAll: false });
     expect(asked).toHaveLength(5);
   });
 
@@ -154,14 +175,14 @@ describe('GitHub repository backend: finding people of an organisation', () => {
   ])("finds nobody when GitHub will not read the organisation, in GitHub's words for %s", async (_case, stderr) => {
     const { store, asked } = storeFailing(stderr);
 
-    await expect(store.findPeople(ORGANISATION, 'ben')).resolves.toEqual([]);
+    await expect(store.findPeople(ORGANISATION, 'ben')).resolves.toEqual(NOBODY);
     expect(asked).toHaveLength(1);
   });
 
   it('finds nobody in an account of the made-up GitHub that is no organisation', async () => {
     const { store } = setup();
 
-    await expect(store.findPeople('ada-example', 'ada')).resolves.toEqual([]);
+    await expect(store.findPeople('ada-example', 'ada')).resolves.toEqual(NOBODY);
   });
 
   it.each([
@@ -204,10 +225,13 @@ describe('GitHub repository backend: finding people of an organisation', () => {
       ]),
     );
 
-    await expect(store.findPeople(ORGANISATION, 'ben')).resolves.toEqual([
-      { login: 'ben-example', name: 'Ben Example' },
-      { login: 'ben_acme', name: 'Ben Managed' },
-    ]);
+    await expect(store.findPeople(ORGANISATION, 'ben')).resolves.toEqual({
+      people: [
+        { login: 'ben-example', name: 'Ben Example' },
+        { login: 'ben_acme', name: 'Ben Managed' },
+      ],
+      searchedAll: true,
+    });
   });
 
   it.each<[string, unknown, string | null]>([
@@ -221,7 +245,7 @@ describe('GitHub repository backend: finding people of an organisation', () => {
   ])('passes a real name on as one plain line of 100 characters at most: %s', async (_case, name, expected) => {
     const { store } = storeAnswering(() => page([{ login: 'ben-example', name }]));
 
-    await expect(store.findPeople(ORGANISATION, 'ben-example')).resolves.toEqual([{ login: 'ben-example', name: expected }]);
+    await expect(store.findPeople(ORGANISATION, 'ben-example')).resolves.toEqual({ people: [{ login: 'ben-example', name: expected }], searchedAll: true });
   });
 
   it.each([
@@ -243,7 +267,7 @@ describe('GitHub repository backend: finding people of an organisation', () => {
   it('finds nobody when GitHub answers that it knows no such organisation without an error', async () => {
     const { store } = storeAnswering(() => ({ data: { organization: null } }));
 
-    await expect(store.findPeople(ORGANISATION, 'ben')).resolves.toEqual([]);
+    await expect(store.findPeople(ORGANISATION, 'ben')).resolves.toEqual(NOBODY);
   });
 
   it.each<[string, unknown, unknown]>([
@@ -264,14 +288,14 @@ describe('GitHub repository backend: finding people of an organisation', () => {
   it('finds nobody for a text longer than any name, and asks GitHub nothing', async () => {
     const { store, github } = setup();
 
-    await expect(store.findPeople(ORGANISATION, 'ben'.repeat(40))).resolves.toEqual([]);
+    await expect(store.findPeople(ORGANISATION, 'ben'.repeat(40))).resolves.toEqual(NOBODY);
     expect(github.calls).toEqual([]);
   });
 
   it('finds nobody for a text of millions of characters that each grow when taken apart, without taking it apart', async () => {
     const { store, github } = setup();
 
-    await expect(store.findPeople(ORGANISATION, '\uFDFA'.repeat(30_000_000))).resolves.toEqual([]);
+    await expect(store.findPeople(ORGANISATION, '\uFDFA'.repeat(30_000_000))).resolves.toEqual(NOBODY);
     expect(github.calls).toEqual([]);
   });
 });

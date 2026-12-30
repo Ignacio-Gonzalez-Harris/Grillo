@@ -146,6 +146,43 @@ describe('step 2, People: naming teammates', () => {
     expect(rows(root)).toEqual(['raj-exampleWill be invitedRemove']);
   });
 
+  it.each<[string, unknown, string[], string]>([
+    ['nobody matches in a search that read every member', { people: [], searchedAll: true }, [], 'Nobody in example-org matches “zed”.'],
+    ['nobody matches among the first 500 people', { people: [], searchedAll: false }, [], 'Nobody among the first 500 people of example-org matches “zed”.'],
+    [
+      'people match among the first 500 people',
+      { people: [{ login: 'zed-example', name: 'Zed Example' }], searchedAll: false },
+      ['Zed Examplezed-example · in example-org'],
+      'Grillo looked through the first 500 people of example-org only.',
+    ],
+  ])('says in the list when %s, and still ends with how to name anyone else', async (_case, answer, listed, line) => {
+    const { root, store } = await atPeople();
+    vi.spyOn(store, 'findPeople').mockResolvedValue(answer as Awaited<ReturnType<typeof store.findPeople>>);
+    typeName(root, 'zed');
+    await pause();
+    await until(() => !menu(root).hidden, 'the list');
+
+    expect(options(root)).toEqual(listed);
+    expect(texts(menu(root).querySelectorAll('.menu-line'))).toEqual([line, SOMEONE_ELSE]);
+  });
+
+  it.each([
+    ['a bare list of people', [{ login: 'zed-example', name: 'Zed Example' }]],
+    ['no word on whether every member was read', { people: [{ login: 'zed-example', name: 'Zed Example' }] }],
+    ['a word on it that is no yes or no', { people: [], searchedAll: 'no' }],
+    ['people that are no list', { people: null, searchedAll: true }],
+    ['null', null],
+  ])('says the people could not be listed when the store answers %s', async (_case, answer) => {
+    const { root, store } = await atPeople();
+    vi.spyOn(store, 'findPeople').mockResolvedValue(answer as unknown as Awaited<ReturnType<typeof store.findPeople>>);
+    typeName(root, 'zed');
+    await pause();
+    await until(() => !menu(root).hidden, 'the list');
+
+    expect(options(root)).toEqual([]);
+    expect(texts(menu(root).querySelectorAll('.menu-line'))).toEqual(['Grillo could not list the people of example-org.', SOMEONE_ELSE]);
+  });
+
   it('under the own account lists nobody while typing, and takes only full GitHub names', async () => {
     const context = app();
     const { root, store } = context;
