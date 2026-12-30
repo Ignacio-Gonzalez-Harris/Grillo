@@ -2455,7 +2455,8 @@ there. It is where you talk to the support agent (above).
   later from another page) opens the support agent that runs in this project; Grillo never starts a second one there.
   Its page then shows the page and ticket you just came from under "Opened from" and leads back there, and your next
   message to Support (typed, or one of the four questions) starts with one line saying where you are now, such as
-  `Opened from page "Tickets", ticket #7`, so "Explain the page I was on" is about that page. The line is sent once per
+  `Opened from page "Tickets", ticket #7` (your message in the chat shows it too), so "Explain the page I was on" is
+  about that page. The line is sent once per
   change of place: asking again from the same page adds none, and a message that was not sent keeps it for the next
   one. Grillo never sends it as a message of its own, and an answer to Support's own question (an option, or Yes and
   No under the terminal) does not carry it. On another project, Ask a question starts that project's own Support and
