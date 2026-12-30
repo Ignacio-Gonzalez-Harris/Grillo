@@ -106,6 +106,46 @@ describe('gh runner', () => {
   });
 });
 
+describe('gh runner: how many calls run at once', () => {
+  /** A runner whose every call waits until the test ends it, with what started, in order. */
+  function waitingRunner() {
+    const started: string[] = [];
+    const ends = new Map<string, { finish: (result: RunResult) => void; fail: (error: Error) => void }>();
+    const runner: ProcessRunner = (_command, args) =>
+      new Promise((finish, fail) => {
+        started.push(args[1]);
+        ends.set(args[1], { finish, fail });
+      });
+    return { runner, started, end: (path: string) => ends.get(path)! };
+  }
+
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const paths = (count: number) => Array.from({ length: count }, (_, index) => `repos/example-org/demo/issues/${index + 1}`);
+
+  it('starts no more than 8 gh calls at once and the oldest waiting call next, whether the call before it worked, failed or never started', async () => {
+    const { runner, started, end } = waitingRunner();
+    const gh = createGh(runner);
+    const all = paths(11);
+
+    const results = all.map((path) => gh.text(['api', path]).then(String, (error: GhError) => error.reason));
+    await settle();
+    expect(started).toEqual(all.slice(0, 8));
+
+    end(all[3]).finish(ok('fine'));
+    await settle();
+    end(all[0]).finish({ exitCode: 1, stdout: '', stderr: 'gh: Server Error (HTTP 500)' });
+    await settle();
+    end(all[5]).fail(missingProgram());
+    await settle();
+    expect(started).toEqual(all);
+
+    for (const path of all.filter((_, index) => ![0, 3, 5].includes(index))) {
+      end(path).finish(ok('fine'));
+    }
+    expect(await Promise.all(results)).toEqual(['api-error', 'fine', 'fine', 'fine', 'fine', 'not-installed', 'fine', 'fine', 'fine', 'fine', 'fine']);
+  });
+});
+
 describe('the real process runner', () => {
   it('captures output, exit code and stdin of a real program run without a shell', async () => {
     const script = 'process.stdin.pipe(process.stdout); process.stderr.write("warn"); process.exitCode = 3;';

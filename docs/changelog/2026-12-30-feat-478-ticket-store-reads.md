@@ -1,0 +1,1 @@
+The ticket store runs at most 8 GitHub reads at once, so a full-size project's lists are no longer refused by GitHub, and reads a connected repository's comments only from the first ticket's creation on.
