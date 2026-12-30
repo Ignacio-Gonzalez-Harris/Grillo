@@ -1,5 +1,5 @@
 import { StoreError, type CloseResult, type CommentInput, type Store, type StoreMethod, type TicketTags } from '../../store';
-import type { Answer, Decision, Discussion, Login, PickupComment, ProjectMap, Question, RepositoryRef, Ticket, TicketClaim, TicketId, TicketKind } from '../../types';
+import type { Answer, Decision, Discussion, IsoDateTime, Login, PickupComment, ProjectMap, Question, RepositoryRef, Ticket, TicketClaim, TicketId, TicketKind } from '../../types';
 import type { GithubDeps } from '..';
 import { damageOf } from '../damage';
 import { createGithubApi } from '../repo/github-api';
@@ -314,6 +314,23 @@ function toTicket(ref: RepositoryRef, issue: IssueData, comments: TicketComment[
   };
 }
 
+/**
+ * The earliest creation among the issues, exactly as GitHub wrote it; undefined when any issue has no creation moment,
+ * since then no comment can be ruled out.
+ */
+function firstCreated(issues: IssueData[]): IsoDateTime | undefined {
+  let first: IsoDateTime | undefined;
+  for (const { createdAt } of issues) {
+    if (createdAt === null) {
+      return undefined;
+    }
+    if (first === undefined || Date.parse(createdAt) < Date.parse(first)) {
+      first = createdAt;
+    }
+  }
+  return first;
+}
+
 /** The issue with only its first kind label, as `repairTicketKind` would leave it. */
 const withOneKind = (issue: IssueData): IssueData => {
   const [first] = kindsOf(issue);
@@ -548,14 +565,20 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
 
   /**
    * The readable comments on the project's tickets in `state`, in ticket order and oldest first on each, from one
-   * repository-wide listing: a comment on the map or on a pull request is on no ticket, so it is never read. A
+   * repository-wide listing: a comment on the map or on a pull request is on no ticket, so it is never read. The
+   * listing starts at the first ticket's creation, as no comment on a ticket was last changed before its ticket
+   * existed, so the older comments of a connected repository are never fetched; no ticket means nothing is read. A
    * listing GitHub fails to give refuses the whole read; a damaged marked comment is passed over, so it is neither an
    * answer nor a plain comment waiting to be turned into one.
    */
   async function ticketComments(ref: RepositoryRef, state: IssueState): Promise<{ issue: number; entry: IssueComment }[]> {
-    const tickets = new Set((await listTicketIssues(ref, state)).map((issue) => issue.number));
+    const issues = await listTicketIssues(ref, state);
+    if (issues.length === 0) {
+      return [];
+    }
+    const tickets = new Set(issues.map((issue) => issue.number));
     const readable = await commentGate(ref);
-    const comments = (await api.repositoryComments(ref)).filter((comment) => tickets.has(comment.issue) && readable(comment));
+    const comments = (await api.repositoryComments(ref, firstCreated(issues))).filter((comment) => tickets.has(comment.issue) && readable(comment));
     return comments
       .flatMap((comment) => {
         try {
