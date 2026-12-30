@@ -19,6 +19,8 @@ export const CHANGE_THIS_ANSWER = 'Change this answer';
 export const ANSWER_HINT = 'Press an option to answer, or press its number.';
 export const SOMETHING_ELSE = 'Something else';
 export const SOMETHING_ELSE_HINT = 'Write your own answer in the box below.';
+/** In a prompt sent with "Send answers", "Something else" has its own field under its question. */
+export const SOMETHING_ELSE_FIELD_HINT = 'Write your own answer under this question.';
 
 const LINE_BREAK = /\r?\n/;
 

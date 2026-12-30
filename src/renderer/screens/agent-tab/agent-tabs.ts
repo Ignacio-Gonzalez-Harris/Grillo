@@ -1,5 +1,6 @@
 import './agent-tab.css';
 import { AGENT_KINDS, isRunning, type AgentId, type AgentInfo } from '../../../shared/agents';
+import { messageOf } from '../../app/plain-reason';
 import type { ShellContext } from '../../app/screens';
 import { button, element, errorCard, glassPanel, loadingLine } from '../../theme/components';
 import { copyButton } from '../../theme/copy-button';
@@ -246,7 +247,7 @@ export function createAgentTabs(shell: ShellContext, panels: TabPanels): AgentTa
           () => (again.disabled = false),
           (error: unknown) => {
             again.disabled = false;
-            problem.textContent = error instanceof Error ? error.message : String(error);
+            problem.textContent = messageOf(error);
           },
         );
       },

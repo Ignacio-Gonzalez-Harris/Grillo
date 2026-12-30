@@ -1119,7 +1119,7 @@ Each agent has its own page: click its name on its chip in the agents row (see A
   stopped." (or "This agent could not start."), what you can do, one button **Start it again**, which starts a new
   Claude Code under the same agent, with the same name, and types its first message again, and folded **Technical
   details** with the exit code and the last lines, and **Copy**. While Start it again works it waits; a refusal shows
-  under the card. **Close agent** in the page's title row takes it off the list at once.
+  under the card, by its reason alone (as on the chat view's stopped card). **Close agent** in the page's title row takes it off the list at once.
   - **Tickets it held are let go of the moment it stops**, although it stays listed, and again if it is started
     again and stops once more. Closing Grillo still ends every running agent and lets go of every ticket, in the same
     time limit.
@@ -1321,7 +1321,9 @@ label is in English.
   with Enter or Space, moves with the arrow keys, and closes on Escape with focus back on "⋯". Nothing in it is about
   how agents are shown: the chat view is turned on with the start-up setting only.
 - **Bubbles:** what the agent says on the left, what was written to it on the right as "You": your own messages,
-  the meeting's and own-time's messages, and relays from the Support agent. Each bubble names who wrote it ("You" or
+  the meeting's and own-time's messages, and relays from the Support agent. In the Support agent's chat, Grillo's own
+  one-line answers to a relay request (`relayed: …`, `not sent: the member chose not to`, `not relayed: …`) are no
+  bubble: the relay card's note already says what happened. Each bubble names who wrote it ("You" or
   the agent's kind) and the time the window received it ("09:41"); a line marks each new day ("Today", "Yesterday",
   then the day, as in "21 Dec 2026"), worded again when you come back to the tab on another day. What the agent writes
   keeps its lists, bold text and line breaks (drawn as the PRD page draws text: raw HTML and script tags show as
@@ -1360,7 +1362,10 @@ label is in English.
   (such as Shift) is let go first: what the box holds goes only on a fresh Enter or Send. A pick with the mouse leaves
   the keys alone. A prompt with several questions,
   or one that takes several picks, is answered with **Send answers** once each question has a pick (several picks go
-  as one answer, joined with commas). While an answer is on its way, its options are greyed out; once answered, they
+  as one answer, joined with commas). Every question there ends with "Something else" too: picking it opens a one-line
+  **Your answer** field under that question, with the keyboard in it (a held key's repeats type nothing), and Send
+  answers sends exactly what you wrote there as that question's answer; it stays off while that field is empty. While
+  an answer is on its way, its options are greyed out; once answered, they
   stay greyed out, your pick stays checked (for screen readers too), and focus stays on the answered question, never
   in the message box, so a key still held does not type there.
 - **Permission cards** (issue #350): when the agent asks to take a step, a card names the kind of step Grillo sorted
@@ -1394,7 +1399,8 @@ label is in English.
   The head reads **Stopped** ("It is not running. What it recorded is saved."); the message box is greyed out with
   "Start the agent again to write to it." under it; a question or permission still waiting loses its buttons ("The
   agent stopped before this was answered."). **Start it again** goes through the agent's own restart, once per press
-  (a double click or a held key starts nothing more); the card goes, "You started the agent again." marks the place,
+  (a double click or a held key starts nothing more); a refusal shows on the card by its reason alone, never with
+  Electron's "Error invoking remote method …" in front; otherwise the card goes, "You started the agent again." marks the place,
   and the agent goes on in the same conversation, its start-up line again in the technical log only. A start that
   fails shows "This agent could not start." with the same button. The conversation is kept until the agent is closed.
   An agent that could not start at all (no conversation yet) still shows the page's own error card.
@@ -1450,7 +1456,9 @@ label is in English.
   stopped, Grillo behind, the agent writing down an answer, an answer shown back until the next question), and off
   while nothing is held. A refusal says "The answer was not recorded: …" and keeps the lines; a refused correction
   says "The correction was not saved: …", keeps what you typed and records nothing. After recording the list empties
-  and new words start a fresh one. **Or type the answer** brings the message box back, with the keyboard in it, and
+  and new words start a fresh one. Once the agent says that answer was "not recorded", the question is still at hand
+  and Record this answer sends that answer's lines again before the ones heard since: once a new line is held, the
+  list shows all of them, each one correctable, the same lines Record sends. **Or type the answer** brings the message box back, with the keyboard in it, and
   keeps the heard lines held; **Back to what was heard**, under the box, shows them again. On an interview agent
   Send then sends only what you wrote, and words heard are never sent as an answer without a press of Record this
   answer. On any other agent Send sends the held lines in front of what you wrote, as one message (see The live

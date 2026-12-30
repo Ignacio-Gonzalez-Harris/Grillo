@@ -33,6 +33,8 @@ import type { AgentAsks, AgentInfo, AgentState } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import { createSessionClient } from '../../../shared/session-ipc';
 import { SETTINGS_SCREEN } from '../../app/navigation';
+// The reason alone: Electron's "Error invoking remote method '…': Error: " in front means nothing to the member.
+import { messageOf } from '../../app/plain-reason';
 import { interruptAgent } from '../../components/terminal/agent-terminal';
 import { kindWords, STATE_WORDS } from '../../components/terminal/status-line';
 import { BOX_PLACEHOLDER, createTypeBox } from '../../components/terminal/type-box';
@@ -48,6 +50,7 @@ import { el } from '../own-time/view';
 import { meetingController, type MeetingController } from '../meeting/meeting-controller';
 import { renderPrdMarkdown } from '../prd/render';
 import { shownMemberName } from '../support-agent/member-name';
+import { isRelayReply } from '../support-agent/relay-replies';
 import {
   ANSWER_IN_A_FORM,
   ANSWER_IN_A_FORM_INSTEAD,
@@ -98,6 +101,7 @@ import {
   sameDay,
   savedNote,
   SOMETHING_ELSE,
+  SOMETHING_ELSE_FIELD_HINT,
   SOMETHING_ELSE_HINT,
   stepsLine,
   timeOfDay,
@@ -126,6 +130,8 @@ export const WAITS_FOR_MESSAGE = 'It waits for your message: write it below.';
 /** The support agent's kind in words (prototype screen-support-agent-tab). */
 const SUPPORT = 'Support';
 const OWN_ANSWER_PLACEHOLDER = 'Write your own answer, then Send…';
+/** The field under a question's picked "Something else" in a prompt sent with "Send answers" (prototype own-time form). */
+const YOUR_ANSWER = 'Your answer';
 const MEMBER = 'You';
 /** The working bubble's words while no step says what it does. */
 const WORKING = 'Working…';
@@ -149,6 +155,13 @@ const HEAD_TONES: Partial<Record<AgentState, BadgeTone>> = { stopped: 'err', fai
 /** The longest wait a timer can hold; a reset time further off is read again on the next redraw. */
 const LONGEST_TIMER_MS = 2_147_483_647;
 
+/** "Something else" of one question in a prompt sent with "Send answers", and the field under it that holds its words. */
+interface OwnField {
+  option: HTMLButtonElement;
+  field: HTMLInputElement;
+  row: HTMLElement;
+}
+
 export interface ChatViewOptions {
   /** The chat log the view reads from; the app's own, started with the shell, by default. */
   log?(grillo: GrilloApi): ChatLog;
@@ -158,10 +171,6 @@ export interface ChatViewOptions {
   answering?: Pick<OwnTimeAgents, 'ticketOf'>;
   /** The meeting the agent may hear; the window's own meeting controller by default. */
   meeting?: MeetingController;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /** The agent's kind in the words on screen (decision record for the UX redesign, section 1): "Interview agent". */
@@ -655,7 +664,7 @@ function mountChatView(
   /** The keys down in this view now, by the physical key (its `code`). */
   const keysDown = new Set<string>();
   /**
-   * The keys that were down when "Something else" moved focus to the box: each one's repeats do nothing until that key
+   * The keys that were down when "Something else" moved focus to the box or its own field: each one's repeats do nothing until that key
    * itself is let go (or pressed afresh, when its letting go was missed), however other keys come and go meanwhile; so
    * do the repeats of a key whose press this view never saw. A held Enter must never send what the box holds as the
    * answer. A pick with the mouse holds no key.
@@ -688,10 +697,15 @@ function mountChatView(
     true,
   );
 
-  /** Gives the message box the keyboard: a key down now (it moved the focus) must not type or send there. */
-  function focusBoxGuarded(): void {
+  /** Gives `field` the keyboard: a key down now (it moved the focus) must not type or send there. */
+  function focusGuarded(field: HTMLElement): void {
     keysDown.forEach((key) => keysOfThePick.add(key));
-    input.focus();
+    field.focus();
+  }
+
+  /** Gives the message box the keyboard, guarded against a key still held. */
+  function focusBoxGuarded(): void {
+    focusGuarded(input);
   }
 
   /** How to take away the buttons of each question and permission shown, should Claude Code withdraw it. */
@@ -715,27 +729,39 @@ function mountChatView(
 
   /**
    * A clickable-options question (prototype screen-chat-view, state own-time): each question is a numbered list, one
-   * radio group named by the question (a group of check boxes when it takes several picks). A single question is
-   * answered by one pick, and ends with "Something else", whose answer is the next message; a prompt with several
-   * questions, or one that takes several picks, is sent with "Send answers" once each has a pick. An answer goes once:
+   * radio group named by the question (a group of check boxes when it takes several picks), ending with "Something
+   * else". A single question is answered by one pick, and its "Something else" answer is the next message; a prompt
+   * with several questions, or one that takes several picks, is sent with "Send answers" once each has a pick, and a
+   * picked "Something else" there opens a field under its question for its own words. An answer goes once:
    * while it is on its way and once it went, every option is off, and the chosen one stays checked.
    */
   function questionBubble(id: string, questions: ChatQuestionItem[], at: Date): HTMLElement {
     const oneClick = questions.length === 1 && !questions[0].multiSelect;
     /** What is picked for each question, by its place in the prompt: the button and the agent's own label. */
     const picks: Array<Array<{ option: HTMLButtonElement; label: string }>> = questions.map(() => []);
+    /** Each question's "Something else" with its own field, by its place, in a prompt sent with "Send answers". */
+    const owns: Array<OwnField | undefined> = [];
     const optionButtons: HTMLButtonElement[] = [];
     const problem = el('div', '');
     /** An answer is on its way or went: a second press, or a held key, sends nothing more. Only a refusal clears it. */
     let answering = false;
     questionCount += 1;
 
-    const everyQuestionPicked = () => picks.every((picked) => picked.length > 0);
+    const ownPicked = (part: number) => picks[part].some(({ option }) => option === owns[part]?.option);
+    /** The words of question `part`'s answer: its picks in order, "Something else" as the member wrote it. */
+    const answerOf = (part: number) =>
+      picks[part].map(({ option, label }) => (option === owns[part]?.option ? owns[part].field.value.trim() : label)).join(PICK_SEPARATOR);
+    /** Each question has a pick, and a picked "Something else" has words. */
+    const everyQuestionPicked = () =>
+      picks.every((picked, part) => picked.length > 0 && (!ownPicked(part) || owns[part]?.field.value.trim() !== ''));
     const check = (chosen: readonly HTMLButtonElement[]) =>
       optionButtons.forEach((option) => option.setAttribute('aria-checked', String(chosen.includes(option))));
     const lock = (locked: boolean) => {
       optionButtons.forEach((option) => {
         option.disabled = locked;
+      });
+      owns.forEach((own) => {
+        if (own !== undefined) own.field.disabled = locked;
       });
       sendAnswers.disabled = locked || !everyQuestionPicked();
     };
@@ -771,9 +797,8 @@ function mountChatView(
       variant: 'primary',
       disabled: true,
       onClick: () => {
-        const joined = Object.fromEntries(
-          questions.map(({ question }, part) => [question, picks[part].map(({ label }) => label).join(PICK_SEPARATOR)]),
-        );
+        if (!everyQuestionPicked()) return;
+        const joined = Object.fromEntries(questions.map(({ question }, part) => [question, answerOf(part)]));
         const option: ChatAnswer = questions.length === 1 ? joined[questions[0].question] : joined;
         void answer(option, picks.flatMap((picked) => picked.map(({ option: chosen }) => chosen)));
       },
@@ -795,7 +820,31 @@ function mountChatView(
       if (!multiSelect) picks[part] = [{ option, label }];
       else picks[part] = others.length < picked.length ? others : [...picked, { option, label }];
       choices.forEach((each) => each.setAttribute('aria-checked', String(picks[part].some((chosen) => chosen.option === each))));
+      // A picked "Something else" shows its field under the question; picked away, its words no longer count.
+      const own = owns[part];
+      if (own !== undefined) own.row.hidden = !ownPicked(part);
       sendAnswers.disabled = !everyQuestionPicked();
+    }
+
+    /**
+     * "Something else" of a question in a prompt sent with "Send answers": its own one-line field under the question,
+     * shown while it is picked, whose words are that question's answer (the message box holds one answer only).
+     */
+    function ownOption(part: number, number: number, multiSelect: boolean, choices: HTMLButtonElement[]): OwnField {
+      const option = optionButton(number, SOMETHING_ELSE, SOMETHING_ELSE_FIELD_HINT, multiSelect ? 'checkbox' : 'radio');
+      const field = el('input', '');
+      field.type = 'text';
+      const row = el('label', 'own-answer', [YOUR_ANSWER, field]);
+      row.hidden = true;
+      field.addEventListener('input', () => {
+        sendAnswers.disabled = answering || !everyQuestionPicked();
+      });
+      option.addEventListener('click', () => {
+        pick(part, multiSelect, option, '', choices);
+        // The key that picked it may still be down: its repeats must not type in the field.
+        if (ownPicked(part)) focusGuarded(field);
+      });
+      return { option, field, row };
     }
 
     const blocks = questions.flatMap(({ question, options, multiSelect }, part) => {
@@ -806,7 +855,11 @@ function mountChatView(
         const { label } = options[place];
         option.addEventListener('click', () => (oneClick ? void answer(label, [option]) : pick(part, multiSelect, option, label, choices)));
       });
-      if (oneClick) {
+      if (!oneClick) {
+        const ownField = ownOption(part, choices.length + 1, multiSelect, choices);
+        owns[part] = ownField;
+        choices.push(ownField.option);
+      } else {
         const own = optionButton(choices.length + 1, SOMETHING_ELSE, SOMETHING_ELSE_HINT, 'radio');
         own.addEventListener('click', () => {
           if (ownAnswer !== undefined && ownAnswer.id !== id) forgetOwnAnswer(ownAnswer.id);
@@ -841,12 +894,13 @@ function mountChatView(
       // Out of the Tab order: focus lands here once the question is answered.
       group.tabIndex = -1;
       chooseByKeys(group, choices);
-      return [named, group];
+      const ownRow = owns[part]?.row;
+      return ownRow === undefined ? [named, group] : [named, group, ownRow];
     });
 
     const answerRow = oneClick ? el('p', 'hint small', [ANSWER_HINT]) : el('div', 'row', [sendAnswers]);
     withdrawals.set(id, () => {
-      blocks.filter((block) => block.classList.contains('options')).forEach((block) => block.remove());
+      blocks.filter((block) => block.classList.contains('options') || block.classList.contains('own-answer')).forEach((block) => block.remove());
       answerRow.remove();
       forgetOwnAnswer(id);
       problem.replaceChildren(el('p', 'small muted', [QUESTION_WITHDRAWN]));
@@ -1084,6 +1138,8 @@ function mountChatView(
         return answer;
       }
       case 'user': {
+        // Grillo's own word to Support about a relay is not the member's: the relay card's note already says it.
+        if (agent.kind === 'support' && isRelayReply(message.text)) return undefined;
         const relayed = readRelayMark(message.text);
         return relayed
           ? bubble([relayBadge(relayed.member)], personText(relayed.text), at, true)

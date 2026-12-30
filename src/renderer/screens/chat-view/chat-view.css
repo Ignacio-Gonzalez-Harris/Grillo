@@ -40,6 +40,9 @@
 /* Once a choice is made the options not picked grey out, in the prototype's disabled-control look (`.btn:disabled`). */
 .chat-view .opt:disabled:not([aria-checked="true"]) { background: var(--color-disabled-fill); color: var(--color-text-disabled); border-color: var(--color-divider); }
 .chat-view .opt:disabled:not([aria-checked="true"]) .small { color: var(--color-text-disabled); }
+/* A picked "Something else" in a prompt sent with "Send answers": its own field under the question (prototype `.field`). */
+.chat-view .own-answer { display: grid; gap: var(--space-1); margin-top: var(--space-2); font-weight: var(--font-weight-strong); color: var(--color-text); }
+.chat-view .own-answer input { width: 100%; font-weight: var(--font-weight-regular); }
 .chat-view code { font-family: var(--font-family-mono); font-size: var(--font-size-s); background: var(--color-disabled-fill); padding: var(--space-0) var(--space-1); border-radius: var(--radius-s); overflow-wrap: anywhere; }
 .chat-view .note { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--color-accent-soft); }
 .chat-view .note.err { background: var(--color-danger-soft); }
