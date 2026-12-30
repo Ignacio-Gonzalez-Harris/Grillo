@@ -3,7 +3,8 @@
  * (the meeting lives on the Meeting page; decision record for the UX redesign, section 6 · Meetings). The agent tab
  * mounts it when the agent's tab appears and takes it down when the tab goes, so it lasts exactly as long as the agent.
  *
- * - Once the agent is ready and its project's meeting runs, it tells the agent the meeting and who is here, once.
+ * - Once the agent is ready and its project's meeting runs, it tells the agent the meeting, once, and then who is here,
+ *   once: while the get-ready steps are open, only when the host begins the meeting.
  * - Each time the agent goes quiet it reads the ticket the agent holds, the question it asks and what it says happened
  *   last, keeps them in the meeting controller for the Meeting page, and names the agent's tab after that ticket.
  * - It keeps a copy of the agent's terminal output for the Meeting page's folded terminal.
@@ -56,24 +57,47 @@ export function meetingAgentPanel({ controller, createView }: MeetingAgentPanelO
       let disposed = false;
       /** True once this panel told the agent the meeting and who is here: only then is it sent back to a ticket. */
       let told = false;
+      /** Settles once the session file was typed into the agent, or could not be; null until it is asked. */
+      let sessionTold: Promise<void> | null = null;
       let stopOutput: (() => void) | undefined;
       let view: TerminalView | undefined;
       container.hidden = true;
 
       /**
+       * True while the get-ready steps of the agent's project are open and not yet begun: who is here is still being
+       * ticked, and the agent's first ticket must fit the people ticked when the host begins.
+       */
+      function stepsStillOpen(): boolean {
+        const steps = controller.getReady();
+        return steps !== null && steps.project === project && !steps.joined && steps.begun === null;
+      }
+
+      /** Types the session file into the agent once, whoever asks first; never throws. */
+      function tellSessionOnce(): Promise<void> {
+        sessionTold ??= session.tellSession(agent.id).catch((error: unknown) => {
+          console.warn('Grillo could not tell the meeting agent the meeting.', error);
+        });
+        return sessionTold;
+      }
+
+      /**
        * Once the agent has said it is ready and its meeting runs, it hears the session file (every meeting agent,
-       * hearing the meeting or not: `resources/skills/README.md`, Session row) and who is here; the session tells it
-       * the mode itself.
+       * hearing the meeting or not: `resources/skills/README.md`, Session row); the session tells it the mode itself.
+       * Then it hears who is here, which starts its first ticket: at once in a meeting under way, and only once the
+       * host begins while the get-ready steps are open, so it is told exactly the people ticked by then.
        */
       async function greet(): Promise<void> {
         const state = controller.state();
         if (disposed || project === undefined || agents.greeted(agent.id) || !waiting || state?.project !== project) return;
+        await tellSessionOnce();
+        if (disposed || agents.greeted(agent.id) || stepsStillOpen()) return;
+        const now = controller.state();
+        if (now?.project !== project) return;
         agents.markGreeted(agent.id);
         try {
-          await session.tellSession(agent.id);
-          await session.typePresent(agent.id, state.present);
+          await session.typePresent(agent.id, now.present);
         } catch (error) {
-          console.warn('Grillo could not tell the meeting agent the meeting and who is here.', error);
+          console.warn('Grillo could not tell the meeting agent who is here.', error);
         }
         told = true;
         await goBack();
