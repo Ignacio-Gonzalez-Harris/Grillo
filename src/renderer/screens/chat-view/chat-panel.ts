@@ -664,8 +664,9 @@ function mountChatView(
   /** The keys down in this view now, by the physical key (its `code`). */
   const keysDown = new Set<string>();
   /**
-   * The keys that were down when "Something else" moved focus to the box or its own field: each one's repeats do nothing until that key
-   * itself is let go (or pressed afresh, when its letting go was missed), however other keys come and go meanwhile; so
+   * The keys that were down when "Something else" moved focus to the box or to its own field: each one's repeats do
+   * nothing until that key itself is let go (or pressed afresh, when its letting go was missed), however other keys come
+   * and go meanwhile; so
    * do the repeats of a key whose press this view never saw. A held Enter must never send what the box holds as the
    * answer. A pick with the mouse holds no key.
    */
