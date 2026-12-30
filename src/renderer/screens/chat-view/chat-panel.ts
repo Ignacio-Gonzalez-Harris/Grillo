@@ -1239,6 +1239,16 @@ function mountChatView(
     }
   }
 
+  /** Any other agent's message goes through the session too: what it heard in a meeting goes in front of it (issue #491). */
+  async function sendWithHeard(value: string): Promise<ChatActionResult> {
+    try {
+      const result = await session.sendWithHeard(agent.id, value);
+      return result.ok ? result : { ok: false, reason: result.reason };
+    } catch (error) {
+      return { ok: false, reason: messageOf(error) };
+    }
+  }
+
   /** Sends what the box held; the box has already emptied, so the member can write the next message meanwhile. */
   async function sendBox(value: string): Promise<void> {
     if (value.trim() === '') {
@@ -1256,7 +1266,7 @@ function mountChatView(
       ? await act(() => grillo.invoke('agent-chat:answer', { id: target.id, option: value }))
       : throughSession
         ? await sendThroughSession(value)
-        : await act(() => grillo.invoke('agent-chat:send', { id: agent.id, text: value }));
+        : await sendWithHeard(value);
     sending = false;
     drawBox();
     if (!result.ok) {

@@ -1,7 +1,8 @@
 /**
  * The "Hears the meeting" switch in the status row of every agent's page (prototype `screen-generic-agent-tab`, state
  * `in-meeting`; decision record for the UX redesign, sections 6 and 7): while it is on, the session gives this agent
- * what is said in the meeting, as text.
+ * what is said in the meeting, as text: an interview agent with "Record this answer", any other agent with the
+ * member's next message (issue #491), as its hint says.
  *
  * It decides who hears a recorded meeting, so the page shows only what the session says:
  * - the switch is in the page only while the session says a meeting is being recorded;
@@ -16,7 +17,10 @@ import { el, messageOf, note } from '../map/view';
 import type { TabPanel } from './tab-panels';
 
 export const HEARS_MEETING = 'Hears the meeting';
+/** The hint on an interview agent's page: what it heard goes with "Record this answer". */
 export const HEARS_MEETING_HINT = 'While recording is on, this agent gets what is said in the meeting as text.';
+/** The hint on any other agent's page: what it heard goes with the member's next message (issue #491). */
+export const HEARS_MEETING_NEXT_MESSAGE_HINT = 'While recording is on, what is said is kept and sent with your next message.';
 
 /** A change the person asked for that did not go through, and why. */
 interface FailedChange {
@@ -57,7 +61,7 @@ export function hearsMeetingPanel(): TabPanel {
       });
       // Read out as a switch that is on or off; the label's words are its name.
       input.setAttribute('role', 'switch');
-      root.title = HEARS_MEETING_HINT;
+      root.title = agent.kind === 'grilling' ? HEARS_MEETING_HINT : HEARS_MEETING_NEXT_MESSAGE_HINT;
       const holder = el('div', 'hears-meeting', [root]);
 
       const hears = (): boolean => told?.channels.includes(agent.id) ?? false;

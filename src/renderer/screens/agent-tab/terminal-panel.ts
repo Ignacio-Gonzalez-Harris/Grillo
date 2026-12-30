@@ -1,7 +1,7 @@
 import '../../components/terminal/terminal.css';
 import type { AgentInfo } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
-import { connectAgentTerminal, interruptAgent, pressKey, sendMessage } from '../../components/terminal/agent-terminal';
+import { connectAgentTerminal, interruptAgent, pressKey, sendMessage, sendWithHeard } from '../../components/terminal/agent-terminal';
 import { createFirstUseCard } from '../../components/terminal/first-use-card';
 import { createQuickReplyRow } from '../../components/terminal/quick-reply';
 import { createStatusLine } from '../../components/terminal/status-line';
@@ -87,11 +87,14 @@ function buildTerminalPanels(createView: () => TerminalView): TabPanel[] {
         onMessage: (text) => inTurn(async () => typeBox.say((await sendMessage(grillo, agent.id, text))?.reason ?? '')),
       });
       // A message is sent only at the prompt. One never typed (a list was showing) comes back into the box; one already
-      // typed into Claude Code's input box (a list came before its Enter) stays there, so it is never sent twice.
+      // typed into Claude Code's input box (a list came before its Enter) stays there, so it is never sent twice. An
+      // agent other than an interview agent gets what it heard in a meeting with it; an interview agent's waits for
+      // "Record this answer".
+      const sendBox = agent.kind === 'grilling' ? sendMessage : sendWithHeard;
       const typeBox = createTypeBox({
         onSend: (text) =>
           inTurn(async () => {
-            const notSent = await sendMessage(grillo, agent.id, text);
+            const notSent = await sendBox(grillo, agent.id, text);
             if (notSent === undefined) typeBox.say('');
             else if (notSent.typed) typeBox.say(notSent.reason);
             else typeBox.giveBack(text, notSent.reason);

@@ -1192,7 +1192,10 @@ Each agent has its own page: click its name on its chip in the agents row (see A
   agent. It is there only while a meeting is being recorded on this laptop: it appears when recording starts and
   goes when recording is paused, stops by itself or the meeting ends, without the page being reopened. It is off
   until you turn it on. While it is on, the agent gets what is said in the meeting as text (see The live session,
-  below); the moment recording stops, nothing more reaches any agent. When the meeting ends, every agent is turned
+  below): an interview agent with Record this answer, and its hint says "While recording is on, this agent gets what
+  is said in the meeting as text."; any other agent (research, prototype, task, support, generic) with your next
+  message, and its hint says "While recording is on, what is said is kept and sent with your next message."; the
+  moment recording stops, nothing more reaches any agent. When the meeting ends, every agent is turned
   off and the switch leaves the page at once, even while Grillo is still releasing the meeting's tickets; every
   meeting also starts with every agent off, so nobody hears a meeting they were not turned on in. An agent can be
   turned on only while the meeting records: a click that arrives just after recording stopped is refused, and the
@@ -1448,8 +1451,10 @@ label is in English.
   while nothing is held. A refusal says "The answer was not recorded: …" and keeps the lines; a refused correction
   says "The correction was not saved: …", keeps what you typed and records nothing. After recording the list empties
   and new words start a fresh one. **Or type the answer** brings the message box back, with the keyboard in it, and
-  keeps the heard lines held; **Back to what was heard**, under the box, shows them again. Send then sends only what
-  you wrote. Words heard are never sent as an answer without a press of Record this answer. Turning "Hears the
+  keeps the heard lines held; **Back to what was heard**, under the box, shows them again. On an interview agent
+  Send then sends only what you wrote, and words heard are never sent as an answer without a press of Record this
+  answer. On any other agent Send sends the held lines in front of what you wrote, as one message (see The live
+  session), and they are then no longer held. Turning "Hears the
   meeting" off keeps the held lines; ending the meeting drops them (they stay in the transcript).
 
 ### Agent chat protocol (release 2)
@@ -1460,7 +1465,8 @@ tab's id, since the tab and its chat agent share it; `agents:stop` ends a tab an
 stays listed as stopped (exit code -1), as after any other end. While a chat agent hears the meeting and the session holds transcript words for it, main sends them on `session:held` (`''` once sent);
 the chat view then reads their places and times with `session:heardForQuestion` (the last lines of it are the ones
 held) and records them with `session:recordAnswer`. A grilling agent's Send goes through `session:sendBox` with no
-held words, in line with its recorded answers. `session:editBox` and `session:releaseHeld` are no longer called by
+held words, in line with its recorded answers. Any other agent's Send, and the message box under any other terminal
+agent, go through `session:sendWithHeard`, which puts the held words in front of the message. `session:editBox` and `session:releaseHeld` are no longer called by
 the chat view, whose box no longer shows held words.
 
 - **A chat agent is your own `claude` with no terminal**, started in the project folder with fixed flags:
@@ -1632,6 +1638,13 @@ The running meeting on the Meeting page drives it (see The running meeting, belo
   line `record: <logins>` (or `record:` for the whole room) as one message, and Enter is pressed only once all of it
   shows in the box. A typed answer goes as its own lines and `typed answer: <logins>`, and drops the held lines for
   that question; so do skip and jump. Presence, session and mode lines go alone (`resources/skills/README.md`).
+  **An agent other than an interview agent** gets its held lines with your next message to it, from its chat view's
+  Send or the message box under its terminal: one message reading `Heard in the meeting:`, each held line, an empty
+  line, then what you wrote; the lines are then no longer held, and lines heard since wait for the message after.
+  With nothing held your message goes unchanged. With a numbered list on its screen nothing is sent, your message
+  comes back into the box and the lines stay held; if a list appears after the message was typed, before its Enter,
+  the lines are in Claude Code's input box with it and go with your own Enter. An empty message presses Enter alone
+  and keeps the lines.
   "Try again with the same words" sends the last recorded lines again, as corrected since. Correcting a heard line
   changes what the agent gets and, at the next save, the session file. Ending the meeting or quitting drops what was
   not yet recorded; every line stays in the transcript. An agent that starts hearing during a session is first told

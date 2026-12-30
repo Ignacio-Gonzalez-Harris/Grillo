@@ -4,6 +4,7 @@
  */
 import type { AgentId } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
+import { createSessionClient } from '../../../shared/session-ipc';
 import type { TerminalView } from './terminal-view';
 
 const ENTER = '\r';
@@ -60,6 +61,20 @@ export async function sendMessage(grillo: GrilloApi, agentId: AgentId, text: str
   } catch (error) {
     warnUnreachable(agentId)(error);
     return undefined;
+  }
+}
+
+/**
+ * Sends one whole message at the prompt of an agent that is not an interview agent, as `sendMessage` does, through the
+ * live session (`session:sendWithHeard`): what the agent heard in a meeting goes in front of it (issue #491). A
+ * refusal from the session comes back as not sent, the message never typed.
+ */
+export async function sendWithHeard(grillo: GrilloApi, agentId: AgentId, text: string): Promise<NotSent | undefined> {
+  try {
+    const result = await createSessionClient(grillo).sendWithHeard(agentId, text.trim() === '' ? '' : text);
+    return result.ok ? undefined : { reason: result.reason, typed: result.typed };
+  } catch (error) {
+    return { reason: error instanceof Error ? error.message : String(error), typed: false };
   }
 }
 

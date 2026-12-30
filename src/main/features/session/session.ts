@@ -4,7 +4,8 @@
  * and turns audio slices into the session transcript file (it knows whether it records, is paused by a person or
  * stopped by itself, and since when), and a per-agent channel. What an agent hears is held here, never typed into its
  * input box while people talk, and goes to it as one message with the protocol line of `resources/skills/README.md`
- * when the answer is recorded; a typed answer is a message of its own. The session tells each meeting agent itself
+ * when the answer is recorded; a typed answer is a message of its own. An agent other than an interview agent gets its
+ * held words in front of the member's next message to it instead. The session tells each meeting agent itself
  * whether the room talks (listen, while it records) or types (otherwise).
  */
 import { isRunning, type AgentId, type PromptSendResult } from '../../../shared/agents';
@@ -1170,24 +1171,30 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     },
 
     sendWithHeard(agentId, text) {
-      return Promise.resolve().then(() => {
+      return Promise.resolve().then(async () => {
         const box = knownBox(agentId);
         if (typeof text !== 'string') throw new SessionError('invalid', 'A message is text');
         const empty = text.trim() === '';
         if (empty && isChat()) throw new SessionError('invalid', 'A message cannot be empty');
-        // In line with the lines held for the agent, so a line heard while this goes waits for the next message.
-        return inBox(box, async () => {
-          const heard = empty || isInterviewAgent(box.id) ? [] : box.held;
-          let result: PromptSendResult;
-          try {
-            result = await deps.agents.sendAtPrompt(box.id, withHeard(textsOf(heard), text));
-          } catch (error) {
-            throw agentGone(box, error);
-          }
-          // Typed into Claude Code's input box, the words go with the member's own Enter: they are no longer held either.
-          if (heard.length > 0 && (result.ok || result.typed)) setHeld(box, box.held.slice(heard.length));
-          return result;
-        });
+        const current = session;
+        const heard = empty || isInterviewAgent(box.id) ? [] : box.held;
+        // Taken at once, so a message sent meanwhile never carries them again; a line heard meanwhile waits for the next.
+        if (heard.length > 0) setHeld(box, []);
+        /** Not sent: the words are held again, in front of any heard since, unless their meeting has ended. */
+        const giveBack = (): void => {
+          if (heard.length > 0 && session === current) setHeld(box, [...heard, ...box.held]);
+        };
+        // Straight to the runtime, never behind the box's queue: a list on the screen refuses it at once, as it always has.
+        let result: PromptSendResult;
+        try {
+          result = await deps.agents.sendAtPrompt(box.id, withHeard(textsOf(heard), text));
+        } catch (error) {
+          giveBack();
+          throw agentGone(box, error);
+        }
+        // Typed into Claude Code's input box, the words go with the member's own Enter: they are not held again.
+        if (!result.ok && !result.typed) giveBack();
+        return result;
       });
     },
 
