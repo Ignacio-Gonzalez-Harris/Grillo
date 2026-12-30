@@ -1677,7 +1677,8 @@ drive it by typing the protocol messages (`resources/skills/README.md`).
   **Listen:** the room talks; at "Use it" (`record:`) the agent writes the answer from everything said about the
   question, sent in one piece, and keeps that talk, word for word, as the question's discussion, which names the
   session file. A `typed answer:` is recorded as it is in either mode. The logins on either line go into the answer's
-  `answer-from` line, empty for the whole room.
+  `answer-from` line; an answer of the whole room carries no such line, so a teammate still on a Grillo released before
+  the line never sees it as part of the answer. On a named answer, such a teammate does see the line (accepted).
 - **Every answer's source** is a meeting source: the session file, the moment of "Use it" or of typing, and the
   members present. Before the session is started, a "Use it" chunk is recorded as pasted text instead.
 - **Skip** leaves the question open and asks the next; after the last one the ticket is left as Done leaves it.
@@ -1913,7 +1914,9 @@ any corrections.
     refused with a plain sentence) and sends it with `use it`, only at the agent's prompt.
 - **What is left** sits in a column beside the question (under it on a narrow window).
   - **Questions of this ticket · 1 of 3 answered** lists the questions of the ticket the picked agent holds, in order:
-    **Answered** (unfold it for the answer and whose it was, and **Change this answer**, saved on the ticket; the row
+    **Answered** (unfold it for the answer and whose it was: "from" the members named, "from the whole room" for a
+    meeting answer naming nobody, or "recorded by" who recorded any other answer naming nobody, which is also what
+    shows when the project's sources cannot be read; and **Change this answer**, saved on the ticket; the row
     then shows the new text), **Now** (the question asked), **Skipped** (in this meeting, not answered since) or **To
     answer**. It follows each answer recorded and each question skipped.
   - **Up next · Ticket 2 of 7 for the people here** lists the next three tickets the agent would pick by its own rule

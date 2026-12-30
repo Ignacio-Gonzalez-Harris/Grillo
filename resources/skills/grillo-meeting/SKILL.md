@@ -274,8 +274,8 @@ Every answer follows `.claude/skills/grillo-wayfinder/references/record-answer.m
 4. **The answer comment** (record-answer.md, Step 3): `via:` and `from:` empty, `sources:` the meeting source's code.
    Its `answer-from` line, after `from:` and the header's empty line, says whose answer it is apart from you, who
    record it: copy the logins of the `record:` or `typed answer:` line, each once, in their order, then one empty
-   line, then the answer. With no logins (the whole room) the line is empty. A plain message in Type mode and a
-   `use it` are the whole room's too.
+   line, then the answer. With no logins (the whole room) write no `answer-from` line at all: the answer comes right
+   after the header's empty line. A plain message in Type mode and a `use it` are the whole room's too.
 
    ```
    <!-- grillo:answer -->
@@ -291,8 +291,9 @@ Every answer follows `.claude/skills/grillo-wayfinder/references/record-answer.m
    The member who lent it, after telling the shed keeper.
    ```
 
-   For the whole room the line is `[//]: # (grillo:answer-from:)`. Only logins of members go in it; any other word
-   on the control line is a value you cannot use.
+   Never write the line empty (`[//]: # (grillo:answer-from:)`) for the whole room: a Grillo released before the
+   line shows it as part of the answer. Only logins of members go in it; any other word on the control line is a
+   value you cannot use.
 5. **`record:` only: the discussion comment**, right after the answer: the same `question:` and `sources:`, the
    session file in `session:`, and the same talk as the source, word for word. The source's `recorded-by` line and
    the empty line after it are not talk: never copy them into the discussion.
@@ -368,6 +369,7 @@ Then report in one line: the ticket's title, the decision (or how many questions
 | Picking a ticket whose domains nobody present declares | The room is asked what only an absent member knows. |
 | Adding talk from an earlier message to a `record:` | Words the host chose not to use become an answer. |
 | An `answer-from` line naming someone the control line did not | The answer is credited to the wrong member. |
+| An empty `answer-from` line for the whole room | A teammate on an older Grillo sees the line as part of the answer. |
 | A discussion that tidies or shortens the talk | The PRD's trace no longer shows what was really said. |
 | A meeting source without the session file or the present members | Nobody can tell which meeting an answer came from. |
 | Answering a question the talk did not settle | The room's decision is replaced by your guess. |

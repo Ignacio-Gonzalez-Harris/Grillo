@@ -219,8 +219,10 @@ export interface Answer extends CommentHeader {
   question: QuestionCode;
   text: string;
   /**
-   * Whose answer it is, apart from `who`, who recorded it: the members named, or empty for the whole room or not said.
-   * Left out when not recorded, as on an answer written before Grillo kept it.
+   * Whose answer it is, apart from `who`, who recorded it: the members named, or empty for the whole room or not said
+   * (an older answer's empty line). Left out on a meeting answer of the whole room, which the meeting agent writes with
+   * no line (docs/store-layout.md); on any other answer, left out when not recorded, as on one written before Grillo
+   * kept it.
    */
   answerFrom?: Login[];
 }
