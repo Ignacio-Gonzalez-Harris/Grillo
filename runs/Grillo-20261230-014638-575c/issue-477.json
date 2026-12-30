@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261230-014638-575c",
+  "issue": 477,
+  "title": "PRD writer's progress line: no section name a member typed ever goes into a shell command",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-30T01:46:38Z",
+  "finished_at": "2026-12-30T02:18:41Z",
+  "outcome": "merged",
+  "pr": 507,
+  "summary": "The PRD writer reports the section it is writing by its number in the project's section list and Grillo looks up the name, so no member-typed section name goes into a shell command; a number that no longer fits shows the step alone.",
+  "agents": [
+    {
+      "name": "dev-477",
+      "model": "opus",
+      "tokens_total": 229220,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-477-r1",
+      "model": "opus",
+      "tokens_total": 117790,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-477-r2",
+      "model": "opus",
+      "tokens_total": 133971,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1248,
+    "review_seconds": 608,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}

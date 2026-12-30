@@ -1,0 +1,26 @@
+{
+  "run_id": "Grillo-20261230-014638-575c",
+  "issue": 477,
+  "title": "PRD writer's progress line: no section name a member typed ever goes into a shell command",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 507,
+  "merged_at": "2026-12-30T02:18:34Z",
+  "merge_commit": "230de752f24b9f679309daca2d9b23cf84996595",
+  "seam": "resources/skills/grillo-prd",
+  "story": "While Grillo writes a new PRD version, the bar on the PRD page still says which section it is writing. The writer now reports that section by its number in the project's section list, and Grillo looks up the name itself. A section name with quotes, dollar signs or other odd characters shows on the bar exactly as it was typed. If the sections changed while the writer was working and the number no longer fits, the bar shows only the step, with no section name; before, it showed no progress at all.",
+  "checks": [
+    {
+      "key": "prd-writing/bar-names-section",
+      "criterion": "The PRD writing bar still names the section being written, spelled as the member typed it",
+      "steps": "1. Open a made-up project that already has PRD version 1, and name its second PRD section Who lends $(touch escaped) & \"what\"'s kept. 2. On the PRD page, press More, then Write a new version…, then Write version 2. 3. Wait until the writer reaches the sections step.",
+      "expected": "The bar reads 'Grillo is writing version 2. Step 3 of 4: writing the sections, now “<section name>”', with the section name exactly as typed, quotes included. No new file appears in the project folder."
+    },
+    {
+      "key": "prd-writing/bar-step-alone-on-stale-place",
+      "criterion": "A section number beyond the project's list gives the step alone, and the writing still shows",
+      "steps": "1. While version 2 is being written in the same made-up project, change the line section: 2 in .git/prd-writing in the project folder to section: 9. 2. Wait two seconds.",
+      "expected": "The bar reads 'Grillo is writing version 2. Step 3 of 4: writing the sections.' with no section name, and it stays shown."
+    }
+  ],
+  "no_qa_reason": null
+}
