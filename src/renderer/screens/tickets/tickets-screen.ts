@@ -83,6 +83,7 @@ import { createFolding, focusPlace, focusSearch, keepPlace, needBadge, shownGrou
 import { firstTicket, groupTickets, isLeftOut, isMerged, openBlockersOf, type GroupId } from './ticket-groups';
 import { reopenAsFree, removeAnswer } from './way-back';
 import { MergeNotPossible, mergeCandidates, mergeInto, newMerge, undoMerge, type Merge } from './merge';
+import { forgetUnfinishedMerge, keepUnfinishedMerge, readUnfinishedMerge } from './unfinished-merges';
 import { openMergeBox } from './merge-box';
 import { MERGE_LABEL, MERGE_UNFINISHED, mergedStrip, UNDO_MERGE_LABEL, undoneWords } from './merge-words';
 import {
@@ -628,23 +629,41 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   }
 
   /**
+   * A merge not begun on this visit picks up the one into the same ticket that failed halfway on an earlier visit, kept
+   * on this laptop, so it copies nothing twice and its undo knows every copy. Not being able to read it starts afresh.
+   */
+  async function withKeptMerge(pending: PendingMerge): Promise<PendingMerge> {
+    if (pending.merge.before !== null) return pending;
+    const kept = await readUnfinishedMerge(grillo, pending.merge.ticket, pending.merge.into).catch(() => null);
+    return kept === null ? pending : { ...pending, merge: kept };
+  }
+
+  /**
    * "Merge the tickets": its open questions copied, then the close; the strip then offers "Undo the merge" for the rest
    * of the visit. Until it went through, the ticket keeps it as unfinished, apart from its ways back, and the same
-   * button finishes it. One that can no longer be done (a ticket closed on another laptop) took back its copies and
-   * is forgotten; its refusal says so on the card.
+   * button finishes it; this laptop keeps it too, so a later visit finishes it (`unfinished-merges.ts`). One that can
+   * no longer be done (a ticket closed on another laptop) took back its copies and is forgotten; its refusal says so on
+   * the card.
    */
-  function merge(ticket: Ticket, pending: PendingMerge): Promise<void> {
+  function merge(ticket: Ticket, given: PendingMerge): Promise<void> {
     const { number } = ticket.id;
     return act(async (project) => {
+      const pending = await withKeptMerge(given);
       unfinishedMerges.set(number, pending);
       let outcome: CloseOutcome;
       try {
         outcome = await mergeInto(store, pending.merge);
       } catch (error) {
-        if (error instanceof MergeNotPossible) unfinishedMerges.delete(number);
+        if (error instanceof MergeNotPossible) {
+          unfinishedMerges.delete(number);
+          await forgetUnfinishedMerge(grillo, ticket.id).catch(() => undefined);
+        } else {
+          await keepUnfinishedMerge(grillo, pending.merge).catch(() => undefined);
+        }
         throw error;
       }
       unfinishedMerges.delete(number);
+      await forgetUnfinishedMerge(grillo, ticket.id).catch(() => undefined);
       merged = { ...pending, keptAnswered: null };
       await startPrdIfDone(project, outcome);
       await reload(project);

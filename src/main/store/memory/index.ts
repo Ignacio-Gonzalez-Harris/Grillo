@@ -842,9 +842,10 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       return assign(ticket(id), null);
     },
 
-    async addQuestion(id, text) {
+    async addQuestion(id, question) {
+      const { text, why, options } = questionPartsOf(question);
       const entry = ticket(id);
-      entry.questions.push({ code: `Q${id.number}.${entry.nextQuestion++}`, text, why: null, options: [] });
+      entry.questions.push({ code: `Q${id.number}.${entry.nextQuestion++}`, text: text as string, why, options });
       return toTicket(entry);
     },
     async updateQuestion(id, code, text) {

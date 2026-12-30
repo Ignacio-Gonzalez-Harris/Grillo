@@ -304,7 +304,8 @@ export interface Store {
   releaseTicket(id: TicketId): Promise<Ticket>;
 
   // Questions: part of their ticket. A question code is never reused, so a removed question leaves a gap.
-  addQuestion(id: TicketId, text: string): Promise<Ticket>;
+  /** A question with its words alone, or with its own why and answer options as a new ticket's (docs/store-layout.md, "Question options"). */
+  addQuestion(id: TicketId, question: string | NewQuestion): Promise<Ticket>;
   updateQuestion(id: TicketId, code: QuestionCode, text: string): Promise<Ticket>;
   removeQuestion(id: TicketId, code: QuestionCode): Promise<Ticket>;
   /**

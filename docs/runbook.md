@@ -1000,8 +1000,9 @@ says the interview agent has not built the map.
     questions move to “<picked>”. “<title>” is then removed from the list as a duplicate. You can undo the merge
     afterwards." (once some are answered: "Its 2 open questions move …; its 1 answered question stays readable on
     it."). A search that finds nothing says so and greys **Merge the tickets**. **Cancel** changes nothing.
-    **Merge the tickets** adds each question still to answer to the picked ticket as a new question with a new code
-    (one the picked ticket already has open in the same words is not added again), then closes the ticket as a
+    **Merge the tickets** adds each question still to answer to the picked ticket as a new question with a new code,
+    with its own "why it matters" and answer options, so the answer form offers the same choices there (one the picked
+    ticket already has open in the same words is not added again), then closes the ticket as a
     duplicate with the decision "Merged into #<number>". The merged ticket keeps its own questions and answers, so
     its answered questions stay readable on it; it is in no group of the list. Right after, a strip above the list
     says "Merged into “<picked>”." with **Undo the merge** and × to hide it, for the rest of your visit to the page;
@@ -1013,7 +1014,10 @@ says the interview agent has not built the map.
     it." under the ticket's buttons; an undo refused halfway keeps the strip, with GitHub's words above the list.
     Pressing either again finishes it, without copying a question twice or writing a second close or decision; the
     unfinished merge stays, with its note and the greyed menu item, even when another way back (such as
-    **Remove answer**) runs on the ticket in between. A merge one of whose two tickets was closed on another laptop
+    **Remove answer**) runs on the ticket in between. This laptop also keeps a merge refused halfway until it finishes,
+    so after you leave Tickets and come back, **Merge with another ticket…** into the same ticket picks it up: it
+    copies nothing twice, and its **Undo the merge** takes back every copy, the ones from the first try too. Once a
+    merge finishes, nothing about it is kept. A merge one of whose two tickets was closed on another laptop
     meanwhile is refused under the ticket's buttons before anything is written ("“<picked>” is no longer open, so
     “<title>” was not merged into it." or "“<title>” was closed meanwhile, so it was not merged."); a retry after a
     halfway failure first takes back the questions it had copied, and adds "The question it had already copied there
