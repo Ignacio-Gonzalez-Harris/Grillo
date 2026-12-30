@@ -11,7 +11,8 @@
  *
  * The lines are the session's own (`session:held`, then `heardForQuestion` for their places and times): only what is
  * held for this agent, which hears the meeting only once the host ticked consent. What was heard is drawn as text only.
- * After an answer is recorded the session holds nothing, so the list empties and new words start a fresh one.
+ * After an answer is recorded the session holds nothing, so the list empties and new words start a fresh one; once the
+ * agent says that answer was not recorded, the list shows its lines again before the new ones, as Record sends them all.
  */
 import type { AgentId } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
@@ -36,6 +37,7 @@ import {
   TYPE_ANSWER,
   TYPED_ONLY_REASON,
   WRITING_REASON,
+  type AnswerBack,
   type MainButton,
 } from '../meeting/question/question-words';
 
@@ -139,8 +141,12 @@ export function createHeardArea(options: HeardAreaOptions): HeardArea {
   const back = button(BACK_TO_HEARD, { small: true, quiet: true, onClick: () => bringBack() });
   back.classList.add('heard-back');
 
-  /** The lines held for the agent now, with their places and times, as last read. */
+  /** The lines "Record this answer" sends now, with their places and times, as last read. */
   let lines: HeardLine[] = [];
+  /** The words held for the agent now, as the session last told them. */
+  let heldTexts: string[] = [];
+  /** The lines shown start with the last answer's, which the agent said it did not record. */
+  let shownWithEarlier = false;
   /** What the member typed over each line and has not saved, by its place in the meeting's line list. */
   const typed = new Map<number, string>();
   /** Each line's row, by its place, so a field being typed in is never drawn away by a new line. */
@@ -167,14 +173,30 @@ export function createHeardArea(options: HeardAreaOptions): HeardArea {
 
   const shown = (): boolean => hears() && !typing && options.available();
 
+  /** Only a meeting agent reports when it wrote an answer down, and how it went. */
+  const reports = (): boolean => controller.agents.projectOf(agentId) !== undefined;
+
+  /** What the agent last said about an answer, as the Meeting page shows it back; null when nothing is shown. */
+  function backNow(state: SessionState): AnswerBack | null {
+    if (!reports()) return null;
+    return answerBack(controller.report(agentId), controller.atHand(agentId)?.asked ?? null, controller.livePage(state.id, agentId));
+  }
+
   /** The Meeting page's main button for this agent, and whether that page shows an answer back. */
   function recordState(state: SessionState): { button: MainButton; recorded: boolean } {
     const place = controller.livePage(state.id, agentId);
-    // Only a meeting agent reports when it wrote an answer down, so only one waits for it.
-    const reports = controller.agents.projectOf(agentId) !== undefined;
-    const writing = reports && place.writing !== null && place.writing.agent === agentId && stillWriting(place.writing, controller.report(agentId), true);
-    const back = reports && !writing ? answerBack(controller.report(agentId), controller.atHand(agentId)?.asked ?? null, place) : null;
+    const writing = reports() && place.writing !== null && place.writing.agent === agentId && stillWriting(place.writing, controller.report(agentId), true);
+    const back = writing ? null : backNow(state);
     return { button: mainButton(shownState(state, controller.stoppedByItself()), writing, true), recorded: back?.kind === 'recorded' };
+  }
+
+  /**
+   * The agent said its last answer was not recorded: the question is still at hand, and "Record this answer" sends that
+   * answer's lines again before the ones heard since, so the list shows them all.
+   */
+  function sendsEarlierLines(): boolean {
+    const state = meeting();
+    return state !== null && backNow(state)?.kind === 'not-recorded';
   }
 
   /** Why the Meeting page would not record now; '' while it would, and while nothing is held to record. */
@@ -269,19 +291,26 @@ export function createHeardArea(options: HeardAreaOptions): HeardArea {
   }
   say('');
 
-  /** Reads the places and times of the lines held now: the last `held` of what was heard for the question. */
+  /**
+   * Reads the places and times of the lines "Record this answer" sends: the lines held now, the last `held` of what was
+   * heard for the question, after the last answer's lines when the agent said that answer was not recorded.
+   */
   async function readLines(texts: string[]): Promise<void> {
     told += 1;
     const asked = told;
+    heldTexts = texts;
     if (texts.length === 0) {
       lines = [];
       draw();
       return;
     }
+    const withEarlier = sendsEarlierLines();
+    // Asked once per change of it: a read that fails is not asked again until the next words come.
+    shownWithEarlier = withEarlier;
     try {
       const heard = await session.heardForQuestion(agentId);
       if (asked !== told) return;
-      lines = heard.slice(-texts.length);
+      lines = withEarlier ? heard : heard.slice(-texts.length);
     } catch (error) {
       if (asked !== told) return;
       console.warn('Grillo could not read when the words held for this agent were heard.', error);
@@ -383,6 +412,8 @@ export function createHeardArea(options: HeardAreaOptions): HeardArea {
     controller.onChange(() => {
       // A meeting gone, or no longer heard, ends the choice to type: the next meeting starts with what is heard.
       if (!hears()) typing = false;
+      // The agent said how its last answer went: what "Record this answer" sends changed with it.
+      if (heldTexts.length > 0 && sendsEarlierLines() !== shownWithEarlier) void readLines(heldTexts);
       draw();
     }),
   ];

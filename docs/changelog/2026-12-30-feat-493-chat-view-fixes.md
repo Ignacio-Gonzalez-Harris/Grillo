@@ -1,0 +1,1 @@
+Chat view: "Something else" on every options question, the heard list shows every line Record sends after "not recorded", Grillo's relay replies are no longer shown as "You", and a refused restart shows its reason alone.

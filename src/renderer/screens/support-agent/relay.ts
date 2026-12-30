@@ -36,12 +36,8 @@ import {
   type RelayCard,
   type RelayChoice,
 } from './relay-card';
+import { notRelayed, oneLine, relayed } from './relay-replies';
 
-const WHITESPACE_RUN = /\s+/g;
-const oneLine = (text: string) => text.replace(WHITESPACE_RUN, ' ').trim();
-
-const relayed = (tab: string) => `relayed: ${tab}`;
-const notRelayed = (reason: string) => `not relayed: ${oneLine(reason)}`;
 const isChat = (agent: AgentInfo): boolean => agent.runtime === 'chat';
 
 /** The text of an assistant message, or undefined for anything else the event could carry. */
