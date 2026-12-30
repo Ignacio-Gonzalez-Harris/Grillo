@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261230-061311-7048",
+  "issue": 488,
+  "title": "Laptop ticket holds: clear holds a crash left behind, one hold across a meeting and own time, and read hold files safely",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 517,
+  "merged_at": "2026-12-30T07:00:14Z",
+  "merge_commit": "ee85efd8bfc65d3630ea2fad1cf0dc2ade98fb2d",
+  "seam": "src/main/features/session/",
+  "story": "Ticket holds on one laptop now clean themselves up: when any agent starts in a project folder, Grillo first removes holds whose agent no running Grillo on the laptop lists, and holds that name no agent for more than a minute. The old manual step of deleting .git/meeting-holds is gone. Each running Grillo keeps a record of its agents in .git/meeting-holds/live-agents, so a second Grillo window never takes the first one's holds. The clearing touches only hold-shaped folders, and nothing when .git or the holds folder is a link. A meeting agent now also takes the laptop-wide hold, so an own-time agent can no longer take a ticket a meeting agent holds, or the other way round. Letting go removes both holds. Grillo reads an agent's question and outcomes files only when they are plain files, never through a link, a folder or a named pipe.",
+  "checks": [
+    {
+      "key": "session/left-behind-hold-cleared-on-agent-start",
+      "criterion": "A hold whose tab file names an agent no running Grillo lists is removed when another agent starts in that project folder; a listed agent's hold stays.",
+      "steps": "1. Open Grillo with a made-up test project. 2. In its .git folder, create the folder meeting-holds/no-session/3 and a file tab inside it holding the text made-up-gone-tab. 3. Wait over a minute, then start any agent in that project from Grillo. 4. Look in .git/meeting-holds/no-session.",
+      "expected": "Folder 3 is gone. Holds made by agents running in Grillo are still there."
+    },
+    {
+      "key": "session/empty-tab-hold-cleared",
+      "criterion": "A hold with an empty tab file is removed by the same clearing.",
+      "steps": "1. In the made-up project's .git folder, create meeting-holds/no-session/4 with an empty tab file. 2. Wait over a minute. 3. Start an agent in that project from Grillo.",
+      "expected": "Folder meeting-holds/no-session/4 is gone."
+    },
+    {
+      "key": "session/second-grillo-keeps-first-grillos-holds",
+      "criterion": "Clearing never removes a hold whose agent another running Grillo on the laptop lists.",
+      "steps": "1. Open two Grillo windows, each with its own throwaway user-data folder, on the same made-up project. 2. In window A, start a grilling agent and let it take a ticket. 3. In window B, start any agent in the same project. 4. Look in .git/meeting-holds.",
+      "expected": "Window A's agent's hold folders are still there. .git/meeting-holds/live-agents has one file per window, named by its process id. After window A is closed, its file is gone."
+    },
+    {
+      "key": "session/clearing-ignores-non-hold-folders",
+      "criterion": "The clearing removes only folders shaped like Grillo's holds.",
+      "steps": "1. In the made-up project's .git/meeting-holds, create the folder photos/2019 with a made-up file inside. 2. Wait over a minute. 3. Start an agent in that project from Grillo.",
+      "expected": "photos/2019 and its file are still there."
+    },
+    {
+      "key": "session/meeting-and-own-time-share-one-hold",
+      "criterion": "A meeting agent's hold of ticket N makes no-session/N too; an own-time agent's hold of N then fails; letting go removes both.",
+      "steps": "1. Start a live session on a made-up project and let a grilling agent take a ticket. 2. Look in .git/meeting-holds: both <session id>/<N> and no-session/<N> exist, each with a tab file naming the agent's tab. 3. Start an own-time grilling agent in the same project.",
+      "expected": "The own-time agent never takes ticket N while the meeting agent holds it. When the meeting agent leaves the ticket, or its tab is closed, both folders are gone."
+    }
+  ],
+  "no_qa_reason": null
+}

@@ -1,0 +1,67 @@
+{
+  "run_id": "Grillo-20261230-061311-7048",
+  "issue": 488,
+  "title": "Laptop ticket holds: clear holds a crash left behind, one hold across a meeting and own time, and read hold files safely",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-30T06:13:11Z",
+  "finished_at": "2026-12-30T07:00:22Z",
+  "outcome": "merged",
+  "pr": 517,
+  "summary": "Ticket holds on one laptop clean themselves up at every agent start (holds no running Grillo lists, and nameless holds older than a minute), each Grillo records its live agents so a second window never clears the first one's holds, the clearing ignores links and non-hold folders, a meeting agent also takes the laptop-wide hold, and hold files are read only as plain files.",
+  "agents": [
+    {
+      "name": "dev-488",
+      "model": "opus",
+      "tokens_total": 259548,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-488-r1",
+      "model": "opus",
+      "tokens_total": 137703,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-488-r2",
+      "model": "opus",
+      "tokens_total": 153876,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-488-r3",
+      "model": "opus",
+      "tokens_total": 170679,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1592,
+    "review_seconds": 1139,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 3,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [
+    "Code that deletes folders it did not create (hold clearing, issue #488) needed three review rounds: another Grillo process's agents, links at .git or the holds folder, and a remove-then-write gap. A brief for such code should ask up front: which processes share this folder, can any part of the path be a link, and what does a reader see between each write step."
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/main/features/session/holds.ts clearing beside an older Grillo",
+      "what": "A Grillo older than this version writes no record of its agents, so while one runs beside the new version on the same project (installed app beside npm run dev) the new one can still clear its holds.",
+      "why": "Two agents can then grill one ticket.",
+      "owner": "unowned — next harvest"
+    },
+    {
+      "severity": "medium",
+      "area": "resources/skills/grillo-meeting hold before the session message",
+      "what": "Old session holds made under no-session with no laptop hold may still be held when this ships; a meeting agent's new hold of that ticket is then refused until the old hold is let go or cleared at the next agent start.",
+      "why": "A meeting agent is refused a free ticket during the switch-over.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
