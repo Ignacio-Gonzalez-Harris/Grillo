@@ -44,7 +44,7 @@ function setUp(options: Partial<PrdWritingFeatureOptions> = {}) {
 describe('how far the PRD writer is, for the window', () => {
   it('answers with the step and the section of the folder asked about', async () => {
     const { read } = setUp();
-    const folder = projectFolder(progressAt('writing-sections', 'Problem'));
+    const folder = projectFolder(progressAt('writing-sections', '1'));
 
     await expect(read(folder)).resolves.toEqual({ state: 'writing', version: 2, step: 'writing-sections', section: 'Problem' });
   });
@@ -55,7 +55,7 @@ describe('how far the PRD writer is, for the window', () => {
     await read(folder);
 
     await feature.check();
-    writeFileSync(join(folder, PRD_WRITING_FILE), progressAt('writing-sections', 'Problem'));
+    writeFileSync(join(folder, PRD_WRITING_FILE), progressAt('writing-sections', '1'));
     await feature.check();
     await feature.check();
 
@@ -80,7 +80,7 @@ describe('how far the PRD writer is, for the window', () => {
     const folder = projectFolder(progressAt('reading-answers'));
     await read(folder);
 
-    writeFileSync(join(folder, PRD_WRITING_FILE), progressAt('writing-sections', 'A section the project does not have'));
+    writeFileSync(join(folder, PRD_WRITING_FILE), progressAt('writing-sections', 'Problem'));
     await feature.check();
 
     expect(told).toEqual([{ folder, writing: { state: 'none' } }]);
