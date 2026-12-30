@@ -43,7 +43,11 @@
 
 /* ---------- The form page: the question list and its footer on the left, the answers on the right ---------- */
 .own-time .split { display: grid; grid-template-columns: var(--size-list-column) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
-.own-time .split > .card { position: sticky; top: var(--space-4); }
+/*
+ * The question list stays in view, no taller than the window, and scrolls by itself (as the PRD Contents do), so its
+ * foot and the list of people "Send to someone…" opens under it can always be scrolled to.
+ */
+.own-time .split > .card { position: sticky; top: var(--space-4); max-height: calc(100vh - var(--space-6)); overflow-y: auto; }
 .own-time .rows .grow { flex: 1; min-width: 0; }
 .own-time .q-list > li { align-items: center; }
 .own-time .q-list details { flex: 1; min-width: 0; }
@@ -84,7 +88,7 @@
 /* ---------- Phone width (breakpoint-narrow in tokens.css) ---------- */
 @media (max-width: 760px) {
   .own-time .split { grid-template-columns: minmax(0, 1fr); }
-  .own-time .split > .card { position: static; }
+  .own-time .split > .card { position: static; max-height: none; }
   .own-time .rows .grow { flex-basis: 100%; }
 }
 
