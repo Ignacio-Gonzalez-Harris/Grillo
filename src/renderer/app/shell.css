@@ -4,9 +4,15 @@
  */
 
 /* ---------- App window ---------- */
-/* The glass panel is the window itself (the system frame is gone): it fills the window edge to edge. */
+/*
+ * The glass panel is the window itself (the system frame is gone): it fills the window edge to edge.
+ * The window grows with the page and the whole document scrolls, so nothing in between may make a scroll box of its
+ * own: a column a page makes sticky (the own-time question list, the PRD Contents) would stick to that box, which
+ * never scrolls, instead of to the window. Nothing cuts the page either: a list or menu that hangs past its end makes
+ * the document's own scroll longer, so it can always be scrolled into view.
+ */
 .shell { min-height: 100vh; display: flex; }
-.window { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; border: 0; border-radius: 0; }
+.window { flex: 1; min-width: 0; display: flex; flex-direction: column; border: 0; border-radius: 0; }
 
 /* ---------- Header (prototype screen-shell-kit, states shell-project and shell-variants) ---------- */
 /*
@@ -66,7 +72,7 @@
 
 /* The save notices, the page title row and the page; Help opens over them on the right, never above their top. */
 .page-area { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.window-body { flex: 1; min-height: 0; overflow: auto; padding: var(--space-5); display: grid; gap: var(--space-5); align-content: start; }
+.window-body { flex: 1; min-height: 0; padding: var(--space-5); display: grid; gap: var(--space-5); align-content: start; }
 .empty-screen { padding: var(--space-5); }
 
 /* ---------- The live session's failures outside any call, such as a ticket it could not release: above any screen ---------- */
