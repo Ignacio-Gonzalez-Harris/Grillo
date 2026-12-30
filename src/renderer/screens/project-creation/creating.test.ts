@@ -90,7 +90,7 @@ describe('creating a project: while it runs', () => {
     expect(steps(root)).toEqual([
       'Project created on GitHubDone',
       'Your role and subjects savedDone',
-      'Inviting ben-example and carla-example…Working…GitHub sends each of them an email.',
+      'Inviting Ben Example and Carla Example…Working…',
       'Save your ideaWaiting',
       `${START_THE_AGENT}Waiting`,
     ]);
@@ -131,7 +131,7 @@ describe('creating a project: the name was taken in the meantime', () => {
     expect(steps(root)).toEqual([
       'Create the project on GitHubFailed',
       'Save your role and subjectsWaiting',
-      'Invite ben-exampleWaiting',
+      'Invite Ben ExampleWaiting',
       'Save your ideaWaiting',
       `${START_THE_AGENT}Waiting`,
     ]);
@@ -263,7 +263,7 @@ describe('creating a project: the agent could not start', () => {
     expect(steps(root)).toEqual([
       'Project created on GitHubDone',
       'Your role and subjects savedDone',
-      'ben-example invitedDone',
+      'Ben Example invitedDone',
       'Your idea savedDone',
       `${START_THE_AGENT}Failed`,
     ]);
@@ -350,6 +350,47 @@ describe('creating a project: the agent could not start', () => {
   });
 });
 
+describe('creating a project: stopped after the project was made, then left', () => {
+  it('waits on Projects as "Set-up not finished", and "Finish set-up" there, after Grillo started again, does only the steps left', async () => {
+    const context = app();
+    const { store, root, settings, navigate, wizardHeader } = context;
+    const invited = vi.spyOn(store, 'addMember');
+    vi.spyOn(store, 'createSource').mockRejectedValueOnce(noAnswer());
+    await create(context, { invites: ['ben-example'] });
+    await stopped(root);
+
+    expect(steps(root)[3]).toBe('Save your ideaFailed');
+    expect(text(problem(root))).toContain(
+      'Grillo carries on from step 4. If you close this page, the project waits on the Projects page: press “Finish set-up” beside it to carry on.',
+    );
+    wizardHeader()?.onClose?.();
+    expect(navigate).toHaveBeenLastCalledWith('projects');
+    await until(() => text(root).includes('Set-up not finished'), 'the project in the list');
+
+    // Grillo started again, over the same laptop settings and the same GitHub.
+    document.body.replaceChildren();
+    const again = app({ settings, store });
+    await again.openProjects();
+    expect(text(again.root)).toContain('Set-up not finished');
+    click(again.root, 'Finish set-up');
+    await until(() => again.starts.length === 1, 'the grilling agent to start');
+
+    expect(steps(again.root)).toEqual([
+      'Project created on GitHubDone',
+      'Your role and subjects savedDone',
+      'Ben Example invitedDone',
+      'Your idea savedDone',
+      'The agent that writes the questions has startedDone',
+    ]);
+    expect((await store.listSources(PROJECT)).map(({ code }) => code)).toEqual(['S1']);
+    expect(invited).toHaveBeenCalledTimes(1);
+    expect(again.starts[0]).toMatchObject({ firstMessage: '/grillo-wayfinder .grillo/sources/S1.md' });
+    expect(settings.get(UNSTARTED_AGENTS_KEY, [])).toEqual([]);
+    await until(() => again.navigate.mock.calls.length > 1, 'the project to open by itself');
+    expect(again.navigate).toHaveBeenLastCalledWith('home', { project: PROJECT });
+  });
+});
+
 describe('creating a project: a failure that may pass', () => {
   it('offers Try again, which carries on from the failed step and never runs a finished one twice', async () => {
     const context = app();
@@ -362,8 +403,8 @@ describe('creating a project: a failure that may pass', () => {
 
     expect(title(root)).toBe('Creating Sample project 1 stopped');
     expect(lead(root)).toBe('Stopped at step 3 of 5. The 2 steps marked Done are safe and will not run twice.');
-    expect(steps(root)[2]).toBe('Invite ben-exampleFailed');
-    expect(happened(root)).toBe('Grillo could not invite ben-example.');
+    expect(steps(root)[2]).toBe('Invite Ben ExampleFailed');
+    expect(happened(root)).toBe('Grillo could not invite Ben Example.');
     expect(text(problem(root))).toContain('Grillo carries on from step 3.');
     expect(primary(root)).toEqual(['Try again']);
     expect(wizardHeader()).toMatchObject({ step: 'New project · Stopped', onClose: expect.any(Function) as unknown });

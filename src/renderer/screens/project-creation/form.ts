@@ -414,7 +414,7 @@ export function draftOf(form: ProjectForm): ProjectDraft {
     repository,
     projectName: form.projectName.trim(),
     structure: keptSections(form.sections),
-    invites: canInvite(form) ? form.invites.map(({ login }) => login) : [],
+    invites: canInvite(form) ? form.invites.map(({ login, name }) => ({ login, name })) : [],
     askFor: canInvite(form) ? [] : form.invites.map(({ login, name }) => ({ login, name })),
     membership: { role: form.role.trim(), domains: cleanDomains(form.domains) },
     idea,
