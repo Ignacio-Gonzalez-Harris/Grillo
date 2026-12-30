@@ -372,7 +372,8 @@ The first page once set-up is done, and the one shown whenever no project is ope
 **New project**, unless something needs you first (**Join project**, **Finish set-up**, or the fix of an error).
 
 - **Your invitations come first**, in a card of their own: the project's name, who invited you and when ("2 days ago",
-  or "22 Oct 2026" once it is over a week old). **Join project** shows "Joining…" while Grillo accepts the invitation
+  or "22 Oct 2026" once it is over a week old). An invitation whose sender has since deleted their GitHub account is
+  listed too ("a deleted GitHub account invited you"), and is joined or declined like any other. **Join project** shows "Joining…" while Grillo accepts the invitation
   and brings the project onto this laptop, then opens the welcome page.
 - **Decline** beside it asks once. **Decline invitation** deletes the invitation on GitHub and takes it off the page;
   only the person who invited you can bring it back, by inviting you again. **Keep the invitation** and Escape change
@@ -385,8 +386,8 @@ The first page once set-up is done, and the one shown whenever no project is ope
   them for the next project and opens the project's Home. **Look at the whole map** saves the same and
   opens the map. A subject typed but not added yet is saved too. If you leave with **← All projects** before saving,
   the project is still in your list, and you still count as invited.
-- **An invitation that no longer works** shows one card saying whom to ask for a new one, with **Copy my GitHub name**.
-  When joining failed for another reason, such as no internet, the card offers **Try again** instead.
+- **An invitation that no longer works** shows one card saying whom to ask for a new one, with **Copy my GitHub name**:
+  the person who sent it, or, when their GitHub account is deleted, someone in the project. When joining failed for another reason, such as no internet, the card offers **Try again** instead.
 - **Your projects** are the ones opened on this laptop, last opened first. A row shows the project's name, one of
   Private, Public or "Closed · read-only", and **Open**, which opens its Home. The pill comes a moment after the list,
   because GitHub is asked once per project; no pill means GitHub did not say. Closed projects are folded under "Closed
@@ -457,7 +458,8 @@ opened with a project, this screen just starts the steps.
      subject ("+ design") to add it; the suggestions are a short fixed list plus your last project's subjects, without
      the ones you already have. **Invite teammates (optional)**: after two letters and a short pause, a list under the
      field shows the people of the organisation the project will be kept under whose real name or GitHub name matches;
-     Enter or a click adds the marked one. Nobody outside that organisation is ever listed and all of GitHub is never
+     Enter or a click adds the marked one. In an organisation of more than 500 people only the first 500 are looked
+     through, and the list says so (as on the People page). Nobody outside that organisation is ever listed and all of GitHub is never
      searched: anyone else is added by their GitHub name typed in full (under your own account that is the only way).
      Several names go in at once with commas between them; Invite or Enter checks them on GitHub. A name GitHub does
      not know stays in the field with "No GitHub account is called …" under it, and stops Next; a valid name left in the
@@ -639,7 +641,10 @@ long an invitation lasts.
 - **Invite a teammate** takes GitHub names, with commas between several. In a project of an organisation, two typed
   letters and a short pause list the matching people of that organisation (never anyone else) with their real names;
   picking one (click, or arrows and Enter) fills the field. The list ends with "Someone else? Type their GitHub name in
-  full." The names are checked first: when one belongs to nobody, nobody is invited and the reason stands beside the
+  full." In an organisation of more than 500 people the search looks through the first 500 only, and says so: "Nobody
+  among the first 500 people of (organisation) matches “…”." when nobody there matches, or "Grillo looked through the
+  first 500 people of (organisation) only." under the people it found. Anyone further down is added by their GitHub
+  name typed in full. The names are checked first: when one belongs to nobody, nobody is invited and the reason stands beside the
   field. Someone who is in the project already is only reported. When GitHub stops halfway, those who were invited stay
   invited and the others stay in the field.
 - **Who can invite:** an admin of the repository on GitHub. Anyone else gets **People to ask for** instead: the field

@@ -7,7 +7,7 @@
  * invite, one error card offers "Check again" and the field is off with its reason. What was typed stays until the
  * people are invited or listed.
  */
-import type { Login, Member, Person, ProjectId } from '../../../main/store/types';
+import type { Login, Member, PeopleFound, Person, ProjectId } from '../../../main/store/types';
 import { asSentence } from '../../../shared/store';
 import { badge, button, element, errorCard, loadingLine } from '../../theme/components';
 import { copyButton } from '../../theme/copy-button';
@@ -29,7 +29,7 @@ export interface InviteCardDeps {
   /** Asks GitHub again whether the person may invite. */
   checkAgain(): void;
   /** The people of the organisation whose name holds the text. */
-  findPeople(organisation: Login, text: string): Promise<Person[]>;
+  findPeople(organisation: Login, text: string): Promise<PeopleFound>;
   /** Checks the GitHub names typed in full to ask for; `listed` are taken as they are. Never fails. */
   checkNames(typed: string, listed: readonly Person[]): Promise<TypedAnswer>;
   /** The people to ask for, as kept on this laptop when the page was read. */

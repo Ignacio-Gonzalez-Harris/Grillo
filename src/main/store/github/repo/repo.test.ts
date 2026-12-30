@@ -396,12 +396,33 @@ describe('GitHub repository backend: members and invitations', () => {
     expect(github.calls.filter((call) => call.includes('users/ben-example'))).toHaveLength(1);
   });
 
+  it('keeps an invitation GitHub lists with no inviter beside the others, names its inviter as a deleted account without asking for one, and accepts and declines it', async () => {
+    const { store, github } = await setup();
+    github.invitations.push({ id: 7, repository: 'example-org/kickoff-notes', inviter: 'ben-example', createdAt: '2026-10-20T09:00:00.000Z' });
+    github.invitations.push({ id: 8, repository: 'example-org/team-docs', inviter: null, createdAt: '2026-10-21T09:00:00.000Z' });
+    github.invitations.push({ id: 9, repository: 'example-org/old-notes', inviter: null, createdAt: '2026-10-22T09:00:00.000Z' });
+
+    const pending = await store.listPendingInvitations();
+
+    expect(pending.map(({ id, inviter, inviterName }) => ({ id, inviter, inviterName }))).toEqual([
+      { id: 7, inviter: 'ben-example', inviterName: 'Ben Example' },
+      { id: 8, inviter: 'ghost', inviterName: 'a deleted GitHub account' },
+      { id: 9, inviter: 'ghost', inviterName: 'a deleted GitHub account' },
+    ]);
+    expect(github.calls.filter((call) => call.includes('users/ghost'))).toEqual([]);
+    await store.acceptInvitation(8);
+    await store.declineInvitation(9);
+    expect((await store.listPendingInvitations()).map(({ id }) => id)).toEqual([7]);
+  });
+
   it.each([
     ['a list that is no list', { message: 'nope' }],
     ['a null entry', [null]],
     ['an entry with no repository', [{ id: 7, inviter: { login: 'ben-example' }, created_at: '2026-10-20T09:00:00.000Z' }]],
     ['an entry with a null repository', [{ id: 7, repository: null, inviter: { login: 'ben-example' }, created_at: '2026-10-20T09:00:00.000Z' }]],
-    ['an inviter that is no GitHub login', [{ id: 7, repository: { name: 'notes', owner: { login: 'example-org' } }, inviter: { login: '../ben' }, created_at: '2026-10-20T09:00:00.000Z' }]],
+    ['an entry with no inviter field at all', [{ id: 7, repository: { name: 'notes', owner: { login: 'example-org' } }, created_at: '2026-10-20T09:00:00.000Z' }]],
+    ['an inviter with no login', [{ id: 7, repository: { name: 'notes', owner: { login: 'example-org' } }, inviter: { login: null }, created_at: '2026-10-20T09:00:00.000Z' }]],
+    ['an inviter that is no GitHub login',[{ id: 7, repository: { name: 'notes', owner: { login: 'example-org' } }, inviter: { login: '../ben' }, created_at: '2026-10-20T09:00:00.000Z' }]],
     ['an id that is no number', [{ id: '7', repository: { name: 'notes', owner: { login: 'example-org' } }, inviter: { login: 'ben-example' }, created_at: '2026-10-20T09:00:00.000Z' }]],
   ])('refuses %s in the invitations GitHub lists as unexpected output, the one error the store gives for it', async (_case, answer) => {
     const gh = createGh(async () => ({ exitCode: 0, stdout: JSON.stringify(answer), stderr: '' }));

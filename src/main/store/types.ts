@@ -395,6 +395,16 @@ export interface Person {
   name: string | null;
 }
 
+/** What `findPeople` answers: the matching people, and whether it looked through every member to find them. */
+export interface PeopleFound {
+  people: Person[];
+  /**
+   * False when the search stopped at the first `PEOPLE_SEARCH_MEMBERS_LIMIT` members with more left unread, so someone
+   * further down the list may match too; true when it read every member, or stopped because it had enough people.
+   */
+  searchedAll: boolean;
+}
+
 /** What `checkAccounts` says of one GitHub name typed in full. */
 export interface AccountCheck {
   /** The name as it was typed, without the spaces around it. */

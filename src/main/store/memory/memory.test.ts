@@ -272,13 +272,23 @@ describe('in-memory store: places, waiting saves and people', () => {
     const store = createMemoryStore({ settings, seed: { people: [{ ...BEN, organisation: 'example-org' }, outsider, ...crowd] } });
     const writes = vi.spyOn(settings, 'set');
 
-    expect(await store.findPeople('example-org', 'BEN')).toEqual([BEN]);
-    expect(await store.findPeople('example-org', 'n-exam')).toEqual([BEN]);
-    expect(await store.findPeople('example-org', 'b')).toEqual([]);
-    expect(await store.findPeople('other-org', 'ben')).toEqual([]);
-    expect(await store.findPeople('example-org', 'member')).toHaveLength(10);
+    expect(await store.findPeople('example-org', 'BEN')).toEqual({ people: [BEN], searchedAll: true });
+    expect(await store.findPeople('example-org', 'n-exam')).toEqual({ people: [BEN], searchedAll: true });
+    expect(await store.findPeople('example-org', 'b')).toEqual({ people: [], searchedAll: true });
+    expect(await store.findPeople('other-org', 'ben')).toEqual({ people: [], searchedAll: true });
+    expect((await store.findPeople('example-org', 'member')).people).toHaveLength(10);
     expect(await refusal(store.findPeople('example-org', 42 as unknown as string))).toBe('invalid');
     expect(writes).not.toHaveBeenCalled();
+  });
+
+  it('looks through the first 500 made-up people of an organisation only, as GitHub does, and says when it stopped there', async () => {
+    const crowd = Array.from({ length: 600 }, (_, index) => ({ login: `member-${index}-example`, name: `Member ${index}`, organisation: 'example-org' }));
+    const store = createMemoryStore({ seed: { people: crowd } });
+    const small = createMemoryStore({ seed: { people: crowd.slice(0, 500) } });
+
+    expect(await store.findPeople('example-org', 'member-550')).toEqual({ people: [], searchedAll: false });
+    expect(await store.findPeople('example-org', 'member-499-')).toEqual({ people: [{ login: 'member-499-example', name: 'Member 499' }], searchedAll: false });
+    expect(await small.findPeople('example-org', 'member-499-')).toEqual({ people: [{ login: 'member-499-example', name: 'Member 499' }], searchedAll: true });
   });
 
   it('tells a known account from an unknown one for several typed names, the signed-in member and people outside every organisation included', async () => {

@@ -2,6 +2,7 @@
  * Draws the Projects page (prototype `screen-projects`): the invitations first, then the projects of this laptop, one
  * plain row each. It only builds elements from what it is given; projects.ts reads and acts.
  */
+import { DELETED_INVITER } from '../../../main/store/invitations';
 import type { FoundProject, Invitation, IsoDateTime, ProjectId } from '../../../main/store/types';
 import { asSentence } from '../../../shared/store';
 import type { IdentityFailure } from '../../../shared/tools';
@@ -158,10 +159,15 @@ function joinProblemCard(invitation: Invitation, problem: InvitationProblem, log
       technicalDetails,
     });
   }
+  // The sender of an invitation from a deleted account cannot invite again: someone in the project has to.
+  const whoToAsk =
+    inviter === DELETED_INVITER.inviter
+      ? `The person who sent it has deleted their GitHub account, so they cannot invite you again. Ask someone in ${projectName} to invite you instead.`
+      : `The person who sent an invitation can take it back. Ask ${inviterName} to invite you again.`;
   return errorCard({
     happened: `You could not join ${projectName}: this invitation no longer works.`,
     advice: [
-      `The person who sent an invitation can take it back. Ask ${inviterName} to invite you again. They need your GitHub name: `,
+      `${whoToAsk} They need your GitHub name: `,
       element('strong', ['nowrap'], [login]),
       '.',
     ],

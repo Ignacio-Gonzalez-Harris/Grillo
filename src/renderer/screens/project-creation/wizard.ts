@@ -2,7 +2,7 @@
  * What the pages of the guided steps share: the state they read and the few actions they call back. Each page builds
  * its elements from a fresh copy of this on every redraw; `form` and `drafts` are the live objects they edit.
  */
-import type { Login, Organisation, Person, Project, ProjectId, RepositoryAccess } from '../../../main/store/types';
+import type { Login, Organisation, PeopleFound, Person, Project, ProjectId, RepositoryAccess } from '../../../main/store/types';
 import type { IdeaField, IdeaReasons, ProjectForm } from './form';
 import type { Managers } from './invitees';
 
@@ -51,7 +51,7 @@ export interface WizardContext {
   /** The field that decides the place was left: Grillo asks GitHub whether the place is free, unless it knows. */
   nameLeft(): void;
   /** The people of one organisation whose name holds the typed text, from the store. */
-  findPeople(organisation: Login, text: string): Promise<Person[]>;
+  findPeople(organisation: Login, text: string): Promise<PeopleFound>;
   /** Checks the GitHub names in the people field on GitHub and lists the ones it knows; the rest stay in the field with the reason. */
   addTyped(): Promise<void>;
   /** Lists a person picked from the people of the organisation, and empties the field. */

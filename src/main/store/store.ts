@@ -11,8 +11,8 @@ import type {
   Login,
   Member,
   Organisation,
+  PeopleFound,
   Permission,
-  Person,
   PickupComment,
   PlaceDescription,
   PrdStructure,
@@ -222,9 +222,10 @@ export interface Store {
   listWaitingSaves(project: ProjectId): Promise<PullRequestNotice[]>;
   /**
    * The people of one organisation whose real name or GitHub name holds the typed text, ten at most, and nobody for
-   * fewer than two letters. It runs only when called, and its result goes to the caller alone: nothing is saved.
+   * fewer than two letters, with whether it looked through every member (it reads the first 500 at most). It runs only
+   * when called, and its result goes to the caller alone: nothing is saved.
    */
-  findPeople(organisation: Login, text: string): Promise<Person[]>;
+  findPeople(organisation: Login, text: string): Promise<PeopleFound>;
   /**
    * For each GitHub name typed in full, twenty at most: the person's account with their real name, or no such
    * account. It runs only when called, and its result goes to the caller alone: nothing is saved.

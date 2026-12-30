@@ -731,6 +731,10 @@ Each invitation is read back with two names beside the logins:
 
 - `inviterName`: the inviter's real name from their GitHub account, read once per inviter; their login when the
   account has no real name or is gone.
+- **An invitation GitHub lists with no inviter** (`inviter` is null: the inviter's account was deleted) is kept
+  beside the others, never refused: its `inviter` is `ghost`, the name GitHub itself gives a deleted account, and its
+  `inviterName` is "a deleted GitHub account", with no account read for it. It is accepted and declined like any
+  other. Any other inviter that is not an account with a GitHub name still refuses the list as unexpected output.
 - `projectName`: the project's own name, read from the repository's description in the invitation
   (`Grillo project: <name>`, see [One project, one repository](#one-project-one-repository)); the repository's name
   when the description holds none. An invited person cannot read `.grillo/project.json` yet, so the description is the
@@ -819,8 +823,8 @@ agent; its result goes back to the caller alone and is kept nowhere: not in the 
 in a log. Each person is `{ login, name }`: the GitHub name as GitHub spells it and the real name as one plain line
 (see [Describing a place](#describing-a-place)), or null when the account has none.
 
-**`findPeople(organisation, text)`** answers with the people of one organisation whose real name or GitHub name
-holds the typed text, by name.
+**`findPeople(organisation, text)`** answers `{ people, searchedAll }`: the people of one organisation whose real
+name or GitHub name holds the typed text, by name, and whether the search looked through every member it needed to.
 
 - **Nobody for fewer than two letters.** A text with fewer than two letters or digits, or longer than 100
   characters, finds nobody and asks GitHub nothing.
@@ -835,6 +839,11 @@ holds the typed text, by name.
 - **Bounded.** One search hands back ten people at most and asks GitHub five times at most, so it looks through an
   organisation's first 500 members and no further, and stops asking as soon as it has ten. A search can therefore
   never list an organisation.
+- **A search cut short says so.** `searchedAll` is false only when the search stopped after its five questions
+  while GitHub still had members to list, so someone further down may match too; a screen then says it looked
+  through the first 500 people only. It is true when every member was read, when the search stopped because it had
+  ten people, and when it found nobody without asking (too few letters) or GitHub would not read the organisation.
+  Reading on instead would take many seconds per keystroke in an organisation of thousands.
 - **An organisation GitHub will not read finds nobody**, without an error: an account that is no organisation (the
   member's own), or GitHub's own words `Could not resolve to an Organization`, `Resource protected by organization
   SAML enforcement`, `Resource not accessible`. Every other failure refuses the search at once, and nothing is asked
@@ -859,7 +868,8 @@ holds the typed text, by name.
 by the list of admins, as GitHub spells it. Inviting such a person is still refused by `addMember`, whose check of
 a GitHub name does not take the underscore yet.
 
-In the in-memory store both look-ups answer from its made-up people (`people` of its seed).
+In the in-memory store both look-ups answer from its made-up people (`people` of its seed); like GitHub, a search
+looks through an organisation's first 500 of them only, and says when it stopped there.
 
 ## The PRD writer's progress file
 
