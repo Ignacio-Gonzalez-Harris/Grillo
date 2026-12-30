@@ -437,6 +437,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
       shown: insideProject() && !roomView,
       current: navItemMarked ?? (isProjectPage(item) ? item : undefined),
       pills: project === null ? new Map() : navPills.of(project),
+      notUpdated: project === null ? null : navPills.notUpdated(project),
     });
   }
 
