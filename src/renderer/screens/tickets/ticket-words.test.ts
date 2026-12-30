@@ -71,7 +71,8 @@ describe('why a ticket was left out', () => {
     ['as the Map writes it', 'Sample ticket 31: a made-up reason (#31)', 'a made-up reason'],
     ['with no reason given', 'Sample ticket 31 (#31)', null],
     ['in other words than the title', 'Not needed for the first release (#31)', 'Not needed for the first release'],
-    ['with the number inside the reason only', 'Sample ticket 31: see #31 for details', 'see #31 for details'],
+    ['with the number inside the reason only, a mention that does not close it', 'Sample ticket 31: see #31 for details', null],
+    ['with the number inside the reason as well', 'Sample ticket 31: see #31 for details (#31)', 'see #31 for details'],
   ])('%s', (_case, line, reason) => {
     expect(leftOutReason(ticket, map(line))).toBe(reason);
   });

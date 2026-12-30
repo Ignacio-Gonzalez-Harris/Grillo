@@ -32,6 +32,7 @@ import {
 import { GRILLO_LINE_START, holdsGrilloLine, parseMembers, parseSession, parseSorting, parseSource, parseStructure } from '../../src/main/store/github/repo/records';
 import { isLogin, isSessionId, sameLogin, sourceNumberOf } from '../../src/main/store/github/repo/names';
 import type { LastSorting, Source, TicketKind, TicketState } from '../../src/main/store/types';
+import { closesTicket } from '../../src/main/store/map-lines';
 
 /**
  * Checks a skill's fixture, a made-up snapshot of a Grillo project as a skill leaves it, against
@@ -333,11 +334,6 @@ function sectionNamed(text: string, sections: string[]): string | null {
   return sections.find((name) => text.startsWith(`${name}: `)) ?? null;
 }
 
-/** Whether a line names `#<number>`: not part of a longer number or word, not after another `#` or a letter. */
-function namesIssue(line: string, number: number): boolean {
-  return new RegExp(`(?<![\\w#])#${number}(?![\\w])`).test(line);
-}
-
 // The check.
 
 /** Checks a fixture held as `{ path: text }`; refuses anything that breaks the layout with `FixtureError` only. */
@@ -555,8 +551,8 @@ export function checkProjectFixture(input: Record<string, string>): CheckedFixtu
   for (const ticket of tickets.filter((candidate) => candidate.state === 'closed')) {
     const decision = latestDecision(ticket);
     if (decision === undefined || decision.kind !== 'decision') {
-      if (!map.outOfScope.some((line) => namesIssue(line, ticket.number))) {
-        fail(`ticket #${ticket.number} is closed with no decision and no out-of-scope line naming #${ticket.number}`);
+      if (!map.outOfScope.some((line) => closesTicket(line, ticket.number))) {
+        fail(`ticket #${ticket.number} is closed with no decision and no out-of-scope line closing it ('(#${ticket.number})', or '#${ticket.number}' as its first word)`);
       }
       continue;
     }

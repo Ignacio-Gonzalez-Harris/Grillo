@@ -884,6 +884,22 @@ describe('in-memory store: map bookkeeping', () => {
     expect(await store.getMap(PROJECT)).toMatchObject({ settled: [], outOfScope: ['Login flow: beyond this PRD (#2)'] });
   });
 
+  it.each([
+    ['(#2) at the end', 'Login flow: beyond this PRD (#2)', true],
+    ['#2 as its first word', '#2 is beyond this PRD', true],
+    ['a mention of the decision on it', 'Mobile app: ruled out by the decision on #2', false],
+  ])('reads an out-of-scope line with %s as closing ticket 2 or as a mention only, and reopening keeps a mention', async (_case, line, closes) => {
+    const { store, ticket } = await projectWithTicket();
+    await store.updateMap(PROJECT, { outOfScope: [line] });
+    await decide(store, ticket, 'GitHub only');
+
+    await store.closeTicket(ticket);
+    expect(await store.getMap(PROJECT)).toMatchObject({ settled: closes ? [] : [{ ticket: 2, gist: 'GitHub only' }], outOfScope: [line] });
+
+    await store.reopenTicket(ticket);
+    expect(await store.getMap(PROJECT)).toMatchObject({ settled: [], outOfScope: closes ? [] : [line] });
+  });
+
   it('takes a reopened ticket off Out of scope too, so a decision on it settles it again', async () => {
     const { store, ticket } = await projectWithTicket();
     await store.updateMap(PROJECT, { outOfScope: ['Mobile app', 'Login flow: beyond this PRD (#2)'] });

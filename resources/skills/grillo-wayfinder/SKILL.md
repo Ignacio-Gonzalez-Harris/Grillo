@@ -122,7 +122,9 @@ The idea is source S1.
   decision. The full answer stays on the ticket; the map never lists open tickets (ask GitHub for them).
 - **Fog** holds one `- ` line per item, starting with the name of the structure section it belongs to, exactly as
   `structure.json` spells it, then `: `.
-- **Out of scope** holds one `- ` line per item; a ticket closed as out of scope is named in its line as `#<number>`.
+- **Out of scope** holds one `- ` line per item; a ticket closed as out of scope is named in its line as `(#<number>)`
+  at the end: `- <title>: <why> (#<number>)`. Only that mark, or `#<number>` as the first word of a line an older
+  version wrote, closes the ticket; any other `#<number>` in a line only mentions it.
 
 **A ticket issue**: its title is the topic; its kind is its one `wayfinder:*` label; its assignee is its claim; it is
 a native sub-issue of the map. Its body holds these five sections in this order:
@@ -238,7 +240,7 @@ vocabulary as you go: when two words seem to mean one thing, or one word two thi
   sharpens fog into tickets later.
 - **Out of scope**: beyond the PRD destination, however clear. It never becomes a ticket. A ticket found to be out of
   scope is closed (`gh issue close <N> --reason "not planned"`, after the member's yes when another member wrote it)
-  with a line under Out of scope naming `#<N>` and why; it gets no decision and no settled line.
+  with a line under Out of scope, `- <title>: <why> (#<N>)`; it gets no decision and no settled line.
 
 Before creating any ticket, search the open and closed tickets (several wordings) for one that already asks it; link
 or extend that one instead of writing a duplicate.

@@ -82,6 +82,12 @@ describe('the groups of the ticket list', () => {
     expect(inScopeCount(groupTickets(facts))).toBe(2);
   });
 
+  it('a closed ticket is left out only by a line that closes it, never by a line that mentions it', () => {
+    const tickets = [1, 2, 3, 4].map((number) => sampleTicket(number, { state: 'closed' }));
+    const lines = ['Sample ticket 1 (#1): a made-up reason', '#2 is beyond this PRD', 'Mobile app: ruled out by the decision on #3', 'See [#4] and #4'];
+    expect(placesOf(listOf(tickets, lines))).toEqual(['leftOut', 'leftOut', 'settled', 'settled']);
+  });
+
   it('an open ticket a left-out line still names is not left out, and without a map nothing is', () => {
     expect(placesOf(listOf([sampleTicket(1)], ['Sample ticket 1 (#1)']))).toEqual(['freeOther']);
     expect(placesOf({ member: ME, map: null, tickets: [sampleTicket(1, { state: 'closed' })] })).toEqual(['settled']);

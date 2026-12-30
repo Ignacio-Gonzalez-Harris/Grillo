@@ -480,23 +480,73 @@ describe('GitHub issues backend: map bookkeeping', () => {
 
   it.each([
     ['the screen form', 'Login flow: beyond this PRD (#2)', true],
+    ['round brackets inside the line', 'Login flow (#2): beyond this PRD', true],
     ['the skill form at the start', '#2 is beyond this PRD', true],
-    ['after a colon', 'Beyond this PRD:#2', true],
-    ['in brackets', 'Beyond this PRD [#2]', true],
-    ['after an equals sign', 'ticket=#2', true],
+    ['the older skill form with a colon', '#2: beyond this PRD', true],
+    ['a mention of the decision on it', 'Mobile app: ruled out by the decision on #2', false],
+    ['after a colon', 'Beyond this PRD:#2', false],
+    ['in square brackets', 'Beyond this PRD [#2]', false],
+    ['after an equals sign', 'ticket=#2', false],
     ['another ticket that starts with the same digits', 'Hosting (#21)', false],
+    ['another ticket that starts with the same digits, at the start', '#21 is beyond this PRD', false],
     ['a ticket number followed by a letter', 'Beyond this PRD #2a', false],
     ['a double hash', 'Beyond this PRD ##2', false],
     ['a hash inside a word', 'Beyond this PRD, see issue#2', false],
     ['a plain number', 'Two weeks: 2 sprints', false],
-  ])('reads an out-of-scope line naming a ticket: %s', async (_case, line, named) => {
+  ])('reads an out-of-scope line as closing a ticket only by its closing mark: %s', async (_case, line, closes) => {
     const { store, ticket } = await projectWithTicket();
     await decide(store, ticket, 'GitHub only');
     await store.updateMap(PROJECT, { outOfScope: [line] });
 
     await store.closeTicket(ticket);
 
-    expect(await settled(store)).toEqual(named ? [] : [{ ticket: 2, gist: 'GitHub only' }]);
+    expect(await settled(store)).toEqual(closes ? [] : [{ ticket: 2, gist: 'GitHub only' }]);
+  });
+
+  it('settles a decided ticket that a line only mentions, and keeps that line when the ticket is reopened', async () => {
+    const { store, ticket } = await projectWithTicket();
+    const mention = 'Mobile app: ruled out by the decision on #2';
+    await store.updateMap(PROJECT, { outOfScope: [mention] });
+    await decide(store, ticket, 'GitHub only');
+
+    await store.closeTicket(ticket);
+    expect(await store.getMap(PROJECT)).toMatchObject({ settled: [{ ticket: 2, gist: 'GitHub only' }], outOfScope: [mention] });
+
+    await store.reopenTicket(ticket);
+    expect(await store.getMap(PROJECT)).toMatchObject({ settled: [], outOfScope: [mention] });
+  });
+
+  it('refuses to close a decided ticket while the map is damaged, naming the damage, and leaves the ticket open', async () => {
+    const { store, issue, ticket, github, writes } = await projectWithTicket();
+    await decide(store, ticket, 'GitHub only');
+    issue(1).body = 'Hand-edited map';
+    github.calls.length = 0;
+
+    await expect(store.closeTicket(ticket)).rejects.toThrow('The map, issue #1 is not in the format Grillo writes');
+    expect(await refusal(store.closeTicket(ticket))).toBe('backend');
+    expect(writes()).toEqual([]);
+    expect(issue(2).state).toBe('open');
+  });
+
+  it('refuses to record a decision while the map is damaged before the decision comment is written', async () => {
+    const { store, issue, ticket, github, writes } = await projectWithTicket();
+    issue(1).body = 'Hand-edited map';
+    github.calls.length = 0;
+
+    await expect(decide(store, ticket, 'GitHub only')).rejects.toThrow('The map, issue #1 is not in the format Grillo writes');
+    expect(writes()).toEqual([]);
+    expect(await store.listDecisions(ticket)).toEqual([]);
+  });
+
+  it('refuses to change the latest decision gist while the map is damaged before the comment is edited', async () => {
+    const { store, issue, ticket, github, writes } = await projectWithTicket();
+    const decision = await decide(store, ticket, 'GitHub only');
+    issue(1).body = 'Hand-edited map';
+    github.calls.length = 0;
+
+    await expect(store.updateDecision(ticket, decision.id, { gist: 'GitHub first' })).rejects.toThrow('The map, issue #1 is not in the format Grillo writes');
+    expect(writes()).toEqual([]);
+    expect((await store.listDecisions(ticket)).map((entry) => entry.gist)).toEqual(['GitHub only']);
   });
 
   it('takes a reopened ticket off Out of scope too, so a decision on it settles it again', async () => {

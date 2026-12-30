@@ -7,10 +7,14 @@ import type { ProjectMap } from './types';
 
 type MapLines = Pick<ProjectMap, 'settled' | 'outOfScope'>;
 
-/** `#<number>` as a word of its own, so `#2` is not found in `#21`, `#2a`, `##2` or `issue#2`. */
-const namesTicket = (line: string, ticket: number): boolean => new RegExp(`(?<![\\w#])#${ticket}(?!\\w)`).test(line);
+/**
+ * Whether an out-of-scope line closes the ticket: it holds `(#<number>)`, the form Grillo and the engine write, or
+ * starts with `#<number>` as its first word, the form older engine lines may use. Any other `#<number>` in the line
+ * only mentions the ticket (`Mobile app: ruled out by the decision on #2`), and `#2` is never found in `#21` or `#2a`.
+ */
+export const closesTicket = (line: string, ticket: number): boolean => line.includes(`(#${ticket})`) || new RegExp(`^\\s*#${ticket}(?!\\w)`).test(line);
 
-const isOutOfScope = (map: MapLines, ticket: number): boolean => map.outOfScope.some((line) => namesTicket(line, ticket));
+const isOutOfScope = (map: MapLines, ticket: number): boolean => map.outOfScope.some((line) => closesTicket(line, ticket));
 
 const hasSettledLine = (map: MapLines, ticket: number): boolean => map.settled.some((line) => line.ticket === ticket);
 
@@ -49,7 +53,10 @@ export function withLatestGist<T extends MapLines>(map: T, ticket: number, gist:
   return gist === undefined ? withoutSettledLine(map, ticket) : withSettledLine(map, ticket, gist);
 }
 
-/** Undoes a close: the ticket leaves Settled and Out of scope, so a later decision settles it. */
+/**
+ * Undoes a close: the ticket leaves Settled and the line that closed it leaves Out of scope, so a later decision
+ * settles it. A line that only mentions the ticket stays.
+ */
 export function withReopenedTicket<T extends MapLines>(map: T, ticket: number): T {
-  return { ...withoutSettledLine(map, ticket), outOfScope: map.outOfScope.filter((line) => !namesTicket(line, ticket)) };
+  return { ...withoutSettledLine(map, ticket), outOfScope: map.outOfScope.filter((line) => !closesTicket(line, ticket)) };
 }

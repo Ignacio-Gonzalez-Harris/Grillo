@@ -301,19 +301,24 @@ describe('checkProjectFixture', () => {
   });
 
   it.each([
-    ['a bare number', '- Mobile app #3'],
-    ['round brackets', '- Mobile app (#3)'],
-    ['square brackets', '- Mobile app [#3]'],
-    ['a colon after it', '- #3: a mobile app'],
-    ['an equals sign before it', '- ticket=#3 a mobile app'],
-  ])('finds a closed ticket named in an out-of-scope line with %s', (_what, line) => {
+    ['round brackets at the end', '- Mobile app (#3)'],
+    ['round brackets inside the line', '- Mobile app (#3): beyond this PRD'],
+    ['the number as its first word, a colon after it', '- #3: a mobile app'],
+    ['the number as its first word', '- #3 a mobile app'],
+  ])('finds a closed ticket closed by an out-of-scope line with %s', (_what, line) => {
     expect(checkProjectFixture(ticketThreeClosedOutOfScope(line)).tickets[1].state).toBe('closed');
   });
 
   it.each([
-    ['a longer number', '- Mobile app #30', 'no out-of-scope line naming #3'],
-    ['letters after it', '- Mobile app #3a', 'no out-of-scope line naming #3'],
-    ['a second hash', '- Mobile app ##3', 'no out-of-scope line naming #3'],
+    ['a bare number', '- Mobile app #3', 'no out-of-scope line closing it'],
+    ['a mention of a decision', '- Mobile app: ruled out by the decision on #3', 'no out-of-scope line closing it'],
+    ['square brackets', '- Mobile app [#3]', 'no out-of-scope line closing it'],
+    ['an equals sign before it', '- ticket=#3 a mobile app', 'no out-of-scope line closing it'],
+    ['a longer number', '- Mobile app #30', 'no out-of-scope line closing it'],
+    ['a longer number in round brackets', '- Mobile app (#30)', 'no out-of-scope line closing it'],
+    ['a longer number as its first word', '- #30 a mobile app', 'no out-of-scope line closing it'],
+    ['letters after it', '- Mobile app #3a', 'no out-of-scope line closing it'],
+    ['a second hash', '- Mobile app ##3', 'no out-of-scope line closing it'],
     ['a line break between hash and number', '- Mobile app #\n3', "must start with '- '"],
   ])('does not take %s for a closed ticket in an out-of-scope line', (_what, line, mentions) => {
     const files = ticketThreeClosedOutOfScope(line);
