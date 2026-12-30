@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261230-081444-1615",
+  "issue": 493,
+  "title": "Chat view: 'Something else' on every options question, the heard list shows every line Record sends, Grillo's relay replies are not shown as 'You', and restart errors in plain words",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-30T08:14:44Z",
+  "finished_at": "2026-12-30T08:42:14Z",
+  "outcome": "merged",
+  "pr": 521,
+  "summary": "Chat view: every options question answered with Send answers ends with 'Something else' and a one-line answer field; after 'not recorded' the heard list shows exactly the lines Record sends; Support's one-line relay replies no longer show as 'You'; refused restarts show only their reason.",
+  "agents": [
+    {
+      "name": "dev-493",
+      "model": "opus",
+      "tokens_total": 301616,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-493-r1",
+      "model": "opus",
+      "tokens_total": 140443,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1338,
+    "review_seconds": 258,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}

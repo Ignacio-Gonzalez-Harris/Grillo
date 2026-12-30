@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261230-081444-1615",
+  "issue": 493,
+  "title": "Chat view: 'Something else' on every options question, the heard list shows every line Record sends, Grillo's relay replies are not shown as 'You', and restart errors in plain words",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 521,
+  "merged_at": "2026-12-30T08:42:06Z",
+  "merge_commit": "8d370deea220704374dd8f37423d4e3bdf6d7d05",
+  "seam": "src/renderer/screens/chat-view/",
+  "story": "In the chat view, every question of a prompt answered with Send answers (several questions, or one question that takes several picks) now ends with 'Something else', which opens a one-line 'Your answer' field under that question; its words are sent as that question's answer. After the agent says an answer was not recorded, 'Heard so far for this question' shows that answer's lines again, then the new ones, which is exactly what 'Record this answer' sends; before, it showed only the new ones. In the Support agent's chat, Grillo's one-line relay replies (relayed / not sent / not relayed) no longer show as 'You' bubbles. A refused 'Start it again' shows only its reason, without Electron's 'Error invoking remote method …' in front, on both the chat view's stopped card and the agent page's error card.",
+  "checks": [
+    {
+      "key": "chat-view/something-else-several-questions",
+      "criterion": "A prompt of two questions, and a prompt of one several-pick question, each show 'Something else' on every question; choosing it and writing 'Only on weekdays' sends that text as the question's answer.",
+      "steps": "Start Grillo with the chat runtime and open a chat agent that asks a prompt of two clickable-options questions. Pick an option on question 1. On question 2 pick its last option, 'Something else'. Type 'Only on weekdays' in the 'Your answer' field that appears under it. Press 'Send answers'. Repeat with a prompt of one question that takes several picks: pick only 'Something else', type 'Only on weekdays', press 'Send answers'.",
+      "expected": "Every question's list ends with 'Something else'. No 'Your answer' field shows until 'Something else' is picked; then it shows under that question only, with the cursor in it. 'Send answers' stays off while that field is empty. After sending, the agent's reply shows it got 'Only on weekdays' as that question's answer, and the options and field are greyed out."
+    },
+    {
+      "key": "chat-view/heard-after-not-recorded",
+      "criterion": "After a 'not recorded' outcome with three earlier lines and one held since, the heard list shows four lines, the same four that Record sends.",
+      "steps": "Start a recorded meeting with consent ticked and an interview agent hearing it. Say three sentences, then press 'Record this answer' in its chat. Let the agent report that the answer was not recorded. Say one more sentence. Look at 'Heard so far for this question', then press 'Record this answer'.",
+      "expected": "The list shows all four lines (the three earlier ones, then the new one), each one correctable. Record sends those same four lines."
+    },
+    {
+      "key": "chat-view/support-relay-replies",
+      "criterion": "In a support agent's chat, Grillo's relay replies show no 'You' bubble; a member's own message still does.",
+      "steps": "Open Support and ask it to pass a made-up message to another open chat agent. Press 'Send to …' on the 'Pass this message on?' card. Ask again and press 'Don't send'. Then write any message of your own.",
+      "expected": "The chat shows the relay card's notes ('Sent to …', 'Not sent. You chose not to pass it on …') and Support's answers. No 'You' bubble reads 'relayed: …' or 'not sent: …'. Your own message shows as 'You'."
+    },
+    {
+      "key": "chat-view/restart-refused-plain",
+      "criterion": "A restart refused with \"Error invoking remote method 'agents:restart': Error: …\" shows only the reason, on the chat view's stopped card and on the agent page's error card.",
+      "steps": "Have a chat agent stop, and a terminal agent stop. On each, press 'Start it again' while the restart is refused, for example when the agent was closed meanwhile.",
+      "expected": "The message under each card is the reason alone. No card shows 'Error invoking remote method'."
+    }
+  ],
+  "no_qa_reason": null
+}
