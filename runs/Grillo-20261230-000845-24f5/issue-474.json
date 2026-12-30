@@ -1,0 +1,52 @@
+{
+  "run_id": "Grillo-20261230-000845-24f5",
+  "issue": 474,
+  "title": "New project: a failure after the repository is made strands the project, and invitees are named by GitHub name",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-30T00:08:45Z",
+  "finished_at": "2026-12-30T00:44:43Z",
+  "outcome": "merged",
+  "pr": 504,
+  "summary": "A new project whose set-up stops after the GitHub repository is made keeps its remaining steps on the laptop; Projects shows it as 'Set-up not finished' and 'Finish set-up' runs only the steps left, also after a restart. Invitees are named by real name and no step or review promises an email.",
+  "agents": [
+    {
+      "name": "dev-474",
+      "model": "opus",
+      "tokens_total": 293190,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-474-r1",
+      "model": "opus",
+      "tokens_total": 147025,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-474-r2",
+      "model": "opus",
+      "tokens_total": 140622,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1526,
+    "review_seconds": 562,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/people/words.ts invite-later line",
+      "what": "The People page's invite-later line still says an email from GitHub is on its way, which is false for an organisation member GitHub adds straight away with no invitation.",
+      "why": "A member is told something GitHub does not do.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

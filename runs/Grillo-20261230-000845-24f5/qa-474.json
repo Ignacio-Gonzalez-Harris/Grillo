@@ -1,0 +1,32 @@
+{
+  "run_id": "Grillo-20261230-000845-24f5",
+  "issue": 474,
+  "title": "New project: a failure after the repository is made strands the project, and invitees are named by GitHub name",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 504,
+  "merged_at": "2026-12-30T00:44:36Z",
+  "merge_commit": "f0e104426ac6ddc7576714f3ede30280cedb0608",
+  "seam": "src/renderer/screens/project-creation/",
+  "story": "Creating a new project used to strand it when a step after the GitHub repository failed, such as saving the idea with no internet: closing the page lost the idea and the project never got its agent. Now the steps left and their texts are kept on this laptop. Projects shows the project as \"Set-up not finished\", and \"Finish set-up\" runs only the steps left, then starts the agent, also after Grillo restarts. The creating steps and the review name invitees by real name (GitHub name only when none is known), neither promises an email any more, and Home's just-created line says invitees find the project on their Projects page.",
+  "checks": [
+    {
+      "key": "project-creation/stranded-set-up-finish",
+      "criterion": "A creation whose idea save fails, then is closed, leaves the project on Projects as \"Set-up not finished\"; Finish set-up saves the idea, invites nobody twice, starts the agent and removes the entry.",
+      "steps": "1. Start Grillo with GRILLO_STORE=memory and a throwaway user-data folder, with the agent start answered by a stand-in and the first store:createSource call refused (made-up 'error connecting to api.github.com'). 2. New project: name 'Sample stranded', any made-up idea, invite ben-example, keep the usual place, press Create project. 3. Read the stopped page. 4. Press Close in the header. 5. On Projects, read the row of 'Sample stranded', then press Finish set-up.",
+      "expected": "Step 3: steps Done, Done, 'Ben Example invited' Done, 'Save your idea' Failed, agent Waiting, and the card says 'If you close this page, the project waits on the Projects page: press “Finish set-up” beside it to carry on.' Step 5: the row has the 'Set-up not finished' badge and says 'The project is created on GitHub, but its set-up stopped before your idea was saved, so Grillo has not started building the tickets.'; after Finish set-up the project's Home opens, the project has one source S1, ben-example is a member once, and the row is an ordinary one."
+    },
+    {
+      "key": "project-creation/invitees-by-name",
+      "criterion": "The review, the inviting step and its failure line name invitees by real name, by GitHub name only when none is known, and promise no email.",
+      "steps": "1. With GRILLO_STORE=memory, New project with a made-up idea, invite ben-example (real name Ben Example), go to the review and read what Create project will do. 2. Make store:addMember get no answer once. 3. Press Create project and read the stopped page.",
+      "expected": "The review says 'Grillo creates the project on GitHub and invites Ben Example (ben-example).' with no email sentence. The step reads 'Invite Ben Example' with 'Failed', and the card says 'Grillo could not invite Ben Example.' No line mentions an email."
+    },
+    {
+      "key": "home/just-created-line",
+      "criterion": "Home's just-created line uses the new sentence and never mentions an email.",
+      "steps": "1. With GRILLO_STORE=memory and a stand-in agent start, create a project with ben-example invited and no failure. 2. Read the first line on Home.",
+      "expected": "'<name> is created. <invitee> is invited. They find it on their Projects page in Grillo: as an invitation, or with Find my projects.' with no mention of an email."
+    }
+  ],
+  "no_qa_reason": null
+}
