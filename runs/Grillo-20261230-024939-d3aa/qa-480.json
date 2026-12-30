@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261230-024939-d3aa",
+  "issue": 480,
+  "title": "Tickets page: read gently while sorting, keep the focus, count only open tickets from the Map, and offer Sort again to people who joined",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 510,
+  "merged_at": "2026-12-30T03:18:19Z",
+  "merge_commit": "719c2d6d9d0b5aa87218a7bc49917ea5c05f4baa",
+  "seam": "src/renderer/screens/tickets/",
+  "story": "During a sorting the Tickets page now reads GitHub every 30 seconds instead of every 5, and once more when the sorting ends. A button you put the keyboard focus on, such as a ticket's Take for later, keeps the focus when the list is read again. The Map's free, with someone, waiting and per-person links now open Tickets with only the open tickets they counted, and the line under the filters says 'open ones only'. Sort again now also shows when someone who was invited before the last sorting joined after it.",
+  "checks": [
+    {
+      "key": "tickets/map-free-link-open-only",
+      "criterion": "The Map's free link opens Tickets with only the open tickets nobody has, never a settled one",
+      "steps": "1. Start Grillo with made-up data (GRILLO_STORE=memory) and make a project with a map, a few open tickets and two or three settled ones, none held by anyone. 2. Open the Map. 3. In the progress legend press 'N free'.",
+      "expected": "Tickets lists only the free open tickets: no Settled group. The line under the filters reads 'Showing N of M tickets, open ones only', where N is the Map's free count. 'Clear filters' brings every ticket back."
+    },
+    {
+      "key": "tickets/map-person-link-open-only",
+      "criterion": "A person's count in Who has what opens only that person's open tickets",
+      "steps": "1. In a made-up project, send one open ticket to a second member. 2. Send them a second ticket and settle it. 3. On the Map, in 'Who has what', press that person's '1 ticket'.",
+      "expected": "Tickets shows only the open ticket under 'With other people (1)', and the line reads '... open ones only'. The settled ticket is not listed."
+    },
+    {
+      "key": "tickets/sorting-gentle-reads-and-focus",
+      "criterion": "While sorting, the list is read once every 30 seconds and the focus stays on the pressed button",
+      "steps": "1. Open Tickets of a made-up project with unsorted open tickets. 2. Press 'Sort tickets by subject'. 3. Open a free ticket. 4. Tab to its 'Take for later' button. 5. Wait two minutes while the agent sorts.",
+      "expected": "The 'N of M done' count goes up at most every 30 seconds. After each update the keyboard focus is still on that ticket's 'Take for later'. When the agent finishes, the result banner shows within a few seconds and the reads stop."
+    },
+    {
+      "key": "tickets/sort-again-late-joiner",
+      "criterion": "Sort again shows for a member who was invited before the last sorting and joined after it",
+      "steps": "1. In a made-up project, have every open ticket sorted and a sorting record that lists an invited member who has not joined yet. 2. Have that member save their role and subjects. 3. Open Tickets.",
+      "expected": "A banner says '1 person joined since the tickets were last sorted...' with a 'Sort again' button."
+    }
+  ],
+  "no_qa_reason": null
+}
