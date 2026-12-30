@@ -2736,9 +2736,11 @@ this laptop). A screen may open it on another project. The document comes first;
 The PRD grader is the skill `grillo-score` (release 3), shipped into the project folder beside `grillo-prd`. The PRD
 page shows its score, with a **Score again** button ([The PRD page](#the-prd-page) above); the score is the file below.
 
-- **When it runs:** the PRD writer runs `/grillo-score` in the same agent after it saves each version, so every
-  generation is scored. Run it again at any time with `/grillo-score`: it scores the latest version and replaces that
-  version's earlier score.
+- **When it runs:** the PRD writer scores each version in the same agent once it is saved on `main`, by reading
+  this skill's `SKILL.md` and following its "Scoring a version" steps, so every generation is scored. The writer
+  cannot start `/grillo-score` itself: the skill is locked against agents (`disable-model-invocation: true`), so
+  the model never scores on its own initiative. Run it again at any time with `/grillo-score`: it scores the latest
+  version and replaces that version's earlier score.
 - **What it writes:** only `.grillo/prd/v<n>.score.json` on `main`, beside the version it scores: an overall mark
   from 0 to 10, then one mark and one comment for each of eight quality criteria (clear, complete, verifiable, tied
   to objectives, consistent, feasible, needs not solutions, scope and priorities) and for each section of the PRD
@@ -2754,7 +2756,7 @@ page shows its score, with a **Score again** button ([The PRD page](#the-prd-pag
   into `.claude/skills/`, start `claude` there and type `/grillo-score`. Never use a real transcript or customer text.
 - **Developers:** `npx vitest run resources/skills/grillo-score` checks the skill's frontmatter and command against
   the catalogue, the score file it teaches against the store's `Score` type, that it writes only the score file, the
-  one line in `grillo-prd` that starts it, and its fixture of a project with two scored versions with
+  one line in `grillo-prd` that hands it each saved version, and its fixture of a project with two scored versions with
   `resources/skills/grillo-score/score-check.ts`: the eight criteria in order, every written section scored, whole
   marks from 0 to 10, every comment ending with its one suggestion, only codes the version cites, and the overall
   the halves give.

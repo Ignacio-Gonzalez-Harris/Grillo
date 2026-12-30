@@ -230,8 +230,10 @@ other versions cite it.
 6. **Saved**, on `main` or waiting in its pull request: remove the progress file, `rm -f .git/prd-writing`
    ([Telling the screen how far you are](#telling-the-screen-how-far-you-are)).
 
-After writing a version, once it is on `main`, run `/grillo-score` in this same agent: the score is guidance, and
-nothing waits on it.
+After writing a version, once it is on `main`, score it in this same agent: the score is guidance, and nothing waits
+on it. Read `.claude/skills/grillo-score/SKILL.md` and carry out its "Scoring a version" steps yourself, to the end.
+The grader is locked against agents (only a member starts it, with "Score again" on the PRD view), so never try to
+start it as a skill: following its file is how this agent scores.
 
 ## Feedback: `/grillo-prd feedback`
 
