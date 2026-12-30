@@ -32,7 +32,7 @@ export interface StartAnswering {
   running: readonly AgentId[];
   /** Called with the ticket as the store returned it, once a free ticket was taken for the interview. */
   claimed?(ticket: Ticket): void;
-  /** False once the place it was pressed in has gone, so the interview does not open over where the person went. */
+  /** False once the place it was pressed in has gone, so neither the interview nor the answering page opens over where the person went. */
   stillHere?(): boolean;
 }
 
@@ -40,7 +40,7 @@ export interface StartAnswering {
 export async function startAnswering(deps: StartAnsweringDeps, request: StartAnswering): Promise<void> {
   const { project, ticket } = request;
   if (request.way !== 'interview') {
-    deps.navigate(OWN_TIME_SCREEN, { project, ticket: String(ticket.id.number) });
+    if (request.stillHere?.() ?? true) deps.navigate(OWN_TIME_SCREEN, { project, ticket: String(ticket.id.number) });
     return;
   }
   const { store, grillo, answering } = deps;
