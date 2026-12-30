@@ -1,0 +1,1 @@
+The permission card calls Grillo's own routine saves "Changes the project" instead of "Runs", and a commit, merge, pull or push "Runs" when the project's git settings name a hooks folder that could start a program.

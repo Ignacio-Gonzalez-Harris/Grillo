@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -1016,6 +1017,362 @@ describe('inside the project folder is decided on the real path', () => {
 
       expect(edit(path.join(tmpdir(), 'demo-project', 'colour.txt'), { folder: path.join(tmpdir(), 'demo-project'), paths: broken })).toBe('runs');
     });
+  });
+});
+
+describe('a chain of steps joined by && takes the most careful kind of its steps', () => {
+  it.each([
+    ['gh issue view 7 && git status --short', 'reads'],
+    ['git status --short && git add notes/booking.md', 'changes'],
+    ['git add notes/booking.md && git status --short', 'changes'],
+    ['git add notes/booking.md && git commit -m "chore(grillo): save" && git push', 'changes'],
+    ['git status --short && rm -rf notes', 'runs'],
+    ['rm -rf notes && git status --short', 'runs'],
+    ['git add notes/booking.md && curl made-up.example && git status --short', 'runs'],
+  ] as const)('sorts %j as %s', (text, reach) => {
+    expect(command(text)).toBe(reach);
+  });
+
+  it.each([
+    'gh issue view 7; git status --short',
+    'gh issue view 7 ; git status --short',
+    'gh issue view 7 | git status --short',
+    'gh issue view 7 || git status --short',
+    'gh issue view 7 & git status --short',
+    'gh issue view 7 && git status --short; rm -rf notes',
+    'gh issue view 7 && gh issue view $(cat number.txt)',
+    'gh issue view 7 && gh issue view `cat number.txt`',
+    'gh issue view 7 &&git status',
+    'gh issue view 7&& git status',
+    'gh issue view 7 &&  git status',
+    'gh issue view 7 && && git status',
+    '&& gh issue view 7',
+    'gh issue view 7 &&',
+    'gh issue view 7 && ',
+    'gh issue view 7 &&& git status',
+    'gh issue view 7 \\&& rm -rf notes',
+    "gh issue view 7 '&&' rm -rf notes",
+    'gh issue view 7 && (rm -rf notes)',
+    'gh issue view 7 && { rm -rf notes; }',
+  ])('sorts %j, any operator but a plain &&, as a run', (text) => {
+    expect(command(text)).toBe('runs');
+  });
+
+  it('cuts a chain only outside quotes', () => {
+    expect(command("gh issue comment 1 --body 'Tom && Jerry'")).toBe('changes');
+    expect(command('gh issue comment 1 --body "Tom && Jerry"')).toBe('changes');
+    expect(command("gh issue comment 1 --body 'Tom && git status'")).toBe('changes');
+    expect(command("gh issue view 7 --json 'title && rm -rf notes'")).toBe('runs');
+  });
+});
+
+describe('Grillo’s own agent-to-screen files', () => {
+  const AGENT_ID = '00000000-0000-4000-8000-000000000001';
+  const GRILLO: ProjectContext = { ...PROJECT, agentId: AGENT_ID };
+  const own = (text: string, project = GRILLO) => command(text, project);
+  const SESSION = '2026-10-26-140000';
+  const WRAP = (inside: string) => `case "$GRILLO_AGENT_ID" in ''|*[!A-Za-z0-9_-]*) ;; *) (cd .git && ${inside}) ;; esac`;
+  const CHANGE_LINE =
+    '{"kind":"answer-changed","ticket":3,"question":"Q3.1","source":null,"before":"Only members who hold a key card may lend tools.",' +
+    '"after":"Members who hold a key card, and guests from partner gardens, may lend tools.","who":"ben-example","at":"2026-10-26T10:07:00.000Z"}';
+
+  /** Every command line the skills teach for Grillo's own files, with made-up values in their places. */
+  const SKILL_COMMANDS: ReadonlyArray<readonly [string, string]> = [
+    [
+      'grillo-wayfinder: hold a ticket on this laptop',
+      'mkdir -p .git/meeting-holds/no-session && mkdir .git/meeting-holds/no-session/12 && printf \'%s\' "$GRILLO_AGENT_ID" > .git/meeting-holds/no-session/12/tab',
+    ],
+    ['grillo-wayfinder: let go of it', 'rm -r .git/meeting-holds/no-session/12'],
+    [
+      'grillo-meeting: hold a ticket in this session',
+      `mkdir -p .git/meeting-holds/${SESSION} .git/meeting-holds/no-session && mkdir .git/meeting-holds/no-session/12 && ` +
+        `{ mkdir .git/meeting-holds/${SESSION}/12 || { rmdir .git/meeting-holds/no-session/12; false; }; } && ` +
+        `printf '%s' "$GRILLO_AGENT_ID" > .git/meeting-holds/no-session/12/tab && printf '%s' "$GRILLO_AGENT_ID" > .git/meeting-holds/${SESSION}/12/tab`,
+    ],
+    ['grillo-meeting: let go of it', `rm -r .git/meeting-holds/${SESSION}/12 .git/meeting-holds/no-session/12`],
+    [
+      'grillo-meeting: the question at hand',
+      `printf '%s\\n' 'Q12.2' '2 of 3' 'Yes, up to 2 hours before' 'Only if the keeper'\\''s there' > .git/meeting-holds/${SESSION}/12/question`,
+    ],
+    ['grillo-meeting: a question with no answers to offer', `printf '%s\\n' 'Q12.3' '3 of 3' > .git/meeting-holds/${SESSION}/12/question`],
+    [
+      'grillo-meeting: what happened',
+      `mkdir -p .git/meeting-holds/${SESSION}/outcomes && printf '%s\\n' 'not recorded: The room didn'\\''t settle on one answer.' >> .git/meeting-holds/${SESSION}/outcomes/"$GRILLO_AGENT_ID"`,
+    ],
+    ['grillo-wayfinder: finished', WRAP('mkdir -p "grillo-agents/$GRILLO_AGENT_ID" && : > "grillo-agents/$GRILLO_AGENT_ID/finished"')],
+    [
+      'record-answer.md: what you changed',
+      WRAP(`mkdir -p "grillo-agents/$GRILLO_AGENT_ID" && printf '%s\\n' '${CHANGE_LINE}' >> "grillo-agents/$GRILLO_AGENT_ID/changes"`),
+    ],
+    [
+      'grillo-prd: the version being written',
+      "printf 'tab: %s\\nversion: %s\\nstep: %s\\nsection: %s\\n' \"$GRILLO_AGENT_ID\" '3' 'drafting' 'Goals' > .git/prd-writing",
+    ],
+    ['grillo-prd: saved', 'rm -f .git/prd-writing'],
+  ];
+
+  it.each(SKILL_COMMANDS)('sorts the skills’ command “%s” as a change', (_name, text) => {
+    expect(own(text)).toBe('changes');
+  });
+
+  it('sorts them the same way with the path rules of Windows', () => {
+    for (const [name, text] of SKILL_COMMANDS) expect(own(text, { ...WINDOWS_PROJECT, agentId: AGENT_ID }), name).toBe('changes');
+  });
+
+  it('sorts the commands whose file is named with the agent’s variable as a run when Grillo does not know a plain id for the agent', () => {
+    const naming = SKILL_COMMANDS.filter(([, text]) => /> [^']*\$GRILLO_AGENT_ID/.test(text));
+    expect(naming.map(([name]) => name)).toEqual(['grillo-meeting: what happened', 'grillo-wayfinder: finished', 'record-answer.md: what you changed']);
+    for (const project of [PROJECT, { ...PROJECT, agentId: '' }, { ...PROJECT, agentId: '../hooks' }, { ...PROJECT, agentId: 'a b' }]) {
+      for (const [name, text] of naming) expect(own(text, project), `${name}, id ${JSON.stringify(project.agentId)}`).toBe('runs');
+    }
+  });
+
+  it.each([
+    // The same commands aimed at .git/hooks, .git/config or outside the project.
+    "printf '%s' \"$GRILLO_AGENT_ID\" > .git/hooks/pre-commit",
+    "printf '%s\\n' '[core]' >> .git/config",
+    ': > .git/hooks/pre-push',
+    'mkdir -p .git/hooks/made-up',
+    'mkdir -p .git/meeting-holds/no-session .git/hooks/made-up',
+    'rm -r .git/hooks',
+    'rm -f .git/config',
+    'rm -r .git/meeting-holds/no-session/12 .git/hooks',
+    'mkdir -p .claude/meeting-holds/12',
+    `{ mkdir .git/hooks/12 || { rmdir .git/meeting-holds/no-session/12; false; }; }`,
+    `{ mkdir .git/meeting-holds/${SESSION}/12 || { rm -r .git/hooks; false; }; }`,
+    WRAP('mkdir -p hooks && : > "hooks/pre-commit"'),
+    WRAP("printf '%s\\n' '[core]' >> config"),
+    WRAP(': > "grillo-agents/../hooks/pre-commit"'),
+    WRAP(': > "../notes/colour.txt"'),
+    "printf '%s\\n' 'Blue' > ../elsewhere/colour.txt",
+    "printf '%s\\n' 'Blue' > /home/made-up/elsewhere/meeting-holds/12/tab",
+    "printf '%s\\n' 'Blue' > /home/made-up/demo-project/.git/meeting-holds/12/tab",
+    'rm -r ~/.git/meeting-holds/12',
+    'mkdir -p ../demo-project/.git/meeting-holds/12',
+    // A path that climbs, another spelling, or the folders themselves.
+    "printf '%s' 'x' > .git/meeting-holds/../hooks/pre-commit",
+    "printf '%s' 'x' > .git/meeting-holds/12/../../config",
+    "printf '%s' 'x' > ./.git/meeting-holds/../../notes.md",
+    'mkdir -p .GIT/meeting-holds/12',
+    'mkdir -p .git/Meeting-Holds/12',
+    'mkdir -p ".git/meeting-holds /12"',
+    'rm -r .git/meeting-holds',
+    'rm -r .git/grillo-agents',
+    'rm -r .git',
+    'mkdir -p .git/prd-writing/more',
+    'rm -f .git/prd-writing.old',
+    // Project files: only Grillo's own files are known to these commands.
+    'mkdir notes',
+    "printf '%s\\n' 'Blue' > colour.txt",
+    'rm -r notes',
+  ])('sorts %j as a run', (text) => {
+    expect(own(text)).toBe('runs');
+  });
+
+  it.each([
+    // Flags, writers and redirects the skills do not use.
+    "printf -v made_up '%s' > .git/meeting-holds/12/tab",
+    "printf '-v' made_up > .git/meeting-holds/12/tab",
+    "printf -- '%s' x > .git/meeting-holds/12/tab",
+    'printf > .git/meeting-holds/12/tab',
+    "printf '%s' x > .git/meeting-holds/12/tab > .git/hooks/pre-commit",
+    "printf '%s' x >> .git/meeting-holds/12/tab > .git/meeting-holds/12/question",
+    "printf '%s' x >.git/meeting-holds/12/tab",
+    "printf '%s' x>> .git/meeting-holds/12/tab",
+    "printf '%s' x 2> .git/meeting-holds/12/tab",
+    "printf '%s' x >| .git/meeting-holds/12/tab",
+    "printf '%s' x &> .git/meeting-holds/12/tab",
+    "printf '%s' x > .git/meeting-holds/12/tab 2>&1",
+    "printf '%s' x > .git/meeting-holds/12/tab extra",
+    "printf '%s' x < .git/meeting-holds/12/tab",
+    "\"printf\" '%s' x > .git/meeting-holds/12/tab",
+    "printf \"$GRILLO_AGENT_ID\" x > .git/meeting-holds/12/tab",
+    "echo 'x' > .git/meeting-holds/12/tab",
+    "tee .git/meeting-holds/12/tab",
+    ': x > .git/meeting-holds/12/tab',
+    "':' > .git/meeting-holds/12/tab",
+    'mkdir -m 777 .git/meeting-holds/12',
+    'mkdir -p -m 777 .git/meeting-holds/12',
+    'mkdir -p -- .git/meeting-holds/12',
+    'mkdir "-p" .git/meeting-holds/12',
+    'mkdir',
+    'mkdir -p',
+    'rm -rf .git/meeting-holds/12',
+    'rm -r -f .git/meeting-holds/12',
+    'rm -fr .git/meeting-holds/12',
+    'rm .git/meeting-holds/12/tab',
+    'rm -r --no-preserve-root .git/meeting-holds/12',
+    'rmdir -p .git/meeting-holds/no-session/12',
+    'cat .git/meeting-holds/12/tab',
+    'test -d .git/meeting-holds/12',
+    'cp notes/booking.md .git/meeting-holds/12/tab',
+    'mv .git/meeting-holds/12/tab .git/hooks/pre-commit',
+    // Variables and substitutions other than the agent's own id in double quotes.
+    "printf '%s' \"$HOME\" > .git/meeting-holds/12/tab",
+    "printf '%s' $GRILLO_AGENT_ID > .git/meeting-holds/12/tab",
+    "printf '%s' \"$GRILLO_AGENT_IDS\" > .git/meeting-holds/12/tab",
+    "printf '%s' \"${GRILLO_AGENT_ID}\" > .git/meeting-holds/12/tab",
+    "printf '%s' x > .git/meeting-holds/12/$GRILLO_AGENT_ID",
+    "printf '%s' x > \".git/meeting-holds/$(id -u)/tab\"",
+    "printf '%s' x > \".git/meeting-holds/`id -u`/tab\"",
+    "printf '%s' 'x\u0000' > .git/meeting-holds/12/tab",
+    "printf '%s' x > .git/meeting-holds/*/tab",
+    "printf '%s' x > .git/meeting-holds/{12,13}/tab",
+    "printf '%s' x > ~/.git/meeting-holds/12/tab",
+    "printf '%s' 'x\\\\'' > .git/meeting-holds/12/tab",
+    // The wrapper written any other way, or holding anything but steps for Grillo's own files.
+    'case "$GRILLO_AGENT_ID" in *) (cd .git && mkdir -p "grillo-agents/$GRILLO_AGENT_ID") ;; esac',
+    `case "$GRILLO_AGENT_ID" in ''|*[!A-Za-z0-9_-]*) ;; *) (cd .git/hooks && : > pre-commit) ;; esac`,
+    `case "$HOME" in ''|*[!A-Za-z0-9_-]*) ;; *) (cd .git && mkdir -p "grillo-agents/$GRILLO_AGENT_ID") ;; esac`,
+    WRAP('git status'),
+    WRAP('git add ../notes/booking.md'),
+    WRAP('mkdir -p "grillo-agents/$GRILLO_AGENT_ID") ; rm -rf notes ; (true'),
+    WRAP('mkdir -p "grillo-agents/$GRILLO_AGENT_ID"; rm -rf ../notes'),
+    WRAP('mkdir -p "grillo-agents/$GRILLO_AGENT_ID" || rm -rf ../notes'),
+    `${WRAP('mkdir -p "grillo-agents/$GRILLO_AGENT_ID"')} && rm -rf notes`,
+    `${WRAP('mkdir -p "grillo-agents/$GRILLO_AGENT_ID"')}; rm -rf notes`,
+    `rm -rf notes; ${WRAP('mkdir -p "grillo-agents/$GRILLO_AGENT_ID"')}`,
+    WRAP(''),
+    // The undo shape written any other way, or holding anything else.
+    '{ git status || { git log; false; }; }',
+    `{ mkdir .git/meeting-holds/${SESSION}/12 || { rm -rf notes; false; }; }`,
+    `{ mkdir .git/meeting-holds/${SESSION}/12 || { rmdir .git/meeting-holds/no-session/12; true; }; }`,
+    `{ mkdir .git/meeting-holds/${SESSION}/12 || rmdir .git/meeting-holds/no-session/12; }`,
+    `{ mkdir .git/meeting-holds/${SESSION}/12 || { rmdir .git/meeting-holds/no-session/12; false; }; } || rm -rf notes`,
+    `{ mkdir .git/meeting-holds/${SESSION}/12 || { rmdir .git/meeting-holds/no-session/12; false; }; rm -rf notes; }`,
+    `{ mkdir .git/meeting-holds/${SESSION}/12 && rm -rf notes || { rmdir .git/meeting-holds/no-session/12; false; }; }`,
+  ])('sorts %j, a shape the skills do not use, as a run', (text) => {
+    expect(own(text)).toBe('runs');
+  });
+
+  it('leaves every step of the table as it was when it names the agent’s variable', () => {
+    expect(own('gh issue comment 1 --body "$GRILLO_AGENT_ID"')).toBe('runs');
+    expect(own('git add "$GRILLO_AGENT_ID"')).toBe('runs');
+  });
+
+  describe('on this computer, with real folders and links', () => {
+    let base: string | undefined;
+    afterEach(() => {
+      if (base) rmSync(base, { recursive: true, force: true });
+      base = undefined;
+    });
+
+    function project(): { folder: string; here: ProjectContext } {
+      base = mkdtempSync(path.join(tmpdir(), 'grillo-own-files-'));
+      const folder = path.join(base, 'demo-project');
+      mkdirSync(path.join(folder, '.git', 'hooks'), { recursive: true });
+      return { folder, here: { folder, agentId: AGENT_ID } };
+    }
+
+    it('sorts the skills’ commands as changes in a real project folder', () => {
+      const { here } = project();
+      for (const [name, text] of SKILL_COMMANDS) expect(own(text, here), name).toBe('changes');
+    });
+
+    it('sorts a write through a link from Grillo’s own folder into .git/hooks as a run', () => {
+      const { folder, here } = project();
+      symlinkSync(path.join(folder, '.git', 'hooks'), path.join(folder, '.git', 'meeting-holds'), 'junction');
+      mkdirSync(path.join(folder, '.git', 'grillo-agents'));
+      symlinkSync(path.join(folder, '.git', 'hooks'), path.join(folder, '.git', 'grillo-agents', AGENT_ID), 'junction');
+
+      expect(own("printf '%s' x > .git/meeting-holds/pre-commit", here)).toBe('runs');
+      expect(own('rm -r .git/meeting-holds/no-session/12', here)).toBe('runs');
+      expect(own(WRAP(': > "grillo-agents/$GRILLO_AGENT_ID/finished"'), here)).toBe('runs');
+    });
+  });
+});
+
+describe('git steps that can start the project’s hooks', () => {
+  let base: string | undefined;
+  afterEach(() => {
+    if (base) rmSync(base, { recursive: true, force: true });
+    base = undefined;
+  });
+
+  const HOOKED = [COMMAND_ROWS['git commit'], COMMAND_ROWS['git merge'], COMMAND_ROWS['git pull'], COMMAND_ROWS['git push']];
+
+  /** A made-up project made a real repository by git itself, with one file to stage. */
+  function repository(): { folder: string; here: ProjectContext; git: (...args: string[]) => void } {
+    base = mkdtempSync(path.join(tmpdir(), 'grillo-hooks-'));
+    const folder = path.join(base, 'demo-project');
+    mkdirSync(path.join(folder, 'notes'), { recursive: true });
+    writeFileSync(path.join(folder, 'notes', 'booking.md'), 'made up\n');
+    const git = (...args: string[]): void => {
+      execFileSync('git', ['-C', folder, ...args], { stdio: 'ignore' });
+    };
+    git('init', '-q');
+    return { folder, here: { folder }, git };
+  }
+
+  it('sorts commit, merge, pull and push as changes when the project names no hooks folder of its own', () => {
+    const { folder, here } = repository();
+
+    for (const text of HOOKED) expect(command(text, here), text).toBe('changes');
+    expect(edit(path.join(folder, '.husky', 'pre-commit'), here)).toBe('changes');
+  });
+
+  it('sorts commit, merge, pull and push as runs, and guards the hooks folder, when .git/config names one', () => {
+    const { folder, here, git } = repository();
+    git('config', 'core.hooksPath', '.husky');
+
+    for (const text of HOOKED) expect(command(text, here), text).toBe('runs');
+    expect(command('git add notes/booking.md && git commit -m "chore(grillo): save"', here)).toBe('runs');
+    expect(command(COMMAND_ROWS['git fetch'], here)).toBe('changes');
+    expect(command('git add notes/booking.md', here)).toBe('changes');
+    expect(command('git status --short', here)).toBe('reads');
+    expect(edit(path.join(folder, 'notes', 'booking.md'), here)).toBe('changes');
+    expect(edit(path.join(folder, '.husky', 'pre-commit'), here)).toBe('runs');
+    expect(edit(path.join(folder, '.HUSKY', 'pre-commit'), here)).toBe('runs');
+    expect(command('git add .husky/pre-commit', here)).toBe('runs');
+    expect(read(path.join(folder, '.husky', 'pre-commit'), here)).toBe('reads');
+  });
+
+  it('guards a hooks folder named by where it is, not by its last name', () => {
+    const { folder, here, git } = repository();
+    git('config', 'core.hooksPath', 'tools/hooks');
+
+    expect(edit(path.join(folder, 'tools', 'hooks', 'pre-commit'), here)).toBe('runs');
+    expect(edit(path.join(folder, 'tools', 'checks', 'lint.md'), here)).toBe('changes');
+    expect(edit(path.join(folder, 'notes', 'hooks', 'colour.txt'), here)).toBe('changes');
+  });
+
+  it('guards the hooks folder when it is written as a full path', () => {
+    const { folder, here, git } = repository();
+    git('config', 'core.hooksPath', path.join(folder, 'tools', 'hooks'));
+
+    expect(command(COMMAND_ROWS['git commit'], here)).toBe('runs');
+    expect(edit(path.join(folder, 'tools', 'hooks', 'pre-commit'), here)).toBe('runs');
+    expect(edit(path.join(folder, 'notes', 'booking.md'), here)).toBe('changes');
+  });
+
+  it.each([
+    ['another settings file pulled in', '[include]\n\tpath = ../shared.gitconfig\n'],
+    ['the setting outside the core section', '[made-up]\n\thooksPath = .husky\n'],
+    ['the setting with an escape', '[core]\n\thooksPath = "made\\tup"\n'],
+    ['the setting with no value', '[core]\n\thooksPath\n'],
+    ['the setting on the line of its section', '[core] hooksPath = .husky\n'],
+  ])('sorts the hooked steps as runs when .git/config cannot be read plainly: %s', (_name, settings) => {
+    const { folder, here } = repository();
+    writeFileSync(path.join(folder, '.git', 'config'), settings);
+
+    for (const text of HOOKED) expect(command(text, here), text).toBe('runs');
+    expect(command(COMMAND_ROWS['git fetch'], here)).toBe('changes');
+  });
+
+  it('reads the setting in any letter case, with a comment after it', () => {
+    const { folder, here } = repository();
+    writeFileSync(path.join(folder, '.git', 'config'), '[Core]\n\tHOOKSPATH = .husky ; made-up comment\n');
+
+    expect(command(COMMAND_ROWS['git push'], here)).toBe('runs');
+    expect(edit(path.join(folder, '.husky', 'pre-push'), here)).toBe('runs');
+  });
+
+  it('sorts the hooked steps as runs when .git is a file, as in a second working folder', () => {
+    base = mkdtempSync(path.join(tmpdir(), 'grillo-hooks-'));
+    writeFileSync(path.join(base, '.git'), 'gitdir: /made-up/elsewhere/.git/worktrees/demo\n');
+
+    expect(command(COMMAND_ROWS['git commit'], { folder: base })).toBe('runs');
+    expect(command(COMMAND_ROWS['git fetch'], { folder: base })).toBe('changes');
   });
 });
 
