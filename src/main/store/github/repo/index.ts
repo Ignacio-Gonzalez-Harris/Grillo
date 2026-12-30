@@ -326,20 +326,31 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
     return { ...parsePrdVersion(content ?? refuse('not-found', `No PRD version ${String(number)}`), path, number), number, score: null };
   }
 
-  async function versionIn(files: FolderReader, number: number): Promise<PrdVersion> {
-    const version = await unscoredVersionIn(files, number);
+  async function scoreIn(files: FolderReader, number: number): Promise<Score | null> {
     const score = await files.read(GRILLO_FILES.score(number));
-    return { ...version, score: score === null ? null : parseScore(score, GRILLO_FILES.score(number)) };
+    return score === null ? null : parseScore(score, GRILLO_FILES.score(number));
   }
 
-  /** A version for the list: a damaged version or score file is flagged with the reason, never fails the list. */
+  async function versionIn(files: FolderReader, number: number): Promise<PrdVersion> {
+    const version = await unscoredVersionIn(files, number);
+    return { ...version, score: await scoreIn(files, number) };
+  }
+
+  /**
+   * A version for the list: a damaged version or score file is flagged with the reason and which file it is, never
+   * fails the list.
+   */
   async function listedVersionIn(files: FolderReader, number: number): Promise<PrdVersion> {
+    let version: PrdVersion;
     try {
-      return await versionIn(files, number);
+      version = await unscoredVersionIn(files, number);
     } catch (error) {
-      const damaged = damageOf(error);
-      const version = await unscoredVersionIn(files, number).catch(() => ({ number, date: '', body: '', appendix: '', score: null }));
-      return { ...version, damaged };
+      return { number, date: '', body: '', appendix: '', score: null, damaged: damageOf(error), damagedFile: 'version' };
+    }
+    try {
+      return { ...version, score: await scoreIn(files, number) };
+    } catch (error) {
+      return { ...version, damaged: damageOf(error), damagedFile: 'score' };
     }
   }
 

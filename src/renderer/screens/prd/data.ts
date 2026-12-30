@@ -7,7 +7,7 @@
  */
 import { prdVersionWhyIn } from '../../../main/store/prd-version-why';
 import type { Store } from '../../../main/store/store';
-import type { Member, PrdVersion, ProjectId } from '../../../main/store/types';
+import type { Member, PrdVersion, PrdVersionFile, ProjectId } from '../../../main/store/types';
 import { StoreError } from '../../../shared/store';
 
 const PROJECT_ID = /^[^/\s]+\/[^/\s]+$/;
@@ -75,6 +75,9 @@ export async function readArchived(store: Store, project: ProjectId): Promise<bo
   return (await readProjectFacts(store, project)).archived;
 }
 
+/** The files of a version the store can name as damaged. */
+const VERSION_FILES: readonly PrdVersionFile[] = ['version', 'score'];
+
 function isVersion(value: unknown): value is PrdVersion {
   const version = value as Partial<Record<keyof PrdVersion, unknown>> | null;
   return (
@@ -85,8 +88,17 @@ function isVersion(value: unknown): value is PrdVersion {
     isText(version.date) &&
     isText(version.body) &&
     isText(version.appendix) &&
-    (version.damaged === undefined || isText(version.damaged))
+    (version.damaged === undefined || isText(version.damaged)) &&
+    (version.damagedFile === undefined || VERSION_FILES.includes(version.damagedFile as PrdVersionFile))
   );
+}
+
+/**
+ * Whether the version's own file could not be read, so there is no PRD to show: only the store's word for it counts.
+ * A damaged score file alone, or a flag that names no file, leaves the version readable.
+ */
+export function versionFileUnreadable(version: Pick<PrdVersion, 'damaged' | 'damagedFile'>): boolean {
+  return version.damaged !== undefined && version.damagedFile === 'version';
 }
 
 /**

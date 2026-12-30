@@ -78,6 +78,10 @@ async function app(options: { refuse?: number } = {}) {
     settings,
     starts,
     content,
+    /** A PRD writer started elsewhere (own time, the Map) is now listed by the runtime, waiting for the member. */
+    writerAtWork() {
+      running = [...running, { id: 'writer-1', kind: 'grilling', title: 'Interview · PRD', folder: FOLDER, waiting: true, state: 'needs-you' }];
+    },
     /** The PRD page, then More → "Change the sections…", until the sections are on screen. */
     async openSections() {
       shell?.navigate('prd', { project: PROJECT });
@@ -320,6 +324,22 @@ describe('PRD sections: saving', () => {
     expect(starts).toEqual([]);
   });
 
+  it('saves nothing and starts nothing while a PRD writer is at work, says why, and keeps the changes on screen', async () => {
+    const context = await app();
+    const { store, starts, content } = context;
+    await context.openSections();
+    type(nameAt(content(), 12), 'Open risks');
+    context.writerAtWork();
+
+    press(content(), 'Save and write the PRD again');
+
+    await vi.waitFor(() => expect(text(content().querySelector('.prd-sections .note.err'))).toBe('Grillo is already writing the PRD. Try again once that version is ready.'));
+    expect(nameAt(content(), 12).value).toBe('Open risks');
+    expect(saveButton(content()).disabled).toBe(false);
+    expect(await store.getStructure(PROJECT)).toEqual(DEFAULT_PRD_STRUCTURE);
+    expect(starts).toEqual([]);
+  });
+
   describe('a rename whose writer could not be started', () => {
     /** Renames the last section ("Assumptions") and saves while the writer's start is refused. */
     async function renamedWhileRefused(): Promise<App> {
@@ -342,6 +362,21 @@ describe('PRD sections: saving', () => {
 
       expect(starts).toEqual([expect.objectContaining({ firstMessage: `${SECTIONS_CHANGED} renamed: [["Assumptions","Open risks"]]` })]);
       expect(settings.get(KEPT_RENAMES_KEY, [])).toEqual([]);
+    });
+
+    it('a further change saved while a writer is at work stays on screen, unsaved', async () => {
+      const context = await renamedWhileRefused();
+      type(nameAt(context.content(), 12), 'Known risks');
+      context.writerAtWork();
+
+      press(context.content(), 'Save and write the PRD again');
+
+      await vi.waitFor(() =>
+        expect(text(context.content().querySelector('.prd-sections .note.err'))).toBe('Grillo is already writing the PRD. Try again once that version is ready.'),
+      );
+      expect(nameAt(context.content(), 12).value).toBe('Known risks');
+      expect((await context.store.getStructure(PROJECT)).sections.map(({ name }) => name)).toContain('Open risks');
+      expect(context.starts).toEqual([]);
     });
 
     it('reopened with no change, Save stays blocked and the kept pair waits for the next writer', async () => {

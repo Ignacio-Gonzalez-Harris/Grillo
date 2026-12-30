@@ -58,6 +58,12 @@ export interface WriteNowFacts {
 /** Why a press that would start the writer starts nothing while one is at work. */
 export const ALREADY_WRITING = 'Grillo is already writing the PRD, so no second writer was started.';
 
+/**
+ * Why "Write a new version…" and "Change the sections…" are greyed, and why "Save and write the PRD again" saves
+ * nothing, while a PRD writer is at work.
+ */
+export const WRITER_AT_WORK = 'Grillo is already writing the PRD. Try again once that version is ready.';
+
 /** Why "Write the PRD now" starts nothing; null when it may start the writer. */
 export function whyNotWriteNow({ versions, writing, everyQuestionAnswered }: WriteNowFacts): string | null {
   if (writing) return ALREADY_WRITING;

@@ -34,7 +34,7 @@ import { sameLogin } from '../tickets/tickets-data';
 import { OWN_TIME_SCREEN } from './agent-panel';
 import { DONE_SENT, sendDone, startAnsweringAgent, startPrdWriter, type OwnTimeAgents } from './agents';
 import { createAnswerForm, savesUnderway, type AnswerForm } from './form';
-import { outcomeCard, readUpcoming, type Undo, type Upcoming } from './outcome';
+import { outcomeCard, readUpcoming, type PrdStart, type Undo, type Upcoming } from './outcome';
 import {
   aboutCard,
   alreadyClosed,
@@ -86,9 +86,9 @@ type Phase =
   | { name: 'agent-failed'; view: TicketView; blockers: Blocker[] | null; error: unknown }
   /** `agent`: the interview agent still open on this ticket, which the banner offers to stop or go back to. */
   | { name: 'form'; view: TicketView; form: AnswerForm; blockers: Blocker[] | null; agent: AgentId | null }
-  | { name: 'done'; result: DoneResult; upcoming: Upcoming | null; prd: { started: boolean; error: string | null }; undo: Undo };
+  | { name: 'done'; result: DoneResult; upcoming: Upcoming | null; prd: PrdStart; undo: Undo };
 
-const NO_PRD = { started: false, error: null };
+const NO_PRD: PrdStart = { started: false, alreadyWriting: false, error: null };
 
 const isConflict = (error: unknown): boolean => (error as { kind?: unknown } | null)?.kind === 'conflict';
 const isNotFound = (error: unknown): boolean => (error as { kind?: unknown } | null)?.kind === 'not-found';
@@ -321,7 +321,7 @@ export function mountOwnTime(container: HTMLElement, params: ScreenParams, deps:
   }
 
   /** Shows the outcome card, with what comes next read fresh; a list that cannot be read still leaves a way on. */
-  async function showOutcome(result: DoneResult, prd: { started: boolean; error: string | null }): Promise<void> {
+  async function showOutcome(result: DoneResult, prd: PrdStart): Promise<void> {
     const upcoming = await readUpcoming(store, result.view.ticket.id).catch((error: unknown) => {
       console.warn('Grillo could not read the tickets that come next.', error);
       return null;
@@ -574,15 +574,17 @@ export function mountOwnTime(container: HTMLElement, params: ScreenParams, deps:
 
   /**
    * Finishes the ticket through the store, with no agent involved (the map-done rule: one path per close): closed with
-   * its decision, or back in the pool with its open questions; on the last ticket of the map the PRD writer starts.
+   * its decision, or back in the pool with its open questions; on the last ticket of the map the PRD writer starts,
+   * unless one is already at work (a finish again after "Change an answer").
    */
   async function finishThroughStore(ticket: TicketId): Promise<void> {
     const result = await finishTicket(store, ticket);
-    const prd = { started: false, error: null as string | null };
+    const prd: PrdStart = { ...NO_PRD };
     if (result.outcome === 'closed' && result.mapDone) {
       try {
-        await startPrdWriter(grillo, await projectFolder(store, ticket.project));
-        prd.started = true;
+        const writer = await startPrdWriter(grillo, await projectFolder(store, ticket.project));
+        prd.started = writer.started;
+        prd.alreadyWriting = !writer.started;
       } catch (error) {
         prd.error = messageOf(error);
       }

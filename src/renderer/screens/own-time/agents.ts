@@ -3,7 +3,7 @@
  * PRD writer a `mapDone` result starts (`/grillo-prd`), and the protocol messages typed into a running agent
  * (`resources/skills/README.md`, Screen-to-agent protocol).
  */
-import { agentTitle, type AgentId } from '../../../shared/agents';
+import { agentTitle, type AgentId, type AgentInfo, type AgentState } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import type { TicketId } from '../../../main/store/types';
 import type { DoneResult } from './ticket';
@@ -121,9 +121,60 @@ export async function startAnsweringAgent(
   return agentId;
 }
 
-/** Starts the PRD writer, as a `mapDone` result from a screen requires (the map-done rule). */
-export function startPrdWriter(grillo: GrilloApi, folder: string): Promise<AgentId> {
-  return grillo.invoke('agents:start', { kind: 'grilling', folder, firstMessage: PRD_COMMAND, title: PRD_WRITER_TITLE });
+/**
+ * The states in which a PRD writer still holds the version it writes: working, or waiting for the member (a permission,
+ * a question). A finished, stopped or failed writer no longer writes; a paused one waits for usage, not for the member.
+ */
+const WRITER_AT_WORK_STATES: readonly AgentState[] = ['working', 'needs-you'];
+
+/**
+ * Whether the agent is a PRD writer at work in the project's folder: the one rule every screen and every start uses.
+ * A record with no state, built in the older shape, counts while its dot is off.
+ */
+export function isPrdWriterAtWork(agent: AgentInfo, folder: string): boolean {
+  if (agent.title !== PRD_WRITER_TITLE || agent.folder !== folder) return false;
+  return agent.state === undefined ? !agent.waiting : WRITER_AT_WORK_STATES.includes(agent.state);
+}
+
+/** The project's PRD writers at work (`isPrdWriterAtWork`). */
+export function prdWritersAtWork(agents: readonly AgentInfo[], folder: string): AgentInfo[] {
+  return agents.filter((agent) => isPrdWriterAtWork(agent, folder));
+}
+
+/** How a start of the PRD writer ended: a new writer, or the one already at work, which the caller opens or names. */
+export interface WriterStart {
+  agentId: AgentId;
+  started: boolean;
+}
+
+/** The PRD writer at work in the folder now, read from the agent runtime's own list; null when none is. */
+export async function writerAtWorkIn(grillo: GrilloApi, folder: string): Promise<AgentId | null> {
+  return prdWritersAtWork(await grillo.invoke('agents:list', undefined), folder)[0]?.id ?? null;
+}
+
+/** The starts still waiting for an answer, by folder: a second press meanwhile shares the first one's start. */
+const startsUnderWay = new Map<string, Promise<WriterStart>>();
+
+/**
+ * The one guarded start every PRD writer goes through: `start` runs only when no writer of the folder is at work, and
+ * never twice at once for one folder. Otherwise the answer is the writer already at work, and nothing starts.
+ */
+export function startWriterOnce(grillo: GrilloApi, folder: string, start: () => Promise<AgentId>): Promise<WriterStart> {
+  const underWay = startsUnderWay.get(folder);
+  if (underWay !== undefined) return underWay.then(({ agentId }) => ({ agentId, started: false }));
+  const starting = (async (): Promise<WriterStart> => {
+    const atWork = await writerAtWorkIn(grillo, folder);
+    return atWork === null ? { agentId: await start(), started: true } : { agentId: atWork, started: false };
+  })().finally(() => startsUnderWay.delete(folder));
+  startsUnderWay.set(folder, starting);
+  return starting;
+}
+
+/** Starts the PRD writer, as a `mapDone` result from a screen requires (the map-done rule), unless one is at work. */
+export function startPrdWriter(grillo: GrilloApi, folder: string): Promise<WriterStart> {
+  return startWriterOnce(grillo, folder, () =>
+    grillo.invoke('agents:start', { kind: 'grilling', folder, firstMessage: PRD_COMMAND, title: PRD_WRITER_TITLE }),
+  );
 }
 
 /**

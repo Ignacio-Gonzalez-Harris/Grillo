@@ -52,7 +52,7 @@ export function versionChoice(version: PrdVersion, latest: boolean, members: rea
     calendarDate(version.date),
     ...(version.why === undefined ? [] : [whyWords(version.why, members)]),
     ...(overall === null ? [] : [`Score ${overall.text}, ${overall.word}`]),
-    ...(version.damaged === undefined ? [] : ['its score file is damaged']),
+    ...(version.damaged === undefined ? [] : [version.damagedFile === 'version' ? 'it cannot be read' : 'its score file is damaged']),
   ].join(' · ');
   return { label: latest ? `Version ${version.number} · latest` : `Version ${version.number}`, text };
 }

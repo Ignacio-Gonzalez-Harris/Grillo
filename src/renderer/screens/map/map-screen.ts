@@ -330,7 +330,7 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
    */
   async function startPrd(project: ProjectId): Promise<void> {
     try {
-      prdWriter = await startPrdWriter(deps.grillo, await projectFolder(store, project));
+      prdWriter = (await startPrdWriter(deps.grillo, await projectFolder(store, project))).agentId;
     } catch (error) {
       throw new Error(`The map is done, but Grillo could not start the PRD writer: ${asSentence(messageOf(error))}`, { cause: error });
     }
