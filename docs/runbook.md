@@ -386,8 +386,8 @@ The first page once set-up is done, and the one shown whenever no project is ope
   them for the next project and opens the project's Home. **Look at the whole map** saves the same and
   opens the map. A subject typed but not added yet is saved too. If you leave with **← All projects** before saving,
   the project is still in your list, and you still count as invited.
-- **An invitation that no longer works** shows one card saying whom to ask for a new one, with **Copy my GitHub name**.
-  When joining failed for another reason, such as no internet, the card offers **Try again** instead.
+- **An invitation that no longer works** shows one card saying whom to ask for a new one, with **Copy my GitHub name**:
+  the person who sent it, or, when their GitHub account is deleted, someone in the project. When joining failed for another reason, such as no internet, the card offers **Try again** instead.
 - **Your projects** are the ones opened on this laptop, last opened first. A row shows the project's name, one of
   Private, Public or "Closed · read-only", and **Open**, which opens its Home. The pill comes a moment after the list,
   because GitHub is asked once per project; no pill means GitHub did not say. Closed projects are folded under "Closed

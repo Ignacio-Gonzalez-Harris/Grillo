@@ -4,7 +4,7 @@
  * failure stays the `GhError` (a `backend` refusal) the gh runner throws.
  */
 import { GhError, type Gh } from '../../gh';
-import { INVITATION_GONE } from '../../invitations';
+import { DELETED_INVITER, INVITATION_GONE } from '../../invitations';
 import { projectNameOfDescription } from '../../project-name';
 import { StoreError, type PullRequestNotice } from '../../store';
 import type { Invitation, IsoDateTime, Login, Organisation, Permission, Person, RepositoryAccess, RepositoryRef, RepositoryVisibility } from '../../types';
@@ -119,11 +119,6 @@ export const GRILLO_LABELS: readonly { name: string; description: string }[] = [
 /** One page is enough: nobody belongs to a hundred organisations or holds a hundred open invitations. */
 const PAGE_SIZE = 100;
 const PAGE = `per_page=${PAGE_SIZE}`;
-/**
- * An invitation whose inviter's account is gone comes with no inviter: it is named as GitHub names a deleted account,
- * so it can still be accepted or declined, and nothing is guessed about who sent it.
- */
-const DELETED_INVITER: Pick<Invitation, 'inviter' | 'inviterName'> = { inviter: 'ghost', inviterName: 'a deleted GitHub account' };
 /** The members of an organisation, a page at a time, each with the real name: the only list GitHub gives with names. */
 const MEMBERS_QUESTION =
   'query($organisation: String!, $after: String) { organization(login: $organisation) { ' +

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MemoryInvitation, MemoryStoreOptions } from '../../../main/store/memory';
+import { DELETED_INVITER } from '../../../main/store/invitations';
 import type { FoundProject } from '../../../main/store/types';
 import { StoreError } from '../../../shared/store';
 import type { IdentityFailure } from '../../../shared/tools';
@@ -363,6 +364,26 @@ describe('projects: joining', () => {
 
     click(card, 'Copy my GitHub name');
     expect(clipboard).toHaveBeenCalledWith('ada-example');
+  });
+
+  it('asks someone in the project, never the sender, to invite again when an invitation from a deleted account no longer works', async () => {
+    withClipboard();
+    atTheKickOff();
+    const fromDeleted = { ...invitation(5, 'old-notes'), inviter: DELETED_INVITER.inviter, inviterName: DELETED_INVITER.inviterName };
+    const { store, root, openProjects } = app({ seed: { invitations: [fromDeleted] } });
+    await openProjects();
+    await store.declineInvitation(5);
+
+    click(root, 'Join project');
+    await until(() => root.querySelector('.error-card') !== null, 'the refusal');
+
+    const card = root.querySelector('.error-card') as HTMLElement;
+    expect(text(card.querySelector('.error-title'))).toBe('ProblemYou could not join Project old-notes: this invitation no longer works.');
+    expect(text(card)).toContain(
+      'The person who sent it has deleted their GitHub account, so they cannot invite you again. Ask someone in Project old-notes to invite you instead. They need your GitHub name: ada-example.',
+    );
+    expect(text(card)).not.toContain('Ask a deleted GitHub account');
+    expect(buttons(card)).toEqual(['Copy my GitHub name']);
   });
 
   it('offers Try again when joining failed for a reason that may pass, and joins then', async () => {
