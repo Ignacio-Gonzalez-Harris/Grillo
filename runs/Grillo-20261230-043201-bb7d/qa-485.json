@@ -1,0 +1,32 @@
+{
+  "run_id": "Grillo-20261230-043201-bb7d",
+  "issue": 485,
+  "title": "The navigation row says 'Updated just now' when GitHub refused the read",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 514,
+  "merged_at": "2026-12-30T04:52:29Z",
+  "merge_commit": "dba11f34f537fae2a29c232bb558deb175d9e70c",
+  "seam": "src/renderer/app/",
+  "story": "The navigation row used to say 'Updated just now' even when Grillo could not read the project from GitHub. Now, after a failed or old reading, it says 'Not updated: GitHub did not answer', the same words Home uses. If GitHub answered with a refusal, or the read broke before reaching GitHub, it says 'Not updated: Grillo could not read the project'. It keeps saying so across page changes and Refresh until a reading comes back from GitHub. Then it says 'Updated just now' again and counts the minutes from that answer.",
+  "checks": [
+    {
+      "key": "app/nav-row-not-updated-offline",
+      "criterion": "Opening Home while GitHub cannot be reached shows 'Not updated: GitHub did not answer' in the navigation row, not 'Updated just now'.",
+      "steps": "1. Start Grillo and open a made-up project so that Home shows. 2. Take the laptop offline. 3. Press Refresh on the right of the navigation row and wait for Home to show its GitHub-away card.",
+      "expected": "Right of the page items, the row says 'Not updated: GitHub did not answer'. It keeps saying so when you open Map while still offline."
+    },
+    {
+      "key": "app/nav-row-updated-after-online",
+      "criterion": "Refresh with GitHub answering again shows 'Updated just now'.",
+      "steps": "1. Continue from the offline check, with the row saying 'Not updated: GitHub did not answer'. 2. Bring the laptop back online. 3. Open Home and press Refresh. 4. Wait one minute.",
+      "expected": "The row first says 'Updated just now', then 'Updated 1 min ago'."
+    },
+    {
+      "key": "app/nav-row-updated-page-change",
+      "criterion": "A good reading after a page change keeps today's behaviour.",
+      "steps": "1. Start Grillo online and open a made-up project. 2. Open Tickets, then Map, from the navigation row.",
+      "expected": "Each page opens with 'Updated just now', which counts up a minute at a time while the page stays open."
+    }
+  ],
+  "no_qa_reason": null
+}

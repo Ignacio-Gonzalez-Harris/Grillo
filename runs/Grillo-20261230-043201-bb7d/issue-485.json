@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261230-043201-bb7d",
+  "issue": 485,
+  "title": "The navigation row says 'Updated just now' when GitHub refused the read",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-30T04:32:01Z",
+  "finished_at": "2026-12-30T04:52:36Z",
+  "outcome": "merged",
+  "pr": 514,
+  "summary": "After a failed or old reading the navigation row says 'Not updated: GitHub did not answer' (or 'Grillo could not read the project' for a refusal) instead of 'Updated just now', and keeps saying so across page changes until GitHub answers again.",
+  "agents": [
+    {
+      "name": "dev-485",
+      "model": "opus",
+      "tokens_total": 160863,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-485-r1",
+      "model": "opus",
+      "tokens_total": 125310,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 900,
+    "review_seconds": 281,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}
