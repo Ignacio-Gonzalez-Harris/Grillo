@@ -578,6 +578,18 @@ describe('projects: declining an invitation', () => {
     expect(context.navigate).not.toHaveBeenCalled();
   });
 
+  it('asks first about an invitation from a deleted account, saying someone in the project can invite again, never the sender', async () => {
+    const fromDeleted = { ...invitation(5, 'old-notes'), inviter: DELETED_INVITER.inviter, inviterName: DELETED_INVITER.inviterName };
+    const context = app({ seed: { invitations: [fromDeleted] } });
+    await askedToDecline(context);
+
+    expect(text(box()?.querySelector('h3'))).toBe('Decline the invitation to Project old-notes?');
+    expect(text(box())).toContain(
+      'You cannot bring it back yourself, and the person who sent it has deleted their GitHub account, but someone in Project old-notes can invite you again at any time.',
+    );
+    expect(text(box())).not.toContain('a deleted GitHub account can invite');
+  });
+
   it.each([
     ['Keep the invitation', () => (document.activeElement as HTMLElement).click()],
     ['Escape', () => document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))],

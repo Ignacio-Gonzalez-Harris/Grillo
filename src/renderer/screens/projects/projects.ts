@@ -5,6 +5,7 @@
  * after joining.
  */
 import './projects.css';
+import { DELETED_INVITER } from '../../../main/store/invitations';
 import type { Store } from '../../../main/store/store';
 import type { Invitation, ProjectId } from '../../../main/store/types';
 import type { GrilloApi } from '../../../shared/ipc';
@@ -183,10 +184,15 @@ export function mountProjects(container: HTMLElement, { store, grillo, navigate 
   }
 
   function askToDecline(invitation: Invitation): void {
-    const { projectName, inviterName } = invitation;
+    const { projectName, inviter, inviterName } = invitation;
+    // The sender of an invitation from a deleted account cannot invite again: someone in the project can.
+    const whoCanInvite =
+      inviter === DELETED_INVITER.inviter
+        ? `You cannot bring it back yourself, and the person who sent it has deleted their GitHub account, but someone in ${projectName} can invite you again at any time.`
+        : `You cannot bring it back yourself, but ${inviterName} can invite you again at any time.`;
     declineBox = openConfirmBox({
       title: `Decline the invitation to ${projectName}?`,
-      text: `The invitation leaves this page and you will not see the project in Grillo. You cannot bring it back yourself, but ${inviterName} can invite you again at any time.`,
+      text: `The invitation leaves this page and you will not see the project in Grillo. ${whoCanInvite}`,
       confirmLabel: 'Decline invitation',
       cancelLabel: 'Keep the invitation',
       onConfirm: () => void decline(invitation),
