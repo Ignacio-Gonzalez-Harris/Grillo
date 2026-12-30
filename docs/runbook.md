@@ -2121,7 +2121,9 @@ Grillo cannot check, a warning says to write as if anyone could.
   show for any other refusal) and **Send to someone…** (the Tickets page's list of people; Grillo sends no message).
   Both then offer **Next ticket: (title)**, the first open ticket with you in the order of the Tickets list. With
   none: after the project's last ticket, "That was the last ticket of (project)" with **Open the PRD** and **Back to
-  my tickets**; otherwise "You have nothing else waiting" with **See the free tickets** and **Back to my tickets**.
+  my tickets**; when you finish it again after **Change an answer** while the first PRD writer still works, the card
+  says Grillo is already writing the PRD, no second writer starts, and that writer may have read your answers before
+  the change; otherwise "You have nothing else waiting" with **See the free tickets** and **Back to my tickets**.
   When the list of tickets cannot be read, the card says so and offers those same two.
 - **Plain states:** "Loading the questions of this ticket…"; no ticket chosen ("No ticket is open here", with **Go
   to my tickets**); a ticket with someone else ("… is answering this ticket now", its answers, **Read the ticket**,
@@ -2544,7 +2546,7 @@ this laptop). A screen may open it on another project. The document comes first;
   settled" with the bar Home uses, and what is still to do (open tickets, fog points, how many are with you).
   **See what is left** opens the map; **Answer my tickets (3)** opens the tickets that are with you, and is the main
   button while there are any. The counts come from the same ticket list as Home.
-- **Writing:** while a "Interview · PRD" tab of this project is still working (no waiting dot), and also when the map
+- **Writing:** while a "Interview · PRD" tab of this project is at work (working, or waiting for you to answer it), and also when the map
   is done, no version is kept yet and any agent of this project runs (the agent that closed the last ticket writes the
   PRD in its own tab), the page says Grillo is writing. For a later version it is a bar above the version on show,
   which stays open and exportable: "Grillo is writing version 3. Step 2 of 4: reading the discussions and
@@ -2604,8 +2606,14 @@ this laptop). A screen may open it on another project. The document comes first;
   "Nothing has changed since version 2, so version 3 will say the same in other words."; the box opens at once and
   leaves that line out when the count cannot be read. **Cancel** changes nothing. **Write version 3** starts
   `/grillo-prd regenerate` (a member asked for the version) in a new "Interview · PRD" tab and shows the bar, unless
-  a writer started meanwhile, which it says. The choice is greyed while a writer is working. Section renames kept after a
+  a writer started meanwhile, which it says. Section renames kept after a
   refused writer start are sent with it, once (see PRD sections, below). **Change the sections…** opens PRD sections.
+  While a writer is at work, both choices are greyed and say "Grillo is already writing the PRD. Try again once that
+  version is ready."
+- **Never two PRD writers on one project.** Every start of a writer (the Map, Tickets, your own time, Write a new
+  version, Write the PRD now and PRD sections) first asks the agent list for an "Interview · PRD" tab of the project
+  that is working or waiting for you. When there is one, nothing starts and that tab is the one shown or named; a
+  finished, stopped or failed tab does not count. Two presses at once start one writer.
 - **PRD sections** (More → **Change the sections…**, or **Change the sections…** in People's Project settings) is a
   page of its own, while PRD stays the marked page in the navigation; **← PRD** and **Cancel** go back unsaved. The
   rows are the New project sections editor: drag a row by its ↕ handle, or open the handle for **Move up** and
@@ -2620,7 +2628,9 @@ this laptop). A screen may open it on another project. The document comes first;
   writes `.grillo/structure.json`, starts one grilling agent with `/grillo-prd regenerate sections-changed` (so the
   version menu says "… after the sections changed") and goes back to the PRD page, where the writing bar shows.
   When the sections cannot be read, an error card says your PRD is not affected, with **Try again** and the
-  technical details; **← PRD** still works.
+  technical details; **← PRD** still works. While a PRD writer is at work, **Save and write the PRD again** saves
+  nothing, says "Grillo is already writing the PRD. Try again once that version is ready." and keeps your changes on
+  the page.
 - **Renamed sections** (each row is followed, so moving rows does not count) are named in the writer's first message:
   `/grillo-prd regenerate sections-changed renamed: [["Assumptions","Assumptions and risks"]]`, JSON
   `[old name, new name]` pairs. The writer then moves the old name's tickets to the new name, keeps the section's text
@@ -2679,6 +2689,10 @@ this laptop). A screen may open it on another project. The document comes first;
   the Score view's name shows "Can’t be read" and the view is an error card that says the PRD itself is fine, with
   **Score again** (on an older version, **Go to the latest version**) and the reason under Technical details. The
   title row, Export and the Document view stay exactly as they are.
+- **A version whose own file cannot be read** (`.grillo/prd/v<n>.md` damaged): every view shows an error card, "This
+  version cannot be read.", with the store's reason under Technical details and **Try again**, which reads the
+  versions again. It never says the PRD is fine. The version menu says "it cannot be read" for that version, where a
+  damaged score file alone still says "its score file is damaged" and keeps the score card above.
 - **Developers:** the screen's id is `prd`, opened with no parameters or `{ project: '<owner>/<repo>' }`; Change the
   sections opens `prd` with `{ project, view: 'sections' }`. The main-process export lives in
   `src/main/features/export/` (channels `export:save` and `export:show`). `npx vitest run src/renderer/screens/prd

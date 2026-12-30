@@ -21,6 +21,7 @@ import { changesInWords, changesOf, hasChanges, keptSections, sectionsProblem, s
 import { sectionRows, sectionsReasonLine } from '../../project-creation/section-rows';
 import { checkedStructure } from '../../project-creation/structure';
 import { dropReason, el, messageOf, note } from '../../project-creation/view';
+import { WRITER_AT_WORK } from '../writing/words';
 import { saveAndWrite } from './save';
 import { changesSummary, replacedBy, savingWords } from './summary';
 
@@ -184,13 +185,19 @@ export function mountPrdSections(container: HTMLElement, project: ProjectId, dep
       actionError = null;
       update();
       try {
+        const press = { saved: false };
         await saveAndWrite(deps, { project, structure: sections, renamed: changesOf(draft.edits).renamed }, () => {
           // Saved: the list now starts from the saved names, which the kept renames carry, so a Save again sends them once.
           draft.edits = startEdits(sections);
           writerOwed = true;
+          press.saved = true;
         });
-        if (!disposed) backToPrd();
-        return;
+        // Saved, with a writer started or one already at work that the PRD page shows; nothing is saved while a writer was at work.
+        if (press.saved) {
+          if (!disposed) backToPrd();
+          return;
+        }
+        actionError = WRITER_AT_WORK;
       } catch (error) {
         actionError = messageOf(error);
       }

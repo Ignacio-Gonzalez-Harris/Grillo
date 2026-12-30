@@ -61,12 +61,21 @@ export interface OutcomeWays {
   send(person: SendCandidate): void;
 }
 
+/**
+ * Whether the PRD writer started, whether one was already at work so none started, and why not when it could not
+ * start.
+ */
+export interface PrdStart {
+  started: boolean;
+  alreadyWriting: boolean;
+  error: string | null;
+}
+
 export interface OutcomeOptions {
   result: DoneResult;
   /** What comes next; null when the list of tickets could not be read. */
   upcoming: Upcoming | null;
-  /** Whether the PRD writer started, and why not when it could not. */
-  prd: { started: boolean; error: string | null };
+  prd: PrdStart;
   undo: Undo;
   members: readonly Member[];
   now: Date;
@@ -76,6 +85,9 @@ export interface OutcomeOptions {
 
 const TITLE_ID = 'own-time-outcome-title';
 const PRD_WORDS = 'Grillo is now writing the PRD (product requirements document: the written plan). This takes a few minutes; you can leave this page.';
+/** A finish after "Change an answer" while the first writer still works: that writer goes on, and no second one starts. */
+const ALREADY_WRITING_WORDS =
+  'Grillo is already writing the PRD (product requirements document: the written plan), so no second writer was started. It may have read your answers before this change: once it is ready, you can write a new version from the PRD page.';
 
 const plural = (count: number, one: string, many: string): string => (count === 1 ? one : many);
 const quoted = (text: string): string => `“${text}”`;
@@ -104,9 +116,10 @@ function finishedParts(options: OutcomeOptions, mapDone: boolean): HTMLElement[]
   const { ticket, questions } = result.view;
   const all = questions.length === 1 ? 'Its question is answered.' : `All ${questions.length} questions are answered.`;
   const parts: HTMLElement[] = [heading('Ticket finished'), line(`${all} ${quoted(ticket.title)} is settled and its decision is on the map.`)];
-  if (mapDone && prd.started) {
+  if (mapDone && (prd.started || prd.alreadyWriting)) {
     const project = upcoming?.projectName ?? 'this project';
-    parts.push(banner({ tone: 'ok', message: [element('strong', [], [`That was the last ticket of ${project}.`]), ` ${PRD_WORDS}`] }));
+    const words = prd.started ? PRD_WORDS : ALREADY_WRITING_WORDS;
+    parts.push(banner({ tone: 'ok', message: [element('strong', [], [`That was the last ticket of ${project}.`]), ` ${words}`] }));
   }
   if (mapDone && prd.error !== null) parts.push(element('p', ['note', 'err'], [`The map is done, but Grillo could not start the PRD writer: ${prd.error}`]));
   parts.push(answerList(result.view, members, now, 'To answer'), finishedLinks(options));

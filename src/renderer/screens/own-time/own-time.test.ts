@@ -1009,6 +1009,30 @@ describe('own-time answering: the outcome card', () => {
     expect(opened(content(), 'prd', { project: PROJECT })).toBe(true);
   });
 
+  it('finishing the last ticket again after Change an answer, while the first writer works, starts no second writer and says one is at work', async () => {
+    const { store, ticket, starts, content, code, open } = await app();
+    await answerAll(store, ticket.id, code);
+    await open();
+    await click(content(), 'Finish ticket');
+    expect(starts.filter(({ firstMessage }) => firstMessage === '/grillo-prd')).toHaveLength(1);
+
+    await click(outcome(content()), 'Change an answer');
+    outcome(content()).querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[1].click();
+    await idle();
+    const box = answerField(content(), code(2)) as HTMLTextAreaElement;
+    typeInto(box, 'Sample changed answer.');
+    box.blur();
+    await idle();
+    await click(content(), 'Finish ticket');
+
+    expect(starts.filter(({ firstMessage }) => firstMessage === '/grillo-prd')).toHaveLength(1);
+    const { name } = await store.getProject(PROJECT);
+    expect(text(outcome(content()).querySelector('.banner.ok'))).toBe(
+      `That was the last ticket of ${name}. Grillo is already writing the PRD (product requirements document: the written plan), so no second writer was started. It may have read your answers before this change: once it is ready, you can write a new version from the PRD page.`,
+    );
+    expect(actionsOf(outcome(content()))).toEqual(['Back to my tickets', 'Open the PRD (main)']);
+  });
+
   it('with my own list empty, offers the free tickets and my tickets, saying what is still open', async () => {
     const { store, ticket, content, code, open } = await app();
     await addTicket(store, 'Sample ticket 5');

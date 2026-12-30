@@ -349,7 +349,15 @@ export interface PrdVersion extends Damage {
   score: Score | null;
   /** Left out when the version's file does not say, as one written before Grillo kept it: "not recorded". */
   why?: PrdVersionWhy;
+  /**
+   * Set with `damaged` on a listed version: which of its files could not be read, its own `v<n>.md` (`version`: the
+   * other fields are empty) or only its score file (`score`: the version itself reads as usual).
+   */
+  damagedFile?: PrdVersionFile;
 }
+
+/** The two files of a PRD version: the version itself and its score. */
+export type PrdVersionFile = 'version' | 'score';
 
 export interface Organisation {
   login: Login;

@@ -577,7 +577,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   async function startPrdIfDone(project: ProjectId, outcome: CloseOutcome): Promise<void> {
     if (!outcome.mapDone) return;
     try {
-      prdWriter = await startPrdWriter(grillo, await projectFolder(store, project));
+      prdWriter = (await startPrdWriter(grillo, await projectFolder(store, project))).agentId;
       prdError = null;
     } catch (error) {
       prdError = messageOf(error);

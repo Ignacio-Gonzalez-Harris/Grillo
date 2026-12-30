@@ -1078,7 +1078,7 @@ describe('GitHub repository backend: lists that survive one damaged record', () 
 
     const versions = await store.listPrdVersions(PROJECT);
 
-    expect(versions).toEqual([{ ...first, damaged: expect.stringContaining('.grillo/prd/v1.score.json') }, second]);
+    expect(versions).toEqual([{ ...first, damaged: expect.stringContaining('.grillo/prd/v1.score.json'), damagedFile: 'score' }, second]);
     await expect(store.setScore(PROJECT, 1, SCORE)).resolves.toEqual(SCORE);
     await expect(store.listPrdVersions(PROJECT)).resolves.toEqual([{ ...first, score: SCORE }, second]);
   });
@@ -1127,7 +1127,7 @@ describe('GitHub repository backend: lists that survive one damaged record', () 
 
     const [version] = await store.listPrdVersions(PROJECT);
 
-    expect(version).toEqual({ number: 1, date: '', body: '', appendix: '', score: null, damaged: expect.stringContaining('.grillo/prd/v1.md') });
+    expect(version).toEqual({ number: 1, date: '', body: '', appendix: '', score: null, damaged: expect.stringContaining('.grillo/prd/v1.md'), damagedFile: 'version' });
   });
 });
 

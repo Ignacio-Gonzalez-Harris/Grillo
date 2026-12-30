@@ -125,6 +125,10 @@ async function app(options: { opened?: boolean; startFails?: string } = {}) {
     visited,
     content,
     setAgents,
+    /** The runtime's list changes, and the page has not been told yet. */
+    listOnly: (list: AgentInfo[]) => {
+      running = list;
+    },
     writer: (waiting: boolean): AgentInfo => ({ id: 'writer-1', kind: 'grilling', title: 'Interview · PRD', folder: FOLDER, waiting }),
     async openPrdTab() {
       shell?.navigate('prd');
@@ -349,6 +353,37 @@ describe('PRD page: Writing', () => {
     await openPrdTab();
     expect(text(content().querySelector('.prd-view > .empty h4'))).toBe('No PRD yet');
     expect(content().querySelector('.prd-writing')).toBeNull();
+  });
+
+  it('counts a writer waiting for the member as at work: the writing bar shows, and both More choices are greyed with the reason', async () => {
+    const { store, content, setAgents, writer, starts, openPrdTab } = await app();
+    await store.createPrdVersion(PROJECT, V1);
+    setAgents([{ ...writer(true), state: 'needs-you', asks: 'choice' }]);
+    await openPrdTab();
+
+    expect(text(content().querySelector('.prd-writing strong'))).toBe('Grillo is writing version 2.');
+    buttonNamed(titleRow(content()), 'More')?.click();
+    await flush();
+    const reason = 'Grillo is already writing the PRD. Try again once that version is ready.';
+    expect(choices(content()).map((choice) => [choiceLabel(choice), text(choice.querySelector('.muted')), (choice as HTMLButtonElement).disabled])).toEqual([
+      ['Write a new version…', reason, true],
+      ['Change the sections…', reason, true],
+    ]);
+    expect(starts).toEqual([]);
+  });
+
+  it('starts no second writer when the agent list was stale: it names the writer at work and shows it', async () => {
+    const { store, content, writer, starts, openPrdTab, listOnly } = await app();
+    await store.createPrdVersion(PROJECT, V1);
+    await openPrdTab();
+    // The runtime already lists a writer the page has not been told about yet.
+    listOnly([{ ...writer(true), state: 'needs-you' }]);
+
+    await writeNewVersion(content(), 2);
+
+    expect(starts).toEqual([]);
+    expect(text(content().querySelector('.note.err'))).toBe('Grillo is already writing the PRD, so no second writer was started.');
+    expect(text(content().querySelector('.prd-writing strong'))).toBe('Grillo is writing version 2.');
   });
 });
 
@@ -1278,5 +1313,45 @@ describe('PRD page: Score', () => {
     await click(panel(content()), 'Score again');
 
     expect(starts.map((start) => start.firstMessage)).toEqual(['/grillo-score']);
+  });
+
+  it('says a version whose own file cannot be read cannot be read, in the Document and the Score view, and never that the PRD is fine', async () => {
+    const { store, content, openPrdTab } = await app();
+    const reason = '.grillo/prd/v1.md is not in the format Grillo writes: no version header';
+    const listed = vi
+      .spyOn(store, 'listPrdVersions')
+      .mockResolvedValue([{ number: 1, date: '', body: '', appendix: '', score: null, damaged: reason, damagedFile: 'version' }]);
+    await openPrdTab();
+
+    const shows = (card: Element | null) => [text(card?.querySelector('.error-title')), text(card?.querySelector('details.tech pre'))];
+    expect(shows(content().querySelector('.prd-view > .error-card'))).toEqual(['ProblemThis version cannot be read.', reason]);
+    expect(doc(content())).toBeNull();
+    expect(text(content())).not.toContain('The PRD itself is fine');
+    await click(views(content()), 'Score Can’t be read');
+    expect(shows(content().querySelector('.prd-view > .error-card'))).toEqual(['ProblemThis version cannot be read.', reason]);
+    expect(text(content())).not.toContain('The PRD itself is fine');
+    versionButton(content()).click();
+    await flush();
+    expect(text(choices(content())[0].querySelector('.muted'))).toBe('not recorded · it cannot be read');
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+
+    // Try again reads the versions again: a file mended meanwhile shows its PRD.
+    listed.mockRestore();
+    await store.createPrdVersion(PROJECT, V1);
+    await click(content().querySelector('.prd-view > .error-card') as HTMLElement, 'Try again');
+    await vi.waitFor(() => expect(content().querySelector('.prd-view > .error-card')).toBeNull());
+  });
+
+  it('keeps today’s score card, which says the PRD is fine, when the store flags only the score file', async () => {
+    const { store, content, openPrdTab } = await app();
+    await store.createPrdVersion(PROJECT, V1);
+    const [version] = await store.listPrdVersions(PROJECT);
+    vi.spyOn(store, 'listPrdVersions').mockResolvedValue([{ ...version, damaged: 'not JSON', damagedFile: 'score' }]);
+    await openPrdTab();
+
+    expect(text(doc(content()))).toContain('Sample decision statement one.');
+    await click(views(content()), 'Score Can’t be read');
+    expect(text(panel(content()).querySelector('.error-title'))).toBe('ProblemThe saved score of version 1 cannot be read.');
+    expect(text(panel(content()))).toContain('The PRD itself is fine: you can read it and export it.');
   });
 });
