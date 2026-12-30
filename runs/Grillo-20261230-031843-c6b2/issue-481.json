@@ -1,0 +1,46 @@
+{
+  "run_id": "Grillo-20261230-031843-c6b2",
+  "issue": 481,
+  "title": "Merging tickets: keep each moved question's answer options and why, and finish a half-done merge correctly after leaving the page",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-30T03:18:43Z",
+  "finished_at": "2026-12-30T03:41:45Z",
+  "outcome": "merged",
+  "pr": 511,
+  "summary": "A merged ticket's open questions keep their 'why it matters' and answer options on the chosen ticket; a merge that failed halfway is kept on the laptop and, after a revisit, finishing it into the same ticket copies nothing twice and Undo takes back every copy.",
+  "agents": [
+    {
+      "name": "dev-481",
+      "model": "opus",
+      "tokens_total": 254875,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-481-r1",
+      "model": "opus",
+      "tokens_total": 152650,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1005,
+    "review_seconds": 342,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/tickets/tickets-screen.ts half-done merge after a revisit",
+      "what": "After leaving Tickets and coming back, merging the same ticket into a different chosen ticket starts afresh and replaces the kept record, so the first try's copies stay on the first chosen ticket as stray open questions with no undo.",
+      "why": "Stray questions appear on a ticket with no way to take them back.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

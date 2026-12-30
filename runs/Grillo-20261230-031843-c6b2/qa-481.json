@@ -1,0 +1,26 @@
+{
+  "run_id": "Grillo-20261230-031843-c6b2",
+  "issue": 481,
+  "title": "Merging tickets: keep each moved question's answer options and why, and finish a half-done merge correctly after leaving the page",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 511,
+  "merged_at": "2026-12-30T03:41:37Z",
+  "merge_commit": "75c2664ab09389f7279d77e555cefe71a1b912a6",
+  "seam": "src/renderer/screens/tickets/",
+  "story": "When a ticket is merged into another one, each open question it moves now keeps its own 'why it matters' and answer options, so the answer form on the chosen ticket offers the same choices. A merge that failed halfway is now kept on this laptop until it finishes. Merging the same ticket into the same chosen ticket after leaving and reopening Tickets finishes it without copying twice. Undoing it then takes back every copy, including the ones from the first try. Before, the copies were plain questions, and after a revisit the undo left the first try's copies behind.",
+  "checks": [
+    {
+      "key": "tickets/merge-keeps-options",
+      "criterion": "A merged ticket's open question arrives on the chosen ticket with its why and answer options",
+      "steps": "1. Open a made-up project with two open tickets; ticket A has a question with a 'why it matters' line and three answer options. 2. On Tickets open ticket A, press ⋯, then 'Merge with another ticket…', pick ticket B, press 'Merge the tickets'. 3. Open ticket B, press 'Answer now ▾', then 'Answer in a form'.",
+      "expected": "The strip says 'Merged into “<B>”.' In B's form, the moved question shows 'Why it matters: …' and the same three options plus 'Something else'."
+    },
+    {
+      "key": "tickets/merge-unfinished-after-revisit",
+      "criterion": "A merge that failed halfway is finished and undone correctly after leaving the page",
+      "steps": "1. Merge ticket A (two open questions) into ticket B while GitHub refuses the second copy, so 'did not finish' shows under A's buttons. 2. Go to Home, then back to Tickets. 3. Open A, press ⋯, then 'Merge with another ticket…', pick B again, press 'Merge the tickets'. 4. Press 'Undo the merge' in the strip.",
+      "expected": "Step 3 finishes the merge, and B holds each of A's questions once. After step 4, B holds only its own questions and A is open again."
+    }
+  ],
+  "no_qa_reason": null
+}
