@@ -143,6 +143,9 @@ describe('the agents row: each agent as a chip with its state in words', () => {
       'Support',
       'Support (sample-project-2)',
     ]);
+    // The project's name sits apart from the title, which alone is cut when the chip runs out of room.
+    expect(text(name('s2')?.querySelector('.agent-project'))).toBe('(sample-project-2)');
+    expect(name('s1')?.querySelector('.agent-project')).toBeNull();
     expect(name('b1')?.getAttribute('title')).toBe(`Agent of the project ${PROJECT_B}`);
     expect(name('a1')?.hasAttribute('title')).toBe(false);
     expect(closeOf(root, 's2').getAttribute('aria-label')).toBe('Close Support (sample-project-2)');

@@ -100,6 +100,8 @@ const RUNNING_CHIP: Partial<Record<AgentState, ChipState>> = { working: 'working
 
 /** The chip of the agent that hears the meeting, by what the recording does; a meeting not started yet changes nothing. */
 const MEETING_CHIP: Partial<Record<RecordingState, ChipState>> = { recording: 'hears', paused: 'paused', stopped: 'stopped' };
+/** Keeps the project's name joined to the title it follows, where a plain space at the start of its own box would go. */
+const NO_BREAK_SPACE = '\u00A0';
 /** The ear, drawn as text rather than as a picture, so it takes the text colour. */
 const EAR = '\u{1F442}\u{FE0E}';
 
@@ -257,20 +259,28 @@ export function createAgentsRow(handlers: AgentsRowHandlers): AgentsRow {
     return project !== null && owner !== null && owner !== project ? owner : null;
   }
 
+  /** For another project's agent, its repository's name in brackets, as "(rota)"; null for the open project's. */
+  function projectMark(agent: AgentInfo): string | null {
+    const other = otherProject(agent);
+    return other === null ? null : `(${other.slice(other.indexOf('/') + 1)})`;
+  }
+
   /** The name a chip and "+N more" show: the agent's title, then, for another project's agent, its repository's name. */
   function chipName(agent: AgentInfo): string {
-    const other = otherProject(agent);
-    return other === null ? shownTitle(agent) : `${shownTitle(agent)} (${other.slice(other.indexOf('/') + 1)})`;
+    const mark = projectMark(agent);
+    return mark === null ? shownTitle(agent) : `${shownTitle(agent)} ${mark}`;
   }
 
   function drawChip(chip: Chip, agent: AgentInfo): void {
-    const title = chipName(agent);
     const state = stateOf(agent);
-    chip.name.textContent = title;
+    // The title is cut to the chip's width; the project's name after it never is.
+    const mark = projectMark(agent);
+    const title = element('span', ['agent-title'], [shownTitle(agent)]);
+    chip.name.replaceChildren(title, ...(mark === null ? [] : [element('span', ['agent-project'], [`${NO_BREAK_SPACE}${mark}`])]));
     const other = otherProject(agent);
     if (other !== null) chip.name.title = `Agent of the project ${other}`;
     else chip.name.removeAttribute('title');
-    chip.close.setAttribute('aria-label', `Close ${title}`);
+    chip.close.setAttribute('aria-label', `Close ${chipName(agent)}`);
     chip.dot.hidden = state !== 'hears';
     if (chip.drawn !== state) {
       chip.drawn = state;
