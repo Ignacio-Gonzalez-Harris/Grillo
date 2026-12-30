@@ -42,6 +42,7 @@ async function rig() {
       write: (_id, text) => void typed.push(text),
       pressEnter: async () => void typed.push('\r'),
       send: () => Promise.reject(new Error('A terminal agent is typed into, never sent to')),
+      sendAtPrompt: () => Promise.reject(new Error('A terminal agent is typed into, never sent to')),
       ready: () => Promise.resolve(),
       ...NO_MENU,
     },
@@ -128,7 +129,7 @@ describe('session channels', () => {
       store,
       slices: bus,
       transcriber: announcingTranscriber(createTranscriber(engine), () => undefined),
-      agents: { choice: 'terminal', list: () => [], write: () => undefined, send: async () => undefined, pressEnter: async () => undefined, ready: async () => undefined, ...NO_MENU },
+      agents: { choice: 'terminal', list: () => [], write: () => undefined, send: async () => undefined, sendAtPrompt: async () => ({ ok: true }), pressEnter: async () => undefined, ready: async () => undefined, ...NO_MENU },
     });
     await host.startSession(PROJECT);
     await host.tickConsent(HOST);
@@ -193,7 +194,7 @@ describe("the outlier clock over the app's own wiring and a whisper that runs on
       store,
       slices: bus,
       transcriber: announcingTranscriber(createTranscriber(engine), () => undefined),
-      agents: { choice: 'terminal', list: () => [], write: () => undefined, send: async () => undefined, pressEnter: async () => undefined, ready: async () => undefined, ...NO_MENU },
+      agents: { choice: 'terminal', list: () => [], write: () => undefined, send: async () => undefined, sendAtPrompt: async () => ({ ok: true }), pressEnter: async () => undefined, ready: async () => undefined, ...NO_MENU },
     });
     await host.startSession(PROJECT);
     await host.tickConsent(HOST);
