@@ -1,0 +1,26 @@
+{
+  "run_id": "Grillo-20261230-084230-3dd2",
+  "issue": 494,
+  "title": "Support: a reused Support is told the page the member came from, and 'Answer it now' never pulls a member who already left",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 522,
+  "merged_at": "2026-12-30T09:13:05Z",
+  "merge_commit": "3bdd768cd532d256f5b34a05c2ff5edce5d13df2",
+  "seam": "src/renderer/screens/support-agent/",
+  "story": "Opening Support again from another page now moves it to where you are: its page shows the new page and ticket under 'Opened from' and leads back there. Your next message to Support, typed or one of the four questions, starts with one line naming that page. The line is sent once per change of place. Before, a reused Support kept showing, and only knew, the page it was first opened from. 'Answer it now' under Support's answers, and 'Answer now' on the Tickets page, no longer open the answering page over a page you moved to while the ticket was still being read.",
+  "checks": [
+    {
+      "key": "support-agent/reused-support-place",
+      "criterion": "Support opened from one page, then from a ticket's page: the same agent is reused, its page names the ticket's page, and the member's next message starts with that place line; a further opening from the same page adds no second line",
+      "steps": "1. Open a made-up project and go to its Home page. 2. Press Help, then Ask a question; wait for Support's greeting. 3. Go to Tickets and open a ticket. 4. Press Help, then Ask a question. 5. Press 'Explain the page I was on'. 6. Go back to the same ticket, press Help, then Ask a question again. 7. Press 'What should I do next?'.",
+      "expected": "Only one Support chip. After step 4 the page reads 'Opened from Tickets · “<ticket title>”' and the title row reads '← Tickets'. Your message from step 5 shows 'Opened from page \"Tickets\", ticket #<n>' on its first line, and Support explains the Tickets page. Your message from step 7 has no place line."
+    },
+    {
+      "key": "support-agent/typed-message-carries-place",
+      "criterion": "A typed message to a reused Support carries the new place line",
+      "steps": "1. With Support running, go to the Projects page. 2. Press Help, then Ask a question. 3. Type 'Which page am I on now?' in the chat box and press Send.",
+      "expected": "Your message starts with 'Opened from page \"Projects\"', and Support answers that you are on the Projects page."
+    }
+  ],
+  "no_qa_reason": null
+}

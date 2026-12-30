@@ -1,0 +1,46 @@
+{
+  "run_id": "Grillo-20261230-084230-3dd2",
+  "issue": 494,
+  "title": "Support: a reused Support is told the page the member came from, and 'Answer it now' never pulls a member who already left",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-30T08:42:30Z",
+  "finished_at": "2026-12-30T09:13:13Z",
+  "outcome": "merged",
+  "pr": 522,
+  "summary": "A reused Support now follows the member: opened from another page, its page shows the new place and the member's next message carries one place line; 'Answer it now' and 'Answer now' no longer pull a member who moved to another page while the ticket was read.",
+  "agents": [
+    {
+      "name": "dev-494",
+      "model": "opus",
+      "tokens_total": 273913,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-494-r1",
+      "model": "opus",
+      "tokens_total": 131285,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1470,
+    "review_seconds": 312,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/support-agent/support-place.ts after a Support restart",
+      "what": "After a reused Support was told a new place and then stops, 'Start it again' relaunches it with the original first message, but the page still believes the new place was told, so 'Explain the page I was on' is answered for the first page while the panel shows the new one.",
+      "why": "The member gets help about the wrong page.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
