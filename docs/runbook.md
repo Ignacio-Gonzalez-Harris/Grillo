@@ -547,10 +547,6 @@ opened with a project, this screen just starts the steps.
     where an idea that was not saved yet is lost. Once the project is on GitHub, the steps left are kept on this laptop
     and the page says so: Close (or quitting Grillo) leaves the project on Projects as "Set-up not finished", and
     **Finish set-up** there carries on.
-- **Invited people are named** by their real name on GitHub in the steps and their messages, by their GitHub name only
-  when GitHub knows no real name. Home's first line after creating says they find the project on their Projects page
-  in Grillo, as an invitation or with **Find my projects** (GitHub adds a member of the organisation straight away,
-  with no invitation).
   - **GitHub refused to create the repository** (an organisation that lets no member create one, or a name against
     its rules): nothing was made. The page gives GitHub's reason, and the link to change where the project is kept.
   - **"Grillo could not finish creating the project on GitHub":** the repository was made, or GitHub never answered. The
@@ -559,6 +555,10 @@ opened with a project, this screen just starts the steps.
   - **"There is now a project with this name on GitHub":** GitHub never answered the try, and the name exists now.
     Grillo cannot tell whether that project is its own or a colleague's, so it leaves it alone. **Choose another name**,
     or look at it on GitHub and, if it is yours, connect it with "Use a project that already exists on GitHub…".
+- **Invited people are named** by their real name on GitHub in the steps and their messages, by their GitHub name only
+  when GitHub knows no real name. Neither the review nor the steps promise an email. Home's first line after creating
+  says they find the project on their Projects page in Grillo, as an invitation or with **Find my projects** (GitHub
+  adds a member of the organisation straight away, with no invitation).
 - **A repository that already holds a Grillo project** is not connected twice: its row on "Where it is kept" offers
   "Open it" instead. There is no separate page after the last button any more: whatever stops a project on GitHub
   shows on its row when it is picked. **Connect and start checks the project once more** before anything is added: if

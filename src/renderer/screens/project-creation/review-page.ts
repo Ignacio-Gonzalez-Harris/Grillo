@@ -204,7 +204,7 @@ function creates(form: ProjectForm): string {
   const project = 'Grillo creates the project on GitHub';
   const open = createsPublicProject(form) ? ', open for anyone to read' : '';
   if (form.invites.length === 0) return `${project}${open}. Nobody is invited yet.`;
-  return `${project}${open && `${open},`} and invites ${listedPeople(form.invites)}. GitHub sends ${form.invites.length === 1 ? 'them' : 'each of them'} an email.`;
+  return `${project}${open && `${open},`} and invites ${listedPeople(form.invites)}.`;
 }
 
 /** What pressing the button will do, in order, for a new project or one already on GitHub. */

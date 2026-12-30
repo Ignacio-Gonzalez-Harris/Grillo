@@ -1646,11 +1646,11 @@ describe('project creation: the review of a new project', () => {
 
   it.each([
     [[], 'Grillo creates the project on GitHub. Nobody is invited yet.', 'Nobody yet'],
-    [['ben-example'], 'Grillo creates the project on GitHub and invites Ben Example (ben-example). GitHub sends them an email.', 'Ben Example (ben-example)'],
+    [['ben-example'], 'Grillo creates the project on GitHub and invites Ben Example (ben-example).', 'Ben Example (ben-example)'],
     [
       // raj-example has no real name on GitHub: the GitHub name stands alone.
       ['ben-example', 'carla-example', 'raj-example'],
-      'Grillo creates the project on GitHub and invites Ben Example (ben-example), Carla Example (carla-example) and raj-example. GitHub sends each of them an email.',
+      'Grillo creates the project on GitHub and invites Ben Example (ben-example), Carla Example (carla-example) and raj-example.',
       'Ben Example (ben-example), Carla Example (carla-example) and raj-example',
     ],
   ])('says what Create project will do and who is invited by name, %j, and creates nothing before it is pressed', async (invites, first, names) => {
