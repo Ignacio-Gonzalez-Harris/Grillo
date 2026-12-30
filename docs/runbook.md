@@ -1655,10 +1655,12 @@ drive it by typing the protocol messages (`resources/skills/README.md`).
   grilling agents: the agent marks it with the folder `meeting-holds/<session id>/left/<ticket number>` inside
   `.git` before letting go of it. Jump still takes it.
 - **Several grilling agents in one session** all act for the host's login, so before claiming a ticket each one
-  holds it in the session: it makes the folder `meeting-holds/<session id>/<ticket number>` inside the project
-  folder's `.git` (never committed), which only one agent can make, and writes its tab's id (Grillo starts every
-  agent with `GRILLO_AGENT_ID`) into the folder's `tab` file, so the host's screen names the tab after it. A ticket another agent of the session holds is
-  skipped (or a jump to it is refused); the agent removes its hold when it leaves the ticket. When a tab stops
+  holds it in the session: it makes the folder `meeting-holds/no-session/<ticket number>` inside the project
+  folder's `.git` (never committed), which only one agent on the laptop can make, the same laptop hold an own-time
+  agent makes, then the folder `meeting-holds/<session id>/<ticket number>`, and writes its tab's id (Grillo starts
+  every agent with `GRILLO_AGENT_ID`) into both folders' `tab` files, so the host's screen names the tab after it. A
+  ticket another agent holds, in the session or in its own time, is skipped (or a jump to it is refused), and an
+  own-time agent cannot take a ticket a meeting agent holds; the agent removes both holds when it leaves the ticket. When a tab stops
   mid-ticket (closed, ended on its own, or stopped as Grillo quits), Grillo removes every hold whose `tab` file names
   that tab, so the other agents can take the ticket at once. When the tab is closed or ends on its own, Grillo also
   releases on GitHub each ticket that tab held in the running session, back to the pool with its open questions.
@@ -2034,9 +2036,10 @@ The screen that starts it arrives with the project creation story; until then a 
   laptop all act for your login, so a ticket assigned to you may be another agent's, and only the agent that made the
   folder takes it. The others take the next ticket on the frontier. The agent removes the folder when it closes,
   merges or releases the ticket, or finds it is another login's (the answer, research, prototype and task agents
-  too, at Done); Grillo removes it when the tab stops. If Grillo itself crashed while an agent held a
-  ticket, that ticket stays held on this laptop: delete `.git/meeting-holds/` in the project folder while no agent runs
-  there.
+  too, at Done); Grillo removes it when the tab stops. A hold left behind is cleared on its own: when any agent
+  starts in the project folder, Grillo first removes every hold, in a session or outside one, whose `tab` file names
+  an agent not on its agent list (Grillo crashed while that agent held the ticket) or names none (an agent run by hand
+  outside Grillo, or a hold that never got its `tab` file) for more than a minute. Nothing has to be deleted by hand.
 - **The map-done rule:** after every ticket the agent closes or merges, it re-reads the map; with no open ticket and no
   fog left it says the map is done and starts `/grillo-prd` itself, in the same agent.
 - **Release 1 runs grilling agents only.** Research, prototype and task tickets are created, and you work them as
