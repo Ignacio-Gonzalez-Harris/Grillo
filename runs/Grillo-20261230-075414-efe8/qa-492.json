@@ -1,0 +1,32 @@
+{
+  "run_id": "Grillo-20261230-075414-efe8",
+  "issue": 492,
+  "title": "Meeting page: leaving the get-ready steps leaves no empty meeting, the agent waits for who is here, and End meeting counts every held ticket",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 520,
+  "merged_at": "2026-12-30T08:14:20Z",
+  "merge_commit": "c6ab3d8df9933922d271f6a012ca345d3b3c2087",
+  "seam": "src/renderer/screens/meeting/",
+  "story": "Leaving the get-ready steps with Not now or ← Meeting no longer leaves an empty meeting under Earlier meetings, and it no longer takes a meeting number. During the steps the meeting agent is told the meeting but not who is here; who is here is typed in only when the host presses Start or a Begin without recording button, with exactly the people ticked then. Before this change every tick was typed in as it happened. The End meeting box now also counts a ticket an agent holds that the page has not shown yet.",
+  "checks": [
+    {
+      "key": "meeting/not-now-leaves-no-earlier-meeting",
+      "criterion": "A meeting ended with nothing recorded and nothing answered is not listed under Earlier meetings and takes no number.",
+      "steps": "Open a made-up project with open tickets and no meetings on the Meeting page. Press Start a meeting, then Not now. Do it a second time. Then press Start a meeting, go through the four steps and press Begin without recording (typed answers only).",
+      "expected": "After the two Not now presses, Earlier meetings says 'None yet. After a meeting, its summary and its transcript are listed here.' The meeting that then runs is titled 'Meeting 1 · <day>'."
+    },
+    {
+      "key": "meeting/present-waits-for-start",
+      "criterion": "With the steps open, a ready meeting agent receives session: and no present:; pressing Start sends present: with exactly the ticked logins.",
+      "steps": "Start a meeting in a made-up project with two joined members. Wait until the meeting agent's tab shows it is waiting, then open its terminal and look at what it was sent. Tick the second member in step 1, walk the steps to step 4 and press Start recording and begin (or Begin without recording). Look at the agent's terminal again.",
+      "expected": "Before Start the agent got only the /grillo-meeting command and a 'session: …' line, even after the tick. After Start it gets exactly one 'present: <host>, <second member>' line, after the session line."
+    },
+    {
+      "key": "meeting/end-counts-held-tickets",
+      "criterion": "The End meeting box counts a ticket held by an agent that the page has not seen yet.",
+      "steps": "In a running meeting, let the meeting agent take a ticket that has unanswered questions, then press End meeting at once, before the question card shows that ticket. Then press Keep going.",
+      "expected": "The box says '1 ticket still has questions to answer: they stay in Tickets.' Keep going closes it and the meeting goes on."
+    }
+  ],
+  "no_qa_reason": null
+}

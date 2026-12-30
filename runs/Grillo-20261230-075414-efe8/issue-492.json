@@ -1,0 +1,46 @@
+{
+  "run_id": "Grillo-20261230-075414-efe8",
+  "issue": 492,
+  "title": "Meeting page: leaving the get-ready steps leaves no empty meeting, the agent waits for who is here, and End meeting counts every held ticket",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-30T07:54:14Z",
+  "finished_at": "2026-12-30T08:14:27Z",
+  "outcome": "merged",
+  "pr": 520,
+  "summary": "Leaving the meeting get-ready steps leaves no empty meeting and takes no number; the meeting agent gets who is here only when the host begins, with exactly the people ticked; End meeting also counts a ticket an agent holds that the page has not shown yet.",
+  "agents": [
+    {
+      "name": "dev-492",
+      "model": "opus",
+      "tokens_total": 255241,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-492-r1",
+      "model": "opus",
+      "tokens_total": 142353,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 937,
+    "review_seconds": 262,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/meeting/meeting-page.ts summary of an empty ended meeting",
+      "what": "A meeting begun without recording and ended with nothing held or answered is stored 'ended empty': its summary says the transcript is under 'Meeting N' in Earlier meetings, but that row never appears and the next meeting is named 'Meeting N' too.",
+      "why": "The host is pointed to a meeting that is not listed, and two meetings share a name.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
