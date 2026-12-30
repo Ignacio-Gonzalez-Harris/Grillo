@@ -514,6 +514,32 @@ describe('app shell', () => {
     },
   );
 
+  it('keeps the own-time "Send to someone…" list whole: as wide as the question list, and never cut below it in one column', () => {
+    useRealStylesheets();
+    useStylesheet('screens/own-time/own-time.css');
+    const nested = (classNames: string[]) =>
+      classNames.reduce<HTMLElement[]>((chain, className) => {
+        const element = Object.assign(document.createElement('div'), { className });
+        (chain.at(-1) ?? document.body).append(element);
+        return [...chain, element];
+      }, []);
+    const form = ['own-time', 'split', 'card stack', 'finish', 'popover-host', 'popover wide'];
+    const list = nested(form)[5];
+
+    expect(getComputedStyle(list).width).toBe('100%');
+
+    // The page's own width decides the one-column layout; a fresh copy is read once the test page is that narrow.
+    const { innerWidth: width, innerHeight: height } = window;
+    window.happyDOM.setViewport({ width: 700, height: 700 });
+    try {
+      const narrowCard = getComputedStyle(nested(form)[2]);
+      expect(narrowCard.maxHeight).toBe('none');
+      expect(narrowCard.overflowY).toBe('visible');
+    } finally {
+      window.happyDOM.setViewport({ width, height });
+    }
+  });
+
   it("keeps the window body's own scroll box on an agent's page, which fits the window's height and never scrolls the document", () => {
     useRealStylesheets();
     useStylesheet('screens/agent-tab/agent-tab.css');
