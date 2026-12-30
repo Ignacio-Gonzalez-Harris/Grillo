@@ -1,0 +1,48 @@
+{
+  "run_id": "Grillo-20261230-221420-3f2f",
+  "issue": 489,
+  "title": "Older Grillo versions show the meeting's 'answer-from' line as part of the answer: decide before the next release",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-30T22:14:20Z",
+  "finished_at": "2026-12-30T23:55:38Z",
+  "outcome": "merged",
+  "pr": 531,
+  "summary": "A meeting answer of the whole room no longer carries an empty answer-from line, so older Grillo versions show no stray line; a named answer keeps it, and the Meeting page's questions panel still says 'from the whole room' for such answers.",
+  "agents": [
+    {
+      "name": "dev-489",
+      "model": "opus",
+      "tokens_total": 185038,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-489-r1",
+      "model": "opus",
+      "tokens_total": 126292,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-489-r2",
+      "model": "opus",
+      "tokens_total": 124464,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 667,
+    "review_seconds": 3732,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [
+    "GitHub Actions had an open incident (run start delays): checks for two pull requests stayed queued for over an hour, so a merge waited on GitHub, not on the work."
+  ],
+  "lessons_learned": [
+    "An issue that says an absent line 'already reads as' something must be checked against every reader of that line (store docs, screens), not only the parser: here the questions panel read absent as 'not recorded'."
+  ],
+  "deferred": []
+}

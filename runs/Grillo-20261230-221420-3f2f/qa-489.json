@@ -1,0 +1,26 @@
+{
+  "run_id": "Grillo-20261230-221420-3f2f",
+  "issue": 489,
+  "title": "Older Grillo versions show the meeting's 'answer-from' line as part of the answer: decide before the next release",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 531,
+  "merged_at": "2026-12-30T23:55:30Z",
+  "merge_commit": "b5ed53cc9a7f954f3b6f3c06ec653500d8dc9805",
+  "seam": "resources/skills/grillo-meeting/",
+  "story": "In a live meeting, an answer recorded for the whole room no longer carries an empty answer-from line in its GitHub comment, so teammates on an older Grillo no longer see a stray line as part of the answer. An answer recorded for a named member still carries the line with that member's login. On the Meeting page, the 'Questions of this ticket' panel still says 'from the whole room' for such an answer, and 'recorded by <member>' for an own-time answer that names nobody. This replaces the empty line that issue #312 (one press records the answer) used to write for the whole room.",
+  "checks": [
+    {
+      "key": "grillo-meeting/answer-from-whole-room",
+      "criterion": "A meeting answer of the whole room carries no answer-from line; a named answer carries it.",
+      "steps": "1. In a made-up test project with two members (ada-example hosting, ben-example present), start a meeting on the Meeting page and let the agent ask its first question. 2. Leave 'Answer from' on 'The whole room' and press 'Use it' after some made-up talk. 3. On the next question, set 'Answer from' to ben-example and press 'Use it'. 4. Open both answer comments on the ticket in GitHub.",
+      "expected": "The first answer comment goes straight from the 'from:' header and its empty line to the answer text, with no '[//]: # (grillo:answer-from' line. The second carries '[//]: # (grillo:answer-from: ben-example)' after the header, then an empty line, then the answer."
+    },
+    {
+      "key": "meeting/questions-panel-whose-answer",
+      "criterion": "The questions panel shows 'from the whole room' for a meeting answer with no answer-from line, and 'recorded by <member>' for an own-time answer naming nobody.",
+      "steps": "1. In the same made-up project, answer one question of a ticket in own time, as ada-example, naming nobody. 2. Start a meeting on that ticket and record another of its questions with 'Answer from' left on 'The whole room'. 3. In 'Questions of this ticket', unfold both Answered rows.",
+      "expected": "The meeting answer's row ends with 'from the whole room'. The own-time answer's row ends with 'recorded by' and Ada's name."
+    }
+  ],
+  "no_qa_reason": null
+}
