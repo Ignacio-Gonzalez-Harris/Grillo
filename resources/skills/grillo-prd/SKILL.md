@@ -35,8 +35,10 @@ from that: every statement either names the answers it rests on, or says plainly
 
 1. **Write, never decide.** Every statement comes from the members' answers. A statement no answer supports is
    written with `[no source]`, never dressed up with a code that does not back it. Never invent a code.
-2. **Never overwrite a version.** A run writes at most one new file, `v<n>.md` with the next free `n`. An earlier
-   version, and its score file when there is one, is never edited, renamed or deleted.
+2. **Never overwrite a version.** A run writes at most one new version file, `v<n>.md` with the next free `n`, and,
+   once that version is on `main`, its score file `v<n>.score.json`, written by grillo-score's scoring steps
+   ([Saving a version](#saving-a-version)). An earlier version, and its score file when there is one, is never
+   edited, renamed or deleted.
 3. **Codes are the store's and never change**: `S<n>` for a source file, `Q<ticket issue number>.<k>` for a question.
    Keep a statement's wording and codes from the latest version whenever the decisions behind it have not changed,
    so two versions read side by side show only what moved.
@@ -276,9 +278,10 @@ through a ticket, answered by the members, as every decision does.
 
 ## Guardrails
 
-- **Write only what these steps write**: version files under `.grillo/prd/`, tickets, fog lines and comments through
-  `gh`, sources through record-answer.md, and the progress file inside `.git`. Never commit any other file, never `git add -A`, never force-push,
-  never `--no-verify`.
+- **Write only what these steps write**: version files under `.grillo/prd/`, the score file of the version just
+  saved (`.grillo/prd/v<n>.score.json`, written and committed by grillo-score's scoring steps), tickets, fog lines
+  and comments through `gh`, sources through record-answer.md, and the progress file inside `.git`. Never commit any
+  other file, never `git add -A`, never force-push, never `--no-verify`.
 - **Never edit a decision into or out of the PRD by hand.** A decision changes through a ticket, every time.
 - **Nothing disappears without a yes.** Removing a statement waits for the member's explicit yes.
 - **Scope does not grow quietly.** When feedback turns into building the product, stop and say so.
