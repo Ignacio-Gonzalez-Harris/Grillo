@@ -2557,7 +2557,7 @@ describe('the Meeting page: the four steps before a meeting', () => {
 
   const recordingStarts = (calls: readonly string[]) => calls.filter((call) => call.startsWith('start '));
 
-  it('fills the page after "Start a meeting" with four steps, step 1 open: nothing is asked or recorded, and the meeting agent starts behind them and is told who is here', async () => {
+  it('fills the page after "Start a meeting" with four steps, step 1 open: nothing is asked or recorded, and the meeting agent starts behind them and is told the meeting, not yet who is here (issue #492)', async () => {
     const { host, pty, captureCalls } = await gettingReady();
 
     expect(text(page().querySelector('.page-title h3'))).toBe(GET_READY_TITLE);
@@ -2574,8 +2574,9 @@ describe('the Meeting page: the four steps before a meeting', () => {
 
     await agentReady(pty);
 
-    // Told who is here as soon as it is ready; still no question on the page and nothing recorded.
-    expect(typedAfterCommand(pty)).toEqual([`session: ${host.state()?.file}`, ENTER, `present: ${HOST}`, ENTER]);
+    // Told the meeting as soon as it is ready, but not who is here: that starts its first ticket, and the host is still
+    // ticking. Still no question on the page and nothing recorded.
+    expect(typedAfterCommand(pty)).toEqual([`session: ${host.state()?.file}`, ENTER]);
     expect(text(page().querySelector('.page-title h3'))).toBe(GET_READY_TITLE);
     expect(page().querySelector('.question-card, .question-at-hand')).toBeNull();
     expect(captureCalls()).toEqual([]);
@@ -2630,12 +2631,37 @@ describe('the Meeting page: the four steps before a meeting', () => {
     expect(counts()).toBe('3 open tickets fit the people here. 1 waits for another ticket.');
     expect(counts()).toBe(await shared());
     expect(text(step().querySelector('legend'))).toBe('Tick everyone who is in the room or on the call (3 of 4)');
-    // Stored in the meeting, and the agent hears each change of who is here.
+    // Stored in the meeting; the agent hears who is here only once the host begins (issue #492).
     expect((await store.getSession(PROJECT, host.state()?.id ?? '')).present).toEqual([HOST, BEN, DAN]);
-    expect(pty.written).toEqual([`present: ${HOST}, ${BEN}`, ENTER, `present: ${HOST}, ${BEN}, ${DAN}`, ENTER]);
+    expect(pty.written).toEqual([]);
 
     await press(CONTINUE_TO[1]);
     expect(headOf(readySteps()[0])).toBe(`Step 1, done: Who is hereAda, ${BEN} and ${DAN} · 3 open tickets fit them${CHANGE}`);
+  });
+
+  it('tells the ready agent who is here only when the host presses Start, with exactly the people ticked by then, once (issue #492)', async () => {
+    const harness = await gettingReady();
+    const { host, pty } = harness;
+    await agentReady(pty);
+    await flip(checkNamed(openStep(), BEN), true);
+    await walkTo(4, harness);
+    const presence = () => typedAfterCommand(pty).filter((line) => line.startsWith('present:'));
+    expect(typedAfterCommand(pty)).toEqual([`session: ${host.state()?.file}`, ENTER]);
+
+    await click(pageButton(START_RECORDING));
+    await talkThenWait(pty);
+
+    expect(host.state()?.present).toEqual([HOST, BEN]);
+    expect(presence()).toEqual([`present: ${HOST}, ${BEN}`]);
+    // The meeting first, then who is here: the agent picks its first ticket from the people ticked.
+    const typed = typedAfterCommand(pty);
+    expect(typed.indexOf(`session: ${host.state()?.file}`)).toBeLessThan(typed.indexOf(`present: ${HOST}, ${BEN}`));
+    expect(text(page().querySelector('.page-title h3'))).toBe('Meeting 1 · 24 Oct');
+
+    // From now on each change of who is here is typed into it, as in any running meeting.
+    await click(barChip(HERE_TIP));
+    await flip(hereBox(BEN), false);
+    expect(presence()).toEqual([`present: ${HOST}, ${BEN}`, `present: ${HOST}`]);
   });
 
   it('"Not now" ends what was started behind the steps and goes back to the start page', async () => {
@@ -2648,6 +2674,8 @@ describe('the Meeting page: the four steps before a meeting', () => {
     expect(meetingAgents.count()).toBe(0);
     expect(text(page().querySelector('.page-title h3'))).toBe('Meeting');
     expect(pageButton(START_LABEL).disabled).toBe(false);
+    // Nothing happened in it: it is no earlier meeting, and the next one is still Meeting 1 (issue #492).
+    expect(text(page().querySelector('.earlier p'))).toBe(NO_EARLIER);
   });
 
   const leaveBy = [
@@ -3064,6 +3092,8 @@ describe('the Meeting page: the four steps before a meeting', () => {
 
     await agentReady(pty);
 
+    // Ready only after the host began: it hears the meeting and who is here at once.
+    expect(typedAfterCommand(pty).filter((line) => line.startsWith('session:') || line.startsWith('present:'))).toEqual([`session: ${host.state()?.file}`, `present: ${HOST}`]);
     // The page stays on the meeting: the steps close and the running meeting shows, what was heard still under it.
     expect(text(document.querySelector('.app-nav [aria-current="page"]'))).toMatch(/^Meeting/);
     expect(text(page().querySelector('.page-title h3'))).toBe('Meeting 1 · 24 Oct');
@@ -3644,6 +3674,28 @@ describe('meeting screen: the end, its summary, the earlier meetings and Room vi
     expect(document.querySelector('.modal')).toBeNull();
     expect(host.state()?.project).toBe(PROJECT);
     expect(visible(livePage())).toBe(true);
+  });
+
+  it('"End meeting" counts a ticket an agent holds that the page has not seen yet, and the ones it has when the holds cannot be read (issue #492)', async () => {
+    const { store, held, failHoldsOnce, startMeeting } = await app();
+    const { id } = await startMeeting();
+    const [one] = await store.listTickets(PROJECT, { state: 'open' });
+    const endBoxSays = async () => {
+      await click(buttonNamed(liveBar(), END_MEETING));
+      const box = document.querySelector<HTMLElement>('.modal') as HTMLElement;
+      const said = text(box.querySelector('p'));
+      await click(buttonNamed(box, KEEP_GOING));
+      return said;
+    };
+    expect(await endBoxSays()).not.toContain('questions to answer');
+
+    // The agent took a ticket and has not gone quiet since: the page has not read it.
+    held.push({ ticket: one.id.number, agentId: id, heldAt: 1 });
+    expect(text(atHandLine())).not.toContain(one.title);
+
+    expect(await endBoxSays()).toContain('1 ticket still has questions to answer: they stay in Tickets.');
+    failHoldsOnce();
+    expect(await endBoxSays()).not.toContain('questions to answer');
   });
 
   it('ends with the summary the session file keeps: the facts, finished and left-open tickets, the transcript, and the meeting agent gone', async () => {

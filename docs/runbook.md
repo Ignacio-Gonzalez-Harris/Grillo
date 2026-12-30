@@ -1762,7 +1762,9 @@ meeting button any more). With no meeting running in the project the page is the
   ended says "the rest was not recorded" and has only Open the transcript. All of it is read from the session files,
   so it is there after a restart. With none it says "None yet. After a meeting, its summary and its transcript are
   listed here." The meeting running now is not listed: it is the running meeting's own page, named by its place
-  among them ("Meeting 3 · 24 Oct").
+  among them ("Meeting 3 · 24 Oct"). A meeting that ended with nothing recorded and nothing answered, skipped,
+  finished or left open (what **Not now** or **← Meeting** in the get-ready steps leaves) is not listed and takes no
+  number: the next meeting is numbered as if it never happened.
 - **Leaving the page never stops a meeting.** The recording, its clock and the meeting agents live in the window's
   meeting controller, not in the page: open Tickets or any other page during a meeting and come back, and the bar's
   clock has counted on, the transcript has grown and the agents still run.
@@ -1784,7 +1786,9 @@ exits), the steps end with it: coming back shows the start page with **Start a m
    on hover. A member who was invited but has not joined is greyed out with "Invited" and why; a member with
    neither fact (an older project) can be ticked. Under the list: how many open tickets fit the people here (a
    subject of someone ticked, no subject, or open to anyone; ones waiting for another ticket counted apart), the
-   same count the meeting agent uses. Each tick is saved in the meeting and typed into the agent as `present:`.
+   same count the meeting agent uses. Each tick is saved in the meeting. The agent, once ready, is told the meeting
+   (`session:`) but not yet who is here: `present:` with exactly the people ticked is typed only when the host begins
+   (either begin button), so the agent picks its first ticket from them.
 2. **Sound:** People in this room (with a microphone picker) or People on a call. The sound check of the chosen
    source runs while the step is open, with an eight-bar level meter; nothing heard is kept, and it stops when the
    step closes or the page goes. The speech model download starts (or is joined) when the step opens, with its
@@ -1831,7 +1835,9 @@ any corrections.
   **Room view** and **End meeting** are always there.
 - **End meeting** asks first in a box named after the meeting ("End Meeting 1?") that says what happens: recording
   stops and the transcript is saved in the project; what was said for the question in hand is not recorded as an
-  answer (with how long it was); how many tickets still have questions (they stay in Tickets); the meeting agent
+  answer (with how long it was); how many tickets still have questions (they stay in Tickets; counted from the
+  tickets the page has seen and the ones the agents hold right now, read from their hold folders when the button is
+  pressed, so a ticket an agent just took counts too); the meeting agent
   stops; and, while an answer sent is still being written down, that it may not be saved. **Keep going** changes
   nothing. **End meeting** waits for a change to who is here still being saved, stops recording, saves the
   transcript, frees the tickets the agents held, writes how the meeting ended into its session file (when it ended,
@@ -1971,7 +1977,7 @@ any corrections.
   the agent picked, the terminal opened or folded, the whole meeting or the question, and what you typed and did not
   send (each agent's note, the pasted transcript, the typed answer, "Answer from", corrections and a changed answer not yet saved), and a card waiting for its answer keeps waiting. Each agent keeps its own place: going to the other and back shows each as it was left, and nothing typed for one goes to the other. A new meeting starts from nothing.
 - **Behind the scenes, for as long as each meeting agent runs:** once it is ready it is told `session: <file>` and
-  `present: <logins>`; each time it goes quiet Grillo reads its ticket, its question and what it says happened for the question card and names its
+  `present: <logins>` (while the get-ready steps are open, `present:` waits until the host begins); each time it goes quiet Grillo reads its ticket, its question and what it says happened for the question card and names its
   tab after the ticket ("Interview · Sample ticket 3", back to "Interview · Live session" while it holds none); the
   title bar names the meeting's project while its tab is open. Stopping the last meeting agent ends the meeting, its
   transcript saved; while another runs, the meeting goes on. One whose Claude Code ends by itself leaves the meeting

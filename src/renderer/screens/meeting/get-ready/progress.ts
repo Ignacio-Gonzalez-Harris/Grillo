@@ -4,8 +4,8 @@
  * leaves the Meeting page and comes back finds the steps as they left them.
  *
  * "Start a meeting" starts the meeting in main and its meeting agent in the background at once, so the agent is ready
- * by step 4 and is told who is here as they are ticked. Nothing is recorded: recording starts only with "Start
- * recording and begin".
+ * by step 4. It is told the meeting once ready, and who is here only once the host begins, so its first ticket fits
+ * the people ticked then. Nothing is recorded: recording starts only with "Start recording and begin".
  */
 import type { Store } from '../../../../main/store/store';
 import type { Member, ProjectId, Ticket } from '../../../../main/store/types';
