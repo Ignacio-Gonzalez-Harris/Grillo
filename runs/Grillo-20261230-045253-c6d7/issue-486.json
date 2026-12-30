@@ -1,0 +1,52 @@
+{
+  "run_id": "Grillo-20261230-045253-c6d7",
+  "issue": 486,
+  "title": "App shell: side cards stay in view on every page",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-30T04:52:53Z",
+  "finished_at": "2026-12-30T05:50:21Z",
+  "outcome": "merged",
+  "pr": 515,
+  "summary": "Side columns a page marks to stay in view (own-time question list, PRD Contents, PRD suggest panel) now stay at the top of the window, capped at its height and scrolling by themselves; agent pages keep their own scroll box; menus at the end of a page lengthen the page instead of being cut off.",
+  "agents": [
+    {
+      "name": "dev-486",
+      "model": "opus",
+      "tokens_total": 251606,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-486-r1",
+      "model": "opus",
+      "tokens_total": 132811,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-486-r2",
+      "model": "opus",
+      "tokens_total": 206223,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-486-r3",
+      "model": "opus",
+      "tokens_total": 183771,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1796,
+    "review_seconds": 1345,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 3,
+    "ci": 1
+  },
+  "friction": [
+    "A one-line change of the window's overflow rule (issue #486) took three review rounds: each round found another page that relied on the old inner scroll box (agent pages, a pop-over at the foot of a sticky card, a wide pop-over inside it). A dev changing a shell-wide overflow or position rule should list every page and pop-over that sits in that box before the first review. Round 3 approved with a user-visible Fix now; it was applied exactly as the reviewer had checked it and merged on green without a fourth review."
+  ],
+  "lessons_learned": [],
+  "deferred": []
+}

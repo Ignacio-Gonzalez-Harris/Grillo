@@ -1,0 +1,32 @@
+{
+  "run_id": "Grillo-20261230-045253-c6d7",
+  "issue": 486,
+  "title": "App shell: side cards stay in view on every page",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 515,
+  "merged_at": "2026-12-30T05:50:14Z",
+  "merge_commit": "aed4d964fa44c5c0de2b046695dc80778f8c5b89",
+  "seam": "src/renderer/app/",
+  "story": "A long page scrolls the whole window, and until now a side column that a page marks to stay in view scrolled away with it. On the own-time answer form, the question list with its Continue later and Hand back buttons disappeared off the top. Now that list stays at the top of the window, is never taller than the window, and scrolls inside itself when it runs longer. The list of people under Send to someone… is as wide as the question list and can always be reached; in a narrow window the question list loses its height cap and its scroll box. The PRD Contents column and the PRD suggest panel behave the same way. A menu that opens at the very end of a long page makes the page longer instead of being cut off. An agent's page still fits the window and scrolls only below its title, as before.",
+  "checks": [
+    {
+      "key": "shell/side-column-stays-in-view",
+      "criterion": "The own-time side card and the PRD Contents column stay in view on a long page",
+      "steps": "1. Open a made-up project that has a ticket with about 14 questions assigned to you. 2. On Tickets, press Answer now, pick Form, then press Open the form. 3. Scroll the window down slowly to the bottom. 4. Open PRD on a project whose PRD has about 10 long sections, and scroll to the bottom. 5. Press an early section in Contents.",
+      "expected": "On the form, the question-list card holds near the top of the window while the answers scroll. The card is never taller than the window: scrolling inside it reaches Continue later and Hand back. On the PRD page, the Contents column stays at the top of the window the whole way down, and pressing an entry jumps to that section with the column still in view and that entry marked."
+    },
+    {
+      "key": "own-time/send-list-reachable",
+      "criterion": "The Send to someone… list at the foot of the sticky question list can always be reached",
+      "steps": "1. As an admin of a made-up project with four other members, open a ticket with three questions in the answer form. 2. Scroll the page to its end. 3. Press Send to someone… at the foot of the question list. 4. Scroll inside the question list. 5. Make the window about 700 pixels wide and repeat steps 2 to 4.",
+      "expected": "At full width the list is exactly as wide as the question list, with no sideways scrollbar, and each of the four people can be scrolled into full view and picked. At 700 pixels wide the question list sits above the answers, and the list of people hangs below it uncut."
+    },
+    {
+      "key": "agent-tab/short-window-scrolls",
+      "criterion": "Nothing on an agent's page is cut off below the window's bottom edge",
+      "steps": "1. Open any agent's page in a made-up project. 2. Make the window about 560 pixels tall. 3. Scroll down inside the page.",
+      "expected": "The part under the page's title scrolls until Quick reply, the message box and the bottom of the left column are all in view. The header and the rows above stay where they are."
+    }
+  ],
+  "no_qa_reason": null
+}
