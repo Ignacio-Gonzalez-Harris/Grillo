@@ -613,12 +613,13 @@ describe('the Map: acting on fog and left-out items', () => {
     expect((await store.getMap(project)).fog).toEqual([]);
   });
 
-  it('a ticket with the same title made on another laptop while the form was open is opened, and no second one is made', async () => {
+  it('a ticket made from the same form on another laptop while the form was open is opened, and no second one is made', async () => {
     const { store, project, page, ticketsOpens, open } = await app();
     await settledOne(store, project);
     await open();
     await click(rowOfLine(page(), 'Fog', FOG), 'Make it a ticket');
-    const other = await store.createTicket(project, ticketInput(FOG));
+    // The other laptop's form, filled in from the topic as this one is: the topic as title and one question, no why.
+    const other = await store.createTicket(project, ticketInput(FOG, { question: FOG, whyItMatters: '', questions: [FOG] }));
 
     await click(page().querySelector('.tk-form') as HTMLElement, 'Add ticket');
 

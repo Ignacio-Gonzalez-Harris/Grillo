@@ -324,8 +324,9 @@ reopening it takes off the line that closed it, never a line that only mentions 
 decision, and recording or changing a ticket's latest decision, read the map first: while its body is damaged, they
 are refused with the damage named before anything is written. A fog line left out from the Map moves under Out of scope as it was
 written, followed by ` (left out: <reason>)` when a reason was given, with a space put after any `#` right before a
-number in the reason (`# 2`) so the line never names a ticket; bringing it back takes that ending off and puts
-the line back under Fog.
+number anywhere in the line, topic and reason alike (`# 2`), so the line never names a ticket; bringing it back takes
+that ending off and puts the line back under Fog, with that space kept in its words. Bring back on any line that does
+not close a ticket, a mention included, puts it back under Fog as it stands and reopens no ticket.
 
 **Two laptops writing at once.** GitHub has no conditional write for an issue body, so every change of the body is
 read, changed, written and read again. While the fresh body does not hold the change, it is applied to that body and
