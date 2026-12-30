@@ -52,6 +52,7 @@ export function register({ ipc, settings }: FeatureContext): void {
       },
       write: (id, text) => appAgentRuntime().write(id, text),
       send: (id, text, held) => appAgentRuntime().send(id, text, held),
+      sendAtPrompt: (id, text) => appAgentRuntime().sendAtPrompt(id, text),
       pressEnter: (id, held) => appAgentRuntime().pressEnter(id, held),
       list: () => appAgentRuntime().list(),
       ready: (id) => appAgentRuntime().ready(id),

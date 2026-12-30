@@ -22,6 +22,7 @@ export const SESSION_METHODS = [
   'channels',
   'tellSession',
   'sendBox',
+  'sendWithHeard',
   'releaseHeld',
   'editBox',
   'recordAnswer',

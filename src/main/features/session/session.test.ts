@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentInfo } from '../../../shared/agents';
+import type { AgentInfo, AgentKind, PromptSendResult } from '../../../shared/agents';
 import { type AudioSlice, type CaptureSource, SLICE_SECONDS } from '../../../shared/audio';
 import { type SeenOutcome, SessionError, type SessionErrorKind } from '../../../shared/session';
 import { StoreError } from '../../../shared/store';
 import { FakePty } from '../agents/fake-pty';
-import { createAgentRuntime, ENTER_AFTER_QUIET_MS, MenuOnScreenError } from '../agents/runtime';
+import { createAgentRuntime, ENTER_AFTER_QUIET_MS, MENU_AFTER_TYPING_REASON, MENU_ON_SCREEN_SEND_REASON, MenuOnScreenError } from '../agents/runtime';
 import { createSliceBus, type SliceBus } from '../audio/slices';
 import { createTranscriber, type SliceControl, type Transcriber } from '../transcription/transcriber';
 import { formatSession } from '../../store/github/repo/records';
@@ -13,6 +13,7 @@ import type { GrillingSession } from '../../store/types';
 import type { TicketHold } from './holds';
 import {
   createSessionHost,
+  HEARD_IN_THE_MEETING,
   HELD_UNTIL_LIST_GOES,
   LINE_BREAK,
   LIST_ON_SCREEN_REFUSAL,
@@ -87,6 +88,12 @@ class FakeAgents {
     this.write(id, text);
     await new Promise((resolve) => setTimeout(resolve, ENTER_AFTER_QUIET_MS));
     await this.pressEnter(id, held);
+  }
+
+  async sendAtPrompt(id: string, text: string): Promise<PromptSendResult> {
+    if (this.menus.has(id)) return { ok: false, reason: MENU_ON_SCREEN_SEND_REASON, typed: false };
+    await this.send(id, text);
+    return { ok: true };
   }
 
   async pressEnter(id: string, held?: () => void): Promise<void> {
@@ -2196,6 +2203,114 @@ describe('grilling session: per-agent channels', () => {
 
     const sessionMessage = `session: ${host.state()?.file}`;
     expect(pty.written).toEqual([firstMessage, ENTER, sessionMessage, ENTER]);
+  });
+
+  describe("the member's next message to an agent other than an interview agent (issue #491)", () => {
+    const PERMISSION_LIST =
+      '──────\r\n Bash command\r\n   npm test\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. Yes, and don\'t ask again\r\n   3. No';
+
+    /** A recorded meeting and a terminal agent of `kind` at its prompt that hears it; what was typed so far is cleared. */
+    async function hearingAgent(kind: AgentKind) {
+      const setup = await rig();
+      const { runtime, ptys } = terminalRuntime();
+      const host = createSessionHost({ store: setup.store, slices: setup.bus, transcriber: setup.transcriber, agents: runtime });
+      await host.startSession(PROJECT);
+      await host.tickConsent(HOST);
+      await host.setRecording(true);
+      const agentId = await runtime.startAgent({ kind, folder: '/memory/Grillo', title: 'Sample agent', firstMessage: '' });
+      const pty = ptys[0];
+      pty.print('──────\r\n❯ ');
+      pty.echoTyping = true;
+      await host.setChannel(agentId, true);
+      await settle();
+      pty.written.splice(0);
+      return {
+        host,
+        runtime,
+        pty,
+        agentId,
+        async hear(...indexes: number[]) {
+          for (const index of indexes) setup.bus.publish(slice(index));
+          await settle();
+        },
+        async send(text: string) {
+          const sending = host.sendWithHeard(agentId, text);
+          await settle();
+          return sending;
+        },
+        heard: async () => (await host.heardForQuestion(agentId)).map(({ text }) => text),
+      };
+    }
+
+    it('sends what it heard in front of the next message, as one message, holds none of it after, and keeps what is heard since for the message after', async () => {
+      const { pty, hear, send, heard } = await hearingAgent('research');
+      await hear(0, 1);
+      expect(pty.written).toEqual([]);
+
+      expect(await send('Sample question about the floors?')).toEqual({ ok: true });
+      expect(pty.written.splice(0)).toEqual([[HEARD_IN_THE_MEETING, 'Words 0.', 'Words 1.', '', 'Sample question about the floors?'].join(LINE_BREAK), ENTER]);
+      expect(await heard()).toEqual([]);
+
+      expect(await send('Sample follow-up.')).toEqual({ ok: true });
+      expect(pty.written.splice(0)).toEqual(['Sample follow-up.', ENTER]);
+
+      await hear(2);
+      expect(await send('Sample last word.')).toEqual({ ok: true });
+      expect(pty.written).toEqual([[HEARD_IN_THE_MEETING, 'Words 2.', '', 'Sample last word.'].join(LINE_BREAK), ENTER]);
+    });
+
+    it('sends nothing while a numbered list is on the screen, keeping what was heard for the message sent once it has gone', async () => {
+      const { runtime, pty, agentId, hear, send, heard } = await hearingAgent('task');
+      await hear(0);
+      pty.print(PERMISSION_LIST);
+
+      expect(await send('Sample question?')).toEqual({ ok: false, reason: MENU_ON_SCREEN_SEND_REASON, typed: false });
+      expect(pty.written).toEqual([]);
+      expect(await heard()).toEqual(['Words 0.']);
+
+      runtime.keystrokes(agentId, '1');
+      pty.print('──────\r\n❯ ');
+      pty.written.splice(0);
+      expect(await send('Sample question?')).toEqual({ ok: true });
+      expect(pty.written).toEqual([[HEARD_IN_THE_MEETING, 'Words 0.', '', 'Sample question?'].join(LINE_BREAK), ENTER]);
+    });
+
+    it('holds nothing once a list drawn after the typing kept back the Enter: the words wait in the input box for the member\'s own Enter', async () => {
+      const { pty, hear, heard, host, agentId } = await hearingAgent('generic');
+      await hear(0);
+
+      const sending = host.sendWithHeard(agentId, 'Sample question?');
+      await vi.advanceTimersByTimeAsync(0);
+      pty.print(PERMISSION_LIST);
+      await settle();
+
+      expect(await sending).toEqual({ ok: false, reason: MENU_AFTER_TYPING_REASON, typed: true });
+      expect(pty.written).toEqual([[HEARD_IN_THE_MEETING, 'Words 0.', '', 'Sample question?'].join(LINE_BREAK)]);
+      expect(await heard()).toEqual([]);
+    });
+
+    it('presses Enter alone for an empty message and keeps what was heard', async () => {
+      const { pty, hear, send, heard } = await hearingAgent('research');
+      await hear(0);
+
+      expect(await send('')).toEqual({ ok: true });
+
+      expect(pty.written).toEqual([ENTER]);
+      expect(await heard()).toEqual(['Words 0.']);
+    });
+
+    it("sends an interview agent's message unchanged, leaving what it heard for \"Record this answer\"", async () => {
+      const { host, pty, agentId, hear, send } = await hearingAgent('grilling');
+      await hear(0);
+
+      expect(await send('Sample question?')).toEqual({ ok: true });
+      expect(pty.written.splice(0)).toEqual(['Sample question?', ENTER]);
+      const recording = host.recordAnswer(agentId, []);
+      await settle();
+      await recording;
+
+      expect(pty.written).toEqual([`Words 0.${LINE_BREAK}record:`, ENTER]);
+    });
   });
 
   it('closes every channel and the recording when the session ends', async () => {

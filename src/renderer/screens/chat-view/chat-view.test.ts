@@ -1189,6 +1189,23 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(view.messagesTo(process).at(-1)).toBe('Words 0.\nWords 1.\nrecord:');
   });
 
+  it("sends what a research agent heard in front of the member's next message, as one chat message, and holds nothing after", async () => {
+    const view = await app();
+    const { id, process } = await view.startAgent('research', 'Sample opening hours');
+    await hearMeeting(view, id);
+    await view.hear(0);
+    await view.hear(1);
+    endTurn(process);
+
+    view.buttonNamed(TYPE_ANSWER).click();
+    view.box().value = 'Sample question about the opening hours?';
+    view.sendButton().click();
+    await flush();
+
+    expect(view.messagesTo(process)).toEqual(['Heard in the meeting:\nWords 0.\nWords 1.\n\nSample question about the opening hours?']);
+    expect(await view.session.heardForQuestion(id)).toEqual([]);
+  });
+
   it('gives the keyboard to "Or type the answer" when "Back to what was heard" finds nothing heard yet', async () => {
     const view = await app();
     const { id } = await view.startAgent('grilling', 'Sample ticket 3');
