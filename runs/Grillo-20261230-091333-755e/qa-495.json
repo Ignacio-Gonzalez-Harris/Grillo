@@ -1,0 +1,32 @@
+{
+  "run_id": "Grillo-20261230-091333-755e",
+  "issue": 495,
+  "title": "Made-up store cannot reach agent and member screens; trial folder lands at the drive root",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 523,
+  "merged_at": "2026-12-30T09:46:15Z",
+  "merge_commit": "95b7258903786e271f0810d65e6a65dc98d30736",
+  "seam": "src/main/store/memory/",
+  "story": "Trying Grillo on made-up data (GRILLO_STORE=memory) used to leave each project folder at the top of the drive (C:\\memory\\Grillo), and starting any agent was refused because that folder was not a git folder. Now each project folder is a real, empty git folder under a new throwaway folder for each run inside the computer's temp folder, so an agent starts there with whatever claude command is on PATH. Ben Example made the invited Kick-off notes project and has already joined it, so the People page, Send, Undo and Copy a note have a joined member to show.",
+  "checks": [
+    {
+      "key": "memory-store/trial-folder-in-temp",
+      "criterion": "With GRILLO_STORE=memory, every project folder the store reports sits under the OS temp folder, never at a drive root, and is a git folder once the app opens the project",
+      "steps": "1. Set GRILLO_STORE=memory and start the app with npm run dev. 2. Press Open Grillo. 3. On Projects, press Join project on the Kick-off notes invitation. 4. Look in %TEMP%\\grillo-made-up-store (on a Mac, $TMPDIR/grillo-made-up-store) and at the top of the drive.",
+      "expected": "%TEMP%\\grillo-made-up-store\\<random name>\\example-org\\kickoff-notes exists and holds a .git folder. Nothing new appears at the top of the drive."
+    },
+    {
+      "key": "memory-store/agent-starts-in-trial-folder",
+      "criterion": "An agent start in a made-up project reaches the claude command on PATH instead of being refused",
+      "steps": "1. With a stand-in claude first on PATH and GRILLO_STORE=memory, join Kick-off notes and save any role. 2. Press + Add material, paste made-up text, and fill in Who, When and How it reached you. 3. Press Give it to the agent.",
+      "expected": "An agent tab opens. The stand-in is started in the kickoff-notes folder under %TEMP%\\grillo-made-up-store and receives the first message. The folder gets .claude/skills/grillo-*."
+    },
+    {
+      "key": "memory-store/joined-teammate-pickable",
+      "criterion": "The seed holds a member whose joined date is set, and a screen that picks a joined member lists them",
+      "steps": "1. With GRILLO_STORE=memory, join Kick-off notes and save a role. 2. Open Invite or change people. 3. Once the project has a ticket, open it on Tickets and press Send to someone…",
+      "expected": "People shows Ben Example, Product lead, subject product, Created it on 19 Oct 2026, counted as joined. In Send this ticket to…, Ben Example can be picked. After Send to Ben Example, the ticket shows With Ben Example, with Undo and Copy a note for Ben Example."
+    }
+  ],
+  "no_qa_reason": null
+}

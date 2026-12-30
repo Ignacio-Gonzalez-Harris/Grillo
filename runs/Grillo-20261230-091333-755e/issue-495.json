@@ -1,0 +1,44 @@
+{
+  "run_id": "Grillo-20261230-091333-755e",
+  "issue": 495,
+  "title": "Made-up store cannot reach agent and member screens; trial folder lands at the drive root",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-30T09:13:33Z",
+  "finished_at": "2026-12-30T09:46:23Z",
+  "outcome": "merged",
+  "pr": 523,
+  "summary": "Trying Grillo on made-up data now puts each project folder in a fresh throwaway folder under the OS temp folder as a real git folder, so agents start there and nothing lands at the drive root; the trial seed has a joined teammate so People, Send, Undo and Copy a note can be tried.",
+  "agents": [
+    {
+      "name": "dev-495",
+      "model": "opus",
+      "tokens_total": 212056,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-495-r1",
+      "model": "opus",
+      "tokens_total": 125266,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-495-r2",
+      "model": "opus",
+      "tokens_total": 105740,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1077,
+    "review_seconds": 820,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}
