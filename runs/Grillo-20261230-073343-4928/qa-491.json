@@ -1,0 +1,32 @@
+{
+  "run_id": "Grillo-20261230-073343-4928",
+  "issue": 491,
+  "title": "An agent other than the interview agent that hears the meeting gets what was heard with the member's next message",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 519,
+  "merged_at": "2026-12-30T07:53:50Z",
+  "merge_commit": "a7d04d5b8d96ae75081f89e53fdf555a41d0a7e1",
+  "seam": "src/main/features/session/",
+  "story": "During a recorded meeting, a research, task, prototype, support or generic agent with 'Hears the meeting' on now gets what was said when you send it your next message. The message starts with 'Heard in the meeting:', then the heard lines, an empty line, then what you wrote; after that the lines are no longer held. This works from the message box under a terminal agent and from Send in the chat view. Before, those words were held and never reached the agent. Interview agents are unchanged and still use Record this answer. The switch's hint on a non-interview agent's page now says 'While recording is on, what is said is kept and sent with your next message.'",
+  "checks": [
+    {
+      "key": "session/heard-with-next-message",
+      "criterion": "A non-interview agent that hears the meeting receives the held lines in front of the member's next message, as one message, and they are no longer held",
+      "steps": "1. Open a made-up project and start a meeting, tick consent and start recording. 2. Start a research agent and open its page. 3. Turn on 'Hears the meeting'. 4. Say two short made-up sentences into the microphone and wait until they show in the Meeting page's transcript. 5. Type 'Sample question?' in the agent's message box and press Enter. 6. Type 'Sample follow-up.' and press Enter.",
+      "expected": "The agent's first message reads 'Heard in the meeting:', then the two sentences, an empty line, then 'Sample question?'. The second message reads only 'Sample follow-up.'."
+    },
+    {
+      "key": "session/heard-kept-on-list",
+      "criterion": "With a numbered list on a terminal agent's screen, nothing is sent and the heard lines stay held",
+      "steps": "1. As above, with a terminal research agent that hears the meeting and has heard one sentence. 2. Make the agent show a numbered list, for example a permission prompt. 3. Type 'Sample question?' in the message box and press Enter. 4. Answer the list by pressing its number in the terminal. 5. Press Enter in the message box again.",
+      "expected": "Step 3 sends nothing: the text comes back into the box with the reason about the numbered list. Step 5 sends one message with 'Heard in the meeting:', the sentence, an empty line, then 'Sample question?'."
+    },
+    {
+      "key": "agent-tab/hears-meeting-hint",
+      "criterion": "The switch's hint reads the new sentence on a non-interview agent's page and the old one on an interview agent's page",
+      "steps": "1. Start a recorded meeting with consent. 2. Open a research agent's page and hover over 'Hears the meeting'. 3. Open an interview agent's page and hover over its switch.",
+      "expected": "Research page: 'While recording is on, what is said is kept and sent with your next message.' Interview page: 'While recording is on, this agent gets what is said in the meeting as text.'"
+    }
+  ],
+  "no_qa_reason": null
+}

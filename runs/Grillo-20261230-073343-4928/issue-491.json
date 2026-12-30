@@ -1,0 +1,53 @@
+{
+  "run_id": "Grillo-20261230-073343-4928",
+  "issue": 491,
+  "title": "An agent other than the interview agent that hears the meeting gets what was heard with the member's next message",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-30T07:33:43Z",
+  "finished_at": "2026-12-30T07:53:57Z",
+  "outcome": "merged",
+  "pr": 519,
+  "summary": "During a recorded meeting, a non-interview agent with 'Hears the meeting' on gets the held heard lines in front of the member's next message (message box or chat Send), through the list-safe send; the switch's hint on such agents says so.",
+  "agents": [
+    {
+      "name": "dev-491",
+      "model": "opus",
+      "tokens_total": 243069,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-491-r1",
+      "model": "opus",
+      "tokens_total": 138214,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 893,
+    "review_seconds": 297,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/chat-view/heard-area.ts non-interview chat agents",
+      "what": "Research, task and other non-interview chat agents still see 'Heard so far for this question' with 'Record this answer' instead of the message box; pressing it sends a record: line meant for interview agents.",
+      "why": "The member is offered a button that sends the wrong thing to the agent.",
+      "owner": "unowned — next harvest"
+    },
+    {
+      "severity": "medium",
+      "area": "docs/ux/prototypes/grillo/index.html generic agent in-meeting state",
+      "what": "The prototype's in-meeting state for a generic agent still shows the old 'Hears the meeting' hint.",
+      "why": "A later story or QA may treat the new, correct sentence as wrong.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
