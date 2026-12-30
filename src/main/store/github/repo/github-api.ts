@@ -119,6 +119,11 @@ export const GRILLO_LABELS: readonly { name: string; description: string }[] = [
 /** One page is enough: nobody belongs to a hundred organisations or holds a hundred open invitations. */
 const PAGE_SIZE = 100;
 const PAGE = `per_page=${PAGE_SIZE}`;
+/**
+ * An invitation whose inviter's account is gone comes with no inviter: it is named as GitHub names a deleted account,
+ * so it can still be accepted or declined, and nothing is guessed about who sent it.
+ */
+const DELETED_INVITER: Pick<Invitation, 'inviter' | 'inviterName'> = { inviter: 'ghost', inviterName: 'a deleted GitHub account' };
 /** The members of an organisation, a page at a time, each with the real name: the only list GitHub gives with names. */
 const MEMBERS_QUESTION =
   'query($organisation: String!, $after: String) { organization(login: $organisation) { ' +
@@ -340,8 +345,11 @@ function parseRepositoryPage(value: unknown): ReachableRepository[] {
   });
 }
 
+/** An invitation as GitHub lists it; `inviterName` is null while it is still to be read from the inviter's account. */
+type ListedInvitation = Omit<Invitation, 'inviterName'> & { inviterName: string | null };
+
 /** The invitations as GitHub lists them: all but the inviter's real name, which only their account holds. */
-function parseInvitations(value: unknown): Omit<Invitation, 'inviterName'>[] {
+function parseInvitations(value: unknown): ListedInvitation[] {
   return list(value, 'invitations').map((entry) => {
     const invitation = object(entry, 'an invitation');
     const { id, created_at: createdAt } = invitation;
@@ -349,11 +357,13 @@ function parseInvitations(value: unknown): Omit<Invitation, 'inviterName'>[] {
       throw new Error('expected an invitation id and created_at');
     }
     const repository = repositoryRef(invitation.repository);
+    const inviter =
+      invitation.inviter === null ? DELETED_INVITER : { inviter: login(object(invitation.inviter, 'the inviter').login, 'the inviter'), inviterName: null };
     return {
       id,
       repository,
       projectName: projectNameOfDescription(visible(object(invitation.repository, 'a repository').description)) ?? repository.name,
-      inviter: login(object(invitation.inviter, 'the inviter').login, 'the inviter'),
+      ...inviter,
       createdAt,
     };
   });
@@ -594,14 +604,17 @@ export function createGithubApi(gh: Gh) {
       return checks;
     },
 
-    /** The pending invitations, each with its inviter's real name: one account read per inviter, not per invitation. */
+    /**
+     * The pending invitations, each with its inviter's real name: one account read per inviter, not per invitation, and
+     * none for an invitation whose inviter's account is gone.
+     */
     async invitations(): Promise<Invitation[]> {
       const pending = await gh.json(['api', `user/repository_invitations?${PAGE}`, ...GITHUB_HOST], parseInvitations);
       const names = new Map<Login, Promise<string>>();
-      for (const { inviter } of pending) {
-        if (!names.has(inviter)) names.set(inviter, account(inviter).then((found) => found?.name ?? inviter));
+      for (const { inviter, inviterName } of pending) {
+        if (inviterName === null && !names.has(inviter)) names.set(inviter, account(inviter).then((found) => found?.name ?? inviter));
       }
-      return Promise.all(pending.map(async (invitation) => ({ ...invitation, inviterName: await names.get(invitation.inviter)! })));
+      return Promise.all(pending.map(async (invitation) => ({ ...invitation, inviterName: invitation.inviterName ?? (await names.get(invitation.inviter)!) })));
     },
 
     async acceptInvitation(id: number): Promise<void> {

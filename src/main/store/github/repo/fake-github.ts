@@ -48,7 +48,8 @@ export interface FakeRepository {
 export interface FakeInvitation {
   id: number;
   repository: string;
-  inviter: string;
+  /** Null for an invitation whose inviter's account is gone: GitHub then names no inviter. */
+  inviter: string | null;
   createdAt: string;
   /** The description of the repository the invitation is to; none when left out. */
   description?: string | null;
@@ -272,7 +273,8 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
         invitations.map((invitation) => {
           const [owner, name] = invitation.repository.split('/');
           const repository = { name, owner: { login: owner }, description: invitation.description ?? null };
-          return { id: invitation.id, repository, inviter: { login: invitation.inviter }, created_at: invitation.createdAt };
+          const inviter = invitation.inviter === null ? null : { login: invitation.inviter };
+          return { id: invitation.id, repository, inviter, created_at: invitation.createdAt };
         }),
       );
     }
