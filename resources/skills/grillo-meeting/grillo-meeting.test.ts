@@ -176,6 +176,9 @@ function sessionProblems(beforeFiles: Record<string, string>, afterFiles: Record
         if (!isPresent(comment.who)) {
           problems.push(`answer ${comment.id} was recorded by '${comment.who}', who is not present`);
         }
+        if (comment.answerFrom?.length === 0) {
+          problems.push(`answer ${comment.id} carries an empty answer-from line, which the whole room's answer leaves out`);
+        }
         for (const code of comment.sources) {
           const source = sources.get(code);
           if (earlierSources.has(code) || source === undefined) {
@@ -343,9 +346,11 @@ describe('the grillo-meeting skill', () => {
     expect(messages['`record: <logins>`']).toMatch(/whose answer it is/);
     expect(messages['`record: <logins>`']).toMatch(/`record:` alone, the whole room's/);
     expect(messages['`typed answer: <logins>`']).toMatch(/as it is, with no discussion, whatever the mode/);
-    // Step 4 copies the logins of either line into the answer-from line, empty for the whole room.
+    // Step 4 copies the logins of either line into the answer-from line, and writes no line for the whole room: a Grillo
+    // released before the line would show an empty one as part of the answer.
     expect(recording).toContain('copy the logins of the `record:` or `typed answer:` line');
-    expect(recording).toContain('`[//]: # (grillo:answer-from:)`');
+    expect(recording).toContain('With no logins (the whole room) write no `answer-from` line at all');
+    expect(recording).toContain('Never write the line empty (`[//]: # (grillo:answer-from:)`) for the whole room');
     expect(answer.kind === 'answer' && [answer.answerFrom, answer.question, answer.text.trim()]).toEqual([
       ['ben-example'],
       'Q3.2',
@@ -402,6 +407,20 @@ describe('the fixtures of a live session', () => {
     expect(answered.filter((question) => !discussed.has(question))).toHaveLength(1);
   });
 
+  it("show whose answer it is: a named answer carries the answer-from line, the whole room's carries none, and the store reads both", () => {
+    const before = checkProjectFixture(fixtures['before-session']);
+    const after = checkProjectFixture(fixtures['after-session']);
+    const earlierIds = new Set(before.tickets.flatMap((ticket) => ticket.comments.map((comment) => comment.id)));
+    const added = after.tickets.flatMap((ticket) => ticket.comments).filter((comment) => !earlierIds.has(comment.id));
+    const answers = added.flatMap((comment) => (comment.kind === 'answer' ? [comment] : []));
+
+    expect(answers.map((answer) => [answer.question, answer.answerFrom, answer.text.includes('grillo:answer-from')])).toEqual([
+      ['Q3.2', ['ben-example'], false],
+      ['Q6.1', undefined, false],
+      ['Q7.1', undefined, false],
+    ]);
+  });
+
   it('show drift: a new ticket and a new question with the next code, and a skipped question left open on a released ticket', () => {
     const before = checkProjectFixture(fixtures['before-session']);
     const after = checkProjectFixture(fixtures['after-session']);
@@ -445,6 +464,7 @@ describe('the fixtures of a live session', () => {
     ['gives a drift ticket a domain label', (files) => withTicket(files, 8, { labels: ['wayfinder:grilling', 'domain:product'] }), 'born from drift'],
     ['renames a question line', (files) => withText(files, 'issues/6.md', 'Q6.1 How does a member give a tool back?', 'Q6.1 How is a tool returned?'), 'question line'],
     ['changes the members file', (files) => withText(files, MEMBERS_FILE, '"developer"]', '"developer", "garden"]'), 'changed .grillo/members.json'],
+    ['writes an empty answer-from line for the whole room', (files) => withText(files, 'comments/6001.md', 'from:\n\n', 'from:\n\n[//]: # (grillo:answer-from:)\n\n'), 'empty answer-from line'],
   ])('would flag a session that %s', (_what, change, mentions) => {
     const problems = sessionProblems(fixtures['before-session'], change(fixtures['after-session']));
 

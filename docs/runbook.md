@@ -1677,7 +1677,8 @@ drive it by typing the protocol messages (`resources/skills/README.md`).
   **Listen:** the room talks; at "Use it" (`record:`) the agent writes the answer from everything said about the
   question, sent in one piece, and keeps that talk, word for word, as the question's discussion, which names the
   session file. A `typed answer:` is recorded as it is in either mode. The logins on either line go into the answer's
-  `answer-from` line, empty for the whole room.
+  `answer-from` line; an answer of the whole room carries no such line, so a teammate still on a Grillo released before
+  the line never sees it as part of the answer. On a named answer, such a teammate does see the line (accepted).
 - **Every answer's source** is a meeting source: the session file, the moment of "Use it" or of typing, and the
   members present. Before the session is started, a "Use it" chunk is recorded as pasted text instead.
 - **Skip** leaves the question open and asks the next; after the last one the ticket is left as Done leaves it.
