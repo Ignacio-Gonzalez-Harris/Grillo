@@ -1,0 +1,32 @@
+{
+  "run_id": "Grillo-20261230-034201-50d9",
+  "issue": 482,
+  "title": "Map fog actions: a left-out topic never names a ticket, and Make it a ticket never mistakes another ticket for its own",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 512,
+  "merged_at": "2026-12-30T04:05:10Z",
+  "merge_commit": "315ab754ea539a3bcd30c995a9f94f3f364230d2",
+  "seam": "src/renderer/screens/map/",
+  "story": "On the Map, leaving a fog topic out of scope now puts a space after any # before a number, in the topic as well as the reason (\"Pricing as in # 3\"). So the line never stands for a ticket, and Bring back returns the topic to Fog with that space and reopens nothing. Bring back on a line that only mentions a ticket also reopens nothing. Make it a ticket now reuses an open ticket only when its title, why it matters and questions all match the form; before, a matching title alone was enough.",
+  "checks": [
+    {
+      "key": "map/fog-leave-out-names-no-ticket",
+      "criterion": "A fog topic naming a ticket, left out of scope, writes a line that names no ticket, and Bring back reopens no ticket.",
+      "steps": "1. Start with GRILLO_STORE=memory and a made-up project with one settled ticket #2 and the fog topic \"Pricing as in #2\". 2. On Map, press Leave out of scope on that topic, type \"same as #2\", confirm. 3. Under Out of scope, press Bring back on the new line.",
+      "expected": "Out of scope shows \"Pricing as in # 2 (left out: same as # 2)\". After Bring back, Fog shows \"Pricing as in # 2\". Ticket #2 stays settled with its line under Settled, and no ticket is reopened."
+    },
+    {
+      "key": "map/fog-make-ticket-title-clash",
+      "criterion": "Make it a ticket adds a new ticket when an unrelated open ticket only shares the title.",
+      "steps": "1. In a made-up project, have an open ticket titled \"Who signs off the sample launch\" with its own why and question, and the same words as a fog topic. 2. On Map, press Make it a ticket on that topic and press Add ticket without changing the form.",
+      "expected": "A second ticket with that title is added (no why, the topic as its one question). The first ticket is unchanged, the topic leaves Fog, and Tickets opens."
+    },
+    {
+      "key": "map/out-of-scope-bring-back-mention",
+      "criterion": "Bring back on a line that only mentions a settled ticket returns it to Fog and reopens nothing.",
+      "steps": "1. In a made-up project with settled ticket #2, put \"Mobile app: ruled out by the decision on #2\" under Out of scope. 2. On Map, press Bring back on that line.",
+      "expected": "The line moves to Fog as it stands. Ticket #2 stays settled and keeps its line under Settled."
+    }
+  ],
+  "no_qa_reason": null
+}

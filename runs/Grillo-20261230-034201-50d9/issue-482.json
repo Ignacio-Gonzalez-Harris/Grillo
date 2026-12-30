@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261230-034201-50d9",
+  "issue": 482,
+  "title": "Map fog actions: a left-out topic never names a ticket, and Make it a ticket never mistakes another ticket for its own",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-30T03:42:01Z",
+  "finished_at": "2026-12-30T04:05:17Z",
+  "outcome": "merged",
+  "pr": 512,
+  "summary": "On the Map, a fog topic left out of scope writes a line that names no ticket (a space after any # before a number); Bring back reopens a ticket only from a line that closes it; Make it a ticket reuses an open ticket only when title, why and questions all match the form.",
+  "agents": [
+    {
+      "name": "dev-482",
+      "model": "opus",
+      "tokens_total": 176385,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-482-r1",
+      "model": "opus",
+      "tokens_total": 144171,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1016,
+    "review_seconds": 325,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}
