@@ -6,10 +6,11 @@
  * "Agents: none running".
  *
  * Chips are kept across updates and moved only when out of place, as moving one takes keyboard focus off it; a chip
- * that holds focus as it goes hands focus to the chip beside it. An agent that ended by itself, or is listed stopped or
- * failed, keeps a chip reading "Finished" until its "×" is pressed, which takes a listed one off the agent list without
- * asking. Each chip keeps an empty header slot for the screens
- * that mount a control in it.
+ * that holds focus as it goes hands focus to the chip beside it. An agent whose Claude Code no longer runs keeps its
+ * chip until its "×" is pressed, which takes a listed one off the agent list without asking: "Finished" after a clean
+ * end (exit code 0), "Stopped" after any other end, "Failed" when it never started. An agent of another project than
+ * the one open names that project's repository in its chip: "Support (rota)". Each chip keeps an empty header slot for
+ * the screens that mount a control in it.
  */
 import { isRunning, type AgentId, type AgentInfo, type AgentKind, type AgentState } from '../../shared/agents';
 import type { RecordingState } from '../../shared/session';
@@ -23,9 +24,10 @@ export type ActiveTab = { screenId: string } | { agentId: AgentId };
 
 /**
  * The words a chip shows: exactly one of these. The agent that hears the meeting says what the recording does, as the
- * Meeting pill and the recording band do: it hears it, the recording is paused, or nothing is recorded.
+ * Meeting pill and the recording band do: it hears it, the recording is paused, or nothing is recorded. An agent whose
+ * Claude Code ended other than cleanly is `halted`, and one that never started `failed`.
  */
-export type ChipState = 'working' | 'needs-you' | 'finished' | 'hears' | 'paused' | 'stopped';
+export type ChipState = 'working' | 'needs-you' | 'finished' | 'hears' | 'paused' | 'stopped' | 'halted' | 'failed';
 
 /** The running meeting, as the row needs it: who hears it, and whether it is recorded now. */
 export interface MeetingView {
@@ -55,7 +57,7 @@ export interface AgentsRow {
   agentEnded(agentId: unknown): void;
   setMeeting(meeting: MeetingView | null): void;
   setActive(active: ActiveTab): void;
-  /** The current project, `<owner>/<repo>`, and whether it is closed; an agent of another project names its own on hover. */
+  /** The current project, `<owner>/<repo>`, and whether it is closed; an agent of another project names its own in its chip. */
   setProject(project: string | null, closed: boolean): void;
   agentTabHeader(agentId: AgentId): HTMLElement | undefined;
   /** The agents that need the member, in the row's order. */
@@ -86,7 +88,12 @@ const STATE_WORDS: Record<ChipState, string> = {
   hears: 'Hears the meeting',
   paused: 'Recording paused',
   stopped: 'Not recording',
+  halted: 'Stopped',
+  failed: 'Failed',
 };
+
+/** The states drawn as an error badge, with no mark: the agent's Claude Code ended badly or never started. */
+const ERROR_CHIPS: readonly ChipState[] = ['halted', 'failed'];
 
 /** The chip of a running agent, by its state. */
 const RUNNING_CHIP: Partial<Record<AgentState, ChipState>> = { working: 'working', 'needs-you': 'needs-you', finished: 'finished' };
@@ -148,6 +155,7 @@ function markActive(chip: Chip, active: boolean): void {
 
 function stateParts(state: ChipState): HTMLElement {
   if (state === 'needs-you') return badge(STATE_WORDS[state], 'warn');
+  if (ERROR_CHIPS.includes(state)) return badge(STATE_WORDS[state], 'err');
   // Nothing is heard while the recording is off: the words alone, with no ear.
   if (state === 'paused' || state === 'stopped') return element('span', ['agent-state'], [STATE_WORDS[state]]);
   const mark = element('span', [state === 'working' && 'spinner'], state === 'working' ? [] : [state === 'finished' ? TICK : EAR]);
@@ -203,17 +211,13 @@ export function createAgentsRow(handlers: AgentsRowHandlers): AgentsRow {
     return !ended.has(id) && (meeting?.channels.includes(id) ?? false);
   }
 
-  /** Whether the agent's Claude Code no longer runs: it ended by itself, or is listed stopped or failed. */
-  function hasEnded(agent: AgentInfo): boolean {
-    return ended.has(agent.id) || !isRunning(agent);
-  }
-
   /**
-   * The chip's words. A stopped or failed agent reads "Finished", as one that ended by itself always has, until the
-   * row has words of its own for them.
+   * The chip's words. An agent whose Claude Code no longer runs reads "Finished" after a clean end (it ended by itself
+   * with exit code 0), "Stopped" after any other end and "Failed" when it never started.
    */
   function stateOf(agent: AgentInfo): ChipState {
-    if (hasEnded(agent)) return 'finished';
+    if (ended.has(agent.id)) return 'finished';
+    if (!isRunning(agent)) return agent.state === 'failed' ? 'failed' : agent.exitCode === 0 ? 'finished' : 'halted';
     const meetingChip = inMeeting(agent.id) && meeting !== null ? MEETING_CHIP[meeting.recording] : undefined;
     if (meetingChip !== undefined) return meetingChip;
     return (agent.state === undefined ? undefined : RUNNING_CHIP[agent.state]) ?? (agent.waiting ? 'needs-you' : 'working');
@@ -247,12 +251,24 @@ export function createAgentsRow(handlers: AgentsRowHandlers): AgentsRow {
     return { root, dot, name, state, header, close: closeButton, drawn: '' };
   }
 
+  /** The project of an agent whose folder belongs to another project than the one open, as `<owner>/<repo>`. */
+  function otherProject(agent: AgentInfo): string | null {
+    const owner = projectOfFolder(agent.folder);
+    return project !== null && owner !== null && owner !== project ? owner : null;
+  }
+
+  /** The name a chip and "+N more" show: the agent's title, then, for another project's agent, its repository's name. */
+  function chipName(agent: AgentInfo): string {
+    const other = otherProject(agent);
+    return other === null ? shownTitle(agent) : `${shownTitle(agent)} (${other.slice(other.indexOf('/') + 1)})`;
+  }
+
   function drawChip(chip: Chip, agent: AgentInfo): void {
-    const title = shownTitle(agent);
+    const title = chipName(agent);
     const state = stateOf(agent);
     chip.name.textContent = title;
-    const owner = projectOfFolder(agent.folder);
-    if (project !== null && owner !== null && owner !== project) chip.name.title = `Agent of the project ${owner}`;
+    const other = otherProject(agent);
+    if (other !== null) chip.name.title = `Agent of the project ${other}`;
     else chip.name.removeAttribute('title');
     chip.close.setAttribute('aria-label', `Close ${title}`);
     chip.dot.hidden = state !== 'hears';
@@ -298,7 +314,7 @@ export function createAgentsRow(handlers: AgentsRowHandlers): AgentsRow {
 
   function openMore(): void {
     const items: MenuItem[] = hiddenAgents(agentsInOrder()).map((agent) => ({
-      label: shownTitle(agent),
+      label: chipName(agent),
       text: STATE_WORDS[stateOf(agent)],
       onSelect: () => handlers.openAgent(agent.id),
     }));

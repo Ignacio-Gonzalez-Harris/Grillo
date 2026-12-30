@@ -77,14 +77,18 @@ and the screen below it.
   title that still says "Grilling ·" shows as "Interview ·"), "Research · Sample ticket 5" and the like for the other
   kinds, and only the name you typed for a generic agent ("Sample customer email"). They follow the agent when it
   renames itself. A meeting agent's chip is named after the ticket it is grilling (see The running meeting, below).
-  Click the name to open the agent. Pointing at the name of an agent of another project names that project
-  ("Agent of the project example-org/sample-project-2"). Keyboard focus stays on a chip when agents start, stop or
-  change state; when the chip you are on goes, the chip beside it takes the focus.
+  Click the name to open the agent. An agent of another project than the one open adds that project's repository
+  name in brackets, in its chip and in the "+N more" list ("Support (sample-project-2)"), and pointing at its name
+  names the whole project ("Agent of the project example-org/sample-project-2"). Keyboard focus stays on a chip when
+  agents start, stop or change state; when the chip you are on goes, the chip beside it takes the focus.
 - **Each chip says in words what its agent does**, exactly one of: a spinner and "Working"; an amber "Needs you"; a
-  tick and "Finished"; or, for the agent that hears a meeting while it is recorded, an ear, "Hears the meeting" and a
-  red dot ("Recording paused" or "Not recording", with no dot, while the recording is paused or stopped). An agent that ended by itself (its Claude Code exited cleanly) keeps its chip reading "Finished", in this
-  window only, until you press its "×"; one whose Claude Code stopped or failed to start reads "Finished" too, for
-  now, and stays until you close it (see Agents, An agent whose Claude Code ended stays in view).
+  tick and "Finished"; a red "Stopped" or "Failed"; or, for the agent that hears a meeting while it is recorded, an
+  ear, "Hears the meeting" and a red dot ("Recording paused" or "Not recording", with no dot, while the recording is
+  paused or stopped). An agent that ended by itself (its Claude Code exited cleanly, exit code 0) keeps its chip
+  reading "Finished" until you press its "×". One whose Claude Code ended any other way (it crashed, or was killed
+  from outside Grillo) reads "Stopped", and one that could not start (Claude Code missing, its project folder gone)
+  reads "Failed", with no tick; both stay until you close them (see Agents, An agent whose Claude Code ended stays in
+  view). The "+N more" list uses the same words.
 - **"×" closes an agent** exactly as **Close agent** on its page does (see The agent tab): a finished, stopped or
   failed agent closes at once; a working or waiting agent asks first in a confirm box ("Close “…”?", "What it already
   recorded stays. Anything it has not recorded yet is lost.", Keep it open / Close agent) and stops only on Close
@@ -1114,8 +1118,8 @@ Each agent has its own page: click its name on its chip in the agents row (see A
     session's checks. Closing a project also takes its stopped agents off the list, so none is started again there.
     A stopped or failed support agent is taken off the list when Help asks for Support, and a fresh one is started
     that knows where you are now.
-  - **Its chip** reads "Finished" until the agents row learns words of its own for stopped and failed; "×" closes it
-    at once, with no question.
+  - **Its chip** reads "Finished" after a clean end (exit code 0), "Stopped" after any other end and "Failed" when it
+    never started; "×" closes it at once, with no question.
   - Over IPC: `agents:restart` (refused, with the reason, on an agent that runs or is being started again already),
     `agents:stop` on a stopped agent takes it off the list, and `agents:interrupt` presses Esc in a working terminal
     agent, but writes nothing and answers with the reason while a numbered list is on its screen (Esc there would
@@ -2159,7 +2163,9 @@ Grillo cannot check, a warning says to write as if anyone could.
   opens the agent already answering that ticket. **Form** opens the form; the agent keeps running, and a banner over
   the form says so with **Stop the agent** and **Go back to the interview**.
 - **An interview that cannot start** shows "The interview could not start." with **Try again**, a link to answer in
-  the form, **Open Settings** and the reason under Technical details.
+  the form, **Open Settings** and the reason under Technical details. Its agent stays in the agents row reading
+  "Failed"; **Try again** (or opening the ticket again) starts that same agent again rather than another one, so
+  however often you try, the row holds one agent for the ticket.
 - **A transcript for the ticket** (Granola, Teams, a file): on the interview page press **Answer from a pasted
   transcript…**, paste it or press **Upload a text file…**, then **Answer from this transcript**. Grillo sends the
   transcript to the agent as one message with `use it` on its last line; the box closes and "Transcript sent." shows.

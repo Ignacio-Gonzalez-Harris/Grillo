@@ -7,6 +7,7 @@ import type { Store } from '../../main/store/store';
 import type { AgentInfo, AgentState, StartAgentRequest } from '../../shared/agents';
 import type { GrilloApi } from '../../shared/ipc';
 import { createFakeGrillo, grilloOver } from '../project-summary/fake-grillo';
+import { TICK } from '../theme/components';
 import { MAX_SHOWN_CHIPS } from './agents-row';
 import { registerScreens, type ScreenModule } from './screens';
 import { createShell, type Shell } from './shell';
@@ -127,14 +128,24 @@ describe('the agents row: each agent as a chip with its state in words', () => {
     }
   });
 
-  it('names the project of an agent from another project on hover, and nothing for the open project', async () => {
+  it('names the project of an agent from another project in its chip and on hover, and nothing for the open project', async () => {
     const { root } = await openWindow([
       agent('a1', 'Task · Sample ticket 1', 'working'),
       agent('b1', 'Task · Sample ticket 2', 'working', { folder: `${FOLDER_ROOT}/${PROJECT_B}` }),
+      agent('s1', 'Support', 'working', { kind: 'support' }),
+      agent('s2', 'Support', 'working', { kind: 'support', folder: `${FOLDER_ROOT}/${PROJECT_B}` }),
     ]);
+    const name = (id: string) => chip(root, id)?.querySelector('.agent-name');
 
-    expect(chip(root, 'b1')?.querySelector('.agent-name')?.getAttribute('title')).toBe(`Agent of the project ${PROJECT_B}`);
-    expect(chip(root, 'a1')?.querySelector('.agent-name')?.hasAttribute('title')).toBe(false);
+    expect(['a1', 'b1', 's1', 's2'].map((id) => text(name(id)))).toEqual([
+      'Task · Sample ticket 1',
+      'Task · Sample ticket 2 (sample-project-2)',
+      'Support',
+      'Support (sample-project-2)',
+    ]);
+    expect(name('b1')?.getAttribute('title')).toBe(`Agent of the project ${PROJECT_B}`);
+    expect(name('a1')?.hasAttribute('title')).toBe(false);
+    expect(closeOf(root, 's2').getAttribute('aria-label')).toBe('Close Support (sample-project-2)');
   });
 });
 
@@ -204,14 +215,22 @@ describe('the agents row: closing an agent', () => {
     expect(stops).toEqual([]);
   });
 
-  it('shows a stopped or failed agent still listed as "Finished", needing nobody, and its "×" takes it off the list with no question', async () => {
+  it('shows a crashed agent still listed as "Stopped" and a failed start as "Failed", error badges needing nobody, and its "×" takes it off the list with no question', async () => {
     const listed = [
-      agent('a1', 'Task · Sample ticket 1', 'stopped', { exitCode: 1, lastLines: ['Sample error'] }),
+      agent('a1', 'Task · Sample ticket 1', 'stopped', { exitCode: 3, lastLines: ['Sample error'] }),
       agent('a2', 'Task · Sample ticket 2', 'failed', { lastLines: ['Sample reason'] }),
+      agent('a3', 'Task · Sample ticket 3', 'stopped', { exitCode: 0 }),
+      agent('s1', 'Support', 'failed', { kind: 'support', lastLines: ['Sample reason'] }),
     ];
     const { root, stops, emit } = await openWindow(listed);
 
-    expect([stateOf(root, 'a1'), stateOf(root, 'a2')]).toEqual(['Finished', 'Finished']);
+    expect(['a1', 'a2', 'a3', 's1'].map((id) => stateOf(root, id))).toEqual(['Stopped', 'Failed', 'Finished', 'Failed']);
+    for (const id of ['a1', 'a2', 's1']) {
+      expect(text(chip(root, id)?.querySelector('.agent-chip-state .badge.err'))).toBe(stateOf(root, id));
+      expect(text(chip(root, id)?.querySelector('.agent-chip-state'))).not.toContain(TICK);
+    }
+    // A clean end the list reports keeps its tick.
+    expect(text(chip(root, 'a3')?.querySelector('.agent-chip-state'))).toBe(`${TICK}Finished`);
     expect(shown(needsYou(root))).toBe(false);
     closeOf(root, 'a1').click();
     expect(dialog()).toBeNull();
@@ -346,6 +365,24 @@ describe('the agents row: more agents than fit', () => {
     // The open agent's chip always shows.
     expect(hiddenIds()).toEqual([`a${MAX_SHOWN_CHIPS}`]);
     expect(chip(root, `a${MAX_SHOWN_CHIPS + 1}`)?.classList.contains('active')).toBe(true);
+  });
+
+  it('lists a hidden crashed, failed or other project agent behind "+N more" with the chip\'s own words', async () => {
+    const { root } = await openWindow([
+      ...many.slice(0, MAX_SHOWN_CHIPS),
+      agent('x1', 'Task · Sample ticket 7', 'stopped', { exitCode: 3 }),
+      agent('x2', 'Task · Sample ticket 8', 'failed'),
+      agent('x3', 'Task · Sample ticket 9', 'stopped', { exitCode: 0, folder: `${FOLDER_ROOT}/${PROJECT_B}` }),
+    ]);
+    const more = root.querySelector<HTMLButtonElement>('nav .agent-more') as HTMLButtonElement;
+
+    expect(text(more)).toBe('+3 more');
+    more.click();
+    expect(menuItems(root)).toEqual([
+      'Task · Sample ticket 7Stopped',
+      'Task · Sample ticket 8Failed',
+      'Task · Sample ticket 9 (sample-project-2)Finished',
+    ]);
   });
 
   const nameOf = (root: HTMLElement, id: string) => chip(root, id)?.querySelector<HTMLButtonElement>('.agent-name') as HTMLButtonElement;

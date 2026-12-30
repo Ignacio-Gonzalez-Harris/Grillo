@@ -3,7 +3,7 @@
  * PRD writer a `mapDone` result starts (`/grillo-prd`), and the protocol messages typed into a running agent
  * (`resources/skills/README.md`, Screen-to-agent protocol).
  */
-import { agentTitle, type AgentId, type AgentInfo, type AgentState } from '../../../shared/agents';
+import { agentTitle, isRunning, type AgentId, type AgentInfo, type AgentState, type StartAgentRequest } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
 import type { TicketId } from '../../../main/store/types';
 import type { DoneResult } from './ticket';
@@ -37,6 +37,10 @@ export interface OwnTimeAgents {
   /** The remembered agent answering this ticket, if one is among `running`. */
   agentFor(ticket: TicketId, running: readonly AgentId[]): AgentId | undefined;
   onChange(listener: () => void): Unsubscribe;
+  /** Records the agent whose start for this ticket failed: the next start of the ticket starts that one again. */
+  failedStart(agentId: AgentId, ticket: TicketId): void;
+  /** The agent whose start for this ticket failed last, if any. */
+  failedStartOf(ticket: TicketId): AgentId | undefined;
   /** Leaves the answering page of this ticket what it shows next, when the agent's page hands the ticket over to it. */
   handOver(ticket: TicketId, handover: Handover): void;
   /** What the agent's page left for this ticket, taken once: a page opened again shows the ticket as it is. */
@@ -55,9 +59,14 @@ export function createOwnTimeAgents(): OwnTimeAgents {
   const tickets = new Map<AgentId, TicketId>();
   const finished = new Set<AgentId>();
   const handovers = new Map<string, Handover>();
+  const failedStarts = new Map<string, AgentId>();
   const listeners = new Set<() => void>();
   const tell = () => [...listeners].forEach((listener) => listener());
   return {
+    failedStart(agentId, ticket) {
+      failedStarts.set(ticketKey(ticket), agentId);
+    },
+    failedStartOf: (ticket) => failedStarts.get(ticketKey(ticket)),
     handOver(ticket, handover) {
       handovers.set(ticketKey(ticket), handover);
     },
@@ -104,21 +113,59 @@ export function createOwnTimeAgents(): OwnTimeAgents {
 /** The one list the app's own-time screen and the agent tab's panel share. */
 export const ownTimeAgents = createOwnTimeAgents();
 
-/** Starts the grilling agent that answers the ticket in the member's own time, and remembers it. */
+/** The agent list, read as untrusted: anything but a list of records reads as no agent. */
+async function listedAgents(grillo: GrilloApi): Promise<Array<Partial<AgentInfo>>> {
+  const list: unknown = await grillo.invoke('agents:list', undefined);
+  return Array.isArray(list) ? list.filter((agent): agent is Partial<AgentInfo> => typeof agent === 'object' && agent !== null) : [];
+}
+
+/**
+ * Starts the grilling agent that answers the ticket in the member's own time, and remembers it. When an earlier start
+ * of this ticket failed and that agent is still listed, not running, it is started again under its own id
+ * (`agents:restart`), so a "Try again" never adds a second agent to the row. A start that fails leaves its agent
+ * listed as failed; that agent is remembered for the next start.
+ */
 export async function startAnsweringAgent(
   grillo: GrilloApi,
   agents: OwnTimeAgents,
   folder: string,
   ticket: { id: TicketId; title: string },
 ): Promise<AgentId> {
-  const agentId = await grillo.invoke('agents:start', {
-    kind: 'grilling',
-    folder,
-    firstMessage: `${ANSWER_COMMAND} ${ticket.id.number}`,
-    title: agentTitle('grilling', ticket.title),
-  });
-  agents.remember(agentId, ticket.id);
-  return agentId;
+  const before = await listedAgents(grillo);
+  const failed = agents.failedStartOf(ticket.id);
+  if (failed !== undefined && before.some((agent) => agent.id === failed && !isRunning(agent))) {
+    await grillo.invoke('agents:restart', { id: failed });
+    agents.remember(failed, ticket.id);
+    return failed;
+  }
+  const request = { kind: 'grilling', folder, firstMessage: `${ANSWER_COMMAND} ${ticket.id.number}`, title: agentTitle('grilling', ticket.title) } as const;
+  try {
+    const agentId = await grillo.invoke('agents:start', request);
+    agents.remember(agentId, ticket.id);
+    return agentId;
+  } catch (error) {
+    await rememberFailedStart(grillo, agents, before, request, ticket.id);
+    throw error;
+  }
+}
+
+/**
+ * Finds the agent a failed start left on the list (new since `before`, failed, with the start's kind, folder and name)
+ * and remembers it for the ticket. A list that cannot be read remembers nothing: the start's own error is what counts.
+ */
+async function rememberFailedStart(
+  grillo: GrilloApi,
+  agents: OwnTimeAgents,
+  before: ReadonlyArray<Partial<AgentInfo>>,
+  request: StartAgentRequest,
+  ticket: TicketId,
+): Promise<void> {
+  const known = new Set(before.map(({ id }) => id));
+  const after = await listedAgents(grillo).catch(() => []);
+  const failed = after.find(
+    (agent) => !known.has(agent.id) && agent.state === 'failed' && agent.kind === request.kind && agent.folder === request.folder && agent.title === request.title,
+  );
+  if (typeof failed?.id === 'string') agents.failedStart(failed.id, ticket);
 }
 
 /**
