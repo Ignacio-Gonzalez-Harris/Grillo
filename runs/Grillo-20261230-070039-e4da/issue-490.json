@@ -1,0 +1,53 @@
+{
+  "run_id": "Grillo-20261230-070039-e4da",
+  "issue": 490,
+  "title": "Permission card sorting: Grillo's own routine saves read as 'changes', and git steps that can start the project's hooks read as 'runs'",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-30T07:00:39Z",
+  "finished_at": "2026-12-30T07:33:27Z",
+  "outcome": "merged",
+  "pr": 518,
+  "summary": "Permission cards now sort Grillo's own routine saves (holds, questions, outcomes, finished, changes list, PRD progress) as 'Changes the project'; an && chain takes the more careful kind of its two steps; with core.hooksPath set, git commit, merge, pull and push and edits inside the hooks folder read as 'Runs something on your laptop'.",
+  "agents": [
+    {
+      "name": "dev-490",
+      "model": "opus",
+      "tokens_total": 236992,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-490-r1",
+      "model": "opus",
+      "tokens_total": 195186,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1241,
+    "review_seconds": 665,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "high",
+      "area": "src/main/features/agent-chat/permission-reach.ts git steps without core.hooksPath",
+      "what": "With no core.hooksPath, git commit, merge, pull and push stay 'changes' even when .git/hooks runs files a 'changes' step can edit: a .git/hooks junction into the project, or a hook manager (lefthook, pre-commit) reading a project file. Two 'changes' steps then start any program.",
+      "why": "The member approves what the card calls a change and an arbitrary program runs.",
+      "owner": "unowned — next harvest"
+    },
+    {
+      "severity": "medium",
+      "area": "src/main/features/agent-chat/permission-table.ts other hook-starting git steps",
+      "what": "With core.hooksPath set, git fetch (pre-auto-gc, reference-transaction), git add/rm/restore/reset and git status (post-index-change) also start hooks yet keep their kind; with husky v9 only the stubs are guarded, not the scripts they call.",
+      "why": "A card understates what a step can run.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

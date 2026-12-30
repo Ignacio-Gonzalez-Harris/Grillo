@@ -1,0 +1,32 @@
+{
+  "run_id": "Grillo-20261230-070039-e4da",
+  "issue": 490,
+  "title": "Permission card sorting: Grillo's own routine saves read as 'changes', and git steps that can start the project's hooks read as 'runs'",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 518,
+  "merged_at": "2026-12-30T07:33:19Z",
+  "merge_commit": "368106e6a07e505ed358578f58b90aabb39c9099",
+  "seam": "src/main/features/agent-chat/",
+  "story": "When an agent asks permission, the card now says 'Changes the project' for Grillo's own routine saves. These are holding or letting go of a ticket, the question at hand, a meeting's outcome, 'finished', the list of changes and the PRD writer's progress file. Before, they said 'Runs something on your laptop'. Two plain steps joined by && now take the more careful kind of the two instead of always 'Runs'. In a project whose git settings name a hooks folder, a commit, merge, pull or push says 'Runs', and so does an edit inside that folder.",
+  "checks": [
+    {
+      "key": "agent-chat/own-save-reads-as-change",
+      "criterion": "The hold, finished, outcome, question and changes commands the skills teach sort as 'changes'.",
+      "steps": "1. Open a made-up Grillo project and start a grilling agent in the chat view on a ticket. 2. Let the agent hold the ticket (its mkdir ... .git/meeting-holds/... command). 3. Look at the permission card for that step.",
+      "expected": "The card reads 'Changes the project', not 'Runs something on your laptop'."
+    },
+    {
+      "key": "agent-chat/and-chain-most-careful",
+      "criterion": "a && b sorts as the more careful of a and b; a; b, a | b and a || b stay 'runs'.",
+      "steps": "1. In a made-up project's chat agent, have it ask to run 'git status --short && git add notes/booking.md'. 2. Then have it ask to run 'git status --short; git add notes/booking.md'.",
+      "expected": "The first card reads 'Changes the project'; the second reads 'Runs something on your laptop'."
+    },
+    {
+      "key": "agent-chat/hooks-path-commit-runs",
+      "criterion": "With core.hooksPath set in the project's .git/config, git commit, merge, pull and push sort as 'runs'; without it, as 'changes'.",
+      "steps": "1. In a made-up project folder run 'git config core.hooksPath .husky'. 2. Start a chat agent there and have it ask to run 'git commit -m \"chore: made-up\"'. 3. Run 'git config --unset core.hooksPath' and have it ask again.",
+      "expected": "The first card reads 'Runs something on your laptop'; after the setting is removed it reads 'Changes the project'."
+    }
+  ],
+  "no_qa_reason": null
+}
