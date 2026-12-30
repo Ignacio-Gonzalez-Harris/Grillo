@@ -530,13 +530,14 @@ describe('app shell', () => {
 
     // The page's own width decides the one-column layout; a fresh copy is read once the test page is that narrow.
     const { innerWidth: width, innerHeight: height } = window;
-    window.happyDOM.setViewport({ width: 700, height: 700 });
+    const page = (window as unknown as { happyDOM: { setViewport(viewport: { width: number; height: number }): void } }).happyDOM;
+    page.setViewport({ width: 700, height: 700 });
     try {
       const narrowCard = getComputedStyle(nested(form)[2]);
       expect(narrowCard.maxHeight).toBe('none');
       expect(narrowCard.overflowY).toBe('visible');
     } finally {
-      window.happyDOM.setViewport({ width, height });
+      page.setViewport({ width, height });
     }
   });
 
