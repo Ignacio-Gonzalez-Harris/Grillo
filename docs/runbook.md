@@ -2453,8 +2453,13 @@ there. It is where you talk to the support agent (above).
   naming the page and ticket you came from, adds the chip **Support** first among the agents, and opens its page.
   While it starts, the page says "Starting the support agent…". Pressing Ask a question again (twice in a row, or
   later from another page) opens the support agent that runs in this project; Grillo never starts a second one there.
-  Its page then leads back to the page you just came from, while "Opened from" keeps the page the agent was first
-  told about. On another project, Ask a question starts that project's own Support and leaves the first one running.
+  Its page then shows the page and ticket you just came from under "Opened from" and leads back there, and your next
+  message to Support (typed, or one of the four questions) starts with one line saying where you are now, such as
+  `Opened from page "Tickets", ticket #7`, so "Explain the page I was on" is about that page. The line is sent once per
+  change of place: asking again from the same page adds none, and a message that was not sent keeps it for the next
+  one. Grillo never sends it as a message of its own, and an answer to Support's own question (an option, or Yes and
+  No under the terminal) does not carry it. On another project, Ask a question starts that project's own Support and
+  leaves the first one running.
 - **Its page** (the same in the terminal view and the chat view): in the title row the way back to the page you came
   from ("← Tickets"), **How Grillo works** and **Words Grillo uses** (they open Help's plain-text pages) and **Close
   agent**. Above the agent: the line "Opened from Tickets · “Who may cancel a booking?”" (the ticket by number until
@@ -2512,8 +2517,9 @@ there. It is where you talk to the support agent (above).
   and, when that ticket is open and with you, **Answer it now**: Tickets' own "Answer now", the way you answered last
   (the interview, opened if it already runs; the form; or the answering page to choose when you never chose). It
   starts once per press (a double press, a press under another answer or a held key starts nothing more) and reads
-  the ticket again first: if someone else has it now or it is settled, a line says so and nothing starts. Nothing is
-  typed into any agent. With the terminal runtime nothing of this shows: Grillo never reads a terminal agent's text.
+  the ticket again first: if someone else has it now or it is settled, a line says so and nothing starts. If you have
+  left Support's page by the time the ticket is read back, Grillo opens nothing and you stay where you went (the
+  Tickets page's own "Answer now" does the same when you leave it). Nothing is typed into any agent. With the terminal runtime nothing of this shows: Grillo never reads a terminal agent's text.
 - **Relays need chat agents.** With the terminal runtime (the default until the chat view lands, see Agents)
   Support still starts and answers, but no relay request is read, no card is ever drawn and nothing is posted. Only
   chat agents are offered on the card. Start Grillo with `GRILLO_AGENT_RUNTIME=chat` to relay.
@@ -2524,7 +2530,9 @@ there. It is where you talk to the support agent (above).
   hold the error and the line it was started with. How Grillo works and Words Grillo uses still open from the title
   row.
 - **Developers:** the screen is `src/renderer/screens/support-agent/`, registered as `support-agent`; its page panel
-  is `support-page.ts` and the first message is built in `support-place.ts`. `npx vitest run
+  is `support-page.ts` and the first message is built in `support-place.ts`, which also keeps the place line due for a
+  reused agent; the message box and the four questions put it in front through
+  `src/renderer/screens/agent-tab/message-leads.ts`. `npx vitest run
   src/renderer/screens/support-agent` checks the start from Help, start-once, the failed start, the page in both views
   and on a closed project, and the relay card (`relay-card.ts`, driven by `relay.ts`) and its answers against a
   stand-in runtime and relay. The ticket links are `ticket-links.ts`, hooked into the chat view's answers through

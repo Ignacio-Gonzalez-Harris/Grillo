@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { openedFromLine, placeFromHandOver, supportFirstMessage, NO_PLACE } from './support-place';
+import { afterEach, describe, expect, it } from 'vitest';
+import { openedFromLine, placeFromHandOver, supportFirstMessage, supportPlaces, NO_PLACE } from './support-place';
 
 // Made-up pages and tickets only.
 describe('where Support was opened from', () => {
@@ -42,5 +42,64 @@ describe('where Support was opened from', () => {
     expect(openedFromLine({ ...place, ticketTitle: 'Who may cancel a booking?' })).toBe('Opened from Tickets · “Who may cancel a booking?”');
     expect(openedFromLine({ ...place, ticket: null })).toBe('Opened from Tickets');
     expect(openedFromLine(NO_PLACE)).toBeNull();
+  });
+});
+
+describe('a running support agent opened again from another place', () => {
+  const AGENT = 'support-sample-1';
+  const MAP = { ...NO_PLACE, page: 'Map' };
+  const TICKET_7 = { ...NO_PLACE, page: 'Tickets', ticket: 7 };
+  const TICKET_7_LINE = 'Opened from page "Tickets", ticket #7';
+  const takeLine = () => supportPlaces.takeDue(AGENT)?.line;
+
+  afterEach(() => supportPlaces.forget(AGENT));
+
+  it('owes the agent the new place once, however often it is opened from there, and nothing for the place it started from', () => {
+    supportPlaces.set(AGENT, MAP);
+    const startedFrom = supportPlaces.takeDue(AGENT);
+    expect(supportPlaces.moveTo(AGENT, MAP)).toBe(false);
+    const sameAgain = supportPlaces.takeDue(AGENT);
+    expect(supportPlaces.moveTo(AGENT, TICKET_7)).toBe(true);
+    supportPlaces.moveTo(AGENT, TICKET_7);
+    const lead = supportPlaces.takeDue(AGENT);
+    lead?.settle(true);
+    supportPlaces.moveTo(AGENT, TICKET_7);
+
+    expect([startedFrom, sameAgain, lead?.line, takeLine()]).toEqual([undefined, undefined, TICKET_7_LINE, undefined]);
+  });
+
+  it('owes the place again after a message that did not go, unless the member moved meanwhile', () => {
+    supportPlaces.set(AGENT, MAP);
+    supportPlaces.moveTo(AGENT, TICKET_7);
+    supportPlaces.takeDue(AGENT)?.settle(false);
+    const givenBack = supportPlaces.takeDue(AGENT);
+    supportPlaces.moveTo(AGENT, { ...NO_PLACE, page: 'People' });
+    givenBack?.settle(false);
+
+    expect([givenBack?.line, takeLine()]).toEqual([TICKET_7_LINE, 'Opened from page "People"']);
+  });
+
+  it('owes nothing once the member is back where the agent was last told, or comes from no page', () => {
+    supportPlaces.set(AGENT, MAP);
+    supportPlaces.moveTo(AGENT, TICKET_7);
+    supportPlaces.moveTo(AGENT, MAP);
+    const backHome = takeLine();
+    supportPlaces.moveTo(AGENT, TICKET_7);
+    supportPlaces.moveTo(AGENT, NO_PLACE);
+
+    expect([backHome, takeLine()]).toEqual([undefined, undefined]);
+  });
+
+  it('shows the new place with no title until the store says it, keeps the title for the same ticket, and owes nothing once forgotten', () => {
+    supportPlaces.set(AGENT, { ...TICKET_7, ticketTitle: 'Who may cancel a booking?', closed: false });
+    supportPlaces.moveTo(AGENT, TICKET_7);
+    const same = supportPlaces.get(AGENT);
+    supportPlaces.moveTo(AGENT, { ...TICKET_7, ticket: 8 });
+    const moved = supportPlaces.get(AGENT);
+    supportPlaces.forget(AGENT);
+
+    expect(same).toMatchObject({ ticket: 7, ticketTitle: 'Who may cancel a booking?', closed: false });
+    expect(moved).toMatchObject({ ticket: 8, ticketTitle: null, closed: false });
+    expect(takeLine()).toBeUndefined();
   });
 });

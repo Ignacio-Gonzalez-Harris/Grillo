@@ -10,6 +10,7 @@ import { createXtermView, type TerminalView } from '../../components/terminal/te
 import { START_FONT_SIZE_TOKEN, stepTextSize, textSizeToken } from '../../components/terminal/text-size';
 import { createTypeBox } from '../../components/terminal/type-box';
 import { CHANGES_SHOWN_FOR, watchAgentChanges } from '../agent-changes/watch';
+import { sendLed } from './message-leads';
 import { slotPart, type TabPanel } from './tab-panels';
 
 /** The priority of the built-in body; release 2's chat view registers a body panel above it. */
@@ -89,12 +90,12 @@ function buildTerminalPanels(createView: () => TerminalView): TabPanel[] {
       // A message is sent only at the prompt. One never typed (a list was showing) comes back into the box; one already
       // typed into Claude Code's input box (a list came before its Enter) stays there, so it is never sent twice. An
       // agent other than an interview agent gets what it heard in a meeting with it; an interview agent's waits for
-      // "Record this answer".
+      // "Record this answer". A line another folder has due for the agent goes in front (`message-leads.ts`).
       const sendBox = agent.kind === 'grilling' ? sendMessage : sendWithHeard;
       const typeBox = createTypeBox({
         onSend: (text) =>
           inTurn(async () => {
-            const notSent = await sendBox(grillo, agent.id, text);
+            const notSent = await sendLed(agent, text, (led) => sendBox(grillo, agent.id, led), (answer) => answer === undefined || answer.typed);
             if (notSent === undefined) typeBox.say('');
             else if (notSent.typed) typeBox.say(notSent.reason);
             else typeBox.giveBack(text, notSent.reason);
