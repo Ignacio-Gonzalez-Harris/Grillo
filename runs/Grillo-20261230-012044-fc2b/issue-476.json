@@ -1,0 +1,46 @@
+{
+  "run_id": "Grillo-20261230-012044-fc2b",
+  "issue": 476,
+  "title": "PRD page: never two PRD writers on one version, and a damaged version file is never called fine",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-30T01:20:44Z",
+  "finished_at": "2026-12-30T01:46:22Z",
+  "outcome": "merged",
+  "pr": 506,
+  "summary": "PRD page, PRD sections and own time share one guard: a PRD writer of the project that is working or waiting blocks a second one, with the More choices greyed and Save refusing; a damaged PRD version file shows 'This version cannot be read.' instead of 'The PRD itself is fine'.",
+  "agents": [
+    {
+      "name": "dev-476",
+      "model": "opus",
+      "tokens_total": 289631,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-476-r1",
+      "model": "opus",
+      "tokens_total": 138548,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1160,
+    "review_seconds": 321,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/prd/prd-view.ts Export on an unreadable version",
+      "what": "A PRD version whose own file cannot be read still offers Export and Suggest a change; Export saves a PRD file with an empty body and says it was saved with the sources.",
+      "why": "The member gets an empty file presented as their PRD.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}

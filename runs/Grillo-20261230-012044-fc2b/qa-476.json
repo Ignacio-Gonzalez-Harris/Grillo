@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261230-012044-fc2b",
+  "issue": 476,
+  "title": "PRD page: never two PRD writers on one version, and a damaged version file is never called fine",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 506,
+  "merged_at": "2026-12-30T01:46:14Z",
+  "merge_commit": "81a542bec5a9bea4350d14e9238d98a36426c862",
+  "seam": "src/renderer/screens/prd/",
+  "story": "The PRD page, PRD sections and own time now share one rule: a PRD writer tab of the project that is working or waiting for you blocks any second writer. Before, a writer waiting for the member did not count, so a second writer could start. On the PRD page, More → 'Write a new version…' and 'Change the sections…' are now greyed and give the reason. 'Save and write the PRD again' saves nothing while a writer works. Finishing the last ticket again while a writer works now says one is already at work instead of starting another. A PRD version whose own file is damaged now shows 'This version cannot be read.' in every view, instead of the score card's 'The PRD itself is fine'.",
+  "checks": [
+    {
+      "key": "prd/writer-at-work-greys-more",
+      "criterion": "With a PRD writer of the project waiting for the member, the PRD page shows the writing bar, and both More choices are greyed with the reason.",
+      "steps": "Start Grillo with made-up data (GRILLO_STORE=memory). Open a made-up project that has one PRD version. Write a new version from More and leave its 'Interview · PRD' tab waiting on a question. Open the PRD page and press More.",
+      "expected": "The bar reads 'Grillo is writing version 2.' 'Write a new version…' and 'Change the sections…' are both greyed, and each says 'Grillo is already writing the PRD. Try again once that version is ready.'"
+    },
+    {
+      "key": "prd/sections-save-while-writing",
+      "criterion": "'Save and write the PRD again' refuses while a PRD writer is at work.",
+      "steps": "Open More → 'Change the sections…' while no writer runs. Rename one made-up section. Start a PRD writer from another screen. Press 'Save and write the PRD again'.",
+      "expected": "The page stays on PRD sections, the rename is still there, the message 'Grillo is already writing the PRD. Try again once that version is ready.' shows, nothing is saved and no new 'Interview · PRD' tab appears."
+    },
+    {
+      "key": "own-time/last-ticket-again-while-writing",
+      "criterion": "Finishing the map's last ticket a second time while the first writer works starts no second writer, and the outcome card says one is at work.",
+      "steps": "In a made-up project with no fog, finish the only ticket in the form. The PRD writer starts. Press 'Change an answer', change the answer and press 'Finish ticket' again while that writer still works.",
+      "expected": "Only one 'Interview · PRD' tab exists. The card says 'That was the last ticket of <project>. Grillo is already writing the PRD (product requirements document: the written plan), so no second writer was started.'"
+    },
+    {
+      "key": "prd/unreadable-version-file",
+      "criterion": "A version whose own file cannot be read says 'This version cannot be read' in the Document and Score views, and never 'The PRD itself is fine'.",
+      "steps": "In a made-up local project folder, break .grillo/prd/v1.md by hand (remove its version: line). Open the PRD page, then press Score.",
+      "expected": "Both views show the error card 'This version cannot be read.' with the file's reason under Technical details and a Try again button. 'The PRD itself is fine' appears nowhere, and the version menu says 'it cannot be read'."
+    }
+  ],
+  "no_qa_reason": null
+}
