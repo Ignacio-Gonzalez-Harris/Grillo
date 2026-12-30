@@ -1,3 +1,5 @@
+import type { OwnFilePlace } from './project-path';
+
 /**
  * The one table every permission request of a chat agent is sorted by (the decision record for the UX redesign,
  * section 7, Agents). It is an allow-list: a step is "reads" or "changes" only when its tool, or its command with
@@ -254,6 +256,50 @@ export const COMMAND_TABLE: readonly CommandEntry[] = [
     flags: { '--staged': 'none', '-S': 'none', '--worktree': 'none', '-W': 'none' },
   },
 ];
+
+/**
+ * The git steps that start the project's hooks (before a commit, after a merge or pull, before a push). When the
+ * project's `.git/config` names a hooks folder of its own (`core.hooksPath`), a "changes" step could have written a
+ * program there, so these steps run something on the laptop.
+ */
+export const HOOKED_COMMANDS: readonly string[] = ['git commit', 'git merge', 'git pull', 'git push'];
+
+/**
+ * Grillo's own agent-to-screen files (`resources/skills/README.md`): they live inside `.git`, so they are never
+ * committed, and Grillo only reads them for the screen. A step may write them and still be a change: below
+ * `.git/meeting-holds` (ticket holds, the question at hand, a meeting's outcomes), below `.git/grillo-agents` (each
+ * agent's own folder: finished, its list of changes) and `.git/prd-writing` itself. Every other `.git` path stays guarded.
+ */
+export const GRILLO_OWN_FILES: readonly OwnFilePlace[] = [
+  { steps: ['.git', 'meeting-holds'], holds: 'what-is-in-it' },
+  { steps: ['.git', 'grillo-agents'], holds: 'what-is-in-it' },
+  { steps: ['.git', 'prd-writing'], holds: 'itself' },
+];
+
+/** The commands that may make or remove Grillo's own files, each with the one flag it may carry; every word after it is such a file. */
+export const OWN_FILE_COMMANDS: readonly string[] = ['mkdir', 'mkdir -p', 'rmdir', 'rm -r', 'rm -f'];
+
+/**
+ * The commands that may write one of Grillo's own files through ` > ` or ` >> `: `printf` with its format and any
+ * text, and `:`, which writes nothing (an empty file).
+ */
+export const OWN_FILE_WRITERS = { printf: 'printf', nothing: ':' } as const;
+
+/**
+ * The wrapper Grillo's skills put round a write to the agent's own folder: it does nothing unless the agent's id is
+ * one plain name, then works inside `.git`. Only the steps for Grillo's own files may stand inside it.
+ */
+export const AGENT_FOLDER_WRAPPER = {
+  start: `case "$GRILLO_AGENT_ID" in ''|*[!A-Za-z0-9_-]*) ;; *) (cd .git && `,
+  end: ') ;; esac',
+  folder: '.git',
+} as const;
+
+/**
+ * The one other shape a step of a chain may have: take a second hold, and let go of the first if that fails
+ * (grillo-meeting): `{ <make> || { <remove>; false; }; }`, with a step for Grillo's own files in each place.
+ */
+export const UNDO_ON_FAILURE = /^\{ (.+) \|\| \{ (.+); false; \}; \}$/;
 
 /** What one input of a tool must be. A kind ending in `?` may be left out; `any` may always be. */
 export type InputKind =

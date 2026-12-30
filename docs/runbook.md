@@ -1366,7 +1366,10 @@ label is in English.
   what the kind means, the exact command folded behind **Show the exact command**, and exactly two buttons, **Allow
   once** and **Don’t allow**. Nothing remembers an answer: every step asks. A request with no kind, or one Grillo does
   not know, shows as "Runs something on your laptop". "Only reads" speaks of the command's words, not a promise
-  about its effect; "Runs" also shows for some of Grillo's own saves (chained commands), so read the sentence. On
+  about its effect. Grillo's own routine saves (holding a ticket, the question at hand, a meeting's outcome, "finished",
+  the list of changes, the PRD writer's progress file) read as "Changes the project"; in a project whose git settings
+  name a hooks folder of their own, a commit, merge, pull or push reads as "Runs", because it can start a program
+  there. On
   "Only reads" and "Changes the project", **Allow once** is the highlighted button; on "Runs" neither is, and Enter
   never allows it (on the card, on either button or in the message box): press a button with the mouse or Space.
   One press answers once: a double click, a held Enter or Space, or a Space let go on a button it was not pressed on
@@ -1485,7 +1488,16 @@ the chat view, whose box no longer shows held words.
   project folder, an edit inside its `.git` or `.claude` folder (programs can be started from there), a file named
   like a Windows device (`CON`, `NUL`, `COM1`, `LPT1`, with any extension, on every system), a step that sends or
   stages a secrets file (`.env` or `.env.<anything>`, except `.env.example`) or stages a folder or everything (`git
-  add .`, `-A`, `-u`), and every tool or subcommand the table does not name. The chat
+  add .`, `-A`, `-u`), and every tool or subcommand the table does not name. Steps joined by ` && ` are sorted one by
+  one and the line takes the most careful kind of them; any other operator (`;`, `||`, `|`, `$(`, backticks) is
+  `runs`. Grillo's own agent-to-screen files are `changes`: `mkdir`, `mkdir -p`, `rmdir`, `rm -r`, `rm -f` and
+  `printf … >` / `>>` (or `: >`) aimed, as plain paths inside the project, below `.git/meeting-holds/` or
+  `.git/grillo-agents/`, or at `.git/prd-writing`, also the exact shapes the skills use (the
+  `case "$GRILLO_AGENT_ID" … (cd .git && …) ;; esac` wrapper, the hold's `{ mkdir … || { rmdir …; false; }; }`, and
+  `"$GRILLO_AGENT_ID"`, which only counts when Grillo knows the id it started the agent with); every other `.git` path
+  stays `runs`. When the project's `.git/config` sets `core.hooksPath` (read by Grillo itself; a setting it cannot
+  read plainly counts as set), `git commit`, `merge`, `pull` and `push` are `runs`, and an edit inside that folder is
+  `runs` too. The chat
   view does not show the kind yet; the prompt still reads "Asks permission". Every step asks: nothing remembers an
   answer, and a second equal step asks again.
 - **Answering:** `agent-chat:answer` with the question's id and the chosen label (or free text; with several
