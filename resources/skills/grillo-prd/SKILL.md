@@ -111,7 +111,7 @@ the project folder, `.git/prd-writing`. It lives inside `.git`, so it is never c
 you start one of the four steps, and before each section you write**, in bash (Git Bash on Windows):
 
 ```bash
-printf 'tab: %s\nversion: %s\nstep: %s\nsection: %s\n' "$GRILLO_AGENT_ID" '<n>' '<step>' '<section>' > .git/prd-writing
+printf 'tab: %s\nversion: %s\nstep: %s\nsection: %s\n' "$GRILLO_AGENT_ID" '<n>' '<step>' '<place>' > .git/prd-writing
 ```
 
 | `<step>` | You write it when you start |
@@ -123,8 +123,9 @@ printf 'tab: %s\nversion: %s\nstep: %s\nsection: %s\n' "$GRILLO_AGENT_ID" '<n>' 
 
 - `<n>` is the number the version is to get: the highest `n` among `.grillo/prd/v<n>.md` plus one (`1` when there is
   none), as you read it when you start.
-- `<section>` is the section you are about to write, spelled exactly as `.grillo/structure.json` has it, at
-  `writing-sections`; at every other step leave it empty (`''`). A `'` inside a name is written `'\''`.
+- `<place>` is where the section you are about to write stands in the `sections` list of `.grillo/structure.json`,
+  counted from `1` for the first, at `writing-sections`; at every other step leave it empty (`''`). Write the number,
+  never the section's name: a member typed the name, and it never goes into a command. Grillo looks the name up.
 - Grillo starts you with `GRILLO_AGENT_ID`, so the file names your tab: when your tab stops before the version is
   saved, the page says the writing stopped.
 

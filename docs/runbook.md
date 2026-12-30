@@ -2513,9 +2513,10 @@ and write a new version of the PRD on the PRD tab ([The PRD page](#the-prd-page)
   on the same project still reads the new versions: the lines are Markdown comments, so it shows nothing of them.
 - **How far the writing is:** while it writes, the writer keeps `.git/prd-writing` in the project folder (inside
   `.git`, never committed): its tab, the version number, which of four steps it is on (`reading-answers`,
-  `reading-discussions`, `writing-sections`, `adding-sources`) and which section. It removes the file once the
+  `reading-discussions`, `writing-sections`, `adding-sources`) and which section, by its place in the project's
+  section list (`section: 2` is the second), never by its name. It removes the file once the
   version is saved. Grillo's main process reads the file for the window every two seconds: the step and the section
-  while that tab runs, "stopped" when the file is left behind and the tab is gone, and no progress when the file is
+  (its name looked up in the list; the step alone when the list no longer has that place) while that tab runs, "stopped" when the file is left behind and the tab is gone, and no progress when the file is
   missing or is anything else. No screen shows it yet. A file left behind by a writer that stopped goes away when
   the next writer saves a version, or delete it by hand: `rm .git/prd-writing` in the project folder.
 - **Codes:** every statement ends with the codes of the answers it rests on, `[S4, Q12.3]` (source 4, question 3 of

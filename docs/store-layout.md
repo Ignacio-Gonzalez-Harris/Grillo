@@ -881,16 +881,18 @@ GitHub, and not part of the store. Four lines, in this order:
 tab: <the writer's tab id, GRILLO_AGENT_ID>
 version: 3
 step: writing-sections
-section: Flows
+section: 1
 ```
 
 `version` is the number the version is to get. `step` is one of `reading-answers`, `reading-discussions`,
-`writing-sections` and `adding-sources`. `section` is the section being written, as `structure.json` spells it, and
-is empty outside `writing-sections`. The writer rewrites the file at each step and before each section, and removes
-it once the version is saved.
+`writing-sections` and `adding-sources`. `section` is the section being written, by its place in `structure.json`'s
+list (`1` for the first), never its name: a member types the names, and the writer never puts one into a shell
+command. It is empty outside `writing-sections`. The writer rewrites the file at each step and before each section,
+and removes it once the version is saved.
 
-The main process reads it for the window (`src/shared/prd-writing.ts`): the step and the section while the tab
-named in it runs; "stopped" when the file is left behind and that tab no longer runs; and no progress for a missing
-file, for anything but these four lines, for a section named at another step than `writing-sections`, and for a
-section the project does not have. Only a plain file of at most 2 KB is opened: a link or a named pipe at that path
-is never followed or read.
+The main process reads it for the window (`src/shared/prd-writing.ts`): the step and the section, its name looked up
+in `structure.json`, while the tab named in it runs; the step alone when the list has no section at that place (the
+sections changed while the writer wrote) or cannot be read; "stopped" when the file is left behind and that tab no
+longer runs; and no progress for a missing file, for anything but these four lines, and for a section given at another
+step than `writing-sections` or by anything but its place. Only a plain file of at most 2 KB is opened: a link or a
+named pipe at that path is never followed or read.
