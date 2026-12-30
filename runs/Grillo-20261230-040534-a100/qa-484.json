@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261230-040534-a100",
+  "issue": 484,
+  "title": "Agents row: a crashed agent reads 'Stopped' and a failed start 'Failed', never '✓ Finished'; another project's agent names its project",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 513,
+  "merged_at": "2026-12-30T04:31:37Z",
+  "merge_commit": "2a4ce8bb918b55cb29a5ce3ba4f9d4bdd59ce463",
+  "seam": "src/renderer/app/",
+  "story": "The agents row now says 'Stopped' in a red badge for an agent whose Claude Code crashed or was killed from outside, and 'Failed' for one that never started, where it used to say '✓ Finished' for both; a clean end still reads '✓ Finished'. An agent of another project than the one open shows that project's repository name in brackets in its chip and in the '+N more' list, such as 'Support (rota)'; before, only the hover text named it. On the own-time answering page, 'Try again' after an interview that could not start now starts the same agent again instead of adding a new chip each time.",
+  "checks": [
+    {
+      "key": "app/agents-row-failed-start",
+      "criterion": "An agent that could not start shows a chip reading 'Failed' as a red badge with no tick, never 'Finished'.",
+      "steps": "Start Grillo with no Claude Code installed (or with claude taken off PATH). Open a made-up project, take a made-up ticket on Tickets, press 'Answer now', choose Interview and press 'Start the interview'.",
+      "expected": "The answering page says 'The interview could not start.' and the agents row shows 'Interview · <ticket>' with a red 'Failed' badge and no tick."
+    },
+    {
+      "key": "app/agents-row-crashed-agent",
+      "criterion": "An agent whose Claude Code ended with a non-zero exit code reads 'Stopped' as a red badge; one that ended with exit code 0 reads '✓ Finished'.",
+      "steps": "Open a made-up project and start any agent, for example with '+ Add material'. End its Claude Code process from Task Manager. Start a second agent and type /exit in it.",
+      "expected": "The first chip reads 'Stopped' in red with no tick, and the second reads '✓ Finished'. Pressing '×' on either removes it at once with no question."
+    },
+    {
+      "key": "app/agents-row-other-project-name",
+      "criterion": "The chip of an agent of another project shows that project's repository name in brackets, never cut off; the open project's own agents show no brackets.",
+      "steps": "Open made-up project A and start an agent there. Open made-up project B and press Help, then Support, so a support agent starts. Switch back to project A.",
+      "expected": "Project B's support chip reads 'Support (<repo of B>)', and pointing at it says 'Agent of the project <owner>/<repo of B>'. Project A's own agent has no brackets. With a long title, only the title gets '…' and the bracketed name stays whole."
+    },
+    {
+      "key": "own-time/try-again-same-agent",
+      "criterion": "Two presses of 'Try again' after a failed interview start leave exactly one agent in the row.",
+      "steps": "With no Claude Code installed, take a made-up ticket, choose Interview and press 'Start the interview', then press 'Try again' twice.",
+      "expected": "The card still says 'The interview could not start.', and the agents row holds exactly one 'Interview · <ticket>' chip reading 'Failed'."
+    }
+  ],
+  "no_qa_reason": null
+}

@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261230-040534-a100",
+  "issue": 484,
+  "title": "Agents row: a crashed agent reads 'Stopped' and a failed start 'Failed', never '✓ Finished'; another project's agent names its project",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-30T04:05:34Z",
+  "finished_at": "2026-12-30T04:31:44Z",
+  "outcome": "merged",
+  "pr": 513,
+  "summary": "The agents row shows a crashed agent as 'Stopped' and a failed start as 'Failed' in red badges instead of '✓ Finished'; another project's agent shows that project's name in brackets; Try again after a failed interview start restarts the same agent instead of adding chips.",
+  "agents": [
+    {
+      "name": "dev-484",
+      "model": "opus",
+      "tokens_total": 237733,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-484-r1",
+      "model": "opus",
+      "tokens_total": 127093,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1127,
+    "review_seconds": 388,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}
