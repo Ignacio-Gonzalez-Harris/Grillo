@@ -1914,7 +1914,9 @@ any corrections.
     refused with a plain sentence) and sends it with `use it`, only at the agent's prompt.
 - **What is left** sits in a column beside the question (under it on a narrow window).
   - **Questions of this ticket · 1 of 3 answered** lists the questions of the ticket the picked agent holds, in order:
-    **Answered** (unfold it for the answer and whose it was, and **Change this answer**, saved on the ticket; the row
+    **Answered** (unfold it for the answer and whose it was: "from" the members named, "from the whole room" for a
+    meeting answer naming nobody, or "recorded by" who recorded any other answer naming nobody, which is also what
+    shows when the project's sources cannot be read; and **Change this answer**, saved on the ticket; the row
     then shows the new text), **Now** (the question asked), **Skipped** (in this meeting, not answered since) or **To
     answer**. It follows each answer recorded and each question skipped.
   - **Up next · Ticket 2 of 7 for the people here** lists the next three tickets the agent would pick by its own rule

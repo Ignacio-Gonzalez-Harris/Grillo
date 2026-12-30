@@ -1,14 +1,15 @@
 /**
  * "Questions of this ticket · 1 of 3 answered" beside the question card (prototype `screen-meeting`, state live): the
  * ticket in hand's questions in their order, each Answered (unfolds to the answer, whose it was and "Change this
- * answer"), Now, Skipped or To answer. The answers are read from the store (`listAnswers`) and a change is saved
+ * answer"), Now, Skipped or To answer. The answers are read from the store (`listAnswers`, with `listSources` to tell
+ * a meeting answer of the whole room) and a change is saved
  * through it (`updateAnswer`); the row then shows the new text.
  *
  * The answers are meeting content: drawn as text only, never as markup. What is unfolded and an answer being changed
  * live in the page's memory, so a page drawn anew shows them as left.
  */
 import type { Store } from '../../../../main/store/store';
-import type { Answer, Member, ProjectId, Ticket } from '../../../../main/store/types';
+import type { Answer, Member, ProjectId, SourceCode, Ticket } from '../../../../main/store/types';
 import type { QuestionAtHand } from '../../../../shared/session';
 import { badge, button, loadingLine, type BadgeTone } from '../../../theme/components';
 import { el, messageOf, note } from '../../map/view';
@@ -18,7 +19,7 @@ import { personWords } from '../../tickets/person-words';
 import { CANCEL_CHANGE } from '../question/question-words';
 import { CHANGE_THIS_ANSWER, questionRows, questionsTitle, READING_THE_ANSWER, SAVE_THIS_ANSWER, STATUS_WORDS, type QuestionRow, type QuestionStatus } from './what-is-left';
 
-export type ListedAnswerStore = Pick<Store, 'listAnswers' | 'updateAnswer'>;
+export type ListedAnswerStore = Pick<Store, 'listAnswers' | 'updateAnswer' | 'listSources'>;
 
 const STATUS_TONE: Record<QuestionStatus, BadgeTone | undefined> = { answered: 'ok', now: 'info', skipped: 'warn', 'to-answer': undefined };
 
@@ -44,13 +45,29 @@ export interface QuestionsPanel {
   update(view: QuestionsPanelView): void;
 }
 
-type Read = { status: 'reading' } | { status: 'read'; answers: Map<string, Answer> } | { status: 'failed'; message: string };
+type Read =
+  | { status: 'reading' }
+  | { status: 'read'; answers: Map<string, Answer>; meetingSources: ReadonlySet<SourceCode> }
+  | { status: 'failed'; message: string };
 
-/** "from Ana", "from the whole room", or who recorded it when nobody was named. */
-function whoseWords(answer: Answer, members: readonly Member[]): string {
+/**
+ * "from Ana", "from the whole room", or who recorded it when nobody was named. The meeting agent writes no
+ * `answer-from` line for the whole room (docs/store-layout.md), so a meeting answer with none is the whole room's;
+ * any other answer with none says who recorded it.
+ */
+function whoseWords(answer: Answer, members: readonly Member[], meetingSources: ReadonlySet<SourceCode>): string {
   const named = answer.answerFrom ?? [];
   if (named.length > 0) return `from ${named.map((login) => personWords(login, members).text).join(', ')}`;
-  return answer.answerFrom === undefined ? `recorded by ${personWords(answer.who, members).text}` : 'from the whole room';
+  const wholeRoom = answer.answerFrom !== undefined || answer.sources.some((code) => meetingSources.has(code));
+  return wholeRoom ? 'from the whole room' : `recorded by ${personWords(answer.who, members).text}`;
+}
+
+/** The codes of the project's meeting sources; none when they cannot be read, as they only change whose words show. */
+function meetingSourcesOf(store: ListedAnswerStore, project: ProjectId): Promise<ReadonlySet<SourceCode>> {
+  return store.listSources(project).then(
+    (sources) => new Set(sources.filter(({ kind }) => kind === 'meeting').map(({ code }) => code)),
+    () => new Set<SourceCode>(),
+  );
 }
 
 /** The newest answer to each question. */
@@ -79,9 +96,9 @@ export function createQuestionsPanel(deps: QuestionsPanelDeps): QuestionsPanel {
     if (read?.key === key || answered.length === 0) return;
     const entry: { key: string; result: Read } = { key, result: { status: 'reading' } };
     read = entry;
-    deps.store.listAnswers({ project: view.project, number: ticket.id.number }).then(
-      (answers) => {
-        entry.result = { status: 'read', answers: newestByQuestion(answers) };
+    Promise.all([deps.store.listAnswers({ project: view.project, number: ticket.id.number }), meetingSourcesOf(deps.store, view.project)]).then(
+      ([answers, meetingSources]) => {
+        entry.result = { status: 'read', answers: newestByQuestion(answers), meetingSources };
         if (read === entry) deps.redraw();
       },
       (error: unknown) => {
@@ -139,7 +156,7 @@ export function createQuestionsPanel(deps: QuestionsPanelDeps): QuestionsPanel {
     const body: Node[] = [];
     if (result.status === 'reading') body.push(loadingLine(READING_THE_ANSWER));
     else if (result.status === 'failed') body.push(el('p', 'm0', [unreadAnswer(result.message)]));
-    else if (answer !== null && !changing) body.push(el('p', 'm0', [`“${answer.text}” `, el('span', 'muted', [whoseWords(answer, view.members)])]));
+    else if (answer !== null && !changing) body.push(el('p', 'm0', [`“${answer.text}” `, el('span', 'muted', [whoseWords(answer, view.members, result.meetingSources)])]));
     if (changing) {
       if (document.activeElement !== field) field.value = view.memory.listed.changing?.text ?? '';
       field.disabled = saving;

@@ -213,7 +213,10 @@ export interface AnswerComment extends MarkedHeader {
   question: QuestionCode;
   /** The plain member comment it was turned from; null when typed. */
   from: string | null;
-  /** Whose answer it is, the `answer-from` line: empty for the whole room or not said; left out when not recorded. */
+  /**
+   * Whose answer it is, the `answer-from` line: empty for the whole room or not said (an older answer's empty line).
+   * Left out on a meeting answer of the whole room, and on any other answer when not recorded (docs/store-layout.md).
+   */
   answerFrom?: Login[];
   text: string;
 }
@@ -277,7 +280,7 @@ export interface RawComment {
 
 /**
  * Whose answer it is sits on the `answer-from` line, the one line after an answer's header (docs/store-layout.md,
- * "Lines after the header"), left out when not recorded. As a header line it would make a Grillo from before it
+ * "Lines after the header"), left out for a meeting answer of the whole room or when not recorded. As a header line it would make a Grillo from before it
  * refuse the answer and show its ticket as damaged.
  */
 const ANSWER_FROM_LINE = 'answer-from';

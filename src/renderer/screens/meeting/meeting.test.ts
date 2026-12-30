@@ -3208,6 +3208,38 @@ describe('meeting screen: what is left', () => {
     expect(text(answered().querySelector('p'))).toBe(`“The patient and the clinic.” from ${BEN}`);
   });
 
+  it.each([
+    ['the sources are read', null, ['from the whole room', 'recorded by Ada Example', 'from the whole room']],
+    // A refused read still shows every answer, each with only what is known for certain: who recorded it.
+    ['reading the sources is refused', new Error('HTTP 403: Resource not accessible by integration'), ['recorded by Ada Example', 'recorded by Ada Example', 'from the whole room']],
+  ])("says whose each answer is: the members named, the whole room for a meeting answer with no answer-from line, who recorded any other answer with none, when %s", async (_when, refusal, [roomWords, ownTimeWords, emptyLineWords]) => {
+    const { store, held, startMeeting } = await app();
+    const ticket = await ticketWith(store, 'Sample ticket 7', { questions: ['Sample one?', 'Sample two?', 'Sample three?', 'Sample four?', 'Sample five?'] });
+    const [named, room, ownTime, emptyLine, now] = [1, 2, 3, 4, 5].map((at) => `Q${ticket.id.number}.${at}`);
+    const when = '2026-10-24T09:20:00.000Z';
+    const meeting = await store.createSource(PROJECT, { kind: 'meeting', who: `${HOST}, ${BEN}`, when, where: '.grillo/sessions/2026-10-24-091500.md', text: 'Sample talk.' });
+    const own = await store.createSource(PROJECT, { kind: 'own-time-answer', who: 'Ben Example, developer', when, where: 'Sample place', text: 'Sample words.' });
+    const answer = (question: string, text: string, sources: string[], answerFrom?: string[]) =>
+      store.createAnswer(ticket.id, { question, text, fromComment: null, sources, via: null, ...(answerFrom === undefined ? {} : { answerFrom }) });
+    await answer(named, 'Named.', [meeting.code], [BEN]);
+    await answer(room, 'Room.', [meeting.code]);
+    // An answer of the whole room no longer carries the line, but one written before still may carry it empty.
+    await answer(emptyLine, 'Empty line.', [], []);
+    await answer(ownTime, 'Own time.', [own.code]);
+    const { id, pty } = await startMeeting();
+    // Refused only once the meeting runs: starting it reads the sources too.
+    if (refusal !== null) vi.spyOn(store, 'listSources').mockRejectedValue(refusal);
+    held.push({ ticket: ticket.id.number, agentId: id, heldAt: 1, question: { at: 5, of: 5, code: now, options: [] } });
+    const whose = async () => {
+      for (const fold of questionsCard().querySelectorAll<HTMLDetailsElement>('.rows details')) fold.open = true;
+      await settle();
+      return [...questionsCard().querySelectorAll('.rows details p')].map(text);
+    };
+    await talkThenWait(pty);
+
+    expect(await whose()).toEqual([`“Named.” from ${BEN}`, `“Room.” ${roomWords}`, `“Own time.” ${ownTimeWords}`, `“Empty line.” ${emptyLineWords}`]);
+  });
+
   it('Up next lists the tickets the agent would pick, lowest first, without the ones this meeting left; its "Switch to this ticket" opens the list with that ticket picked', async () => {
     const { store, held, left, startMeeting } = await app();
     const [one, five] = await store.listTickets(PROJECT, { state: 'open' });

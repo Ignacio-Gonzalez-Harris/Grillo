@@ -117,7 +117,10 @@ export interface NewAnswer extends CommentInput {
   text: string;
   /** The plain member comment this answer was turned from (PRD section 4.4 item 5); null when typed. */
   fromComment: string | null;
-  /** Whose answer it is: the members named, or empty for the whole room or not said. Left out, it is not recorded. */
+  /**
+   * Whose answer it is: the members named, or empty for the whole room or not said. Left out, no line is written: the
+   * whole room on a meeting answer, otherwise not recorded (docs/store-layout.md).
+   */
   answerFrom?: Login[];
 }
 

@@ -394,9 +394,12 @@ header lines (see [Header lines](#header-lines)), then the text:
 - `from:` on an answer turned from a plain member comment, that comment's id; empty otherwise.
 - `answer-from` (a line after the header, see [Lines after the header](#lines-after-the-header)): whose answer it
   is, apart from `who:`, who recorded it. The logins of the members whose answer it is, separated by `, `, each once
-  (`[//]: # (grillo:answer-from: ben-example, cy-example)`); empty for the whole room or not said
-  (`[//]: # (grillo:answer-from:)`). The line is left out when whose answer it is was not recorded, as on every answer
-  written before it, and it never names the plain comment: that stays `from:`. The format is final.
+  (`[//]: # (grillo:answer-from: ben-example, cy-example)`). The meeting agent leaves the line out for an answer of
+  the whole room, so a Grillo released before the line never shows it as part of the answer: on an answer that cites
+  a meeting source, no line means the whole room. On any other answer, no line means whose answer it was is not
+  recorded, as on every answer written before the line. An empty line (`[//]: # (grillo:answer-from:)`), which
+  answers written before issue #489 (a whole-room answer leaves the line out) may carry, still reads as the whole
+  room or not said. The line never names the plain comment: that stays `from:`. The format is final.
 - `session:` the session file the segment was cut from (`.grillo/sessions/2026-10-24-091500.md`); empty when
   the discussion was typed.
 - `gist:` the one line the map's settled list shows for this ticket.
