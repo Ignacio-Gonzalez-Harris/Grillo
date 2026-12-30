@@ -123,6 +123,20 @@ describe('the grillo-prd skill', () => {
     expect(named.filter((name) => !headings.has(name))).toEqual([]);
   });
 
+  it("scores every saved version in this same agent by following grillo-score's steps, never by starting its locked command", async () => {
+    const skill = await read('SKILL.md');
+    const saving = sectionOf(skill, 'Saving a version');
+    const scorer = unixLines(await readFile(join(SKILLS_ROOT, 'grillo-score', 'SKILL.md'), 'utf8'));
+
+    expect(saving).toContain('in this same agent');
+    expect(saving).toContain('Read `.claude/skills/grillo-score/SKILL.md` and carry out its "Scoring a version" steps');
+    expect(sectionOf(scorer, 'Scoring a version')).not.toBe('');
+    expect(saving).not.toContain('`/grillo-score`');
+    // The rules that limit what a run writes and commits allow the score file the scoring steps write.
+    expect(sectionOf(skill, 'Ground rules')).toContain('`v<n>.score.json`');
+    expect(sectionOf(skill, 'Guardrails')).toContain('`.grillo/prd/v<n>.score.json`');
+  });
+
   it('carries the renamed-section rule in its section check and the catalogue, for the message the structure editor sends', async () => {
     const skill = await read('SKILL.md');
     const sectionCheck = /^## The section check\n([\s\S]*?)^## /m.exec(skill)?.[1] ?? '';
