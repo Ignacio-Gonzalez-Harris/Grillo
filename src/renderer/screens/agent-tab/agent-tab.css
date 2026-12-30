@@ -3,9 +3,12 @@
  * screen's `.split`, the generic agent tab's full-width terminal). Every value comes from theme/tokens.css.
  */
 
-/* The window fits the app's height while an agent tab is open, so the terminal takes the height that is left. */
+/*
+ * The window fits the app's height while an agent tab is open, so the terminal takes the height that is left. The
+ * document never scrolls then: the window body is the page's own scroll box, the one way to reach what does not fit.
+ */
 .shell:has(.agent-tab) { height: 100vh; }
-.window-body:has(> .screen > .agent-tab) { align-content: stretch; }
+.window-body:has(> .screen > .agent-tab) { align-content: stretch; overflow: auto; }
 .screen:has(> .agent-tab) { display: flex; min-height: 0; }
 /*
  * One grid whose every area but the body may be empty: a track with nothing in it takes no room, and the room between

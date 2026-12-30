@@ -480,6 +480,23 @@ describe('app shell', () => {
     expect(overflow('main.window-body')).toBe('visible');
     expect(prdPageStyles).not.toMatch(/\.window(-body)?\b[^{]*\{[^}]*overflow/);
   });
+
+  it("keeps the window body's own scroll box on an agent's page, which fits the window's height and never scrolls the document", () => {
+    useRealStylesheets();
+    const agentPageStyles = document.createElement('style');
+    agentPageStyles.textContent = readFileSync(resolve(__dirname, '../screens/agent-tab/agent-tab.css'), 'utf8');
+    document.head.append(agentPageStyles);
+    const agentPage = screen('agent-page', 'Made-up agent');
+    agentPage.mount.mockImplementation((el) => {
+      const tab = document.createElement('div');
+      tab.className = 'agent-tab';
+      el.append(tab);
+    });
+    const root = start(registry(agentPage), fakeGrillo().grillo);
+    shell?.navigate('agent-page');
+
+    expect(getComputedStyle(root.querySelector('main.window-body') as HTMLElement).overflow).toBe('auto');
+  });
 });
 
 describe('app shell: a save that became a pull request', () => {
