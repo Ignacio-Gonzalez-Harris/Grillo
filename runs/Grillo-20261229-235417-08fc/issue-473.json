@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261229-235417-08fc",
+  "issue": 473,
+  "title": "A speech model update downloading at start blocks Record until all of it has arrived",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-29T23:54:18Z",
+  "finished_at": "2026-12-30T00:08:29Z",
+  "outcome": "merged",
+  "pr": 503,
+  "summary": "A speech model update at start downloads in the background while the model already on the laptop keeps working, so Record no longer waits; the new file replaces the old only after it fully arrived and its checksum matches, or waits as .ready for the next start.",
+  "agents": [
+    {
+      "name": "dev-473",
+      "model": "opus",
+      "tokens_total": 133370,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-473-r1",
+      "model": "opus",
+      "tokens_total": 119948,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 507,
+    "review_seconds": 293,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}

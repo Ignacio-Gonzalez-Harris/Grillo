@@ -1,0 +1,26 @@
+{
+  "run_id": "Grillo-20261229-235417-08fc",
+  "issue": 473,
+  "title": "A speech model update downloading at start blocks Record until all of it has arrived",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 503,
+  "merged_at": "2026-12-30T00:08:22Z",
+  "merge_commit": "a6b4803ef0217fdfb9881c8bdcc523f4f16ae929",
+  "seam": "src/main/features/transcription/",
+  "story": "When Grillo starts with Updates set to Auto and a newer speech model is published, the update now downloads in the background while the model already on the laptop keeps working, so getting ready to record no longer waits for the whole download. The new file replaces the old one only after it has fully arrived and its checksum matches. If Windows will not let Grillo replace the old file, the new one waits beside it and is swapped in at the next start. Before this change, Record was blocked until the whole update had arrived.",
+  "checks": [
+    {
+      "key": "transcription/update-does-not-block-record",
+      "criterion": "While a speech model update downloads, Record is ready at once with the model already on the laptop.",
+      "steps": "1. Start Grillo with a made-up user-data folder that already holds a working speech model and its manifest, with Updates set to Auto and a made-up newer model published that downloads slowly. 2. Right after start, open a meeting's Get ready step.",
+      "expected": "The speech-to-text line shows ready at once. The old model file stays in place, and ggml-base.en.bin.part grows beside it in the models folder."
+    },
+    {
+      "key": "transcription/update-swap-at-next-start",
+      "criterion": "An update whose swap was refused waits as <model>.ready and is swapped in at the next start, before the model is used.",
+      "steps": "1. In a made-up user-data folder's models folder, place ggml-base.en.bin.ready and ggml-base.en.json.ready, describing a made-up model whose size matches the .ready file. 2. Start Grillo.",
+      "expected": "Before any recording, ggml-base.en.bin has the .ready file's bytes, ggml-base.en.json names the new model, and both .ready files are gone."
+    }
+  ],
+  "no_qa_reason": null
+}
