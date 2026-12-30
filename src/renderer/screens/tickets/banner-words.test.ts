@@ -103,6 +103,16 @@ describe('the words of the last sorting', () => {
     expect(joinedSince({ ...sorting, members: [] }, [ME, BEN]).map(({ login }) => login)).toEqual([ME.login, BEN.login]);
   });
 
+  it('count a member the sorting listed as invited once they joined after it, with a subject; not one who joined before it, nor one with no subject', () => {
+    const sorting = { ...SORTED, members: [ME.login, BEN.login, CARLA.login, 'dan-example'] };
+    const joinedAfter = { ...BEN, invitedAt: '2026-10-20T09:00:00.000Z', joinedAt: '2026-10-22T11:00:01.000Z' };
+    const joinedBefore = { ...CARLA, invitedAt: '2026-10-20T09:00:00.000Z', joinedAt: '2026-10-22T10:59:59.000Z' };
+    const noSubject = { ...sampleMember('dan-example', 'Dan Example', []), joinedAt: '2026-10-23T09:00:00.000Z' };
+    const unreadableDay = { ...ME, joinedAt: 'not a day' };
+
+    expect(joinedSince(sorting, [unreadableDay, joinedAfter, joinedBefore, noSubject]).map(({ login }) => login)).toEqual([BEN.login]);
+  });
+
   it('say how many joined since, in the singular for one, and that subjects set by hand are kept', () => {
     expect(sortAgainWords(1)).toEqual({
       lead: '1 person joined since the tickets were last sorted.',

@@ -60,27 +60,30 @@ function loginsHolding(tickets: readonly Ticket[]): Login[] {
 /** A person as the Tickets filter "Who" names them: "me" for the person looking. */
 const whoValue = (login: Login, member: Member): string => (sameLogin(login, member.login) ? WHO_ME : login);
 
+/** The Tickets filter that keeps open tickets only: the bar counts a settled ticket under Settled alone. */
+const OPEN_ONLY = '1';
+
 /**
  * The filters the Tickets page is opened with for a part of the bar (the filter values of the Tickets page), as `member`
- * sees it.
+ * sees it. Every part but Settled counts open tickets only, so its filter keeps open tickets only.
  */
 export function partFilter(kind: PartKind, standing: Standing, member: Member): ScreenParams {
   switch (kind) {
     case 'settled':
       return { settled: '1' };
     case 'with':
-      return { who: loginsHolding(standing.parts.with).map((login) => whoValue(login, member)).join(',') };
+      return { who: loginsHolding(standing.parts.with).map((login) => whoValue(login, member)).join(','), open: OPEN_ONLY };
     case 'free':
-      return { who: WHO_NOBODY };
+      return { who: WHO_NOBODY, open: OPEN_ONLY };
     case 'waiting':
       // Waiting alone would also keep a waiting ticket somebody holds, which the bar counts as with someone.
-      return { who: WHO_NOBODY, waiting: '1' };
+      return { who: WHO_NOBODY, waiting: '1', open: OPEN_ONLY };
   }
 }
 
-/** The filter of the tickets one person has. */
+/** The filter of the open tickets one person has, as "Who has what" counts them. */
 export function personFilter(login: Login, member: Member): ScreenParams {
-  return { who: whoValue(login, member) };
+  return { who: whoValue(login, member), open: OPEN_ONLY };
 }
 
 /** One line of Settled: the ticket it settled and when. */

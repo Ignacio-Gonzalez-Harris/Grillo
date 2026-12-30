@@ -25,7 +25,8 @@
  *
  * A merge or close from here involves no agent, so a `mapDone` result starts the PRD writer (the map-done rule). The
  * screen reads the store afresh whenever an agent goes quiet, since agents answer, tag and close tickets as they work,
- * and every few seconds while the sorting agent works, so the list fills in as it goes.
+ * and every 30 seconds while the sorting agent works, so the list fills in as it goes. Every button the page draws again
+ * carries a key made of its ticket and its action, so a redraw puts the keyboard focus back on the button it was on.
  */
 import './tickets.css';
 import type { Store } from '../../../main/store/store';
@@ -74,6 +75,7 @@ import { subjectChoices, subjectsPicker, type SubjectChoice } from './subjects';
 import { NEED_CHOICES, ticketForm, type TicketForm } from './ticket-form';
 import { addFromForm, formProblem, phoneLink, saveFromForm, setSubjects, ticksOf } from './ticket-form-data';
 import { FIRST_FILTER_PLACE } from './filter-bar';
+import { markActions } from './place';
 import { changesNothing, CLOSED_PROJECT, lockAll, lockControl, NEEDS_CONNECTION, reasonLine } from './locks';
 import { buildingCard, firstReadFailed, laterReadFailed, loadingFrame, nothingMineCard } from './page-states';
 import { filtersFrom, isFiltered, NO_FILTERS, opensSettled } from './ticket-filters';
@@ -201,8 +203,13 @@ const NOT_SORTED_YET = 'They are not sorted by subject yet.';
 const SORTING_RUNS = 'Sorting by subject is running.';
 /** The People page, where a member names their subjects. */
 const PEOPLE_SCREEN = 'people';
-/** How often the list is read again while the sorting agent works (the issue's decision: every five seconds). */
-export const SORTING_READ_EVERY_MS = 5000;
+/**
+ * How often the list is read again while the sorting agent works: every 30 seconds, so a read of 80 tickets (about 100
+ * GitHub calls) stays far under GitHub's per-minute limit and the list still fills in visibly (issue #480's decision).
+ */
+export const SORTING_READ_EVERY_MS = 30_000;
+/** The owner in the key of a button that belongs to no ticket: the title row's, a banner's, a strip's. */
+const PAGE_OWNER = 'page';
 /** The reason line under the title row's buttons, which the greyed banner and form buttons name too. */
 const ADD_REASON_ID = 'tk-add-reason';
 /** The reason line under the open ticket's buttons. */
@@ -440,12 +447,13 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
   }
 
   /**
-   * Reads the list every few seconds while the sorting agent works or the first tickets are being written, so the list
+   * Reads the list every 30 seconds while the sorting agent works or the first tickets are being written, so the list
    * fills in as they go, or while a run's end waits for its read.
    */
   function keepReading(): void {
     const writing = builder()?.waiting === false;
-    const wanted = sorting.working || writing || awaitsRead(sortEnd) || (pickup !== null && awaitsRead(pickup.end));    if (wanted && poll === null && !disposed) poll = setInterval(readOnTick, SORTING_READ_EVERY_MS);
+    const wanted = sorting.working || writing || awaitsRead(sortEnd) || (pickup !== null && awaitsRead(pickup.end));
+    if (wanted && poll === null && !disposed) poll = setInterval(readOnTick, SORTING_READ_EVERY_MS);
     if (!wanted && poll !== null) {
       clearInterval(poll);
       poll = null;
@@ -1274,6 +1282,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     const region = el('div', 'card stack tk-card', parts);
     region.setAttribute('role', 'region');
     region.setAttribute('aria-label', ticket.title);
+    markActions(region, String(ticket.id.number));
     return region;
   }
 
@@ -1581,7 +1590,11 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     if (disposed) return;
     changeOpener = null;
     const refocus = keepFocusOnKeptField();
-    keepPlace(root, () => root.replaceChildren(...titleRow(), ...drawPhase(phase)));
+    keepPlace(root, () => {
+      root.replaceChildren(...titleRow(), ...drawPhase(phase));
+      // The open ticket's buttons carry its number already; every other button belongs to the page.
+      markActions(root, PAGE_OWNER);
+    });
     refocus();
     tellOpenTicket();
   }

@@ -30,11 +30,13 @@ export interface TicketFilters {
   who: readonly string[];
   needs: readonly TicketKind[];
   waiting: boolean;
+  /** Only open tickets: what the Map counts when it opens the page for a part of its bar or a person. */
+  open: boolean;
   /** The part of the summary line pressed: only the tickets it counts. */
   part: SummaryPart | null;
 }
 
-export const NO_FILTERS: TicketFilters = { subjects: [], who: [], needs: [], waiting: false, part: null };
+export const NO_FILTERS: TicketFilters = { subjects: [], who: [], needs: [], waiting: false, open: false, part: null };
 
 /** What a ticket can need, in the order and the words of the "Needs" menu. */
 export const NEED_CHOICES: ReadonlyArray<readonly [TicketKind, string]> = [
@@ -53,8 +55,8 @@ function listOf(value: string | undefined): string[] {
 
 /**
  * The filters the page is opened with (the issue's decision): `who` ('me', a login, or 'nobody'), `subject` (names
- * separated by commas), `needs` (ticket kinds separated by commas) and `waiting` ('1'). A value it does not know is
- * left out. `settled` unfolds a group, which is no filter.
+ * separated by commas), `needs` (ticket kinds separated by commas), `waiting` ('1') and `open` ('1': open tickets
+ * only). A value it does not know is left out. `settled` unfolds a group, which is no filter.
  */
 export function filtersFrom(params: ScreenParams): TicketFilters {
   return {
@@ -63,6 +65,7 @@ export function filtersFrom(params: ScreenParams): TicketFilters {
     who: [...new Set(listOf(params['who']).map((who) => who.toLowerCase()))],
     needs: listOf(params['needs']).filter(isKind),
     waiting: params['waiting'] === '1',
+    open: params['open'] === '1',
     part: null,
   };
 }
@@ -70,8 +73,8 @@ export function filtersFrom(params: ScreenParams): TicketFilters {
 /** Whether `settled=1` asks for the Settled group unfolded. */
 export const opensSettled = (params: ScreenParams): boolean => params['settled'] === '1';
 
-export function isFiltered({ subjects, who, needs, waiting, part }: TicketFilters): boolean {
-  return subjects.length > 0 || who.length > 0 || needs.length > 0 || waiting || part !== null;
+export function isFiltered({ subjects, who, needs, waiting, open, part }: TicketFilters): boolean {
+  return subjects.length > 0 || who.length > 0 || needs.length > 0 || waiting || open || part !== null;
 }
 
 /** The list with `value` added, or taken out when it was in it. */
@@ -95,12 +98,13 @@ function heldBy(ticket: Ticket, who: string, facts: ListFacts): boolean {
 export const isWaiting = (ticket: Ticket, tickets: readonly Ticket[]): boolean => ticket.state === 'open' && openBlockersOf(ticket, tickets).length > 0;
 
 function passes(ticket: Ticket, filters: TicketFilters, facts: ListFacts): boolean {
-  const { subjects, who, needs, waiting } = filters;
+  const { subjects, who, needs, waiting, open } = filters;
   return (
     (subjects.length === 0 || subjects.some((subject) => onSubject(ticket, subject))) &&
     (who.length === 0 || who.some((person) => heldBy(ticket, person, facts))) &&
     (needs.length === 0 || needs.includes(ticket.kind)) &&
-    (!waiting || isWaiting(ticket, facts.tickets))
+    (!waiting || isWaiting(ticket, facts.tickets)) &&
+    (!open || ticket.state === 'open')
   );
 }
 
@@ -114,9 +118,12 @@ export function narrowGroups(groups: TicketGroups, filters: TicketFilters, facts
   return narrowed;
 }
 
-/** "Showing 11 of 80 tickets": the tickets in scope shown, of every ticket in scope, as the summary line counts them. */
-export function showingWords(shown: TicketGroups, all: TicketGroups): string {
-  return `Showing ${inScopeCount(shown)} of ${inScopeCount(all)} tickets`;
+/**
+ * "Showing 11 of 80 tickets": the tickets in scope shown, of every ticket in scope, as the summary line counts them;
+ * ", open ones only" when the page was opened for open tickets only.
+ */
+export function showingWords(shown: TicketGroups, all: TicketGroups, { open }: TicketFilters): string {
+  return `Showing ${inScopeCount(shown)} of ${inScopeCount(all)} tickets${open ? ', open ones only' : ''}`;
 }
 
 /** A menu chip's words: "Subject" alone, or "Subject: legal, privacy" with the values chosen. */
