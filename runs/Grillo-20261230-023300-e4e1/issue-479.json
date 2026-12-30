@@ -1,0 +1,53 @@
+{
+  "run_id": "Grillo-20261230-023300-e4e1",
+  "issue": 479,
+  "title": "Map bookkeeping: a damaged map makes a close look failed, and a mention under Out of scope reads as a close",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-30T02:33:00Z",
+  "finished_at": "2026-12-30T02:49:22Z",
+  "outcome": "merged",
+  "pr": 509,
+  "summary": "Closing a ticket with a decision, recording a decision or changing its summary checks the map first and refuses on a damaged map before writing anything; under Out of scope only (#N) or a leading #N closes a ticket, so a mere mention no longer hides a settled ticket.",
+  "agents": [
+    {
+      "name": "dev-479",
+      "model": "opus",
+      "tokens_total": 175584,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-479-r1",
+      "model": "opus",
+      "tokens_total": 139586,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 714,
+    "review_seconds": 321,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/map/fog-actions.ts Bring back",
+      "what": "Bring back on an Out of scope line that only mentions a settled ticket still finds it by the mention rule, reopens the settled ticket, and leaves the line stuck under Out of scope.",
+      "why": "A settled ticket is reopened by mistake and the line cannot be removed.",
+      "owner": "unowned — next harvest (fits the open story on Map fog actions)"
+    },
+    {
+      "severity": "medium",
+      "area": "src/main/store/github/issues/index.ts reopenTicket",
+      "what": "reopenTicket reopens the issue on GitHub before parsing the map, so with a damaged map Reopen or Bring back shows a failure while the ticket is in fact open.",
+      "why": "The member is told an action failed that half happened.",
+      "owner": "unowned — next harvest"
+    }
+  ]
+}
