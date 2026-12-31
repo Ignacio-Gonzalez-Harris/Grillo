@@ -15,8 +15,9 @@
  * it is started again. An interview agent's "⋯" menu also opens the answering form.
  *
  * Everything goes through the agent chat protocol's channels (`agent-chat:*`) with the tab's id, which the chat
- * agent shares. While the agent hears a recorded meeting, what was heard for the question takes the place of the
- * message box, with "Record this answer" (issue #352, `heard-area.ts`); "Or type the answer" brings the box back.
+ * agent shares. While an interview agent hears a recorded meeting, what was heard for the question takes the place of
+ * the message box, with "Record this answer" (issue #352, `heard-area.ts`); "Or type the answer" brings the box back.
+ * Any other agent keeps its box, and what it heard goes in front of the member's next message (issues #491, #540).
  */
 import './chat-view.css';
 import {
@@ -487,6 +488,8 @@ function mountChatView(
     agentId: agent.id,
     grillo,
     controller: meeting,
+    // Only an interview agent records answers; any other agent keeps its box (issue #540).
+    interview: agent.kind === 'grilling',
     keys: root,
     box: input,
     available: () => boxBlocked() === undefined,

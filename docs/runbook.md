@@ -1103,8 +1103,8 @@ Each agent has its own page: click its name on its chip in the agents row (see A
   logs a warning naming the variable. The choice applies to every agent tab until Grillo restarts.
 - **Messages from the screens are one chat message each.** The meeting's `record:` and `typed answer:`, own-time's
   "use it" and Done, and the meeting's control lines (`session:`, `mode:`, `present:`, `skip`, `jump`) each reach a chat agent as one
-  message. While the agent hears the meeting, what was heard for the question takes the place of the chat view's
-  message box until "Record this answer"; see Chat view, Hears the meeting, below.
+  message. While an interview agent hears the meeting, what was heard for the question takes the place of the chat
+  view's message box until "Record this answer"; any other agent keeps its box. See Chat view, Hears the meeting, below.
 - **Claude Code must be installed and on PATH.** Each agent is your own `claude`, started in the project folder
   (a terminal agent with no extra flags). Without it, starting an agent fails with "Claude Code was not found:
   there is no `claude` command on PATH".
@@ -1451,8 +1451,9 @@ label is in English.
   start-up line, then one JSON line per event, as Claude Code printed it) as plain text, read-only: a chat agent has
   no terminal to type into. **Copy log** puts the whole log on the clipboard; **Close** hides it and gives focus back
   to "⋯". Only the newest 2000 lines are kept, on screen as in memory.
-- **Hears the meeting** (issue #352, prototype state meeting): while an agent hears a recorded meeting (only once
-  the host ticked consent), **Heard so far for this question** takes the place of the message box: each line the
+- **Hears the meeting** (issue #352, prototype state meeting): while an interview agent (the Meeting page's agents
+  included) hears a recorded meeting (only once the host ticked consent), **Heard so far for this question** takes
+  the place of the message box: each line the
   session holds for this agent with the time it was heard, how long the talk is and how many lines ("0:42 of
   conversation · 6 lines"), or "Nothing has been written down for this question yet." Each line is a field: correct a
   wrongly heard word there, and keep typing as new words arrive (the line keeps the keyboard); the correction is saved
@@ -1468,10 +1469,11 @@ label is in English.
   and new words start a fresh one. Once the agent says that answer was "not recorded", the question is still at hand
   and Record this answer sends that answer's lines again before the ones heard since: once a new line is held, the
   list shows all of them, each one correctable, the same lines Record sends. **Or type the answer** brings the message box back, with the keyboard in it, and
-  keeps the heard lines held; **Back to what was heard**, under the box, shows them again. On an interview agent
-  Send then sends only what you wrote, and words heard are never sent as an answer without a press of Record this
-  answer. On any other agent Send sends the held lines in front of what you wrote, as one message (see The live
-  session), and they are then no longer held. Turning "Hears the
+  keeps the heard lines held; **Back to what was heard**, under the box, shows them again. Send then sends only what
+  you wrote, and words heard are never sent as an answer without a press of Record this answer. Any other agent
+  (research, prototype, task, support, generic; issue #540) never shows Heard so far or Record this answer, and
+  Ctrl+Enter records nothing there: it keeps its message box, and Send sends the held lines in front of what you
+  wrote, as one message (see The live session), and they are then no longer held. Turning "Hears the
   meeting" off keeps the held lines; ending the meeting drops them (they stay in the transcript).
 
 ### Agent chat protocol (release 2)
