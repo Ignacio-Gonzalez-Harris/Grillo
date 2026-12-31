@@ -79,6 +79,22 @@ export const HEARD_IN_THE_MEETING = 'Heard in the meeting:';
  * The store calls a session makes. `getTicket` tells, as a meeting ends, which tickets it held are finished; without
  * it none can be told, and every ticket held is left out of how the meeting ended.
  */
+/**
+ * How a jump meets a numbered list on the agent's screen. The host's own jump is refused at once (issue #438);
+ * one Grillo sends itself, such as a restarted agent going back to its ticket, waits `whenListGoes` (issue #543).
+ */
+export interface JumpOptions {
+  whenListGoes?: boolean;
+}
+
+/** Whether a jump's options, sent over IPC, are none, or an object whose `whenListGoes` is absent or true or false. */
+function isJumpOptions(options: unknown): options is JumpOptions | undefined {
+  if (options === undefined) return true;
+  if (typeof options !== 'object' || options === null || Array.isArray(options)) return false;
+  const { whenListGoes } = options as JumpOptions;
+  return whenListGoes === undefined || typeof whenListGoes === 'boolean';
+}
+
 export type SessionStore = Pick<Store, 'currentMember' | 'createSession' | 'updateSession'> & Partial<Pick<Store, 'getTicket'>>;
 
 export interface SessionHostDeps {
@@ -221,8 +237,11 @@ export interface SessionHost {
   typePresent(agentId: AgentId, logins: string[]): Promise<void>;
   /** Skips the question at hand; its held lines are dropped (they stay in the transcript). */
   skip(agentId: AgentId): Promise<void>;
-  /** Switches to another ticket; the held lines of the question at hand are dropped (they stay in the transcript). */
-  jump(agentId: AgentId, ticket: number): Promise<void>;
+  /**
+   * Switches to another ticket; the held lines of the question at hand are dropped (they stay in the transcript).
+   * Refused while a numbered list is on the agent's screen, unless `whenListGoes`: then it waits until the list goes.
+   */
+  jump(agentId: AgentId, ticket: number, options?: JumpOptions): Promise<void>;
   /** The running session, or null when there is none. */
   state(): SessionState | null;
   /**
@@ -771,6 +790,15 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     });
   }
 
+  /** A jump Grillo sends itself: once no numbered list is on the screen, the question at hand is over, then the control line. */
+  function leaveQuestionWhenListGoes(box: AgentBox, controlLine: string): Promise<void> {
+    return deliver(box, async (held) => {
+      await untilNoList(box);
+      dropQuestion(box);
+      await typeControlLine(box, controlLine, held);
+    });
+  }
+
   /** Tells the agent the session file once; the promise settles once the line is typed. */
   function sendSessionLine(box: AgentBox, current: RunningSession): Promise<void> {
     if (box.toldSession === current.file) return Promise.resolve();
@@ -1303,13 +1331,15 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
       return Promise.resolve().then(() => leaveQuestion(knownBox(agentId), SKIP));
     },
 
-    jump(agentId, ticket) {
+    jump(agentId, ticket, options) {
       return Promise.resolve().then(() => {
         const box = knownBox(agentId);
         if (!Number.isInteger(ticket) || ticket < 1) {
           throw new SessionError('invalid', `'${String(ticket)}' is not a ticket number`);
         }
-        return leaveQuestion(box, jumpLine(ticket));
+        if (!isJumpOptions(options)) throw new SessionError('invalid', 'A jump waits for a list to go, or not');
+        const line = jumpLine(ticket);
+        return options?.whenListGoes === true ? leaveQuestionWhenListGoes(box, line) : leaveQuestion(box, line);
       });
     },
 

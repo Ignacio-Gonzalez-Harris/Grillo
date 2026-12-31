@@ -112,7 +112,7 @@ export function meetingAgentPanel({ controller, createView }: MeetingAgentPanelO
         const ticket = controller.takeJump(agent.id);
         if (ticket === null) return;
         try {
-          await session.jump(agent.id, ticket);
+          await session.jump(agent.id, ticket, { whenListGoes: true });
         } catch (error) {
           console.warn('Grillo could not send the restarted meeting agent back to its ticket; it takes the next one.', error);
         }

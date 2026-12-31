@@ -1912,6 +1912,44 @@ describe('grilling session: per-agent channels', () => {
       expect(agents.typed.get('a1')).toEqual(typed);
     });
 
+    it('holds a jump Grillo sends itself (a restarted agent going back) until it has gone, typing and dropping nothing meanwhile; the host\'s own jump is still refused', async () => {
+      const { host, agents } = await heldLineRig();
+      const heardBefore = await host.heardForQuestion('a1');
+      agents.openMenu('a1');
+
+      expect(await refusal(host.jump('a1', 5))).toBe('list-on-screen');
+      expect(await refusal(host.jump('a1', 5, { whenListGoes: false }))).toBe('list-on-screen');
+      let answered = false;
+      const jumping = host.jump('a1', 5, { whenListGoes: true }).then(() => {
+        answered = true;
+      });
+      await settle();
+      expect(answered).toBe(false);
+      expect(agents.typed.get('a1')).toEqual([]);
+      expect(await host.heardForQuestion('a1')).toEqual(heardBefore);
+
+      agents.closeMenu('a1');
+      await done(jumping);
+      expect(agents.typed.get('a1')).toEqual(['jump 5', ENTER]);
+      // The question at hand is over: its held lines went, so the next record sends none of them.
+      expect(await host.heardForQuestion('a1')).toEqual([]);
+    });
+
+    it.each([
+      ['null', null],
+      ['text', 'yes'],
+      ['a list', [true]],
+      ['a switch given as text', { whenListGoes: 'true' }],
+      ['a switch given as a number', { whenListGoes: 1 }],
+    ])('refuses a jump whose way of waiting is %s, and types and drops nothing', async (_case, options) => {
+      const { host, agents } = await heldLineRig();
+      const heardBefore = await host.heardForQuestion('a1');
+
+      expect(await refusal(host.jump('a1', 5, options as unknown as { whenListGoes: boolean }))).toBe('invalid');
+      expect(agents.typed.get('a1')).toEqual([]);
+      expect(await host.heardForQuestion('a1')).toEqual(heardBefore);
+    });
+
     it.each(AUTOMATIC)('waits for it to go before %s is typed, then sends it in order, with no Esc; with none, at once', async (_case, press, typed) => {
       const withMenu = await channelRig('a1');
       withMenu.agents.openMenu('a1');
@@ -2139,6 +2177,28 @@ describe('grilling session: per-agent channels', () => {
     await presence;
 
     expect(pty.written.slice(typedBefore)).toEqual([message, '1', ENTER, `present: ${HOST}`, ENTER]);
+  });
+
+  it('refuses a jump waiting for a permission prompt to go as gone once the agent ends meanwhile, and types nothing', async () => {
+    const setup = await rig();
+    const { runtime, ptys } = terminalRuntime();
+    const host = createSessionHost({ store: setup.store, slices: setup.bus, transcriber: setup.transcriber, agents: runtime });
+    await host.startSession(PROJECT);
+    const agentId = await runtime.startAgent({ kind: 'grilling', folder: '/memory/Grillo', title: 'Grilling', firstMessage: '' });
+    const pty = ptys[0];
+    pty.print('──────\r\n Bash command\r\n   gh issue view 5\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. Yes, and don\'t ask again\r\n   3. No');
+    const typedBefore = pty.written.length;
+
+    const jumping = host.jump(agentId, 5, { whenListGoes: true });
+    const refused = refusal(jumping);
+    await settle();
+    expect(pty.written.slice(typedBefore)).toEqual([]);
+    pty.exit(1);
+    await settle();
+
+    expect(await refused).toBe('unknown-agent');
+    await expect(jumping).rejects.toThrow(`The agent '${agentId}' has gone`);
+    expect(pty.written.slice(typedBefore)).toEqual([]);
   });
 
   it('presses Enter only once a whole long talk has echoed, however slowly, so it is never swallowed', async () => {

@@ -1683,6 +1683,46 @@ describe('meeting screen: a card for every dead moment (issue #333)', () => {
     expect((await grillo.invoke('agents:list', undefined)).filter((agent) => agent.id === againId)).toHaveLength(1);
   });
 
+  it('a restarted agent that draws a numbered list as it is told who is here goes back to its ticket once the member answered the list (issue #543)', async () => {
+    const harness = await app();
+    const { host, held, store, ptys, grillo, startMeeting } = harness;
+    const [one] = await store.listTickets(PROJECT, { state: 'open' });
+    const first = await startMeeting();
+    await harness.recordFromPage();
+    held.push({ ticket: one.id.number, agentId: first.id, heldAt: 1, question: { at: 1, of: 1 } });
+    await talkThenWait(first.pty);
+    first.pty.exit(1);
+    await settle();
+    await openMeetingPage();
+    held.splice(0);
+
+    await click(buttonNamed(momentCard(), RESTART));
+    const again = ptys.at(-1) as FakePty;
+    showPromptAndTakeCommand(again);
+    // Claude Code draws a permission list while Grillo types who is here, before its Enter.
+    for (let step = 0; step < WAITING_AFTER_MS + ENTER_AFTER_QUIET_MS && !typedAfterCommand(again).includes(`present: ${HOST}`); step += 1) {
+      await vi.advanceTimersByTimeAsync(1);
+    }
+    again.print(`${'─'.repeat(40)}\r\n Bash command\r\n   gh issue view ${one.id.number}\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. Yes, and don't ask again\r\n   3. No`);
+    await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS + ENTER_AFTER_QUIET_MS);
+    await settle();
+    const againId = agentTabChips().at(-1)?.dataset['agentId'] ?? '';
+    const toldBeforeAnswer = [`session: ${host.state()?.file}`, ENTER, 'mode: listen', ENTER, `present: ${HOST}`];
+    expect(typedAfterCommand(again)).toEqual(toldBeforeAnswer);
+
+    // The member answers the list; Claude Code draws its input box again.
+    await grillo.invoke('agents:write', { id: againId, text: '1' });
+    again.print(`${'─'.repeat(40)}\r\n❯ `);
+    await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS + ENTER_AFTER_QUIET_MS);
+    await settle();
+
+    expect(typedAfterCommand(again)).toEqual([...toldBeforeAnswer, '1', ENTER, `jump ${one.id.number}`, ENTER]);
+    held.push({ ticket: one.id.number, agentId: againId, heldAt: 2, question: { at: 1, of: 1 } });
+    await talkThenWait(again);
+    expect(visible(answerRow())).toBe(true);
+    expect(text(atHandLine())).toContain('Sample ticket 1');
+  });
+
   it('on the chat runtime, an agent that stops by itself shows the same card; "Restart the agent" sends the new one back to the same ticket, again after a second stop before it took one', async () => {
     const { host, held, store, processes, startMeeting } = await app('chat');
     const [one] = await store.listTickets(PROJECT, { state: 'open' });
