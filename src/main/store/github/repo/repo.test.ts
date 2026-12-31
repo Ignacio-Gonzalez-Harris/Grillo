@@ -938,6 +938,123 @@ describe('GitHub repository backend: saves to a protected main', () => {
     await expect(store.listWaitingSaves(PROJECT)).resolves.toEqual([waiting(2, 'grillo: add source S1')]);
   });
 
+  it('after a restart, names both members a waiting pull request adds when the project and the waiting saves are asked for at the same moment', async () => {
+    const context = await setup();
+    const repository = context.seed(PROJECT, { protected: true });
+    context.github.users.set('mei-example', { login: 'mei-example', name: 'Mei Example', email: null });
+    await context.store.addMember(PROJECT, { login: 'ben-example', role: '', domains: [] });
+    await context.store.addMember(PROJECT, { login: 'mei-example', role: '', domains: [] });
+    const restarted = restart(context);
+
+    const [project, saves] = await Promise.all([restarted.getProject(PROJECT), restarted.listWaitingSaves(PROJECT)]);
+
+    expect(saves).toEqual([{ ...waiting(1, repository.pullRequests[0].title), addsMembers: ['ben-example', 'mei-example'] }]);
+    expect(project.members.map((member) => member.login)).toEqual(['ada-example', 'ben-example', 'mei-example']);
+  });
+
+  it("keeps both laptops' invitations when each adds one to the same waiting pull request, each folder over the same GitHub", async () => {
+    const context = await setup();
+    const repository = context.seed(PROJECT, { protected: true });
+    for (const login of ['mei-example', 'kai-example']) context.github.users.set(login, { login, name: null, email: null });
+    await context.store.addMember(PROJECT, { login: 'ben-example', role: '', domains: [] });
+    const otherRoot = await mkdtemp(join(tmpdir(), 'grillo-repo-'));
+    roots.push(otherRoot);
+    const laptopB = createRepoStore({ gh: context.github.gh, git: context.github.git, settings: createMemorySettings(), folderRoot: otherRoot });
+
+    await laptopB.addMember(PROJECT, { login: 'mei-example', role: '', domains: [] });
+    await context.store.addMember(PROJECT, { login: 'kai-example', role: '', domains: [] });
+
+    const branch = { ...repository, files: repository.branches.get(repository.pullRequests[0].head)! };
+    expect((remoteJson(branch, '.grillo/members.json') as { login: string }[]).map((line) => line.login)).toEqual(['ada-example', 'ben-example', 'mei-example', 'kai-example']);
+    expect(repository.pullRequests).toHaveLength(1);
+    expect(context.github.calls.filter((call) => call.startsWith('git push') && call.includes('refs/heads/grillo/save-')).slice(1)).toEqual([
+      expect.stringMatching(/^git push --force-with-lease=refs\/heads\/grillo\/save-\d+:[0-9a-f]{40} origin HEAD:refs\/heads\/grillo\/save-\d+$/),
+      expect.stringMatching(/^git push --force-with-lease=refs\/heads\/grillo\/save-\d+:[0-9a-f]{40} origin HEAD:refs\/heads\/grillo\/save-\d+$/),
+    ]);
+  });
+
+  it('adds an invitation to a waiting pull request on the next try when another laptop pushed to its branch just before, keeping their change', async () => {
+    const { store, github, seed, notices } = await setup();
+    const repository = seed(PROJECT, { protected: true });
+    github.users.set('mei-example', { login: 'mei-example', name: 'Mei Example', email: null });
+    await store.addMember(PROJECT, { login: 'ben-example', role: '', domains: [] });
+    const { head } = repository.pullRequests[0];
+    let pushes = 0;
+    github.onEveryBranchPush((branch) => {
+      if (++pushes === 1) repository.branches.get(branch)!.set('.grillo/sources/S1.md', 'Pushed from another laptop\n');
+    });
+
+    await store.addMember(PROJECT, { login: 'mei-example', role: '', domains: [] });
+
+    expect(pushes).toBe(2);
+    expect(repository.branches.get(head)?.get('.grillo/sources/S1.md')).toBe('Pushed from another laptop\n');
+    expect((remoteJson({ ...repository, files: repository.branches.get(head)! }, '.grillo/members.json') as { login: string }[]).map((line) => line.login)).toEqual([
+      'ada-example',
+      'ben-example',
+      'mei-example',
+    ]);
+    expect(notices.map((notice) => notice.url)).toEqual([1, 1].map((number) => `https://github.com/${PROJECT}/pull/${number}`));
+  });
+
+  it('refuses an invitation that joins a waiting pull request whose branch is gone from GitHub, and never makes the branch again', async () => {
+    const { store, github, seed, folder } = await setup();
+    const repository = seed(PROJECT, { protected: true });
+    github.users.set('mei-example', { login: 'mei-example', name: 'Mei Example', email: null });
+    await store.addMember(PROJECT, { login: 'ben-example', role: '', domains: [] });
+    const { head } = repository.pullRequests[0];
+    repository.branches.delete(head);
+
+    expect(await refusal(store.addMember(PROJECT, { login: 'mei-example', role: '', domains: [] }))).toMatchObject({
+      kind: 'backend',
+      message: `git fetch failed in ${folder()}: fatal: couldn't find remote ref refs/heads/${head}`,
+    });
+    expect(repository.branches.has(head)).toBe(false);
+    expect(repository.pullRequests).toHaveLength(1);
+  });
+
+  it('refuses an invitation that joins a waiting pull request as a conflict naming it, when another laptop pushed to its branch before each of the three tries', async () => {
+    const { store, github, seed, folder } = await setup();
+    const repository = seed(PROJECT, { protected: true });
+    github.users.set('mei-example', { login: 'mei-example', name: 'Mei Example', email: null });
+    await store.addMember(PROJECT, { login: 'ben-example', role: '', domains: [] });
+    const { head } = repository.pullRequests[0];
+    let pushes = 0;
+    github.onEveryBranchPush((branch) => {
+      pushes++;
+      repository.branches.get(branch)!.set('.grillo/sources/S1.md', `Pushed from another laptop, ${pushes}\n`);
+    });
+
+    expect(await refusal(store.addMember(PROJECT, { login: 'mei-example', role: '', domains: [] }))).toMatchObject({
+      kind: 'conflict',
+      message: `Others kept adding to the save waiting in https://github.com/${PROJECT}/pull/1 first; try again`,
+    });
+
+    expect(pushes).toBe(3);
+    expect(repository.branches.get(head)?.get('.grillo/sources/S1.md')).toBe('Pushed from another laptop, 3\n');
+    expect(remoteJson({ ...repository, files: repository.branches.get(head)! }, '.grillo/members.json')).toEqual([
+      { login: 'ada-example', role: 'developer', domains: ['platform'] },
+      expect.objectContaining({ login: 'ben-example' }),
+    ]);
+    expect(repository.pullRequests).toHaveLength(1);
+    expect(readFileSync(join(folder(), '.grillo', 'members.json'), 'utf8')).toBe(repository.files.get('.grillo/members.json'));
+    expect(existsSync(join(folder(), '.grillo', 'sources', 'S1.md'))).toBe(false);
+  });
+
+  it('after a restart, answers no waiting save for a project with none and no save branch, without asking GitHub for any pull request files', async () => {
+    const context = await setup();
+    context.seed();
+    await context.store.createSource(PROJECT, SOURCE);
+    const restarted = restart(context);
+    const before = context.github.calls.length;
+
+    const [, saves] = await Promise.all([restarted.getProject(PROJECT), restarted.listWaitingSaves(PROJECT)]);
+
+    expect(saves).toEqual([]);
+    const asked = context.github.calls.slice(before);
+    expect(asked.filter((call) => call.startsWith('gh pr'))).toEqual([`gh pr list --repo github.com/${PROJECT} --state open --json url,title,headRefName,isCrossRepository --limit 500`]);
+    expect(asked.filter((call) => call.includes('refs/heads/') || call.startsWith('git cat-file'))).toEqual([]);
+  });
+
   it('lists only the open pull requests that hold Grillo saves, with one question that names its host and without opening the project folder', async () => {
     const { store, github, seed } = await setup();
     const repository = seed();

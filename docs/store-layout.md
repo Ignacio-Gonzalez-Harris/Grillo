@@ -669,7 +669,13 @@ While that pull request is open, the save is **waiting**:
   or reads one (an update of a session started a moment ago, a score of a version written a moment ago), the
   waiting save's branch is replaced by one commit holding both changes: one pull request per record, never two
   that conflict. A save that would build on two different waiting saves is refused as a conflict until one of
-  them is merged. A save that touches neither opens a pull request of its own.
+  them is merged. A save that touches neither opens a pull request of its own. Another laptop may have joined the
+  same pull request since, so before the save is worked out the app reads the branch as GitHub has it (as in the
+  read back below, plus its commit with `git rev-parse`) and works the save out again on those files when they
+  differ; the branch is then replaced only with `git push --force-with-lease=refs/heads/<branch>:<that commit>`,
+  never a bare force. A push the lease refuses is taken back out of the folder and tried again from the start, three
+  tries in all, then refused as a conflict that names the pull request. A branch gone from GitHub while its pull
+  request is open refuses the save; it is never made again.
 - **Merged or closed, it stops waiting.** Each time the folder is brought up to date for a read or a save, while any
   of its saves waits, the app asks
   GitHub for the repository's open pull requests (`gh pr list --state open`); a save whose pull request is no
@@ -707,9 +713,11 @@ While that pull request is open, the save is **waiting**:
   joins it is not in the title. For a pull request that one of the app's known waiting saves holds (one this run
   opened, or one read back after a restart once the project was read or saved in this run) and whose changes hold
   the members file, `listWaitingSaves` adds `addsMembers`: the GitHub names whose line is in that pull request's
-  members file and not in `main`'s (the project folder is brought up to date with `main` for it). It is left out
-  for every other pull request, a save made before a restart whose project was not yet read in this run included,
-  and when the files cannot be read; the list of waiting saves never fails for it, and while no such save is known
+  members file and not in `main`'s (the project folder is brought up to date with `main` for it). Until the
+  project's waiting saves have been read back in this run, it waits its turn in the project folder and brings it up
+  to date first, which reads them back, so a call made beside the project's first read after a restart still names
+  them. It is left out for every other pull request, and when the files cannot be read or the project has no folder
+  yet; the list of waiting saves never fails for it, and once they are read back, while no such save is known,
   nothing more is asked.
 
 ## Merging and reopening tickets

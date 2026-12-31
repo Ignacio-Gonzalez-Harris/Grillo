@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { runProcess, type Gh, type ProcessRunner, type RunResult } from '../../gh';
-import { createProjectFolders, PULL_RETRY_PAUSE_MS } from './folder';
+import { createProjectFolders, PULL_RETRY_PAUSE_MS, type FolderReader, type SavePlan } from './folder';
 import type { GithubApi } from './github-api';
 
 const REF = { owner: 'example-org', name: 'demo' };
@@ -149,6 +149,76 @@ describe('Project folder: a save waiting for approval, read back from GitHub wit
       later: 'Later on main\n',
       sources: ['S1.md'],
     });
+  });
+});
+
+describe('Project folder: another laptop adding to the same waiting pull request, with real git', () => {
+  const head = 'grillo/save-1790000000100';
+  const url = `https://github.com/${REF.owner}/${REF.name}/pull/9`;
+  const MEMBERS = '.grillo/members.json';
+  const onePullRequest: Partial<GithubApi> = {
+    waitingPullRequests: async () => [{ project: `${REF.owner}/${REF.name}`, url, title: 'grillo: add member ben-example', head }],
+    openPullRequestUrls: async () => [url],
+  };
+  const membersFile = (logins: string[]): string => `${JSON.stringify(logins)}\n`;
+
+  /** Commits on main's first commit that add the members file: Ada alone, and Ada with Ben. */
+  let ada: string;
+  let adaAndBen: string;
+
+  /** Built once into the shared bare repository, under refs no clone fetches; a test puts one on the save branch. */
+  beforeAll(() => {
+    const author = join(template, 'members-author');
+    run(template, 'clone', '-q', join(template, 'remote.git'), author);
+    const commitMembers = (logins: string[]): string => {
+      run(author, 'checkout', '-q', first);
+      mkdirSync(join(author, '.grillo'), { recursive: true });
+      writeFileSync(join(author, MEMBERS), membersFile(logins));
+      run(author, 'add', MEMBERS);
+      run(author, 'commit', '-q', '-m', 'grillo: add member');
+      return run(author, 'rev-parse', 'HEAD');
+    };
+    ada = commitMembers(['ada-example']);
+    adaAndBen = commitMembers(['ada-example', 'ben-example']);
+    run(author, 'push', '-q', 'origin', `${ada}:refs/members/ada`, `${adaAndBen}:refs/members/ada-and-ben`);
+  });
+
+  /** Another laptop puts this commit on the save branch on GitHub. */
+  const pushToSaveBranch = (remote: string, commit: string): void => {
+    run(remote, 'update-ref', `refs/heads/${head}`, commit);
+  };
+
+  /**
+   * Real git costs about a tenth of a second a command here, so the test stops the save when its plan runs on the
+   * second try: a join that gets through is proven with the made-up GitHub (repo.test.ts), the race here. The branch
+   * is fetched once: the read back of the waiting save is the read the plan is made on.
+   */
+  it('is refused by git when another laptop pushed to the branch between its read and its push: it takes its commit back out and goes round again', async () => {    const { remote, folder, folders, hooks } = await setup(onePullRequest);
+    pushToSaveBranch(remote, ada);
+    const pushes: string[] = [];
+    const branchFetches: string[] = [];
+    hooks.before = (args) => {
+      if (args[0] === 'fetch' && args.length > 2) branchFetches.push(args[2]);
+      if (args[0] === 'push') {
+        pushes.push(args.join(' '));
+        pushToSaveBranch(remote, adaAndBen);
+      }
+      return undefined;
+    };
+    const secondTry = new Error('the save went round again');
+    let plans = 0;
+    const addLin = async (files: FolderReader): Promise<SavePlan<void>> => {
+      if (++plans > 1) throw secondTry;
+      const logins = JSON.parse((await files.read(MEMBERS)) ?? '[]') as string[];
+      return { changes: [{ path: MEMBERS, content: membersFile([...logins, 'lin-example']) }], message: 'grillo: add member lin-example', result: undefined };
+    };
+
+    await expect(folders.saving(REF, 'main', addLin)).rejects.toBe(secondTry);
+
+    expect(branchFetches).toEqual([`+refs/heads/${head}:refs/remotes/origin/${head}`]);
+    expect(pushes).toEqual([`push --force-with-lease=refs/heads/${head}:${ada} origin HEAD:refs/heads/${head}`]);
+    expect(run(remote, 'rev-parse', `refs/heads/${head}`)).toBe(adaAndBen);
+    expect([run(folder, 'rev-parse', 'HEAD'), run(folder, 'status', '--porcelain')]).toEqual([first, '']);
   });
 });
 

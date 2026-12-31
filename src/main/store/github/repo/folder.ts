@@ -53,6 +53,18 @@ interface WaitingSave {
   files: Map<string, string | null>;
 }
 
+/** A save branch as GitHub has it: the commit on it, and the files it changes against main (null for a file it deletes). */
+interface BranchOnGithub {
+  commit: string;
+  files: Map<string, string | null>;
+}
+
+/** The waiting save a plan builds on, and the commit its branch held when it was read for the plan. */
+interface JoinedSave {
+  save: WaitingSave;
+  commit: string;
+}
+
 /** One file as a waiting pull request has it beside the same file on main; null where the file is not there. */
 export interface WaitingVersion {
   url: string;
@@ -115,6 +127,8 @@ export function createProjectFolders({ gh, api, git, root, now, onPullRequest, p
   const waiting = new Map<ProjectId, WaitingSave[]>();
   /** The projects whose waiting saves this run has read back from GitHub. */
   const readBack = new Set<ProjectId>();
+  /** Per project, the commit of each waiting save read back during the last update: its files are GitHub's as of then. */
+  const readThisUpdate = new Map<ProjectId, Map<WaitingSave, string>>();
   /** Every branch name a save used, so two saves in one millisecond never share a branch. */
   const usedHeads = new Set<string>();
   /** Counts up at every read asked for and every update started, so the two can be put in order. */
@@ -215,17 +229,22 @@ export function createProjectFolders({ gh, api, git, root, now, onPullRequest, p
     }
   }
 
-  /** The files a save branch changes against main, read from the folder's copy of it; null for a file it deletes. */
-  async function filesOfBranch(ref: RepositoryRef, head: string): Promise<Map<string, string | null>> {
+  /**
+   * A save branch as GitHub has it: its commit, and the files it changes against main, read from the folder's copy of
+   * it (null for a file it deletes). The commit is read before the files, so a newer copy fetched in between by another
+   * git process in the folder can only make a push leased on this commit be refused, never drop a change.
+   */
+  async function filesOfBranch(ref: RepositoryRef, head: string): Promise<BranchOnGithub> {
     const copy = tracking(head);
     await gitOk(ref, ['fetch', 'origin', `+refs/heads/${head}:${copy}`]);
+    const commit = (await gitOk(ref, ['rev-parse', '--verify', copy])).trim();
     const fields = (await gitOk(ref, ['diff', '--name-status', '--no-renames', '-z', `@{upstream}...${copy}`])).split('\0');
     const files = new Map<string, string | null>();
     for (let at = 0; at + 1 < fields.length; at += 2) {
       const [status, path] = [fields[at], fields[at + 1]];
       files.set(path, status === DELETED ? null : unixLines(await gitOk(ref, ['cat-file', 'blob', `${copy}:${path}`])));
     }
-    return files;
+    return { commit, files };
   }
 
   /**
@@ -238,15 +257,20 @@ export function createProjectFolders({ gh, api, git, root, now, onPullRequest, p
       return;
     }
     const saves: WaitingSave[] = [];
+    const commits = new Map<WaitingSave, string>();
     for (const { url, title, head } of await api.waitingPullRequests(ref)) {
       try {
-        saves.push({ head, url, title, files: await filesOfBranch(ref, head) });
+        const { commit, files } = await filesOfBranch(ref, head);
+        const save = { head, url, title, files };
+        saves.push(save);
+        commits.set(save, commit);
         usedHeads.add(head);
       } catch (error) {
         warn(`Grillo reads ${projectIdOf(ref)} without the save waiting in ${url}: its branch ${head} could not be read. ${messageOf(error)}`);
       }
     }
     waiting.set(projectIdOf(ref), saves);
+    readThisUpdate.set(projectIdOf(ref), commits);
   }
 
   /**
@@ -256,6 +280,7 @@ export function createProjectFolders({ gh, api, git, root, now, onPullRequest, p
    */
   async function update(ref: RepositoryRef): Promise<void> {
     const started = nextMoment();
+    readThisUpdate.delete(projectIdOf(ref));
     if (isClone(ref)) {
       await pull(ref);
     } else {
@@ -433,10 +458,22 @@ export function createProjectFolders({ gh, api, git, root, now, onPullRequest, p
     return head;
   }
 
-  /** Pushes the commit to `head` and takes it back out of main in the folder, whatever the push did. */
-  async function pushToBranch(ref: RepositoryRef, changes: PendingChange[], head: string, replace: boolean): Promise<void> {
+  /**
+   * Pushes the commit to `head` and takes it back out of main in the folder, whatever the push did. With `lease`, the
+   * branch is replaced only while GitHub still has that commit on it: false when another laptop pushed to it first.
+   */
+  async function pushToBranch(ref: RepositoryRef, changes: PendingChange[], head: string, lease?: string): Promise<boolean> {
+    const destination = `HEAD:refs/heads/${head}`;
+    const args = lease === undefined ? ['push', 'origin', destination] : ['push', `--force-with-lease=refs/heads/${head}:${lease}`, 'origin', destination];
     try {
-      await gitOk(ref, ['push', 'origin', `${replace ? '+' : ''}HEAD:refs/heads/${head}`]);
+      const push = await runGit(ref, args);
+      if (push.exitCode === 0) {
+        return true;
+      }
+      if (lease !== undefined && refusalOf(push.stderr) === 'raced') {
+        return false;
+      }
+      throw new StoreError('backend', `git push failed in ${pathOf(ref)}: ${push.stderr.trim()}`);
     } finally {
       await undoCommit(ref, changes);
     }
@@ -447,32 +484,39 @@ export function createProjectFolders({ gh, api, git, root, now, onPullRequest, p
   /** The commit goes to a branch of its own, and a pull request asks to bring it into main. */
   async function proposeChange(ref: RepositoryRef, base: string, changes: PendingChange[], message: string): Promise<void> {
     const head = newHead();
-    await pushToBranch(ref, changes, head, false);
+    await pushToBranch(ref, changes, head);
     const body = `Grillo could not save this change straight to \`${base}\`, which is protected. Merge this pull request to keep it.`;
     const url = await api.openPullRequest(ref, { base, head, title: message, body });
     waiting.set(projectIdOf(ref), [...waitingIn(ref), { head, url, title: message, files: filesOf(changes) }]);
     onPullRequest({ project: projectIdOf(ref), url, title: message });
   }
 
+  /** True when every file is in both, with the same content. */
+  const sameFiles = (a: Map<string, string | null>, b: Map<string, string | null>): boolean =>
+    a.size === b.size && [...a].every(([path, content]) => b.has(path) && b.get(path) === content);
+
   /**
    * A save built on a waiting save joins its pull request: the branch is replaced by one commit holding both, so
-   * the pull request never conflicts with itself. Only Grillo writes to its save branches.
+   * the pull request never conflicts with itself. The branch is replaced only while it still holds the commit the plan
+   * was made on, so a change another laptop added to the same pull request is never dropped: false when it was refused.
    */
-  async function joinWaitingSave<T>(ref: RepositoryRef, save: WaitingSave, plan: SavePlan<T>): Promise<T> {
+  async function joinWaitingSave<T>(ref: RepositoryRef, { save, commit: lease }: JoinedSave, plan: SavePlan<T>): Promise<boolean> {
     const files = new Map([...save.files, ...filesOf(plan.changes)]);
     const unchanged = [...files].every(([path, content]) => save.files.has(path) && save.files.get(path) === content);
     if (unchanged) {
-      return plan.result;
+      return true;
     }
     const pending = await pendingChanges(ref, [...files].map(([path, content]) => ({ path, content })));
     if (pending.length === 0) {
-      return plan.result;
+      return true;
     }
     await commit(ref, pending, save.title);
-    await pushToBranch(ref, pending, save.head, true);
+    if (!(await pushToBranch(ref, pending, save.head, lease))) {
+      return false;
+    }
     save.files = files;
     onPullRequest({ project: projectIdOf(ref), url: save.url, title: save.title });
-    return plan.result;
+    return true;
   }
 
   /** The one waiting save a plan builds on, by the files it read or writes; none when it touches main alone. */
@@ -490,15 +534,47 @@ export function createProjectFolders({ gh, api, git, root, now, onPullRequest, p
     return [...used][0];
   }
 
+  /**
+   * Runs the plan on the files as the member last saved them. A plan that builds on a waiting save reads that save's
+   * branch as GitHub has it now, and runs again on it when another laptop added to the pull request since: the plan
+   * reads its files through the waiting save. Each waiting save is read once, none again that the update just read
+   * back, so this ends.
+   */
+  async function planOnGithub<T>(ref: RepositoryRef, plan: (files: FolderReader) => Promise<SavePlan<T>>): Promise<{ planned: SavePlan<T>; joined?: JoinedSave }> {
+    const read = new Map(readThisUpdate.get(projectIdOf(ref)));
+    for (;;) {
+      const used = new Set<WaitingSave>();
+      const planned = await plan(reader(ref, used));
+      const save = waitingSaveUsed(ref, used, planned.changes);
+      if (save === undefined) {
+        return { planned };
+      }
+      const commit = read.get(save);
+      if (commit !== undefined) {
+        return { planned, joined: { save, commit } };
+      }
+      const branch = await filesOfBranch(ref, save.head);
+      read.set(save, branch.commit);
+      if (sameFiles(branch.files, save.files)) {
+        return { planned, joined: { save, commit: branch.commit } };
+      }
+      save.files = branch.files;
+    }
+  }
+
   async function save<T>(ref: RepositoryRef, branch: string, plan: (files: FolderReader) => Promise<SavePlan<T>>): Promise<T> {
     for (let attempt = 1; ; attempt++) {
       await update(ref);
-      const used = new Set<WaitingSave>();
-      const planned = await plan(reader(ref, used));
+      const { planned, joined } = await planOnGithub(ref, plan);
       const { changes, message, result } = planned;
-      const joined = waitingSaveUsed(ref, used, changes);
       if (joined !== undefined) {
-        return joinWaitingSave(ref, joined, planned);
+        if (await joinWaitingSave(ref, joined, planned)) {
+          return result;
+        }
+        if (attempt === SAVE_ATTEMPTS) {
+          throw new StoreError('conflict', `Others kept adding to the save waiting in ${joined.save.url} first; try again`);
+        }
+        continue;
       }
       const pending = await pendingChanges(ref, changes);
       if (pending.length === 0) {
@@ -551,14 +627,20 @@ export function createProjectFolders({ gh, api, git, root, now, onPullRequest, p
     /**
      * Each known save still waiting in an open pull request that holds `path`: the pull request's address, the file as
      * that pull request has it (every save that joined it included), and the file on main once the folder matches main
-     * again. Opens no folder and asks GitHub nothing while no such save is known.
+     * again. Until this run has read the project's waiting saves back from GitHub, it waits its turn and updates first,
+     * so a call made beside the project's first read after a restart still sees them. Once they are read back it opens
+     * no folder and asks GitHub nothing while no such save is known; nor while the project has no folder yet.
      */
     async waitingVersions(ref: RepositoryRef, path: string): Promise<WaitingVersion[]> {
-      if (!waitingIn(ref).some((save) => save.files.has(path))) {
+      const noneKnown = (): boolean => readBack.has(projectIdOf(ref)) && !waitingIn(ref).some((save) => save.files.has(path));
+      if (noneKnown()) {
         return [];
       }
       const asked = nextMoment();
       return serially(ref, async () => {
+        if (noneKnown() || (!readBack.has(projectIdOf(ref)) && !isClone(ref))) {
+          return [];
+        }
         await updateForRead(ref, asked);
         const main = await mainReader(ref).read(path);
         return waitingIn(ref).flatMap((save) => (save.files.has(path) ? [{ url: save.url, waiting: save.files.get(path) ?? null, main }] : []));
