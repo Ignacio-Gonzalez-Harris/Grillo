@@ -1,0 +1,26 @@
+{
+  "run_id": "Grillo-20261231-040338-8c9d",
+  "issue": 542,
+  "title": "People: the line after Send invitation no longer promises an email from GitHub",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 553,
+  "merged_at": "2026-12-31T04:17:34Z",
+  "merge_commit": "924bbddc5db13eed3459fb23b68d4bcb084474e0",
+  "seam": "src/renderer/screens/people/",
+  "story": "After I invite people from the People page, the green line now says where they find the project: on their Projects page in Grillo, as an invitation or with Find my projects. It no longer says an email from GitHub is on its way, because GitHub does not send one when it adds an organisation member straight away. The sentence is the same one Home shows after Create project. The prototype's People invite-sent line and Home's just-created line were changed to match.",
+  "checks": [
+    {
+      "key": "people/invite-line-one-person",
+      "criterion": "After inviting one person, the green line reads '<name> is invited. They find it on their Projects page in Grillo: as an invitation, or with Find my projects.' and promises no email.",
+      "steps": "Start the app with GRILLO_STORE=memory and a throwaway --user-data-dir. Create a project in example-org as ada-example and open it. Open People. In Invite a teammate, type cleo-example in Their GitHub name and press Send invitation.",
+      "expected": "The green line reads 'Cleo Example is invited. They find it on their Projects page in Grillo: as an invitation, or with Find my projects.' The word 'email' appears nowhere in the Invite a teammate card."
+    },
+    {
+      "key": "people/invite-line-two-people",
+      "criterion": "After inviting two people, the line reads '<name> and <name> are invited.' followed by the same sentence.",
+      "steps": "In the same made-up setup, use a fresh example-org project where nobody has been invited yet. Open People, type 'ben-example, cleo-example' in Their GitHub name and press Send invitation.",
+      "expected": "The green line reads 'Ben Example and Cleo Example are invited. They find it on their Projects page in Grillo: as an invitation, or with Find my projects.' No email is promised."
+    }
+  ],
+  "no_qa_reason": null
+}

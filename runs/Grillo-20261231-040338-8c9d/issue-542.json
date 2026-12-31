@@ -1,0 +1,37 @@
+{
+  "run_id": "Grillo-20261231-040338-8c9d",
+  "issue": 542,
+  "title": "People: the line after Send invitation no longer promises an email from GitHub",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-31T04:03:38Z",
+  "finished_at": "2026-12-31T04:17:41Z",
+  "outcome": "merged",
+  "pr": 553,
+  "summary": "After Send invitation, the People page says the invitee finds the project on their Projects page in Grillo, and no longer promises an email from GitHub; the prototype matches.",
+  "agents": [
+    {
+      "name": "dev-542",
+      "model": "opus",
+      "tokens_total": 133238,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-542-r1",
+      "model": "opus",
+      "tokens_total": 112215,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "build": "one dev round, app trial on the made-up store",
+    "review": "r1 approved with no findings"
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}
