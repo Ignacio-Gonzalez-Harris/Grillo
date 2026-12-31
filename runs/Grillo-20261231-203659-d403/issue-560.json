@@ -1,0 +1,37 @@
+{
+  "run_id": "Grillo-20261231-203659-d403",
+  "issue": 560,
+  "title": "Permission card: git pull with the old apply rebase setting warns about its three extra hooks",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-31T20:36:59Z",
+  "finished_at": "2026-12-31T20:49:34Z",
+  "outcome": "merged",
+  "pr": 562,
+  "summary": "git pull now reads as Runs something on your laptop when the project's hooks folder holds applypatch-msg, pre-applypatch or post-applypatch, the hooks a pull with the old apply rebase backend starts; proven by a real-git pull with that setting.",
+  "agents": [
+    {
+      "name": "dev-560",
+      "model": "opus",
+      "tokens_total": 111806,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-560-r1",
+      "model": "opus",
+      "tokens_total": 101073,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "build": "one dev round, real-git test with the apply rebase backend",
+    "review": "r1 approved with no findings"
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}

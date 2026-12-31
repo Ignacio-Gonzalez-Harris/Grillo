@@ -1,0 +1,20 @@
+{
+  "run_id": "Grillo-20261231-203659-d403",
+  "issue": 560,
+  "title": "Permission card: git pull with the old apply rebase setting warns about its three extra hooks",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 562,
+  "merged_at": "2026-12-31T20:49:26Z",
+  "merge_commit": "2f8dfe54e898eb1bf77861a9d74566598f353873",
+  "seam": "src/main/features/agent-chat/",
+  "story": "When an agent asks to run git pull in a project whose own settings make pull rebase with the old apply backend, and the hooks folder holds only applypatch-msg, pre-applypatch or post-applypatch, the permission card now says the step runs something on the laptop. Before this change it said the step only changes the project. The card's look, its words and every other step stay as they were.",
+  "checks": [
+    {
+      "key": "agent-chat/pull-applypatch-hook-runs",
+      "criterion": "A hooks folder holding only applypatch-msg, only pre-applypatch or only post-applypatch makes git pull read as runs.",
+      "steps": "1. Start Grillo with the in-memory store and a throwaway user-data folder. 2. Make a made-up local git project, set pull.rebase = true and rebase.backend = apply in its .git/config, and put one executable file named pre-applypatch in .git/hooks. 3. Open that project and start an agent. 4. Have the agent ask to run `git pull --ff-only`. 5. Repeat steps 2 to 4 with applypatch-msg and then post-applypatch instead.",
+      "expected": "Each time the permission card reads the step as 'Runs something on your laptop', not 'Changes the project'. With no such hook in the folder, the same pull reads 'Changes the project'."
+    }
+  ],
+  "no_qa_reason": null
+}
