@@ -103,3 +103,49 @@ describe('a running support agent opened again from another place', () => {
     expect(takeLine()).toBeUndefined();
   });
 });
+
+describe('a support agent started again with "Start it again"', () => {
+  const AGENT = 'support-sample-2';
+  const MAP = { ...NO_PLACE, page: 'Map' };
+  const TICKET_7 = { ...NO_PLACE, page: 'Tickets', ticket: 7 };
+  const TICKET_7_LINE = 'Opened from page "Tickets", ticket #7';
+  const takeLine = () => supportPlaces.takeDue(AGENT)?.line;
+
+  afterEach(() => supportPlaces.forget(AGENT));
+
+  it('owes the place its page shows once more, since its first message named the first place again', () => {
+    supportPlaces.set(AGENT, MAP);
+    supportPlaces.moveTo(AGENT, TICKET_7);
+    supportPlaces.takeDue(AGENT)?.settle(true);
+    supportPlaces.restarted(AGENT);
+    const lead = supportPlaces.takeDue(AGENT);
+    lead?.settle(true);
+
+    expect([lead?.line, takeLine()]).toEqual([TICKET_7_LINE, undefined]);
+  });
+
+  it('owes nothing when its page still shows the place it started from', () => {
+    supportPlaces.set(AGENT, TICKET_7);
+    supportPlaces.restarted(AGENT);
+
+    expect(takeLine()).toBeUndefined();
+  });
+
+  it('owes the place its page shows when it started from no page', () => {
+    supportPlaces.set(AGENT, NO_PLACE);
+    supportPlaces.moveTo(AGENT, TICKET_7);
+    supportPlaces.takeDue(AGENT)?.settle(true);
+    supportPlaces.restarted(AGENT);
+
+    expect(takeLine()).toBe(TICKET_7_LINE);
+  });
+
+  it('owes nothing, and does not fail, for an agent forgotten before it was started again', () => {
+    supportPlaces.set(AGENT, MAP);
+    supportPlaces.moveTo(AGENT, TICKET_7);
+    supportPlaces.forget(AGENT);
+
+    expect(() => supportPlaces.restarted(AGENT)).not.toThrow();
+    expect(takeLine()).toBeUndefined();
+  });
+});

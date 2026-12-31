@@ -2494,8 +2494,10 @@ there. It is where you talk to the support agent (above).
   about that page. The line is sent once per
   change of place: asking again from the same page adds none, and a message that was not sent keeps it for the next
   one. Grillo never sends it as a message of its own, and an answer to Support's own question (an option, or Yes and
-  No under the terminal) does not carry it. On another project, Ask a question starts that project's own Support and
-  leaves the first one running.
+  No under the terminal) does not carry it. After **Start it again** on a stopped Support, it begins once more with
+  its first message, which names the page it was first opened from; when its page shows another place, your next
+  message carries that place's line again, so "Explain the page I was on" is still about the page its page shows. On
+  another project, Ask a question starts that project's own Support and leaves the first one running.
 - **Its page** (the same in the terminal view and the chat view): in the title row the way back to the page you came
   from ("← Tickets"), **How Grillo works** and **Words Grillo uses** (they open Help's plain-text pages) and **Close
   agent**. Above the agent: the line "Opened from Tickets · “Who may cancel a booking?”" (the ticket by number until
