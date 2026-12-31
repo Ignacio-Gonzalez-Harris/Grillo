@@ -1015,7 +1015,7 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
 
   it('gives the member the message box back once the channel closes and the meeting ends, the words heard dropped', async () => {
     const view = await app();
-    const { id, process } = await view.startAgent('generic', 'Sample customer email');
+    const { id, process } = await view.startAgent('grilling', 'Sample ticket 3');
     await hearMeeting(view, id);
     await view.hear(0);
     const whileHeard = { area: view.heardArea() !== null, box: view.boxShown() };
@@ -1283,7 +1283,8 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     await view.hear(1);
     endTurn(process);
 
-    view.buttonNamed(TYPE_ANSWER).click();
+    // The box stays in its place: a research agent has no "Heard so far" to type instead of (issue #540).
+    expect(view.boxShown()).toBe(true);
     view.box().value = 'Sample question about the opening hours?';
     view.sendButton().click();
     await flush();
@@ -1323,16 +1324,29 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(document.activeElement).toBe(view.buttonNamed(TYPE_ANSWER));
   });
 
-  it('shows what was heard on any agent that hears the meeting, not only an interview agent', async () => {
-    const view = await app();
-    const { id } = await view.startAgent('task', 'Sample export');
-    await hearMeeting(view, id);
+  it.each(['task', 'research', 'generic'] as const)(
+    'keeps the message box for a %s agent that hears the meeting: no "Heard so far" or "Record this answer", and Ctrl+Enter records nothing',
+    async (kind) => {
+      const view = await app();
+      const { id, process } = await view.startAgent(kind, 'Sample export');
+      await hearMeeting(view, id);
+      await view.hear(0);
+      endTurn(process);
+      const sentBefore = view.messagesTo(process);
 
-    await view.hear(0);
+      const ctrlEnter = new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true });
+      view.chat().dispatchEvent(ctrlEnter);
+      await flush();
 
-    expect(view.heardLines().map(({ words }) => words)).toEqual(['Words 0.']);
-    expect(view.boxShown()).toBe(false);
-  });
+      expect(view.boxShown()).toBe(true);
+      expect(view.heardArea()).toBeNull();
+      expect(view.buttonNamed(BACK_TO_HEARD).hidden).toBe(true);
+      expect(ctrlEnter.defaultPrevented).toBe(false);
+      expect(view.messagesTo(process)).toEqual(sentBefore);
+      // What was heard stays held for the member's next message.
+      expect((await view.session.heardForQuestion(id)).map(({ text }) => text)).toEqual(['Words 0.']);
+    },
+  );
 
   it('blocks "Record this answer" exactly while the Meeting page would: while the agent writes an answer down, and while the meeting is paused', async () => {
     const view = await app();

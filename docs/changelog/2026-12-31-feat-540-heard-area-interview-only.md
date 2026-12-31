@@ -1,0 +1,1 @@
+Only interview and meeting agents show "Heard so far" and "Record this answer" in the chat view; any other agent keeps its message box and gets what it heard with the next message, so it is never sent a `record:` line it cannot read.

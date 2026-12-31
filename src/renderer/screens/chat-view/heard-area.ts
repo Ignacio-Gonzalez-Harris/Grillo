@@ -1,6 +1,7 @@
 /**
- * What was heard, in the place of the message box (prototype `screen-chat-view`, state meeting; issue #352): while a
- * chat agent hears a recorded meeting, "Heard so far for this question" shows each line held for the agent with its
+ * What was heard, in the place of the message box (prototype `screen-chat-view`, state meeting; issue #352): while an
+ * interview agent (kind `grilling`, the Meeting page's agents included) hears a recorded meeting, "Heard so far for this
+ * question" shows each line held for the agent with its
  * time, how long the talk is and how many lines, one field per line to correct a wrongly heard word, "Or type the
  * answer", which brings the message box back, and the largest button, "Record this answer" (Ctrl+Enter).
  *
@@ -13,6 +14,9 @@
  * held for this agent, which hears the meeting only once the host ticked consent. What was heard is drawn as text only.
  * After an answer is recorded the session holds nothing, so the list empties and new words start a fresh one; once the
  * agent says that answer was not recorded, the list shows its lines again before the new ones, as Record sends them all.
+ *
+ * Any other agent never shows the area (issue #540, PRD section 4.5 item 5): it keeps its message box, and what it
+ * heard goes in front of the member's next message.
  */
 import type { AgentId } from '../../../shared/agents';
 import type { GrilloApi, Unsubscribe } from '../../../shared/ipc';
@@ -61,6 +65,8 @@ export interface HeardAreaOptions {
   agentId: AgentId;
   grillo: GrilloApi;
   controller: MeetingController;
+  /** An interview agent, which records answers: any other agent never shows the area and keeps its message box. */
+  interview: boolean;
   /** Where Ctrl+Enter records from: the whole chat view. */
   keys: HTMLElement;
   /** The message box's text field: Ctrl+Enter there is the member's own. */
@@ -164,8 +170,12 @@ export function createHeardArea(options: HeardAreaOptions): HeardArea {
 
   const meeting = (): SessionState | null => controller.state();
 
-  /** The agent hears the running meeting, which the host consented to, or the session still holds words for it. */
+  /**
+   * The interview agent hears the running meeting, which the host consented to, or the session still holds words for
+   * it. Any other agent is never heard here: what it heard goes with the member's next message.
+   */
   function hears(): boolean {
+    if (!options.interview) return false;
     const state = meeting();
     if (state === null || state.consent === null) return false;
     return state.channels.includes(agentId) || lines.length > 0;
