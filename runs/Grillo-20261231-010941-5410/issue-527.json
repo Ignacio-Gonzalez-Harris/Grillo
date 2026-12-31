@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261231-010941-5410",
+  "issue": 527,
+  "title": "Meeting steps: if the agent stops before Begin, 'Starting the meeting' waits forever with no way out",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-31T01:09:41Z",
+  "finished_at": "2026-12-31T01:25:30Z",
+  "outcome": "merged",
+  "pr": 536,
+  "summary": "If the meeting agent's Claude Code ends during the meeting steps or while 'Starting the meeting' shows, the page now opens the running meeting with the stopped-agent card and Restart, instead of waiting forever.",
+  "agents": [
+    {
+      "name": "dev-527",
+      "model": "opus",
+      "tokens_total": 186705,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-527-r1",
+      "model": "opus",
+      "tokens_total": 127381,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 628,
+    "review_seconds": 266,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}

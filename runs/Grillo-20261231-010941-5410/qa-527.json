@@ -1,0 +1,26 @@
+{
+  "run_id": "Grillo-20261231-010941-5410",
+  "issue": 527,
+  "title": "Meeting steps: if the agent stops before Begin, 'Starting the meeting' waits forever with no way out",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 536,
+  "merged_at": "2026-12-31T01:25:23Z",
+  "merge_commit": "6a68e2e5fa27b1d326c80e13381815ded9753448",
+  "seam": "src/renderer/screens/meeting/get-ready/",
+  "story": "Before this fix, if the meeting agent's Claude Code ended during the four steps or while 'Starting the meeting' showed, the page waited forever with no button and no way back. Now pressing either begin button, or the agent stopping while 'Starting the meeting' shows, opens the running meeting with the existing 'The meeting agent stopped.' card and Restart the agent. Recording still starts only after the tick, and the normal path (the agent gets ready, then the running meeting appears) is unchanged.",
+  "checks": [
+    {
+      "key": "meeting-get-ready/agent-stopped-before-begin",
+      "criterion": "If the meeting agent's Claude Code ended during the steps, pressing a begin button opens the running meeting showing 'The meeting agent stopped.' and Restart the agent, never an endless 'Starting the meeting'.",
+      "steps": "Terminal runtime, made-up store, made-up claude and gh. Open a made-up project, open the Meeting page, press Start a meeting (Start anyway if the tickets are not sorted). Go on to step 3 (Read aloud). End the meeting agent's Claude Code (with the made-up claude: write {\"cmd\":\"exit\",\"code\":1} to its command file); its tab shows Stopped. Press Someone does not agree, then Begin without recording. Press Restart the agent.",
+      "expected": "The page shows the running meeting ('Meeting 1 · <date>', 'Not recording · typed answers only') with the card 'The meeting agent stopped.' and Restart the agent. 'Starting the meeting' never stays on screen. Restart the agent starts a new meeting agent and the question card comes back."
+    },
+    {
+      "key": "meeting-get-ready/agent-stopped-while-starting",
+      "criterion": "If the agent's Claude Code ends while 'Starting the meeting' shows, the page leaves the wait for the running meeting with the stopped card and Restart the agent.",
+      "steps": "Same set-up. Start a meeting and keep the made-up agent busy so it is not yet ready (for example, a 'say' command every second). Go to step 3, press Someone does not agree, then Begin without recording; 'Starting the meeting · Getting the meeting agent ready…' shows. End the agent's Claude Code.",
+      "expected": "Within a few seconds the page shows the running meeting with 'The meeting agent stopped.' and Restart the agent, not an endless 'Starting the meeting'."
+    }
+  ],
+  "no_qa_reason": null
+}
