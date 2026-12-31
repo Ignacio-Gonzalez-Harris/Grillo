@@ -170,7 +170,7 @@ export function buildingElsewhereCard({ creator, lastTry, trying, onTryAgain }: 
 export function elsewhereConfirmWords(creator: string): { title: string; text: string; confirmLabel: string } {
   return {
     title: 'Start writing the first tickets on this laptop?',
-    text: `Only when ${creator}’s laptop has stopped writing them. If the agent there still runs, two agents write the first tickets at once, and the project may get the same ticket twice.`,
+    text: `Only when ${creator}'s laptop has stopped writing them. If the agent there still runs, two agents write the first tickets at once, and the project may get the same ticket twice.`,
     confirmLabel: 'Start it here',
   };
 }

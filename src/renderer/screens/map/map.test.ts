@@ -1019,7 +1019,7 @@ describe('the Map: while the first tickets are written', () => {
     await click(elsewhere, 'Try again');
     expect(text(confirmBox()?.querySelector('h3'))).toBe('Start writing the first tickets on this laptop?');
     expect(text(confirmBox()?.querySelector('p'))).toBe(
-      'Only when Ben Example’s laptop has stopped writing them. If the agent there still runs, two agents write the first tickets at once, and the project may get the same ticket twice.',
+      "Only when Ben Example's laptop has stopped writing them. If the agent there still runs, two agents write the first tickets at once, and the project may get the same ticket twice.",
     );
     await click(confirmBox() as HTMLElement, 'Cancel');
     expect(confirmBox()).toBeNull();
