@@ -1,0 +1,53 @@
+{
+  "run_id": "Grillo-20261231-024948-1f62",
+  "issue": 539,
+  "title": "Permission card: a git step that can start a hook in the hooks folder git actually uses reads as 'runs'",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-31T02:49:48Z",
+  "finished_at": "2026-12-31T03:17:33Z",
+  "outcome": "merged",
+  "pr": 550,
+  "summary": "A git step in the permission card now reads as 'runs' when the hooks folder git actually uses holds a hook that step can start; hook lists per command checked against real git.",
+  "agents": [
+    {
+      "name": "dev-539",
+      "model": "opus",
+      "tokens_total": 408228,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-539-r1",
+      "model": "opus",
+      "tokens_total": 134953,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-539-r2",
+      "model": "opus",
+      "tokens_total": 133459,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "build": "one dev round plus one fix-now round",
+    "review": "r1 approved with one test fix (git init used the machine's template hooks), r2 approved"
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [
+    "Real-git tests must start git with a clean environment (no global or system settings, no inherited GIT_* variables): a machine whose init.templateDir copies hooks turned four sorting tests red."
+  ],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/main/features/agent-chat/permission-table.ts",
+      "what": "git pull with pull.rebase=true and rebase.backend=apply in the project's own .git/config also starts applypatch-msg, pre-applypatch and post-applypatch; pull's hook list leaves them out, so such a hook alone keeps the pull as 'Changes the project'.",
+      "why": "Rare legacy setting outside the shapes the story's real-git test tried; three names plus one real-git step later.",
+      "owner": "next agent-chat story"
+    }
+  ]
+}

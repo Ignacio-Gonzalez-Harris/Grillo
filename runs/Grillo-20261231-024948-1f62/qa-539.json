@@ -1,0 +1,32 @@
+{
+  "run_id": "Grillo-20261231-024948-1f62",
+  "issue": 539,
+  "title": "Permission card: a git step that can start a hook in the hooks folder git actually uses reads as 'runs'",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 550,
+  "merged_at": "2026-12-31T03:17:26Z",
+  "merge_commit": "1cc3c43bd02bbe7035779204701c26dcd78e8e87",
+  "seam": "src/main/features/agent-chat",
+  "story": "In the chat view's permission card, a git step now reads as 'Runs something on your laptop' when the project's hooks folder holds a hook that step can start. The folder is the one named in the project's git settings, or else .git/hooks. Before, only commit, merge, pull and push changed kind, and only when the project's git settings named a hooks folder of their own. A project whose .git/hooks holds only the .sample files git makes keeps every step's kind. The card's look, buttons and sentences are unchanged.",
+  "checks": [
+    {
+      "key": "agent-chat/hook-in-default-hooks-folder",
+      "criterion": "With no core.hooksPath, a pre-commit hook in .git/hooks makes git commit read as runs; with only *.sample files it stays changes.",
+      "steps": "1. In a throwaway made-up git project with no core.hooksPath, open it in Grillo and start a chat agent. 2. Ask the agent to commit a made-up file with git commit -m save; note the card's kind. 3. Deny. 4. Add an executable file .git/hooks/pre-commit containing '#!/bin/sh' and 'exit 0'. 5. Ask the agent to commit again.",
+      "expected": "Step 2 shows 'Changes the project'. Step 5 shows 'Runs something on your laptop' with no highlighted button, and Enter does not allow it."
+    },
+    {
+      "key": "agent-chat/status-with-post-index-change",
+      "criterion": "A post-index-change hook in the hooks folder makes git status read as runs.",
+      "steps": "1. In the same throwaway project, add an executable .git/hooks/post-index-change ('#!/bin/sh', 'exit 0'). 2. Ask the agent to run git status --short.",
+      "expected": "The card shows 'Runs something on your laptop' instead of 'Only reads'."
+    },
+    {
+      "key": "agent-chat/husky-project-kinds",
+      "criterion": "A husky v9 project reads commit, merge, pull, push, fetch and restore as runs, and keeps git status as reads and git add as changes.",
+      "steps": "1. In a throwaway made-up project, set git config core.hooksPath .husky/_ and put executable stub files named pre-commit, post-checkout, pre-push, post-merge and pre-auto-gc in .husky/_. 2. Ask the agent for git status --short, then git add of a made-up file, then git fetch origin.",
+      "expected": "git status shows 'Only reads', git add shows 'Changes the project', and git fetch shows 'Runs something on your laptop'."
+    }
+  ],
+  "no_qa_reason": null
+}
