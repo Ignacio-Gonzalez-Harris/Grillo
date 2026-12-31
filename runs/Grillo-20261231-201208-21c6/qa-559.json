@@ -1,0 +1,26 @@
+{
+  "run_id": "Grillo-20261231-201208-21c6",
+  "issue": 559,
+  "title": "Tickets: a half-done merge cannot be finished on a ticket a colleague now holds",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 561,
+  "merged_at": "2026-12-31T20:36:29Z",
+  "merge_commit": "7d2d8d64b1f8246bf087188dae7e7f6ecd228738",
+  "seam": "src/renderer/screens/tickets/",
+  "story": "When a merge of one ticket into another stopped halfway and a colleague then took the merged ticket over, the ticket's note still offered “Merge the tickets”, and pressing it closed the colleague's ticket. Now, while a colleague holds that ticket, the note's button is greyed with the same words the ⋯ menu shows for their ticket, also after leaving Tickets and coming back. A press made just after the colleague took it over (before the page read it again) closes nothing and keeps the copied questions. Once the member takes the ticket over, the button finishes the merge as before.",
+  "checks": [
+    {
+      "key": "tickets/merge-held-by-colleague",
+      "criterion": "A merge that stopped halfway, then the merged ticket taken over by another member: the note shows “Merge the tickets” greyed with the menu's words for that member, pressing it does nothing, and the same shows after a new visit of Tickets.",
+      "steps": "1. Start Grillo with GRILLO_STORE=memory and a throwaway user-data folder. 2. Make a project with a made-up member ben-example and tickets “Sample ticket A” (3 questions, take it for later) and “Sample ticket B” (1 question). 3. Make the second question copy of a merge fail once (for example a refused store:addQuestion), then on A press ⋯, Merge with another ticket…, pick B, Merge the tickets. 4. Give A to ben-example from another laptop (the store), without reloading the page. 5. Press the note's Merge the tickets. 6. Press the greyed button again. 7. Go to Map, back to Tickets, open A.",
+      "expected": "After step 5, A shows “With ben-example”; its note reads “Merge the tickets” did not finish. Press it again to finish it. then ben-example has this ticket: take it over first to merge it or leave it out., with Merge the tickets greyed; A is still open and B holds only its own question plus the first copy. Step 6 changes nothing. After step 7 the same note, words and greyed button show."
+    },
+    {
+      "key": "tickets/merge-finish-after-take-over",
+      "criterion": "After the member takes the merged ticket over, the note's button finishes the merge with no question copied twice.",
+      "steps": "Continue from the check above: on A press Take it over…, then Take it over in the box, then press the note's Merge the tickets.",
+      "expected": "After the take-over, A shows “With you” and the note's button is live with no refusal line. After pressing it, A shows “Merged into Sample ticket B”, the strip says Merged into “Sample ticket B”., and B holds its own question plus A's three questions, each once."
+    }
+  ],
+  "no_qa_reason": null
+}

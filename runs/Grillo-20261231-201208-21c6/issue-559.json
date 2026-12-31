@@ -1,0 +1,37 @@
+{
+  "run_id": "Grillo-20261231-201208-21c6",
+  "issue": 559,
+  "title": "Tickets: a half-done merge cannot be finished on a ticket a colleague now holds",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-31T20:12:08Z",
+  "finished_at": "2026-12-31T20:36:37Z",
+  "outcome": "merged",
+  "pr": 561,
+  "summary": "A half-done ticket merge can no longer be finished on a ticket a colleague now holds: the note's Merge the tickets button is greyed with the menu's take-over words, and a press racing a take-over closes nothing and keeps the copies.",
+  "agents": [
+    {
+      "name": "dev-559",
+      "model": "opus",
+      "tokens_total": 202102,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-559-r1",
+      "model": "opus",
+      "tokens_total": 124236,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "build": "one dev round, app trial on the made-up store with a colleague take-over between visits",
+    "review": "r1 approved with no findings"
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}
