@@ -1819,7 +1819,9 @@ exits), the steps end with it: coming back shows the start page with **Start a m
    source; **Begin without recording (typed answers only)** records nothing.
 
 After either begin button, "Starting the meeting" says the agent is getting ready, shows what is heard so far and the
-tickets up next, and, as soon as it is ready, the steps close and the page shows the running meeting. Recording cannot
+tickets up next, and, as soon as it is ready, the steps close and the page shows the running meeting. If the agent's
+Claude Code ended by itself during the steps or while "Starting the meeting" shows, the page never waits on it: the
+steps close into the running meeting, which shows "The meeting agent stopped." with **Restart the agent**. Recording cannot
 start before the tick in any way: there is no start button, no other page offers one, and the app's main part refuses
 it.
 

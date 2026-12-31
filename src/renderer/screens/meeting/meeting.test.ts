@@ -3229,6 +3229,48 @@ describe('the Meeting page: the four steps before a meeting', () => {
     expect(recordingStarts(harness.captureCalls())).toEqual([]);
     expect(harness.host.state()?.recordingState).toBe('not-started');
   });
+
+  type Harness = Awaited<ReturnType<typeof gettingReady>>;
+  const stopsItself = async (pty: FakePty) => {
+    pty.exit(1);
+    await settle();
+  };
+  it.each([
+    ['during the steps, then "Begin without recording"', [], async ({ pty }: Harness) => {
+      await press(CONTINUE_TO[1]);
+      await agentReady(pty);
+      await stopsItself(pty);
+      await press(BEGIN_TYPED);
+    }],
+    ['during the steps, then "Start recording and begin" after the tick', ['start microphone'], async (harness: Harness) => {
+      await agentReady(harness.pty);
+      await walkTo(4, harness);
+      await stopsItself(harness.pty);
+      expect(recordingStarts(harness.captureCalls())).toEqual([]);
+      await click(pageButton(START_RECORDING));
+    }],
+    ['while "Starting the meeting" shows', [], async ({ pty }: Harness) => {
+      await press(CONTINUE_TO[1]);
+      await press(BEGIN_TYPED);
+      expect(text(page().querySelector('.page-title h3'))).toBe('Starting the meeting');
+      await stopsItself(pty);
+    }],
+  ] as const)('a meeting agent whose Claude Code ends %s never leaves "Starting the meeting" waiting: the running meeting shows the stopped card and "Restart the agent" (issue #527)', async (_when, recorded, stop) => {
+    const harness = await gettingReady();
+    const sessionId = harness.host.state()?.id;
+
+    await stop(harness);
+
+    expect(text(page().querySelector('.page-title h3'))).toBe('Meeting 1 · 24 Oct');
+    expect(page().querySelector('.loading-line')).toBeNull();
+    expect(text(momentCard())).toContain('The meeting agent stopped.');
+    expect([...momentCard().querySelectorAll('button.primary')].map(text)).toEqual([RESTART]);
+    expect(harness.host.state()?.id).toBe(sessionId);
+    expect(recordingStarts(harness.captureCalls())).toEqual(recorded);
+
+    await click(buttonNamed(momentCard(), RESTART));
+    expect(harness.ptys).toHaveLength(2);
+  });
 });
 
 // ---------- What is left: the questions of this ticket, Up next and a safe switch (issue #332) ----------
