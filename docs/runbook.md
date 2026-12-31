@@ -2678,7 +2678,8 @@ this laptop). A screen may open it on another project. The document comes first;
   **Show all** reads the other tickets, since each ticket is one read through GitHub. A ticket that cannot be read
   says why on its card, with **Try again**. Hidden `[//]: # (grillo:…)` lines never show.
 - **Every code is a button.** `S4` opens a card under its sentence: the kind of source, who, where, when and the
-  exact words. `Q1.2` shows the question, its ticket, and who answered it and when, by name, with **Open the
+  exact words. On a PRD longer than the window the page stays where it is and the card opens in view, right under its
+  sentence. `Q1.2` shows the question, its ticket, and who answered it and when, by name, with **Open the
   question**. `no source` says nobody said it. Esc or a second press closes the card and the focus goes back to the
   code. Hidden `[//]: # (grillo:…)` lines in a quoted answer are never shown. Raw HTML in a version is shown as text,
   and images as links: nothing in a PRD runs or loads.

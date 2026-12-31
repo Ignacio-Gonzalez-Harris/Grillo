@@ -778,6 +778,30 @@ describe('PRD page: code cards', () => {
     expect(text(card())).not.toContain('grillo:');
   });
 
+  it('hangs every card under its sentence before the card takes focus, so focus never scrolls a long page to its end', async () => {
+    const { code, source, question } = await withCodes();
+    // The browser scrolls to whatever takes focus: a card focused before it hangs under its sentence sits at the page's end.
+    const underItsSentence: Array<[string, boolean]> = [];
+    const recordFocus = (event: FocusEvent): void => {
+      const focused = event.target as HTMLElement;
+      const card = focused.closest('.popover');
+      if (card) underItsSentence.push([text(card.firstElementChild), focused.closest('.prd-card-host') !== null]);
+    };
+    document.addEventListener('focusin', recordFocus);
+
+    for (const name of [source, question, 'no source']) {
+      await press(code(name));
+      code(name).click();
+    }
+    document.removeEventListener('focusin', recordFocus);
+
+    expect(underItsSentence).toEqual([
+      [`Source ${source}`, true],
+      [`Question ${question}`, true],
+      ['No answer supports this statement', true],
+    ]);
+  });
+
   it('closes the card on Esc and on a second press, and gives the focus back to the code', async () => {
     const { code, card, source } = await withCodes();
 
