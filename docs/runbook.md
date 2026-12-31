@@ -659,7 +659,9 @@ long an invitation lasts.
   among the first 500 people of (organisation) matches “…”." when nobody there matches, or "Grillo looked through the
   first 500 people of (organisation) only." under the people it found. Anyone further down is added by their GitHub
   name typed in full. The names are checked first: when one belongs to nobody, nobody is invited and the reason stands beside the
-  field. Someone who is in the project already is only reported. When GitHub stops halfway, those who were invited stay
+  field. After **Send invitation** the green line reads "(names) is/are invited. They find it on their Projects page in
+  Grillo: as an invitation, or with Find my projects."; it promises no email, which GitHub does not send to an
+  organisation member it adds straight away. Someone who is in the project already is only reported. When GitHub stops halfway, those who were invited stay
   invited and the others stay in the field.
 - **Who can invite:** an admin of the repository on GitHub. Anyone else gets **People to ask for** instead: the field
   stays live (with the same list of names), **Add** checks the names and lists each person as "To ask for", **Remove**

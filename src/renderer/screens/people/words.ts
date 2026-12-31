@@ -100,12 +100,14 @@ export function unknownNames(names: readonly string[]): string {
   return `No person’s GitHub account is called ${anyOf.format(names)}, so nobody was invited. Correct ${correct}, or ask ${ask}.`;
 }
 
+/**
+ * Where an invitee finds the project, true for an invitation and for a direct add alike: GitHub sends no email to an
+ * organisation member it adds straight away. The same words as Home's line after Create project.
+ */
+const WHERE_THEY_FIND_IT = 'They find it on their Projects page in Grillo: as an invitation, or with Find my projects.';
+
 export function invitedLine(invited: readonly Person[]): { lead: string; rest: string } {
-  const [email, invitation] = invited.length === 1 ? ['An email', 'the invitation shows'] : ['Emails', 'the invitations show'];
-  return {
-    lead: `${namesOf(invited)} ${isOrAre(invited.length)} invited.`,
-    rest: `${email} from GitHub ${invited.length === 1 ? 'is' : 'are'} on ${invited.length === 1 ? 'its' : 'their'} way, and ${invitation} when they open Grillo.`,
-  };
+  return { lead: `${namesOf(invited)} ${isOrAre(invited.length)} invited.`, rest: WHERE_THEY_FIND_IT };
 }
 
 /** One line each: being in the project already is fine, not an error. */
