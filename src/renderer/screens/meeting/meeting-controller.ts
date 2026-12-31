@@ -318,6 +318,8 @@ export function createMeetingController({ agents, capture, now = () => new Date(
   /** The project whose meeting `endMeeting` is ending, and the meeting whose summary the page shows. */
   let endingIn: string | null = null;
   let endedMeeting: EndedMeeting | null = null;
+  /** The meeting `endMeeting` ended last: main answered that it ended, so an update for it arriving later is stale. */
+  let endedId: string | null = null;
   /** When `state` arrived, in milliseconds: a recording clock counts on from it. */
   let receivedAt = 0;
   /** True while a `follow` subscription runs. */
@@ -327,6 +329,8 @@ export function createMeetingController({ agents, capture, now = () => new Date(
   const tell = () => [...listeners].forEach((listener) => listener());
 
   function take(next: SessionState | null): void {
+    // A last update main queued before the meeting ended may arrive after the end's answer: that meeting runs no more.
+    if (next !== null && next.id === endedId) return;
     state = next;
     // A meeting that runs is no longer one just ended.
     if (next !== null) endedMeeting = null;
@@ -575,6 +579,7 @@ export function createMeetingController({ agents, capture, now = () => new Date(
           // A meeting that ended meanwhile (its last agent stopped) has nothing left to end.
           if (!(error instanceof SessionError && error.kind === 'no-session')) throw error;
         }
+        if (ended !== undefined) endedId = ended.id;
         if (summary && ended !== undefined) endedMeeting = ended;
         await Promise.all(agents.of(project).map((id: AgentId) => grillo.invoke('agents:stop', { id })));
         return ended;

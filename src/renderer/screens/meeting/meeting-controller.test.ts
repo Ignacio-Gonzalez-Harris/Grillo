@@ -8,7 +8,7 @@ import { createAudioCapture } from '../../audio/capture';
 import type { AudioSlice, CaptureEndReason, StartCaptureResult } from '../../../shared/audio';
 import type { GrilloApi } from '../../../shared/ipc';
 import type { Ticket } from '../../../main/store/types';
-import type { SeenOutcome, SessionState } from '../../../shared/session';
+import type { EndedMeeting, SeenOutcome, SessionState } from '../../../shared/session';
 import { createSessionClient, type SessionResult } from '../../../shared/session-ipc';
 import type { SoundCapture } from '../../audio';
 import { createMeetingAgents } from './meeting-agents';
@@ -220,6 +220,36 @@ describe('the meeting controller', () => {
     const refused = fakeMain({ 'session:endSession': () => ({ ok: false, error: { kind: 'store', message: 'The transcript could not be saved.' } }) });
     await expect(controller.endMeeting(refused.grillo, PROJECT)).rejects.toThrow('The transcript could not be saved.');
     expect(refused.calls.some(([channel]) => channel === 'agents:stop')).toBe(false);
+  });
+
+  it('keeps the summary of the meeting just ended when a late update for it arrives after the end; a new meeting clears it (issue #529)', async () => {
+    const clock = { now: START };
+    const { controller } = controllerAt(clock);
+    const recorded = sessionState({ recording: true, recordingState: 'recording', recordingSince: '2026-10-24T09:15:00.000Z' });
+    const endedMeeting: EndedMeeting = {
+      project: PROJECT,
+      id: recorded.id,
+      file: recorded.file,
+      date: recorded.date,
+      present: [],
+      end: { endedAt: '2026-10-24T09:20:00.000Z', recordedSeconds: 240, answered: [], skipped: [], finished: [], leftOpen: [] },
+      notSaved: null,
+    };
+    const main = fakeMain({ 'session:state': () => ({ ok: true, value: recorded }), 'session:endSession': () => ({ ok: true, value: endedMeeting }) });
+    controller.follow(main.grillo);
+    await flush();
+    main.announce(null);
+
+    await controller.endMeeting(main.grillo, PROJECT, { summary: true });
+    // Main's last 'paused' update for that meeting, queued before the end, arrives after the end's reply.
+    main.announce({ ...recorded, recording: false, recordingState: 'paused', recordingSince: null });
+
+    expect(controller.ended()).toEqual(endedMeeting);
+    expect(controller.state()).toBeNull();
+
+    main.announce(sessionState({ id: '2026-10-24-100000', file: '.grillo/sessions/2026-10-24-100000.md' }));
+    expect(controller.ended()).toBeNull();
+    expect(controller.state()?.id).toBe('2026-10-24-100000');
   });
 });
 

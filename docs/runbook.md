@@ -1860,7 +1860,7 @@ any corrections.
   transcript, frees the tickets the agents held, writes how the meeting ended into its session file (when it ended,
   how long was recorded, the questions answered and skipped, the tickets finished and left open) and stops every
   meeting agent; its chip leaves the agents row. A meeting that ends because Grillo quits writes none of that.
-- **Meeting ended** then takes the meeting's place: how long it lasted (from its start), how long was recorded
+- **Meeting ended** then takes the meeting's place, whether the meeting was recorded or only typed: how long it lasted (from its start), how long was recorded
   (pauses and stops left out), tickets finished (held this meeting and settled at the end), questions answered and
   skipped; the finished tickets; the tickets left open (held this meeting, questions still to answer) with how many
   and who has them, each with **Send to someone…** (opens it on the Tickets page); where the transcript is, with
