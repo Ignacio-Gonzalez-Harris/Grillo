@@ -3,7 +3,7 @@
  * drawn the same in the terminal view and the chat view with panels of the agent page: in the title row the way back to
  * the page the member came from and the two plain-text help pages; above the agent, "Opened from <page> · <ticket>",
  * Grillo's own greeting (never sent to the agent) and four questions to start with. A question sends exactly its text
- * as the member's message, once per press: through the type box's path (only at the prompt) on a terminal agent, as a
+ * as the member's message, once per press (a double click, a held key or a press while one is on its way sends nothing more): through the type box's path (only at the prompt) on a terminal agent, as a
  * chat message on a chat agent. Like any message of the member's, it carries in front where the member is now when the
  * agent was opened again from another place (`support-place.ts`).
  *
@@ -136,7 +136,13 @@ function mountSupportPage(container: HTMLElement, context: TabPanelContext): { d
     draw();
   }
 
-  starters.forEach((starter) => starter.addEventListener('click', () => void press(starter)));
+  starters.forEach((starter) =>
+    starter.addEventListener('click', (event) => {
+      // The later clicks of a double click press nothing more, even when the first send has already finished (issue #525).
+      if (event.detail > 1) return;
+      void press(starter);
+    }),
+  );
   // A held key presses a button again and again: only its first press sends.
   group.addEventListener('keydown', (event) => {
     if (event.repeat && PRESS_KEYS.has(event.key)) event.preventDefault();
