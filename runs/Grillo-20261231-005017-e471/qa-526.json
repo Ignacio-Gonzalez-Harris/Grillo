@@ -1,0 +1,32 @@
+{
+  "run_id": "Grillo-20261231-005017-e471",
+  "issue": 526,
+  "title": "Meeting page, chat runtime: a meeting agent that stops shows no 'meeting agent stopped' card and no Restart",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 535,
+  "merged_at": "2026-12-31T01:09:16Z",
+  "merge_commit": "e8b9400ea3ed1247c9f640904c0aa944f5394e42",
+  "seam": "src/renderer/screens/meeting/live/",
+  "story": "With the chat runtime (GRILLO_AGENT_RUNTIME=chat), a meeting agent whose Claude Code ends by itself now shows the same 'The meeting agent stopped.' card with 'Restarting returns to “…”.' and Restart the agent as on the terminal runtime. Before, the Meeting page showed only a 'Stopped' chip, an empty question card with Skip question, and Switch ticket… greyed out. Restart, a second stop before the new agent takes a ticket, and closing a stopped agent's tab now behave the same on both runtimes. The terminal runtime is unchanged.",
+  "checks": [
+    {
+      "key": "meeting/chat-agent-stopped-card",
+      "criterion": "On the chat runtime, when the meeting's first agent's Claude Code ends by itself, the Meeting page shows 'The meeting agent stopped.' with 'Restarting returns to “<ticket>”.' and Restart the agent.",
+      "steps": "Start Grillo with GRILLO_AGENT_RUNTIME=chat, the made-up store, and a made-up claude and gh. Open a made-up project with two tickets. Start a meeting and begin it without recording. Let the agent hold 'Sample ticket 1' and go quiet. End that agent's made-up Claude Code with exit code 1. Look at the Meeting page.",
+      "expected": "A Problem card says 'The meeting agent stopped.' and 'Restarting returns to “Sample ticket 1”.', with Restart the agent and a Technical details fold that gives exit code 1 and the last lines. The meeting keeps running."
+    },
+    {
+      "key": "meeting/chat-restart-stops-again",
+      "criterion": "On the chat runtime, Restart works as on the terminal runtime, including a second stop before the new agent takes a ticket.",
+      "steps": "From the stopped card above, press Restart the agent. Check that the new agent is sent 'jump <number of Sample ticket 1>'. End the new agent's Claude Code before it takes a ticket. Press Restart the agent again. Let the third agent hold Sample ticket 1 and go quiet.",
+      "expected": "After the second stop the card comes back, still saying it returns to “Sample ticket 1”. The third agent is also sent the jump to that ticket. The question card then shows Sample ticket 1 in the same meeting."
+    },
+    {
+      "key": "meeting/chat-close-stopped-tab",
+      "criterion": "Closing a stopped chat meeting agent's tab leaves the running meeting alone.",
+      "steps": "With a restarted agent running beside a stopped one on the chat runtime, press × on the stopped agent's chip.",
+      "expected": "The chip goes away. The meeting and the running agent's question card stay as they were."
+    }
+  ],
+  "no_qa_reason": null
+}
