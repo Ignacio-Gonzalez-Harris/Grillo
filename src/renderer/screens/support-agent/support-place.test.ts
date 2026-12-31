@@ -139,4 +139,13 @@ describe('a support agent started again with "Start it again"', () => {
 
     expect(takeLine()).toBe(TICKET_7_LINE);
   });
+
+  it('owes nothing, and does not fail, for an agent forgotten before it was started again', () => {
+    supportPlaces.set(AGENT, MAP);
+    supportPlaces.moveTo(AGENT, TICKET_7);
+    supportPlaces.forget(AGENT);
+
+    expect(() => supportPlaces.restarted(AGENT)).not.toThrow();
+    expect(takeLine()).toBeUndefined();
+  });
 });

@@ -518,7 +518,7 @@ describe('support agent: started again with "Start it again"', () => {
     ]);
   });
 
-  it('follows only a support agent listed stopped and then running again, never one first listed running or another kind', async () => {
+  it('follows only a support agent listed stopped and then running again, each time, never one first listed running or another kind', async () => {
     const restarted = vi.spyOn(supportPlaces, 'restarted');
     const { grillo, run, end } = await app();
     run('support-1', 'support', SUPPORT_TITLE);
@@ -536,9 +536,13 @@ describe('support agent: started again with "Start it again"', () => {
     await flush();
     run('support-2', 'support', SUPPORT_TITLE);
     await flush();
+    end('support-1');
+    await flush();
+    await grillo.invoke('agents:restart', { id: 'support-1' });
+    await flush();
 
     expect(beforeSupportStopped).toBe(0);
-    expect(restarted.mock.calls).toEqual([['support-1']]);
+    expect(restarted.mock.calls).toEqual([['support-1'], ['support-1']]);
   });
 });
 
