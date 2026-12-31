@@ -76,10 +76,6 @@ export const HELD_UNTIL_LIST_GOES =
 export const HEARD_IN_THE_MEETING = 'Heard in the meeting:';
 
 /**
- * The store calls a session makes. `getTicket` tells, as a meeting ends, which tickets it held are finished; without
- * it none can be told, and every ticket held is left out of how the meeting ended.
- */
-/**
  * How a jump meets a numbered list on the agent's screen. The host's own jump is refused at once (issue #438);
  * one Grillo sends itself, such as a restarted agent going back to its ticket, waits `whenListGoes` (issue #543).
  */
@@ -95,6 +91,10 @@ function isJumpOptions(options: unknown): options is JumpOptions | undefined {
   return whenListGoes === undefined || typeof whenListGoes === 'boolean';
 }
 
+/**
+ * The store calls a session makes. `getTicket` tells, as a meeting ends, which tickets it held are finished; without
+ * it none can be told, and every ticket held is left out of how the meeting ended.
+ */
 export type SessionStore = Pick<Store, 'currentMember' | 'createSession' | 'updateSession'> & Partial<Pick<Store, 'getTicket'>>;
 
 export interface SessionHostDeps {
