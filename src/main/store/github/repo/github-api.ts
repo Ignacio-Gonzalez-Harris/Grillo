@@ -4,7 +4,7 @@
  * failure stays the `GhError` (a `backend` refusal) the gh runner throws.
  */
 import { GhError, type Gh } from '../../gh';
-import { INVITATION_GONE } from '../../invitations';
+import { DELETED_INVITER, INVITATION_GONE } from '../../invitations';
 import { projectNameOfDescription } from '../../project-name';
 import { StoreError, type PullRequestNotice } from '../../store';
 import type { Invitation, IsoDateTime, Login, Organisation, Permission, Person, RepositoryAccess, RepositoryRef, RepositoryVisibility } from '../../types';
@@ -340,8 +340,11 @@ function parseRepositoryPage(value: unknown): ReachableRepository[] {
   });
 }
 
+/** An invitation as GitHub lists it; `inviterName` is null while it is still to be read from the inviter's account. */
+type ListedInvitation = Omit<Invitation, 'inviterName'> & { inviterName: string | null };
+
 /** The invitations as GitHub lists them: all but the inviter's real name, which only their account holds. */
-function parseInvitations(value: unknown): Omit<Invitation, 'inviterName'>[] {
+function parseInvitations(value: unknown): ListedInvitation[] {
   return list(value, 'invitations').map((entry) => {
     const invitation = object(entry, 'an invitation');
     const { id, created_at: createdAt } = invitation;
@@ -349,11 +352,13 @@ function parseInvitations(value: unknown): Omit<Invitation, 'inviterName'>[] {
       throw new Error('expected an invitation id and created_at');
     }
     const repository = repositoryRef(invitation.repository);
+    const inviter =
+      invitation.inviter === null ? DELETED_INVITER : { inviter: login(object(invitation.inviter, 'the inviter').login, 'the inviter'), inviterName: null };
     return {
       id,
       repository,
       projectName: projectNameOfDescription(visible(object(invitation.repository, 'a repository').description)) ?? repository.name,
-      inviter: login(object(invitation.inviter, 'the inviter').login, 'the inviter'),
+      ...inviter,
       createdAt,
     };
   });
@@ -475,12 +480,17 @@ function pullRequestNumber(url: unknown, ref: RepositoryRef): number | null {
 /** A pull request's address, written from the checked parts and never passed on as GitHub sent it. */
 const pullRequestAddress = (ref: RepositoryRef, number: number): string => `https://${HOST}/${projectIdOf(ref)}/pull/${number}`;
 
+/** An open pull request that holds a Grillo save, with the save's branch (`head`), already checked as one. */
+export interface WaitingPullRequest extends PullRequestNotice {
+  head: string;
+}
+
 /**
  * The open pull requests that hold Grillo saves, oldest first: on a save's branch, in this repository and not in a
  * stranger's copy of it. Any other row is left out, and a pull request is listed once.
  */
-function parseWaitingSaves(value: unknown, ref: RepositoryRef): PullRequestNotice[] {
-  const saves = new Map<number, PullRequestNotice>();
+function parseWaitingSaves(value: unknown, ref: RepositoryRef): WaitingPullRequest[] {
+  const saves = new Map<number, WaitingPullRequest>();
   for (const entry of list(value, 'pull requests')) {
     if (!isObject(entry) || entry.isCrossRepository !== false || !isSaveBranch(entry.headRefName)) {
       continue;
@@ -488,7 +498,7 @@ function parseWaitingSaves(value: unknown, ref: RepositoryRef): PullRequestNotic
     const number = pullRequestNumber(entry.url, ref);
     const title = typeof entry.title === 'string' ? plainLine(entry.title, WAITING_SAVE_TITLE_MAX_LENGTH) : '';
     if (number !== null && title !== '' && !saves.has(number)) {
-      saves.set(number, { project: projectIdOf(ref), url: pullRequestAddress(ref, number), title });
+      saves.set(number, { project: projectIdOf(ref), url: pullRequestAddress(ref, number), title, head: entry.headRefName });
     }
   }
   return [...saves.entries()].sort(([a], [b]) => a - b).map(([, save]) => save);
@@ -501,6 +511,12 @@ export type GithubApi = ReturnType<typeof createGithubApi>;
 export function createGithubApi(gh: Gh) {
   const account = (member: Login): Promise<GithubIdentity | null> =>
     unlessMissing(gh.json(['api', `users/${member}`, ...GITHUB_HOST], parseIdentity), null);
+
+  /** The repository's open pull requests that hold Grillo saves, oldest first, read from GitHub, each with its branch. */
+  function waitingPullRequests(ref: RepositoryRef): Promise<WaitingPullRequest[]> {
+    const question = ['--state', 'open', '--json', 'url,title,headRefName,isCrossRepository', '--limit', String(OPEN_PULL_REQUEST_LIMIT)];
+    return gh.json(['pr', 'list', '--repo', `${HOST}/${projectIdOf(ref)}`, ...question], (value) => parseWaitingSaves(value, ref));
+  }
 
   /** Page by page, unlike the other lists: a member of a large organisation reaches hundreds of repositories. */
   async function reachableRepositories(): Promise<ReachableRepository[]> {
@@ -583,14 +599,17 @@ export function createGithubApi(gh: Gh) {
       return checks;
     },
 
-    /** The pending invitations, each with its inviter's real name: one account read per inviter, not per invitation. */
+    /**
+     * The pending invitations, each with its inviter's real name: one account read per inviter, not per invitation, and
+     * none for an invitation whose inviter's account is gone.
+     */
     async invitations(): Promise<Invitation[]> {
       const pending = await gh.json(['api', `user/repository_invitations?${PAGE}`, ...GITHUB_HOST], parseInvitations);
       const names = new Map<Login, Promise<string>>();
-      for (const { inviter } of pending) {
-        if (!names.has(inviter)) names.set(inviter, account(inviter).then((found) => found?.name ?? inviter));
+      for (const { inviter, inviterName } of pending) {
+        if (inviterName === null && !names.has(inviter)) names.set(inviter, account(inviter).then((found) => found?.name ?? inviter));
       }
-      return Promise.all(pending.map(async (invitation) => ({ ...invitation, inviterName: await names.get(invitation.inviter)! })));
+      return Promise.all(pending.map(async (invitation) => ({ ...invitation, inviterName: invitation.inviterName ?? (await names.get(invitation.inviter)!) })));
     },
 
     async acceptInvitation(id: number): Promise<void> {
@@ -699,10 +718,11 @@ export function createGithubApi(gh: Gh) {
       return unlessRefused(gh.json(['api', 'graphql', ...GITHUB_HOST, '--input', '-'], parseMembersPage, question), null);
     },
 
-    /** The repository's open pull requests that hold Grillo saves, oldest first, read from GitHub. */
-    waitingSaves(ref: RepositoryRef): Promise<PullRequestNotice[]> {
-      const question = ['--state', 'open', '--json', 'url,title,headRefName,isCrossRepository', '--limit', String(OPEN_PULL_REQUEST_LIMIT)];
-      return gh.json(['pr', 'list', '--repo', `${HOST}/${projectIdOf(ref)}`, ...question], (value) => parseWaitingSaves(value, ref));
+    waitingPullRequests,
+
+    /** The repository's open pull requests that hold Grillo saves, oldest first, as the member is told of them. */
+    async waitingSaves(ref: RepositoryRef): Promise<PullRequestNotice[]> {
+      return (await waitingPullRequests(ref)).map(({ project, url, title }) => ({ project, url, title }));
     },
 
     /** Opens a pull request and returns its address. */

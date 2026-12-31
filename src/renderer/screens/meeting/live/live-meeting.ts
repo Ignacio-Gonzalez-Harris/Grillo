@@ -145,6 +145,8 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
   const session = createSessionClient(grillo);
   let facts: LiveFacts | null = null;
   let busy = false;
+  /** True while "End meeting" reads what the agents hold before its confirm box opens: a second press waits for it. */
+  let asking = false;
   let disposed = false;
   let message: { text: string; error: boolean } | null = null;
   let noSpeech = false;
@@ -391,21 +393,45 @@ export function createLiveMeeting(deps: LiveMeetingDeps): LiveMeeting {
    * page shows its summary; with `then`, `then` runs instead (it leaves the page).
    */
   function confirmEnd(then?: () => void): void {
-    const ask = endAsk();
-    if (ask === null || busy) return;
-    const { project } = ask;
-    openEndConfirm(ask, () => void endMeeting(project, then));
+    if (facts === null || busy || asking) return;
+    asking = true;
+    void heldNow()
+      .then((holding) => {
+        const ask = disposed ? null : endAsk(holding);
+        if (ask === null || busy) return;
+        const { project } = ask;
+        openEndConfirm(ask, () => void endMeeting(project, then));
+      })
+      .finally(() => {
+        asking = false;
+      });
   }
 
-  /** What the confirm box says about the meeting in hand; null before the first drawing. */
-  function endAsk(): (EndAsk & { project: ProjectId }) | null {
+  /**
+   * The tickets the meeting's running agents hold now, read from their hold folders as the agent tabs read them, so
+   * a ticket an agent took since it last went quiet counts too. An agent whose holds cannot be read adds none.
+   */
+  async function heldNow(): Promise<number[]> {
+    const held = await Promise.all(
+      runningAgents().map((agentId) =>
+        session.ticketAtHand(agentId).catch((error: unknown) => {
+          console.warn('Grillo could not read the ticket a meeting agent holds; "End meeting" counts the tickets the page has seen.', error);
+          return null;
+        }),
+      ),
+    );
+    return held.filter((ticket): ticket is number => ticket !== null);
+  }
+
+  /** What the confirm box says about the meeting in hand, with the tickets the agents hold now; null before the first drawing. */
+  function endAsk(holding: readonly number[]): (EndAsk & { project: ProjectId }) | null {
     if (facts === null) return null;
     const state = shownState(facts.state);
     const agent = meetingAgent();
     const asked = agent === null ? null : (controller.atHand(agent)?.asked ?? null);
     const talk = asked === null ? null : questionTalk(heardRows(state, asked, false));
     const { taken, left } = controller.progress(state.id);
-    const held = new Set([...taken, ...left]);
+    const held = new Set([...taken, ...left, ...holding]);
     const stillOpen = facts.tickets.filter(
       (ticket) => held.has(ticket.id.number) && ticket.state === 'open' && ticket.questions.some((question) => !question.answered),
     ).length;

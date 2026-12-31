@@ -88,11 +88,54 @@ function exitFailure(args: readonly string[], { exitCode, stderr }: RunResult): 
   return new GhError('api-error', `gh ${args.join(' ')} failed: ${stderr.trim()}`, exitCode, stderr);
 }
 
+/**
+ * How many `gh` calls of one runner run at once: far below the 100 requests GitHub allows at once, and few enough
+ * processes for a laptop. A list of 140 reads takes about 18 rounds instead of one burst.
+ */
+export const GH_CALLS_AT_ONCE = 8;
+
+/** Runs at most `most` tasks at once; a task that finds every place taken waits, the oldest waiting one going first. */
+function createLimit(most: number) {
+  let running = 0;
+  const waiting: (() => void)[] = [];
+
+  /** Hands the place on to the oldest waiting task, or frees it. */
+  function release(): void {
+    const next = waiting.shift();
+    if (next === undefined) {
+      running--;
+    } else {
+      next();
+    }
+  }
+
+  function start<T>(task: () => Promise<T>): Promise<T> {
+    let run: Promise<T>;
+    try {
+      run = task();
+    } catch (error) {
+      run = Promise.reject(error);
+    }
+    return run.finally(release);
+  }
+
+  return <T>(task: () => Promise<T>): Promise<T> => {
+    if (running < most) {
+      running++;
+      return start(task);
+    }
+    return new Promise<void>((resolve) => waiting.push(resolve)).then(() => start(task));
+  };
+}
+
+/** A `gh` runner. Every call it makes waits its turn behind one limit of `GH_CALLS_AT_ONCE` running at once. */
 export function createGh(runner: ProcessRunner = runProcess): Gh {
+  const limited = createLimit(GH_CALLS_AT_ONCE);
+
   async function text(args: readonly string[], options: RunOptions = {}): Promise<string> {
     let result: RunResult;
     try {
-      result = await runner(GH, args, { ...options, env: { ...options.env, ...GH_ENV } });
+      result = await limited(() => runner(GH, args, { ...options, env: { ...options.env, ...GH_ENV } }));
     } catch (error) {
       throw startFailure(error);
     }

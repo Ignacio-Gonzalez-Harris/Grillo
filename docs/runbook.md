@@ -40,7 +40,10 @@ and the screen below it.
     invited does not count until they join, and there is no pill when GitHub cannot be read.
   - **Refresh**, on the right, loads the open page again as it was first opened and reads the pills again. Text you
     typed on the page and did not save is gone, as when you leave the page. **Updated … ago** beside it says how long
-    ago the page was loaded; a window narrower than 760 pixels leaves it out.
+    ago the page was loaded; a window narrower than 760 pixels leaves it out. When the project's last reading failed it
+    says **Not updated: GitHub did not answer** (GitHub could not be reached, also while Home shows what this laptop saw
+    last) or **Not updated: Grillo could not read the project** (any other failure) instead, until a reading from GitHub
+    comes back; then it says "Updated just now" again.
 - **With no project open**, "← Projects" above the screen's title opens Projects; a screen that needs a project
   says "No project is open. Choose one under Projects …". In a project, press the project button in the header.
   Where this run-book says "the Map tab", "the Tickets tab" and "the PRD tab" it means the items of the navigation row.
@@ -77,14 +80,18 @@ and the screen below it.
   title that still says "Grilling ·" shows as "Interview ·"), "Research · Sample ticket 5" and the like for the other
   kinds, and only the name you typed for a generic agent ("Sample customer email"). They follow the agent when it
   renames itself. A meeting agent's chip is named after the ticket it is grilling (see The running meeting, below).
-  Click the name to open the agent. Pointing at the name of an agent of another project names that project
-  ("Agent of the project example-org/sample-project-2"). Keyboard focus stays on a chip when agents start, stop or
-  change state; when the chip you are on goes, the chip beside it takes the focus.
+  Click the name to open the agent. An agent of another project than the one open adds that project's repository
+  name in brackets, in its chip and in the "+N more" list ("Support (sample-project-2)"), and pointing at its name
+  names the whole project ("Agent of the project example-org/sample-project-2"). Keyboard focus stays on a chip when
+  agents start, stop or change state; when the chip you are on goes, the chip beside it takes the focus.
 - **Each chip says in words what its agent does**, exactly one of: a spinner and "Working"; an amber "Needs you"; a
-  tick and "Finished"; or, for the agent that hears a meeting while it is recorded, an ear, "Hears the meeting" and a
-  red dot ("Recording paused" or "Not recording", with no dot, while the recording is paused or stopped). An agent that ended by itself (its Claude Code exited cleanly) keeps its chip reading "Finished", in this
-  window only, until you press its "×"; one whose Claude Code stopped or failed to start reads "Finished" too, for
-  now, and stays until you close it (see Agents, An agent whose Claude Code ended stays in view).
+  tick and "Finished"; a red "Stopped" or "Failed"; or, for the agent that hears a meeting while it is recorded, an
+  ear, "Hears the meeting" and a red dot ("Recording paused" or "Not recording", with no dot, while the recording is
+  paused or stopped). An agent that ended by itself (its Claude Code exited cleanly, exit code 0) keeps its chip
+  reading "Finished" until you press its "×". One whose Claude Code ended any other way (it crashed, or was killed
+  from outside Grillo) reads "Stopped", and one that could not start (Claude Code missing, its project folder gone)
+  reads "Failed", with no tick; both stay until you close them (see Agents, An agent whose Claude Code ended stays in
+  view). The "+N more" list uses the same words.
 - **"×" closes an agent** exactly as **Close agent** on its page does (see The agent tab): a finished, stopped or
   failed agent closes at once; a working or waiting agent asks first in a confirm box ("Close “…”?", "What it already
   recorded stays. Anything it has not recorded yet is lost.", Keep it open / Close agent) and stops only on Close
@@ -105,6 +112,13 @@ and the screen below it.
   with the logo and "Grillo", anywhere but on its buttons) to move the window, and double-click it to maximise or
   restore. The system window buttons sit inside that header: minimise, maximise and close at the top right on Windows (hover over maximise
   for the snap layouts), the red, yellow and green buttons at the top left on Mac. Drag any window edge to resize.
+- **A long page scrolls the whole window**, header and rows included. An agent's page is the one exception: it fits
+  the window's height, and in a short window only the part under the page's title scrolls. A side column a page keeps in view stays at
+  the top of the window while the rest scrolls past it, on every page: the question list beside the answers when you
+  answer a ticket on your own (Own-time answering, below), and the Contents column of the PRD page. Such a column is
+  never taller than the window: when its contents (or a list it opens, such as "Send to someone…") run longer, scroll
+  inside the column. A list or menu that opens near the end of a long page makes the page longer, so scrolling down
+  always brings it into view.
 - **Windows fallback.** The panels are frosted glass. Where the blur is unavailable, or the system asks for less
   transparency (on Windows: Settings, Personalisation, Colours, Transparency effects off), they turn nearly opaque so
   text stays readable. To see it at any time, turn on "Solid panels" on the Settings page.
@@ -115,6 +129,11 @@ and the screen below it.
   status pill (green, amber or red; no pill is blue) and every link use a darker tone of that colour, readable on
   the pill's soft fill. These values come from the redesigned UX prototype (December 2026). The screens keep their
   earlier layout until each one's redesign story lands, so until then the app does not look like the prototype.
+- **Switches under a Windows contrast theme** (Settings, Accessibility, Contrast themes) are drawn in the theme's
+  own colours, so on and off never look alike: off is the page's background with an edge and a knob in its text
+  colour; on is filled with its highlight colour, with the knob in the highlighted-text colour. A switch that cannot
+  be used is drawn in the theme's colour for unavailable text. Keyboard focus shows a ring in the theme's text
+  colour. "Solid panels" on the Settings page and "Hears the meeting" on an agent's page are two such switches.
 - **On a Mac, opened from the Dock or Finder.** Grillo finds Claude Code, `gh`, `git` and `node` exactly as your
   Terminal does, wherever they came from (the Claude Code installer's `~/.local/bin`, Homebrew, nvm, volta or fnm).
   At start-up it asks your login shell (the one in `SHELL`, or `/bin/zsh` when that is unset) for its PATH once, and
@@ -125,6 +144,9 @@ and the screen below it.
 - **When Grillo cannot start**, it shows the reason in the system's error dialog, titled "Grillo could not start"
   (for example "Feature 'agents' could not start: …"), and closes once you press OK. No Grillo process is left
   running in the background. Start Grillo again; if the same message comes back, pass it on to whoever supports you.
+- **A refusal reads as its reason alone.** When Grillo's main part refuses something a screen asked for (an agent
+  start, a save), every screen shows only the reason, such as "Claude Code is not signed in", never Electron's
+  "Error invoking remote method '…': Error:" in front of it.
 - **Developers.** A new screen is a new folder `src/renderer/screens/<name>/index.ts` exporting `id`, `title` and
   `mount(el, params, shell)`; no shared file changes. It may also export `start(shell)`, run once when the shell
   starts (for work that outlives the screen; it may return a cleanup function), and `shell.onAgentTabs(listener)`
@@ -364,7 +386,8 @@ The first page once set-up is done, and the one shown whenever no project is ope
 **New project**, unless something needs you first (**Join project**, **Finish set-up**, or the fix of an error).
 
 - **Your invitations come first**, in a card of their own: the project's name, who invited you and when ("2 days ago",
-  or "22 Oct 2026" once it is over a week old). **Join project** shows "Joining…" while Grillo accepts the invitation
+  or "22 Oct 2026" once it is over a week old). An invitation whose sender has since deleted their GitHub account is
+  listed too ("a deleted GitHub account invited you"), and is joined or declined like any other. **Join project** shows "Joining…" while Grillo accepts the invitation
   and brings the project onto this laptop, then opens the welcome page.
 - **Decline** beside it asks once. **Decline invitation** deletes the invitation on GitHub and takes it off the page;
   only the person who invited you can bring it back, by inviting you again. **Keep the invitation** and Escape change
@@ -377,8 +400,8 @@ The first page once set-up is done, and the one shown whenever no project is ope
   them for the next project and opens the project's Home. **Look at the whole map** saves the same and
   opens the map. A subject typed but not added yet is saved too. If you leave with **← All projects** before saving,
   the project is still in your list, and you still count as invited.
-- **An invitation that no longer works** shows one card saying whom to ask for a new one, with **Copy my GitHub name**.
-  When joining failed for another reason, such as no internet, the card offers **Try again** instead.
+- **An invitation that no longer works** shows one card saying whom to ask for a new one, with **Copy my GitHub name**:
+  the person who sent it, or, when their GitHub account is deleted, someone in the project. When joining failed for another reason, such as no internet, the card offers **Try again** instead.
 - **Your projects** are the ones opened on this laptop, last opened first. A row shows the project's name, one of
   Private, Public or "Closed · read-only", and **Open**, which opens its Home. The pill comes a moment after the list,
   because GitHub is asked once per project; no pill means GitHub did not say. Closed projects are folded under "Closed
@@ -391,13 +414,16 @@ The first page once set-up is done, and the one shown whenever no project is ope
   answer, a card offers **Try again**.
 - **"Needs repair"** means Grillo cannot read the project (see Damaged records). Open is off, and **Copy details for a
   helper** copies the project's GitHub address and the reason, to send to whoever can repair it.
-- **"Set-up not finished"** means the grilling agent of a new project was refused, for example because Claude Code was
-  missing. **Finish set-up** starts that agent again and opens the project, also after closing Grillo and even if the
-  project's folder never opened. When it is refused again, the page shows the steps done before, the failed one and its
-  way out. Once the agent has started, the row is an ordinary one.
+- **"Set-up not finished"** means a new project was made on GitHub but its set-up stopped before the grilling agent
+  started: the agent was refused (for example because Claude Code was missing), or a later step stopped (saving your
+  role, an invite, the idea or an added file, say with no internet). **Finish set-up** runs only the steps left, in
+  order (it never invites anyone twice or saves the idea twice), then starts the agent and opens the project, also after
+  closing Grillo and even if the project's folder never opened. When a step stops again, the page shows the steps done
+  before, the failed one and its way out. Once the agent has started, the row is an ordinary one.
   If the project has a map by now, the row still says "Set-up not finished", because drawing the page does not look for
   a map; pressing **Finish set-up** once opens its Home, and the row is an ordinary one from then on. The refusals are kept in the app data folder's `settings.json` under
-  `unstartedGrillingAgents`.
+  `unstartedGrillingAgents`, with the steps left and the texts they need (your idea, the added files' text, your role
+  and subjects, the people still to invite) as plain text on this laptop only.
 - **"Draft"** is a new project whose steps were closed with **Keep as draft**: "Not created yet: you closed the steps
   before the end. Only you can see it · kept on this laptop · last changed 3 days ago", after the projects. Several drafts
   are several rows. **Continue** opens the steps where they were left, with every answer; what GitHub said is never
@@ -446,7 +472,8 @@ opened with a project, this screen just starts the steps.
      subject ("+ design") to add it; the suggestions are a short fixed list plus your last project's subjects, without
      the ones you already have. **Invite teammates (optional)**: after two letters and a short pause, a list under the
      field shows the people of the organisation the project will be kept under whose real name or GitHub name matches;
-     Enter or a click adds the marked one. Nobody outside that organisation is ever listed and all of GitHub is never
+     Enter or a click adds the marked one. In an organisation of more than 500 people only the first 500 are looked
+     through, and the list says so (as on the People page). Nobody outside that organisation is ever listed and all of GitHub is never
      searched: anyone else is added by their GitHub name typed in full (under your own account that is the only way).
      Several names go in at once with commas between them; Invite or Enter checks them on GitHub. A name GitHub does
      not know stays in the field with "No GitHub account is called …" under it, and stops Next; a valid name left in the
@@ -532,8 +559,10 @@ opened with a project, this screen just starts the steps.
     with Claude Code; then press **Finish set-up** on the project's row on the Projects page (the way back from Settings
     starts the agent too). A link opens the project without questions.
   - **Anything else,** such as no internet: **Try again** carries on from that step, and a finished step never runs
-    twice. While nothing is created yet, a link leads to changing where the project is kept. Close goes to Projects; an
-    idea that was not saved yet is lost then.
+    twice. While nothing is created yet, a link leads to changing where the project is kept, and Close goes to Projects,
+    where an idea that was not saved yet is lost. Once the project is on GitHub, the steps left are kept on this laptop
+    and the page says so: Close (or quitting Grillo) leaves the project on Projects as "Set-up not finished", and
+    **Finish set-up** there carries on.
   - **GitHub refused to create the repository** (an organisation that lets no member create one, or a name against
     its rules): nothing was made. The page gives GitHub's reason, and the link to change where the project is kept.
   - **"Grillo could not finish creating the project on GitHub":** the repository was made, or GitHub never answered. The
@@ -542,6 +571,10 @@ opened with a project, this screen just starts the steps.
   - **"There is now a project with this name on GitHub":** GitHub never answered the try, and the name exists now.
     Grillo cannot tell whether that project is its own or a colleague's, so it leaves it alone. **Choose another name**,
     or look at it on GitHub and, if it is yours, connect it with "Use a project that already exists on GitHub…".
+- **Invited people are named** by their real name on GitHub in the steps and their messages, by their GitHub name only
+  when GitHub knows no real name. Neither the review nor the steps promise an email. Home's first line after creating
+  says they find the project on their Projects page in Grillo, as an invitation or with **Find my projects** (GitHub
+  adds a member of the organisation straight away, with no invitation).
 - **A repository that already holds a Grillo project** is not connected twice: its row on "Where it is kept" offers
   "Open it" instead. There is no separate page after the last button any more: whatever stops a project on GitHub
   shows on its row when it is picked. **Connect and start checks the project once more** before anything is added: if
@@ -622,7 +655,10 @@ long an invitation lasts.
 - **Invite a teammate** takes GitHub names, with commas between several. In a project of an organisation, two typed
   letters and a short pause list the matching people of that organisation (never anyone else) with their real names;
   picking one (click, or arrows and Enter) fills the field. The list ends with "Someone else? Type their GitHub name in
-  full." The names are checked first: when one belongs to nobody, nobody is invited and the reason stands beside the
+  full." In an organisation of more than 500 people the search looks through the first 500 only, and says so: "Nobody
+  among the first 500 people of (organisation) matches “…”." when nobody there matches, or "Grillo looked through the
+  first 500 people of (organisation) only." under the people it found. Anyone further down is added by their GitHub
+  name typed in full. The names are checked first: when one belongs to nobody, nobody is invited and the reason stands beside the
   field. Someone who is in the project already is only reported. When GitHub stops halfway, those who were invited stay
   invited and the others stay in the field.
 - **Who can invite:** an admin of the repository on GitHub. Anyone else gets **People to ask for** instead: the field
@@ -668,7 +704,12 @@ The map and ticket screens arrive with their own stories. What already works und
 - **The map** is one issue titled "Map" with the label `wayfinder:map`. Its body holds five sections: destination,
   notes, settled (one line per ticket, with its latest decision's gist, in ticket order), fog and out of scope. A
   map an older Grillo wrote out of order is put in order by its next settled line. A ticket closed as out
-  of scope shows only under Out of scope, even if it carried a decision. If two laptops change the map at the same
+  of scope shows only under Out of scope, even if it carried a decision. Only a line holding `(#<number>)`, or one
+  starting with `#<number>`, closes a ticket as out of scope, on the Tickets and Map screens alike: a line such as
+  "Mobile app: ruled out by the decision on #2" only mentions ticket 2, which still settles when it closes and keeps
+  that line when it is reopened. While the map's body is damaged, closing a ticket that carries a decision, and
+  recording or changing its latest decision, are refused with the map's damage named, and nothing is written: the
+  ticket stays open. If two laptops change the map at the same
   moment Grillo writes its change again on the fresh map; if that keeps failing it says the map keeps changing, and
   trying again in a moment works.
 - **A ticket** is an issue with exactly one kind label (`wayfinder:grilling`, `research`, `prototype` or `task`),
@@ -713,7 +754,8 @@ Its title row reads "Map" with two segments,
   another ticket) and the same parts in words under it. A ticket left out of scope or merged into another is not
   counted, so the four parts always add up to the total. Each part opens Tickets already filtered: settled unfolds the
   Settled group, "with someone" picks the people who hold them, "free" picks Nobody, and "waiting" picks Nobody and
-  the tickets that wait for another. Under it: the fog count and the rule "Grillo writes the PRD by itself when every ticket is settled and
+  the tickets that wait for another; all but settled show open tickets only, so Tickets lists exactly what the part
+  counted. Under it: the fog count and the rule "Grillo writes the PRD by itself when every ticket is settled and
   no fog is left".
 - **Settled, Fog and Out of scope** each show a count, one line saying what they hold, and a line of their own when
   empty. Settled shows the five newest lines, each with the day it was settled ("today", "3 days ago", the day itself
@@ -724,18 +766,19 @@ Its title row reads "Map" with two segments,
     as the one question; change either. **Add ticket** makes the ticket first, then takes the topic off Fog, and opens
     the new ticket on Tickets, Free. If the second step fails, a note above the form says the ticket was added, with
     **Open the ticket**, and **Add ticket** again only finishes it; after **Cancel**, the topic's **Make it a ticket**
-    finishes it with no form. An open ticket with the form's title, while the topic is still under Fog, is used and
-    never made twice: one made by a press that failed halfway (even before the Map was left or Grillo restarted), or
-    on another laptop. A topic another laptop already took off Fog is refused, and no ticket is made.
+    finishes it with no form. An open ticket whose title, why it matters and questions all equal the form's, while the
+    topic is still under Fog, is used and never made twice: one made by a press that failed halfway (even before the
+    Map was left or Grillo restarted), or on another laptop. An open ticket that only shares the title is another
+    ticket: a new one is added. A topic another laptop already took off Fog is refused, and no ticket is made.
   - **Leave out of scope** asks first ("Leave "…" out of scope?"), with an optional reason. **Cancel** changes
     nothing. Confirmed, the topic moves under Out of scope as it was written, followed by " (left out: <reason>)" when
-    a reason was given; a `#` right before a number in the reason gets a space after it (`# 2`), so the line never
-    names a ticket. A strip "“…” is left out of scope." offers **Bring back**, which undoes it, and leaves by
+    a reason was given; a `#` right before a number, in the topic or the reason, gets a space after it (`# 2`), so
+    the line never names a ticket, and the topic keeps that space when it is brought back. A strip "“…” is left out of scope." offers **Bring back**, which undoes it, and leaves by
     itself after ten seconds.
   - **The last fog topic** left out with every ticket settled gets the map done: the page starts the PRD writer, once,
     and the done banner adds "Grillo is writing the PRD now." with **Open the PRD writer**.
-- **Out of scope: Bring back.** A line that names a ticket as `#<number>` reopens that ticket, Free. Any other line
-  goes back to Fog with its first words (the " (left out: …)" ending taken off). A line another laptop already took
+- **Out of scope: Bring back.** A line that closes a ticket (`(#<number>)`, or `#<number>` as its first word) reopens
+  that ticket, Free. Any other line, one that only mentions a ticket included, goes back to Fog with its first words (the " (left out: …)" ending taken off). A line another laptop already took
   off is refused, so a ticket somebody else brought back and took is never given back from here.
 - **An action that failed** says why above the Overview with **Try again**, which finishes it without writing
   anything twice (and starts the PRD writer only if it has not started). One refused because the map changed since
@@ -743,7 +786,7 @@ Its title row reads "Map" with two segments,
 - **Who has what:** one row per member (you marked "You", someone invited and not joined yet marked so) with their
   subjects, how many open tickets they have and how long the oldest has been with them ("· sent by you" when somebody
   else gave it to them), then "Nobody yet" with the free tickets and those waiting on another. Every count opens
-  Tickets filtered on that person, on Nobody, or on Nobody and waiting. An agent works under its owner's name, so it has no row.
+  Tickets filtered on that person, on Nobody, or on Nobody and waiting, open tickets only, as the row counts them. An agent works under its owner's name, so it has no row.
   With nothing open the card says "Nobody has a ticket right now: all 30 are settled."
 - **A banner only when the whole project needs saying:** every ticket settled with fog left ("… so the PRD is not
   written yet. For each topic under Fog, choose: make it a ticket so that someone can answer it, or leave it out of
@@ -764,8 +807,14 @@ Its title row reads "Map" with two segments,
     message creating the project sends (`/grillo-wayfinder .grillo/sources/S1.md`), and starts one agent at most: a
     double press, an answer that was lost on the way, or a second visit while a start is still under way (kept in the
     settings file under `buildingStartsUnderWay`, forgotten after five minutes) starts no second agent. A refused start
-    says why on the card, and **Try again** works again. On a laptop that joined a project someone else is still
-    building, this card shows too, since their agent does not run here.
+    says why on the card, and **Try again** works again.
+  - **On a teammate's laptop** (the signed-in member is not the project's creator, the member the members file lists
+    as joined with no invitation; People names the same person) the error card gives way to a card "The first tickets
+    are being written on the creator's laptop": it names the creator, says Grillo cannot see that agent from here, and
+    to open the Map again in a few minutes. Its **Try again** (not the main button) first opens a box "Start writing the
+    first tickets on this laptop?", which warns that two agents would write them at once; only **Start it here** starts
+    the agent, with the same one-agent-at-most rules as above, and Cancel starts nothing. A project from before the
+    members file kept dates cannot tell who created it, so every laptop there shows the error card.
   - Once the first tickets exist and the agent is quiet, the Overview shows. The page also reads GitHub again whenever
     an agent starts, goes quiet (its tab's dot) or stops.
 - **Sources** lists every source in a table: Code, What (its name and kind), From (who said or sent it, as typed),
@@ -802,7 +851,7 @@ says the interview agent has not built the map.
   greyed, grey placeholder rows, and "Loading the tickets…" on the right.
 - **When the first read fails**, one error card says "Grillo could not read the tickets of this project from GitHub."
   with what to check and one button, **Try again**; what GitHub said is folded under the technical details.
-- **When a later read fails** (an action took, then reading the list again failed; or a read every few seconds), the
+- **When a later read fails** (an action took, then reading the list again failed; or a read every 30 seconds), the
   list read before stays, readable and searchable, for as long as you stay on the page (nothing is stored). An error
   card above it says the list may be out of date and "It was last read today at 14:02.", with **Try again**. Until a
   read works, every control that would change something stays in its place, greyed, with "Needs a connection to
@@ -820,7 +869,8 @@ says the interview agent has not built the map.
   "/" jumps to the search, except while you type in a field.
 - **Comments by a GitHub App** (an account named `<name>[bot]`, such as a deploy or chat bot) never stop the tickets
   from opening and never count: they are no answer and never wait to be turned into one, in a private project too.
-  A company-managed account (a login with an underscore, such as `ben_example`) counts like any other member.
+  Agents never see them either: the commands their skills read comments with leave them out, in a private and a
+  public project. A company-managed account (a login with an underscore, such as `ben_example`) counts like any other member.
 
 - **Sort tickets by subject** sits in the title row beside **Add ticket**. While an open ticket has no subject yet, a
   banner says so instead: "30 tickets are not sorted by subject yet. Sorting reads each ticket and marks whose subject
@@ -830,9 +880,10 @@ says the interview agent has not built the map.
   - Pressing it starts the sorting agent (`/grillo-tagging`) in the project folder, in a tab named "Sorting tickets by
     subject" (the same agent Home's button and the Map's button start). While it works the banner reads "Sorting the
     tickets by subject… 12 of 30 done." with **Watch it work**, which opens its tab. The count is the open tickets that
-    have a subject or are open to anyone, read again every five seconds; it is an estimate, not a figure the agent
-    reports. The list fills in and stays usable, and no button can start a second sorting. A sorting started on Home
-    or the Map shows here the same way.
+    have a subject or are open to anyone, read again every 30 seconds and once more when the agent stops (gentle on
+    GitHub's per-minute limit with 80 tickets); it is an estimate, not a figure the agent reports. The list fills in and
+    stays usable, and no button can start a second sorting. Each re-read leaves the keyboard focus on the button it was
+    on (the same ticket's **Take for later**, say). A sorting started on Home or the Map shows here the same way.
   - When the agent goes quiet the list is read again and the banner says what came of it: "30 tickets are sorted by
     subject. 15 fit your subjects (product, pricing) or are open to anyone. 15 belong to other people’s subjects.",
     with **See the ones that fit me** (unfolds **Free, fits your subjects** and opens its first ticket) and × to hide
@@ -846,8 +897,9 @@ says the interview agent has not built the map.
     instead.
   - Only when it is true: "2 people joined since the tickets were last sorted. Sort again so they see their own
     questions first. Subjects that someone set by hand are kept." with **Sort again**, which starts the same sorting
-    agent. A person counts when they are in the members file now with at least one subject and were not a member at
-    the last sorting; someone who only changed their subjects does not. It shows only while every open ticket is
+    agent. A person counts when they are in the members file now with at least one subject and either were not a
+    member at the last sorting or joined after it (invited before, then first saved their role and subjects later);
+    someone who only changed their subjects does not. It shows only while every open ticket is
     sorted and no sorting runs, and never in a closed project.
   - A project sorted before the record was kept, a record that cannot be read, or one dated in the future shows no
     line and no prompt; nothing else on the page changes.
@@ -876,12 +928,14 @@ says the interview agent has not built the map.
   Answers from people, Research, A prototype and A task done. A chip with values reads "Subject: legal, privacy".
   Values of one filter add up (legal or privacy); filters together narrow (Carla's tickets on legal). Waiting shows
   every open ticket whose blocker is still open, whoever has it. While a filter is on, a line under the chips says
-  "Showing 11 of 80 tickets" (tickets in scope, as the summary counts them) with **Clear filters**; groups with
+  "Showing 11 of 80 tickets" (tickets in scope, as the summary counts them; ", open ones only" when the page was
+  opened for open tickets only) with **Clear filters**; groups with
   nothing to show are left out and the rest are unfolded. A filter that hides the open ticket leaves it open on the
   right. Filters last while you stay on the page, through every re-read of the list, and are never stored.
 - **Opening Tickets already filtered** (developers: what a link from another page passes): `who` (`me`, a login or
   `nobody`), `subject` (names separated by commas), `needs` (`grilling`, `research`, `prototype`, `task`, separated
-  by commas), `waiting=1`, and `settled=1`, which unfolds Settled without filtering. Unknown values are ignored. With a
+  by commas), `waiting=1`, `open=1` (open tickets only: the Map's links pass it), and `settled=1`, which unfolds
+  Settled without filtering. Unknown values are ignored. With a
   filter on and no ticket asked for, the first ticket the filtered list shows opens.
 - **Your list** comes in counted groups, in this order: **Needs repair** (a ticket Grillo cannot read, whoever has it; see
   Damaged records), **With you**, **Free, fits your subjects** (nobody has it, and
@@ -967,8 +1021,9 @@ says the interview agent has not built the map.
     questions move to “<picked>”. “<title>” is then removed from the list as a duplicate. You can undo the merge
     afterwards." (once some are answered: "Its 2 open questions move …; its 1 answered question stays readable on
     it."). A search that finds nothing says so and greys **Merge the tickets**. **Cancel** changes nothing.
-    **Merge the tickets** adds each question still to answer to the picked ticket as a new question with a new code
-    (one the picked ticket already has open in the same words is not added again), then closes the ticket as a
+    **Merge the tickets** adds each question still to answer to the picked ticket as a new question with a new code,
+    with its own "why it matters" and answer options, so the answer form offers the same choices there (one the picked
+    ticket already has open in the same words is not added again), then closes the ticket as a
     duplicate with the decision "Merged into #<number>". The merged ticket keeps its own questions and answers, so
     its answered questions stay readable on it; it is in no group of the list. Right after, a strip above the list
     says "Merged into “<picked>”." with **Undo the merge** and × to hide it, for the rest of your visit to the page;
@@ -980,7 +1035,10 @@ says the interview agent has not built the map.
     it." under the ticket's buttons; an undo refused halfway keeps the strip, with GitHub's words above the list.
     Pressing either again finishes it, without copying a question twice or writing a second close or decision; the
     unfinished merge stays, with its note and the greyed menu item, even when another way back (such as
-    **Remove answer**) runs on the ticket in between. A merge one of whose two tickets was closed on another laptop
+    **Remove answer**) runs on the ticket in between. This laptop also keeps a merge refused halfway until it finishes,
+    so after you leave Tickets and come back, **Merge with another ticket…** into the same ticket picks it up: it
+    copies nothing twice, and its **Undo the merge** takes back every copy, the ones from the first try too. Once a
+    merge finishes, nothing about it is kept. A merge one of whose two tickets was closed on another laptop
     meanwhile is refused under the ticket's buttons before anything is written ("“<picked>” is no longer open, so
     “<title>” was not merged into it." or "“<title>” was closed meanwhile, so it was not merged."); a retry after a
     halfway failure first takes back the questions it had copied, and adds "The question it had already copied there
@@ -1067,7 +1125,7 @@ Each agent has its own page: click its name on its chip in the agents row (see A
   stopped." (or "This agent could not start."), what you can do, one button **Start it again**, which starts a new
   Claude Code under the same agent, with the same name, and types its first message again, and folded **Technical
   details** with the exit code and the last lines, and **Copy**. While Start it again works it waits; a refusal shows
-  under the card. **Close agent** in the page's title row takes it off the list at once.
+  under the card, by its reason alone (as on the chat view's stopped card). **Close agent** in the page's title row takes it off the list at once.
   - **Tickets it held are let go of the moment it stops**, although it stays listed, and again if it is started
     again and stops once more. Closing Grillo still ends every running agent and lets go of every ticket, in the same
     time limit.
@@ -1076,8 +1134,8 @@ Each agent has its own page: click its name on its chip in the agents row (see A
     session's checks. Closing a project also takes its stopped agents off the list, so none is started again there.
     A stopped or failed support agent is taken off the list when Help asks for Support, and a fresh one is started
     that knows where you are now.
-  - **Its chip** reads "Finished" until the agents row learns words of its own for stopped and failed; "×" closes it
-    at once, with no question.
+  - **Its chip** reads "Finished" after a clean end (exit code 0), "Stopped" after any other end and "Failed" when it
+    never started; "×" closes it at once, with no question.
   - Over IPC: `agents:restart` (refused, with the reason, on an agent that runs or is being started again already),
     `agents:stop` on a stopped agent takes it off the list, and `agents:interrupt` presses Esc in a working terminal
     agent, but writes nothing and answers with the reason while a numbered list is on its screen (Esc there would
@@ -1140,7 +1198,10 @@ Each agent has its own page: click its name on its chip in the agents row (see A
   agent. It is there only while a meeting is being recorded on this laptop: it appears when recording starts and
   goes when recording is paused, stops by itself or the meeting ends, without the page being reopened. It is off
   until you turn it on. While it is on, the agent gets what is said in the meeting as text (see The live session,
-  below); the moment recording stops, nothing more reaches any agent. When the meeting ends, every agent is turned
+  below): an interview agent with Record this answer, and its hint says "While recording is on, this agent gets what
+  is said in the meeting as text."; any other agent (research, prototype, task, support, generic) with your next
+  message, and its hint says "While recording is on, what is said is kept and sent with your next message."; the
+  moment recording stops, nothing more reaches any agent. When the meeting ends, every agent is turned
   off and the switch leaves the page at once, even while Grillo is still releasing the meeting's tickets; every
   meeting also starts with every agent off, so nobody hears a meeting they were not turned on in. An agent can be
   turned on only while the meeting records: a click that arrives just after recording stopped is refused, and the
@@ -1266,7 +1327,9 @@ label is in English.
   with Enter or Space, moves with the arrow keys, and closes on Escape with focus back on "⋯". Nothing in it is about
   how agents are shown: the chat view is turned on with the start-up setting only.
 - **Bubbles:** what the agent says on the left, what was written to it on the right as "You": your own messages,
-  the meeting's and own-time's messages, and relays from the Support agent. Each bubble names who wrote it ("You" or
+  the meeting's and own-time's messages, and relays from the Support agent. In the Support agent's chat, Grillo's own
+  one-line answers to a relay request (`relayed: …`, `not sent: the member chose not to`, `not relayed: …`) are no
+  bubble: the relay card's note already says what happened. Each bubble names who wrote it ("You" or
   the agent's kind) and the time the window received it ("09:41"); a line marks each new day ("Today", "Yesterday",
   then the day, as in "21 Dec 2026"), worded again when you come back to the tab on another day. What the agent writes
   keeps its lists, bold text and line breaks (drawn as the PRD page draws text: raw HTML and script tags show as
@@ -1305,7 +1368,10 @@ label is in English.
   (such as Shift) is let go first: what the box holds goes only on a fresh Enter or Send. A pick with the mouse leaves
   the keys alone. A prompt with several questions,
   or one that takes several picks, is answered with **Send answers** once each question has a pick (several picks go
-  as one answer, joined with commas). While an answer is on its way, its options are greyed out; once answered, they
+  as one answer, joined with commas). Every question there ends with "Something else" too: picking it opens a one-line
+  **Your answer** field under that question, with the keyboard in it (a held key's repeats type nothing), and Send
+  answers sends exactly what you wrote there as that question's answer; it stays off while that field is empty. While
+  an answer is on its way, its options are greyed out; once answered, they
   stay greyed out, your pick stays checked (for screen readers too), and focus stays on the answered question, never
   in the message box, so a key still held does not type there.
 - **Permission cards** (issue #350): when the agent asks to take a step, a card names the kind of step Grillo sorted
@@ -1314,7 +1380,10 @@ label is in English.
   what the kind means, the exact command folded behind **Show the exact command**, and exactly two buttons, **Allow
   once** and **Don’t allow**. Nothing remembers an answer: every step asks. A request with no kind, or one Grillo does
   not know, shows as "Runs something on your laptop". "Only reads" speaks of the command's words, not a promise
-  about its effect; "Runs" also shows for some of Grillo's own saves (chained commands), so read the sentence. On
+  about its effect. Grillo's own routine saves (holding a ticket, the question at hand, a meeting's outcome, "finished",
+  the list of changes, the PRD writer's progress file) read as "Changes the project"; in a project whose git settings
+  name a hooks folder of their own, a commit, merge, pull or push reads as "Runs", because it can start a program
+  there. On
   "Only reads" and "Changes the project", **Allow once** is the highlighted button; on "Runs" neither is, and Enter
   never allows it (on the card, on either button or in the message box): press a button with the mouse or Space.
   One press answers once: a double click, a held Enter or Space, or a Space let go on a button it was not pressed on
@@ -1336,7 +1405,8 @@ label is in English.
   The head reads **Stopped** ("It is not running. What it recorded is saved."); the message box is greyed out with
   "Start the agent again to write to it." under it; a question or permission still waiting loses its buttons ("The
   agent stopped before this was answered."). **Start it again** goes through the agent's own restart, once per press
-  (a double click or a held key starts nothing more); the card goes, "You started the agent again." marks the place,
+  (a double click or a held key starts nothing more); a refusal shows on the card by its reason alone, never with
+  Electron's "Error invoking remote method …" in front; otherwise the card goes, "You started the agent again." marks the place,
   and the agent goes on in the same conversation, its start-up line again in the technical log only. A start that
   fails shows "This agent could not start." with the same button. The conversation is kept until the agent is closed.
   An agent that could not start at all (no conversation yet) still shows the page's own error card.
@@ -1392,9 +1462,13 @@ label is in English.
   stopped, Grillo behind, the agent writing down an answer, an answer shown back until the next question), and off
   while nothing is held. A refusal says "The answer was not recorded: …" and keeps the lines; a refused correction
   says "The correction was not saved: …", keeps what you typed and records nothing. After recording the list empties
-  and new words start a fresh one. **Or type the answer** brings the message box back, with the keyboard in it, and
-  keeps the heard lines held; **Back to what was heard**, under the box, shows them again. Send then sends only what
-  you wrote. Words heard are never sent as an answer without a press of Record this answer. Turning "Hears the
+  and new words start a fresh one. Once the agent says that answer was "not recorded", the question is still at hand
+  and Record this answer sends that answer's lines again before the ones heard since: once a new line is held, the
+  list shows all of them, each one correctable, the same lines Record sends. **Or type the answer** brings the message box back, with the keyboard in it, and
+  keeps the heard lines held; **Back to what was heard**, under the box, shows them again. On an interview agent
+  Send then sends only what you wrote, and words heard are never sent as an answer without a press of Record this
+  answer. On any other agent Send sends the held lines in front of what you wrote, as one message (see The live
+  session), and they are then no longer held. Turning "Hears the
   meeting" off keeps the held lines; ending the meeting drops them (they stay in the transcript).
 
 ### Agent chat protocol (release 2)
@@ -1405,7 +1479,8 @@ tab's id, since the tab and its chat agent share it; `agents:stop` ends a tab an
 stays listed as stopped (exit code -1), as after any other end. While a chat agent hears the meeting and the session holds transcript words for it, main sends them on `session:held` (`''` once sent);
 the chat view then reads their places and times with `session:heardForQuestion` (the last lines of it are the ones
 held) and records them with `session:recordAnswer`. A grilling agent's Send goes through `session:sendBox` with no
-held words, in line with its recorded answers. `session:editBox` and `session:releaseHeld` are no longer called by
+held words, in line with its recorded answers. Any other agent's Send, and the message box under any other terminal
+agent, go through `session:sendWithHeard`, which puts the held words in front of the message. `session:editBox` and `session:releaseHeld` are no longer called by
 the chat view, whose box no longer shows held words.
 
 - **A chat agent is your own `claude` with no terminal**, started in the project folder with fixed flags:
@@ -1433,7 +1508,16 @@ the chat view, whose box no longer shows held words.
   project folder, an edit inside its `.git` or `.claude` folder (programs can be started from there), a file named
   like a Windows device (`CON`, `NUL`, `COM1`, `LPT1`, with any extension, on every system), a step that sends or
   stages a secrets file (`.env` or `.env.<anything>`, except `.env.example`) or stages a folder or everything (`git
-  add .`, `-A`, `-u`), and every tool or subcommand the table does not name. The chat
+  add .`, `-A`, `-u`), and every tool or subcommand the table does not name. Steps joined by ` && ` are sorted one by
+  one and the line takes the most careful kind of them; any other operator (`;`, `||`, `|`, `$(`, backticks) is
+  `runs`. Grillo's own agent-to-screen files are `changes`: `mkdir`, `mkdir -p`, `rmdir`, `rm -r`, `rm -f` and
+  `printf … >` / `>>` (or `: >`) aimed, as plain paths inside the project, below `.git/meeting-holds/` or
+  `.git/grillo-agents/`, or at `.git/prd-writing`, also the exact shapes the skills use (the
+  `case "$GRILLO_AGENT_ID" … (cd .git && …) ;; esac` wrapper, the hold's `{ mkdir … || { rmdir …; false; }; }`, and
+  `"$GRILLO_AGENT_ID"`, which only counts when Grillo knows the id it started the agent with); every other `.git` path
+  stays `runs`. When the project's `.git/config` sets `core.hooksPath` (read by Grillo itself; a setting it cannot
+  read plainly counts as set), `git commit`, `merge`, `pull` and `push` are `runs`, and an edit inside that folder is
+  `runs` too. The chat
   view does not show the kind yet; the prompt still reads "Asks permission". Every step asks: nothing remembers an
   answer, and a second equal step asks again.
 - **Answering:** `agent-chat:answer` with the question's id and the chosen label (or free text; with several
@@ -1484,7 +1568,12 @@ The meeting screen arrives with its own story. What already works underneath it:
   a Mac. Its size and SHA-256 checksum are checked; a damaged or cut-short file is downloaded again.
 - Model updates follow the one Updates choice (see Updates): Off makes no check at all, not even a network call; Auto
   downloads a newer model by itself, at every start of Grillo and when the Settings page opens; Ask offers it on the
-  Settings page and waits. Choosing Off while a model update downloads lets that download finish. An older
+  Settings page and waits. Choosing Off while a model update downloads lets that download finish. While an update
+  downloads, the model already on the laptop keeps working: Record is ready at once, and the new file
+  (`ggml-base.en.bin.part` meanwhile) replaces it only once it has fully arrived and its checksum matches; a failed or
+  damaged update leaves the old model as it was. When the old file cannot be replaced because something holds it open
+  (Windows), the checked file waits beside it as `ggml-base.en.bin.ready` and replaces it at the next start of Grillo,
+  before the model is used; until then the old model stays in use and the update is not downloaded again. An older
   `speechModelUpdates` value in the app data folder's `settings.json` stays there and is no longer read.
 - Developers: the real-transcription smoke test (`*.model.test.ts`) joins `npm test` only on a machine where that
   model file exists; delete the file to leave it out again.
@@ -1563,6 +1652,13 @@ The running meeting on the Meeting page drives it (see The running meeting, belo
   line `record: <logins>` (or `record:` for the whole room) as one message, and Enter is pressed only once all of it
   shows in the box. A typed answer goes as its own lines and `typed answer: <logins>`, and drops the held lines for
   that question; so do skip and jump. Presence, session and mode lines go alone (`resources/skills/README.md`).
+  **An agent other than an interview agent** gets its held lines with your next message to it, from its chat view's
+  Send or the message box under its terminal: one message reading `Heard in the meeting:`, each held line, an empty
+  line, then what you wrote; the lines are then no longer held, and lines heard since wait for the message after.
+  With nothing held your message goes unchanged. With a numbered list on its screen nothing is sent, your message
+  comes back into the box and the lines stay held; if a list appears after the message was typed, before its Enter,
+  the lines are in Claude Code's input box with it and go with your own Enter. An empty message presses Enter alone
+  and keeps the lines.
   "Try again with the same words" sends the last recorded lines again, as corrected since. Correcting a heard line
   changes what the agent gets and, at the next save, the session file. Ending the meeting or quitting drops what was
   not yet recorded; every line stays in the transcript. An agent that starts hearing during a session is first told
@@ -1587,7 +1683,8 @@ drive it by typing the protocol messages (`resources/skills/README.md`).
   **Listen:** the room talks; at "Use it" (`record:`) the agent writes the answer from everything said about the
   question, sent in one piece, and keeps that talk, word for word, as the question's discussion, which names the
   session file. A `typed answer:` is recorded as it is in either mode. The logins on either line go into the answer's
-  `answer-from` line, empty for the whole room.
+  `answer-from` line; an answer of the whole room carries no such line, so a teammate still on a Grillo released before
+  the line never sees it as part of the answer. On a named answer, such a teammate does see the line (accepted).
 - **Every answer's source** is a meeting source: the session file, the moment of "Use it" or of typing, and the
   members present. Before the session is started, a "Use it" chunk is recorded as pasted text instead.
 - **Skip** leaves the question open and asks the next; after the last one the ticket is left as Done leaves it.
@@ -1598,10 +1695,12 @@ drive it by typing the protocol messages (`resources/skills/README.md`).
   grilling agents: the agent marks it with the folder `meeting-holds/<session id>/left/<ticket number>` inside
   `.git` before letting go of it. Jump still takes it.
 - **Several grilling agents in one session** all act for the host's login, so before claiming a ticket each one
-  holds it in the session: it makes the folder `meeting-holds/<session id>/<ticket number>` inside the project
-  folder's `.git` (never committed), which only one agent can make, and writes its tab's id (Grillo starts every
-  agent with `GRILLO_AGENT_ID`) into the folder's `tab` file, so the host's screen names the tab after it. A ticket another agent of the session holds is
-  skipped (or a jump to it is refused); the agent removes its hold when it leaves the ticket. When a tab stops
+  holds it in the session: it makes the folder `meeting-holds/no-session/<ticket number>` inside the project
+  folder's `.git` (never committed), which only one agent on the laptop can make, the same laptop hold an own-time
+  agent makes, then the folder `meeting-holds/<session id>/<ticket number>`, and writes its tab's id (Grillo starts
+  every agent with `GRILLO_AGENT_ID`) into both folders' `tab` files, so the host's screen names the tab after it. A
+  ticket another agent holds, in the session or in its own time, is skipped (or a jump to it is refused), and an
+  own-time agent cannot take a ticket a meeting agent holds; the agent removes both holds when it leaves the ticket. When a tab stops
   mid-ticket (closed, ended on its own, or stopped as Grillo quits), Grillo removes every hold whose `tab` file names
   that tab, so the other agents can take the ticket at once. When the tab is closed or ends on its own, Grillo also
   releases on GitHub each ticket that tab held in the running session, back to the pool with its open questions.
@@ -1678,7 +1777,9 @@ meeting button any more). With no meeting running in the project the page is the
   ended says "the rest was not recorded" and has only Open the transcript. All of it is read from the session files,
   so it is there after a restart. With none it says "None yet. After a meeting, its summary and its transcript are
   listed here." The meeting running now is not listed: it is the running meeting's own page, named by its place
-  among them ("Meeting 3 · 24 Oct").
+  among them ("Meeting 3 · 24 Oct"). A meeting that ended with nothing recorded and nothing answered, skipped,
+  finished or left open (what **Not now** or **← Meeting** in the get-ready steps leaves) is not listed and takes no
+  number: the next meeting is numbered as if it never happened.
 - **Leaving the page never stops a meeting.** The recording, its clock and the meeting agents live in the window's
   meeting controller, not in the page: open Tickets or any other page during a meeting and come back, and the bar's
   clock has counted on, the transcript has grown and the agents still run.
@@ -1700,7 +1801,9 @@ exits), the steps end with it: coming back shows the start page with **Start a m
    on hover. A member who was invited but has not joined is greyed out with "Invited" and why; a member with
    neither fact (an older project) can be ticked. Under the list: how many open tickets fit the people here (a
    subject of someone ticked, no subject, or open to anyone; ones waiting for another ticket counted apart), the
-   same count the meeting agent uses. Each tick is saved in the meeting and typed into the agent as `present:`.
+   same count the meeting agent uses. Each tick is saved in the meeting. The agent, once ready, is told the meeting
+   (`session:`) but not yet who is here: `present:` with exactly the people ticked is typed only when the host begins
+   (either begin button), so the agent picks its first ticket from them.
 2. **Sound:** People in this room (with a microphone picker) or People on a call. The sound check of the chosen
    source runs while the step is open, with an eight-bar level meter; nothing heard is kept, and it stops when the
    step closes or the page goes. The speech model download starts (or is joined) when the step opens, with its
@@ -1716,7 +1819,9 @@ exits), the steps end with it: coming back shows the start page with **Start a m
    source; **Begin without recording (typed answers only)** records nothing.
 
 After either begin button, "Starting the meeting" says the agent is getting ready, shows what is heard so far and the
-tickets up next, and, as soon as it is ready, the steps close and the page shows the running meeting. Recording cannot
+tickets up next, and, as soon as it is ready, the steps close and the page shows the running meeting. If the agent's
+Claude Code ended by itself during the steps or while "Starting the meeting" shows, the page never waits on it: the
+steps close into the running meeting, which shows "The meeting agent stopped." with **Restart the agent**. Recording cannot
 start before the tick in any way: there is no start button, no other page offers one, and the app's main part refuses
 it.
 
@@ -1747,7 +1852,9 @@ any corrections.
   **Room view** and **End meeting** are always there.
 - **End meeting** asks first in a box named after the meeting ("End Meeting 1?") that says what happens: recording
   stops and the transcript is saved in the project; what was said for the question in hand is not recorded as an
-  answer (with how long it was); how many tickets still have questions (they stay in Tickets); the meeting agent
+  answer (with how long it was); how many tickets still have questions (they stay in Tickets; counted from the
+  tickets the page has seen and the ones the agents hold right now, read from their hold folders when the button is
+  pressed, so a ticket an agent just took counts too); the meeting agent
   stops; and, while an answer sent is still being written down, that it may not be saved. **Keep going** changes
   nothing. **End meeting** waits for a change to who is here still being saved, stops recording, saves the
   transcript, frees the tickets the agents held, writes how the meeting ended into its session file (when it ended,
@@ -1815,7 +1922,9 @@ any corrections.
     refused with a plain sentence) and sends it with `use it`, only at the agent's prompt.
 - **What is left** sits in a column beside the question (under it on a narrow window).
   - **Questions of this ticket · 1 of 3 answered** lists the questions of the ticket the picked agent holds, in order:
-    **Answered** (unfold it for the answer and whose it was, and **Change this answer**, saved on the ticket; the row
+    **Answered** (unfold it for the answer and whose it was: "from" the members named, "from the whole room" for a
+    meeting answer naming nobody, or "recorded by" who recorded any other answer naming nobody, which is also what
+    shows when the project's sources cannot be read; and **Change this answer**, saved on the ticket; the row
     then shows the new text), **Now** (the question asked), **Skipped** (in this meeting, not answered since) or **To
     answer**. It follows each answer recorded and each question skipped.
   - **Up next · Ticket 2 of 7 for the people here** lists the next three tickets the agent would pick by its own rule
@@ -1842,9 +1951,10 @@ any corrections.
   wait for speech-to-text; "Grillo hears no speech." after 20 seconds of recording with nothing said, with **Test the
   sound**, which shows the level of the running recording.
 - **Agent terminal** is folded: "what the meeting agent (an AI assistant) is doing. Nothing you need is only in here."
-  Opened, it shows the agent's output since it started, and **Note for the agent** with **Send note**. A note goes
-  only at the agent's prompt: with a numbered list on its screen nothing is typed, no key is pressed, and the note
-  comes back with the reason.
+  Opened, it shows the agent's output since it started, and **Note for the agent** with **Send note**. Click in the
+  terminal and the keys you press go to the agent once, as on the agent's own page: press a list's number there. A
+  note goes only at the agent's prompt: with a numbered list on its screen nothing is typed, no key is pressed, and the
+  note comes back with the reason.
 - **Who hears the meeting:** the meeting's first agent hears it whenever recording is on, with no switch on the
   Meeting page (turned off on its own agent page, it hears again at the next change of the meeting).
 - **A card for every dead moment** takes the question card's place; End meeting stays on the bar throughout.
@@ -1869,7 +1979,8 @@ any corrections.
     agent through the steps instead: it takes the stopped one's place and ticket as Restart the agent does, and the
     card goes. A first agent closed by a person (not stopped by itself) passes its role to the agent still running.
     While the first agent is stopped, a second ticket cannot be opened beside a running second one: Restart the agent
-    would make a third.
+    would make a third. The card and Restart the agent work the same on both runtimes, the chat runtime
+    (`GRILLO_AGENT_RUNTIME=chat`, where the stopped agent's tab keeps its chat until it is closed) included.
   - **That was the last open ticket. Grillo is writing the PRD.** (no ticket open and no fog left on the map, once the
     agent holds no ticket): a green banner with **Keep the meeting open** (puts it away for this meeting) and **End
     meeting and open the PRD** (ends the meeting, then opens the PRD page).
@@ -1887,13 +1998,14 @@ any corrections.
   the agent picked, the terminal opened or folded, the whole meeting or the question, and what you typed and did not
   send (each agent's note, the pasted transcript, the typed answer, "Answer from", corrections and a changed answer not yet saved), and a card waiting for its answer keeps waiting. Each agent keeps its own place: going to the other and back shows each as it was left, and nothing typed for one goes to the other. A new meeting starts from nothing.
 - **Behind the scenes, for as long as each meeting agent runs:** once it is ready it is told `session: <file>` and
-  `present: <logins>`; each time it goes quiet Grillo reads its ticket, its question and what it says happened for the question card and names its
+  `present: <logins>` (while the get-ready steps are open, `present:` waits until the host begins); each time it goes quiet Grillo reads its ticket, its question and what it says happened for the question card and names its
   tab after the ticket ("Interview · Sample ticket 3", back to "Interview · Live session" while it holds none); the
   title bar names the meeting's project while its tab is open. Stopping the last meeting agent ends the meeting, its
   transcript saved; while another runs, the meeting goes on. One whose Claude Code ends by itself leaves the meeting
   running for Restart the agent.
 - **Developers:** `npx vitest run src/renderer/screens/meeting src/main/features/session` runs the page against the
-  real session, agent runtime and in-memory store, with fake terminals, a fake transcriber and a fake microphone.
+  real session, agent runtime and in-memory store, with fake terminals (or fake chat processes, for the chat runtime),
+  a fake transcriber and a fake microphone.
 
 ### Recording source
 
@@ -1931,10 +2043,23 @@ any corrections.
   pressing Enter, so a long message is never left unsent in the input box. If the message never shows, Enter is
   pressed anyway after 10 seconds.
 - **A choice menu on the agent's screen** (a question with numbered options the agent asks, a permission prompt):
-  nothing is typed into it. A control (Record this answer or Use it, a typed answer, Skip, Jump, a mode change, a presence change, Done,
-  an imported transcript) presses Esc first, which closes the menu without picking an option, waits until the screen
-  is quiet, then types its message: the control wins over the menu. Lines heard meanwhile are held with the others
-  and go, in order, with the next recorded answer, none lost, even if "Hears the meeting" was turned off meanwhile. With no menu showing, no Esc is sent, so a running
+  nothing is typed into it and nothing is pressed on it, neither Esc nor Enter: Esc would turn a permission step down
+  or exit Claude Code, Enter would pick the line shown, and the folded terminal hides the menu from the host. A control
+  the host presses (Record this answer, Try again with the same words, Save typed answer, Skip, Switch ticket, and the
+  jump back of an agent started again) is refused at once, with "A numbered list is on the agent's screen, so nothing
+  was sent and nothing was lost. Open Agent terminal on the Meeting page, click in it and press the number you choose,
+  then try again." in the page's red line: the words heard stay held, the question stays at hand, a typed answer stays
+  in its field, the agent still hears the meeting, and the controls work again at once. Lines the session sends itself
+  (the session file, the mode, who is here) wait until the menu has gone, then go in order. If a menu appears after a
+  message was typed, before its Enter, Enter is not pressed: the control answers as sent (Record this answer shows its
+  usual "writing" state), the red note above the screen says "A numbered list appeared on the agent's screen before
+  Grillo pressed Enter, so Enter was not pressed. Open Agent terminal on the Meeting page, click in it and press the
+  number you choose: Grillo sends the message as soon as the list is gone.", and Grillo presses that Enter itself once
+  the list has gone and the screen has been quiet for half a second, checked again just before (none if you pressed
+  Enter in the terminal yourself); the agent's next message waits for it. In Room view the terminal is hidden: leave
+  Room view to answer the list. An agent's first message is held back the same way by a start-up list. Lines heard
+  meanwhile are held with the others and go, in order, with the next recorded answer, none lost, even if "Hears the
+  meeting" was turned off meanwhile. With no menu showing, no Esc is sent, so a running
   turn is never interrupted. Grillo takes the screen for a menu when the prompt glyph stands beside a number and a full
   stop ("1. Yes"), not right after the input box's rule. The one exception is text Grillo itself typed (a control, a
   transcript line, a message: "2. ...", "1.2.3 ..."), unsent or just sent, with no next numbered option after it: a
@@ -1964,9 +2089,14 @@ The screen that starts it arrives with the project creation story; until then a 
   laptop all act for your login, so a ticket assigned to you may be another agent's, and only the agent that made the
   folder takes it. The others take the next ticket on the frontier. The agent removes the folder when it closes,
   merges or releases the ticket, or finds it is another login's (the answer, research, prototype and task agents
-  too, at Done); Grillo removes it when the tab stops. If Grillo itself crashed while an agent held a
-  ticket, that ticket stays held on this laptop: delete `.git/meeting-holds/` in the project folder while no agent runs
-  there.
+  too, at Done); Grillo removes it when the tab stops. A hold left behind is cleared on its own: when any agent
+  starts in the project folder, Grillo first removes every hold, in a session or outside one, whose `tab` file names
+  an agent no running Grillo on this laptop lists (Grillo crashed while that agent held the ticket) or names none (an
+  agent run by hand outside Grillo, or a hold that never got its `tab` file) for more than a minute. Each running
+  Grillo keeps a record of the agents it lists in the project folder, `.git/meeting-holds/live-agents/<its process
+  id>`, so a second Grillo window never takes the first one's holds; the record of a Grillo that no longer runs counts
+  for nothing and is removed. Nothing has to be deleted by hand. A Grillo older than this version writes no record:
+  while one runs beside a newer one on the same project, the newer one may clear the older one's holds.
 - **The map-done rule:** after every ticket the agent closes or merges, it re-reads the map; with no open ticket and no
   fog left it says the map is done and starts `/grillo-prd` itself, in the same agent.
 - **Release 1 runs grilling agents only.** Research, prototype and task tickets are created, and you work them as
@@ -2080,7 +2210,9 @@ Grillo cannot check, a warning says to write as if anyone could.
   show for any other refusal) and **Send to someone…** (the Tickets page's list of people; Grillo sends no message).
   Both then offer **Next ticket: (title)**, the first open ticket with you in the order of the Tickets list. With
   none: after the project's last ticket, "That was the last ticket of (project)" with **Open the PRD** and **Back to
-  my tickets**; otherwise "You have nothing else waiting" with **See the free tickets** and **Back to my tickets**.
+  my tickets**; when you finish it again after **Change an answer** while the first PRD writer still works, the card
+  says Grillo is already writing the PRD, no second writer starts, and that writer may have read your answers before
+  the change; otherwise "You have nothing else waiting" with **See the free tickets** and **Back to my tickets**.
   When the list of tickets cannot be read, the card says so and offers those same two.
 - **Plain states:** "Loading the questions of this ticket…"; no ticket chosen ("No ticket is open here", with **Go
   to my tickets**); a ticket with someone else ("… is answering this ticket now", its answers, **Read the ticket**,
@@ -2101,7 +2233,9 @@ Grillo cannot check, a warning says to write as if anyone could.
   opens the agent already answering that ticket. **Form** opens the form; the agent keeps running, and a banner over
   the form says so with **Stop the agent** and **Go back to the interview**.
 - **An interview that cannot start** shows "The interview could not start." with **Try again**, a link to answer in
-  the form, **Open Settings** and the reason under Technical details.
+  the form, **Open Settings** and the reason under Technical details. Its agent stays in the agents row reading
+  "Failed"; **Try again** (or opening the ticket again) starts that same agent again rather than another one, so
+  however often you try, the row holds one agent for the ticket.
 - **A transcript for the ticket** (Granola, Teams, a file): on the interview page press **Answer from a pasted
   transcript…**, paste it or press **Upload a text file…**, then **Answer from this transcript**. Grillo sends the
   transcript to the agent as one message with `use it` on its last line; the box closes and "Transcript sent." shows.
@@ -2333,14 +2467,21 @@ there. It is where you talk to the support agent (above).
   naming the page and ticket you came from, adds the chip **Support** first among the agents, and opens its page.
   While it starts, the page says "Starting the support agent…". Pressing Ask a question again (twice in a row, or
   later from another page) opens the support agent that runs in this project; Grillo never starts a second one there.
-  Its page then leads back to the page you just came from, while "Opened from" keeps the page the agent was first
-  told about. On another project, Ask a question starts that project's own Support and leaves the first one running.
+  Its page then shows the page and ticket you just came from under "Opened from" and leads back there, and your next
+  message to Support (typed, or one of the four questions) starts with one line saying where you are now, such as
+  `Opened from page "Tickets", ticket #7` (your message in the chat shows it too), so "Explain the page I was on" is
+  about that page. The line is sent once per
+  change of place: asking again from the same page adds none, and a message that was not sent keeps it for the next
+  one. Grillo never sends it as a message of its own, and an answer to Support's own question (an option, or Yes and
+  No under the terminal) does not carry it. On another project, Ask a question starts that project's own Support and
+  leaves the first one running.
 - **Its page** (the same in the terminal view and the chat view): in the title row the way back to the page you came
   from ("← Tickets"), **How Grillo works** and **Words Grillo uses** (they open Help's plain-text pages) and **Close
   agent**. Above the agent: the line "Opened from Tickets · “Who may cancel a booking?”" (the ticket by number until
   its title is read), Grillo's own greeting (it is never sent to the agent) and four questions under "Try one:": What
   should I do next?, What is still open on my tickets?, Explain the page I was on, Pass a message to another agent.
-  Pressing one sends exactly its words as your message, once: a double press or a held key sends nothing more. On a
+  Pressing one sends exactly its words as your message, once: a double click (even when the first send has already
+  gone through), a second press while it is on its way or a held key sends nothing more. On a
   terminal agent it is sent only at the prompt, like the message box; if it is not sent, the reason shows under the
   questions.
 - **Terminal view** (the default): a note says "Here Support can answer questions. Passing a message to another agent
@@ -2392,8 +2533,9 @@ there. It is where you talk to the support agent (above).
   and, when that ticket is open and with you, **Answer it now**: Tickets' own "Answer now", the way you answered last
   (the interview, opened if it already runs; the form; or the answering page to choose when you never chose). It
   starts once per press (a double press, a press under another answer or a held key starts nothing more) and reads
-  the ticket again first: if someone else has it now or it is settled, a line says so and nothing starts. Nothing is
-  typed into any agent. With the terminal runtime nothing of this shows: Grillo never reads a terminal agent's text.
+  the ticket again first: if someone else has it now or it is settled, a line says so and nothing starts. If you have
+  left Support's page by the time the ticket is read back, Grillo opens nothing and you stay where you went (the
+  Tickets page's own "Answer now" does the same when you leave it). Nothing is typed into any agent. With the terminal runtime nothing of this shows: Grillo never reads a terminal agent's text.
 - **Relays need chat agents.** With the terminal runtime (the default until the chat view lands, see Agents)
   Support still starts and answers, but no relay request is read, no card is ever drawn and nothing is posted. Only
   chat agents are offered on the card. Start Grillo with `GRILLO_AGENT_RUNTIME=chat` to relay.
@@ -2404,7 +2546,9 @@ there. It is where you talk to the support agent (above).
   hold the error and the line it was started with. How Grillo works and Words Grillo uses still open from the title
   row.
 - **Developers:** the screen is `src/renderer/screens/support-agent/`, registered as `support-agent`; its page panel
-  is `support-page.ts` and the first message is built in `support-place.ts`. `npx vitest run
+  is `support-page.ts` and the first message is built in `support-place.ts`, which also keeps the place line due for a
+  reused agent; the message box and the four questions put it in front through
+  `src/renderer/screens/agent-tab/message-leads.ts`. `npx vitest run
   src/renderer/screens/support-agent` checks the start from Help, start-once, the failed start, the page in both views
   and on a closed project, and the relay card (`relay-card.ts`, driven by `relay.ts`) and its answers against a
   stand-in runtime and relay. The ticket links are `ticket-links.ts`, hooked into the chat view's answers through
@@ -2470,10 +2614,11 @@ and write a new version of the PRD on the PRD tab ([The PRD page](#the-prd-page)
   on the same project still reads the new versions: the lines are Markdown comments, so it shows nothing of them.
 - **How far the writing is:** while it writes, the writer keeps `.git/prd-writing` in the project folder (inside
   `.git`, never committed): its tab, the version number, which of four steps it is on (`reading-answers`,
-  `reading-discussions`, `writing-sections`, `adding-sources`) and which section. It removes the file once the
+  `reading-discussions`, `writing-sections`, `adding-sources`) and which section, by its place in the project's
+  section list (`section: 2` is the second), never by its name. It removes the file once the
   version is saved. Grillo's main process reads the file for the window every two seconds: the step and the section
-  while that tab runs, "stopped" when the file is left behind and the tab is gone, and no progress when the file is
-  missing or is anything else. No screen shows it yet. A file left behind by a writer that stopped goes away when
+  (its name looked up in the list; the step alone when the list no longer has that place) while that tab runs, "stopped" when the file is left behind and the tab is gone, and no progress when the file is
+  missing or is anything else. The PRD page shows it in its writing bar. A file left behind by a writer that stopped goes away when
   the next writer saves a version, or delete it by hand: `rm .git/prd-writing` in the project folder.
 - **Codes:** every statement ends with the codes of the answers it rests on, `[S4, Q12.3]` (source 4, question 3 of
   ticket 12), or `[no source]` when no answer supports it. The audit appendix at the end lists every cited source and
@@ -2503,7 +2648,7 @@ this laptop). A screen may open it on another project. The document comes first;
   settled" with the bar Home uses, and what is still to do (open tickets, fog points, how many are with you).
   **See what is left** opens the map; **Answer my tickets (3)** opens the tickets that are with you, and is the main
   button while there are any. The counts come from the same ticket list as Home.
-- **Writing:** while a "Interview · PRD" tab of this project is still working (no waiting dot), and also when the map
+- **Writing:** while a "Interview · PRD" tab of this project is at work (working, or waiting for you to answer it), and also when the map
   is done, no version is kept yet and any agent of this project runs (the agent that closed the last ticket writes the
   PRD in its own tab), the page says Grillo is writing. For a later version it is a bar above the version on show,
   which stays open and exportable: "Grillo is writing version 3. Step 2 of 4: reading the discussions and
@@ -2539,7 +2684,8 @@ this laptop). A screen may open it on another project. The document comes first;
   **Show all** reads the other tickets, since each ticket is one read through GitHub. A ticket that cannot be read
   says why on its card, with **Try again**. Hidden `[//]: # (grillo:…)` lines never show.
 - **Every code is a button.** `S4` opens a card under its sentence: the kind of source, who, where, when and the
-  exact words. `Q1.2` shows the question, its ticket, and who answered it and when, by name, with **Open the
+  exact words. On a PRD longer than the window the page stays where it is and the card opens in view, right under its
+  sentence. `Q1.2` shows the question, its ticket, and who answered it and when, by name, with **Open the
   question**. `no source` says nobody said it. Esc or a second press closes the card and the focus goes back to the
   code. Hidden `[//]: # (grillo:…)` lines in a quoted answer are never shown. Raw HTML in a version is shown as text,
   and images as links: nothing in a PRD runs or loads.
@@ -2563,8 +2709,14 @@ this laptop). A screen may open it on another project. The document comes first;
   "Nothing has changed since version 2, so version 3 will say the same in other words."; the box opens at once and
   leaves that line out when the count cannot be read. **Cancel** changes nothing. **Write version 3** starts
   `/grillo-prd regenerate` (a member asked for the version) in a new "Interview · PRD" tab and shows the bar, unless
-  a writer started meanwhile, which it says. The choice is greyed while a writer is working. Section renames kept after a
+  a writer started meanwhile, which it says. Section renames kept after a
   refused writer start are sent with it, once (see PRD sections, below). **Change the sections…** opens PRD sections.
+  While a writer is at work, both choices are greyed and say "Grillo is already writing the PRD. Try again once that
+  version is ready."
+- **Never two PRD writers on one project.** Every start of a writer (the Map, Tickets, your own time, Write a new
+  version, Write the PRD now and PRD sections) first asks the agent list for an "Interview · PRD" tab of the project
+  that is working or waiting for you. When there is one, nothing starts and that tab is the one shown or named; a
+  finished, stopped or failed tab does not count. Two presses at once start one writer.
 - **PRD sections** (More → **Change the sections…**, or **Change the sections…** in People's Project settings) is a
   page of its own, while PRD stays the marked page in the navigation; **← PRD** and **Cancel** go back unsaved. The
   rows are the New project sections editor: drag a row by its ↕ handle, or open the handle for **Move up** and
@@ -2579,7 +2731,9 @@ this laptop). A screen may open it on another project. The document comes first;
   writes `.grillo/structure.json`, starts one grilling agent with `/grillo-prd regenerate sections-changed` (so the
   version menu says "… after the sections changed") and goes back to the PRD page, where the writing bar shows.
   When the sections cannot be read, an error card says your PRD is not affected, with **Try again** and the
-  technical details; **← PRD** still works.
+  technical details; **← PRD** still works. While a PRD writer is at work, **Save and write the PRD again** saves
+  nothing, says "Grillo is already writing the PRD. Try again once that version is ready." and keeps your changes on
+  the page.
 - **Renamed sections** (each row is followed, so moving rows does not count) are named in the writer's first message:
   `/grillo-prd regenerate sections-changed renamed: [["Assumptions","Assumptions and risks"]]`, JSON
   `[old name, new name]` pairs. The writer then moves the old name's tickets to the new name, keeps the section's text
@@ -2601,7 +2755,11 @@ this laptop). A screen may open it on another project. The document comes first;
   feedback" tab with the quote and the words as one message on one line (line breaks, control characters and double
   quotes inside a quote are flattened, so nothing can send it early or end the quote). From then on the panel shows
   that agent as its own page does (the terminal, or the chat view when it was chosen at start-up), with **Open full
-  size** for its page; a later quote or wish goes to it as one message. Closing the panel leaves the agent running;
+  size** for its page; a later quote or wish goes to it as one message, only at its prompt, as the agent page's message
+  box sends: with a numbered list on a terminal agent's screen nothing is typed or pressed, the words and the quote
+  stay in the box and the reason shows under it; if a list appears after the words were typed, before their Enter,
+  Enter is not pressed, the words wait in the agent's own input box (the panel's box empties, so they are never sent
+  twice) and the line under the box says to answer the list, then press Enter in the terminal. Closing the panel leaves the agent running;
   once it stops, the panel offers the box again. Every opener works on the latest version of an open project only.
 - **Statements without a source:** above the text of the latest version, "To improve this PRD: 2 statements have no source · 3 weak
   areas" (each a link: to the list, to the Score view); at the end of the text, "Statements without a source (2)",
@@ -2634,6 +2792,10 @@ this laptop). A screen may open it on another project. The document comes first;
   the Score view's name shows "Can’t be read" and the view is an error card that says the PRD itself is fine, with
   **Score again** (on an older version, **Go to the latest version**) and the reason under Technical details. The
   title row, Export and the Document view stay exactly as they are.
+- **A version whose own file cannot be read** (`.grillo/prd/v<n>.md` damaged): every view shows an error card, "This
+  version cannot be read.", with the store's reason under Technical details and **Try again**, which reads the
+  versions again. It never says the PRD is fine. The version menu says "it cannot be read" for that version, where a
+  damaged score file alone still says "its score file is damaged" and keeps the score card above.
 - **Developers:** the screen's id is `prd`, opened with no parameters or `{ project: '<owner>/<repo>' }`; Change the
   sections opens `prd` with `{ project, view: 'sections' }`. The main-process export lives in
   `src/main/features/export/` (channels `export:save` and `export:show`). `npx vitest run src/renderer/screens/prd
@@ -2645,9 +2807,11 @@ this laptop). A screen may open it on another project. The document comes first;
 The PRD grader is the skill `grillo-score` (release 3), shipped into the project folder beside `grillo-prd`. The PRD
 page shows its score, with a **Score again** button ([The PRD page](#the-prd-page) above); the score is the file below.
 
-- **When it runs:** the PRD writer runs `/grillo-score` in the same agent after it saves each version, so every
-  generation is scored. Run it again at any time with `/grillo-score`: it scores the latest version and replaces that
-  version's earlier score.
+- **When it runs:** the PRD writer scores each version in the same agent once it is saved on `main`, by reading
+  this skill's `SKILL.md` and following its "Scoring a version" steps, so every generation is scored. The writer
+  cannot start `/grillo-score` itself: the skill is locked against agents (`disable-model-invocation: true`), so
+  the model never scores on its own initiative. Run it again at any time with `/grillo-score`: it scores the latest
+  version and replaces that version's earlier score.
 - **What it writes:** only `.grillo/prd/v<n>.score.json` on `main`, beside the version it scores: an overall mark
   from 0 to 10, then one mark and one comment for each of eight quality criteria (clear, complete, verifiable, tied
   to objectives, consistent, feasible, needs not solutions, scope and priorities) and for each section of the PRD
@@ -2663,7 +2827,7 @@ page shows its score, with a **Score again** button ([The PRD page](#the-prd-pag
   into `.claude/skills/`, start `claude` there and type `/grillo-score`. Never use a real transcript or customer text.
 - **Developers:** `npx vitest run resources/skills/grillo-score` checks the skill's frontmatter and command against
   the catalogue, the score file it teaches against the store's `Score` type, that it writes only the score file, the
-  one line in `grillo-prd` that starts it, and its fixture of a project with two scored versions with
+  one line in `grillo-prd` that hands it each saved version, and its fixture of a project with two scored versions with
   `resources/skills/grillo-score/score-check.ts`: the eight criteria in order, every written section scored, whole
   marks from 0 to 10, every comment ending with its one suggestion, only codes the version cites, and the overall
   the halves give.
@@ -2769,8 +2933,14 @@ Grillo reads and writes its data through one store. Which one is picked when the
    GitHub, and the data is gone when the app closes, except the recent-projects list in the settings file. It
    starts with one organisation, three repositories to connect (`example-org/team-code` with write access,
    `example-org/team-docs` with admin, `example-org/company-handbook` read only) and one invitation
-   (`example-org/kickoff-notes`), signed in as `ada-example`, the account a project can also go under. Its project folders do not exist on disk, so starting a grilling agent is always
-   refused here.
+   (`example-org/kickoff-notes`), signed in as `ada-example`, the account a project can also go under. Ben Example
+   made the invited project and has already joined it (role "Product lead", subject `product`): accept the
+   invitation and open Kick-off notes to try the screens that pick a joined member, such as Send. Each project
+   folder is a real, empty git folder under a new throwaway folder for this run, inside the computer's temp folder
+   (`%TEMP%\grillo-made-up-store\<random name>\<owner>\<repo>` on Windows, the same under `$TMPDIR` on a Mac), made the
+   first time the app opens the project; nothing is made at the top of a drive. An agent starts there with whatever
+   `claude` command is on `PATH`. The folders stay after the app closes; delete `grillo-made-up-store` in the temp
+   folder to clear them.
 
 With any other value of `GRILLO_STORE` the app opens no window, and the terminal names the two allowed
 values. How the data lives in GitHub is pinned in `docs/store-layout.md`.
@@ -2789,7 +2959,10 @@ request (`docs/store-layout.md`, "Saves to a protected main"):
 - While it waits, the app reads it as saved: the next source or PRD version takes the next number, and a
   session or a version saved a moment ago can be updated or scored again. A change to the same record joins the
   same pull request, so the banner does not appear twice.
-- After a restart the app no longer knows about pull requests it opened before; merge them before saving more.
+- After a restart the app still knows the changes waiting in its open pull requests, once it has read the project
+  again: a person invited by a waiting change stays on People and cannot be invited twice, the next source or PRD
+  version skips the numbers a waiting change holds, and a change to the same record joins its pull request. A pull
+  request Grillo cannot read is left out with a warning in the log (the terminal, when started with `npm run dev`).
 
 ### Damaged records
 

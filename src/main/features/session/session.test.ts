@@ -1,23 +1,32 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentInfo } from '../../../shared/agents';
+import type { AgentInfo, AgentKind, PromptSendResult } from '../../../shared/agents';
 import { type AudioSlice, type CaptureSource, SLICE_SECONDS } from '../../../shared/audio';
 import { type SeenOutcome, SessionError, type SessionErrorKind } from '../../../shared/session';
 import { StoreError } from '../../../shared/store';
 import { FakePty } from '../agents/fake-pty';
-import { createAgentRuntime, ENTER_AFTER_QUIET_MS } from '../agents/runtime';
+import { createAgentRuntime, ENTER_AFTER_QUIET_MS, MENU_AFTER_TYPING_REASON, MENU_ON_SCREEN_SEND_REASON, MenuOnScreenError } from '../agents/runtime';
 import { createSliceBus, type SliceBus } from '../audio/slices';
 import { createTranscriber, type SliceControl, type Transcriber } from '../transcription/transcriber';
 import { formatSession } from '../../store/github/repo/records';
 import { createMemoryStore, type MemoryStore } from '../../store/memory';
 import type { GrillingSession } from '../../store/types';
 import type { TicketHold } from './holds';
-import { createSessionHost, LINE_BREAK, OUTLIER_AFTER_MS, type SessionHost, type SessionHostDeps, type SessionStore } from './session';
+import {
+  createSessionHost,
+  HEARD_IN_THE_MEETING,
+  HELD_UNTIL_LIST_GOES,
+  LINE_BREAK,
+  LIST_ON_SCREEN_REFUSAL,
+  OUTLIER_AFTER_MS,
+  type SessionHost,
+  type SessionHostDeps,
+  type SessionStore,
+} from './session';
 
 const PROJECT = 'example-org/grilling-demo';
 const HOST = 'ada-example';
 const OTHER = 'ben-example';
 const ENTER = '\r';
-const ESCAPE = '\x1b';
 const START = new Date('2026-10-24T09:15:00.000Z');
 
 /** Every made-up slice carries its own number in its first sample, so the fake transcriber knows which it got. */
@@ -42,10 +51,11 @@ class FakeTranscriber implements Transcriber {
 }
 
 /**
- * Terminal agents: what was typed into each of them, write by write. A control line alone is typed; a message with
- * lines above its control line is sent, which types it, then Enter after a quiet moment, as the runtime does once the
- * echo is in (the runtime's own tests, and the real runtime below, prove the wait for the echo). A test opens a choice
- * menu on an agent's screen; Esc closes it, after a quiet moment.
+ * Terminal agents: what was typed into each of them, write by write. A control line alone is typed, then its Enter
+ * pressed; a message with lines above its control line is sent, which types it, then Enter after a quiet moment, as
+ * the runtime does once the echo is in (the runtime's own tests, and the real runtime below, prove the wait for the
+ * echo). A test opens a choice menu on an agent's screen and closes it; as the runtime does, a send is refused while
+ * one shows, and an Enter due while one shows is held (`held` runs) until it has closed.
  */
 class FakeAgents {
   readonly choice = 'terminal';
@@ -73,9 +83,24 @@ class FakeAgents {
     this.typed.get(id)?.push(text);
   }
 
-  async send(id: string, text: string): Promise<void> {
+  async send(id: string, text: string, held?: () => void): Promise<void> {
+    if (this.menus.has(id)) throw new MenuOnScreenError();
     this.write(id, text);
     await new Promise((resolve) => setTimeout(resolve, ENTER_AFTER_QUIET_MS));
+    await this.pressEnter(id, held);
+  }
+
+  async sendAtPrompt(id: string, text: string): Promise<PromptSendResult> {
+    if (this.menus.has(id)) return { ok: false, reason: MENU_ON_SCREEN_SEND_REASON, typed: false };
+    await this.send(id, text);
+    return { ok: true };
+  }
+
+  async pressEnter(id: string, held?: () => void): Promise<void> {
+    if (this.menus.has(id)) {
+      held?.();
+      await this.menuClosed(id);
+    }
     this.write(id, ENTER);
   }
 
@@ -99,13 +124,6 @@ class FakeAgents {
 
   showsMenu(id: string): boolean {
     return this.menus.has(id);
-  }
-
-  async dismissMenu(id: string): Promise<void> {
-    if (!this.menus.has(id)) return;
-    this.write(id, ESCAPE);
-    await new Promise((resolve) => setTimeout(resolve, ENTER_AFTER_QUIET_MS));
-    this.closeMenu(id);
   }
 
   menuClosed(id: string): Promise<void> {
@@ -1833,48 +1851,132 @@ describe('grilling session: per-agent channels', () => {
   });
 
   describe('a choice menu on the agent\'s screen', () => {
-    /** Each control, and what it types once any menu has gone: its message and Enter, one after another. */
-    const CONTROLS: [string, (host: SessionHost) => Promise<void>, string[]][] = [
-      ['the recorded answer', (host) => host.recordAnswer('a1', []), ['record:', ENTER]],
-      ['a typed answer', (host) => host.saveTypedAnswer('a1', 'Sample typed answer.', []), [`Sample typed answer.${LINE_BREAK}typed answer:`, ENTER]],
-      ['skip', (host) => host.skip('a1'), ['skip', ENTER]],
-      ['jump', (host) => host.jump('a1', 6), ['jump 6', ENTER]],
+    /**
+     * Each control the host presses, what it types once no menu shows (its message and Enter, one after another), and
+     * what must be in place first: "Try again with the same words" needs an answer recorded.
+     */
+    const BUTTONS: [string, (host: SessionHost) => Promise<void>, string[], ((rig: Rig) => Promise<void>)?][] = [
+      ['Record this answer', (host) => host.recordAnswer('a1', []), [`Words 0.${LINE_BREAK}record:`, ENTER]],
+      ['Save typed answer', (host) => host.saveTypedAnswer('a1', 'Sample typed answer.', []), [`Sample typed answer.${LINE_BREAK}typed answer:`, ENTER]],
+      [
+        'Try again with the same words',
+        (host) => host.retryRecord('a1'),
+        [`Words 0.${LINE_BREAK}record:`, ENTER],
+        async ({ host, agents }) => {
+          await done(host.recordAnswer('a1', []));
+          agents.typed.set('a1', []);
+        },
+      ],
+      ['Skip', (host) => host.skip('a1'), ['skip', ENTER]],
+      ['Switch ticket', (host) => host.jump('a1', 6), ['jump 6', ENTER]],
+    ];
+    /** Each line the session sends itself, and what it types: its line and Enter, one after another. */
+    const AUTOMATIC: [string, (host: SessionHost) => Promise<void>, string[]][] = [
       ['the presence', (host) => host.typePresent('a1', [HOST]), [`present: ${HOST}`, ENTER]],
       // The meeting records, so a meeting agent told the session hears that it listens, too.
       ['the session file and the mode', (host) => host.tellSession('a1'), ['session: .grillo/sessions/2026-10-24-091500.md', ENTER, 'mode: listen', ENTER]],
     ];
 
-    it.each(CONTROLS)('is dismissed with Esc before %s is typed, after a quiet moment; with none, no Esc is sent', async (_case, press, typed) => {
+    /** An agent that hears the meeting and holds the line heard so far, with what was typed until then forgotten; the host's notes are kept. */
+    async function heldLineRig(): Promise<Rig & { reports: string[] }> {
+      const reports: string[] = [];
+      const setup = await recordingRig({ report: (message) => void reports.push(message) });
+      setup.agents.add('a1');
+      await setup.host.setChannel('a1', true);
+      setup.bus.publish(slice(0));
+      await settle();
+      setup.agents.typed.set('a1', []);
+      return { ...setup, reports };
+    }
+
+    it.each(BUTTONS)('refuses %s at once with the reason, typing and pressing nothing (no Esc) and losing nothing; with none, it is typed', async (_case, press, typed, before) => {
+      const setup = await heldLineRig();
+      const { host, agents } = setup;
+      await before?.(setup);
+      const heardBefore = await host.heardForQuestion('a1');
+      agents.openMenu('a1');
+
+      const error = await press(host).then(
+        () => undefined,
+        (thrown: unknown) => thrown,
+      );
+
+      expect(error).toEqual(new SessionError('list-on-screen', LIST_ON_SCREEN_REFUSAL));
+      expect((error as SessionError).kind).toBe('list-on-screen');
+      expect(agents.typed.get('a1')).toEqual([]);
+      // The held lines, the question at hand and the open channel are all as they were.
+      expect(await host.heardForQuestion('a1')).toEqual(heardBefore);
+      expect(host.channels()).toEqual(['a1']);
+      agents.closeMenu('a1');
+      await done(press(host));
+      expect(agents.typed.get('a1')).toEqual(typed);
+    });
+
+    it.each(AUTOMATIC)('waits for it to go before %s is typed, then sends it in order, with no Esc; with none, at once', async (_case, press, typed) => {
       const withMenu = await channelRig('a1');
       withMenu.agents.openMenu('a1');
 
       const pressing = press(withMenu.host);
-      await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS - 1);
-      expect(withMenu.agents.typed.get('a1')).toEqual([ESCAPE]);
       await settle();
-      await pressing;
+      expect(withMenu.agents.typed.get('a1')).toEqual([]);
+      withMenu.agents.closeMenu('a1');
+      await done(pressing);
       const withoutMenu = await channelRig('a1');
-      const pressingAgain = press(withoutMenu.host);
-      await settle();
-      await pressingAgain;
+      await done(press(withoutMenu.host));
 
-      expect(withMenu.agents.typed.get('a1')).toEqual([ESCAPE, ...typed]);
+      expect(withMenu.agents.typed.get('a1')).toEqual(typed);
       expect(withoutMenu.agents.typed.get('a1')).toEqual(typed);
     });
 
-    it('is dismissed with Esc, after a quiet moment, before the mode the session sends as the recording pauses', async () => {
+    it('holds the mode the session sends as the recording pauses until it has gone, with no Esc, and the agent stays a meeting agent', async () => {
       const { host, agents } = await channelRig('a1');
       await done(host.tellSession('a1'));
       agents.typed.set('a1', []);
       agents.openMenu('a1');
 
-      const pausing = host.pause();
-      await vi.advanceTimersByTimeAsync(ENTER_AFTER_QUIET_MS - 1);
-      expect(agents.typed.get('a1')).toEqual([ESCAPE]);
-      await done(pausing);
+      await done(host.pause());
+      expect(agents.typed.get('a1')).toEqual([]);
+      agents.closeMenu('a1');
+      await settle();
+      expect(agents.typed.get('a1')).toEqual(['mode: type', ENTER]);
+      await done(host.resume());
 
-      expect(agents.typed.get('a1')).toEqual([ESCAPE, 'mode: type', ENTER]);
+      expect(agents.typed.get('a1')).toEqual(['mode: type', ENTER, 'mode: listen', ENTER]);
     });
+
+    it.each([
+      ...BUTTONS.map(([name, press, typed, before]) => [name, press, typed, before] as const),
+      // One line each: the session file and the mode are two, the second queued behind the first.
+      ...AUTOMATIC.filter(([, , typed]) => typed.length === 2).map(([name, press, typed]) => [name, press, typed, undefined] as const),
+    ])(
+      'with one drawn after %s is typed, answers at once, tells the host, and presses Enter only once it has gone; the next message waits for that Enter',
+      async (_case, press, typed, before) => {
+        const setup = await heldLineRig();
+        const { host, agents, reports } = setup;
+        await before?.(setup);
+        let answered = false;
+
+        const pressing = press(host).then(() => {
+          answered = true;
+        });
+        // Typed; its Enter waits a quiet moment, and the agent draws a list meanwhile.
+        await vi.advanceTimersByTimeAsync(1);
+        agents.openMenu('a1');
+        await settle();
+        await pressing;
+        expect(answered).toBe(true);
+        expect(reports).toEqual([HELD_UNTIL_LIST_GOES]);
+        expect(agents.typed.get('a1')).toEqual(typed.slice(0, 1));
+        // The next line waits behind the Enter held back, never typed beside the text in the input box.
+        const presence = host.typePresent('a1', [OTHER]);
+        await settle();
+        expect(agents.typed.get('a1')).toEqual(typed.slice(0, 1));
+        agents.closeMenu('a1');
+        await done(presence);
+
+        expect(agents.typed.get('a1')).toEqual([...typed, `present: ${OTHER}`, ENTER]);
+      },
+    );
 
     it('never gets a heard line typed into it: the lines heard while it shows are held with the others and sent in order at record, none lost', async () => {
       const { host, agents, bus } = await hearingRig('a1');
@@ -1912,18 +2014,20 @@ describe('grilling session: per-agent channels', () => {
       expect(agents.typed.get('a1')).toEqual([`Words 0.${LINE_BREAK}record:`, ENTER]);
     });
 
-    it('sends the lines held while it shows after Esc, with the answer recorded while it shows, as one message', async () => {
+    it('keeps the lines held while it shows when the answer recorded meanwhile is refused, and sends them as one message once it has gone, with no Esc', async () => {
       const { host, agents, bus } = await hearingRig('a1');
       agents.openMenu('a1');
       bus.publish(slice(0));
       bus.publish(slice(1));
       await settle();
 
+      expect(await refusal(host.recordAnswer('a1', []))).toBe('list-on-screen');
+      agents.closeMenu('a1');
       await done(host.recordAnswer('a1', []));
       bus.publish(slice(2));
       await settle();
 
-      expect(agents.typed.get('a1')).toEqual([ESCAPE, `Words 0.${LINE_BREAK}Words 1.${LINE_BREAK}record:`, ENTER]);
+      expect(agents.typed.get('a1')).toEqual([`Words 0.${LINE_BREAK}Words 1.${LINE_BREAK}record:`, ENTER]);
     });
   });
 
@@ -1999,6 +2103,44 @@ describe('grilling session: per-agent channels', () => {
     expect(pty.written.slice(typedBefore)).toEqual([message, ENTER, 'skip', ENTER]);
   });
 
+  it('never presses Enter on a permission prompt drawn after the recorded answer was typed: the host is told, the next control waits, and both go once the member answered it', async () => {
+    const setup = await rig();
+    const { runtime, ptys } = terminalRuntime();
+    const reports: string[] = [];
+    const host = createSessionHost({ store: setup.store, slices: setup.bus, transcriber: setup.transcriber, agents: runtime, report: (message) => void reports.push(message) });
+    await host.startSession(PROJECT);
+    await host.tickConsent(HOST);
+    await host.setRecording(true);
+    const agentId = await runtime.startAgent({ kind: 'grilling', folder: '/memory/Grillo', title: 'Grilling', firstMessage: '' });
+    const pty = ptys[0];
+    pty.print('──────\r\n❯ ');
+    await host.setChannel(agentId, true);
+    await settle();
+    setup.bus.publish(slice(0));
+    await settle();
+    const typedBefore = pty.written.length;
+    const message = `Words 0.${LINE_BREAK}record:`;
+
+    const recording = host.recordAnswer(agentId, []);
+    await vi.advanceTimersByTimeAsync(0);
+    pty.print(`\x1b[2K──────\r\n❯ Words 0.\r\n  record:\r\n✻ Thinking…`);
+    pty.print('──────\r\n Bash command\r\n   npm test\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. Yes, and don\'t ask again\r\n   3. No');
+    await settle();
+    await recording;
+    expect(reports).toEqual([HELD_UNTIL_LIST_GOES]);
+    expect(await refusal(host.skip(agentId))).toBe('list-on-screen');
+    const presence = host.typePresent(agentId, [HOST]);
+    await settle();
+    expect(pty.written.slice(typedBefore)).toEqual([message]);
+
+    runtime.keystrokes(agentId, '1');
+    pty.print('──────\r\n❯ Words 0.\r\n  record:');
+    await settle();
+    await presence;
+
+    expect(pty.written.slice(typedBefore)).toEqual([message, '1', ENTER, `present: ${HOST}`, ENTER]);
+  });
+
   it('presses Enter only once a whole long talk has echoed, however slowly, so it is never swallowed', async () => {
     const setup = await rig();
     const { runtime, ptys } = terminalRuntime();
@@ -2061,6 +2203,114 @@ describe('grilling session: per-agent channels', () => {
 
     const sessionMessage = `session: ${host.state()?.file}`;
     expect(pty.written).toEqual([firstMessage, ENTER, sessionMessage, ENTER]);
+  });
+
+  describe("the member's next message to an agent other than an interview agent (issue #491)", () => {
+    const PERMISSION_LIST =
+      '──────\r\n Bash command\r\n   npm test\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. Yes, and don\'t ask again\r\n   3. No';
+
+    /** A recorded meeting and a terminal agent of `kind` at its prompt that hears it; what was typed so far is cleared. */
+    async function hearingAgent(kind: AgentKind) {
+      const setup = await rig();
+      const { runtime, ptys } = terminalRuntime();
+      const host = createSessionHost({ store: setup.store, slices: setup.bus, transcriber: setup.transcriber, agents: runtime });
+      await host.startSession(PROJECT);
+      await host.tickConsent(HOST);
+      await host.setRecording(true);
+      const agentId = await runtime.startAgent({ kind, folder: '/memory/Grillo', title: 'Sample agent', firstMessage: '' });
+      const pty = ptys[0];
+      pty.print('──────\r\n❯ ');
+      pty.echoTyping = true;
+      await host.setChannel(agentId, true);
+      await settle();
+      pty.written.splice(0);
+      return {
+        host,
+        runtime,
+        pty,
+        agentId,
+        async hear(...indexes: number[]) {
+          for (const index of indexes) setup.bus.publish(slice(index));
+          await settle();
+        },
+        async send(text: string) {
+          const sending = host.sendWithHeard(agentId, text);
+          await settle();
+          return sending;
+        },
+        heard: async () => (await host.heardForQuestion(agentId)).map(({ text }) => text),
+      };
+    }
+
+    it('sends what it heard in front of the next message, as one message, holds none of it after, and keeps what is heard since for the message after', async () => {
+      const { pty, hear, send, heard } = await hearingAgent('research');
+      await hear(0, 1);
+      expect(pty.written).toEqual([]);
+
+      expect(await send('Sample question about the floors?')).toEqual({ ok: true });
+      expect(pty.written.splice(0)).toEqual([[HEARD_IN_THE_MEETING, 'Words 0.', 'Words 1.', '', 'Sample question about the floors?'].join(LINE_BREAK), ENTER]);
+      expect(await heard()).toEqual([]);
+
+      expect(await send('Sample follow-up.')).toEqual({ ok: true });
+      expect(pty.written.splice(0)).toEqual(['Sample follow-up.', ENTER]);
+
+      await hear(2);
+      expect(await send('Sample last word.')).toEqual({ ok: true });
+      expect(pty.written).toEqual([[HEARD_IN_THE_MEETING, 'Words 2.', '', 'Sample last word.'].join(LINE_BREAK), ENTER]);
+    });
+
+    it('sends nothing while a numbered list is on the screen, keeping what was heard for the message sent once it has gone', async () => {
+      const { runtime, pty, agentId, hear, send, heard } = await hearingAgent('task');
+      await hear(0);
+      pty.print(PERMISSION_LIST);
+
+      expect(await send('Sample question?')).toEqual({ ok: false, reason: MENU_ON_SCREEN_SEND_REASON, typed: false });
+      expect(pty.written).toEqual([]);
+      expect(await heard()).toEqual(['Words 0.']);
+
+      runtime.keystrokes(agentId, '1');
+      pty.print('──────\r\n❯ ');
+      pty.written.splice(0);
+      expect(await send('Sample question?')).toEqual({ ok: true });
+      expect(pty.written).toEqual([[HEARD_IN_THE_MEETING, 'Words 0.', '', 'Sample question?'].join(LINE_BREAK), ENTER]);
+    });
+
+    it('holds nothing once a list drawn after the typing kept back the Enter: the words wait in the input box for the member\'s own Enter', async () => {
+      const { pty, hear, heard, host, agentId } = await hearingAgent('generic');
+      await hear(0);
+
+      const sending = host.sendWithHeard(agentId, 'Sample question?');
+      await vi.advanceTimersByTimeAsync(0);
+      pty.print(PERMISSION_LIST);
+      await settle();
+
+      expect(await sending).toEqual({ ok: false, reason: MENU_AFTER_TYPING_REASON, typed: true });
+      expect(pty.written).toEqual([[HEARD_IN_THE_MEETING, 'Words 0.', '', 'Sample question?'].join(LINE_BREAK)]);
+      expect(await heard()).toEqual([]);
+    });
+
+    it('presses Enter alone for an empty message and keeps what was heard', async () => {
+      const { pty, hear, send, heard } = await hearingAgent('research');
+      await hear(0);
+
+      expect(await send('')).toEqual({ ok: true });
+
+      expect(pty.written).toEqual([ENTER]);
+      expect(await heard()).toEqual(['Words 0.']);
+    });
+
+    it("sends an interview agent's message unchanged, leaving what it heard for \"Record this answer\"", async () => {
+      const { host, pty, agentId, hear, send } = await hearingAgent('grilling');
+      await hear(0);
+
+      expect(await send('Sample question?')).toEqual({ ok: true });
+      expect(pty.written.splice(0)).toEqual(['Sample question?', ENTER]);
+      const recording = host.recordAnswer(agentId, []);
+      await settle();
+      await recording;
+
+      expect(pty.written).toEqual([`Words 0.${LINE_BREAK}record:`, ENTER]);
+    });
   });
 
   it('closes every channel and the recording when the session ends', async () => {

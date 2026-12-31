@@ -3,7 +3,7 @@ import { DEFAULT_PRD_STRUCTURE } from '../defaults';
 import { INVITATION_GONE } from '../invitations';
 import { withClosedTicket, withLatestGist, withReopenedTicket, withSettledLine } from '../map-lines';
 import { joinedAtAfterSave, memberOf, NO_MEMBER_DATES, type MemberDates } from '../member-dates';
-import { accountNameIn, matchesPerson, searchResult, searchTextOf, typedAccountNames } from '../people';
+import { accountNameIn, matchesPerson, PEOPLE_SEARCH_LIMIT, PEOPLE_SEARCH_MEMBERS_LIMIT, searchResult, searchTextOf, typedAccountNames } from '../people';
 import { checkPrdVersionWhy } from '../prd-version-why';
 import { checkSessionEnd } from '../session-end';
 import { checkAnswerFrom } from '../answer-from';
@@ -88,12 +88,19 @@ export interface MemorySeed {
   people?: MemoryPerson[];
   /** Saves waiting for approval as pull requests, which the in-memory store never makes itself; left out, none wait. */
   waitingSaves?: PullRequestNotice[];
-  /** Project folders are reported as `<folderRoot>/<owner>/<repo>`; nothing is written to disk. */
+  /** Project folders are reported as `<folderRoot>/<owner>/<repo>`, with the root's own separator. */
   folderRoot: string;
+  /**
+   * Lines already in a repository's members file when its project is made here (connected, created, or joined by
+   * accepting an invitation): teammates who got there before the signed-in member. Left out, nobody.
+   */
+  teammates?: Partial<Record<ProjectId, Omit<Member, 'status'>[]>>;
 }
 
 export interface MemoryStoreOptions {
   seed?: Partial<MemorySeed>;
+  /** Makes a project folder real on disk before it is handed out; left out, nothing is written to disk. */
+  makeFolder?: (folder: string) => Promise<void>;
   /** Where recent projects are kept; memory only when left out. */
   settings?: Settings;
   now?: () => Date;
@@ -446,7 +453,7 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       archived: false,
       ...access,
       structure: clone(structure),
-      members: [],
+      members: (seed.teammates?.[projectIdOf(repository)] ?? []).map((line) => memberOf(clone(line))),
       map: null,
       tickets: new Map(),
       nextIssue: 1,
@@ -485,6 +492,12 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
   function answerInvitation(id: number): MemoryInvitation {
     const index = seed.invitations.findIndex((invitation) => invitation.id === id);
     return index < 0 ? refuse('not-found', INVITATION_GONE) : seed.invitations.splice(index, 1)[0];
+  }
+
+  /** `<folderRoot>/<owner>/<repo>`: a Windows root (one holding a backslash) gives a Windows path throughout. */
+  function folderOf({ owner, name }: RepositoryRef): string {
+    const separator = seed.folderRoot.includes('\\') ? '\\' : '/';
+    return [seed.folderRoot, owner, name].join(separator);
   }
 
   function session(record: ProjectRecord, sessionId: string): GrillingSession {
@@ -569,9 +582,15 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
     },
     async findPeople(organisation, text) {
       const wanted = searchTextOf(text);
+      // Like GitHub, it looks through the first 500 members only, unless those already fill the list.
       const members = (seed.people ?? []).filter((person) => person.organisation === organisation);
-      const matches = wanted === null ? [] : members.filter((person) => matchesPerson(person, wanted));
-      return searchResult(matches.map(({ login, name }) => ({ login, name })));
+      const read = members.slice(0, PEOPLE_SEARCH_MEMBERS_LIMIT);
+      const matches = wanted === null ? [] : read.filter((person) => matchesPerson(person, wanted));
+      const searchedAll = wanted === null || read.length === members.length || matches.length >= PEOPLE_SEARCH_LIMIT;
+      return searchResult(
+        matches.map(({ login, name }) => ({ login, name })),
+        searchedAll,
+      );
     },
     async checkAccounts(logins) {
       const known = accounts();
@@ -636,8 +655,10 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
     },
     async openProjectFolder(id) {
       const { repository } = project(id);
+      const folder = folderOf(repository);
+      await options.makeFolder?.(folder);
       recordRecentProject(settings, id, timestamp());
-      return `${seed.folderRoot}/${repository.owner}/${repository.name}`;
+      return folder;
     },
     async listRecentProjects() {
       return readRecentProjects(settings);
@@ -836,9 +857,10 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryStore
       return assign(ticket(id), null);
     },
 
-    async addQuestion(id, text) {
+    async addQuestion(id, question) {
+      const { text, why, options } = questionPartsOf(question);
       const entry = ticket(id);
-      entry.questions.push({ code: `Q${id.number}.${entry.nextQuestion++}`, text, why: null, options: [] });
+      entry.questions.push({ code: `Q${id.number}.${entry.nextQuestion++}`, text: text as string, why, options });
       return toTicket(entry);
     },
     async updateQuestion(id, code, text) {

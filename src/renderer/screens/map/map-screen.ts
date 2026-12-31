@@ -12,8 +12,9 @@
  * another page does. Sources reads which answers use each source only while it shows.
  *
  * While the first tickets are written, one card stands in place of the Overview (building.ts): the agent at work, the
- * agent waiting for an answer, or no agent and no ticket, with "Try again" (building-restart.ts). The shared project
- * summary, read with the map, says which, so the Map always names the stage Home names.
+ * agent waiting for an answer, or no agent and no ticket, with "Try again" (building-restart.ts). On a teammate's laptop
+ * that last card says the creator's laptop writes them, and its "Try again" asks first. The shared project summary,
+ * read with the map, says which, so the Map always names the stage Home names.
  *
  * The page reads the store afresh whenever an agent starts, goes quiet or stops, since agents change the map and tickets
  * as they work, and every few seconds while the agent that builds the tickets works, so they show as they appear.
@@ -37,7 +38,18 @@ import { summaryLoaderFor } from '../../project-summary/shared';
 import type { LoadedReading } from '../../project-summary/loader';
 import { readUnstartedAgents } from '../project-creation/unstarted';
 import { startPrdWriter } from './agents';
-import { agentBuilds, buildingCard, buildingFailedCard, buildingMoment, needsYouParts, type BuildingMoment } from './building';
+import { nameOf } from '../people/words';
+import {
+  agentBuilds,
+  buildingCard,
+  buildingElsewhereCard,
+  buildingFailedCard,
+  buildingMoment,
+  creatorElsewhere,
+  elsewhereConfirmWords,
+  needsYouParts,
+  type BuildingMoment,
+} from './building';
 import { ideaSourceCode, tryBuildingAgain } from './building-restart';
 import {
   bringBack,
@@ -330,7 +342,7 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
    */
   async function startPrd(project: ProjectId): Promise<void> {
     try {
-      prdWriter = await startPrdWriter(deps.grillo, await projectFolder(store, project));
+      prdWriter = (await startPrdWriter(deps.grillo, await projectFolder(store, project))).agentId;
     } catch (error) {
       throw new Error(`The map is done, but Grillo could not start the PRD writer: ${asSentence(messageOf(error))}`, { cause: error });
     }
@@ -524,6 +536,11 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
     await refresh();
   }
 
+  /** On a teammate's laptop, "Try again" asks first: the creator's laptop may still be writing the first tickets. */
+  function confirmTryAgain(creator: string): void {
+    openConfirmBox({ ...elsewhereConfirmWords(creator), onConfirm: () => void tryAgain() });
+  }
+
   /** One of the three moments of the first tickets, in place of the Overview. */
   function buildingParts(project: ProjectId, view: MapView, moment: BuildingMoment, refusedStart: string | null): HTMLElement[] {
     const openAgent = (agentId: string) => () => navigate(AGENT_SCREEN, { agentId });
@@ -532,7 +549,12 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
         return [buildingCard(view.tickets, openAgent(moment.agent.id))];
       case 'needs-you':
         return needsYouParts(view.tickets, openAgent(moment.agent.id));
-      case 'failed':
+      case 'failed': {
+        const creator = creatorElsewhere(view.project.members, view.member);
+        if (creator !== null) {
+          const name = nameOf(creator);
+          return [buildingElsewhereCard({ creator: name, lastTry, trying: restarting, onTryAgain: () => confirmTryAgain(name) })];
+        }
         return [
           buildingFailedCard({
             project,
@@ -543,6 +565,7 @@ export function mountMap(container: HTMLElement, params: ScreenParams, deps: Map
             onTryAgain: () => void tryAgain(),
           }),
         ];
+      }
     }
   }
 

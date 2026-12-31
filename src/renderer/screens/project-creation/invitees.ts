@@ -4,7 +4,7 @@
  * admin say when the member may not invite. Names come from GitHub; a GitHub name stands in only where none is known.
  */
 import type { Store } from '../../../main/store/store';
-import type { Login, Organisation, Person, ProjectId } from '../../../main/store/types';
+import type { Login, Organisation, PeopleFound, Person, ProjectId } from '../../../main/store/types';
 import { asSentence, StoreError } from '../../../shared/store';
 import { checkedAccounts, typedNames } from '../people/invite';
 import { isPerson } from './ask-for';
@@ -34,11 +34,14 @@ export function searchOrganisation(form: ProjectForm, organisations: readonly Or
   return organisations.find(({ login }) => sameLogin(owner, login))?.login ?? null;
 }
 
-/** The people of the organisation the typed text matches, as the store answered; a malformed row is left out. */
-export async function matchingPeople(store: Store, organisation: Login, typed: string): Promise<Person[]> {
-  const answer: unknown = await store.findPeople(organisation, typed);
-  if (!Array.isArray(answer)) throw new StoreError('backend', 'Grillo could not read the people GitHub listed.');
-  return answer.filter(isPerson).map(({ login, name }) => ({ login, name }));
+/**
+ * The people of the organisation the typed text matches, and whether every member was looked through, as the store
+ * answered; a malformed row is left out, and an answer of any other shape is refused.
+ */
+export async function matchingPeople(store: Store, organisation: Login, typed: string): Promise<PeopleFound> {
+  const answer = (await store.findPeople(organisation, typed)) as { people?: unknown; searchedAll?: unknown } | null;
+  if (!Array.isArray(answer?.people) || typeof answer.searchedAll !== 'boolean') throw new StoreError('backend', 'Grillo could not read the people GitHub listed.');
+  return { people: answer.people.filter(isPerson).map(({ login, name }) => ({ login, name })), searchedAll: answer.searchedAll };
 }
 
 /** What became of a typed text: the people it added, what stays in the field and why; `reason` is null when all of it was added. */

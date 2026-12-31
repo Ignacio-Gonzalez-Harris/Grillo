@@ -923,9 +923,22 @@ describe('the look of the shared building blocks: every block takes it from glas
     expect(lastRule.slice(0, lastRule.indexOf('\n}'))).toContain('.question-card, .choice { background-color: var(--color-glass-fill-strong-fallback); }');
   });
 
+  /** A switch is only its fill and knob, which a contrast theme paints alike on and off: it keeps them, in the theme's own colours. */
+  const SWITCH_IN_A_CONTRAST_THEME = [
+    '\n  .switch input { forced-color-adjust: none; background: Canvas; border-color: CanvasText; }',
+    '\n  .switch input::after { background: CanvasText; box-shadow: none; }',
+    '\n  .switch input:checked { background: Highlight; border-color: Highlight; }',
+    '\n  .switch input:checked::after { background: HighlightText; }',
+    '\n  .switch input:focus-visible { outline-color: CanvasText; }',
+    '\n  .switch input:disabled { border-color: GrayText; }',
+    '\n  .switch input:disabled::after { background: GrayText; }',
+    '\n  .switch input:disabled:checked { background: GrayText; }',
+    '\n  .switch input:disabled:checked::after { background: Canvas; }',
+  ];
+
   // The test browser can switch on neither a contrast theme's colours nor "more contrast", so these two read the rules.
   it.each([
-    ['a Windows contrast theme, which drops every fill', 'forced-colors: active', ['.badge', '.banner', '.banner.rec .sdot, .banner.stopped .sdot { background-color: CanvasText; }', '.error-card', '.chip', '.journey li', '.seg-bar', '.key', '.question-card', '\n  .sdot, .seg-bar > .settled, .key.settled { forced-color-adjust: none; }']],
+    ['a Windows contrast theme, which drops every fill', 'forced-colors: active', ['.badge', '.banner', '.banner.rec .sdot, .banner.stopped .sdot { background-color: CanvasText; }', '.error-card', '.chip', '.journey li', '.seg-bar', '.key', '.question-card', '\n  .sdot, .seg-bar > .settled, .key.settled { forced-color-adjust: none; }', ...SWITCH_IN_A_CONTRAST_THEME]],
     ['"more contrast"', 'prefers-contrast: more', ['.question-card', '.choice', '.chip', '.hint, .choice .muted, .question-card .muted { color: var(--color-text); }', '.reason']],
   ])('covers the new blocks in the rule for %s', (_preference, media, blocks) => {
     const rules = rulesFor(media);

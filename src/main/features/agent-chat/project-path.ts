@@ -93,22 +93,58 @@ function realPathOf(system: PathSystem, absolute: string): string | undefined {
   }
 }
 
-function leadsInside(target: string, folder: string, guarded: readonly string[], system: PathSystem): boolean {
+/** The names that lead from one folder to a path: none for the folder itself; an outside path starts with `..`. */
+function stepsBetween(rules: path.PlatformPath, from: string, to: string): string[] {
+  const between = rules.relative(from, to);
+  if (rules.isAbsolute(between)) return ['..'];
+  return between === '' ? [] : between.split(rules.sep);
+}
+
+/** Whether `steps` lead to `start` or into it, names compared as the loosest file system would. */
+function startsWith(steps: readonly string[], start: readonly string[]): boolean {
+  return start.length <= steps.length && start.every((name, at) => looseName(name) === looseName(steps[at]));
+}
+
+/** A path as written and on its real path, each as the steps that lead to it from the project folder. */
+interface LocatedPath {
+  steps: string[];
+  writtenSteps: string[];
+  root: { written: string; real: string };
+}
+
+function locate(target: string, folder: string, system: PathSystem): LocatedPath | undefined {
   const { rules } = system;
   const windows = rules.sep === '\\';
-  if (!plainlyWritten(target, windows)) return false;
+  if (!plainlyWritten(target, windows)) return undefined;
   const writtenRoot = rules.resolve(folder);
   const written = rules.resolve(writtenRoot, target);
   const realRoot = realPathOf(system, writtenRoot);
   const real = realPathOf(system, written);
-  if (realRoot === undefined || real === undefined) return false;
-  const fromRoot = rules.relative(realRoot, real);
-  if (rules.isAbsolute(fromRoot)) return false;
-  const steps = fromRoot === '' ? [] : fromRoot.split(rules.sep);
-  if (steps[0] === '..') return false;
+  if (realRoot === undefined || real === undefined) return undefined;
   const writtenSteps = rules.relative(writtenRoot, written).split(rules.sep);
-  if (windows && writtenSteps.some((step) => WINDOWS_SHORT_NAME.test(step))) return false;
-  return ![...steps, ...writtenSteps].some((step) => guarded.includes(looseName(step)));
+  if (windows && writtenSteps.some((step) => WINDOWS_SHORT_NAME.test(step))) return undefined;
+  return { steps: stepsBetween(rules, realRoot, real), writtenSteps, root: { written: writtenRoot, real: realRoot } };
+}
+
+/** Whether a located path is in a guarded folder that is named by where it is (a hooks folder), not by its name. */
+function inGuardedPath(located: LocatedPath, guardedPaths: readonly string[], system: PathSystem): boolean {
+  const { rules } = system;
+  return guardedPaths.some((guard) => {
+    const written = rules.resolve(located.root.written, guard);
+    const real = realPathOf(system, written);
+    if (real === undefined) return true;
+    return (
+      startsWith(located.steps, stepsBetween(rules, located.root.real, real)) ||
+      startsWith(located.writtenSteps, stepsBetween(rules, located.root.written, written))
+    );
+  });
+}
+
+function leadsInside(target: string, project: ProjectFolder, system: PathSystem): boolean {
+  const located = locate(target, project.folder, system);
+  if (located === undefined || located.steps[0] === '..') return false;
+  if (inGuardedPath(located, project.guardedPaths ?? [], system)) return false;
+  return ![...located.steps, ...located.writtenSteps].some((step) => project.guarded.includes(looseName(step)));
 }
 
 /** What a step that hands a file on needs to know besides where it is: the names it goes by, and whether it is a folder. */
@@ -139,6 +175,8 @@ export interface ProjectFolder {
   folder: string;
   /** Folder names inside the project that count as outside it. */
   guarded: readonly string[];
+  /** Folders that count as outside it by where they are, absolute or from the project folder: a hooks folder. */
+  guardedPaths?: readonly string[];
 }
 
 /**
@@ -148,7 +186,42 @@ export interface ProjectFolder {
 export function leadsInsideProject(target: unknown, project: ProjectFolder, system: PathSystem = realPathSystem): boolean {
   if (typeof target !== 'string') return false;
   try {
-    return leadsInside(target, project.folder, project.guarded, system);
+    return leadsInside(target, project, system);
+  } catch {
+    return false;
+  }
+}
+
+/** A place of Grillo's own files, as the steps from the project folder: the place itself, or only what is in it. */
+export interface OwnFilePlace {
+  steps: readonly string[];
+  holds: 'itself' | 'what-is-in-it';
+}
+
+/** Whether steps lead to a place exactly as it is spelt: any other spelling is another name to the sorter. */
+function inPlace(steps: readonly string[], place: OwnFilePlace): boolean {
+  const reaches = place.steps.every((name, at) => steps[at] === name);
+  return reaches && (place.holds === 'itself' ? steps.length === place.steps.length : steps.length > place.steps.length);
+}
+
+/**
+ * Whether a path, written from a folder of the project (`from`, empty for the project folder itself), leads to one
+ * of Grillo's own files, both as written and on its real path. Only a plainly written path that does not start at a
+ * root or a drive can; any failure to ask the file system is "no".
+ */
+export function leadsToOwnFile(
+  target: string,
+  where: { folder: string; from: string; places: readonly OwnFilePlace[] },
+  system: PathSystem = realPathSystem,
+): boolean {
+  const { rules } = system;
+  if (rules.isAbsolute(target) || WINDOWS_DRIVE.test(target)) return false;
+  try {
+    const located = locate(where.from === '' ? target : `${where.from}/${target}`, where.folder, system);
+    return (
+      located !== undefined &&
+      [located.steps, located.writtenSteps].every((steps) => where.places.some((place) => inPlace(steps, place)))
+    );
   } catch {
     return false;
   }

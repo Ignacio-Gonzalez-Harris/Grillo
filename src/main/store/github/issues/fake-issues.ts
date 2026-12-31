@@ -37,6 +37,8 @@ export interface FakeIssue {
   /** Global ids of the issues blocking this one (GitHub's native relation). */
   blockedBy: number[];
   events: FakeAssignmentEvent[];
+  /** When it was created; null for an answer with no moment. */
+  createdAt: string | null;
 }
 
 export interface FakeComment {
@@ -125,6 +127,8 @@ export function createFakeIssues(me = 'ada-example') {
       subIssues: [],
       blockedBy: [],
       events: [],
+      // GitHub's clock as it stands, without moving it on: whatever happens after is later or at the same moment.
+      createdAt: new Date(clock).toISOString(),
       ...issue,
     };
     repository.issues.set(number, created);
@@ -163,6 +167,7 @@ export function createFakeIssues(me = 'ada-example') {
       body: issue.body,
       state: issue.state,
       state_reason: issue.stateReason,
+      created_at: issue.createdAt,
       closed_at: issue.closedAt,
       closed_by: issue.closedBy === null ? null : { login: issue.closedBy },
       labels: issue.labels.map((name) => ({ name })),
@@ -228,7 +233,11 @@ export function createFakeIssues(me = 'ada-example') {
     }
     if (rest === '/issues/comments' && verb === 'GET') {
       const repositoryId = [...repositories.entries()].find(([, entry]) => entry === repository)![0];
-      const listed = repository.comments.map((comment) => ({ ...commentJson(comment), issue_url: `https://api.github.com/repos/${repositoryId}/issues/${comment.issue}` }));
+      // GitHub's `since` keeps the comments last changed at or after it; this fake keeps no edit moment, so it goes by when each was written.
+      const since = query.get('since');
+      const listed = repository.comments
+        .filter((comment) => since === null || Date.parse(comment.createdAt) >= Date.parse(since))
+        .map((comment) => ({ ...commentJson(comment), issue_url: `https://api.github.com/repos/${repositoryId}/issues/${comment.issue}` }));
       return json(page(listed, query));
     }
     if ((match = /^\/issues\/comments\/(\d+)$/.exec(rest))) {
@@ -364,15 +373,27 @@ export function createFakeIssues(me = 'ada-example') {
     return result;
   }
 
+  /** How many calls run right now, the most that ran at once since counting started, and whether each takes a while. */
+  let running = 0;
+  let mostAtOnce = 0;
+  let slow = false;
+
   const runner: ProcessRunner = async (command, args, options) => {
     calls.push([command, ...args].join(' '));
-    if (args[0] !== 'api') throw new Error(`The fake GitHub has no answer for 'gh ${args.join(' ')}'`);
-    const { route } = routeOf(args.slice(1));
-    for (const [prefix, hold] of holds) {
-      if (route.startsWith(prefix)) await hold;
+    running++;
+    mostAtOnce = Math.max(mostAtOnce, running);
+    try {
+      if (args[0] !== 'api') throw new Error(`The fake GitHub has no answer for 'gh ${args.join(' ')}'`);
+      const { route } = routeOf(args.slice(1));
+      if (slow) await new Promise((resolve) => setTimeout(resolve, 0));
+      for (const [prefix, hold] of holds) {
+        if (route.startsWith(prefix)) await hold;
+      }
+      const input = args.includes('--input') ? (JSON.parse(options?.input ?? 'null') as Record<string, unknown>) : {};
+      return api([...args.slice(1)], input);
+    } finally {
+      running--;
     }
-    const input = args.includes('--input') ? (JSON.parse(options?.input ?? 'null') as Record<string, unknown>) : {};
-    return api([...args.slice(1)], input);
   };
 
   return {
@@ -404,6 +425,15 @@ export function createFakeIssues(me = 'ada-example') {
     /** Fails a call to `<METHOD> <path prefix>`, once `after` such calls have passed, as a dropped connection would. */
     failNext(prefix: string, after = 0) {
       failures.set(prefix, after);
+    },
+    /**
+     * Makes every call from now on take a while, as the network does, so calls made together overlap, and starts
+     * counting them: the returned function tells the most calls that ran at once since.
+     */
+    countAtOnce(): () => number {
+      slow = true;
+      mostAtOnce = running;
+      return () => mostAtOnce;
     },
     /** Holds every call to `<METHOD> <path prefix>` until the returned function is called. */
     hold(prefix: string): () => void {

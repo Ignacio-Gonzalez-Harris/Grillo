@@ -553,6 +553,12 @@ export function createGetReadyView(deps: GetReadyViewDeps): GetReadyView {
     return controller.agents.of(progress.project).find((id) => ready.has(id)) ?? null;
   }
 
+  /** The meeting's first agent stopped by itself: it never gets ready, and the running meeting offers to restart it. */
+  function agentStopped(progress: GetReady): boolean {
+    const state = stateOf(progress);
+    return state !== null && controller.moments(state.id).stopped !== null;
+  }
+
   function anyAgent(progress: GetReady): AgentId | null {
     const running = new Set(deps.tabs().map(({ id }) => id));
     return controller.agents.of(progress.project).find((id) => running.has(id)) ?? null;
@@ -622,8 +628,9 @@ export function createGetReadyView(deps: GetReadyViewDeps): GetReadyView {
       const title = pageTitle({ title: GET_READY_TITLE, sub: GET_READY_SUB, back: { label: '← Meeting', onClick: () => notNow(progress) } });
       if (progress.begun !== null) {
         // Once the agent is ready the steps close and the Meeting page shows the running meeting; steps opened on a
-        // meeting under way close at once, its agent already at work.
-        if ((progress.joined || readyAgent(progress) !== null) && closing !== progress.speech) {
+        // meeting under way close at once, its agent already at work. An agent that stopped by itself never gets ready:
+        // the steps close too, and the running meeting shows its stopped card with "Restart the agent".
+        if ((progress.joined || readyAgent(progress) !== null || agentStopped(progress)) && closing !== progress.speech) {
           closing = progress.speech;
           queueMicrotask(() => {
             if (controller.getReady()?.speech === progress.speech) controller.setGetReady(null);

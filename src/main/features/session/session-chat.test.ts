@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AgentKind } from '../../../shared/agents';
 import { SessionError } from '../../../shared/session';
 import { createClaudeChatDriver } from '../agent-chat/driver';
 import { createChatEventHub } from '../agent-chat/event-hub';
@@ -8,7 +9,7 @@ import { createChatAgentRuntime } from '../agents/chat-runtime';
 import { ENTER_AFTER_QUIET_MS } from '../agents/runtime';
 import { createSliceBus } from '../audio/slices';
 import { createMemoryStore } from '../../store/memory';
-import { createSessionHost, type SessionStore } from './session';
+import { createSessionHost, HEARD_IN_THE_MEETING, type SessionStore } from './session';
 
 // Made-up project, logins and speech only.
 const PROJECT = 'example-org/chat-demo';
@@ -16,7 +17,7 @@ const HOST = 'ada-example';
 const SESSION_FILE = '.grillo/sessions/2026-10-24-091500.md';
 
 /** The live session over the real chat agent runtime, with Claude Code played by a fake chat process. */
-async function rig() {
+async function rig(kind: AgentKind = 'grilling') {
   vi.useFakeTimers({ now: new Date('2026-10-24T09:15:00.000Z'), toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   const memory = createMemoryStore({ now: () => new Date() });
   await memory.createProject({ newRepository: { organisation: 'example-org', name: 'chat-demo' } });
@@ -62,7 +63,7 @@ async function rig() {
     agents,
     held: (agentId, text) => held.push({ agentId, text }),
   });
-  const id = await agents.startAgent({ kind: 'grilling', folder: '/memory/chat-demo', firstMessage: '', title: 'Grilling' });
+  const id = await agents.startAgent({ kind, folder: '/memory/chat-demo', firstMessage: '', title: 'Sample agent' });
 
   await host.startSession(PROJECT);
   await host.tickConsent(HOST);
@@ -164,6 +165,25 @@ describe('grilling session over chat agents', () => {
       { agentId: id, text: '' },
     ]);
     expect((refused as SessionError).kind).toBe('invalid');
+  });
+
+  it("sends a research agent what it heard in front of the member's next message, as one chat message, then holds nothing; an empty one is refused", async () => {
+    const { host, id, sent, hear, held } = await rig('research');
+    await done(host.setChannel(id, true));
+    await hear(0, 1);
+
+    const empty = await done(host.sendWithHeard(id, '  ').catch((thrown: unknown) => thrown));
+    expect(await done(host.sendWithHeard(id, 'Sample question?'))).toEqual({ ok: true });
+    expect(await done(host.sendWithHeard(id, 'Sample follow-up.'))).toEqual({ ok: true });
+
+    expect((empty as SessionError).kind).toBe('invalid');
+    expect(sent()).toEqual([
+      `session: ${SESSION_FILE}`,
+      [HEARD_IN_THE_MEETING, 'Words 0.', 'Words 1.', '', 'Sample question?'].join('\n'),
+      'Sample follow-up.',
+    ]);
+    expect(held.at(-1)).toEqual({ agentId: id, text: '' });
+    expect(await host.heardForQuestion(id)).toEqual([]);
   });
 
   it('sends each screen control line alone as one chat message; skip, jump and a typed answer drop the held words', async () => {

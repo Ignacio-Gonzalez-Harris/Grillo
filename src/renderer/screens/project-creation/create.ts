@@ -6,17 +6,20 @@
  * with `/grillo-wayfinder <path to the idea's source file>` (resources/skills/README.md, Commands).
  *
  * A step that fails stops the run and says which of three ways out it has; running again starts at that step, so nothing
- * already done is done twice. An invite that GitHub refuses does not stop it: the step ends by naming who was not
- * invited and why, and the idea and the grilling agent follow.
+ * already done is done twice. A step after the project is made that stops keeps what is left on this laptop, so
+ * "Finish set-up" on the Projects page carries on from there even after Grillo was closed. An invite that GitHub
+ * refuses does not stop it: the step ends by naming who was not invited and why, and the idea and the grilling agent
+ * follow.
  */
 import type { Store } from '../../../main/store/store';
 import type { Login, Member, Person, PrdStructure, PrdVersionReason, ProjectId, RepositoryRef, RepositoryVisibility, SourceKind } from '../../../main/store/types';
 import { agentTitle } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
 import { StoreError } from '../../../shared/store';
+import { nameOf } from '../people/words';
 import { savePeopleToAskFor } from './ask-for';
 import { saveLastMembership, type Membership } from './membership';
-import { forgetUnstartedAgent, rememberUnstartedAgent, type FinishedStep, type UnstartedAgent } from './unstarted';
+import { forgetUnstartedAgent, rememberUnstartedAgent, type FinishedStep, type SetUpLeft, type UnstartedAgent } from './unstarted';
 
 export const WAYFINDER_COMMAND = '/grillo-wayfinder';
 /** Regenerates the PRD in the current structure (resources/skills/README.md, Commands). */
@@ -65,7 +68,8 @@ export interface ProjectDraft {
   /** The project's own name, as the member typed it: the store keeps it, and the grilling agent's tab carries it. */
   projectName: string;
   structure: PrdStructure;
-  invites: string[];
+  /** The people to invite, with their real names so the steps can name them. */
+  invites: Person[];
   /** The people to ask an admin for, where the member may not invite: kept in the laptop's settings under the project. */
   askFor?: Person[];
   membership: Membership;
@@ -112,10 +116,12 @@ export interface Creation {
   project(): ProjectId | null;
   /** True when the first step stopped after its new repository was made, or without an answer that says whether it was. */
   mayBeOnGithub(): boolean;
-  /** The people invited so far; null for a project created on an earlier visit, whose start is only tried again. */
+  /** The people invited so far; null for a project created on an earlier visit, whose set-up is only finished. */
   invited(): readonly Login[] | null;
   /** The people GitHub refused to invite. */
-  notInvited(): readonly Login[];
+  notInvited(): readonly Person[];
+  /** True when the last step that stopped kept what is left on this laptop, for "Finish set-up" on the Projects page. */
+  setUpKept(): boolean;
 }
 
 /** A step's words for each of its states. */
@@ -133,9 +139,9 @@ interface PartOfTheWork {
 
 interface CreationWork {
   words: StepWords;
-  /** The line under the step while it runs. */
-  doingDetail?: string;
   run(): Promise<void | PartOfTheWork>;
+  /** Told once the step is done (null) or has stopped, with the steps already in their new state. */
+  ended?(failure: StepFailure | null): Promise<void>;
 }
 
 /** An error whose way out is known where it is thrown; any other error may pass when the step is tried again. */
@@ -270,44 +276,167 @@ function projectMaker(store: Store, { repository, structure, projectName }: Proj
   };
 }
 
-export function startCreation(deps: CreationDeps, draft: ProjectDraft): Creation {
+/** Where the steps after the project start from: what is left to do, and the agent they end with. */
+interface SetUpStart {
+  project(): ProjectId;
+  /** The project's own name, for the kept entry; null when an older Grillo did not keep it. */
+  projectName: string | null;
+  /** The grilling agent's tab name. */
+  title: string;
+  /** The agent's first message; empty until the idea is saved. */
+  firstMessage: string;
+  left: SetUpLeft;
+  /** Why the set-up stopped on an earlier visit, whose entry on this laptop is kept up to date; null for a new project. */
+  stoppedBefore: string | null;
+  /** The steps on screen, read when what is left is kept. */
+  steps(): readonly CreationStep[];
+}
+
+/** The steps after the project is made, and what they did. */
+interface SetUp {
+  work: CreationWork[];
+  /** The people invited by these steps. */
+  invited(): readonly Person[];
+  notInvited(): readonly Person[];
+  kept(): boolean;
+}
+
+/** "Ben Example and raj-example": real names, the GitHub name when GitHub knows none. */
+const namesOf = (people: readonly Person[]): string => listed(people.map(nameOf));
+
+const ROLE_WORDS: StepWords = { todo: 'Save your role and subjects', doing: 'Saving your role and subjects…', done: 'Your role and subjects saved' };
+const IDEA_WORDS: StepWords = { todo: 'Save your idea', doing: 'Saving your idea…', done: 'Your idea saved' };
+
+/**
+ * The steps from the role and subjects to the agent, for the ones `start.left` still holds. Each step that stops keeps
+ * what is left on this laptop, and once one has, each step done afterwards keeps it up to date, so "Finish set-up"
+ * never does a step twice.
+ */
+function setUpOf(deps: CreationDeps, start: SetUpStart): SetUp {
   const { store, grillo } = deps;
   const now = deps.now ?? (() => new Date());
-  let project: ProjectId | null = null;
+  const left: SetUpLeft = { ...start.left, invites: [...start.left.invites], files: [...start.left.files] };
+  let { firstMessage } = start;
   let me: Member | null = null;
-  const ideaCodes: string[] = [];
-  const invited = new Set<Login>();
-  let notInvited: Login[] = [];
-  const fileCodes: string[] = [];
+  const invited: Person[] = [];
+  let notInvited: Person[] = [];
+  let kept = start.stoppedBefore !== null;
+  let keptError = start.stoppedBefore ?? '';
 
-  const inProject = (): ProjectId => project ?? unreadable('the new project');
-  const who = (): string => (me === null ? '' : (me.name ?? me.login));
-  const maker = projectMaker(store, draft);
+  async function member(): Promise<Member> {
+    if (me === null) {
+      const answer: unknown = await store.currentMember(start.project());
+      me = { ...(answer as Member), login: textOf((answer as { login?: unknown } | null)?.login, 'who you are') };
+    }
+    return me;
+  }
 
   /** Saves one piece of the idea and answers with its source's code. */
   async function savePart({ kind, where, text }: IdeaPart, what: string): Promise<string> {
-    const source: unknown = await store.createSource(inProject(), { kind, who: who(), when: now().toISOString(), where, text });
+    const { name, login } = await member();
+    const source: unknown = await store.createSource(start.project(), { kind, who: name ?? login, when: now().toISOString(), where, text });
     return textOf((source as { code?: unknown } | null)?.code, `${what}'s source code`);
+  }
+
+  /** Keeps what is left once a step stopped, and from then on after every step. Not being able to keep it never stops the run. */
+  async function keepWhatIsLeft(failure: StepFailure | null): Promise<void> {
+    if (failure === null && !kept) return;
+    if (failure !== null) keptError = failure.message;
+    const finished = start.steps().filter(({ state }) => state === 'done').map(({ label, detail }) => ({ label, detail }));
+    const entry = { project: start.project(), firstMessage, title: start.title, projectName: start.projectName, finished, left: structuredClone(left) };
+    kept = await rememberUnstartedAgent(grillo, { ...entry, error: keptError, at: now().toISOString() }).then(
+      () => true,
+      () => false,
+    );
   }
 
   /** Invites everybody not invited yet. A refusal is about one person only; no usable answer stops the step. */
   async function invitePeople(): Promise<void | PartOfTheWork> {
     const reasons: string[] = [];
     notInvited = [];
-    for (const login of draft.invites.filter((entry) => !invited.has(entry))) {
+    for (const person of [...left.invites]) {
       try {
-        await store.addMember(inProject(), { login, role: '', domains: [] });
-        invited.add(login);
+        await store.addMember(start.project(), { login: person.login, role: '', domains: [] });
+        invited.push(person);
+        left.invites = left.invites.filter((entry) => entry !== person);
       } catch (error) {
         if (!isRefusal(error)) throw error;
-        notInvited.push(login);
-        reasons.push(`${login} (${messageOf(error)})`);
+        notInvited.push(person);
+        reasons.push(`${nameOf(person)} (${messageOf(error)})`);
       }
     }
+    // The step is done: the people GitHub refused are said, and not asked for again.
+    left.invites = [];
     if (reasons.length === 0) return;
-    return { done: invited.size === 0 ? 'Nobody invited' : `${listed([...invited])} invited`, left: `Not invited: ${reasons.join('; ')}.` };
+    return { done: invited.length === 0 ? 'Nobody invited' : `${namesOf(invited)} invited`, left: `Not invited: ${reasons.join('; ')}.` };
   }
 
+  const work: CreationWork[] = [];
+  const { membership } = left;
+  if (membership !== null) {
+    work.push({
+      words: ROLE_WORDS,
+      async run() {
+        const project = start.project();
+        const { login } = await member();
+        await store.updateMember(project, login, { role: membership.role, domains: [...membership.domains] });
+        await saveLastMembership(grillo, { project, role: membership.role, domains: membership.domains });
+        if (membership.askFor.length > 0) await savePeopleToAskFor(grillo, project, membership.askFor);
+        left.membership = null;
+      },
+    });
+  }
+  if (left.invites.length > 0) {
+    const people = namesOf(left.invites);
+    work.push({ words: { todo: `Invite ${people}`, doing: `Inviting ${people}…`, done: `${people} invited` }, run: invitePeople });
+  }
+  const { idea } = left;
+  if (idea !== null) {
+    work.push({
+      words: IDEA_WORDS,
+      async run() {
+        firstMessage = wayfinderMessage(await savePart(idea, 'the idea'));
+        left.idea = null;
+      },
+    });
+  }
+  if (left.files.length > 0) {
+    work.push({
+      words: filesWords(left.files.length),
+      async run() {
+        for (const file of [...left.files]) {
+          await savePart(file, 'an added file');
+          left.files = left.files.slice(1);
+        }
+      },
+    });
+  }
+  for (const step of work) step.ended = keepWhatIsLeft;
+  work.push({
+    words: AGENT_WORDS,
+    async run() {
+      if (firstMessage === '') unreadable('the idea\'s source code');
+      const finished = start.steps().slice(0, -1).map(({ label, detail }) => ({ label, detail }));
+      const { title, projectName } = start;
+      await startGrillingAgent(deps, { project: start.project(), firstMessage, title, projectName, finished, left: null });
+    },
+  });
+
+  return { work, invited: () => invited, notInvited: () => notInvited, kept: () => kept };
+}
+
+export function startCreation(deps: CreationDeps, draft: ProjectDraft): Creation {
+  let project: ProjectId | null = null;
+  const maker = projectMaker(deps.store, draft);
+  const setUp = setUpOf(deps, {
+    project: () => project ?? unreadable('the new project'),
+    projectName: draft.projectName,
+    title: agentTitle('grilling', draft.projectName),
+    firstMessage: '',
+    left: { membership: { ...draft.membership, askFor: draft.askFor ?? [] }, invites: draft.invites, idea: draft.idea, files: draft.files },
+    stoppedBefore: null,
+    steps: () => steps,
+  });
   const work: CreationWork[] = [
     {
       words: repositoryWords(draft.repository),
@@ -316,56 +445,17 @@ export function startCreation(deps: CreationDeps, draft: ProjectDraft): Creation
         project = textOf((created as { id?: unknown } | null)?.id, 'the new project');
       },
     },
-    {
-      words: { todo: 'Save your role and subjects', doing: 'Saving your role and subjects…', done: 'Your role and subjects saved' },
-      async run() {
-        const id = inProject();
-        const member: unknown = await store.currentMember(id);
-        me = { ...(member as Member), login: textOf((member as { login?: unknown } | null)?.login, 'who you are') };
-        await store.updateMember(id, me.login, { role: draft.membership.role, domains: [...draft.membership.domains] });
-        await saveLastMembership(grillo, { project: id, ...draft.membership });
-        if (draft.askFor !== undefined && draft.askFor.length > 0) await savePeopleToAskFor(grillo, id, draft.askFor);
-      },
-    },
+    ...setUp.work,
   ];
-  if (draft.invites.length > 0) {
-    const people = listed(draft.invites);
-    work.push({
-      words: { todo: `Invite ${people}`, doing: `Inviting ${people}…`, done: `${people} invited` },
-      doingDetail: draft.invites.length === 1 ? 'GitHub sends them an email.' : 'GitHub sends each of them an email.',
-      run: invitePeople,
-    });
-  }
-  work.push({
-    words: { todo: 'Save your idea', doing: 'Saving your idea…', done: 'Your idea saved' },
-    async run() {
-      if (ideaCodes.length === 0) ideaCodes.push(await savePart(draft.idea, 'the idea'));
-    },
-  });
-  if (draft.files.length > 0) {
-    work.push({
-      words: filesWords(draft.files.length),
-      async run() {
-        for (const file of draft.files.slice(fileCodes.length)) fileCodes.push(await savePart(file, 'an added file'));
-      },
-    });
-  }
-  work.push({
-    words: AGENT_WORDS,
-    async run() {
-      const ideaCode = ideaCodes[0] ?? unreadable('the idea\'s source code');
-      const finished = steps.slice(0, -1).map(({ label, detail }) => ({ label, detail }));
-      await startBuildingAgent(deps, inProject(), ideaCode, draft.projectName, finished);
-    },
-  });
 
   const steps = work.map(({ words }) => waitingStep(words));
   return {
     ...runnerOf(work, steps),
     project: () => project,
     mayBeOnGithub: () => project === null && maker.mayBeOnGithub(),
-    invited: () => [...invited],
-    notInvited: () => notInvited,
+    invited: () => setUp.invited().map(({ login }) => login),
+    notInvited: setUp.notInvited,
+    setUpKept: setUp.kept,
   };
 }
 
@@ -381,23 +471,30 @@ export function startBuildingAgent(
   projectName: string,
   finished: FinishedStep[] = [],
 ): Promise<void> {
-  return startGrillingAgent(deps, { project, firstMessage: wayfinderMessage(ideaCode), title: agentTitle('grilling', projectName), projectName, finished });
+  const title = agentTitle('grilling', projectName);
+  return startGrillingAgent(deps, { project, firstMessage: wayfinderMessage(ideaCode), title, projectName, finished, left: null });
 }
 
-/** The Creating state of a project whose grilling agent was refused earlier: what was done then, and that one step to run again. */
+const NOTHING_LEFT: SetUpLeft = { membership: null, invites: [], idea: null, files: [] };
+
+/**
+ * The Creating state of a project whose set-up stopped on an earlier visit: what was done then, and the steps left, the
+ * agent last. Only those run, so nothing done then is done twice.
+ */
 export function resumeCreation(deps: CreationDeps, unstarted: UnstartedAgent): Creation {
-  const { project, firstMessage, title, projectName, finished } = unstarted;
-  const start = () => startGrillingAgent(deps, { project, firstMessage, title, projectName, finished });
+  const { project, firstMessage, title, projectName, finished, left, error } = unstarted;
+  const setUp = setUpOf(deps, { project: () => project, projectName, title, firstMessage, left: left ?? NOTHING_LEFT, stoppedBefore: error, steps: () => steps });
   const steps: CreationStep[] = [
     ...finished.map(({ label, detail }): CreationStep => ({ label, state: 'done', detail, failure: null })),
-    waitingStep(AGENT_WORDS),
+    ...setUp.work.map(({ words }) => waitingStep(words)),
   ];
   return {
-    ...runnerOf([{ words: AGENT_WORDS, run: start }], steps),
+    ...runnerOf(setUp.work, steps),
     project: () => project,
     mayBeOnGithub: () => false,
     invited: () => null,
-    notInvited: () => [],
+    notInvited: setUp.notInvited,
+    setUpKept: setUp.kept,
   };
 }
 
@@ -413,19 +510,22 @@ function runnerOf(work: CreationWork[], steps: CreationStep[]): Pick<Creation, '
       if (running) return;
       running = true;
       try {
-        for (const [at, { words, doingDetail = null, run }] of work.entries()) {
+        for (const [at, { words, run, ended }] of work.entries()) {
           const index = steps.length - work.length + at;
           if (steps[index].state === 'done') continue;
-          steps[index] = { label: words.doing, state: 'running', detail: doingDetail, failure: null };
+          steps[index] = { label: words.doing, state: 'running', detail: null, failure: null };
           onChange();
           try {
             const part = await run();
             steps[index] = { label: part?.done ?? words.done, state: 'done', detail: part?.left ?? null, failure: null };
           } catch (error) {
-            steps[index] = { label: words.todo, state: 'failed', detail: null, failure: failureOf(error) };
+            const failure = failureOf(error);
+            steps[index] = { label: words.todo, state: 'failed', detail: null, failure };
+            await ended?.(failure);
             onChange();
             return;
           }
+          await ended?.(null);
           onChange();
         }
       } finally {

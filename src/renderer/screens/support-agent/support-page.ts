@@ -3,8 +3,9 @@
  * drawn the same in the terminal view and the chat view with panels of the agent page: in the title row the way back to
  * the page the member came from and the two plain-text help pages; above the agent, "Opened from <page> · <ticket>",
  * Grillo's own greeting (never sent to the agent) and four questions to start with. A question sends exactly its text
- * as the member's message, once per press: through the type box's path (only at the prompt) on a terminal agent, as a
- * chat message on a chat agent.
+ * as the member's message, once per press (a double click, a held key or a press while one is on its way sends nothing more): through the type box's path (only at the prompt) on a terminal agent, as a
+ * chat message on a chat agent. Like any message of the member's, it carries in front where the member is now when the
+ * agent was opened again from another place (`support-place.ts`).
  *
  * Passing a message on needs the chat view (PRD section 8, Agent runtime): on a terminal agent that question is greyed
  * out with its reason, and a note says the chat view is turned on with a start-up setting. On a closed project no other
@@ -14,9 +15,10 @@ import './support-agent.css';
 import type { ChatActionResult } from '../../../shared/agent-chat';
 import type { AgentId } from '../../../shared/agents';
 import type { ShellContext } from '../../app/screens';
-import { sendMessage } from '../../components/terminal/agent-terminal';
+import { sendMessage, type NotSent } from '../../components/terminal/agent-terminal';
 import { button } from '../../theme/components';
 import { HOW_IT_WORKS_TITLE, WORDS_TITLE } from '../help/help-words';
+import { sendLed } from '../agent-tab/message-leads';
 import type { TabPanel, TabPanelContext } from '../agent-tab/tab-panels';
 import { el, messageOf } from '../own-time/view';
 import { NO_PLACE, openedFromLine, supportPlaces, type SupportPlace } from './support-place';
@@ -51,15 +53,21 @@ export function helpButtons(shell: Pick<ShellContext, 'openHelp'>): HTMLButtonEl
   ];
 }
 
-/** Sends one question as the member's message; gives back why it was not sent, or nothing when it was. */
-async function sendQuestion({ agent, grillo }: Pick<TabPanelContext, 'agent' | 'grillo'>, text: string): Promise<string | undefined> {
-  if (agent.runtime !== 'chat') return (await sendMessage(grillo, agent.id, text))?.reason;
+/** Sends one message as it is; gives back why it was not sent, or nothing when it was. */
+async function sendAsIs({ agent, grillo }: Pick<TabPanelContext, 'agent' | 'grillo'>, text: string): Promise<NotSent | undefined> {
+  if (agent.runtime !== 'chat') return sendMessage(grillo, agent.id, text);
   try {
     const result: ChatActionResult = await grillo.invoke('agent-chat:send', { id: agent.id, text });
-    return result.ok ? undefined : result.reason;
+    return result.ok ? undefined : { reason: result.reason, typed: false };
   } catch (error) {
-    return messageOf(error);
+    return { reason: messageOf(error), typed: false };
   }
+}
+
+/** Sends one question as the member's message, with where the member is now in front when it is due (issue #494). */
+async function sendQuestion(context: Pick<TabPanelContext, 'agent' | 'grillo'>, text: string): Promise<string | undefined> {
+  const notSent = await sendLed(context.agent, text, (led) => sendAsIs(context, led), (answer) => answer === undefined || answer.typed);
+  return notSent?.reason;
 }
 
 function mountSupportPage(container: HTMLElement, context: TabPanelContext): { dispose(): void } {
@@ -128,7 +136,13 @@ function mountSupportPage(container: HTMLElement, context: TabPanelContext): { d
     draw();
   }
 
-  starters.forEach((starter) => starter.addEventListener('click', () => void press(starter)));
+  starters.forEach((starter) =>
+    starter.addEventListener('click', (event) => {
+      // The later clicks of a double click press nothing more, even when the first send has already finished (issue #525).
+      if (event.detail > 1) return;
+      void press(starter);
+    }),
+  );
   // A held key presses a button again and again: only its first press sends.
   group.addEventListener('keydown', (event) => {
     if (event.repeat && PRESS_KEYS.has(event.key)) event.preventDefault();

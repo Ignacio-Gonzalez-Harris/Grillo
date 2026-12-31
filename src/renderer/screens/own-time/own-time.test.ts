@@ -1009,6 +1009,30 @@ describe('own-time answering: the outcome card', () => {
     expect(opened(content(), 'prd', { project: PROJECT })).toBe(true);
   });
 
+  it('finishing the last ticket again after Change an answer, while the first writer works, starts no second writer and says one is at work', async () => {
+    const { store, ticket, starts, content, code, open } = await app();
+    await answerAll(store, ticket.id, code);
+    await open();
+    await click(content(), 'Finish ticket');
+    expect(starts.filter(({ firstMessage }) => firstMessage === '/grillo-prd')).toHaveLength(1);
+
+    await click(outcome(content()), 'Change an answer');
+    outcome(content()).querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[1].click();
+    await idle();
+    const box = answerField(content(), code(2)) as HTMLTextAreaElement;
+    typeInto(box, 'Sample changed answer.');
+    box.blur();
+    await idle();
+    await click(content(), 'Finish ticket');
+
+    expect(starts.filter(({ firstMessage }) => firstMessage === '/grillo-prd')).toHaveLength(1);
+    const { name } = await store.getProject(PROJECT);
+    expect(text(outcome(content()).querySelector('.banner.ok'))).toBe(
+      `That was the last ticket of ${name}. Grillo is already writing the PRD (product requirements document: the written plan), so no second writer was started. It may have read your answers before this change: once it is ready, you can write a new version from the PRD page.`,
+    );
+    expect(actionsOf(outcome(content()))).toEqual(['Back to my tickets', 'Open the PRD (main)']);
+  });
+
   it('with my own list empty, offers the free tickets and my tickets, saying what is still open', async () => {
     const { store, ticket, content, code, open } = await app();
     await addTicket(store, 'Sample ticket 5');
@@ -1652,7 +1676,8 @@ describe('own-time answering: with a grilling agent', () => {
     expect(text(card.querySelector('details.tech pre'))).toContain('Claude Code is not installed on this laptop');
     expect(text(content().querySelector('.seg [aria-pressed="true"]'))).toBe('Interview');
     await click(card, 'Try again');
-    expect(starts).toHaveLength(2);
+    // "Try again" starts the agent that failed again, under the same id: no second agent is started.
+    expect(starts).toHaveLength(1);
     // Drawn again while "Try again" ran, the switch still leads to the form once the start has failed.
     expect(buttonNamed(content().querySelector('.seg') as HTMLElement, 'Form')?.disabled).toBe(false);
 
@@ -1662,6 +1687,32 @@ describe('own-time answering: with a grilling agent', () => {
     await open();
     await click(content().querySelector('.own-time .error-card') as HTMLElement, 'Open Settings');
     expect(text(content())).toBe('Opened settings {}');
+  });
+
+  it('two failed starts and two presses of "Try again" leave one agent on the list, which starts once Claude Code is found', async () => {
+    const options = { claudeMissing: true, answerWay: 'interview' as const };
+    const { grillo, starts, ptys, content, open } = await app(options);
+    const listed = () => grillo.invoke('agents:list', undefined);
+    const card = () => content().querySelector<HTMLElement>('.own-time .error-card') as HTMLElement;
+
+    await open();
+    await open();
+    await click(card(), 'Try again');
+    await click(card(), 'Try again');
+
+    expect(starts).toHaveLength(1);
+    const [failed, ...others] = await listed();
+    expect(others).toEqual([]);
+    expect(failed.state).toBe('failed');
+    expect(text(card().querySelector('.error-title'))).toBe('ProblemThe interview could not start.');
+
+    options.claudeMissing = false;
+    await click(card(), 'Try again');
+
+    expect(starts).toHaveLength(1);
+    expect(ptys).toHaveLength(1);
+    expect((await listed()).map(({ id, state }) => ({ id, state }))).toEqual([{ id: failed.id, state: 'working' }]);
+    expect(text(pageHead().querySelector('h3'))).toBe('Interview · Sample ticket 4');
   });
 });
 

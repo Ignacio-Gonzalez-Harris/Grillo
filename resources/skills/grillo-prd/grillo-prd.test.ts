@@ -10,6 +10,7 @@ import { parseComment } from '../../../src/main/store/github/issues/bodies';
 import { formatPrdVersion, parsePrdVersion } from '../../../src/main/store/github/repo/records';
 import { PRD_COMMAND } from '../../../src/renderer/screens/own-time/agents';
 import { FEEDBACK_COMMAND } from '../../../src/renderer/screens/prd/agents';
+import { stepSentence } from '../../../src/renderer/screens/prd/writing/words';
 import { regenerateMessage } from '../../../src/renderer/screens/project-creation/create';
 import { AGENT_ID_VARIABLE } from '../../../src/shared/agents';
 import { PRD_WRITING_STEPS } from '../../../src/shared/prd-writing';
@@ -120,6 +121,20 @@ describe('the grillo-prd skill', () => {
 
     expect(named.length).toBeGreaterThan(0);
     expect(named.filter((name) => !headings.has(name))).toEqual([]);
+  });
+
+  it("scores every saved version in this same agent by following grillo-score's steps, never by starting its locked command", async () => {
+    const skill = await read('SKILL.md');
+    const saving = sectionOf(skill, 'Saving a version');
+    const scorer = unixLines(await readFile(join(SKILLS_ROOT, 'grillo-score', 'SKILL.md'), 'utf8'));
+
+    expect(saving).toContain('in this same agent');
+    expect(saving).toContain('Read `.claude/skills/grillo-score/SKILL.md` and carry out its "Scoring a version" steps');
+    expect(sectionOf(scorer, 'Scoring a version')).not.toBe('');
+    expect(saving).not.toContain('`/grillo-score`');
+    // The rules that limit what a run writes and commits allow the score file the scoring steps write.
+    expect(sectionOf(skill, 'Ground rules')).toContain('`v<n>.score.json`');
+    expect(sectionOf(skill, 'Guardrails')).toContain('`.grillo/prd/v<n>.score.json`');
   });
 
   it('carries the renamed-section rule in its section check and the catalogue, for the message the structure editor sends', async () => {
@@ -256,8 +271,21 @@ describe('telling the screen how far the writing is', () => {
   const TELLING = 'Telling the screen how far you are';
   const LINK = '(#telling-the-screen-how-far-you-are)';
   const TAB = 'tab-1';
-  // A made-up project: one plain section name, and one that needs the quoting the skill teaches.
+  // A made-up project: one plain section name, and one holding a quote.
   const SECTIONS = ['Flows', "The member's flow"];
+  // Section names a member could type to break out of a shell command, each a made-up attack.
+  const ATTACK_NAMES = [
+    ['a command in dollar brackets', '$(touch escaped)'],
+    ['a command in backticks', '`touch escaped`'],
+    ['a quote that ends the word, then a command', "'; touch escaped; '"],
+    ['a quote, a command and a comment', "Flows' ; touch escaped #"],
+    ['the escape the skill once taught, written by the member', "'\\''; touch escaped; '\\''"],
+    ['a double quote, then a command', '"; touch escaped; "'],
+    ['a redirection and a pipe', 'Flows > escaped | tee escaped'],
+    ['a command after an ampersand', 'Flows && touch escaped'],
+    ['a variable and a format word', '$GRILLO_AGENT_ID %s %d \\n $HOME'],
+    ['a backslash at the end', 'Flows\\'],
+  ] as const;
 
   let project: string | undefined;
   afterEach(() => {
@@ -265,11 +293,11 @@ describe('telling the screen how far the writing is', () => {
     project = undefined;
   });
 
-  function projectFolder(): string {
+  function projectFolder(sections: readonly string[] = SECTIONS): string {
     project = mkdtempSync(join(tmpdir(), 'grillo-prd-writing-'));
     mkdirSync(join(project, '.git'));
     mkdirSync(join(project, '.grillo'));
-    writeFileSync(join(project, '.grillo', 'structure.json'), JSON.stringify({ sections: SECTIONS.map((name) => ({ name, note: '' })) }));
+    writeFileSync(join(project, '.grillo', 'structure.json'), JSON.stringify({ sections: sections.map((name) => ({ name, note: '' })) }));
     return project;
   }
 
@@ -279,9 +307,9 @@ describe('telling the screen how far the writing is', () => {
     return { tell: blocks[0], remove: blocks[1] };
   }
 
-  /** The skill's command with its placeholders filled, a `'` in the section written as the skill says. */
-  const telling = (tell: string, version: number, step: string, section: string) =>
-    `export ${AGENT_ID_VARIABLE}=${TAB}; ${tell.replace('<n>', String(version)).replace('<step>', step).replace('<section>', section.replaceAll("'", "'\\''"))}`;
+  /** The skill's command with its placeholders filled as the skill says: the section by its place, 1 for the first, or empty. */
+  const telling = (tell: string, version: number, step: string, place: number | null) =>
+    `export ${AGENT_ID_VARIABLE}=${TAB}; ${tell.replace('<n>', String(version)).replace('<step>', step).replace('<place>', place === null ? '' : String(place))}`;
 
   it('writes the progress file at each of the four steps with a command Grillo reads back, and removes it when the version is saved', async () => {
     const skill = await read('SKILL.md');
@@ -290,13 +318,13 @@ describe('telling the screen how far the writing is', () => {
     const folder = projectFolder();
 
     expect(steps).toEqual([...PRD_WRITING_STEPS]);
-    expect(sectionOf(skill, TELLING)).toContain("`'\\''`");
     for (const step of steps) {
-      const sections = step === 'writing-sections' ? SECTIONS : [''];
-      for (const section of sections) {
-        await runInProject(telling(tell, 3, step, section), folder);
+      const places = step === 'writing-sections' ? SECTIONS.map((_name, index) => index + 1) : [null];
+      for (const place of places) {
+        await runInProject(telling(tell, 3, step, place), folder);
 
-        await expect(readPrdWriting(folder, [TAB]), `${step} ${section}`).resolves.toEqual({ state: 'writing', version: 3, step, section: section === '' ? null : section });
+        const section = place === null ? null : SECTIONS[place - 1];
+        await expect(readPrdWriting(folder, [TAB]), `${step} ${place}`).resolves.toEqual({ state: 'writing', version: 3, step, section });
       }
     }
     // The tab stopped before the version was saved: the file it left behind says the writing stopped.
@@ -308,30 +336,41 @@ describe('telling the screen how far the writing is', () => {
     expect(existsSync(join(folder, PRD_WRITING_FILE))).toBe(false);
   });
 
-  // A section name is typed by a member, and the agent puts it into a shell command: written as the skill says, with
-  // each `'` as `'\''`, it stays one word of the command whatever it holds.
-  it.each([
-    ['a command in dollar brackets', '$(touch escaped)'],
-    ['a command in backticks', '`touch escaped`'],
-    ['a quote that ends the word, then a command', "'; touch escaped; '"],
-    ['a quote, a command and a comment', "Flows' ; touch escaped #"],
-    ['the escape the skill teaches, written by the member', "'\\''; touch escaped; '\\''"],
-    ['a double quote, then a command', '"; touch escaped; "'],
-    ['a redirection and a pipe', 'Flows > escaped | tee escaped'],
-    ['a command after an ampersand', 'Flows && touch escaped'],
-    ['a variable and a format word', '$GRILLO_AGENT_ID %s %d \\n $HOME'],
-    ['a backslash at the end', 'Flows\\'],
-  ])('keeps a section name from ending or escaping the command: %s', async (_case, name) => {
+  // A section name is typed by a member. No quoting rule can promise the agent applies it, so the command never holds
+  // a name: the section goes in as its place in the structure, and Grillo looks the name up itself.
+  it('fills the command with numbers and the step only, so no text of the structure file is ever in it', async () => {
+    const skill = await read('SKILL.md');
     const { tell } = await commands();
-    const folder = projectFolder();
-    writeFileSync(join(folder, '.grillo', 'structure.json'), JSON.stringify({ sections: [{ name, note: '' }] }));
+    const names = ATTACK_NAMES.map(([, name]) => name);
 
-    await runInProject(telling(tell, 3, 'writing-sections', name), folder);
+    expect([...tell.matchAll(/<[a-z]+>/g)].map(([placeholder]) => placeholder)).toEqual(['<n>', '<step>', '<place>']);
+    expect(sectionOf(skill, TELLING)).not.toContain("'\\''");
+    // Every other place that tells the screen the sections step gives the section's place too, never its name.
+    const tellingSentences = skill.replace(/\s+/g, ' ').split(/(?<=\.) /).filter((sentence) => sentence.includes('`writing-sections`'));
+    expect(tellingSentences.filter((sentence) => /section's name|section name/.test(sentence))).toEqual([]);
+    expect(sectionOf(skill, 'Writing a version').replace(/\s+/g, ' ')).toContain(
+      `[tell the screen]${LINK} \`writing-sections\` and the section's place in the structure (\`1\` for the first), never its name`,
+    );
+    for (const place of names.map((_name, index) => index + 1)) {
+      const filled = telling(tell, 3, 'writing-sections', place);
 
-    expect(readFileSync(join(folder, PRD_WRITING_FILE), 'utf8')).toBe(`tab: ${TAB}\nversion: 3\nstep: writing-sections\nsection: ${name}\n`);
+      for (const name of names) expect(filled, `place ${place}`).not.toContain(name);
+    }
+  });
+
+  it.each(ATTACK_NAMES)('keeps a section name out of the command and shows it on the bar as typed: %s', async (_case, name) => {
+    const { tell } = await commands();
+    const folder = projectFolder(['Flows', name, 'Costs']);
+
+    await runInProject(telling(tell, 3, 'writing-sections', 2), folder);
+
+    expect(readFileSync(join(folder, PRD_WRITING_FILE), 'utf8')).toBe(`tab: ${TAB}\nversion: 3\nstep: writing-sections\nsection: 2\n`);
     expect(readdirSync(folder).sort()).toEqual(['.git', '.grillo']);
     expect(readdirSync(join(folder, '.git'))).toEqual([basename(PRD_WRITING_FILE)]);
-    await expect(readPrdWriting(folder, [TAB])).resolves.toMatchObject({ state: 'writing', section: name });
+    expect(readdirSync(join(folder, '.grillo'))).toEqual(['structure.json']);
+    const reading = await readPrdWriting(folder, [TAB]);
+    expect(reading).toEqual({ state: 'writing', version: 3, step: 'writing-sections', section: name });
+    expect(reading.state === 'writing' && stepSentence(reading)).toBe(`Step 3 of 4: writing the sections, now “${name}”.`);
   });
 
   it('keeps the file inside .git, so it is never committed, and names it as the catalogue does', async () => {
@@ -365,7 +404,7 @@ describe('telling the screen how far the writing is', () => {
     const folder = projectFolder();
     const fixture = unixLines(readFileSync(join(SKILL_FOLDER, 'fixtures', 'progress-file', 'writing-sections'), 'utf8'));
 
-    await runInProject(telling(tell, 3, 'writing-sections', 'Flows'), folder);
+    await runInProject(telling(tell, 3, 'writing-sections', 1), folder);
 
     expect(readFileSync(join(folder, PRD_WRITING_FILE), 'utf8')).toBe(fixture);
   });

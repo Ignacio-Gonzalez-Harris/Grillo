@@ -50,12 +50,14 @@ export interface AppOptions {
   agentRefusal?: string;
   /** The laptop's settings, to start Grillo again over the ones an earlier run wrote; empty ones by default. */
   settings?: Settings;
+  /** The made-up GitHub an earlier run used, to start Grillo again over it; a new one seeded with `seed` by default. */
+  store?: MemoryStore;
 }
 
 export function app(options: AppOptions = {}) {
   const fake = createFakeIpc();
   const ipc = createMainIpc(fake.main, () => [fake.window]);
-  const store: MemoryStore = createMemoryStore({ now: () => NOW, seed: { people: PEOPLE, ...options.seed } });
+  const store: MemoryStore = options.store ?? createMemoryStore({ now: () => NOW, seed: { people: PEOPLE, ...options.seed } });
   const settings = options.settings ?? createMemorySettings();
   registerStoreIpc(ipc, store, settings);
   const starts: StartAgentRequest[] = [];

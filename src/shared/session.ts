@@ -71,6 +71,8 @@ export type SessionErrorKind =
   | 'invalid'
   /** No running agent has that id. */
   | 'unknown-agent'
+  /** A numbered list is on a terminal agent's screen: the control sent nothing and changed nothing. */
+  | 'list-on-screen'
   /** The call needs the recording off: the sound source cannot change while the meeting records. */
   | 'recording'
   /** The call needs the meeting to be recorded: an agent is turned on to hear it only while it records. */

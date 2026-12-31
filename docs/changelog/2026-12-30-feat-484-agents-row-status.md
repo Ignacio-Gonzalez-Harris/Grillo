@@ -1,0 +1,1 @@
+The agents row says "Stopped" for a crashed agent and "Failed" for one that never started, never "Finished"; another project's agent names its repository; "Try again" on a failed interview reuses the same agent.

@@ -437,6 +437,7 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
       shown: insideProject() && !roomView,
       current: navItemMarked ?? (isProjectPage(item) ? item : undefined),
       pills: project === null ? new Map() : navPills.of(project),
+      notUpdated: project === null ? null : navPills.notUpdated(project),
     });
   }
 
@@ -600,7 +601,8 @@ export function createShell(root: HTMLElement, { grillo, screens }: ShellOptions
     heardFromRuntime = true;
     showAgents(list);
   });
-  // Only a clean end (exit code 0) is "Finished"; a failed start or a stop from elsewhere takes the chip away as before.
+  // A clean end (exit code 0) reads "Finished" at once; any other end waits for the list, which keeps the agent as
+  // stopped ("Stopped") or failed ("Failed").
   const stopHearingEnds = grillo.on('agents:exited', (ended) => {
     const { id, exitCode } = (ended ?? {}) as { id?: unknown; exitCode?: unknown };
     if (exitCode === 0) agentsRow.agentEnded(id);

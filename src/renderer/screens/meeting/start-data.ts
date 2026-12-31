@@ -71,7 +71,23 @@ function unreadable(project: ProjectId): never {
   throw new StoreError('backend', `Grillo could not read the meetings of ${project} from the store.`);
 }
 
-/** The stored meetings as the store gave them: any entry that is not one is a refusal, never a row that cannot be drawn. */
+/**
+ * True for a meeting that ended before anything happened in it: nothing recorded, nothing answered, skipped, finished
+ * or left open. That is what leaving the get-ready steps ("Not now", "← Meeting") stores, since the steps start the
+ * meeting at step 1. A meeting with no readable end is never one.
+ */
+export function endedEmpty(meeting: GrillingSession): boolean {
+  const { end } = meeting;
+  if (end === undefined) return false;
+  const lists = [end.answered, end.skipped, end.finished, end.leftOpen];
+  return end.recordedSeconds === 0 && lists.every((list) => list.length === 0);
+}
+
+/**
+ * The meetings held, as the store gave them: any entry that is not a meeting is a refusal, never a row that cannot be
+ * drawn. A meeting that ended empty (`endedEmpty`) was never held: it is left out, so it is neither listed nor
+ * counted when the meetings are numbered.
+ */
 export function checkedMeetings(value: unknown, project: ProjectId): GrillingSession[] {
   if (!Array.isArray(value)) unreadable(project);
   const seen = new Set<string>();
@@ -86,7 +102,7 @@ export function checkedMeetings(value: unknown, project: ProjectId): GrillingSes
     // How it ended, only when it is one the page can draw: anything else reads as not recorded.
     meetings.push(isSessionEnd(end) ? { ...rest, end } : rest);
   }
-  return meetings;
+  return meetings.filter((meeting) => !endedEmpty(meeting));
 }
 
 const isWholeNumber = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;

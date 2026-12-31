@@ -1,0 +1,1 @@
+Tickets reads GitHub every 30 seconds while sorting and keeps the focus on the pressed button; the Map's links open only the open tickets they counted; Sort again also shows for people invited before the last sorting who joined after it.

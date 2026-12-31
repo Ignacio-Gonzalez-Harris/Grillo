@@ -18,6 +18,8 @@ export interface NavRowView {
   /** The item of the open page, or of the page it belongs to. */
   current: ProjectNavItem | undefined;
   pills: ProjectPills;
+  /** Why the project's last reading did not come from GitHub, said instead of "Updated"; null when it did. */
+  notUpdated: string | null;
 }
 
 export interface NavRowHandlers {
@@ -28,7 +30,7 @@ export interface NavRowHandlers {
 export interface NavRow {
   el: HTMLElement;
   render(view: NavRowView): void;
-  /** Starts "Updated" again: a page was opened or refreshed now. */
+  /** Starts "Updated" again: a page was opened or refreshed now. After a failed reading the row says so until one comes from GitHub. */
   pageOpened(): void;
   dispose(): void;
 }
@@ -60,11 +62,31 @@ export function createNavRow(pages: readonly ProjectNavItem[], handlers: NavRowH
   el.hidden = true;
 
   let timer: ReturnType<typeof setInterval> | undefined;
+  let since = Date.now();
+  let notUpdated: string | null = null;
+
+  const tell = (): void => {
+    updated.textContent = notUpdated === null ? `Updated ${agoText(since)}` : `Not updated: ${notUpdated}`;
+  };
+  /** Counts "Updated" from now. */
+  const startClock = (): void => {
+    clearInterval(timer);
+    since = Date.now();
+    tell();
+    timer = setInterval(tell, MINUTE_MS);
+  };
 
   return {
     el,
-    render({ shown, current, pills }) {
+    render({ shown, current, pills, notUpdated: why }) {
       el.hidden = !shown;
+      if (why !== notUpdated) {
+        // GitHub answering again is a fresh reading: "Updated" counts from it.
+        const answeredAgain = why === null;
+        notUpdated = why;
+        if (answeredAgain) startClock();
+        else tell();
+      }
       for (const item of items) {
         const active = item.page === current;
         item.el.classList.toggle('active', active);
@@ -76,15 +98,7 @@ export function createNavRow(pages: readonly ProjectNavItem[], handlers: NavRowH
         item.el.replaceChildren(item.label, ...(pill ? pillParts(pill) : []));
       }
     },
-    pageOpened() {
-      clearInterval(timer);
-      const since = Date.now();
-      const tell = (): void => {
-        updated.textContent = `Updated ${agoText(since)}`;
-      };
-      tell();
-      timer = setInterval(tell, MINUTE_MS);
-    },
+    pageOpened: startClock,
     dispose() {
       clearInterval(timer);
     },

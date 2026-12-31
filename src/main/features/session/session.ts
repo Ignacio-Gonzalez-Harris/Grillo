@@ -4,10 +4,11 @@
  * and turns audio slices into the session transcript file (it knows whether it records, is paused by a person or
  * stopped by itself, and since when), and a per-agent channel. What an agent hears is held here, never typed into its
  * input box while people talk, and goes to it as one message with the protocol line of `resources/skills/README.md`
- * when the answer is recorded; a typed answer is a message of its own. The session tells each meeting agent itself
+ * when the answer is recorded; a typed answer is a message of its own. An agent other than an interview agent gets its
+ * held words in front of the member's next message to it instead. The session tells each meeting agent itself
  * whether the room talks (listen, while it records) or types (otherwise).
  */
-import { isRunning, type AgentId } from '../../../shared/agents';
+import { isRunning, type AgentId, type PromptSendResult } from '../../../shared/agents';
 import { type AudioSlice, type CaptureSource, isCaptureSource, SLICE_SECONDS } from '../../../shared/audio';
 import type { Unsubscribe } from '../../../shared/ipc';
 import {
@@ -34,7 +35,7 @@ import { GRILLO_FILES, isLogin, isSessionId, sameLogin } from '../../store/githu
 import { GRILLO_LINE_START, holdsGrilloLine } from '../../store/github/repo/records';
 import type { Store } from '../../store/store';
 import type { Consent, GrillingSession, SessionEnd, Ticket } from '../../store/types';
-import { type AgentRuntime, ENTER_AFTER_QUIET_MS } from '../agents/runtime';
+import { type AgentRuntime, ENTER_AFTER_QUIET_MS, MenuOnScreenError } from '../agents/runtime';
 import type { SliceListener } from '../audio/slices';
 import type { Transcriber } from '../transcription/transcriber';
 import { createHandOvers, type HandOver, type HandOvers } from './hand-overs';
@@ -50,7 +51,6 @@ import type { ReleaseTickets } from './ticket-release';
 export const OUTLIER_AFTER_MS = 15_000;
 /** Ctrl+J: Claude Code puts a new line in its input box without sending the message; it also ends each line of a message. */
 export const LINE_BREAK = '\n';
-const ENTER = '\r';
 const TRANSCRIPT_LINE_SEPARATOR = '\n';
 /** Every way a typed text may end a line. */
 const ANY_LINE_BREAK = /\r\n|\r|\n/;
@@ -62,6 +62,18 @@ const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/g;
 /** whisper.cpp's non-speech markers, such as `[BLANK_AUDIO]` or `[MUSIC]`. */
 const NON_SPEECH_MARKER = /\[[^\]]*\]/g;
 const WHITESPACE = /\s+/g;
+
+/** Why a control the host pressed sent nothing: a numbered list is on the agent's screen (issue #438). */
+export const LIST_ON_SCREEN_REFUSAL =
+  "A numbered list is on the agent's screen, so nothing was sent and nothing was lost. Open Agent terminal on the " +
+  'Meeting page, click in it and press the number you choose, then try again.';
+/** What the host is told when a list appeared after a message was typed, before its Enter (issue #438). */
+export const HELD_UNTIL_LIST_GOES =
+  "A numbered list appeared on the agent's screen before Grillo pressed Enter, so Enter was not pressed. Open Agent " +
+  'terminal on the Meeting page, click in it and press the number you choose: Grillo sends the message as soon as the ' +
+  'list is gone.';
+/** The line in front of the words an agent other than an interview agent heard, sent with the member's next message (issue #491). */
+export const HEARD_IN_THE_MEETING = 'Heard in the meeting:';
 
 /**
  * The store calls a session makes. `getTicket` tells, as a meeting ends, which tickets it held are finished; without
@@ -75,11 +87,13 @@ export interface SessionHostDeps {
   slices: { subscribe(listener: SliceListener): Unsubscribe };
   transcriber: Transcriber;
   /**
-   * Nothing is typed or sent to an agent before its `ready` resolves, and nothing is typed into a choice menu on its
-   * screen: every message dismisses the menu first. A message with lines above its control line is sent, so Enter
-   * waits for its echo however long it is; a control line alone is typed, then Enter after a quiet moment.
+   * Nothing is typed or sent to an agent before its `ready` resolves, and nothing is pressed on a numbered list on
+   * its screen, Esc included: a control the host pressed is refused while one shows, a line the session sends itself
+   * waits for it to go, and an Enter a list drawn after the typing held back waits for it to go too. A message with
+   * lines above its control line is sent, so Enter waits for its echo however long it is; a control line alone is
+   * typed, then Enter after a quiet moment.
    */
-  agents: Pick<AgentRuntime, 'choice' | 'write' | 'send' | 'list' | 'ready' | 'dismissMenu'>;
+  agents: Pick<AgentRuntime, 'choice' | 'write' | 'send' | 'sendAtPrompt' | 'pressEnter' | 'list' | 'ready' | 'showsMenu' | 'menuClosed'>;
   /**
    * Told the words a chat agent's channel holds each time they change, for its chat view's box: `''` once none are
    * held, with `sent` true when a protocol message took the whole box or dropped it (the view then empties it).
@@ -164,6 +178,14 @@ export interface SessionHost {
    * box showed (`shownHeld`) go with it and are no longer held; words spoken since stay held.
    */
   sendBox(agentId: AgentId, text: string, shownHeld: string): Promise<void>;
+  /**
+   * The member's own message to an agent that is not an interview agent (its chat view's Send, its terminal's message
+   * box), sent only at its prompt as `AgentRuntime.sendAtPrompt` sends it. The words held for it while it heard the
+   * meeting go in front of it, as one message: `Heard in the meeting:`, each held line, an empty line, then `text`;
+   * they are then no longer held. Refused with the reason, the words still held, while a numbered list is on its
+   * screen. An interview agent's held words stay for "Record this answer", and an empty message presses Enter alone.
+   */
+  sendWithHeard(agentId: AgentId, text: string): Promise<PromptSendResult>;
   /** The held words a chat agent's message box showed went out another way (an answer): they are no longer held. */
   releaseHeld(agentId: AgentId, shownHeld: string): Promise<void>;
   /**
@@ -303,6 +325,11 @@ function textsOf(lines: readonly { text: string }[]): string[] {
 /** One message: its lines, then the control line on a line of its own. */
 function messageWith(lines: readonly string[], controlLine: string): string {
   return [...lines, controlLine].join(TRANSCRIPT_LINE_SEPARATOR);
+}
+
+/** The member's message with the words heard in front: the heading line, each heard line, an empty line, then the message. */
+function withHeard(heard: readonly string[], text: string): string {
+  return heard.length === 0 ? text : [HEARD_IN_THE_MEETING, ...heard, '', text].join(TRANSCRIPT_LINE_SEPARATOR);
 }
 
 /** Whose answer it is: GitHub logins, each once whatever its capitals; none is the whole room. */
@@ -587,6 +614,11 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     return deps.agents.choice === 'chat';
   }
 
+  /** An interview agent (kind `grilling`): what it heard goes only with "Record this answer". */
+  function isInterviewAgent(agentId: AgentId): boolean {
+    return runningAgents().some(({ id, kind }) => id === agentId && kind === 'grilling');
+  }
+
   /** Keeps the lines held for the agent; a chat agent's view is told, so its message box shows them as they are spoken. */
   function setHeld(box: AgentBox, held: SpokenLine[]): void {
     const changed = held.length > 0 || box.held.length > 0;
@@ -640,46 +672,102 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     box.lastRecord = undefined;
   }
 
+  /** The refusal of a control the host pressed while a numbered list is on the agent's screen: nothing changed. */
+  function listOnScreen(): SessionError {
+    return new SessionError('list-on-screen', LIST_ON_SCREEN_REFUSAL);
+  }
+
   /**
-   * One message with lines above its control line, sent whole: a choice menu on a terminal agent's screen is dismissed
-   * first, and Enter waits for the echo of the whole piece, however long, so it is never swallowed.
+   * Refuses a control the host pressed while a numbered list is on a terminal agent's screen, before anything changes:
+   * waiting for the list would keep the page busy, and pressing anything on it could answer a step nobody saw.
    */
-  async function sendMessage(box: AgentBox, text: string): Promise<void> {
+  function refuseOnList(box: AgentBox): void {
+    if (isChat()) return;
+    let shows: boolean;
     try {
-      if (!isChat()) await deps.agents.dismissMenu(box.id);
-      await deps.agents.send(box.id, text);
+      shows = deps.agents.showsMenu(box.id);
+    } catch (error) {
+      throw agentGone(box, error);
+    }
+    if (shows) throw listOnScreen();
+  }
+
+  /** A line the session sends itself waits until no numbered list is on a terminal agent's screen. */
+  async function untilNoList(box: AgentBox): Promise<void> {
+    if (isChat()) return;
+    try {
+      while (deps.agents.showsMenu(box.id)) await deps.agents.menuClosed(box.id);
     } catch (error) {
       throw agentGone(box, error);
     }
   }
 
-  /** A control line alone: a chat message, or typed into a terminal agent once a choice menu is dismissed, then Enter. */
-  async function typeControlLine(box: AgentBox, controlLine: string): Promise<void> {
-    if (isChat()) {
-      await sendMessage(box, controlLine);
-      return;
-    }
+  /**
+   * Runs a message to the agent in its queue. The call answers once the message went, or as soon as a numbered list
+   * drawn after its typing held back its Enter (the host is told, and Grillo presses that Enter once the list has
+   * gone); the agent's next message waits for that Enter all the same.
+   */
+  function deliver(box: AgentBox, message: (held: () => void) => Promise<void>): Promise<void> {
+    return new Promise((answer, refuse) => {
+      const held = (): void => {
+        deps.report?.(HELD_UNTIL_LIST_GOES);
+        answer();
+      };
+      inBox(box, () => message(held)).then(answer, refuse);
+    });
+  }
+
+  /** The runtime refused or lost the message: a list on the screen changed nothing; anything else means the agent went. */
+  function refusalOf(box: AgentBox, error: unknown): SessionError {
+    return error instanceof MenuOnScreenError ? listOnScreen() : agentGone(box, error);
+  }
+
+  /**
+   * One message with lines above its control line, sent whole: Enter waits for the echo of the whole piece, however
+   * long, so it is never swallowed, and never lands on a numbered list (`held`).
+   */
+  async function sendMessage(box: AgentBox, text: string, held: () => void): Promise<void> {
     try {
-      await deps.agents.dismissMenu(box.id);
+      await deps.agents.send(box.id, text, held);
     } catch (error) {
-      throw agentGone(box, error);
+      throw refusalOf(box, error);
+    }
+  }
+
+  /** A control line alone: a chat message, or typed into a terminal agent, then Enter, never on a numbered list (`held`). */
+  async function typeControlLine(box: AgentBox, controlLine: string, held: () => void): Promise<void> {
+    if (isChat()) {
+      await sendMessage(box, controlLine, held);
+      return;
     }
     typeOrRefuse(box, controlLine);
     // Claude Code swallows an Enter that arrives before it has echoed the text typed just before it.
     await delay(ENTER_AFTER_QUIET_MS);
-    typeOrRefuse(box, ENTER);
+    try {
+      await deps.agents.pressEnter(box.id, held);
+    } catch (error) {
+      throw agentGone(box, error);
+    }
   }
 
-  /** One protocol message that is its control line alone; whatever is held for the agent stays held. */
+  /**
+   * One protocol line the session sends itself (the session file, the mode, who is here), once no numbered list is on
+   * the screen; whatever is held for the agent stays held.
+   */
   function sendControlLine(box: AgentBox, controlLine: string): Promise<void> {
-    return inBox(box, () => typeControlLine(box, controlLine));
+    return deliver(box, async (held) => {
+      await untilNoList(box);
+      await typeControlLine(box, controlLine, held);
+    });
   }
 
-  /** Skip and jump: the question at hand is over, its held lines dropped, then the control line. */
+  /** Skip and jump: refused on a numbered list; otherwise the question at hand is over, its held lines dropped, then the control line. */
   function leaveQuestion(box: AgentBox, controlLine: string): Promise<void> {
-    return inBox(box, () => {
+    refuseOnList(box);
+    return deliver(box, (held) => {
+      refuseOnList(box);
       dropQuestion(box);
-      return typeControlLine(box, controlLine);
+      return typeControlLine(box, controlLine, held);
     });
   }
 
@@ -1082,6 +1170,34 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
       });
     },
 
+    sendWithHeard(agentId, text) {
+      return Promise.resolve().then(async () => {
+        const box = knownBox(agentId);
+        if (typeof text !== 'string') throw new SessionError('invalid', 'A message is text');
+        const empty = text.trim() === '';
+        if (empty && isChat()) throw new SessionError('invalid', 'A message cannot be empty');
+        const current = session;
+        const heard = empty || isInterviewAgent(box.id) ? [] : box.held;
+        // Taken at once, so a message sent meanwhile never carries them again; a line heard meanwhile waits for the next.
+        if (heard.length > 0) setHeld(box, []);
+        /** Not sent: the words are held again, in front of any heard since, unless their meeting has ended. */
+        const giveBack = (): void => {
+          if (heard.length > 0 && session === current) setHeld(box, [...heard, ...box.held]);
+        };
+        // Straight to the runtime, never behind the box's queue: a list on the screen refuses it at once, as it always has.
+        let result: PromptSendResult;
+        try {
+          result = await deps.agents.sendAtPrompt(box.id, withHeard(textsOf(heard), text));
+        } catch (error) {
+          giveBack();
+          throw agentGone(box, error);
+        }
+        // Typed into Claude Code's input box, the words go with the member's own Enter: they are not held again.
+        if (!result.ok && !result.typed) giveBack();
+        return result;
+      });
+    },
+
     releaseHeld(agentId, shownHeld) {
       return Promise.resolve().then(() => {
         const box = chatBox(agentId, shownHeld);
@@ -1106,14 +1222,16 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
       return Promise.resolve().then(() => {
         const box = knownBox(agentId);
         const from = checkedAnswerFrom(answerFrom);
-        return inBox(box, async () => {
+        refuseOnList(box);
+        return deliver(box, async (held) => {
           // Read first, so the lines of an answer already recorded never go with the next question.
           await catchUpOnOutcomes(agentId);
+          refuseOnList(box);
           const last = box.lastRecord;
           // Not recorded: the question is still at hand, and the record carries everything said about it.
           const lines = [...(last?.notRecorded ? last.lines : []), ...takeHeld(box)];
           box.lastRecord = { lines, from, notRecorded: false };
-          await sendMessage(box, messageWith(textsOf(lines), recordLine(from)));
+          await sendMessage(box, messageWith(textsOf(lines), recordLine(from)), held);
         });
       });
     },
@@ -1123,9 +1241,11 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
         const box = knownBox(agentId);
         const answer = typedAnswerLines(text);
         const from = checkedAnswerFrom(answerFrom);
-        return inBox(box, async () => {
+        refuseOnList(box);
+        return deliver(box, async (held) => {
+          refuseOnList(box);
           dropQuestion(box);
-          await sendMessage(box, messageWith(answer, typedAnswerLine(from)));
+          await sendMessage(box, messageWith(answer, typedAnswerLine(from)), held);
         });
       });
     },
@@ -1133,15 +1253,17 @@ export function createSessionHost(deps: SessionHostDeps): SessionHost {
     retryRecord(agentId) {
       return Promise.resolve().then(() => {
         const box = knownBox(agentId);
+        refuseOnList(box);
         // In line with the box's messages, so it finds the answer a record pressed just before it sent.
-        return inBox(box, async () => {
+        return deliver(box, async (held) => {
           const last = box.lastRecord;
           if (last === undefined) {
             throw new SessionError('invalid', 'No answer was recorded from what was said for this question: record it first');
           }
+          refuseOnList(box);
           // The agent records these lines again; only a new "not recorded" sends them with the next record.
           last.notRecorded = false;
-          await sendMessage(box, messageWith(textsOf(last.lines), recordLine(last.from)));
+          await sendMessage(box, messageWith(textsOf(last.lines), recordLine(last.from)), held);
         });
       });
     },

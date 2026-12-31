@@ -3,8 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { registerAgentChannels } from '../../../main/features/agents/channels';
 import { FakePty } from '../../../main/features/agents/fake-pty';
 import { ENTER_AFTER_QUIET_MS, MENU_AFTER_TYPING_REASON, MENU_ON_SCREEN_REASON, MENU_ON_SCREEN_SEND_REASON, WAITING_AFTER_MS } from '../../../main/features/agents/runtime';
+import { createSliceBus } from '../../../main/features/audio/slices';
+import { registerSessionChannels } from '../../../main/features/session/channels';
+import { createSessionHost } from '../../../main/features/session/session';
 import { createMainIpc } from '../../../main/ipc/bridge';
 import { createFakeIpc } from '../../../main/ipc/fake-ipc';
+import { createMemoryStore } from '../../../main/store/memory';
 import { createGrilloApi } from '../../../preload/bridge';
 import type { AgentKind, AgentPurpose } from '../../../shared/agents';
 import type { SettingValue } from '../../../shared/store';
@@ -17,6 +21,7 @@ import { HELP_DISMISSED_KEY, TEXT_SIZE_KEY } from '../../components/terminal/ter
 import { SEND_HINT, STOP_HINT } from '../../components/terminal/type-box';
 import { chatViewPanel } from '../chat-view/chat-panel';
 import { createAgentTabs, type AgentTabs } from './agent-tabs';
+import { leadMessages } from './message-leads';
 import { registerTabPanels } from './tab-panels';
 import { terminalPanels } from './terminal-panel';
 
@@ -51,7 +56,7 @@ function grilloOn(laptop: Laptop = new Map(), asInTheApp = false) {
   const fake = createFakeIpc();
   const ipc = createMainIpc(fake.main, () => [fake.window]);
   const ptys: FakePty[] = [];
-  registerAgentChannels(ipc, {
+  const runtime = registerAgentChannels(ipc, {
     findClaude: () => '/opt/made-up/bin/claude',
     shipSkills: async () => undefined,
     spawnPty: (file, args, options) => {
@@ -62,6 +67,16 @@ function grilloOn(laptop: Laptop = new Map(), asInTheApp = false) {
     },
     env: {},
   });
+  // The live session, as the app wires it: the message box of an agent other than an interview agent sends through it.
+  registerSessionChannels(
+    ipc,
+    createSessionHost({
+      store: createMemoryStore({ now: () => new Date() }),
+      slices: createSliceBus(),
+      transcriber: { transcribe: async () => '' },
+      agents: runtime,
+    }),
+  );
   ipc.handle('settings:get', ({ key, defaultValue }) => (laptop.has(key) ? (laptop.get(key) as SettingValue) : defaultValue));
   ipc.handle('settings:set', ({ key, value }) => void laptop.set(key, value));
   const grillo = createGrilloApi(fake.renderer);
@@ -341,6 +356,28 @@ describe('The message box under the terminal', () => {
     expect(composing.defaultPrevented).toBe(false);
     expect(app.box().value).toBe('Sample line');
     expect(typedSince(pty)).toEqual([]);
+  });
+
+  it('puts a line due for the agent in front of the next message only, as one message with one Enter', async () => {
+    let due = true;
+    const stop = leadMessages('support', () => (due ? ((due = false), { line: 'Opened from page "Sample page"', settle: () => undefined }) : undefined));
+    try {
+      const app = grilloOn();
+      const { pty } = await app.startAgent('support');
+      await quietWith(pty, PROMPT);
+      typedSince(pty);
+
+      app.box().value = 'Sample question?';
+      pressEnter(app.box());
+      await sent();
+      app.box().value = 'Sample second question?';
+      pressEnter(app.box());
+      await sent();
+
+      expect(typedSince(pty)).toEqual(['Opened from page "Sample page"\nSample question?', '\r', 'Sample second question?', '\r']);
+    } finally {
+      stop();
+    }
   });
 
   it('sends two messages one after the other, never one inside the other', async () => {

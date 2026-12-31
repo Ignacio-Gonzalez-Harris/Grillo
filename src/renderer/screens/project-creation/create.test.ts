@@ -12,12 +12,16 @@ import { DEFAULT_PRD_STRUCTURE } from '../../../main/store/defaults';
 import type { Store } from '../../../main/store/store';
 import type { GrilloApi } from '../../../shared/ipc';
 import { StoreError } from '../../../shared/store';
-import { IDEA_WHERE, REGENERATE_COMMAND, regenerateMessage, startCreation, type ProjectDraft } from './create';
+import { IDEA_WHERE, REGENERATE_COMMAND, regenerateMessage, resumeCreation, startCreation, type ProjectDraft } from './create';
 import { LAST_MEMBERSHIP_KEY, prefilledFrom, readLastMembership } from './membership';
+import { readUnstartedAgents, UNSTARTED_AGENTS_KEY } from './unstarted';
 
 // Made-up organisations, people and documents only.
 const NOW = new Date('2026-10-22T10:00:00.000Z');
 const PROJECT = 'example-org/sample-project-1';
+/** One person GitHub knows a real name for, and one it knows none for. */
+const BEN = { login: 'ben-example', name: 'Ben Example' };
+const CARLA_NO_NAME = { login: 'carla-example', name: null };
 
 function fakeGrillo(settings = new Map<string, unknown>()) {
   const starts: unknown[] = [];
@@ -97,16 +101,215 @@ describe('creating a project', () => {
       .mockImplementationOnce((project, member) => addMember(project, member))
       .mockRejectedValueOnce(new StoreError('backend', 'error connecting to api.github.com'));
     const { grillo } = fakeGrillo();
-    const creation = startCreation({ store, grillo, now: () => NOW }, draft({ invites: ['ben-example', 'carla-example'] }));
+    const creation = startCreation({ store, grillo, now: () => NOW }, draft({ invites: [BEN, CARLA_NO_NAME] }));
 
     await creation.run(() => undefined);
     expect(creation.steps.map(({ state }) => state)).toEqual(['done', 'done', 'failed', 'waiting', 'waiting']);
-    expect(creation.steps[2].label).toBe('Invite ben-example and carla-example');
+    expect(creation.steps[2].label).toBe('Invite Ben Example and carla-example');
 
     await creation.run(() => undefined);
-    expect(creation.steps[2]).toMatchObject({ state: 'done', label: 'ben-example and carla-example invited', detail: null });
+    expect(creation.steps[2]).toMatchObject({ state: 'done', label: 'Ben Example and carla-example invited', detail: null });
     expect(add.mock.calls.map(([, { login }]) => login)).toEqual(['ben-example', 'carla-example', 'carla-example']);
     expect((await store.listMembers(PROJECT)).map(({ login }) => login)).toEqual(['ada-example', 'ben-example', 'carla-example']);
+  });
+});
+
+describe('a set-up that stops after the project is made', () => {
+  const NO_ANSWER = 'gh api --method PUT repos/example-org/sample-project-1/contents/.grillo/sources/S1.md failed: error connecting to api.github.com';
+  const FILE = { kind: 'document', where: 'sample-notes-1.txt', text: 'Sample notes 1.' } as const;
+  const kept = async (grillo: GrilloApi) => (await readUnstartedAgents(grillo)).find(({ project }) => project === PROJECT);
+
+  async function stoppedAtTheIdea() {
+    const store = createMemoryStore({ now: () => NOW });
+    const { addMember, createSource } = store;
+    const { settings, grillo } = fakeGrillo();
+    const calls = {
+      created: vi.spyOn(store, 'createProject'),
+      saved: vi.spyOn(store, 'updateMember'),
+      invited: vi.spyOn(store, 'addMember'),
+      sources: vi.spyOn(store, 'createSource').mockRejectedValueOnce(new StoreError('backend', NO_ANSWER)),
+    };
+    // GitHub refuses one person for a reason of its own: said, and never asked for again.
+    calls.invited.mockImplementation((project, member) =>
+      member.login === 'dan-example' ? Promise.reject(new StoreError('forbidden', 'Sample reason')) : addMember(project, member),
+    );
+    const creation = startCreation({ store, grillo, now: () => NOW }, draft({ invites: [BEN, { login: 'dan-example', name: 'Dan Example' }, CARLA_NO_NAME], files: [FILE] }));
+    await creation.run(() => undefined);
+    return { store, settings, grillo, creation, calls, createSource };
+  }
+
+  it('keeps the steps done, the steps left and the texts they need on this laptop', async () => {
+    const { grillo, creation } = await stoppedAtTheIdea();
+
+    expect(creation.steps.map(({ state }) => state)).toEqual(['done', 'done', 'done', 'failed', 'waiting', 'waiting']);
+    expect(creation.setUpKept()).toBe(true);
+    expect(await kept(grillo)).toEqual({
+      project: PROJECT,
+      firstMessage: '',
+      title: 'Interview · Sample project 1',
+      error: NO_ANSWER,
+      at: NOW.toISOString(),
+      projectName: 'Sample project 1',
+      finished: [
+        { label: 'Project created on GitHub', detail: null },
+        { label: 'Your role and subjects saved', detail: null },
+        { label: 'Ben Example and carla-example invited', detail: 'Not invited: Dan Example (Sample reason).' },
+      ],
+      left: { membership: null, invites: [], idea: draft().idea, files: [FILE] },
+    });
+  });
+
+  it('runs only the steps left on "Finish set-up", after Grillo was started again, then starts the agent and forgets the entry', async () => {
+    const { store, settings, calls } = await stoppedAtTheIdea();
+    // Grillo started again: a new window over the same settings file.
+    const { grillo, starts } = fakeGrillo(settings);
+    const unstarted = await kept(grillo);
+
+    const finishing = resumeCreation({ store, grillo, now: () => NOW }, unstarted!);
+    expect(finishing.steps.map(({ label, state }) => `${label}: ${state}`)).toEqual([
+      'Project created on GitHub: done',
+      'Your role and subjects saved: done',
+      'Ben Example and carla-example invited: done',
+      'Save your idea: waiting',
+      'Save your added file: waiting',
+      'Start the agent (an AI assistant) that writes the questions: waiting',
+    ]);
+    await finishing.run(() => undefined);
+
+    expect(finishing.steps.every(({ state }) => state === 'done')).toBe(true);
+    expect((await store.listSources(PROJECT)).map(({ code, where, who }) => ({ code, where, who }))).toEqual([
+      { code: 'S1', where: IDEA_WHERE, who: 'Ada Example' },
+      { code: 'S2', where: 'sample-notes-1.txt', who: 'Ada Example' },
+    ]);
+    expect([calls.created, calls.saved, calls.invited].map((call) => call.mock.calls.length)).toEqual([1, 1, 3]);
+    expect(starts).toEqual([expect.objectContaining({ firstMessage: '/grillo-wayfinder .grillo/sources/S1.md', title: 'Interview · Sample project 1' })]);
+    expect(await kept(grillo)).toBeUndefined();
+  });
+
+  it('keeps the entry in step with every step done after one stopped, so a later stop never repeats one', async () => {
+    const { store, grillo, creation, calls, createSource } = await stoppedAtTheIdea();
+    calls.sources.mockImplementationOnce(createSource).mockRejectedValueOnce(new StoreError('backend', 'Sample second failure'));
+
+    await creation.run(() => undefined);
+
+    expect(creation.steps.map(({ state }) => state)).toEqual(['done', 'done', 'done', 'done', 'failed', 'waiting']);
+    expect(await kept(grillo)).toMatchObject({
+      firstMessage: '/grillo-wayfinder .grillo/sources/S1.md',
+      error: 'Sample second failure',
+      finished: expect.arrayContaining([{ label: 'Your idea saved', detail: null }]) as unknown,
+      left: { membership: null, invites: [], idea: null, files: [FILE] },
+    });
+
+    const finishing = resumeCreation({ store, grillo, now: () => NOW }, (await kept(grillo))!);
+    await finishing.run(() => undefined);
+    expect((await store.listSources(PROJECT)).map(({ code }) => code)).toEqual(['S1', 'S2']);
+  });
+
+  it('on "Finish set-up" too, keeps the entry up to date after each step, so Grillo closing in the middle repeats nothing', async () => {
+    const { store, grillo, calls, createSource } = await stoppedAtTheIdea();
+    let keptDuringTheFile: unknown;
+    calls.sources.mockImplementationOnce(createSource).mockImplementationOnce(async (...args) => {
+      keptDuringTheFile = (await kept(grillo))?.left;
+      return createSource(...args);
+    });
+
+    await resumeCreation({ store, grillo, now: () => NOW }, (await kept(grillo))!).run(() => undefined);
+
+    expect(keptDuringTheFile).toEqual({ membership: null, invites: [], idea: null, files: [FILE] });
+    expect(await kept(grillo)).toBeUndefined();
+  });
+
+  it('keeps only who was not invited yet when the invitations stop, and names them by real name on "Finish set-up"', async () => {
+    const store = createMemoryStore({ now: () => NOW });
+    const { addMember } = store;
+    const invited = vi
+      .spyOn(store, 'addMember')
+      .mockImplementationOnce((project, member) => addMember(project, member))
+      .mockRejectedValueOnce(new StoreError('backend', 'error connecting to api.github.com'));
+    const { grillo } = fakeGrillo();
+    const creation = startCreation({ store, grillo, now: () => NOW }, draft({ invites: [CARLA_NO_NAME, BEN] }));
+    await creation.run(() => undefined);
+
+    const unstarted = (await kept(grillo))!;
+    expect(unstarted.left).toEqual({ membership: null, invites: [BEN], idea: draft().idea, files: [] });
+    const finishing = resumeCreation({ store, grillo, now: () => NOW }, unstarted);
+    expect(finishing.steps[2].label).toBe('Invite Ben Example');
+    await finishing.run(() => undefined);
+
+    expect(finishing.steps[2].label).toBe('Ben Example invited');
+    expect(invited.mock.calls.map(([, { login }]) => login)).toEqual(['carla-example', 'ben-example', 'ben-example']);
+  });
+
+  it('keeps nothing when the project itself was not made: the steps stay on the page only', async () => {
+    const store = createMemoryStore({ now: () => NOW });
+    vi.spyOn(store, 'createProject').mockRejectedValueOnce(new StoreError('backend', 'error connecting to api.github.com'));
+    const { grillo } = fakeGrillo();
+    const creation = startCreation({ store, grillo, now: () => NOW }, draft());
+
+    await creation.run(() => undefined);
+
+    expect(creation.setUpKept()).toBe(false);
+    expect(await readUnstartedAgents(grillo)).toEqual([]);
+  });
+
+  it('says the set-up is not kept when the settings file refuses it', async () => {
+    const store = createMemoryStore({ now: () => NOW });
+    vi.spyOn(store, 'createSource').mockRejectedValueOnce(new StoreError('backend', NO_ANSWER));
+    const { grillo } = fakeGrillo();
+    const invoke = grillo.invoke;
+    grillo.invoke = ((channel: string, payload: never) =>
+      channel === 'settings:set' && (payload as { key: string }).key === UNSTARTED_AGENTS_KEY
+        ? Promise.reject(new Error('Sample disk full'))
+        : invoke(channel as never, payload)) as GrilloApi['invoke'];
+    const creation = startCreation({ store, grillo, now: () => NOW }, draft());
+
+    await creation.run(() => undefined);
+
+    expect(creation.steps[2]).toMatchObject({ label: 'Save your idea', state: 'failed', failure: { message: NO_ANSWER } });
+    expect(creation.setUpKept()).toBe(false);
+  });
+});
+
+describe('the steps left, as the settings file keeps them', () => {
+  const ENTRY = { project: PROJECT, firstMessage: '', title: 'Interview · Sample project 1', error: 'no', at: NOW.toISOString(), projectName: 'Sample project 1', finished: [] };
+  const IDEA = { kind: 'pasted-text', where: IDEA_WHERE, text: 'Sample idea.' };
+  const read = async (left: unknown) => (await readUnstartedAgents(fakeGrillo(new Map([[UNSTARTED_AGENTS_KEY, [{ ...ENTRY, left }]]])).grillo))[0].left;
+
+  it.each([
+    ['nothing', undefined],
+    ['null', null],
+    ['a text', 'all'],
+    ['nothing readable in it', { membership: 3, invites: 'ben-example', idea: { kind: 'video', where: 'x', text: 'y' }, files: null }],
+  ])('reads %s as only the agent left', async (_case, left) => {
+    expect(await read(left)).toBeNull();
+  });
+
+  it('reads what it can and leaves out what it cannot: nulls, unknown kinds, people without a GitHub name', async () => {
+    const left = {
+      membership: { role: 'Sample role A', domains: ['product', null, 4], askFor: [null, { login: 'raj-example', name: null }, { name: 'No login' }] },
+      invites: [BEN, null, { login: '', name: 'Empty' }, { login: 'carla-example', name: 7 }],
+      idea: IDEA,
+      files: [null, { kind: 'meeting', where: 'sample-call-2.vtt', text: 'Sample call 2.' }, { kind: 'own-time-answer', where: 'x', text: 'y' }, { kind: 'document', where: 3, text: 'z' }],
+    };
+
+    expect(await read(left)).toEqual({
+      membership: { role: 'Sample role A', domains: ['product'], askFor: [{ login: 'raj-example', name: null }] },
+      invites: [BEN],
+      idea: IDEA,
+      files: [{ kind: 'meeting', where: 'sample-call-2.vtt', text: 'Sample call 2.' }],
+    });
+  });
+
+  it('stops at the agent, saying the idea cannot be read, when no idea was kept and none was saved', async () => {
+    const store = createMemoryStore({ now: () => NOW });
+    await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-1' } });
+    const { grillo, starts } = fakeGrillo();
+    const finishing = resumeCreation({ store, grillo, now: () => NOW }, { ...ENTRY, left: { membership: null, invites: [], idea: null, files: [] } });
+
+    await finishing.run(() => undefined);
+
+    expect(finishing.steps.at(-1)).toMatchObject({ state: 'failed', failure: { message: 'Grillo could not read the idea\'s source code from the store.' } });
+    expect(starts).toEqual([]);
   });
 });
 

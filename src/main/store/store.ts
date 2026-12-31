@@ -11,8 +11,8 @@ import type {
   Login,
   Member,
   Organisation,
+  PeopleFound,
   Permission,
-  Person,
   PickupComment,
   PlaceDescription,
   PrdStructure,
@@ -117,7 +117,10 @@ export interface NewAnswer extends CommentInput {
   text: string;
   /** The plain member comment this answer was turned from (PRD section 4.4 item 5); null when typed. */
   fromComment: string | null;
-  /** Whose answer it is: the members named, or empty for the whole room or not said. Left out, it is not recorded. */
+  /**
+   * Whose answer it is: the members named, or empty for the whole room or not said. Left out, no line is written: the
+   * whole room on a meeting answer, otherwise not recorded (docs/store-layout.md).
+   */
   answerFrom?: Login[];
 }
 
@@ -168,7 +171,8 @@ export interface PullRequestNotice {
   title: string;
   /**
    * The GitHub names whose line in the members file this pull request adds, every save that joined it included. Only
-   * `listWaitingSaves` gives it, and only for a save this run of Grillo made; left out whenever that is not known.
+   * `listWaitingSaves` gives it, and only for a save the project folder knows (this run's own, or one read back from
+   * GitHub once the project was read in this run); left out whenever that is not known.
    */
   addsMembers?: Login[];
 }
@@ -221,9 +225,10 @@ export interface Store {
   listWaitingSaves(project: ProjectId): Promise<PullRequestNotice[]>;
   /**
    * The people of one organisation whose real name or GitHub name holds the typed text, ten at most, and nobody for
-   * fewer than two letters. It runs only when called, and its result goes to the caller alone: nothing is saved.
+   * fewer than two letters, with whether it looked through every member (it reads the first 500 at most). It runs only
+   * when called, and its result goes to the caller alone: nothing is saved.
    */
-  findPeople(organisation: Login, text: string): Promise<Person[]>;
+  findPeople(organisation: Login, text: string): Promise<PeopleFound>;
   /**
    * For each GitHub name typed in full, twenty at most: the person's account with their real name, or no such
    * account. It runs only when called, and its result goes to the caller alone: nothing is saved.
@@ -302,7 +307,8 @@ export interface Store {
   releaseTicket(id: TicketId): Promise<Ticket>;
 
   // Questions: part of their ticket. A question code is never reused, so a removed question leaves a gap.
-  addQuestion(id: TicketId, text: string): Promise<Ticket>;
+  /** A question with its words alone, or with its own why and answer options as a new ticket's (docs/store-layout.md, "Question options"). */
+  addQuestion(id: TicketId, question: string | NewQuestion): Promise<Ticket>;
   updateQuestion(id: TicketId, code: QuestionCode, text: string): Promise<Ticket>;
   removeQuestion(id: TicketId, code: QuestionCode): Promise<Ticket>;
   /**

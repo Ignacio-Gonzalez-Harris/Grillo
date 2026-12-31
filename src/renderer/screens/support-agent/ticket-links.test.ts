@@ -332,6 +332,32 @@ describe('Support’s answer about tickets: "Open …" and "Answer it now"', () 
     expect(visited).toEqual([]);
   });
 
+  it.each([
+    ['no way is kept', undefined],
+    ['the form was used last', 'form' as const],
+  ])('opens nothing when the member left Support before the ticket was read again and %s', async (_case, way) => {
+    const fixture = await fixtureStore();
+    let readBack: (() => void) | undefined;
+    const store = {
+      ...fixture.store,
+      getTicket: async (id: Ticket['id']) => {
+        await new Promise<void>((done) => (readBack = done));
+        return fixture.store.getTicket(id);
+      },
+    } as unknown as Store;
+    const { answer, starts, visited } = await links({ store, way });
+    const bubble = await answer(fixtureAnswer);
+    buttonNamed(bubble, ANSWER_IT_NOW)?.click();
+    await flush();
+    // The member opens another page: Support's page, and the answer with it, leaves the screen.
+    bubble.remove();
+    readBack?.();
+    await flush();
+
+    expect(starts).toEqual([]);
+    expect(visited).toEqual([]);
+  });
+
   it('starts nothing and says so when the ticket went to somebody else since the answer was drawn', async () => {
     const { answer, store, starts, visited } = await links({ way: 'interview' });
     const bubble = await answer(fixtureAnswer);

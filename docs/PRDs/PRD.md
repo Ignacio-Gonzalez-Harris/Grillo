@@ -234,10 +234,10 @@ Release 2 adds the chat view with the "show terminal" switch for the agent page,
 | **Answer** | text, who recorded it, when, sources, whose answer it is ("Answer from"), "via GitHub" / "via generic agent" marks | a comment on its ticket `[T27, T28, T31, T32]` (UX redesign) |
 | **Discussion** | word-for-word transcript segment, link to the session file it was cut from | a comment on its ticket `[T12, T31]` |
 | **Decision** | the ticket's final answer | a resolution comment, the ticket closed, one gist line on the map `[T31]` |
-| **Grilling session** | date, who was present, who ticked consent and when, full transcript; how it ended (end time, minutes recorded, questions answered and skipped, tickets finished and left open) | a file in the Grillo folder; the end facts as more header lines `[T12, T31, T35]` (UX redesign) |
+| **Grilling session** | date, who was present, who ticked consent and when, full transcript; how it ended (end time, minutes recorded, questions answered and skipped, tickets finished and left open) | a file in the Grillo folder; the end facts as hidden comment lines after the header `[T12, T31, T35]` (UX redesign) |
 | **Source** | kind (meeting, own-time answer, email or pasted text, document or research finding); who, when, where; who recorded it, apart from who said it; the text or segment; a stable code `S<n>` | a file in the Grillo folder `[T27, T31]` (UX redesign) |
 | **PRD structure** | ordered sections, each a name and a one-line note | a file in the Grillo folder `[T26, T31]` |
-| **PRD version** | number, date, why it was written and who asked, Markdown body with `[S, Q]` codes, audit appendix, score | a file per version in the Grillo folder; why and who as two more header lines `[T26, T27, T31]` (UX redesign) |
+| **PRD version** | number, date, why it was written and who asked, Markdown body with `[S, Q]` codes, audit appendix, score | a file per version in the Grillo folder; why and who as two hidden comment lines after the header `[T26, T27, T31]` (UX redesign) |
 | **Score** | overall 0-10; per criterion and per section a number and one comment | stored with its PRD version `[T15, T31]` |
 
 Older projects that lack one of the facts the UX redesign added read as "not recorded"; nothing already stored is rewritten (UX redesign).

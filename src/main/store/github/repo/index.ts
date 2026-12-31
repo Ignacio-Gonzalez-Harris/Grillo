@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { runProcess } from '../../gh';
 import { DEFAULT_PRD_STRUCTURE } from '../../defaults';
 import { joinedAtAfterSave, memberOf, NO_MEMBER_DATES } from '../../member-dates';
-import { searchTextOf, typedAccountNames } from '../../people';
+import { searchResult, searchTextOf, typedAccountNames } from '../../people';
 import { checkPrdVersionWhy } from '../../prd-version-why';
 import { checkSessionEnd } from '../../session-end';
 import { checkProjectName, projectDescriptionOf } from '../../project-name';
@@ -215,6 +215,7 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
     root: deps.folderRoot ?? DEFAULT_FOLDER_ROOT,
     now,
     onPullRequest: deps.onPullRequest ?? (() => undefined),
+    warn: deps.warn,
   });
   const timestamp = (): string => now().toISOString();
 
@@ -241,7 +242,7 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
   }
 
   /**
-   * By pull request address, the members that a save of this run still waiting for approval adds: lines in its
+   * By pull request address, the members that a known save still waiting for approval adds: lines in its
    * members file that main does not hold. Empty when that cannot be read: the list of saves never fails for it.
    */
   async function membersAddedByWaitingSaves(ref: RepositoryRef): Promise<Map<string, Login[]>> {
@@ -325,20 +326,31 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
     return { ...parsePrdVersion(content ?? refuse('not-found', `No PRD version ${String(number)}`), path, number), number, score: null };
   }
 
-  async function versionIn(files: FolderReader, number: number): Promise<PrdVersion> {
-    const version = await unscoredVersionIn(files, number);
+  async function scoreIn(files: FolderReader, number: number): Promise<Score | null> {
     const score = await files.read(GRILLO_FILES.score(number));
-    return { ...version, score: score === null ? null : parseScore(score, GRILLO_FILES.score(number)) };
+    return score === null ? null : parseScore(score, GRILLO_FILES.score(number));
   }
 
-  /** A version for the list: a damaged version or score file is flagged with the reason, never fails the list. */
+  async function versionIn(files: FolderReader, number: number): Promise<PrdVersion> {
+    const version = await unscoredVersionIn(files, number);
+    return { ...version, score: await scoreIn(files, number) };
+  }
+
+  /**
+   * A version for the list: a damaged version or score file is flagged with the reason and which file it is, never
+   * fails the list.
+   */
   async function listedVersionIn(files: FolderReader, number: number): Promise<PrdVersion> {
+    let version: PrdVersion;
     try {
-      return await versionIn(files, number);
+      version = await unscoredVersionIn(files, number);
     } catch (error) {
-      const damaged = damageOf(error);
-      const version = await unscoredVersionIn(files, number).catch(() => ({ number, date: '', body: '', appendix: '', score: null }));
-      return { ...version, damaged };
+      return { number, date: '', body: '', appendix: '', score: null, damaged: damageOf(error), damagedFile: 'version' };
+    }
+    try {
+      return { ...version, score: await scoreIn(files, number) };
+    } catch (error) {
+      return { ...version, damaged: damageOf(error), damagedFile: 'score' };
     }
   }
 
@@ -378,8 +390,9 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
     /** Only reads GitHub: no project folder is opened for it. */
     describePlace: async (id) => describePlace(api, repositoryOf(id)),
     /**
-     * Read from GitHub on every call: the saves this run remembers are only those it made itself. Of those, a pull
-     * request that holds the members file names every member it adds, since a later save joins it under its first title.
+     * Read from GitHub on every call: the saves the project folder knows are read back only at its first update in this
+     * run. Of those, a pull request that holds the members file names every member it adds, since a later save joins it
+     * under its first title.
      */
     async listWaitingSaves(id) {
       const ref = repositoryOf(id);
@@ -394,7 +407,7 @@ export function createRepoStore(deps: GithubDeps): RepoStore {
         refuse('invalid', `'${String(organisation)}' is not an organisation`);
       }
       const wanted = searchTextOf(text);
-      return wanted === null ? [] : findPeople(api, organisation, wanted);
+      return wanted === null ? searchResult([], true) : findPeople(api, organisation, wanted);
     },
     checkAccounts: async (logins) => checkAccounts(api, typedAccountNames(logins)),
 

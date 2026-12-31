@@ -63,7 +63,23 @@ interface Setup {
   noFog?: boolean;
   /** Nothing left out of scope on the map. */
   noOutOfScope?: boolean;
+  /** Ben created the project and invited Ada, who joined it: this laptop is a teammate's, not the creator's. */
+  joined?: boolean;
 }
+
+/** Ben's line in the members file of the project he created: joined at creation, invited by nobody. */
+const BEN_CREATED_IT = {
+  login: 'ben-example',
+  name: 'Ben Example',
+  email: null,
+  role: 'product',
+  domains: ['product', 'platform'],
+  invitedAt: null,
+  invitedBy: null,
+  joinedAt: '2026-10-19T09:00:00.000Z',
+};
+/** Ben's invitation to the project, which Ada accepts on this laptop. */
+const BENS_INVITATION = { id: 2, repository: { owner: 'example-org', name: 'sample-project-1' }, inviter: 'ben-example', createdAt: '2026-10-20T09:00:00.000Z' };
 
 /** A page the Map opens, standing in for the real one: it keeps what it was opened with. */
 function standIn(id: string, title: string, opens: ScreenParams[]): ScreenModule {
@@ -97,7 +113,8 @@ async function app(setup: Setup = {}) {
   });
   // The store's clock can be moved back, so a claim or a close happens on an earlier day than the page reads it.
   const clock = { now: NOW };
-  const store: MemoryStore = createMemoryStore({ now: () => clock.now });
+  const joinedSeed = { teammates: { [PROJECT]: [BEN_CREATED_IT] }, invitations: [BENS_INVITATION] };
+  const store: MemoryStore = createMemoryStore({ now: () => clock.now, ...(setup.joined ? { seed: joinedSeed } : {}) });
   registerStoreIpc(ipc, store, createMemorySettings());
   // Every agent the page starts is recorded; the fake terminals stand in for Claude Code, so no real agent runs.
   const bridge = createGrilloApi(fake.renderer);
@@ -110,9 +127,11 @@ async function app(setup: Setup = {}) {
     on: bridge.on,
   };
 
-  const project = (await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-1' } })).id;
+  let project = PROJECT;
+  if (setup.joined) await store.acceptInvitation(BENS_INVITATION.id);
+  else project = (await store.createProject({ newRepository: { organisation: 'example-org', name: 'sample-project-1' } })).id;
   await store.updateMember(project, 'ada-example', { role: 'developer', domains: ['developer'] });
-  await store.addMember(project, { login: 'ben-example', role: 'product', domains: ['product', 'platform'] });
+  if (!setup.joined) await store.addMember(project, { login: 'ben-example', role: 'product', domains: ['product', 'platform'] });
   if (!setup.noMap) {
     await store.createMap(project, {
       destination: 'A PRD for Sample project 1.',
@@ -288,7 +307,7 @@ describe('the Map: where the project stands', () => {
     expect(lines(page(), 'Out of scope')).toEqual(outOfScope);
   });
 
-  it('each part of the legend opens Tickets with the matching filter', async () => {
+  it('each part of the legend opens Tickets with the matching filter, only open tickets for every part but Settled', async () => {
     const { store, project, clock, page, ticketsOpens, open } = await app();
     await everyKind(store, project, clock);
 
@@ -299,9 +318,9 @@ describe('the Map: where the project stands', () => {
 
     expect(ticketsOpens).toEqual([
       { project, settled: '1' },
-      { project, who: 'me,ben-example' },
-      { project, who: 'nobody' },
-      { project, who: 'nobody', waiting: '1' },
+      { project, who: 'me,ben-example', open: '1' },
+      { project, who: 'nobody', open: '1' },
+      { project, who: 'nobody', waiting: '1', open: '1' },
     ]);
   });
 
@@ -334,10 +353,10 @@ describe('the Map: where the project stands', () => {
     await click(card(page(), 'Who has what') as HTMLElement, 'See everyone on People');
 
     expect(ticketsOpens).toEqual([
-      { project, who: 'me' },
-      { project, who: 'ben-example' },
-      { project, who: 'nobody' },
-      { project, who: 'nobody', waiting: '1' },
+      { project, who: 'me', open: '1' },
+      { project, who: 'ben-example', open: '1' },
+      { project, who: 'nobody', open: '1' },
+      { project, who: 'nobody', waiting: '1', open: '1' },
     ]);
     expect(peopleOpens).toEqual([{ project }]);
   });
@@ -613,12 +632,13 @@ describe('the Map: acting on fog and left-out items', () => {
     expect((await store.getMap(project)).fog).toEqual([]);
   });
 
-  it('a ticket with the same title made on another laptop while the form was open is opened, and no second one is made', async () => {
+  it('a ticket made from the same form on another laptop while the form was open is opened, and no second one is made', async () => {
     const { store, project, page, ticketsOpens, open } = await app();
     await settledOne(store, project);
     await open();
     await click(rowOfLine(page(), 'Fog', FOG), 'Make it a ticket');
-    const other = await store.createTicket(project, ticketInput(FOG));
+    // The other laptop's form, filled in from the topic as this one is: the topic as title and one question, no why.
+    const other = await store.createTicket(project, ticketInput(FOG, { question: FOG, whyItMatters: '', questions: [FOG] }));
 
     await click(page().querySelector('.tk-form') as HTMLElement, 'Add ticket');
 
@@ -825,8 +845,8 @@ describe('the Map: while the first tickets are written', () => {
   const FIRST_MESSAGE = '/grillo-wayfinder .grillo/sources/S1.md';
 
   /** A project just created: no map and no ticket yet, the idea saved as source S1, as creating the project leaves it. */
-  async function justCreated() {
-    const setup = await app({ noMap: true });
+  async function justCreated(more: Setup = {}) {
+    const setup = await app({ noMap: true, ...more });
     await setup.store.createSource(setup.project, { kind: 'pasted-text', who: 'Ada Example', when: NOW.toISOString(), where: IDEA_WHERE, text: 'A made-up idea for a sample app.' });
     const { name } = await setup.store.getProject(setup.project);
     const builderTitle = agentTitle('grilling', name);
@@ -849,6 +869,8 @@ describe('the Map: while the first tickets are written', () => {
   const buildingCardOf = (page: HTMLElement) => page.querySelector<HTMLElement>('.card.building');
   const errorCardOf = (page: HTMLElement) => page.querySelector<HTMLElement>('.error-card');
   const writtenRows = (page: HTMLElement) => texts(buildingCardOf(page)?.querySelectorAll('ul.rows > li') ?? []);
+  const elsewhereCardOf = (page: HTMLElement) => page.querySelector<HTMLElement>('.card.building-elsewhere');
+  const confirmBox = () => document.querySelector<HTMLElement>('.modal[role="dialog"]');
 
   /** With the page's read timer faked: lets it tick until the page shows what `check` wants. */
   async function untilShown(check: () => void): Promise<void> {
@@ -960,18 +982,73 @@ describe('the Map: while the first tickets are written', () => {
     expect(buttonNamed(failed, 'Copy')).toBeDefined();
     expect(text(page().querySelector('.page-title .sub strong'))).toBe('Goal: not written yet');
     expect(page().querySelector('.map-cards')).toBeNull();
+    // On the creator's own laptop there is no card about another laptop.
+    expect(elsewhereCardOf(page())).toBeNull();
 
-    // A double press starts one agent.
+    // A double press starts one agent, with no box asking first.
     const tryAgain = buttonNamed(failed, 'Try again') as HTMLButtonElement;
     expect(tryAgain.classList.contains('primary')).toBe(true);
     tryAgain.click();
     tryAgain.click();
+    expect(confirmBox()).toBeNull();
     await vi.waitFor(() => expect(buildingCardOf(page())).not.toBeNull());
     await settle();
 
     expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: FIRST_MESSAGE, title: builderTitle }]);
     expect(errorCardOf(page())).toBeNull();
     expect(summaryStage()).toBe('building');
+  });
+
+  it('on a teammate’s laptop with no ticket yet, the card says the creator’s laptop writes them, and "Try again" starts no agent until its box is confirmed', async () => {
+    const { page, starts, open, builderTitle, summaryStage } = await justCreated({ joined: true });
+    await open();
+
+    expect(summaryStage()).toBe('building');
+    expect(errorCardOf(page())).toBeNull();
+    const elsewhere = elsewhereCardOf(page()) as HTMLElement;
+    expect(text(elsewhere.querySelector('h3'))).toBe("The first tickets are being written on the creator's laptop");
+    expect(texts(elsewhere.querySelectorAll(':scope > p'))).toEqual([
+      'Ben Example created this project, so the agent (an AI assistant) that writes its first tickets runs on their laptop, not on this one. Grillo cannot see that agent from here.',
+      'Open the Map again in a few minutes: it shows the tickets once they are written. If none come, ask Ben Example first, then Try again here.',
+    ]);
+    expect(page().querySelector('.map-cards')).toBeNull();
+    const tryAgain = buttonNamed(elsewhere, 'Try again') as HTMLButtonElement;
+    expect(tryAgain.classList.contains('primary')).toBe(false);
+
+    // The box asks first; Cancel starts nothing.
+    await click(elsewhere, 'Try again');
+    expect(text(confirmBox()?.querySelector('h3'))).toBe('Start writing the first tickets on this laptop?');
+    expect(text(confirmBox()?.querySelector('p'))).toBe(
+      "Only when Ben Example's laptop has stopped writing them. If the agent there still runs, two agents write the first tickets at once, and the project may get the same ticket twice.",
+    );
+    await click(confirmBox() as HTMLElement, 'Cancel');
+    expect(confirmBox()).toBeNull();
+    expect(starts).toEqual([]);
+    expect(elsewhereCardOf(page())).not.toBeNull();
+
+    // Confirmed, it starts exactly one agent, as on the creator's laptop.
+    await click(elsewhereCardOf(page()) as HTMLElement, 'Try again');
+    await click(confirmBox() as HTMLElement, 'Start it here');
+    await vi.waitFor(() => expect(buildingCardOf(page())).not.toBeNull());
+    await settle();
+    expect(starts).toEqual([{ kind: 'grilling', folder: FOLDER, firstMessage: FIRST_MESSAGE, title: builderTitle }]);
+    expect(elsewhereCardOf(page())).toBeNull();
+  });
+
+  it('on a teammate’s laptop a refused start says why on the card, and the box still asks before the next start', async () => {
+    const { store, page, starts, open } = await justCreated({ joined: true });
+    await open();
+    vi.spyOn(store, 'openProjectFolder').mockRejectedValueOnce(new StoreError('backend', 'git pull failed: could not read from the remote'));
+
+    await click(elsewhereCardOf(page()) as HTMLElement, 'Try again');
+    await click(confirmBox() as HTMLElement, 'Start it here');
+
+    const elsewhere = elsewhereCardOf(page()) as HTMLElement;
+    expect(text(elsewhere.querySelector(':scope > p:last-of-type'))).toBe('Trying again did not work: git pull failed: could not read from the remote.');
+    expect(starts).toEqual([]);
+    await click(elsewhere, 'Try again');
+    expect(confirmBox()).not.toBeNull();
+    expect(starts).toEqual([]);
   });
 
   it('a start whose answer was lost counts as started: the agent shows at work, the refusal is not kept, and nothing starts again', async () => {

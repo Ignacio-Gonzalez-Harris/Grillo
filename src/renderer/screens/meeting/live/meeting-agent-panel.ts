@@ -1,12 +1,15 @@
 /**
  * What a meeting agent needs for as long as it runs, whichever page is open: a panel on its tab that draws nothing
  * (the meeting lives on the Meeting page; decision record for the UX redesign, section 6 · Meetings). The agent tab
- * mounts it when the agent's tab appears and takes it down when the tab goes, so it lasts exactly as long as the agent.
+ * mounts it when the agent's tab appears and takes it down when the tab goes, so it lasts exactly as long as the agent;
+ * a chat agent's tab keeps it while the stopped agent is listed, so it leaves the meeting at the stop itself.
  *
- * - Once the agent is ready and its project's meeting runs, it tells the agent the meeting and who is here, once.
+ * - Once the agent is ready and its project's meeting runs, it tells the agent the meeting, once, and then who is here,
+ *   once: while the get-ready steps are open, only when the host begins the meeting.
  * - Each time the agent goes quiet it reads the ticket the agent holds, the question it asks and what it says happened
  *   last, keeps them in the meeting controller for the Meeting page, and names the agent's tab after that ticket.
- * - It keeps a copy of the agent's terminal output for the Meeting page's folded terminal.
+ * - It keeps a copy of the agent's terminal output for the Meeting page's folded terminal, and passes on the keys the
+ *   member presses in it.
  * - While the agent's tab is open, the header names the meeting's project.
  * - When the last meeting agent is closed, the meeting ends, its transcript saved. When the meeting's first agent
  *   stops by itself, the meeting goes on, recording included, and the Meeting page offers to start it again; the
@@ -19,6 +22,7 @@ import { agentTitle, isRunning, type AgentInfo } from '../../../../shared/agents
 import type { QuestionAtHand, SeenOutcome } from '../../../../shared/session';
 import { createSessionClient } from '../../../../shared/session-ipc';
 import { createStoreClient } from '../../../../shared/store';
+import { pressKey } from '../../../components/terminal/agent-terminal';
 import type { TerminalView } from '../../../components/terminal/terminal-view';
 import type { TabPanel } from '../../agent-tab/tab-panels';
 import type { MeetingController } from '../meeting-controller';
@@ -56,24 +60,47 @@ export function meetingAgentPanel({ controller, createView }: MeetingAgentPanelO
       let disposed = false;
       /** True once this panel told the agent the meeting and who is here: only then is it sent back to a ticket. */
       let told = false;
+      /** Settles once the session file was typed into the agent, or could not be; null until it is asked. */
+      let sessionTold: Promise<void> | null = null;
       let stopOutput: (() => void) | undefined;
       let view: TerminalView | undefined;
       container.hidden = true;
 
       /**
+       * True while the get-ready steps of the agent's project are open and not yet begun: who is here is still being
+       * ticked, and the agent's first ticket must fit the people ticked when the host begins.
+       */
+      function stepsStillOpen(): boolean {
+        const steps = controller.getReady();
+        return steps !== null && steps.project === project && !steps.joined && steps.begun === null;
+      }
+
+      /** Types the session file into the agent once, whoever asks first; never throws. */
+      function tellSessionOnce(): Promise<void> {
+        sessionTold ??= session.tellSession(agent.id).catch((error: unknown) => {
+          console.warn('Grillo could not tell the meeting agent the meeting.', error);
+        });
+        return sessionTold;
+      }
+
+      /**
        * Once the agent has said it is ready and its meeting runs, it hears the session file (every meeting agent,
-       * hearing the meeting or not: `resources/skills/README.md`, Session row) and who is here; the session tells it
-       * the mode itself.
+       * hearing the meeting or not: `resources/skills/README.md`, Session row); the session tells it the mode itself.
+       * Then it hears who is here, which starts its first ticket: at once in a meeting under way, and only once the
+       * host begins while the get-ready steps are open, so it is told exactly the people ticked by then.
        */
       async function greet(): Promise<void> {
         const state = controller.state();
         if (disposed || project === undefined || agents.greeted(agent.id) || !waiting || state?.project !== project) return;
+        await tellSessionOnce();
+        if (disposed || agents.greeted(agent.id) || stepsStillOpen()) return;
+        const now = controller.state();
+        if (now?.project !== project) return;
         agents.markGreeted(agent.id);
         try {
-          await session.tellSession(agent.id);
-          await session.typePresent(agent.id, state.present);
+          await session.typePresent(agent.id, now.present);
         } catch (error) {
-          console.warn('Grillo could not tell the meeting agent the meeting and who is here.', error);
+          console.warn('Grillo could not tell the meeting agent who is here.', error);
         }
         told = true;
         await goBack();
@@ -151,13 +178,22 @@ export function meetingAgentPanel({ controller, createView }: MeetingAgentPanelO
         }
       }
 
-      /** Copies what the agent writes into a terminal of its own, which the Meeting page opens in its fold. */
+      /**
+       * Copies what the agent writes into a terminal of its own, which the Meeting page opens in its fold, and passes on
+       * the keys the member presses in it (the number of a list, as the red line tells them). Only their keys: the
+       * terminal's own answers to the agent already come from the terminal on the agent's page, and would go twice.
+       */
       function copyOutput(): void {
         view = createView();
         const copy = view;
-        stopOutput = grillo.on('agents:output', (payload: unknown) => {
+        const stopCopying = grillo.on('agents:output', (payload: unknown) => {
           if (isOutputOf(agent.id, payload)) copy.write(payload.data);
         });
+        const stopKeys = copy.onInput((keys) => void pressKey(grillo, agent.id, keys));
+        stopOutput = () => {
+          stopCopying();
+          stopKeys();
+        };
         controller.setTerminal(agent.id, copy);
       }
 
@@ -172,16 +208,11 @@ export function meetingAgentPanel({ controller, createView }: MeetingAgentPanelO
       }
 
       /**
-       * The agent's Claude Code ended by itself when it is still listed, stopped or failed (a person's stop takes it off
-       * the list). The meeting's first agent (`MeetingController.firstAgent`) is then kept as stopped for the Meeting
-       * page, with what it worked on; a second ticket's agent is only dropped. True when it stopped by itself.
+       * The agent's Claude Code ended by itself when it is still listed (`listed`), stopped or failed (a person's stop
+       * takes it off the list). The meeting's first agent (`MeetingController.firstAgent`) is then kept as stopped for
+       * the Meeting page, with what it worked on; a second ticket's agent is only dropped. True when it stopped by itself.
        */
-      function keepIfStopped(): boolean {
-        let listed: AgentInfo | undefined;
-        // The shell tells a new listener the agents as listed now.
-        shell.onAgentTabs((list: readonly AgentInfo[]) => {
-          listed = list.find((candidate) => candidate?.id === agent.id);
-        })();
+      function keepIfStopped(listed: AgentInfo | undefined): boolean {
         if (listed === undefined || isRunning(listed)) return false;
         const state = controller.state();
         if (state !== null && state.project === project && controller.firstAgent(state.id) === agent.id) {
@@ -205,12 +236,45 @@ export function meetingAgentPanel({ controller, createView }: MeetingAgentPanelO
         return state !== null && controller.moments(state.id).stopped !== null;
       }
 
+      /**
+       * The agent leaves the meeting, once: its Claude Code stopped (`listed` is then its stopped record) or its tab was
+       * closed. A terminal agent's panels go when it stops; a chat agent's stay while its stopped tab is listed (its chat
+       * view shows the end itself), so the panel leaves at the stop, and the tab's later close finds nothing left to do.
+       */
+      function leave(listed: AgentInfo | undefined): void {
+        if (disposed) return;
+        disposed = true;
+        stopController();
+        stopAgents();
+        stopTabs();
+        stopOutput?.();
+        view?.dispose();
+        if (project === undefined) return;
+        const stoppedItself = keepIfStopped(listed);
+        controller.setTerminal(agent.id, undefined);
+        controller.setAtHand(agent.id, null);
+        controller.setReport(agent.id, null);
+        agents.forget(agent.id);
+        // The last meeting agent was closed: the meeting ends, its transcript file saved. One that stopped by itself
+        // leaves the meeting running, recording included, so that it can be started again.
+        if (agents.count() === 0 && !stoppedItself && !waitsForRestart()) {
+          const ending = controller.stopCapture().catch(() => undefined);
+          void ending.then(() => session.endSession()).catch(() => undefined);
+        }
+      }
+
       const stopController = controller.onChange(() => {
         void greet();
         void goBack();
       });
       const stopAgents = agents.onChange(activate);
+      // The panel mounts while its agent runs, so the list it is first told never shows it stopped.
       const stopTabs = shell.onAgentTabs((list: readonly AgentInfo[]) => {
+        const own = list.find((candidate) => candidate?.id === agent.id);
+        if (own !== undefined && !isRunning(own)) {
+          leave(own);
+          return;
+        }
         // Only agents whose Claude Code runs: a stopped one still listed is no longer one of the meeting's agents.
         tabs = list.filter((candidate): candidate is AgentInfo => typeof candidate?.id === 'string' && isRunning(candidate));
         const wasWaiting = waiting;
@@ -226,24 +290,12 @@ export function meetingAgentPanel({ controller, createView }: MeetingAgentPanelO
           if (project !== undefined) shell.showProject(project);
         },
         dispose() {
-          disposed = true;
-          stopController();
-          stopAgents();
-          stopTabs();
-          stopOutput?.();
-          view?.dispose();
-          if (project === undefined) return;
-          const stoppedItself = keepIfStopped();
-          controller.setTerminal(agent.id, undefined);
-          controller.setAtHand(agent.id, null);
-          controller.setReport(agent.id, null);
-          agents.forget(agent.id);
-          // The last meeting agent was closed: the meeting ends, its transcript file saved. One that stopped by itself
-          // leaves the meeting running, recording included, so that it can be started again.
-          if (agents.count() === 0 && !stoppedItself && !waitsForRestart()) {
-            const ending = controller.stopCapture().catch(() => undefined);
-            void ending.then(() => session.endSession()).catch(() => undefined);
-          }
+          let listed: AgentInfo | undefined;
+          // The shell tells a new listener the agents as listed now.
+          shell.onAgentTabs((list: readonly AgentInfo[]) => {
+            listed = list.find((candidate) => candidate?.id === agent.id);
+          })();
+          leave(listed);
         },
       };
     },

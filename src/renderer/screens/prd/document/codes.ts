@@ -136,12 +136,16 @@ function sentenceOf(code: HTMLElement): HTMLElement | null {
   return code.closest<HTMLElement>(STATEMENT);
 }
 
-/** Opens the card under the code's sentence; a second press of the code closes it. */
+/**
+ * Opens the card under the code's sentence; a second press of the code closes it. The sentence becomes the card's host
+ * before the card opens: the card takes focus as it opens, and a card not yet hung under its sentence sits at the end
+ * of the page, where the browser would scroll to it.
+ */
 function openCard(code: HTMLButtonElement, title: string, fill: (handle: OverlayHandle<HTMLSpanElement>) => void): void {
   const sentence = sentenceOf(code);
+  sentence?.classList.add('prd-card-host');
   const handle = openPopover(code, { title, body: [], wide: true, onClose: () => sentence?.classList.remove('prd-card-host') });
   if (!handle.isOpen()) return;
-  sentence?.classList.add('prd-card-host');
   fill(handle);
 }
 

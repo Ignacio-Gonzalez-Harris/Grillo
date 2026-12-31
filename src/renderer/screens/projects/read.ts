@@ -21,6 +21,8 @@ export interface ProjectRow {
   damaged: string | null;
   /** When the project was created, while the agent that builds its tickets has never started; null otherwise. */
   unfinishedSince: IsoDateTime | null;
+  /** False while a set-up that stopped has not saved the idea yet; true otherwise. */
+  ideaSaved: boolean;
 }
 
 export type Listed<T> = T[] | { error: string };
@@ -69,6 +71,7 @@ function isFoundProject(value: unknown): value is FoundProject {
 function rowsOf(recents: readonly RecentProject[], projects: readonly Project[], unstarted: readonly UnstartedAgent[]): ProjectRow[] {
   const known = new Map(projects.map((project) => [project.id, project]));
   const createdAt = new Map(unstarted.filter(({ project }) => PROJECT_ID.test(project)).map(({ project, at }) => [project, at]));
+  const ideaLeft = new Set(unstarted.filter(({ left }) => (left?.idea ?? null) !== null).map(({ project }) => project));
   const opened = new Set(recents.map(({ project }) => project));
   const neverOpened = [...createdAt.keys()].filter((project) => !opened.has(project));
   return [...neverOpened, ...opened].map((id) => {
@@ -80,6 +83,7 @@ function rowsOf(recents: readonly RecentProject[], projects: readonly Project[],
       closed: project?.archived ?? (opened.has(id) ? null : false),
       damaged: project?.damaged ?? null,
       unfinishedSince: createdAt.get(id) ?? null,
+      ideaSaved: !ideaLeft.has(id),
     };
   });
 }

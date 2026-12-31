@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { GH_CALLS_AT_ONCE } from '../../gh';
 import { createMemorySettings } from '../../memory/settings';
-import { StoreError, type NewTicket, type Store, type StoreErrorKind } from '../../store';
+import { StoreError, type NewQuestion, type NewTicket, type Store, type StoreErrorKind } from '../../store';
 import type { TicketId } from '../../types';
 import { createIssuesStore } from '.';
 import { formatComment, formatNote, formatQuestionOptions, formatTagsByHand, parseTagsByHand } from './bodies';
@@ -479,23 +480,73 @@ describe('GitHub issues backend: map bookkeeping', () => {
 
   it.each([
     ['the screen form', 'Login flow: beyond this PRD (#2)', true],
+    ['round brackets inside the line', 'Login flow (#2): beyond this PRD', true],
     ['the skill form at the start', '#2 is beyond this PRD', true],
-    ['after a colon', 'Beyond this PRD:#2', true],
-    ['in brackets', 'Beyond this PRD [#2]', true],
-    ['after an equals sign', 'ticket=#2', true],
+    ['the older skill form with a colon', '#2: beyond this PRD', true],
+    ['a mention of the decision on it', 'Mobile app: ruled out by the decision on #2', false],
+    ['after a colon', 'Beyond this PRD:#2', false],
+    ['in square brackets', 'Beyond this PRD [#2]', false],
+    ['after an equals sign', 'ticket=#2', false],
     ['another ticket that starts with the same digits', 'Hosting (#21)', false],
+    ['another ticket that starts with the same digits, at the start', '#21 is beyond this PRD', false],
     ['a ticket number followed by a letter', 'Beyond this PRD #2a', false],
     ['a double hash', 'Beyond this PRD ##2', false],
     ['a hash inside a word', 'Beyond this PRD, see issue#2', false],
     ['a plain number', 'Two weeks: 2 sprints', false],
-  ])('reads an out-of-scope line naming a ticket: %s', async (_case, line, named) => {
+  ])('reads an out-of-scope line as closing a ticket only by its closing mark: %s', async (_case, line, closes) => {
     const { store, ticket } = await projectWithTicket();
     await decide(store, ticket, 'GitHub only');
     await store.updateMap(PROJECT, { outOfScope: [line] });
 
     await store.closeTicket(ticket);
 
-    expect(await settled(store)).toEqual(named ? [] : [{ ticket: 2, gist: 'GitHub only' }]);
+    expect(await settled(store)).toEqual(closes ? [] : [{ ticket: 2, gist: 'GitHub only' }]);
+  });
+
+  it('settles a decided ticket that a line only mentions, and keeps that line when the ticket is reopened', async () => {
+    const { store, ticket } = await projectWithTicket();
+    const mention = 'Mobile app: ruled out by the decision on #2';
+    await store.updateMap(PROJECT, { outOfScope: [mention] });
+    await decide(store, ticket, 'GitHub only');
+
+    await store.closeTicket(ticket);
+    expect(await store.getMap(PROJECT)).toMatchObject({ settled: [{ ticket: 2, gist: 'GitHub only' }], outOfScope: [mention] });
+
+    await store.reopenTicket(ticket);
+    expect(await store.getMap(PROJECT)).toMatchObject({ settled: [], outOfScope: [mention] });
+  });
+
+  it('refuses to close a decided ticket while the map is damaged, naming the damage, and leaves the ticket open', async () => {
+    const { store, issue, ticket, github, writes } = await projectWithTicket();
+    await decide(store, ticket, 'GitHub only');
+    issue(1).body = 'Hand-edited map';
+    github.calls.length = 0;
+
+    await expect(store.closeTicket(ticket)).rejects.toThrow('The map, issue #1 is not in the format Grillo writes');
+    expect(await refusal(store.closeTicket(ticket))).toBe('backend');
+    expect(writes()).toEqual([]);
+    expect(issue(2).state).toBe('open');
+  });
+
+  it('refuses to record a decision while the map is damaged before the decision comment is written', async () => {
+    const { store, issue, ticket, github, writes } = await projectWithTicket();
+    issue(1).body = 'Hand-edited map';
+    github.calls.length = 0;
+
+    await expect(decide(store, ticket, 'GitHub only')).rejects.toThrow('The map, issue #1 is not in the format Grillo writes');
+    expect(writes()).toEqual([]);
+    expect(await store.listDecisions(ticket)).toEqual([]);
+  });
+
+  it('refuses to change the latest decision gist while the map is damaged before the comment is edited', async () => {
+    const { store, issue, ticket, github, writes } = await projectWithTicket();
+    const decision = await decide(store, ticket, 'GitHub only');
+    issue(1).body = 'Hand-edited map';
+    github.calls.length = 0;
+
+    await expect(store.updateDecision(ticket, decision.id, { gist: 'GitHub first' })).rejects.toThrow('The map, issue #1 is not in the format Grillo writes');
+    expect(writes()).toEqual([]);
+    expect((await store.listDecisions(ticket)).map((entry) => entry.gist)).toEqual(['GitHub only']);
   });
 
   it('takes a reopened ticket off Out of scope too, so a decision on it settles it again', async () => {
@@ -1009,6 +1060,56 @@ describe('GitHub issues backend: question options', () => {
     expect(writes()).toHaveLength(before);
   });
 
+  it('writes the why and options of a question added later in a marked comment of its own, and every read shows them', async () => {
+    const { store, repository, ticket } = await ticketWithOptions();
+    const ADDED = { code: 'Q2.4', text: 'Who pays for it?', answered: false, why: 'Hosting costs money.', options: ['We do', 'The client', 'Shared'] };
+
+    const added = await store.addQuestion(ticket, { text: 'Who pays for it?', why: 'Hosting costs money.', options: ['We do', 'The client', 'Shared'] });
+
+    expect(added.questions).toEqual([...STORED, ADDED]);
+    expect((await store.getTicket(ticket)).questions).toEqual([...STORED, ADDED]);
+    expect(optionsOnTicket(repository)).toEqual([
+      formatQuestionOptions([{ question: 'Q2.1', why: WHY, options: OPTIONS }, { question: 'Q2.3', why: null, options: ['We do', 'GitHub'] }]),
+      formatQuestionOptions([{ question: 'Q2.4', why: 'Hosting costs money.', options: ['We do', 'The client', 'Shared'] }]),
+    ]);
+  });
+
+  it('an added question whose line was refused after its options were written: the retry writes the options no second time', async () => {
+    const { store, github, repository, ticket } = await projectWithTicket();
+    const question = { text: 'Who pays for it?', options: ['We do', 'The client'] };
+    github.failNext(`PATCH repos/${PROJECT}/issues/2`);
+
+    expect(await refusal(store.addQuestion(ticket, question))).toBe('backend');
+    expect(optionsOnTicket(repository)).toHaveLength(1);
+    const retried = await store.addQuestion(ticket, question);
+
+    expect(retried.questions.at(-1)).toEqual({ code: 'Q2.3', text: 'Who pays for it?', answered: false, options: ['We do', 'The client'] });
+    expect(optionsOnTicket(repository)).toEqual([formatQuestionOptions([{ question: 'Q2.3', why: null, options: ['We do', 'The client'] }])]);
+  });
+
+  it.each([
+    ['a plain question shows none of them, and the leftover entry is taken away', 'Where is it hosted?', { code: 'Q2.3', text: 'Where is it hosted?', answered: false }, 0],
+    ['a question with other options shows its own', { text: 'Where is it hosted?', why: 'It sets the cost.', options: ['GitHub'] }, { code: 'Q2.3', text: 'Where is it hosted?', answered: false, why: 'It sets the cost.', options: ['GitHub'] }, 2],
+  ])('the next question added after a failed add left options under its code: %s', async (_case, next, shown, comments) => {
+    const { store, github, repository, ticket } = await projectWithTicket();
+    github.failNext(`PATCH repos/${PROJECT}/issues/2`);
+    expect(await refusal(store.addQuestion(ticket, { text: 'Who pays for it?', options: ['We do', 'The client'] }))).toBe('backend');
+
+    const added = await store.addQuestion(ticket, next as string | NewQuestion);
+
+    expect(added.questions.at(-1)).toEqual(shown);
+    expect((await store.getTicket(ticket)).questions.at(-1)).toEqual(shown);
+    expect(optionsOnTicket(repository)).toHaveLength(comments as number);
+  });
+
+  it('refuses a question added with malformed options and writes nothing', async () => {
+    const { store, writes, ticket } = await projectWithTicket();
+    const before = writes().length;
+
+    expect(await refusal(store.addQuestion(ticket, { text: 'Who pays for it?', options: ['We do', ' We do '] }))).toBe('invalid');
+    expect(writes()).toHaveLength(before);
+  });
+
   it('keeps each option and why on one line, without the spaces around it', async () => {
     const { store } = setup();
     await store.createMap(PROJECT, { destination: 'A PRD', notes: '', fog: [], outOfScope: [] });
@@ -1209,7 +1310,7 @@ describe('GitHub issues backend: lists that survive one damaged ticket', () => {
   });
 
   it('lists the waiting comments of every open ticket with one comment listing, however many tickets there are', async () => {
-    const { store, github, ticket } = await projectWithTicket();
+    const { store, github, ticket, issue } = await projectWithTicket();
     const others = [];
     for (const title of ['Pricing', 'Hosting', 'Roles']) {
       others.push(await store.createTicket(PROJECT, newTicket({ title })));
@@ -1229,12 +1330,12 @@ describe('GitHub issues backend: lists that survive one damaged ticket', () => {
       { id: String(first.id), ticket, author: OTHER, when: first.createdAt, text: 'Use GitHub' },
       { id: String(later.id), ticket: others[1].id, author: 'ghost', when: later.createdAt, text: 'Self-hosted' },
     ]);
-    expect(github.calls.filter((call) => call.includes('/comments'))).toEqual([`gh api repos/${PROJECT}/issues/comments?per_page=100&page=1`]);
+    expect(github.calls.filter((call) => call.includes('/comments'))).toEqual([`gh api repos/${PROJECT}/issues/comments?since=${encodeURIComponent(issue(2).createdAt!)}&per_page=100&page=1`]);
     expect(github.calls.filter((call) => /issues\/\d+/.test(call))).toEqual([]);
   });
 
   it('lists every answer of the open and closed tickets of a 30-ticket project once, with one comment listing', async () => {
-    const { store, github, ticket } = await projectWithTicket();
+    const { store, github, ticket, issue } = await projectWithTicket();
     const others: TicketId[] = [];
     for (let count = 2; count <= 30; count++) {
       others.push((await store.createTicket(PROJECT, newTicket({ title: `Ticket ${count}` }))).id);
@@ -1265,7 +1366,7 @@ describe('GitHub issues backend: lists that survive one damaged ticket', () => {
       [3, 'Q3.2', []],
       [4, 'Q4.1', ['S2']],
     ]);
-    expect(github.calls.filter((call) => call.includes('/comments'))).toEqual([`gh api repos/${PROJECT}/issues/comments?per_page=100&page=1`]);
+    expect(github.calls.filter((call) => call.includes('/comments'))).toEqual([`gh api repos/${PROJECT}/issues/comments?since=${encodeURIComponent(issue(2).createdAt!)}&per_page=100&page=1`]);
     expect(github.calls.filter((call) => /issues\/\d+/.test(call))).toEqual([]);
     // The list of each of the four kinds, the repository (public or not) and the comment listing.
     expect(github.calls).toHaveLength(6);
@@ -1296,6 +1397,99 @@ describe('GitHub issues backend: lists that survive one damaged ticket', () => {
     expect(await store.listProjectAnswers(PROJECT)).toEqual([answer]);
     expect((await store.listProjectPickupComments(PROJECT)).map((comment) => comment.id)).toEqual([String(waiting.id)]);
     expect(github.calls.filter((call) => call.includes('/issues/comments?'))).toHaveLength(2 * 102);
+  });
+});
+
+describe('GitHub issues backend: how much a read asks of GitHub at once', () => {
+  /** A project of 80 tickets (issues 2 to 81), each with an answer to its first question, the first 60 held by another member. */
+  async function fullSizeProject() {
+    const context = await projectWithTicket();
+    for (let count = 2; count <= 80; count++) {
+      await context.store.createTicket(PROJECT, newTicket({ title: `Ticket ${count}` }));
+    }
+    for (let number = 2; number <= 81; number++) {
+      const answer = formatComment({ kind: 'answer', who: OTHER, when: START.toISOString(), sources: [], via: null, question: `Q${number}.1`, from: null, text: 'GitHub' });
+      context.github.addComment(PROJECT, number, OTHER, answer);
+      if (number <= 61) {
+        context.github.assignFromElsewhere(PROJECT, number, OTHER);
+      }
+    }
+    return context;
+  }
+
+  it('lists 80 tickets, 60 of them held, with never more than 8 GitHub calls running at once, and the same list as when calls never overlap', async () => {
+    const { store, github } = await fullSizeProject();
+    const oneAtATime = await store.listTickets(PROJECT);
+    const mostAtOnce = github.countAtOnce();
+
+    const listed = await store.listTickets(PROJECT);
+
+    expect(mostAtOnce()).toBe(GH_CALLS_AT_ONCE);
+    expect(listed).toEqual(oneAtATime);
+    expect(listed.map((ticket) => [ticket.id.number, ticket.claim?.by ?? null, ticket.questions[0].answered, ticket.damaged ?? null])).toEqual(
+      Array.from({ length: 80 }, (_, index) => [index + 2, index < 60 ? OTHER : null, true, null]),
+    );
+  });
+
+  it('shares the one limit between two store calls made at the same moment', async () => {
+    const { store, github } = await fullSizeProject();
+    const mostAtOnce = github.countAtOnce();
+
+    const [all, open] = await Promise.all([store.listTickets(PROJECT), store.listTickets(PROJECT, { state: 'open' })]);
+
+    expect(mostAtOnce()).toBe(GH_CALLS_AT_ONCE);
+    expect([all.length, open.length]).toEqual([80, 80]);
+  });
+});
+
+describe('GitHub issues backend: the comments read for answers', () => {
+  const commentListings = (calls: string[]) => calls.filter((call) => call.includes('/comments'));
+  const listingSince = (since: string) => `gh api repos/${PROJECT}/issues/comments?since=${encodeURIComponent(since)}&per_page=100&page=1`;
+
+  it('asks GitHub only for the comments since the first ticket was created, and still returns every answer and waiting comment on the tickets', async () => {
+    const { store, github, issue } = setup();
+    const older = github.addIssue(PROJECT, { title: 'An issue from before Grillo' });
+    for (let count = 0; count < 150; count++) {
+      github.addComment(PROJECT, older.number, OTHER, 'An old remark').createdAt = '2025-03-01T10:00:00Z';
+    }
+    await store.createMap(PROJECT, { destination: 'A PRD', notes: '', fog: [], outOfScope: [] });
+    const first = await store.createTicket(PROJECT, newTicket());
+    const second = await store.createTicket(PROJECT, newTicket({ title: 'Pricing' }));
+    const answers = [await store.createAnswer(first.id, plainAnswer('Q3.1')), await store.createAnswer(second.id, plainAnswer('Q4.2'))];
+    const waiting = github.addComment(PROJECT, second.id.number, OTHER, 'Use GitHub');
+    github.calls.length = 0;
+
+    expect(await store.listProjectAnswers(PROJECT)).toEqual(answers);
+    expect((await store.listProjectPickupComments(PROJECT)).map((comment) => comment.id)).toEqual([String(waiting.id)]);
+    // One page each: the 150 older comments, two pages' worth, are never asked for.
+    expect(commentListings(github.calls)).toEqual([listingSince(issue(3).createdAt!), listingSince(issue(3).createdAt!)]);
+  });
+
+  it.each([
+    ['the earliest creation of any ticket when a later ticket was created first', '2026-10-01T08:00:00Z', ['2026-10-01T08:00:00Z']],
+    ['every comment when GitHub gives a ticket no creation moment', null, []],
+    ['every comment when GitHub gives a ticket a creation moment that is no moment', 'yesterday', []],
+  ])('reads %s', async (_case, createdAt, since) => {
+    const { store, github, issue, ticket } = await projectWithTicket();
+    const later = await store.createTicket(PROJECT, newTicket({ title: 'Pricing' }));
+    issue(later.id.number).createdAt = createdAt;
+    const answers = [await store.createAnswer(ticket, plainAnswer('Q2.1')), await store.createAnswer(later.id, plainAnswer('Q3.1'))];
+    github.calls.length = 0;
+
+    expect(await store.listProjectAnswers(PROJECT)).toEqual(answers);
+    const sent = new URLSearchParams(commentListings(github.calls)[0].split('?')[1]).getAll('since');
+    expect(sent).toEqual(since);
+  });
+
+  it('reads no comments at all for a project with no ticket', async () => {
+    const { store, github } = setup();
+    await store.createMap(PROJECT, { destination: 'A PRD', notes: '', fog: [], outOfScope: [] });
+    github.addComment(PROJECT, 1, OTHER, 'A remark on the map');
+    github.calls.length = 0;
+
+    expect(await store.listProjectAnswers(PROJECT)).toEqual([]);
+    expect(await store.listProjectPickupComments(PROJECT)).toEqual([]);
+    expect(commentListings(github.calls)).toEqual([]);
   });
 });
 

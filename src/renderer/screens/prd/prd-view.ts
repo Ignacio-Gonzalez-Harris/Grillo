@@ -31,8 +31,9 @@ import { openMenu, popoverHost, type MenuItem } from '../../theme/overlays';
 import { messageOf } from '../project-creation/view';
 import { el, note } from '../own-time/view';
 import type { PrdWriting } from '../../../shared/prd-writing';
-import { agentsOfProject, PRD_FEEDBACK_TITLE, startFeedback, startPrdWriter, startRegenerate, workingWriters } from './agents';
-import { projectFolder, projectToShow, readLeftOnMap, readProjectFacts, readVersions, type LeftOnMap, type ProjectFacts } from './data';
+import type { WriterStart } from '../own-time/agents';
+import { agentsOfProject, PRD_FEEDBACK_TITLE, prdWritersAtWork, startFeedback, startPrdWriter, startRegenerate } from './agents';
+import { projectFolder, projectToShow, readLeftOnMap, readProjectFacts, readVersions, versionFileUnreadable, type LeftOnMap, type ProjectFacts } from './data';
 import { documentView, type DocumentView } from './document/document';
 import { exportFile, type Exporter, type ExportFormat } from './export';
 import { keepNoteDismissed, readNoteDismissed } from './kept';
@@ -41,6 +42,7 @@ import { earlierScore, workOnWords, type ScorePoint } from './score/points';
 import { markTone, readScoreOf, startScore, weakAreaCount, workingScorers } from './score/score';
 import { scoreView } from './score/score-view';
 import { mountPrdSections, SECTIONS_VIEW } from './sections/sections';
+import { unreadableVersionCard } from './unreadable';
 import { showFirstStatementCiting } from './sources/citations';
 import { sourceCount, sourcesView, type SourcesView } from './sources/sources';
 import { keepFinishUp, NOTHING_TICKED, readFinishUp, type FinishUpTicks } from './suggest/finish-kept';
@@ -55,7 +57,7 @@ import { changesSince } from './writing/changes';
 import { openNewVersionBox } from './writing/confirm';
 import { followWriting, NO_PROGRESS } from './writing/progress';
 import { firstWritingCard, stoppedCard, writingBar } from './writing/writing';
-import { ALREADY_WRITING, whyNotWriteNow } from './writing/words';
+import { ALREADY_WRITING, whyNotWriteNow, WRITER_AT_WORK } from './writing/words';
 
 /** The screen and parameters "Change the sections…" opens: the PRD sections page, which keeps PRD marked in the navigation. */
 export const STRUCTURE_EDITOR = { screenId: 'prd', view: SECTIONS_VIEW } as const;
@@ -194,7 +196,7 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
   }
 
   function writers(project: Project): AgentInfo[] {
-    return workingWriters(agents, project.folder);
+    return prdWritersAtWork(agents, project.folder);
   }
 
   /**
@@ -259,11 +261,15 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
 
   // ---------- What the controls do ----------
 
-  /** Counts a writer this screen started as writing, until the agent list shows it. */
-  function noteStarted(writer: AgentId): void {
+  /**
+   * Counts the writer a start answered as writing, until the agent list shows it. A start that found a writer already
+   * at work started nothing: that writer is shown, and the page says why no second one started.
+   */
+  function noteStarted({ agentId: writer, started }: WriterStart): void {
     // The agent list may already show it, when its change arrived before this answer.
     startedWriter = agents.some(({ id }) => id === writer) ? null : writer;
     working.add(writer);
+    if (!started) actionError = ALREADY_WRITING;
   }
 
   /** "Write version <n>" and "Try again": the writer of a new version, never a second one while one works. */
@@ -331,7 +337,11 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
         version: project.versions[0].number,
         agent: feedback?.id ?? null,
         start: (message) => startFeedback(grillo, project.folder, message),
-        send: (id, message) => grillo.invoke('agents:send', { id, text: message }),
+        // Only at the prompt, as the agent page's message box: never an Enter or Esc on a numbered list (issue #438).
+        send: async (id, message) => {
+          const result = await grillo.invoke('agents:send-at-prompt', { id, text: message });
+          return result.ok ? undefined : { reason: result.reason, typed: result.typed };
+        },
         showAgent: deps.showAgent,
         openFullSize: (agentId) => navigate(AGENT_SCREEN, { agentId }),
         onAgent: (id) => {
@@ -470,15 +480,17 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
         align: 'right',
         wide: true,
         items: [
+          // While a writer is at work, both are greyed and say why in place of what they do.
           {
             label: 'Write a new version…',
-            text: `Grillo reads every answer again and writes version ${next}. Version ${next - 1} is kept.`,
+            text: writing ? WRITER_AT_WORK : `Grillo reads every answer again and writes version ${next}. Version ${next - 1} is kept.`,
             disabled: writing,
             onSelect: () => askNewVersion(project),
           },
           {
             label: 'Change the sections…',
-            text: 'Add, rename, move or remove the sections the PRD is written in.',
+            text: writing ? WRITER_AT_WORK : 'Add, rename, move or remove the sections the PRD is written in.',
+            disabled: writing,
             onSelect: () => navigate(STRUCTURE_EDITOR.screenId, { project: project.id, view: STRUCTURE_EDITOR.view }),
           },
         ],
@@ -806,6 +818,11 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
     }
     if (!isLatest) parts.push(olderBar(project, version));
     parts.push(viewsRow(version));
+    if (versionFileUnreadable(version)) {
+      // No PRD to show, score or list sources of: every view says so, and none says the PRD is fine.
+      parts.push(unreadableVersionCard({ version, isLatest, onTryAgain: () => void reload(project) }));
+      return parts;
+    }
     if (view === 'document') {
       const shownPart = documentPart(project, version, isLatest);
       // Finish up belongs to the latest version only, as "Suggest a change" (prototype, older-version state).

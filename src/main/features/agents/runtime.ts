@@ -51,7 +51,7 @@ const PROMPT_GLYPH = '❯';
  */
 const PROMPT_SIGNATURE = `─${PROMPT_GLYPH}`;
 const ENTER = '\r';
-/** The Esc key: closes a choice menu without picking an option. */
+/** The Esc key: stops the agent's running turn; never pressed on a choice menu, where it would turn a step down or exit. */
 const ESCAPE = '\x1b';
 /** A choice menu's option as its screen shows it with spaces removed: a number and a full stop (`1.Yes`). */
 const MENU_OPTION = /^(\d+)\./;
@@ -109,9 +109,18 @@ export interface AgentRuntime {
   keystrokes(id: AgentId, text: string): void;
   /**
    * Sends one whole, non-empty message: a chat message, or on a terminal agent the text, then Enter once the text's
-   * echo has appeared and the terminal has gone quiet.
+   * echo has appeared and the terminal has gone quiet. Never presses Esc or Enter on a numbered list: refused with
+   * `MenuOnScreenError`, typing nothing, while one is on the screen; with one drawn before the Enter, `held` runs and
+   * Grillo presses that Enter itself once the list has gone (none if the member sent the text first). A message sent
+   * meanwhile waits behind that Enter. Resolves once the message went.
    */
-  send(id: AgentId, text: string): Promise<void>;
+  send(id: AgentId, text: string, held?: () => void): Promise<void>;
+  /**
+   * Presses Enter after text Grillo typed (`write`), as `write` would: at once, or, with a numbered list on the screen,
+   * `held` runs and the Enter waits until the list has gone, as `send`'s does. Resolves once the text went. A chat
+   * agent has no terminal and refuses it.
+   */
+  pressEnter(id: AgentId, held?: () => void): Promise<void>;
   /**
    * Sends the message as `send` does, but only at the prompt: refused with the reason, pressing nothing, while a
    * numbered list is on the screen, and with no Enter on one the agent draws before the typed text is entered. A chat
@@ -120,11 +129,6 @@ export interface AgentRuntime {
   sendAtPrompt(id: AgentId, text: string): Promise<PromptSendResult>;
   /** Whether the agent's screen shows a choice menu, which would take typed text as its answer. A chat agent has none. */
   showsMenu(id: AgentId): boolean;
-  /**
-   * With a choice menu on the screen: presses Esc, then resolves once the screen has gone quiet. With none, sends
-   * nothing and resolves at once: Esc would interrupt the agent's running turn. Rejects if the agent ends first.
-   */
-  dismissMenu(id: AgentId): Promise<void>;
   /** Resolves once no choice menu shows on the agent's screen, at once when none does. Rejects if the agent ends first. */
   menuClosed(id: AgentId): Promise<void>;
   /**
@@ -184,6 +188,16 @@ interface TypeThenEnterDone {
   heldOnMenu?(): void;
 }
 
+/** How an Enter held back by a numbered list ends. */
+interface HeldEnterDone {
+  /** Grillo pressed the Enter, the list gone. */
+  entered(): void;
+  /** The member sent the typed text with an Enter of their own first: Grillo pressed none. */
+  sentByMember(): void;
+  /** The agent went first. */
+  cancelled(): void;
+}
+
 interface RunningAgent {
   info: AgentInfo;
   pty: Pty;
@@ -221,6 +235,10 @@ interface RunningAgent {
   inputSinceQuiet: boolean;
   /** What waits on the agent's output: typed text's echo (the first message's, each sent message's), a menu closing. */
   outputWaits: Set<OutputWait>;
+  /** How many Enters the member pressed in the terminal at its prompt, never on a list: one sends what Grillo typed. */
+  memberEnters: number;
+  /** Settles once the Enter a numbered list held back has been pressed, or is no longer owed; none while none is held. */
+  heldEnter: Promise<void> | undefined;
   waitingTimer: ReturnType<typeof setTimeout> | undefined;
   /** Settles once the agent takes input (`ready`). */
   readiness: { promise: Promise<void>; resolve(): void; reject(error: Error): void };
@@ -440,6 +458,14 @@ export const MENU_AFTER_TYPING_REASON =
   "number with Quick reply, or click in the terminal and press the number there. Your message waits in the agent's " +
   'own input box: once the list is gone, click in the terminal and press Enter to send it.';
 
+/** A message `send` refused, typing and pressing nothing, because a numbered list is on the agent's screen. */
+export class MenuOnScreenError extends Error {
+  constructor() {
+    super(MENU_ON_SCREEN_SEND_REASON);
+    this.name = 'MenuOnScreenError';
+  }
+}
+
 export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
   const agents = new Map<AgentId, ListedAgent>();
 
@@ -526,6 +552,69 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
     typeInto(agent, text);
   }
 
+  /**
+   * The Enter for text Grillo typed, held back by a numbered list on the screen: pressed once the list has gone and the
+   * terminal has then been quiet for ENTER_AFTER_QUIET_MS, re-checked just before; never pressed when the member sent
+   * the text with an Enter of their own meanwhile. Until then the agent's next message waits (`afterHeldEnter`).
+   */
+  function enterOnceListGone(agent: RunningAgent, done: HeldEnterDone): void {
+    const memberEntersBefore = agent.memberEnters;
+    let quietTimer: ReturnType<typeof setTimeout> | undefined;
+    let release: () => void = () => undefined;
+    const heldEnter = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const stop = (): void => {
+      clearTimeout(quietTimer);
+      agent.outputWaits.delete(wait);
+      if (agent.heldEnter === heldEnter) agent.heldEnter = undefined;
+      release();
+    };
+    const enterIfListGone = (): void => {
+      if (menuOnScreen(agent.screen, agent)) return;
+      stop();
+      if (agent.memberEnters !== memberEntersBefore) {
+        done.sentByMember();
+        return;
+      }
+      typeInto(agent, ENTER);
+      done.entered();
+    };
+    const wait: OutputWait = {
+      watch() {
+        clearTimeout(quietTimer);
+        if (!menuOnScreen(agent.screen, agent)) quietTimer = setTimeout(enterIfListGone, ENTER_AFTER_QUIET_MS);
+      },
+      cancel() {
+        stop();
+        done.cancelled();
+      },
+    };
+    agent.heldEnter = heldEnter;
+    agent.outputWaits.add(wait);
+  }
+
+  /**
+   * Runs `go` once no Enter a numbered list held back is still owed for an earlier message: at once when none is, so
+   * the next message never lands in the input box beside the text waiting there. `fail` takes what `go` throws then,
+   * or the agent's end.
+   */
+  function afterHeldEnter(agent: RunningAgent, go: () => void, fail: (error: Error) => void): void {
+    const owed = agent.heldEnter;
+    if (owed === undefined) {
+      go();
+      return;
+    }
+    void owed.then(() => {
+      try {
+        if (!isCurrent(agent.info.id, agent)) throw gone(agent.info.id);
+        afterHeldEnter(agent, go, fail);
+      } catch (error) {
+        fail(error as Error);
+      }
+    });
+  }
+
   function typeFirstMessageOnPrompt(agent: RunningAgent): void {
     if (!agent.awaitingPrompt || !showsPrompt(agent.screen)) {
       return;
@@ -536,7 +625,10 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       return;
     }
     noteInputReached(agent);
-    typeThenEnter(agent, agent.firstMessage, { entered: () => agent.readiness.resolve(), cancelled: () => undefined });
+    const ready = (): void => agent.readiness.resolve();
+    // A start-up list (a question about an MCP server) drawn before the Enter never gets it.
+    const done = { entered: ready, sentByMember: ready, cancelled: () => undefined };
+    typeThenEnter(agent, agent.firstMessage, { ...done, heldOnMenu: () => enterOnceListGone(agent, done) });
   }
 
   /**
@@ -661,6 +753,8 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       redrawing: false,
       inputSinceQuiet: false,
       outputWaits: new Set(),
+      memberEnters: 0,
+      heldEnter: undefined,
       waitingTimer: undefined,
       readiness: readiness(),
     };
@@ -705,29 +799,69 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
 
   /**
    * Types the message, then presses Enter as a write of its own (Claude Code reads both in one write as a paste),
-   * once the echo has settled: an Enter that arrives earlier, as on a long line, is swallowed. A choice menu on the
-   * screen is dismissed first, so the message is never taken as its answer.
+   * once the echo has settled: an Enter that arrives earlier, as on a long line, is swallowed. Nothing is pressed on
+   * a numbered list (Esc would turn a step down or exit Claude Code, Enter would pick the line shown): refused, typing
+   * nothing, while one shows; with one drawn before the Enter, `held` runs and the Enter waits until it has gone.
    */
-  function send(id: AgentId, text: string): Promise<void> {
+  function send(id: AgentId, text: string, held?: () => void): Promise<void> {
     return new Promise((resolve, reject) => {
       const agent = find(id);
       assertSendableMessage(text);
-      noteInputReached(agent);
-      // A sent message is text for the input box: a menu on the screen is dismissed before it is typed.
-      beginMessage(agent);
-      const entered = (): void => {
-        sendMessage(agent);
-        resolve();
+      const type = (): void => {
+        if (menuOnScreen(agent.screen, agent)) throw new MenuOnScreenError();
+        noteInputReached(agent);
+        beginMessage(agent);
+        const entered = (): void => {
+          sendMessage(agent);
+          resolve();
+        };
+        const done = { entered, sentByMember: () => resolve(), cancelled: () => reject(gone(id)) };
+        typeThenEnter(agent, text, {
+          ...done,
+          heldOnMenu: () => {
+            held?.();
+            enterOnceListGone(agent, done);
+          },
+        });
       };
-      const type = (): void => typeThenEnter(agent, text, { entered, cancelled: () => reject(gone(id)) });
-      if (menuOnScreen(agent.screen, agent)) escapeMenu(agent).then(type, reject);
-      else type();
+      // Refused at once, never kept waiting behind an earlier message's Enter while the list shows.
+      if (menuOnScreen(agent.screen, agent)) throw new MenuOnScreenError();
+      afterHeldEnter(agent, type, reject);
     });
+  }
+
+  function pressEnter(id: AgentId, held?: () => void): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const agent = find(id);
+      if (!menuOnScreen(agent.screen, agent)) {
+        writeGrilloText(agent, ENTER);
+        resolve();
+        return;
+      }
+      held?.();
+      enterOnceListGone(agent, {
+        // Pressed now, it counts as `write`'s Enter would.
+        entered: () => {
+          noteMemberInput(agent, ENTER);
+          resolve();
+        },
+        sentByMember: () => resolve(),
+        cancelled: () => reject(gone(id)),
+      });
+    });
+  }
+
+  /** Text Grillo types for the member (a control line, its Enter): counted as their input, remembered as Grillo's. */
+  function writeGrilloText(agent: RunningAgent, text: string): void {
+    noteMemberInput(agent, text);
+    typeInto(agent, text);
   }
 
   /** The member's own keys from the terminal view, passed on untouched and never remembered as Grillo's text. */
   function keystrokes(id: AgentId, text: string): void {
     const agent = find(id);
+    // An Enter at the prompt sends what the input box holds, a held message included; one on a list picks an option.
+    if (text.includes(ENTER) && !menuOnScreen(agent.screen, agent)) agent.memberEnters += 1;
     noteMemberInput(agent, text);
     // An Enter sends the input box, so it no longer holds what Grillo typed; any other key or report changes nothing.
     if (text.includes(ENTER)) agent.typed = '';
@@ -738,13 +872,15 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
    * Sends the message the way `send` does, but only at the prompt: with a numbered list on the screen it types and
    * presses nothing, and with one drawn while the typed text waited for quiet it never presses that Enter. Putting
    * Claude Code's own lists away takes Esc, which exits it or turns a step down; Enter would pick the line shown.
-   * An empty message presses Enter alone, as the member's own Enter, and is refused the same way on a list.
+   * An empty message presses Enter alone, as the member's own Enter, and is refused the same way on a list. A message
+   * waits behind the Enter a list held back for an earlier one (`send`), so it never joins that text.
    */
   function sendAtPrompt(id: AgentId, text: string): Promise<PromptSendResult> {
     return new Promise((resolve, reject) => {
       const agent = find(id);
+      const refused: PromptSendResult = { ok: false, reason: MENU_ON_SCREEN_SEND_REASON, typed: false };
       if (menuOnScreen(agent.screen, agent)) {
-        resolve({ ok: false, reason: MENU_ON_SCREEN_SEND_REASON, typed: false });
+        resolve(refused);
         return;
       }
       if (text === '') {
@@ -753,58 +889,24 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
         return;
       }
       assertSendableMessage(text);
-      noteInputReached(agent);
-      beginMessage(agent);
-      typeThenEnter(agent, text, {
-        entered: () => {
-          sendMessage(agent);
-          resolve({ ok: true });
-        },
-        cancelled: () => reject(gone(id)),
-        heldOnMenu: () => resolve({ ok: false, reason: MENU_AFTER_TYPING_REASON, typed: true }),
-      });
+      const type = (): void => {
+        if (menuOnScreen(agent.screen, agent)) {
+          resolve(refused);
+          return;
+        }
+        noteInputReached(agent);
+        beginMessage(agent);
+        typeThenEnter(agent, text, {
+          entered: () => {
+            sendMessage(agent);
+            resolve({ ok: true });
+          },
+          cancelled: () => reject(gone(id)),
+          heldOnMenu: () => resolve({ ok: false, reason: MENU_AFTER_TYPING_REASON, typed: true }),
+        });
+      };
+      afterHeldEnter(agent, type, reject);
     });
-  }
-
-  /** Resolves once the agent's output has stopped for ENTER_AFTER_QUIET_MS, or after ECHO_WAIT_MS of steady output. */
-  function quiet(agent: RunningAgent): Promise<void> {
-    return new Promise((resolve, reject) => {
-      let quietTimer: ReturnType<typeof setTimeout> | undefined;
-      const stop = (): void => {
-        clearTimeout(quietTimer);
-        clearTimeout(limitTimer);
-        agent.outputWaits.delete(wait);
-      };
-      const settle = (): void => {
-        stop();
-        resolve();
-      };
-      const limitTimer = setTimeout(settle, ECHO_WAIT_MS);
-      const wait: OutputWait = {
-        watch() {
-          clearTimeout(quietTimer);
-          quietTimer = setTimeout(settle, ENTER_AFTER_QUIET_MS);
-        },
-        cancel() {
-          stop();
-          reject(gone(agent.info.id));
-        },
-      };
-      agent.outputWaits.add(wait);
-      wait.watch('');
-    });
-  }
-
-  /** Presses Esc on the menu the screen shows; resolves once the screen has gone quiet. */
-  function escapeMenu(agent: RunningAgent): Promise<void> {
-    const settled = quiet(agent);
-    writeToAgent(agent, ESCAPE);
-    return settled;
-  }
-
-  async function dismissMenu(id: AgentId): Promise<void> {
-    const agent = find(id);
-    if (menuOnScreen(agent.screen, agent)) await escapeMenu(agent);
   }
 
   function menuClosed(id: AgentId): Promise<void> {
@@ -833,18 +935,16 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
     choice: 'terminal',
     startAgent,
     write(id, text) {
-      const agent = find(id);
-      noteMemberInput(agent, text);
-      typeInto(agent, text);
+      writeGrilloText(find(id), text);
     },
     keystrokes,
     send,
+    pressEnter,
     sendAtPrompt,
     showsMenu(id) {
       const agent = find(id);
       return menuOnScreen(agent.screen, agent);
     },
-    dismissMenu,
     menuClosed,
     ready(id) {
       try {

@@ -219,8 +219,10 @@ export interface Answer extends CommentHeader {
   question: QuestionCode;
   text: string;
   /**
-   * Whose answer it is, apart from `who`, who recorded it: the members named, or empty for the whole room or not said.
-   * Left out when not recorded, as on an answer written before Grillo kept it.
+   * Whose answer it is, apart from `who`, who recorded it: the members named, or empty for the whole room or not said
+   * (an older answer's empty line). Left out on a meeting answer of the whole room, which the meeting agent writes with
+   * no line (docs/store-layout.md); on any other answer, left out when not recorded, as on one written before Grillo
+   * kept it.
    */
   answerFrom?: Login[];
 }
@@ -349,7 +351,15 @@ export interface PrdVersion extends Damage {
   score: Score | null;
   /** Left out when the version's file does not say, as one written before Grillo kept it: "not recorded". */
   why?: PrdVersionWhy;
+  /**
+   * Set with `damaged` on a listed version: which of its files could not be read, its own `v<n>.md` (`version`: the
+   * other fields are empty) or only its score file (`score`: the version itself reads as usual).
+   */
+  damagedFile?: PrdVersionFile;
 }
+
+/** The two files of a PRD version: the version itself and its score. */
+export type PrdVersionFile = 'version' | 'score';
 
 export interface Organisation {
   login: Login;
@@ -393,6 +403,16 @@ export interface Person {
   login: Login;
   /** The real name on GitHub, as one plain line; null when the account has none. */
   name: string | null;
+}
+
+/** What `findPeople` answers: the matching people, and whether it looked through every member to find them. */
+export interface PeopleFound {
+  people: Person[];
+  /**
+   * False when the search stopped at the first `PEOPLE_SEARCH_MEMBERS_LIMIT` members with more left unread, so someone
+   * further down the list may match too; true when it read every member, or stopped because it had enough people.
+   */
+  searchedAll: boolean;
 }
 
 /** What `checkAccounts` says of one GitHub name typed in full. */

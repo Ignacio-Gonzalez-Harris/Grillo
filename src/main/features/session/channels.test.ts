@@ -17,7 +17,7 @@ const PROJECT = 'example-org/channel-demo';
 const HOST = 'ada-example';
 
 /** Terminal agents whose screen never shows a choice menu. */
-const NO_MENU = { showsMenu: () => false, dismissMenu: () => Promise.resolve(), menuClosed: () => Promise.resolve() };
+const NO_MENU = { showsMenu: () => false, menuClosed: () => Promise.resolve() };
 
 async function rig() {
   vi.useFakeTimers({ now: new Date('2026-10-24T09:15:00.000Z'), toFake: ['setTimeout', 'clearTimeout', 'Date'] });
@@ -40,7 +40,9 @@ async function rig() {
       choice: 'terminal',
       list: () => running,
       write: (_id, text) => void typed.push(text),
+      pressEnter: async () => void typed.push('\r'),
       send: () => Promise.reject(new Error('A terminal agent is typed into, never sent to')),
+      sendAtPrompt: () => Promise.reject(new Error('A terminal agent is typed into, never sent to')),
       ready: () => Promise.resolve(),
       ...NO_MENU,
     },
@@ -127,7 +129,7 @@ describe('session channels', () => {
       store,
       slices: bus,
       transcriber: announcingTranscriber(createTranscriber(engine), () => undefined),
-      agents: { choice: 'terminal', list: () => [], write: () => undefined, send: async () => undefined, ready: async () => undefined, ...NO_MENU },
+      agents: { choice: 'terminal', list: () => [], write: () => undefined, send: async () => undefined, sendAtPrompt: async () => ({ ok: true }), pressEnter: async () => undefined, ready: async () => undefined, ...NO_MENU },
     });
     await host.startSession(PROJECT);
     await host.tickConsent(HOST);
@@ -192,7 +194,7 @@ describe("the outlier clock over the app's own wiring and a whisper that runs on
       store,
       slices: bus,
       transcriber: announcingTranscriber(createTranscriber(engine), () => undefined),
-      agents: { choice: 'terminal', list: () => [], write: () => undefined, send: async () => undefined, ready: async () => undefined, ...NO_MENU },
+      agents: { choice: 'terminal', list: () => [], write: () => undefined, send: async () => undefined, sendAtPrompt: async () => ({ ok: true }), pressEnter: async () => undefined, ready: async () => undefined, ...NO_MENU },
     });
     await host.startSession(PROJECT);
     await host.tickConsent(HOST);

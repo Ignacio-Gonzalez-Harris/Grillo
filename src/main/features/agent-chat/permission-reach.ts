@@ -1,17 +1,24 @@
 import type { PermissionReach } from '../../../shared/agent-chat';
-import { splitCommandWords, type CommandWord } from './command-words';
+import { AGENT_ID_MARK, splitAndChain, splitCommandWords, splitRedirect, type CommandWord } from './command-words';
+import { hooksPathOf, type HooksPath } from './hooks-path';
 import {
+  AGENT_FOLDER_WRAPPER,
   COMMAND_TABLE,
+  GRILLO_OWN_FILES,
   GUARDED_FOLDERS,
+  HOOKED_COMMANDS,
+  OWN_FILE_COMMANDS,
+  OWN_FILE_WRITERS,
   SECRET_FILES,
   TOOL_TABLE,
+  UNDO_ON_FAILURE,
   type CommandEntry,
   type CommandWords,
   type InputKind,
   type ToolEntry,
   type ValueKind,
 } from './permission-table';
-import { fileNamesOf, leadsInsideProject, type PathSystem } from './project-path';
+import { fileNamesOf, leadsInsideProject, leadsToOwnFile, type PathSystem } from './project-path';
 
 /**
  * Sorts a permission request of a chat agent into one of three kinds of step: it only reads, it changes the project,
@@ -26,7 +33,27 @@ export interface ProjectContext {
   folder: string;
   /** The file system to ask; this computer's unless a test says otherwise. */
   paths?: PathSystem;
+  /** The id Grillo started the agent with (`GRILLO_AGENT_ID`); without it, a command that names the variable runs. */
+  agentId?: string;
 }
+
+/** The project as one sorting sees it: its hooks folder is read once, and only when a step needs it. */
+interface Sorting extends ProjectContext {
+  hooks(): HooksPath;
+}
+
+function sortingOf(project: ProjectContext): Sorting {
+  let hooks: HooksPath | undefined;
+  return { ...project, hooks: () => (hooks ??= hooksPathOf(project.folder)) };
+}
+
+/** The kinds of step from the least careful to the most. */
+const CAREFUL_ORDER: readonly PermissionReach[] = ['reads', 'changes', 'runs'];
+const moreCareful = (one: PermissionReach, other: PermissionReach): PermissionReach =>
+  CAREFUL_ORDER.indexOf(one) >= CAREFUL_ORDER.indexOf(other) ? one : other;
+
+/** The ids Grillo gives its agents are one plain name, so the variable can stand for one step of a path and no more. */
+const PLAIN_AGENT_ID = /^[A-Za-z0-9_-]+$/;
 
 const NAME = '[A-Za-z0-9_]+(?:[./-][A-Za-z0-9_]+)*';
 // Letters, digits, dots, slashes, spaces and dashes: no wildcard and no colon, which `git` reads as more than a name.
@@ -56,19 +83,27 @@ const LONGEST_COMMAND = Math.max(...COMMAND_TABLE.map((entry) => entry.command.s
 const TOOLS: ReadonlyMap<string, ToolEntry> = new Map(TOOL_TABLE.map((entry) => [entry.tool, entry]));
 const MAY_BE_LEFT_OUT: ReadonlySet<InputKind> = new Set(['project-path?', 'pattern-below?', 'any']);
 
-function insideProject(target: unknown, reach: 'reads' | 'changes', project: ProjectContext): boolean {
-  return leadsInsideProject(target, { folder: project.folder, guarded: GUARDED_FOLDERS[reach] }, project.paths);
+/** The folders a step that changes may not touch by where they are: the project's own hooks folder, if it names one. */
+function guardedPaths(reach: 'reads' | 'changes', project: Sorting): string[] {
+  if (reach !== 'changes') return [];
+  const hooks = project.hooks();
+  return hooks.set && hooks.folder !== undefined ? [hooks.folder] : [];
+}
+
+function insideProject(target: unknown, reach: 'reads' | 'changes', project: Sorting): boolean {
+  const where = { folder: project.folder, guarded: GUARDED_FOLDERS[reach], guardedPaths: guardedPaths(reach, project) };
+  return leadsInsideProject(target, where, project.paths);
 }
 
 const isSecretFile = (name: string): boolean => SECRET_FILES.named.test(name) && !SECRET_FILES.except.includes(name);
 
 /** Whether a file may be sent to GitHub or staged: one file, by no name a secrets file goes by. */
-function mayBeSent(value: string, project: ProjectContext): boolean {
+function mayBeSent(value: string, project: Sorting): boolean {
   const file = fileNamesOf(value, project.folder, project.paths);
   return file !== undefined && !file.folder && !file.names.some(isSecretFile);
 }
 
-function fits(kind: ValueKind, value: string, project: ProjectContext): boolean {
+function fits(kind: ValueKind, value: string, project: Sorting): boolean {
   if (!SHAPES[kind].test(value)) return false;
   if (kind === 'sent-file') return insideProject(value, 'changes', project) && mayBeSent(value, project);
   return kind !== 'project-file' || insideProject(value, 'changes', project);
@@ -90,13 +125,13 @@ function readFlag(text: string): { name: string; attached: string | undefined } 
   return equals === -1 ? { name: text, attached: undefined } : { name: text.slice(0, equals), attached: text.slice(equals + 1) };
 }
 
-function wordsFit({ each, atLeast, lastRepeats }: CommandWords, given: string[], project: ProjectContext): boolean {
+function wordsFit({ each, atLeast, lastRepeats }: CommandWords, given: string[], project: Sorting): boolean {
   if (given.length < atLeast || (!lastRepeats && given.length > each.length)) return false;
   return given.every((word, at) => fits(each[Math.min(at, each.length - 1)], word, project));
 }
 
 /** Whether every word after the command is a listed flag, a fitting value of one, or a fitting word of the command. */
-function everyWordIsListed(entry: CommandEntry, rest: CommandWord[], project: ProjectContext): boolean {
+function everyWordIsListed(entry: CommandEntry, rest: CommandWord[], project: Sorting): boolean {
   const flags = new Map(Object.entries(entry.flags));
   const plainWords: string[] = [];
   for (let at = 0; at < rest.length; at += 1) {
@@ -116,13 +151,85 @@ function everyWordIsListed(entry: CommandEntry, rest: CommandWord[], project: Pr
   return wordsFit(entry.words, plainWords, project);
 }
 
-function sortCommand(command: unknown, project: ProjectContext): PermissionReach {
-  const words = typeof command === 'string' ? splitCommandWords(command) : undefined;
-  const known = words && knownCommand(words);
-  return known && everyWordIsListed(known.entry, known.rest, project) ? known.entry.reach : 'runs';
+/** The kind of a command of the table; the agent's variable stands in none of its words. */
+function sortByTable(words: CommandWord[], project: Sorting): PermissionReach {
+  const known = words.some((word) => word.namesAgent) ? undefined : knownCommand(words);
+  if (!known || !everyWordIsListed(known.entry, known.rest, project)) return 'runs';
+  return HOOKED_COMMANDS.includes(known.entry.command) && project.hooks().set ? 'runs' : known.entry.reach;
 }
 
-function inputFits(kind: InputKind, value: unknown, entry: ToolEntry, project: ProjectContext): boolean {
+/** Whether a word names one of Grillo's own files, written from `from` (the folder the step works in). */
+function namesOwnFile(word: CommandWord, from: string, project: Sorting): boolean {
+  if (word.text.startsWith('-')) return false;
+  let target = word.text;
+  if (word.namesAgent) {
+    const { agentId } = project;
+    if (agentId === undefined || !PLAIN_AGENT_ID.test(agentId)) return false;
+    target = word.text.replaceAll(AGENT_ID_MARK, agentId);
+  }
+  return leadsToOwnFile(target, { folder: project.folder, from, places: GRILLO_OWN_FILES }, project.paths);
+}
+
+/** Whether words make or remove Grillo's own files and nothing else: `mkdir`, `rm -r` and their kin, then only such files. */
+function makesOrRemovesOwnFiles(words: CommandWord[], from: string, project: Sorting): boolean {
+  const withFlag = words.length > 1 && OWN_FILE_COMMANDS.includes(`${words[0].text} ${words[1].text}`);
+  const command = words.slice(0, withFlag ? 2 : 1);
+  const files = words.slice(command.length);
+  return (
+    command.every((word) => !word.quoted) &&
+    OWN_FILE_COMMANDS.includes(command.map((word) => word.text).join(' ')) &&
+    files.length > 0 &&
+    files.every((file) => namesOwnFile(file, from, project))
+  );
+}
+
+/** Whether a command with ` > ` or ` >> ` writes one of Grillo's own files with `printf` (a format, then any text) or `:`. */
+function writesOwnFile(command: string, target: string, from: string, project: Sorting): boolean {
+  const words = splitCommandWords(command);
+  const targetWords = splitCommandWords(target);
+  if (!words || targetWords?.length !== 1 || words[0].quoted) return false;
+  const [name, format] = words;
+  const writer =
+    name.text === OWN_FILE_WRITERS.printf
+      ? format !== undefined && !format.text.startsWith('-') && !format.namesAgent
+      : name.text === OWN_FILE_WRITERS.nothing && words.length === 1;
+  return writer && namesOwnFile(targetWords[0], from, project);
+}
+
+/** The kind of one step of a chain; inside the agent-folder wrapper (`from` is `.git`) only steps for Grillo's own files are known. */
+function sortStep(step: string, from: string, project: Sorting): PermissionReach {
+  const redirected = splitRedirect(step);
+  if (redirected) return writesOwnFile(redirected.command, redirected.target, from, project) ? 'changes' : 'runs';
+  const words = splitCommandWords(step);
+  if (!words) return 'runs';
+  if (makesOrRemovesOwnFiles(words, from, project)) return 'changes';
+  return from === '' ? sortByTable(words, project) : 'runs';
+}
+
+/** `{ <make> || { <remove>; false; }; }`: each of its two steps must be one for Grillo's own files. */
+function sortUndoOnFailure(step: string, project: Sorting): PermissionReach | undefined {
+  const parts = UNDO_ON_FAILURE.exec(step);
+  if (!parts) return undefined;
+  const ownFilesOnly = parts.slice(1).every((part) => {
+    const words = splitCommandWords(part);
+    return words !== undefined && makesOrRemovesOwnFiles(words, '', project);
+  });
+  return ownFilesOnly ? 'changes' : 'runs';
+}
+
+/** A command line: each step of an `&&` chain sorted on its own, the chain taking the most careful kind of them. */
+function sortCommand(command: unknown, project: Sorting): PermissionReach {
+  if (typeof command !== 'string') return 'runs';
+  const { start, end, folder } = AGENT_FOLDER_WRAPPER;
+  const wrapped = command.length > start.length + end.length && command.startsWith(start) && command.endsWith(end);
+  const chain = wrapped ? command.slice(start.length, -end.length) : command;
+  const from = wrapped ? folder : '';
+  return splitAndChain(chain)
+    .map((step) => (wrapped ? undefined : sortUndoOnFailure(step, project)) ?? sortStep(step, from, project))
+    .reduce(moreCareful);
+}
+
+function inputFits(kind: InputKind, value: unknown, entry: ToolEntry, project: Sorting): boolean {
   switch (kind) {
     case 'any':
       return true;
@@ -138,7 +245,7 @@ function inputFits(kind: InputKind, value: unknown, entry: ToolEntry, project: P
 }
 
 /** Whether every input given is listed and fits, and no input the tool cannot do without is missing. */
-function everyInputIsListed(entry: ToolEntry, input: Record<string, unknown>, project: ProjectContext): boolean {
+function everyInputIsListed(entry: ToolEntry, input: Record<string, unknown>, project: Sorting): boolean {
   const kinds = new Map(Object.entries(entry.inputs));
   const given = new Map(Object.entries(input));
   const listed = [...given].every(([name, value]) => {
@@ -151,11 +258,12 @@ function everyInputIsListed(entry: ToolEntry, input: Record<string, unknown>, pr
 /** The kind of step a tool request is. `toolName` and `input` come from the agent and are never trusted. */
 export function sortPermission(toolName: string, input: Record<string, unknown>, project: ProjectContext): PermissionReach {
   const entry = TOOLS.get(toolName);
-  if (!entry || !everyInputIsListed(entry, input, project)) return 'runs';
+  const sorting = sortingOf(project);
+  if (!entry || !everyInputIsListed(entry, input, sorting)) return 'runs';
   if (entry.reach !== 'by-command') return entry.reach;
   // The input that holds the command is there: an input the tool cannot do without was checked above.
   const [commandInput] = Object.keys(entry.inputs).filter((name) => entry.inputs[name] === 'command');
-  return sortCommand(input[commandInput], project);
+  return sortCommand(input[commandInput], sorting);
 }
 
 /** The sentence Grillo shows for a step whose agent gave none: one fixed sentence for each kind. */

@@ -192,7 +192,7 @@ function nothingFound({ search, onClearSearch }: TicketListOptions): HTMLElement
 
 /** The summary, the search and the filters, then "Showing 11 of 80 tickets" while a filter is on. */
 function tools(all: TicketGroups, shown: TicketGroups, options: TicketListOptions): HTMLElement {
-  const showing = isFiltered(options.filters) ? [showingLine(showingWords(shown, all), options.onClearFilters)] : [];
+  const showing = isFiltered(options.filters) ? [showingLine(showingWords(shown, all, options.filters), options.onClearFilters)] : [];
   const count = options.building ? el('p', 'tk-summary', [writtenSoFar(options.view.tickets.length)]) : summary(all, options);
   return el('div', 'tk-tools', [count, searchField(options), filterChips(options), ...showing]);
 }

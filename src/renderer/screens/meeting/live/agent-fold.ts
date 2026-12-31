@@ -1,9 +1,10 @@
 /**
  * The meeting agent's terminal, folded (prototype `screen-meeting`, state live): "Agent terminal · what the meeting
- * agent (an AI assistant) is doing. Nothing you need is only in here." Opened, it shows the shared terminal with what
- * the agent wrote since it started, and "Note for the agent" with "Send note". A note goes only at the agent's prompt
- * (`agents:send-at-prompt`): with a numbered list on the agent's screen it is not sent and comes back into the box,
- * so no keystroke ever lands in a list.
+ * agent (an AI assistant) is doing. Nothing you need is only in here." Opened, it shows the agent's terminal with what
+ * the agent wrote since it started, and "Note for the agent" with "Send note". The terminal takes the keys the member
+ * presses in it (the number of a list, as the red line says; `meeting-agent-panel.ts` passes them on). A note goes only
+ * at the agent's prompt (`agents:send-at-prompt`): with a numbered list on the agent's screen it is not sent and comes
+ * back into the box, so no note ever lands in a list.
  */
 import '../../../components/terminal/terminal.css';
 import type { AgentId } from '../../../../shared/agents';

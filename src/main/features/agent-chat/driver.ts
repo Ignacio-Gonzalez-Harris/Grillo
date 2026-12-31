@@ -203,7 +203,7 @@ function assertValidRequest(request: StartChatAgentRequest): void {
  * suggests for remembering an answer is left behind: every step asks (the decision record for the UX redesign).
  */
 function permissionMessage(agent: RunningChatAgent, event: Extract<StreamEvent, { kind: 'permission' }>): ChatMessage {
-  const reach = sortPermission(event.toolName, event.input, { folder: agent.folder });
+  const reach = sortPermission(event.toolName, event.input, { folder: agent.folder, agentId: agent.id });
   const description = plainLine(event.description);
   return {
     type: 'permission',
@@ -275,7 +275,7 @@ export function createClaudeChatDriver(deps: ChatDriverDeps): ChatDriver {
     for (const toolUse of steps) {
       const command = ghCommandOf(toolUse);
       if (command !== undefined) agent.ghSteps.set(toolUse.id, command);
-      const step = sortPermission(toolUse.name, toolUse.input, { folder: agent.folder });
+      const step = sortPermission(toolUse.name, toolUse.input, { folder: agent.folder, agentId: agent.id });
       say(agent, { type: 'working', step, sentence: STEP_SENTENCES[step] });
     }
     return steps.length > 0;

@@ -1,0 +1,1 @@
+- Agents' comment commands now leave out a GitHub App's comment in private and public projects, matching the app's own reads.

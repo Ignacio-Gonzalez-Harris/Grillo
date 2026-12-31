@@ -86,6 +86,14 @@ function useRealStylesheets(): void {
     document.head.append(style);
   }
 }
+/** Adds one more of the app's stylesheets, named from `src/renderer/`, after the shell's. */
+function useStylesheet(pathFromRenderer: string): void {
+  const style = document.createElement('style');
+  style.textContent = readFileSync(resolve(__dirname, '..', pathFromRenderer), 'utf8');
+  document.head.append(style);
+}
+/** An unset overflow reads as an empty string here; it means the initial value, `visible`. */
+const overflowOf = (element: HTMLElement) => getComputedStyle(element).overflow || 'visible';
 
 afterEach(() => {
   shell?.dispose();
@@ -466,6 +474,86 @@ describe('app shell', () => {
 
     expect([frame.paddingTop, frame.paddingRight, frame.paddingBottom, frame.paddingLeft].map(pixels)).toEqual([0, 0, 0, 0]);
     expect(pixels(panel.borderTopLeftRadius)).toBe(0);
+  });
+
+  it('neither makes a scroll box around the page nor cuts it, so a sticky column stays in view and a list opened at the page end can be scrolled to', () => {
+    useRealStylesheets();
+    const root = start(registry(), fakeGrillo().grillo);
+    const prdPageStyles = readFileSync(resolve(__dirname, '../screens/prd/document/document.css'), 'utf8');
+
+    // `visible` makes no scroll box, and a list hanging past the page's end makes the window's own scroll longer.
+    expect(overflowOf(root.querySelector('.window') as HTMLElement)).toBe('visible');
+    expect(overflowOf(root.querySelector('main.window-body') as HTMLElement)).toBe('visible');
+    expect(prdPageStyles).not.toMatch(/\.window(-body)?\b[^{]*\{[^}]*overflow/);
+  });
+
+  it.each([
+    ['the own-time question list', 'screens/own-time/own-time.css', ['own-time', 'split'], 'card'],
+    ['the PRD Contents', 'screens/prd/document/document.css', ['prd-view', 'prd-document'], 'prd-contents'],
+    ['the PRD suggest panel', 'screens/prd/suggest/suggest.css', ['prd-with-panel'], 'side-panel prd-suggest'],
+  ])(
+    '%s sticks no taller than the window and scrolls by itself, so a list it opens at its foot can be scrolled to',
+    (_column, stylesheet, outerClasses, columnClasses) => {
+      useRealStylesheets();
+      useStylesheet(stylesheet);
+      const column = Object.assign(document.createElement('div'), { className: columnClasses });
+      document.body.append(
+        outerClasses.reduceRight<HTMLElement>((inner, className) => {
+          const outer = document.createElement('div');
+          outer.className = className;
+          outer.append(inner);
+          return outer;
+        }, column),
+      );
+      const style = getComputedStyle(column);
+
+      expect(style.position).toBe('sticky');
+      expect(style.overflowY).toBe('auto');
+      // The test page works out `100vh` as its own height in pixels.
+      expect(style.maxHeight).toContain(`${window.innerHeight}px`);
+    },
+  );
+
+  it('keeps the own-time "Send to someone…" list whole: as wide as the question list, and never cut below it in one column', () => {
+    useRealStylesheets();
+    useStylesheet('screens/own-time/own-time.css');
+    const nested = (classNames: string[]) =>
+      classNames.reduce<HTMLElement[]>((chain, className) => {
+        const element = Object.assign(document.createElement('div'), { className });
+        (chain.at(-1) ?? document.body).append(element);
+        return [...chain, element];
+      }, []);
+    const form = ['own-time', 'split', 'card stack', 'finish', 'popover-host', 'popover wide'];
+    const list = nested(form)[5];
+
+    expect(getComputedStyle(list).width).toBe('100%');
+
+    // The page's own width decides the one-column layout; a fresh copy is read once the test page is that narrow.
+    const { innerWidth: width, innerHeight: height } = window;
+    const page = (window as unknown as { happyDOM: { setViewport(viewport: { width: number; height: number }): void } }).happyDOM;
+    page.setViewport({ width: 700, height: 700 });
+    try {
+      const narrowCard = getComputedStyle(nested(form)[2]);
+      expect(narrowCard.maxHeight).toBe('none');
+      expect(narrowCard.overflowY).toBe('visible');
+    } finally {
+      page.setViewport({ width, height });
+    }
+  });
+
+  it("keeps the window body's own scroll box on an agent's page, which fits the window's height and never scrolls the document", () => {
+    useRealStylesheets();
+    useStylesheet('screens/agent-tab/agent-tab.css');
+    const agentPage = screen('agent-page', 'Made-up agent');
+    agentPage.mount.mockImplementation((el) => {
+      const tab = document.createElement('div');
+      tab.className = 'agent-tab';
+      el.append(tab);
+    });
+    const root = start(registry(agentPage), fakeGrillo().grillo);
+    shell?.navigate('agent-page');
+
+    expect(overflowOf(root.querySelector('main.window-body') as HTMLElement)).toBe('auto');
   });
 });
 

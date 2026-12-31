@@ -533,8 +533,9 @@ describe('Home: the line a project lands with', () => {
   it('says the project is created and who is invited, until the line is hidden', () => {
     const { container, tell } = home(loaded(ANSWERING), { note: { kind: 'created', invited: ['carla-example', 'ben-example', 'dan-example'] } });
     expect(line(container)).toBe(
-      'Sample project is created. Carla Example, ben-example and dan-example are invited: each gets an email from GitHub and sees the invitation when they open Grillo.×',
+      'Sample project is created. Carla Example, ben-example and dan-example are invited. They find it on their Projects page in Grillo: as an invitation, or with Find my projects.×',
     );
+    expect(line(container)).not.toMatch(/e-?mail/i);
 
     hide(container);
     expect(line(container)).toBeUndefined();

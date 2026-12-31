@@ -315,12 +315,18 @@ Free text.
 Settled holds one line per ticket, `- #<ticket issue number> <gist>`, with the gist of its latest decision: a new
 decision replaces the line, and editing or deleting the latest one follows on it (deleting it brings back the one
 before, or takes the line off). Settled lines are kept in ticket order, whatever order the tickets closed in; a map
-written out of order is put in order by its next settled line. Fog and out of scope hold one `- ` line per item. A line under Out of scope that
-names a ticket as `#<number>` means that ticket was closed as out of scope: it has no line under Settled, even if
-it carried a decision, until it is reopened. A fog line left out from the Map moves under Out of scope as it was
+written out of order is put in order by its next settled line. Fog and out of scope hold one `- ` line per item. A line under Out of scope closes
+a ticket when it holds `(#<number>)`, as Grillo and the engine write it (`<title>: <why> (#<number>)`), or when
+`#<number>` is its first word, the form older engine lines may use. Any other `#<number>` in a line is a mention
+(`Mobile app: ruled out by the decision on #2`) and changes nothing for that ticket. A ticket closed this way was
+closed as out of scope: it has no line under Settled, even if it carried a decision, until it is reopened, and
+reopening it takes off the line that closed it, never a line that only mentions it. Closing a ticket that carries a
+decision, and recording or changing a ticket's latest decision, read the map first: while its body is damaged, they
+are refused with the damage named before anything is written. A fog line left out from the Map moves under Out of scope as it was
 written, followed by ` (left out: <reason>)` when a reason was given, with a space put after any `#` right before a
-number in the reason (`# 2`) so the line never names a ticket; bringing it back takes that ending off and puts
-the line back under Fog.
+number anywhere in the line, topic and reason alike (`# 2`), so the line never names a ticket; bringing it back takes
+that ending off and puts the line back under Fog, with that space kept in its words. Bring back on any line that does
+not close a ticket, a mention included, puts it back under Fog as it stands and reopens no ticket.
 
 **Two laptops writing at once.** GitHub has no conditional write for an issue body, so every change of the body is
 read, changed, written and read again. While the fresh body does not hold the change, it is applied to that body and
@@ -388,9 +394,12 @@ header lines (see [Header lines](#header-lines)), then the text:
 - `from:` on an answer turned from a plain member comment, that comment's id; empty otherwise.
 - `answer-from` (a line after the header, see [Lines after the header](#lines-after-the-header)): whose answer it
   is, apart from `who:`, who recorded it. The logins of the members whose answer it is, separated by `, `, each once
-  (`[//]: # (grillo:answer-from: ben-example, cy-example)`); empty for the whole room or not said
-  (`[//]: # (grillo:answer-from:)`). The line is left out when whose answer it is was not recorded, as on every answer
-  written before it, and it never names the plain comment: that stays `from:`. The format is final.
+  (`[//]: # (grillo:answer-from: ben-example, cy-example)`). The meeting agent leaves the line out for an answer of
+  the whole room, so a Grillo released before the line never shows it as part of the answer: on an answer that cites
+  a meeting source, no line means the whole room. On any other answer, no line means whose answer it was is not
+  recorded, as on every answer written before the line. An empty line (`[//]: # (grillo:answer-from:)`), which
+  answers written before issue #489 (a whole-room answer leaves the line out) may carry, still reads as the whole
+  room or not said. The line never names the plain comment: that stays `from:`. The format is final.
 - `session:` the session file the segment was cut from (`.grillo/sessions/2026-10-24-091500.md`); empty when
   the discussion was typed.
 - `gist:` the one line the map's settled list shows for this ticket.
@@ -461,8 +470,10 @@ App's comment, checks it like every comment, and then leaves it out, **in a priv
 marker, can't-answer note, question options or plain comment waiting to be turned into an answer, and it never makes a
 ticket or a list refuse. Its name is never kept, shown or written anywhere. An author that is neither a GitHub login, an
 App's name (a name as GitHub lists it, then `[bot]`) nor missing (an account that no longer exists, read as `ghost`)
-still refuses the read, as any comment of the wrong shape does. An agent's own command for a private repository (every
-`SKILL.md`, "Ground rules") still reads an App's comment and hands it to the model: only the store leaves it out there.
+still refuses the read, as any comment of the wrong shape does. An agent's two commands (every `SKILL.md`, "Ground
+rules"), the private one and the public one, leave out every comment whose author's login ends in `[bot]` before
+anything else, so an App's comment never reaches the model through them either. They check that ending alone, with no
+read to refuse: a comment by any other author ending in `[bot]` is simply left out there.
 
 ## Tags set by hand
 
@@ -527,7 +538,8 @@ Carla knows what the law asks us to keep.
 ## Question options
 
 A question may store the answers offered for it, so the form, the interview and the meeting offer the same choices,
-and its own one-line "why it matters". They are kept in **one comment on the ticket**, never in its body: under a
+and its own one-line "why it matters". They are kept in **one comment on the ticket** (plus one per question added
+later with any, below), never in its body: under a
 question line of the Questions section an extra line makes a Grillo older than this format refuse the ticket as
 damaged (tried on the reader of 2026-12-28: "every line of 'Questions' must start with '- '"). The comment's first line
 is `<!-- grillo:question-options -->`; then, per question that stores anything, its code alone on a `- ` line, then,
@@ -548,6 +560,12 @@ line:
 - **Written** by the engine skill that creates the ticket, right after the questions, for each question with natural
   choices; by the store when a ticket is created with options. A question with neither options nor a why has no
   entry; four options at most (the limit the meeting agent hands the screen), none empty and none twice.
+- **A question added later with a why or options** (a merge copies each question so) gets a question-options comment
+  of its own, holding its one entry, written **before** its line is added to the body under the code it is about to
+  take: an edit of the existing comment could undo another laptop's change made at the same moment, and a failure
+  between the two writes leaves an entry no question shows, never a question that lost its options. The next question
+  added takes that code: an equal entry is kept as it is, other options are written in a later comment (which counts),
+  and a question with neither has the leftover entry taken away first.
 - **Kept through every rewrite of the body:** changing a question's words leaves its entry as it is. **Removing a
   question** takes its entry off the comment (rewritten, or deleted when no question is left in it); an entry left
   behind (the edit failed, or an older Grillo removed the question) is never shown, because a removed question shows
@@ -652,12 +670,27 @@ While that pull request is open, the save is **waiting**:
   waiting save's branch is replaced by one commit holding both changes: one pull request per record, never two
   that conflict. A save that would build on two different waiting saves is refused as a conflict until one of
   them is merged. A save that touches neither opens a pull request of its own.
-- **Merged or closed, it stops waiting.** Before each read and save, while any of its saves waits, the app asks
+- **Merged or closed, it stops waiting.** Each time the folder is brought up to date for a read or a save, while any
+  of its saves waits, the app asks
   GitHub for the repository's open pull requests (`gh pr list --state open`); a save whose pull request is no
   longer open is forgotten, and `main` (merged, or not) has the last word again.
-- **Only for this run of the app.** The app remembers its waiting saves in memory. After a restart it reads
-  `main` alone again, so a save then can take a number an unmerged pull request also uses; GitHub then shows
-  the two pull requests in conflict, and one of them is renumbered by hand.
+- **Read back after a restart.** The app keeps its waiting saves in memory, and rebuilds them from GitHub at a
+  project's first read or save in each run of the app. Right after bringing the folder up to date, it looks for the
+  folder's copies of save branches (`git for-each-ref refs/remotes/origin/grillo/save-*`); only when there is one does
+  it ask GitHub for the open pull requests on save branches (the same question as `listWaitingSaves`, below), oldest
+  first. For each, it fetches the branch by name into its copy (`git fetch origin
+  +refs/heads/<branch>:refs/remotes/origin/<branch>`, never through `FETCH_HEAD`, which another git process may hold),
+  takes the files the branch changes against `main` where it started (`git diff --name-status --no-renames
+  @{upstream}...<copy>`, so a later change on `main` is not read as the pull request undoing it), and reads each one
+  from the copy; a file the branch deletes is held as deleted. So after a restart a member invited by a waiting save
+  is still a member, the next `S<n>` or `v<n>` still skips a number a waiting save holds, and a save that builds on a
+  waiting save still joins its pull request. A pull request whose branch cannot be read is left out, with a warning in
+  the log, and reads go on from `main` and the other waiting saves. When GitHub does not answer the question, the
+  read or save goes on from `main` alone, with a warning in the log, and the next one asks again. After that first
+  read back, the list changes only through the app's own saves and the merged-or-closed check above.
+- **Reads asked for together share one pull.** A read skips its own pull when a pull that started after the read
+  was asked for has already finished: reads asked for while one pull runs share the next pull, and no read is served
+  the folder as it was before it was asked for. A save always pulls first.
 - **The list of waiting saves comes from GitHub, not from that memory.** `listWaitingSaves` asks GitHub each time
   for the repository's open pull requests (`gh pr list --repo github.com/<owner>/<repo> --state open --json
   url,title,headRefName,isCrossRepository --limit 500`) and answers with those that hold a Grillo save, oldest
@@ -671,11 +704,13 @@ While that pull request is open, the save is **waiting**:
   The title is free text anyone with access may have changed: it is passed on as one plain line of at most 200
   characters, without line breaks, control characters or characters that cannot be seen, and never as markup.
 - **Who a waiting save adds.** A pull request keeps the title of the save that opened it, so a second invitation that
-  joins it is not in the title. For a pull request that one of this run's waiting saves opened and whose changes hold
+  joins it is not in the title. For a pull request that one of the app's known waiting saves holds (one this run
+  opened, or one read back after a restart once the project was read or saved in this run) and whose changes hold
   the members file, `listWaitingSaves` adds `addsMembers`: the GitHub names whose line is in that pull request's
   members file and not in `main`'s (the project folder is brought up to date with `main` for it). It is left out
-  for every other pull request, a save made before a restart included, and when the files cannot be read; the
-  list of waiting saves never fails for it, and while no such save waits nothing more is asked.
+  for every other pull request, a save made before a restart whose project was not yet read in this run included,
+  and when the files cannot be read; the list of waiting saves never fails for it, and while no such save is known
+  nothing more is asked.
 
 ## Merging and reopening tickets
 
@@ -712,6 +747,10 @@ Each invitation is read back with two names beside the logins:
 
 - `inviterName`: the inviter's real name from their GitHub account, read once per inviter; their login when the
   account has no real name or is gone.
+- **An invitation GitHub lists with no inviter** (`inviter` is null: the inviter's account was deleted) is kept
+  beside the others, never refused: its `inviter` is `ghost`, the name GitHub itself gives a deleted account, and its
+  `inviterName` is "a deleted GitHub account", with no account read for it. It is accepted and declined like any
+  other. Any other inviter that is not an account with a GitHub name still refuses the list as unexpected output.
 - `projectName`: the project's own name, read from the repository's description in the invitation
   (`Grillo project: <name>`, see [One project, one repository](#one-project-one-repository)); the repository's name
   when the description holds none. An invited person cannot read `.grillo/project.json` yet, so the description is the
@@ -800,8 +839,8 @@ agent; its result goes back to the caller alone and is kept nowhere: not in the 
 in a log. Each person is `{ login, name }`: the GitHub name as GitHub spells it and the real name as one plain line
 (see [Describing a place](#describing-a-place)), or null when the account has none.
 
-**`findPeople(organisation, text)`** answers with the people of one organisation whose real name or GitHub name
-holds the typed text, by name.
+**`findPeople(organisation, text)`** answers `{ people, searchedAll }`: the people of one organisation whose real
+name or GitHub name holds the typed text, by name, and whether the search looked through every member it needed to.
 
 - **Nobody for fewer than two letters.** A text with fewer than two letters or digits, or longer than 100
   characters, finds nobody and asks GitHub nothing.
@@ -816,6 +855,11 @@ holds the typed text, by name.
 - **Bounded.** One search hands back ten people at most and asks GitHub five times at most, so it looks through an
   organisation's first 500 members and no further, and stops asking as soon as it has ten. A search can therefore
   never list an organisation.
+- **A search cut short says so.** `searchedAll` is false only when the search stopped after its five questions
+  while GitHub still had members to list, so someone further down may match too; a screen then says it looked
+  through the first 500 people only. It is true when every member was read, when the search stopped because it had
+  ten people, and when it found nobody without asking (too few letters) or GitHub would not read the organisation.
+  Reading on instead would take many seconds per keystroke in an organisation of thousands.
 - **An organisation GitHub will not read finds nobody**, without an error: an account that is no organisation (the
   member's own), or GitHub's own words `Could not resolve to an Organization`, `Resource protected by organization
   SAML enforcement`, `Resource not accessible`. Every other failure refuses the search at once, and nothing is asked
@@ -840,7 +884,8 @@ holds the typed text, by name.
 by the list of admins, as GitHub spells it. Inviting such a person is still refused by `addMember`, whose check of
 a GitHub name does not take the underscore yet.
 
-In the in-memory store both look-ups answer from its made-up people (`people` of its seed).
+In the in-memory store both look-ups answer from its made-up people (`people` of its seed); like GitHub, a search
+looks through an organisation's first 500 of them only, and says when it stopped there.
 
 ## The PRD writer's progress file
 
@@ -852,16 +897,18 @@ GitHub, and not part of the store. Four lines, in this order:
 tab: <the writer's tab id, GRILLO_AGENT_ID>
 version: 3
 step: writing-sections
-section: Flows
+section: 1
 ```
 
 `version` is the number the version is to get. `step` is one of `reading-answers`, `reading-discussions`,
-`writing-sections` and `adding-sources`. `section` is the section being written, as `structure.json` spells it, and
-is empty outside `writing-sections`. The writer rewrites the file at each step and before each section, and removes
-it once the version is saved.
+`writing-sections` and `adding-sources`. `section` is the section being written, by its place in `structure.json`'s
+list (`1` for the first), never its name: a member types the names, and the writer never puts one into a shell
+command. It is empty outside `writing-sections`. The writer rewrites the file at each step and before each section,
+and removes it once the version is saved.
 
-The main process reads it for the window (`src/shared/prd-writing.ts`): the step and the section while the tab
-named in it runs; "stopped" when the file is left behind and that tab no longer runs; and no progress for a missing
-file, for anything but these four lines, for a section named at another step than `writing-sections`, and for a
-section the project does not have. Only a plain file of at most 2 KB is opened: a link or a named pipe at that path
-is never followed or read.
+The main process reads it for the window (`src/shared/prd-writing.ts`): the step and the section, its name looked up
+in `structure.json`, while the tab named in it runs; the step alone when the list has no section at that place (the
+sections changed while the writer wrote) or cannot be read; "stopped" when the file is left behind and that tab no
+longer runs; and no progress for a missing file, for anything but these four lines, and for a section given at another
+step than `writing-sections` or by anything but its place. Only a plain file of at most 2 KB is opened: a link or a
+named pipe at that path is never followed or read.

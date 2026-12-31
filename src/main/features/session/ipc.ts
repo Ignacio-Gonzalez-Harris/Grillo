@@ -7,7 +7,17 @@ import { speechModelPathIn } from '../transcription/model';
 import { createTranscriber } from '../transcription/transcriber';
 import { createWhisperEngine } from '../transcription/whisper-engine';
 import { announcingTranscriber, registerSessionChannels } from './channels';
-import { heldTicketsIn, readLeftTickets, readOutcomes, readTicketHolds, releaseHoldsOf, releasingHoldsOfStoppedTabs } from './holds';
+import {
+  heldTicketsIn,
+  readLeftTickets,
+  readOutcomes,
+  readTicketHolds,
+  recordingLiveAgents,
+  releaseHoldsOf,
+  releaseLeftBehindHolds,
+  releasingHoldsOfStoppedTabs,
+  releasingLeftBehindHoldsOfStartedTabs,
+} from './holds';
 import { createSessionHost, type SessionHost } from './session';
 import { skippingQuietSlices } from './silence';
 import { releasingOnQuit, releasingStoppedTab, releasingTickets } from './ticket-release';
@@ -18,7 +28,7 @@ import { releasingOnQuit, releasingStoppedTab, releasingTickets } from './ticket
  * session types or sends into. What the meeting agents hand the screen is read from their hold folders, and each
  * outcome they say is sent to the window once. A tab that stops has its ticket holds let go of, and the tickets it
  * held in the session released on the store, as are those the meeting agents still hold when the session ends or
- * Grillo quits.
+ * Grillo quits. A tab that starts first clears the holds left behind in its project folder.
  */
 export function register({ ipc, settings }: FeatureContext): void {
   const engine = createWhisperEngine({ modelPath: speechModelPathIn(app.getPath('userData')) });
@@ -41,10 +51,13 @@ export function register({ ipc, settings }: FeatureContext): void {
         return appAgentRuntime().choice;
       },
       write: (id, text) => appAgentRuntime().write(id, text),
-      send: (id, text) => appAgentRuntime().send(id, text),
+      send: (id, text, held) => appAgentRuntime().send(id, text, held),
+      sendAtPrompt: (id, text) => appAgentRuntime().sendAtPrompt(id, text),
+      pressEnter: (id, held) => appAgentRuntime().pressEnter(id, held),
       list: () => appAgentRuntime().list(),
       ready: (id) => appAgentRuntime().ready(id),
-      dismissMenu: (id) => appAgentRuntime().dismissMenu(id),
+      showsMenu: (id) => appAgentRuntime().showsMenu(id),
+      menuClosed: (id) => appAgentRuntime().menuClosed(id),
     },
     held: (agentId, text, sent) => ipc.send('session:held', { agentId, text, sent }),
     sliceHeard: changed,
@@ -61,6 +74,13 @@ export function register({ ipc, settings }: FeatureContext): void {
   // grilling agent on this laptop, and assigned to the host on GitHub: Grillo lets go of both.
   const releaseStoppedTab = releasingStoppedTab({ letGo: releaseHoldsOf, session: () => host.state(), release: releaseTickets });
   observeAgentList(releasingHoldsOfStoppedTabs(releaseStoppedTab, console.warn));
+  // A hold whose agent is gone without Grillo seeing it stop (Grillo crashed, or the agent ran outside Grillo) would
+  // keep its ticket from every agent for good: an agent starting in that project folder clears it first. Each Grillo
+  // on the laptop records the agents it lists beside the holds, so the clearing never takes another live Grillo's.
+  const recordLiveAgents = recordingLiveAgents(process.pid, console.warn);
+  observeAgentList(recordLiveAgents);
+  app.on('will-quit', () => recordLiveAgents([]));
+  observeAgentList(releasingLeftBehindHoldsOfStartedTabs((folder, listed) => releaseLeftBehindHolds(folder, listed), console.warn));
   // Before the agents feature's will-quit stops the tabs, while their hold folders still say what they hold.
   app.on(
     'before-quit',

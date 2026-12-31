@@ -1,5 +1,5 @@
 import { StoreError, type CloseResult, type CommentInput, type Store, type StoreMethod, type TicketTags } from '../../store';
-import type { Answer, Decision, Discussion, Login, PickupComment, ProjectMap, Question, RepositoryRef, Ticket, TicketClaim, TicketId, TicketKind } from '../../types';
+import type { Answer, Decision, Discussion, IsoDateTime, Login, PickupComment, ProjectMap, Question, RepositoryRef, Ticket, TicketClaim, TicketId, TicketKind } from '../../types';
 import type { GithubDeps } from '..';
 import { damageOf } from '../damage';
 import { createGithubApi } from '../repo/github-api';
@@ -275,6 +275,9 @@ const optionsCommentsIn = (comments: TicketComment[]): OptionsComment[] => comme
 const storedOptions = (comments: TicketComment[]): Map<string, QuestionOptions> =>
   new Map(optionsCommentsIn(comments).flatMap((comment) => comment.questions.map((entry): [string, QuestionOptions] => [entry.question, entry])));
 
+const sameOptions = (a: QuestionOptions, b: QuestionOptions): boolean =>
+  a.why === b.why && a.options.length === b.options.length && a.options.every((option, index) => option === b.options[index]);
+
 /** The question with its stored why and options, each left out when it has none. */
 function withOptions(question: Question, stored: QuestionOptions | undefined): Question {
   return {
@@ -312,6 +315,23 @@ function toTicket(ref: RepositoryRef, issue: IssueData, comments: TicketComment[
     closedAt: issue.closedAt,
     closedBy: issue.closedBy,
   };
+}
+
+/**
+ * The earliest creation among the issues, exactly as GitHub wrote it; undefined when any issue has no creation moment,
+ * since then no comment can be ruled out.
+ */
+function firstCreated(issues: IssueData[]): IsoDateTime | undefined {
+  let first: IsoDateTime | undefined;
+  for (const { createdAt } of issues) {
+    if (createdAt === null) {
+      return undefined;
+    }
+    if (first === undefined || Date.parse(createdAt) < Date.parse(first)) {
+      first = createdAt;
+    }
+  }
+  return first;
 }
 
 /** The issue with only its first kind label, as `repairTicketKind` would leave it. */
@@ -415,6 +435,14 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
 
   /** A map body as it reads back from GitHub, so a written body and its read-back compare equal. */
   const canonicalBody = (map: MapBody): string => formatMapBody(parseMapBody(formatMapBody(map), 'The changed map'));
+
+  /**
+   * Reads and parses the map before a write that will change it, so a damaged map refuses the whole step with its
+   * damage named before anything is written, as every other store write does.
+   */
+  async function checkMap(ref: RepositoryRef): Promise<void> {
+    mapBodyOf(await mapIssue(ref));
+  }
 
   /**
    * Reads the map afresh, changes it and writes its body back, then reads it again: GitHub has no conditional write
@@ -548,14 +576,20 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
 
   /**
    * The readable comments on the project's tickets in `state`, in ticket order and oldest first on each, from one
-   * repository-wide listing: a comment on the map or on a pull request is on no ticket, so it is never read. A
+   * repository-wide listing: a comment on the map or on a pull request is on no ticket, so it is never read. The
+   * listing starts at the first ticket's creation, as no comment on a ticket was last changed before its ticket
+   * existed, so the older comments of a connected repository are never fetched; no ticket means nothing is read. A
    * listing GitHub fails to give refuses the whole read; a damaged marked comment is passed over, so it is neither an
    * answer nor a plain comment waiting to be turned into one.
    */
   async function ticketComments(ref: RepositoryRef, state: IssueState): Promise<{ issue: number; entry: IssueComment }[]> {
-    const tickets = new Set((await listTicketIssues(ref, state)).map((issue) => issue.number));
+    const issues = await listTicketIssues(ref, state);
+    if (issues.length === 0) {
+      return [];
+    }
+    const tickets = new Set(issues.map((issue) => issue.number));
     const readable = await commentGate(ref);
-    const comments = (await api.repositoryComments(ref)).filter((comment) => tickets.has(comment.issue) && readable(comment));
+    const comments = (await api.repositoryComments(ref, firstCreated(issues))).filter((comment) => tickets.has(comment.issue) && readable(comment));
     return comments
       .flatMap((comment) => {
         try {
@@ -767,7 +801,31 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
     }
   }
 
+  /**
+   * Writes a new question's why and options in a question-options comment of their own, under the code the question is
+   * about to take, and hands back the comments as they now stand. An entry already there for that code was left by an
+   * add that failed before its line was written: an equal one is kept, any other is outdone by the later comment, or
+   * taken away when the new question stores nothing.
+   */
+  async function storeNewOptions(ref: RepositoryRef, number: number, comments: TicketComment[], entry: QuestionOptions): Promise<TicketComment[]> {
+    const left = storedOptions(comments).get(entry.question);
+    if (entry.why === null && entry.options.length === 0) {
+      if (left === undefined) {
+        return comments;
+      }
+      await dropOptions(ref, comments, entry.question);
+      return comments.map((comment) =>
+        comment.kind === 'options' ? { ...comment, questions: comment.questions.filter((each) => each.question !== entry.question) } : comment,
+      );
+    }
+    if (left !== undefined && sameOptions(left, entry)) {
+      return comments;
+    }
+    return [...comments, parseTicketComment(await api.createComment(ref, number, formatQuestionOptions([entry])))];
+  }
+
   async function writeDecision(ref: RepositoryRef, number: number, decision: Omit<DecisionComment, 'id' | 'who' | 'when'>): Promise<DecisionComment> {
+    await checkMap(ref);
     const created = (await addComment(ref, number, decision)) as DecisionComment;
     await changeMap(ref, (map) => withSettledLine(map, number, created.gist));
     return created;
@@ -932,8 +990,11 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
     },
     async closeTicket(id) {
       const { ref, number, comments } = await readTicket(id, true);
-      await api.editIssue(ref, number, { state: 'closed', state_reason: 'completed' });
       const latest = decisionsIn(comments).at(-1);
+      if (latest !== undefined) {
+        await checkMap(ref);
+      }
+      await api.editIssue(ref, number, { state: 'closed', state_reason: 'completed' });
       if (latest !== undefined) {
         await changeMap(ref, (map) => withClosedTicket(map, number, latest.gist));
       }
@@ -1000,13 +1061,15 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
       return setAssignees(id, [], () => undefined);
     },
 
-    async addQuestion(id, text) {
+    async addQuestion(id, given) {
+      const { text, why, options } = questionPartsOf(given);
       const question = checkQuestionText(text);
       const { ref, issue, comments } = await readTicket(id, true);
-      return editBody(ref, issue, comments, (body) => {
-        const k = Math.max(0, ...body.questions.map((line) => line.k)) + 1;
-        return { ...body, questions: [...body.questions, { k, text: question }] };
-      });
+      const k = Math.max(0, ...bodyOf(issue).questions.map((line) => line.k)) + 1;
+      // Its why and options before its line: a failure between the two leaves an entry no question shows, which the
+      // next question added sets right, never a question that lost its options for good.
+      const stored = await storeNewOptions(ref, issue.number, comments, { question: questionCode(issue.number, k), why, options });
+      return editBody(ref, issue, stored, (body) => ({ ...body, questions: [...body.questions, { k, text: question }] }));
     },
     async updateQuestion(id, code, text) {
       const question = checkQuestionText(text);
@@ -1133,7 +1196,6 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
       const text = checkText(fields.text, 'text');
       const gist = oneLine(checkText(fields.gist, 'gist'));
       const { ref, number, ticket } = await readTicket(id, true);
-      await mapIssue(ref);
       return toDecision(ticket.id, await writeDecision(ref, number, { kind: 'decision', ...header, gist, text }));
     },
     async listDecisions(id) {
@@ -1148,8 +1210,12 @@ export function createIssuesStore(deps: GithubDeps): IssuesStore {
       };
       const { ref, number, comments, ticket } = await readTicket(id, true);
       const decision = find<DecisionComment>(comments, 'decision', decisionId);
+      const followsOnMap = change.gist !== undefined && change.gist !== decision.gist && decisionsIn(comments).at(-1)?.id === decision.id;
+      if (followsOnMap) {
+        await checkMap(ref);
+      }
       const updated = await rewrite(ref, decision, change);
-      if (updated.gist !== decision.gist && decisionsIn(comments).at(-1)?.id === decision.id) {
+      if (followsOnMap) {
         await changeMap(ref, (map) => withLatestGist(map, number, updated.gist));
       }
       return toDecision(ticket.id, updated);

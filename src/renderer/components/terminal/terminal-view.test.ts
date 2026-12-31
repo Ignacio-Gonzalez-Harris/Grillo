@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createXtermView, xtermOptions } from './terminal-view';
 
 /** Made-up token values, so the test proves where each option comes from. */
@@ -46,6 +46,28 @@ describe('xterm.js terminal view', () => {
     expect(drawn).not.toBeNull();
     expect(second.contains(drawn)).toBe(true);
     expect(view.cols).toBeGreaterThan(0);
+    view.dispose();
+    document.body.replaceChildren();
+  });
+
+  it("hands on the keys the member presses as input, never the terminal's own answers to the agent's questions", async () => {
+    const view = createXtermView(readToken);
+    const screen = document.createElement('div');
+    document.body.append(screen);
+    view.open(screen);
+    const data: string[] = [];
+    const input: string[] = [];
+    view.onData((text) => data.push(text));
+    view.onInput((text) => input.push(text));
+
+    // The agent asks what kind of terminal this is and where its cursor stands: xterm.js answers both by itself.
+    view.write('\x1b[c\x1b[6n');
+    await vi.waitFor(() => expect(data).toHaveLength(2));
+    const keys = screen.querySelector('textarea') as HTMLTextAreaElement;
+    keys.dispatchEvent(new KeyboardEvent('keydown', { key: '1', code: 'Digit1', keyCode: 49, bubbles: true }));
+
+    expect(data).toEqual(['\x1b[?1;2c', '\x1b[1;1R', '1']);
+    expect(input).toEqual(['1']);
     view.dispose();
     document.body.replaceChildren();
   });

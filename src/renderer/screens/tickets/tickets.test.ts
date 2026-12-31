@@ -17,6 +17,7 @@ import { StoreError } from '../../../shared/store';
 import { registerScreens, type ScreenModule, type ScreenParams } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
 import { TAGGING_COMMAND, TAGGING_TITLE } from '../map/agents';
+import { partFilter, personFilter } from '../map/standing';
 import { PICKUP_COMMAND, PICKUP_TITLE, PRD_COMMAND, PRD_WRITER_TITLE } from './agents';
 import { SORTING_READ_EVERY_MS } from './tickets-screen';
 import * as ticketsScreen from './index';
@@ -1871,6 +1872,28 @@ describe('the tickets screen: a way back for every ticket action', () => {
       expect((await store.getTicket(ticket.id)).state).toBe('open');
     });
 
+    it('a merge refused halfway is kept on this laptop: merged again after the page was left, its undo takes back every copy, and once done nothing is kept', async () => {
+      const { store, project, grillo, content, open, ticket, into } = await mergeSetup();
+      const keptMerges = () => grillo.invoke('settings:get', { key: 'unfinishedMerges', defaultValue: null });
+      const add = store.addQuestion.bind(store);
+      vi.spyOn(store, 'addQuestion').mockImplementationOnce(add).mockRejectedValueOnce(refused());
+      await mergeFromMenu(content(), INTO);
+      await vi.waitFor(() => expect(unfinishedOf(content())).not.toBeNull());
+      expect(await keptMerges()).toEqual({
+        [project]: { [String(ticket.id.number)]: { into: into.id.number, before: [`Q${into.id.number}.1`], copied: [`Q${into.id.number}.2`] } },
+      });
+
+      await open({ project, ticket: String(ticket.id.number) });
+      await mergeFromMenu(content(), INTO);
+
+      await vi.waitFor(() => expect(heading(content())).toEqual([TICKET, `Merged into ${INTO}`]));
+      expect(await questionsOn(store, into.id)).toEqual(['Sample question D.', 'Sample question A.', 'Sample question C.']);
+      expect(await keptMerges()).toEqual({});
+      await click(stripOf(content()) as HTMLElement, 'Undo the merge');
+      await vi.waitFor(() => expect(heading(content())).toEqual([TICKET, 'With you']));
+      expect(await questionsOn(store, into.id)).toEqual(['Sample question D.']);
+    });
+
     it('an unfinished merge survives an answer removed in between: its note and the greyed menu item stay, and finished, its undo restores the chosen ticket', async () => {
       const { store, content, ticket, into } = await mergeSetup();
       const add = store.addQuestion.bind(store);
@@ -2395,7 +2418,55 @@ describe('the tickets screen: sorting the tickets by subject', () => {
     expect(text(document.querySelector('.agent-chip.active'))).toContain('Sorting tickets by subject');
   });
 
-  it('a list read slower than the five-second rhythm still lands: the count rises, and the result shows once the agent ends', async () => {
+  it('reads the list once every thirty seconds while the sorting agent works, and once more after the run ends', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { store, project, ptys, content, open } = await app();
+    await threeUnsorted(store, project);
+    await open();
+    await click(content(), 'Sort tickets by subject');
+    const reads = vi.spyOn(store, 'listTickets');
+    const after = async (ms: number) => {
+      await vi.advanceTimersByTimeAsync(ms);
+      await settle();
+      return reads.mock.calls.length;
+    };
+
+    expect(await after(29_999)).toBe(0);
+    expect(await after(1)).toBe(1);
+    expect(await after(90_000)).toBe(4);
+
+    vi.useFakeTimers();
+    await agentGoesQuiet(ptys[0]);
+    expect(reads).toHaveBeenCalledTimes(5);
+    expect(banners(content())[0]).toContain('0 of 3 tickets are sorted by subject; 3 are not sorted yet.');
+  });
+
+  it.each([
+    ['a ticket’s “Take for later”', 'Take for later'],
+    ['a ticket’s “Send to someone…”', 'Send to someone…'],
+    ['the sorting banner’s “Watch it work”', 'Watch it work'],
+  ])('keeps the focus on %s while the list is read again during a sorting', async (_where, label) => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { store, project, content, open } = await app();
+    const [first] = await threeUnsorted(store, project);
+    await open({ project, ticket: String(first.id.number) });
+    await click(content(), 'Sort tickets by subject');
+    const pressed = buttonNamed(content(), label) as HTMLButtonElement;
+    pressed.focus();
+    const key = pressed.getAttribute('data-place');
+
+    await store.updateTicket(first.id, { domains: ['product'] });
+    await vi.advanceTimersByTimeAsync(SORTING_READ_EVERY_MS);
+    await settle();
+
+    expect(tagsOf(content()).map((tag) => tag.split(':')[1])).toEqual(['product']);
+    expect(buttonNamed(content(), label)).not.toBe(pressed);
+    expect(document.activeElement).toBe(buttonNamed(content(), label));
+    expect(document.activeElement?.getAttribute('data-place')).toBe(key);
+    expect(key).toContain(label === 'Watch it work' ? 'page' : String(first.id.number));
+  });
+
+  it('a list read slower than the timer’s rhythm still lands: the count rises, and the result shows once the agent ends', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const { store, project, ptys, content, open } = await app();
     const [product, anyone, developer] = await threeUnsorted(store, project);
@@ -2646,7 +2717,11 @@ describe('the tickets screen: when the tickets were last sorted, and sorting aga
   const titleButtons = (content: HTMLElement) => texts(content.querySelectorAll('.page-title button'));
   const alerts = (content: HTMLElement) => content.querySelectorAll('[role="alert"]');
   /** Sorted before Ben (who has subjects) was in the members file. */
-  const BEFORE_BEN = { sortedAt: '2026-10-20T11:00:00.000Z', sortedBy: 'ada-example', members: ['ada-example'] };
+  /**
+   * At NOW, when Ada made the project and joined: the made-up store's clock stands still, and it reads no sorting later
+   * than its now. Ada joined no later than the sorting, so only Ben is new.
+   */
+  const BEFORE_BEN = { sortedAt: NOW.toISOString(), sortedBy: 'ada-example', members: ['ada-example'] };
   const SORT_AGAIN = '1 person joined since the tickets were last sorted. Sort again so they see their own questions first. Subjects that someone set by hand are kept.';
   /** The line as this laptop words the day: "on 20 Oct", with the year only when it is another one. */
   const lastSorted = (at: string, by: string) => `${PURPOSE} Last sorted by subject on ${shortDate(at)}, by ${by}.`;
@@ -2676,7 +2751,7 @@ describe('the tickets screen: when the tickets were last sorted, and sorting aga
     expect(sub(content())).toBe(`${PURPOSE} Sorting by subject is running.`);
 
     // The agent records its round, then goes quiet.
-    const again = { sortedAt: '2026-10-22T09:59:00.000Z', sortedBy: 'ben-example', members: ['ada-example', 'ben-example'] };
+    const again = { sortedAt: NOW.toISOString(), sortedBy: 'ben-example', members: ['ada-example', 'ben-example'] };
     store.writeSortingFile(project, JSON.stringify(again));
     vi.useFakeTimers();
     await agentGoesQuiet(ptys[0]);
@@ -3052,6 +3127,30 @@ describe('the tickets screen: one action row per ticket', () => {
     expect(starts.map(({ firstMessage }) => firstMessage)).toEqual([`/grillo-answer ${tickets.mine.id.number}`, `/grillo-answer ${tickets.anyone.id.number}`]);
   });
 
+  it('opens no answering page over the page the member went to before "Answer in a form" went through', async () => {
+    const { store, project, grillo, content, open, ownTimeOpens, mapOpens } = await app();
+    const tickets = await ownList(store, project);
+    await open({ project, ticket: String(tickets.mine.id.number) });
+    const invoke = grillo.invoke;
+    let kept: (() => void) | undefined;
+    // Keeping the way on this laptop waits, as a slow disk does.
+    grillo.invoke = (async (channel: string, payload: unknown) => {
+      if (channel === 'settings:set' && (payload as { key: string }).key === 'answerWay') await new Promise<void>((done) => (kept = done));
+      return (invoke as (c: string, p: unknown) => Promise<unknown>)(channel, payload);
+    }) as GrilloApi['invoke'];
+
+    await chooseWay(content(), 'Answer in a form');
+    shell?.navigate('map', { project });
+    await settle();
+    kept?.();
+    await settle();
+
+    expect(kept).toBeDefined();
+    expect(await keptWay(grillo)).toBe('form');
+    expect(ownTimeOpens).toEqual([]);
+    expect(mapOpens).toEqual([{ project }]);
+  });
+
   it('a ticket my own interview agent answers reads "With your agent", says when it waits for me, and opens the interview', async () => {
     const { store, project, grillo, ptys, starts, content, open } = await app();
     const tickets = await ownList(store, project);
@@ -3406,6 +3505,47 @@ describe('the tickets screen: filtering the list', () => {
     expect(showing(content())).toBe(line);
     expect(groupHeadings(content())).toEqual(headings);
     expect(groupsOf(content()).every((group) => group.open)).toBe(true);
+  });
+
+  it('opened with "open" and nothing else it shows only the open tickets, the line says so, and "Clear filters" shows every ticket again', async () => {
+    const { content } = await sampleApp({ open: '1' });
+
+    expect(groupHeadings(content())).toEqual(ALL_GROUPS.slice(0, 5));
+    expect(showing(content())).toBe('Showing 18 of 30 tickets, open ones only');
+
+    await click(listCard(content()), 'Clear filters');
+    expect(groupHeadings(content())).toEqual(ALL_GROUPS);
+  });
+
+  it.each<[string, () => Record<string, string>, Record<string, string>, string[], string]>([
+    [
+      'the “free” link opens the open tickets nobody has, with no settled one',
+      () => partFilter('free', { total: 0, parts: { settled: [], with: [], free: [], waiting: [] } }, ME),
+      { who: 'nobody', open: '1' },
+      [
+        'Free, fits your subjects (3): Sample ticket 4, Sample ticket 5, Sample ticket 6',
+        'Free, other subjects (3): Sample ticket 13, Sample ticket 14, Sample ticket 15',
+        'Waiting on another ticket (3): Sample ticket 16, Sample ticket 17, Sample ticket 18',
+      ],
+      'Showing 9 of 30 tickets, open ones only',
+    ],
+    [
+      'a person’s link opens only the open tickets that person has',
+      () => personFilter(CARLA.login, ME),
+      { who: CARLA.login, open: '1' },
+      ['With other people (2): Sample ticket 7, Sample ticket 8'],
+      'Showing 2 of 30 tickets, open ones only',
+    ],
+  ])('on the Map, %s', async (_link, linkParams, expected, shown, line) => {
+    // Carla had ticket 19 when it was settled, so she is still its holder; the other settled tickets have nobody.
+    const carlaSettled = (list: Ticket[]) => list.map((ticket) => (ticket.id.number === 19 ? { ...ticket, assignee: CARLA.login } : ticket));
+    const params = linkParams();
+    expect(params).toEqual(expected);
+
+    const { content } = await sampleApp(params, carlaSettled);
+
+    expect(groups(content())).toEqual(shown);
+    expect(showing(content())).toBe(line);
   });
 
   it('opened with "settled" it shows every ticket with Settled unfolded, and no filter on', async () => {

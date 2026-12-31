@@ -27,6 +27,11 @@ const request: StartChatAgentRequest = {
   firstMessage: 'Start grilling the Login flow ticket',
 };
 
+/** The map-done command the skills teach: a change only when Grillo knows the id it started the agent with. */
+const FINISHED_COMMAND =
+  'case "$GRILLO_AGENT_ID" in \'\'|*[!A-Za-z0-9_-]*) ;; *) (cd .git && mkdir -p "grillo-agents/$GRILLO_AGENT_ID" && ' +
+  ': > "grillo-agents/$GRILLO_AGENT_ID/finished") ;; esac';
+
 function setup(overrides: Partial<ChatDriverDeps> = {}) {
   const processes: FakeChatProcess[] = [];
   const steps: string[] = [];
@@ -326,6 +331,8 @@ describe('chat driver: questions and permissions', () => {
       recorded.commandRequest('p-change', 'gh issue comment 1 --body-file x'),
       recorded.commandRequest('p-run', 'grep -ril insurance .'),
       recorded.commandRequest('p-chained', 'gh issue view 7 && gh issue comment 1 --body-file x'),
+      recorded.commandRequest('p-separated', 'gh issue view 7; gh issue comment 1 --body-file x'),
+      recorded.commandRequest('p-finished', FINISHED_COMMAND),
       recorded.permissionRequest.replace(PERMISSION_REQUEST_ID, 'p-outside').replace(request.folder, '/home/made-up/elsewhere'),
       recorded.permissionRequest.replace(PERMISSION_REQUEST_ID, 'p-unknown').replace(/Write/g, 'MadeUpTool'),
     );
@@ -335,7 +342,9 @@ describe('chat driver: questions and permissions', () => {
       ['p-read', 'reads', 'Read ticket 7'],
       ['p-change', 'changes', 'Change something in this project.'],
       ['p-run', 'runs', 'Run something on your laptop that is not on the list of steps Grillo knows.'],
-      ['p-chained', 'runs', 'Run something on your laptop that is not on the list of steps Grillo knows.'],
+      ['p-chained', 'changes', 'Change something in this project.'],
+      ['p-separated', 'runs', 'Run something on your laptop that is not on the list of steps Grillo knows.'],
+      ['p-finished', 'changes', 'Change something in this project.'],
       ['p-outside', 'runs', 'colour.txt'],
       ['p-unknown', 'runs', 'colour.txt'],
     ]);

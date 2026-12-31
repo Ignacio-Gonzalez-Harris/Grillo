@@ -272,13 +272,23 @@ describe('in-memory store: places, waiting saves and people', () => {
     const store = createMemoryStore({ settings, seed: { people: [{ ...BEN, organisation: 'example-org' }, outsider, ...crowd] } });
     const writes = vi.spyOn(settings, 'set');
 
-    expect(await store.findPeople('example-org', 'BEN')).toEqual([BEN]);
-    expect(await store.findPeople('example-org', 'n-exam')).toEqual([BEN]);
-    expect(await store.findPeople('example-org', 'b')).toEqual([]);
-    expect(await store.findPeople('other-org', 'ben')).toEqual([]);
-    expect(await store.findPeople('example-org', 'member')).toHaveLength(10);
+    expect(await store.findPeople('example-org', 'BEN')).toEqual({ people: [BEN], searchedAll: true });
+    expect(await store.findPeople('example-org', 'n-exam')).toEqual({ people: [BEN], searchedAll: true });
+    expect(await store.findPeople('example-org', 'b')).toEqual({ people: [], searchedAll: true });
+    expect(await store.findPeople('other-org', 'ben')).toEqual({ people: [], searchedAll: true });
+    expect((await store.findPeople('example-org', 'member')).people).toHaveLength(10);
     expect(await refusal(store.findPeople('example-org', 42 as unknown as string))).toBe('invalid');
     expect(writes).not.toHaveBeenCalled();
+  });
+
+  it('looks through the first 500 made-up people of an organisation only, as GitHub does, and says when it stopped there', async () => {
+    const crowd = Array.from({ length: 600 }, (_, index) => ({ login: `member-${index}-example`, name: `Member ${index}`, organisation: 'example-org' }));
+    const store = createMemoryStore({ seed: { people: crowd } });
+    const small = createMemoryStore({ seed: { people: crowd.slice(0, 500) } });
+
+    expect(await store.findPeople('example-org', 'member-550')).toEqual({ people: [], searchedAll: false });
+    expect(await store.findPeople('example-org', 'member-499-')).toEqual({ people: [{ login: 'member-499-example', name: 'Member 499' }], searchedAll: false });
+    expect(await small.findPeople('example-org', 'member-499-')).toEqual({ people: [{ login: 'member-499-example', name: 'Member 499' }], searchedAll: true });
   });
 
   it('tells a known account from an unknown one for several typed names, the signed-in member and people outside every organisation included', async () => {
@@ -874,6 +884,22 @@ describe('in-memory store: map bookkeeping', () => {
     expect(await store.getMap(PROJECT)).toMatchObject({ settled: [], outOfScope: ['Login flow: beyond this PRD (#2)'] });
   });
 
+  it.each([
+    ['(#2) at the end', 'Login flow: beyond this PRD (#2)', true],
+    ['#2 as its first word', '#2 is beyond this PRD', true],
+    ['a mention of the decision on it', 'Mobile app: ruled out by the decision on #2', false],
+  ])('reads an out-of-scope line with %s as closing ticket 2 or as a mention only, and reopening keeps a mention', async (_case, line, closes) => {
+    const { store, ticket } = await projectWithTicket();
+    await store.updateMap(PROJECT, { outOfScope: [line] });
+    await decide(store, ticket, 'GitHub only');
+
+    await store.closeTicket(ticket);
+    expect(await store.getMap(PROJECT)).toMatchObject({ settled: closes ? [] : [{ ticket: 2, gist: 'GitHub only' }], outOfScope: [line] });
+
+    await store.reopenTicket(ticket);
+    expect(await store.getMap(PROJECT)).toMatchObject({ settled: [], outOfScope: closes ? [] : [line] });
+  });
+
   it('takes a reopened ticket off Out of scope too, so a decision on it settles it again', async () => {
     const { store, ticket } = await projectWithTicket();
     await store.updateMap(PROJECT, { outOfScope: ['Mobile app', 'Login flow: beyond this PRD (#2)'] });
@@ -1025,11 +1051,13 @@ describe('in-memory store: question options', () => {
     ['an empty option', { text: 'Which provider?', options: ['GitHub', ' \n '] }],
     ['options that are not a list of text', { text: 'Which provider?', options: 'GitHub' as unknown as string[] }],
     ['a why that is not text', { text: 'Which provider?', why: 42 as unknown as string }],
-  ])('refuses a new question with %s and keeps no ticket', async (_case, question) => {
-    const { store } = await ticketWithOptions();
+  ])('refuses a new question with %s and keeps no ticket, nor the question added to a ticket', async (_case, question) => {
+    const { store, ticket } = await ticketWithOptions();
 
     expect(await refusal(store.createTicket(PROJECT, newTicket({ title: 'Hosting', questions: [question] })))).toBe('invalid');
     expect(await store.listTickets(PROJECT)).toHaveLength(1);
+    expect(await refusal(store.addQuestion(ticket, question))).toBe('invalid');
+    expect((await store.getTicket(ticket)).questions).toEqual(STORED);
   });
 });
 

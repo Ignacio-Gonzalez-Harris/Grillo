@@ -25,6 +25,8 @@ export interface IssueData {
   /** How many comments the issue has: none means no comment call is needed. */
   comments: number;
   pullRequest: boolean;
+  /** When it was created, exactly as GitHub wrote it; null when GitHub gives no moment. */
+  createdAt: IsoDateTime | null;
   /** When it was closed, exactly as GitHub wrote it; null while it is open, and when GitHub gives no moment. */
   closedAt: IsoDateTime | null;
   /** Who closed it; null while it is open, and when GitHub names nobody. */
@@ -64,8 +66,8 @@ const HISTORY_TIMELINE_PAGES = 10;
 const MEMBERS_FILE = '.grillo/members.json';
 /** GitHub's name for an account that no longer exists. */
 const GHOST = 'ghost';
-/** What GitHub puts after the name of a GitHub App's own account. */
-const APP_SUFFIX = '[bot]';
+/** What GitHub puts after the name of a GitHub App's own account; the agents' comment commands match it too. */
+export const APP_SUFFIX = '[bot]';
 const HTTP_STATUS = /\(HTTP (\d{3})\)/;
 const NOT_FOUND = 404;
 const GONE = 410;
@@ -197,6 +199,7 @@ export function parseIssue(value: unknown): IssueData {
     assignees: unique(list(issue.assignees, 'assignees').map((entry) => login(object(entry, 'an assignee').login, 'an assignee'))),
     comments,
     pullRequest: issue.pull_request !== undefined && issue.pull_request !== null,
+    createdAt: momentOrNull(issue.created_at),
     closedAt: closed ? momentOrNull(issue.closed_at) : null,
     closedBy: closed ? accountOrNull(issue.closed_by) : null,
   };
@@ -433,11 +436,12 @@ export function createIssuesApi(gh: Gh) {
 
     /**
      * Every comment on every issue and pull request of the repository, oldest first: one listing instead of one per
-     * issue, read to its last page however long. A page GitHub fails to give refuses the whole listing: no part of it
-     * is ever handed back as if it were all.
+     * issue, read to its last page however long. With `since`, only the comments last changed since that moment, as
+     * GitHub filters them. A page GitHub fails to give refuses the whole listing: no part of it is ever handed back as if it were all.
      */
-    repositoryComments(ref: RepositoryRef): Promise<RepositoryComment[]> {
-      return refusing(paged(`${repoPath(ref)}/issues/comments`, parseRepositoryComments), `No repository ${projectIdOf(ref)}`);
+    repositoryComments(ref: RepositoryRef, since?: IsoDateTime): Promise<RepositoryComment[]> {
+      const query = since === undefined ? '' : `?since=${encodeURIComponent(since)}`;
+      return refusing(paged(`${repoPath(ref)}/issues/comments${query}`, parseRepositoryComments), `No repository ${projectIdOf(ref)}`);
     },
 
     createComment(ref: RepositoryRef, number: number, body: string): Promise<RawComment> {

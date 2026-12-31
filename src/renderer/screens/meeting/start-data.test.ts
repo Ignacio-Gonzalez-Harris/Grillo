@@ -60,6 +60,45 @@ describe('the rows of Earlier meetings', () => {
       { title: 'Meeting 1 · 21 Oct 2026', people: 'Ada Example' },
     ]);
   });
+
+  it('leaves out a meeting ended with nothing recorded and nothing answered, as leaving the get-ready steps stores it, and numbers the rest without it (issue #492)', () => {
+    const empty = { endedAt: '2026-10-21T09:01:00.000Z', recordedSeconds: 0, answered: [], skipped: [], finished: [], leftOpen: [] };
+    const held = (id: string, end: Record<string, unknown> | undefined) => ({ ...meeting(id, `${id.slice(0, 10)}T09:00:00.000Z`, ['ada-example']), ...(end === undefined ? {} : { end }) });
+    const stored = [
+      held('2026-10-20-090000', empty),
+      held('2026-10-21-090000', { ...empty, recordedSeconds: 1 }),
+      held('2026-10-22-090000', empty),
+      held('2026-10-23-090000', { ...empty, answered: ['Q1.1'] }),
+      held('2026-10-24-090000', { ...empty, skipped: ['Q1.2'] }),
+      held('2026-10-25-090000', { ...empty, finished: [1] }),
+      held('2026-10-26-090000', { ...empty, leftOpen: [2] }),
+      // No end the page can read, or none at all: never taken for an empty one.
+      held('2026-10-27-090000', { ...empty, recordedSeconds: -1 }),
+      held('2026-10-28-090000', undefined),
+      held('2026-10-29-090000', empty),
+    ];
+
+    const kept = checkedMeetings(stored, PROJECT);
+
+    expect(kept.map(({ id }) => id)).toEqual([
+      '2026-10-21-090000',
+      '2026-10-23-090000',
+      '2026-10-24-090000',
+      '2026-10-25-090000',
+      '2026-10-26-090000',
+      '2026-10-27-090000',
+      '2026-10-28-090000',
+    ]);
+    expect(meetingRows(kept, [member('ada-example', 'Ada Example')], null).map(({ title }) => title)).toEqual([
+      'Meeting 7 · 28 Oct 2026',
+      'Meeting 6 · 27 Oct 2026',
+      'Meeting 5 · 26 Oct 2026',
+      'Meeting 4 · 25 Oct 2026',
+      'Meeting 3 · 24 Oct 2026',
+      'Meeting 2 · 23 Oct 2026',
+      'Meeting 1 · 21 Oct 2026',
+    ]);
+  });
 });
 
 describe('why a meeting cannot start', () => {

@@ -40,6 +40,7 @@ import { PAUSED_REASON, RECORD_ANSWER, TYPE_ANSWER, WRITING_REASON } from '../me
 import { createSessionClient } from '../../../shared/session-ipc';
 import { SLICE_SECONDS } from '../../../shared/audio';
 import { BACK_TO_HEARD, HEARD_SO_FAR, notCorrected, notRecorded } from './heard-area';
+import { leadMessages } from '../agent-tab/message-leads';
 import { registerTabPanels } from '../agent-tab/tab-panels';
 import { terminalPanel } from '../agent-tab/terminal-panel';
 import { placeChatCard } from './chat-cards';
@@ -145,12 +146,16 @@ async function app(choice: AgentRuntimeChoice = 'chat') {
   const store = createMemoryStore({ now: () => new Date() });
   await store.createProject({ newRepository: { organisation: 'example-org', name: 'chat-view-demo' } });
   const bus = createSliceBus();
+  // Each agent's outcomes file in the session, as the test writes it for the agent: made-up lines only.
+  const outcomesWritten = new Map<string, string>();
   const host = createSessionHost({
     store,
     slices: bus,
     transcriber: { transcribe: async (pcm) => `Words ${pcm[0]}.` },
     agents: runtime,
     held: (agentId, text, sent) => ipc.send('session:held', { agentId, text, sent }),
+    holds: async () => [],
+    outcomes: async (_folder, _sessionId, agentId) => outcomesWritten.get(agentId),
   });
   registerSessionChannels(ipc, host);
 
@@ -225,6 +230,16 @@ async function app(choice: AgentRuntimeChoice = 'chat') {
       };
     },
     githubCheck,
+    /**
+     * The agent says what happened to its last answer, as the skill's command writes it to its outcomes file; the
+     * window reads it as the Meeting page's agent panel does.
+     */
+    async saysOutcome(agentId: string, line: string) {
+      outcomesWritten.set(agentId, `${outcomesWritten.get(agentId) ?? ''}${line}\n`);
+      const readAt = new Date().toISOString();
+      meeting.setReport(agentId, { readAt, outcome: await createSessionClient(grillo).lastOutcome(agentId) });
+      await flush();
+    },
     formsOpened,
     answering,
     grillo,
@@ -377,6 +392,29 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(reply.querySelector('.badge')).toBeNull();
     expect(mine.querySelector('.badge')).toBeNull();
     expect(mine.querySelector('.chat-text')?.textContent).toBe('A sample remark');
+  });
+
+  it("shows none of Grillo's relay replies in a support agent's chat as the member's, and the member's own message still as 'You'", async () => {
+    const view = await app();
+    const { id, process } = await view.startAgent('support', 'Support');
+
+    for (const reply of ['relayed: Interview · Sample ticket 3', 'not sent: the member chose not to', "not relayed: No open agent tab is named 'Sample'"]) {
+      await view.grillo.invoke('agents:send', { id, text: reply });
+    }
+    process.emit(recorded.assistantText('Noted.'));
+    view.box().value = 'relayed: a sample question of my own\nwith a second line';
+    view.box().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    await flush();
+
+    expect(view.messagesTo(process).slice(0, 3)).toEqual([
+      'relayed: Interview · Sample ticket 3',
+      'not sent: the member chose not to',
+      "not relayed: No open agent tab is named 'Sample'",
+    ]);
+    expect(view.bubbles()).toEqual([
+      { me: false, text: expect.stringContaining('Noted.') },
+      { me: true, text: expect.stringContaining('relayed: a sample question of my own') },
+    ]);
   });
 
   it.each([
@@ -564,6 +602,54 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
       questions: [...QUESTION_INPUT.questions, second],
       answers: { 'Which colour?': 'Red', 'Which sample size?': 'Small, Large' },
     });
+  });
+
+  const SAMPLE_DAYS = {
+    question: 'Which sample days?',
+    header: 'Days',
+    options: [
+      { label: 'Monday', description: 'A made-up first day.' },
+      { label: 'Friday', description: 'A made-up last day.' },
+    ],
+  };
+  it.each([
+    ['two questions', { questions: [...QUESTION_INPUT.questions, { ...SAMPLE_DAYS, multiSelect: false }] }, { 'Which colour?': 'Red', 'Which sample days?': 'Only on weekdays' }],
+    ['one several-pick question', { questions: [{ ...SAMPLE_DAYS, multiSelect: true }] }, { 'Which sample days?': 'Only on weekdays' }],
+  ])('ends every question of a prompt of %s with "Something else", whose own field is sent as that question\'s answer', async (_prompt, input, answers) => {
+    // Under the real stylesheets, so a field the view hides is hidden on screen too.
+    for (const sheet of [GLASS_CSS, CHAT_VIEW_CSS]) {
+      const style = document.createElement('style');
+      style.textContent = readFileSync(sheet, 'utf8');
+      document.head.append(style);
+    }
+    const view = await app();
+    const { process } = await view.startAgent('research', 'Sample topic');
+    process.emit(questionLine(OTHER_QUESTION_ID, input));
+    await flush();
+    const groups = [...view.chat().querySelectorAll<HTMLElement>('.msgs .options')];
+    const optionIn = (group: HTMLElement, name: string) =>
+      [...group.querySelectorAll<HTMLButtonElement>('button')].find((button) => withoutNumber(button.textContent ?? '').startsWith(name)) as HTMLButtonElement;
+    const ownFields = () => [...view.chat().querySelectorAll<HTMLElement>('.msgs .own-answer')].filter((field) => getComputedStyle(field).display !== 'none');
+
+    const lastOptions = groups.map((group) => withoutNumber([...group.querySelectorAll('button')].at(-1)?.textContent ?? ''));
+    const fieldsBefore = ownFields().length;
+    if (groups.length > 1) optionIn(groups[0], 'Red').click();
+    optionIn(groups.at(-1) as HTMLElement, 'Something else').click();
+    const field = ownFields()[0]?.querySelector('input') as HTMLInputElement;
+    const focused = document.activeElement === field;
+    const offWhileEmpty = view.buttonNamed('Send answers').disabled;
+    field.value = 'Only on weekdays';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    view.buttonNamed('Send answers').click();
+    await flush();
+
+    expect(lastOptions.every((label) => label.startsWith('Something else'))).toBe(true);
+    expect(lastOptions).toHaveLength(input.questions.length);
+    expect({ fieldsBefore, fieldsAfterPick: ownFields().length, focused, offWhileEmpty }).toEqual({ fieldsBefore: 0, fieldsAfterPick: 1, focused: true, offWhileEmpty: true });
+    const responses = view.writtenAfterStart(process).filter((event) => (event as { type: string }).type === 'control_response');
+    expect(responses).toHaveLength(1);
+    expect((responses[0] as { response: { response: { updatedInput: unknown } } }).response.response.updatedInput).toEqual({ ...input, answers });
+    expect(field.disabled).toBe(true);
   });
 
   it.each([
@@ -1189,6 +1275,43 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(view.messagesTo(process).at(-1)).toBe('Words 0.\nWords 1.\nrecord:');
   });
 
+  it("sends what a research agent heard in front of the member's next message, as one chat message, and holds nothing after", async () => {
+    const view = await app();
+    const { id, process } = await view.startAgent('research', 'Sample opening hours');
+    await hearMeeting(view, id);
+    await view.hear(0);
+    await view.hear(1);
+    endTurn(process);
+
+    view.buttonNamed(TYPE_ANSWER).click();
+    view.box().value = 'Sample question about the opening hours?';
+    view.sendButton().click();
+    await flush();
+
+    expect(view.messagesTo(process)).toEqual(['Heard in the meeting:\nWords 0.\nWords 1.\n\nSample question about the opening hours?']);
+    expect(await view.session.heardForQuestion(id)).toEqual([]);
+  });
+
+  it("puts a line due for the agent in front of the member's next message only, as one chat message", async () => {
+    let due = true;
+    const stop = leadMessages('support', () => (due ? ((due = false), { line: 'Opened from page "Sample page"', settle: () => undefined }) : undefined));
+    try {
+      const view = await app();
+      const { process } = await view.startAgent('support', 'Support');
+
+      for (const words of ['Sample question?', 'Sample second question?']) {
+        view.box().value = words;
+        view.sendButton().click();
+        await flush();
+        endTurn(process);
+      }
+
+      expect(view.messagesTo(process)).toEqual(['Opened from page "Sample page"\nSample question?', 'Sample second question?']);
+    } finally {
+      stop();
+    }
+  });
+
   it('gives the keyboard to "Or type the answer" when "Back to what was heard" finds nothing heard yet', async () => {
     const view = await app();
     const { id } = await view.startAgent('grilling', 'Sample ticket 3');
@@ -1312,6 +1435,27 @@ describe('chat view: the body of every chat agent tab (prototype screen-chat-vie
     expect(refused).toEqual({ said: notRecorded('Sample refusal'), writing: null, lines: ['Words 0.'], off: false });
     expect(view.messagesTo(process)).toEqual(['Words 0.\nrecord:']);
     expect(view.heardArea()?.querySelector<HTMLElement>('[role="alert"]')?.hidden).toBe(true);
+  });
+
+  it.each(['before', 'after'])('shows every line "Record this answer" sends once the agent said, %s a new line, that the last answer was not recorded', async (when) => {
+    const view = await app();
+    const { id, process } = await view.startAgent('grilling', 'Sample ticket 3');
+    view.meeting.agents.remember(id, PROJECT);
+    await hearMeeting(view, id);
+    for (const index of [0, 1, 2]) await view.hear(index);
+    view.recordButton().click();
+    await flush();
+    const notRecordedSaid = () => view.saysOutcome(id, 'not recorded: The made-up talk gives two answers.');
+    if (when === 'before') await notRecordedSaid();
+    await view.hear(3);
+    if (when === 'after') await notRecordedSaid();
+
+    const shown = view.heardLines().map(({ words }) => words);
+    view.recordButton().click();
+    await flush();
+
+    expect(shown).toEqual(['Words 0.', 'Words 1.', 'Words 2.', 'Words 3.']);
+    expect(view.messagesTo(process)).toEqual(['Words 0.\nWords 1.\nWords 2.\nrecord:', 'Words 0.\nWords 1.\nWords 2.\nWords 3.\nrecord:']);
   });
 
   it('records nothing while a correction is refused, and keeps what the member typed in its line', async () => {
@@ -1934,6 +2078,26 @@ describe('chat view: when an agent cannot go on, the chat says why and offers on
     expect((view.chat().querySelector('.reason') as HTMLElement).hidden).toBe(true);
     // The pressed button went with its card: the box takes the focus, so the keyboard is not left nowhere.
     expect(document.activeElement).toBe(view.box());
+  });
+
+  it.each(['chat', 'terminal'] as const)("says a refused 'Start it again' on the %s agent's card by its reason alone, without Electron's words in front", async (runtime) => {
+    const view = await app(runtime);
+    await view.startAgent('generic', 'Sample customer email', 'Sample start');
+    if (runtime === 'chat') (view.processes.at(-1) as FakeChatProcess).exit(1);
+    else view.ptys.at(-1)?.exit(1);
+    await flush();
+    const invoke = view.grillo.invoke;
+    view.grillo.invoke = (async (channel: string, payload: unknown) => {
+      if (channel === 'agents:restart') throw new Error("Error invoking remote method 'agents:restart': Error: The agent 'x' is not running");
+      return (invoke as (channel: string, payload: unknown) => Promise<unknown>)(channel, payload);
+    }) as typeof invoke;
+
+    const again = [...view.content().querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === START_AGAIN) as HTMLButtonElement;
+    again.click();
+    await flush();
+
+    expect(view.content().textContent).toContain("The agent 'x' is not running");
+    expect(view.content().textContent).not.toContain('Error invoking remote method');
   });
 
   it('takes the buttons off a question and a permission still waiting when the agent stops, and says why', async () => {

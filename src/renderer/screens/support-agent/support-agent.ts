@@ -6,7 +6,8 @@
  * (`support-page.ts`) shows that line, a greeting and four questions to start with.
  *
  * A support agent that runs in the member's project is opened instead, and a second one is never started there, however
- * often Help asks; its page then leads back to where the member came from this time. Another project's support agent
+ * often Help asks; its page then shows where the member came from this time and leads back there, and the agent is told
+ * that place in front of the member's next message, once per change of place (issue #494). Another project's support agent
  * is left as it is. One that stopped or could not start counts as not running: it is taken off the list and a fresh one
  * is started, which knows where the member is now. If the start fails, this page shows the agent page's error card with one button: "Open
  * Settings" when the laptop check says Claude is signed out, "Start it again" otherwise. The title row keeps the two
@@ -14,6 +15,7 @@
  */
 import './support-agent.css';
 import type { Store } from '../../../main/store/store';
+import type { ProjectId } from '../../../main/store/types';
 import { isRunning, type AgentId, type AgentInfo } from '../../../shared/agents';
 import type { GrilloApi } from '../../../shared/ipc';
 import { projectOfFolder } from '../../app/agents-row';
@@ -49,7 +51,8 @@ export interface SupportAgentDeps {
   shell: Pick<ShellContext, 'navigate' | 'hasScreen' | 'back' | 'setPageTitle' | 'openHelp'>;
 }
 
-type Opened = { agentId: AgentId } | { noProject: true };
+/** The agent opened, with the project it serves when the member is in one. */
+type Opened = { agentId: AgentId; project: ProjectId | null } | { noProject: true };
 
 /** The opening in flight, shared by every press, so pressing "Ask a question" twice never starts two agents. */
 let opening: Promise<Opened> | undefined;
@@ -77,10 +80,14 @@ async function listedSupportAgents(grillo: GrilloApi): Promise<ListedSupportAgen
     .map((agent) => ({ id: agent.id, running: isRunning(agent), folder: agent.folder }));
 }
 
-/** Adds the ticket's title and whether the project is closed to the agent's place, once the store says them. */
-function learnFacts(store: Store, project: string, agentId: AgentId, place: SupportPlace): void {
+/**
+ * Adds the title of the ticket the agent's place names and whether the project is closed, once the store says them;
+ * the ticket is the one named when the store answers, so an answer that comes after the member moved names the new one.
+ */
+function learnFacts(store: Store, project: ProjectId, agentId: AgentId): void {
   void readHelpProjectFacts(store, project, (facts) => {
-    const title = place.ticket === null ? undefined : facts.titles.get(place.ticket);
+    const ticket = supportPlaces.get(agentId)?.ticket ?? null;
+    const title = ticket === null ? undefined : facts.titles.get(ticket);
     supportPlaces.learn(agentId, { ticketTitle: title ?? null, closed: facts.closed });
   });
 }
@@ -117,13 +124,13 @@ export function mountSupportAgent(container: HTMLElement, params: ScreenParams, 
     const project = await projectToShow(store, params);
     if (project === null) {
       const running = listed.find((agent) => agent.running);
-      return running ? { agentId: running.id } : { noProject: true };
+      return running ? { agentId: running.id, project: null } : { noProject: true };
     }
     // Told from the agent's own folder, never by asking the store: opening the folder fetches from GitHub and refuses
     // local changes, which must not stop a support agent that already runs.
     const ofThisProject = listed.filter((agent) => agent.folder !== undefined && projectOfFolder(agent.folder) === project);
     const running = ofThisProject.find((agent) => agent.running);
-    if (running) return { agentId: running.id };
+    if (running) return { agentId: running.id, project };
     for (const { id } of ofThisProject) {
       await grillo.invoke('agents:stop', { id });
       supportPlaces.forget(id);
@@ -131,8 +138,8 @@ export function mountSupportAgent(container: HTMLElement, params: ScreenParams, 
     const folder = await projectFolder(store, project);
     const agentId = await grillo.invoke('agents:start', { kind: 'support', folder, firstMessage, title: SUPPORT_TITLE });
     supportPlaces.set(agentId, place);
-    learnFacts(store, project, agentId, place);
-    return { agentId };
+    learnFacts(store, project, agentId);
+    return { agentId, project };
   }
 
   function openSettings(): void {
@@ -166,7 +173,8 @@ export function mountSupportAgent(container: HTMLElement, params: ScreenParams, 
         show(note(NO_PROJECT, 'warn'));
         return;
       }
-      supportPlaces.leadBack(opened.agentId, place.back);
+      // A reused agent shows where the member is this time, leads back there, and is told it with their next message.
+      if (supportPlaces.moveTo(opened.agentId, place) && opened.project !== null) learnFacts(store, opened.project, opened.agentId);
       shell.navigate(AGENT_SCREEN, { agentId: opened.agentId });
     } catch (error) {
       if (!disposed) await failed(error);

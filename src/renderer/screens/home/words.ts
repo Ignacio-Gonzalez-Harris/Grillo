@@ -459,7 +459,10 @@ export interface LandingLine {
 
 function createdLine(invited: readonly Login[], details: ProjectDetails): LandingLine {
   const names = namesOf(invited, details);
-  const text = names.length === 0 ? '' : `${inFull(names)} ${isOrAre(names.length)} invited: each gets an email from GitHub and sees the invitation when they open Grillo.`;
+  const text =
+    names.length === 0
+      ? ''
+      : `${inFull(names)} ${isOrAre(names.length)} invited. They find it on their Projects page in Grillo: as an invitation, or with Find my projects.`;
   return { lead: `${details.name} is created.`, text };
 }
 

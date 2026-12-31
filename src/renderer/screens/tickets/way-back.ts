@@ -8,19 +8,19 @@
  * again: nothing is written twice. What cannot be read never stops a step that may be needed; answers that cannot be
  * read are refused with the one `StoreError` the page shows.
  */
+import { closesTicket } from '../../../main/store/map-lines';
 import type { Store } from '../../../main/store/store';
 import type { TicketId } from '../../../main/store/types';
 import { StoreError } from '../../../shared/store';
-import { namesTicket } from './ticket-groups';
 
-/** Whether the map still names the ticket under Settled or Out of scope, as it does until the ticket is reopened. */
+/** Whether the map still lists the ticket under Settled or closes it under Out of scope, as it does until it is reopened. */
 function stillOnMap(map: unknown, ticket: number): boolean {
   const lists = map as { settled?: unknown; outOfScope?: unknown } | null;
   const settled: unknown[] = Array.isArray(lists?.settled) ? lists.settled : [];
   const outOfScope: unknown[] = Array.isArray(lists?.outOfScope) ? lists.outOfScope : [];
   return (
     settled.some((line) => (line as { ticket?: unknown } | null)?.ticket === ticket) ||
-    outOfScope.some((line) => typeof line === 'string' && namesTicket(line, ticket))
+    outOfScope.some((line) => typeof line === 'string' && closesTicket(line, ticket))
   );
 }
 

@@ -29,6 +29,8 @@ const PROJECT = 'example-org/sample-project-1';
 const PROMPT = '──────\r\n❯ ';
 const NAME = 'Hears the meeting';
 const HINT = 'While recording is on, this agent gets what is said in the meeting as text.';
+const NEXT_MESSAGE_HINT = 'While recording is on, what is said is kept and sent with your next message.';
+const ENTER = '\r';
 
 /** Lets every queued IPC call, store write, typed line and redraw finish. */
 async function settle(): Promise<void> {
@@ -209,10 +211,10 @@ describe('"Hears the meeting" on an agent\'s page: only while a meeting is recor
   it('shows on the page of every kind of agent while a meeting is recorded: off, named, and a switch the keyboard and a screen reader can use', async () => {
     const { host, hearsSwitch, startAgent, open, startRecording } = await app();
     const agents = [];
-    for (const kind of AGENT_KINDS) agents.push(await startAgent(kind, `Sample ${kind} agent`));
+    for (const kind of AGENT_KINDS) agents.push({ kind, ...(await startAgent(kind, `Sample ${kind} agent`)) });
     await startRecording();
 
-    for (const { id } of agents) {
+    for (const { id, kind } of agents) {
       await open(id);
       const box = hearsSwitch() as HTMLInputElement;
       expect(box.checked).toBe(false);
@@ -222,9 +224,39 @@ describe('"Hears the meeting" on an agent\'s page: only while a meeting is recor
       expect(box.tabIndex).toBe(0);
       expect(box.getAttribute('role')).toBe('switch');
       expect(box.closest('label')?.textContent).toBe(NAME);
-      expect(box.closest('label')?.title).toBe(HINT);
+      // An interview agent gets what it heard with "Record this answer"; every other kind with the member's next message.
+      expect(box.closest('label')?.title).toBe(kind === 'grilling' ? HINT : NEXT_MESSAGE_HINT);
     }
     expect(host.channels()).toEqual([]);
+  });
+
+  it("sends what a research agent heard in front of the member's next message from its message box, as one message, then nothing more", async () => {
+    const { page, hearsSwitch, startAgent, open, startRecording, say } = await app();
+    const { id, pty } = await startAgent('research', 'Research · Sample opening hours');
+    await open(id);
+    await startRecording();
+    await flip(hearsSwitch() as HTMLInputElement, true);
+    pty.echoTyping = true;
+    typedSince(pty);
+    const first = await say();
+    const second = await say();
+    expect(typedSince(pty)).toBe('');
+    const messageBox = page().querySelector('.msgbox textarea') as HTMLTextAreaElement;
+    // Enter in the box sends, as the member does; while the agent works its button is Stop.
+    const send = () => messageBox.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
+
+    messageBox.value = 'Sample question about the opening hours?';
+    send();
+    await settle();
+    expect(typedSince(pty)).toBe(['Heard in the meeting:', first, second, '', 'Sample question about the opening hours?'].join('\n') + ENTER);
+
+    // Claude Code takes the message and shows an empty input box again.
+    pty.print(PROMPT);
+    await settle();
+    messageBox.value = 'Sample follow-up.';
+    send();
+    await settle();
+    expect(typedSince(pty)).toBe(`Sample follow-up.${ENTER}`);
   });
 
   it('is offered by the agent tab itself on the real screen: no tab-panel.ts names it', async () => {

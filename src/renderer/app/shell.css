@@ -4,9 +4,15 @@
  */
 
 /* ---------- App window ---------- */
-/* The glass panel is the window itself (the system frame is gone): it fills the window edge to edge. */
+/*
+ * The glass panel is the window itself (the system frame is gone): it fills the window edge to edge.
+ * The window grows with the page and the whole document scrolls, so nothing in between may make a scroll box of its
+ * own: a column a page makes sticky (the own-time question list, the PRD Contents) would stick to that box, which
+ * never scrolls, instead of to the window. Nothing cuts the page either: a list or menu that hangs past its end makes
+ * the document's own scroll longer, so it can always be scrolled into view.
+ */
 .shell { min-height: 100vh; display: flex; }
-.window { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; border: 0; border-radius: 0; }
+.window { flex: 1; min-width: 0; display: flex; flex-direction: column; border: 0; border-radius: 0; }
 
 /* ---------- Header (prototype screen-shell-kit, states shell-project and shell-variants) ---------- */
 /*
@@ -66,7 +72,7 @@
 
 /* The save notices, the page title row and the page; Help opens over them on the right, never above their top. */
 .page-area { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.window-body { flex: 1; min-height: 0; overflow: auto; padding: var(--space-5); display: grid; gap: var(--space-5); align-content: start; }
+.window-body { flex: 1; min-height: 0; padding: var(--space-5); display: grid; gap: var(--space-5); align-content: start; }
 .empty-screen { padding: var(--space-5); }
 
 /* ---------- The live session's failures outside any call, such as a ticket it could not release: above any screen ---------- */
@@ -123,7 +129,10 @@
 .agent-chips { display: contents; }
 .agent-chip { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--size-control-height-s); max-width: 100%; padding: 0 0 0 var(--space-3); border-radius: var(--radius-pill); border: var(--border-width) solid var(--color-divider); background: var(--color-glass-fill-strong); }
 .agent-chip.active { border-color: var(--color-accent); background: var(--color-accent-soft); }
-.agent-chip .agent-name { font: inherit; padding: 0; border: 0; background: none; cursor: pointer; color: var(--color-text); text-decoration: none; max-width: var(--size-side-column); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-chip .agent-name { display: inline-flex; font: inherit; padding: 0; border: 0; background: none; cursor: pointer; color: var(--color-text); text-decoration: none; max-width: var(--size-side-column); overflow: hidden; white-space: nowrap; }
+/* The title gives way to the width; another project's name after it always shows. */
+.agent-chip .agent-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.agent-chip .agent-project { flex: none; }
 .agent-chip .agent-name:hover { text-decoration: underline; }
 .agent-chip.active .agent-name { font-weight: var(--font-weight-strong); }
 .agent-chip-state { display: inline-flex; }
