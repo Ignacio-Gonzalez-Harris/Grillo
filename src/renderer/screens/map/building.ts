@@ -5,10 +5,14 @@
  * Which of the three moments it is comes from the shared project summary (project-summary/reading.ts), the one reading
  * Home and the navigation row show too, never from a rule of its own here: the stage `building` with the agent that
  * builds the tickets running, the stage `building-needs-you`, or the stage `building` with no such agent on this laptop.
+ * That last moment reads differently on a teammate's laptop (one whose signed-in member is not the project's creator):
+ * the creator's laptop runs the agent, which this laptop cannot see, so "Try again" asks first there.
  */
-import type { Ticket } from '../../../main/store/types';
+import type { Member, Ticket } from '../../../main/store/types';
 import type { AgentInfo } from '../../../shared/agents';
 import type { LoadedReading } from '../../project-summary/loader';
+import { creatorOf } from '../people/words';
+import { sameLogin } from '../tickets/tickets-data';
 import { progressOf } from '../tickets/ticket-groups';
 import { badge, banner, button, errorCard, loadingLine } from '../../theme/components';
 import { copyButton } from '../../theme/copy-button';
@@ -123,4 +127,50 @@ export function buildingFailedCard(options: FailedCardOptions): HTMLElement {
     technicalDetails: details,
     copyDetails: copyButton('Copy', () => details).root,
   });
+}
+
+/**
+ * The project's creator, from the members file (the member who joined with no invitation, as the People page names
+ * them), when the signed-in member is someone else; null on the creator's own laptop, and in a project from before
+ * the dates were kept, where nobody can tell who created it.
+ */
+export function creatorElsewhere(members: readonly Member[], me: Member): Member | null {
+  const creator = creatorOf(members);
+  if (creator === null || sameLogin(me.login, creator)) return null;
+  return members.find(({ login }) => login === creator) ?? null;
+}
+
+export interface ElsewhereCardOptions {
+  /** The creator's name as people read it: their name, else their GitHub login. */
+  creator: string;
+  /** What the last "Try again" left to say; null before one, and after one that worked. */
+  lastTry: string | null;
+  /** "Try again" waits while a start is under way. */
+  trying: boolean;
+  /** "Try again" pressed: the box that asks first opens. */
+  onTryAgain(): void;
+}
+
+/** On a teammate's laptop, no ticket yet: they are written on the creator's laptop; "Try again" is the careful way on. */
+export function buildingElsewhereCard({ creator, lastTry, trying, onTryAgain }: ElsewhereCardOptions): HTMLElement {
+  const tryAgain = button('Try again', { onClick: onTryAgain });
+  tryAgain.disabled = trying;
+  return el('div', 'card stack building-elsewhere', [
+    el('h3', 'm0', ["The first tickets are being written on the creator's laptop"]),
+    el('p', 'm0', [
+      `${creator} created this project, so the agent (an AI assistant) that writes its first tickets runs on their laptop, not on this one. Grillo cannot see that agent from here.`,
+    ]),
+    el('p', 'muted m0', [`Open the Map again in a few minutes: it shows the tickets once they are written. If none come, ask ${creator} first, then Try again here.`]),
+    ...(lastTry === null ? [] : [el('p', 'm0', [lastTry])]),
+    el('div', 'actions', [tryAgain]),
+  ]);
+}
+
+/** The box "Try again" opens on a teammate's laptop: a second agent there would write the first tickets twice. */
+export function elsewhereConfirmWords(creator: string): { title: string; text: string; confirmLabel: string } {
+  return {
+    title: 'Start writing the first tickets on this laptop?',
+    text: `Only when ${creator}’s laptop has stopped writing them. If the agent there still runs, two agents write the first tickets at once, and the project may get the same ticket twice.`,
+    confirmLabel: 'Start it here',
+  };
 }

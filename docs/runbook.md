@@ -807,8 +807,14 @@ Its title row reads "Map" with two segments,
     message creating the project sends (`/grillo-wayfinder .grillo/sources/S1.md`), and starts one agent at most: a
     double press, an answer that was lost on the way, or a second visit while a start is still under way (kept in the
     settings file under `buildingStartsUnderWay`, forgotten after five minutes) starts no second agent. A refused start
-    says why on the card, and **Try again** works again. On a laptop that joined a project someone else is still
-    building, this card shows too, since their agent does not run here.
+    says why on the card, and **Try again** works again.
+  - **On a teammate's laptop** (the signed-in member is not the project's creator, the member the members file lists
+    as joined with no invitation; People names the same person) the error card gives way to a card "The first tickets
+    are being written on the creator's laptop": it names the creator, says Grillo cannot see that agent from here, and
+    to open the Map again in a few minutes. Its **Try again** (not the main button) first opens a box "Start writing the
+    first tickets on this laptop?", which warns that two agents would write them at once; only **Start it here** starts
+    the agent, with the same one-agent-at-most rules as above, and Cancel starts nothing. A project from before the
+    members file kept dates cannot tell who created it, so every laptop there shows the error card.
   - Once the first tickets exist and the agent is quiet, the Overview shows. The page also reads GitHub again whenever
     an agent starts, goes quiet (its tab's dot) or stops.
 - **Sources** lists every source in a table: Code, What (its name and kind), From (who said or sent it, as typed),
