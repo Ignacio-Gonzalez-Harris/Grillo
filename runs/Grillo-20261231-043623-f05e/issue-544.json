@@ -1,0 +1,43 @@
+{
+  "run_id": "Grillo-20261231-043623-f05e",
+  "issue": 544,
+  "title": "Support: after \"Start it again\", Support is told again the page the member is on, so \"Explain the page I was on\" answers for the page shown",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-31T04:36:23Z",
+  "finished_at": "2026-12-31T04:55:40Z",
+  "outcome": "merged",
+  "pr": 555,
+  "summary": "After Start it again, a reused Support is told again the page its own page shows, so Explain the page I was on answers for the page shown.",
+  "agents": [
+    {
+      "name": "dev-544",
+      "model": "opus",
+      "tokens_total": 266625,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-544-r1",
+      "model": "opus",
+      "tokens_total": 154615,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-544-r2",
+      "model": "opus",
+      "tokens_total": 129192,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "build": "one dev round plus one test-only fix-now round",
+    "review": "r1 approved asking for two way-out tests, r2 approved"
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}

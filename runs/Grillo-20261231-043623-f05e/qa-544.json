@@ -1,0 +1,20 @@
+{
+  "run_id": "Grillo-20261231-043623-f05e",
+  "issue": 544,
+  "title": "Support: after \"Start it again\", Support is told again the page the member is on, so \"Explain the page I was on\" answers for the page shown",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 555,
+  "merged_at": "2026-12-31T04:55:33Z",
+  "merge_commit": "959213e38d90f72b3b68678aa2351af69c249a38",
+  "seam": "src/renderer/screens/support-agent/",
+  "story": "When a reused Support had been told a new page and then stopped, pressing \"Start it again\" made it forget that page, because its restart sends the original first message, which names the first page. Now the member's next message to Support starts again with the line for the page Support's own page shows, so \"Explain the page I was on\" answers for that page. Nothing on the Support page looks different; only the line in front of the next message changed.",
+  "checks": [
+    {
+      "key": "support-agent/place-after-restart",
+      "criterion": "After Start it again, Support is told again the page its own page shows, so Explain the page I was on answers for that page",
+      "steps": "1. Start Grillo with a made-up project open in the in-memory store and chat agents turned on. 2. Open the Tickets page with ticket 7, press Help, then Ask a question. 3. Open the Map page, press Help, then Ask a question again. 4. On Support's page, press 'Explain the page I was on'. 5. Make the support agent stop, then press 'Start it again' on its card. 6. Once it runs again, press 'Explain the page I was on' again. 7. Press 'What should I do next?'.",
+      "expected": "Support's page says it was opened from Map. The messages sent in steps 4 and 6 both start with the line Opened from page \"Map\". The message in step 7 has no place line."
+    }
+  ],
+  "no_qa_reason": null
+}
