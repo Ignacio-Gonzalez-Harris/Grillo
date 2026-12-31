@@ -1383,7 +1383,10 @@ label is in English.
   about its effect. Grillo's own routine saves (holding a ticket, the question at hand, a meeting's outcome, "finished",
   the list of changes, the PRD writer's progress file) read as "Changes the project"; in a project whose git settings
   name a hooks folder of their own, a commit, merge, pull or push reads as "Runs", because it can start a program
-  there. On
+  there. Any other git step that can start a hook also reads as "Runs" when the project's hooks folder (that one, or
+  else `.git/hooks`) holds such a hook, is a link, or cannot be read: a `git status` or `git diff` with a
+  `post-index-change` hook, say, or a `git fetch` with a `reference-transaction` hook. The `.sample` files git makes
+  never count. On
   "Only reads" and "Changes the project", **Allow once** is the highlighted button; on "Runs" neither is, and Enter
   never allows it (on the card, on either button or in the message box): press a button with the mouse or Space.
   One press answers once: a double click, a held Enter or Space, or a Space let go on a button it was not pressed on
@@ -1517,7 +1520,13 @@ the chat view, whose box no longer shows held words.
   `"$GRILLO_AGENT_ID"`, which only counts when Grillo knows the id it started the agent with); every other `.git` path
   stays `runs`. When the project's `.git/config` sets `core.hooksPath` (read by Grillo itself; a setting it cannot
   read plainly counts as set), `git commit`, `merge`, `pull` and `push` are `runs`, and an edit inside that folder is
-  `runs` too. The chat
+  `runs` too. Every git step of the table also has the list of hooks it can start (`HOOKS_STARTED` in
+  `permission-table.ts`, checked against real git with every githooks(5) hook installed). The hooks folder git uses
+  (`core.hooksPath` from `.git/config`, relative to the project folder, else `.git/hooks`) is listed once per request;
+  a step is `runs` when it holds one of the step's hooks (in any letter case, also as `<hook>.exe` or with a trailing
+  dot; never `*.sample`), and every step with a non-empty list is `runs` when the folder is unknown (the setting
+  cannot be read plainly, `.git` is a file), is a link or junction, or cannot be listed for a reason other than not
+  being there. A `core.hooksPath` in the global or system git settings is not read. The chat
   view does not show the kind yet; the prompt still reads "Asks permission". Every step asks: nothing remembers an
   answer, and a second equal step asks again.
 - **Answering:** `agent-chat:answer` with the question's id and the chosen label (or free text; with several
