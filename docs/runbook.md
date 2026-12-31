@@ -1537,7 +1537,9 @@ the chat view, whose box no longer shows held words.
   stays `runs`. When the project's `.git/config` sets `core.hooksPath` (read by Grillo itself; a setting it cannot
   read plainly counts as set), `git commit`, `merge`, `pull` and `push` are `runs`, and an edit inside that folder is
   `runs` too. Every git step of the table also has the list of hooks it can start (`HOOKS_STARTED` in
-  `permission-table.ts`, checked against real git with every githooks(5) hook installed). The hooks folder git uses
+  `permission-table.ts`, checked against real git with every githooks(5) hook installed); `git pull`'s list also
+  holds `applypatch-msg`, `pre-applypatch` and `post-applypatch`, which a pull starts when the project sets
+  `pull.rebase = true` with the old `rebase.backend = apply`. The hooks folder git uses
   (`core.hooksPath` from `.git/config`, relative to the project folder, else `.git/hooks`) is listed once per request;
   a step is `runs` when it holds one of the step's hooks (in any letter case, also as `<hook>.exe` or with a trailing
   dot; never `*.sample`), and every step with a non-empty list is `runs` when the folder is unknown (the setting

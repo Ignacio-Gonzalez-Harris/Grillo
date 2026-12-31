@@ -289,8 +289,21 @@ export const HOOKS_STARTED: Readonly<Record<string, readonly string[]>> = {
   'git rev-parse': [],
   'git ls-files': [],
   'git fetch': FETCH_HOOKS,
-  // `pull.rebase` may be set, so a pull may rebase as well as merge.
-  'git pull': [...new Set([...MERGE_HOOKS, ...FETCH_HOOKS, 'pre-rebase', 'post-rewrite', 'post-checkout', 'post-commit'])],
+  // `pull.rebase` may be set, so a pull may rebase as well as merge; with `rebase.backend = apply` the rebase replays
+  // each commit through `git am`, which starts the three applypatch hooks.
+  'git pull': [
+    ...new Set([
+      ...MERGE_HOOKS,
+      ...FETCH_HOOKS,
+      'pre-rebase',
+      'post-rewrite',
+      'post-checkout',
+      'post-commit',
+      'applypatch-msg',
+      'pre-applypatch',
+      'post-applypatch',
+    ]),
+  ],
   'git merge': MERGE_HOOKS,
   'git add': WRITES_THE_INDEX,
   'git commit': ['pre-commit', 'post-commit', 'post-rewrite', ...MAKES_A_COMMIT],
