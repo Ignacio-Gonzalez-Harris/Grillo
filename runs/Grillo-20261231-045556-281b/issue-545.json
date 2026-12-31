@@ -1,0 +1,47 @@
+{
+  "run_id": "Grillo-20261231-045556-281b",
+  "issue": 545,
+  "title": "Waiting saves: every invitee in a waiting pull request shows as waiting after a restart, and two laptops joining one pull request never drop each other's change",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-31T04:55:56Z",
+  "finished_at": "2026-12-31T05:33:42Z",
+  "outcome": "merged",
+  "pr": 556,
+  "summary": "Every invitee of a waiting pull request shows as waiting after a restart, and a save joining a waiting pull request reads the branch first and pushes with a lease, so two laptops never drop each other's invitation; three refusals end in a conflict naming the pull request.",
+  "agents": [
+    {
+      "name": "dev-545",
+      "model": "opus",
+      "tokens_total": 496666,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-545-r1",
+      "model": "opus",
+      "tokens_total": 157476,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-545-r2",
+      "model": "opus",
+      "tokens_total": 129229,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "build": "one dev round plus one fix round (git author identity on the Windows runner)",
+    "review": "r1 changes requested (CI red on Windows), r2 approved"
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 2
+  },
+  "friction": [
+    "The new real-git race test passed locally and on Mac but failed on Windows CI: the test runs git with no global settings, so it had no author identity there."
+  ],
+  "lessons_learned": [
+    "A real-git test that makes Grillo commit under shut-out global settings must give git a made-up author and committer in its environment; this PC and the Mac runner guess one, the Windows runner cannot."
+  ],
+  "deferred": []
+}

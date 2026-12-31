@@ -1,0 +1,26 @@
+{
+  "run_id": "Grillo-20261231-045556-281b",
+  "issue": 545,
+  "title": "Waiting saves: every invitee in a waiting pull request shows as waiting after a restart, and two laptops joining one pull request never drop each other's change",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 556,
+  "merged_at": "2026-12-31T05:33:34Z",
+  "merge_commit": "08e19e60ce954ab23cabbea33d957f8515d327d2",
+  "seam": "src/main/store/github/repo/",
+  "story": "On a project whose main branch is protected, an invitation can wait as a pull request. Before, after restarting Grillo the People page marked only the person named in the pull request's title as \"Waiting for approval\", and an invitation added on one laptop could be silently lost when another laptop added one to the same pull request. Now every person the waiting pull request adds shows as waiting from the first time the page is opened after a restart, and both laptops' invitations stay in the pull request; if other laptops keep adding to it first, the invitation is refused with the pull request's address and pressing again works.",
+  "checks": [
+    {
+      "key": "src/main/store/github/repo/waiting-invitees-after-restart",
+      "criterion": "After a restart, every person a waiting pull request adds shows as Waiting for approval on the People page",
+      "steps": "1. On a made-up test organisation, use a test project whose main branch is protected. 2. In Grillo, on People, invite ben-example, then invite mei-example (both join one pull request). 3. Quit Grillo and start it again. 4. Open the project, then People.",
+      "expected": "Both ben-example and mei-example rows read \"Waiting for approval\" on the first opening of the page."
+    },
+    {
+      "key": "src/main/store/github/repo/two-laptops-join-waiting-pr",
+      "criterion": "Two laptops adding invitations to the same waiting pull request keep both",
+      "steps": "1. On a test project with a protected main branch, on laptop A invite ben-example (a pull request opens). 2. Open People on laptop B, invite mei-example. 3. Back on laptop A, without restarting, invite kai-example. 4. Open the pull request on GitHub and look at the members file.",
+      "expected": "The pull request holds ben-example, mei-example and kai-example; there is still one pull request; both laptops' People pages show all three as waiting."
+    }
+  ],
+  "no_qa_reason": null
+}
