@@ -1,0 +1,32 @@
+{
+  "run_id": "Grillo-20261231-012548-b98b",
+  "issue": 528,
+  "title": "Meeting page: the Agent terminal takes no keys, though the red note says to press the number there",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 537,
+  "merged_at": "2026-12-31T01:44:47Z",
+  "merge_commit": "4c92f328973adfe6017ae2b64bc8c3a6eff120f9",
+  "seam": "src/renderer/screens/meeting/live/",
+  "story": "On the Meeting page, the folded Agent terminal now takes the keys you press in it, so a numbered list can be answered there, as the red note from issue #438 says. Before, the terminal only showed output, and a list could be answered only from the agent's own page. Record this answer and the held Enter then go on as issue #438 describes. Note for the agent is unchanged and still never types into a list.",
+  "checks": [
+    {
+      "key": "agents/meeting-control-on-list",
+      "criterion": "Clicking in the Meeting page's Agent terminal and pressing a number answers the list, and Record this answer then sends the held sentence",
+      "steps": "Start a meeting on a made-up project with a made-up agent and start recording. Say a sentence. Keep Agent terminal folded and make the agent stop at a numbered list. Press Record this answer. Open Agent terminal on the Meeting page, click in it and press 1. Press Record this answer again.",
+      "expected": "The first press shows the red line 'A numbered list is on the agent's screen, so nothing was sent and nothing was lost. Open Agent terminal on the Meeting page, click in it and press the number you choose, then try again.' and types nothing. Pressing 1 answers the list, and the agent receives the key once. The second press sends the heard sentences, then Enter."
+    },
+    {
+      "key": "agents/meeting-held-enter",
+      "criterion": "A list that appears after Grillo typed a message, before its Enter, is answered from the Meeting page's terminal, and Grillo then presses the held Enter",
+      "steps": "In a running meeting, press Record this answer while the agent works, so that it stops at a numbered list before Grillo presses Enter. Open Agent terminal on the Meeting page, click in it and press 1.",
+      "expected": "A red note says the list appeared before Grillo pressed Enter. After 1 and a short quiet moment, Grillo presses Enter once and the answer is sent."
+    },
+    {
+      "key": "meeting/agent-note-on-list",
+      "criterion": "Note for the agent still never types into a numbered list",
+      "steps": "In a running meeting with a numbered list on the agent's screen, open Agent terminal, type a made-up note in Note for the agent and press Send note.",
+      "expected": "Nothing is typed into the agent. The note comes back into the box, with the reason under it."
+    }
+  ],
+  "no_qa_reason": null
+}

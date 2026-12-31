@@ -1,0 +1,46 @@
+{
+  "run_id": "Grillo-20261231-012548-b98b",
+  "issue": 528,
+  "title": "Meeting page: the Agent terminal takes no keys, though the red note says to press the number there",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-31T01:25:49Z",
+  "finished_at": "2026-12-31T01:44:55Z",
+  "outcome": "merged",
+  "pr": 537,
+  "summary": "The Meeting page's Agent terminal now takes the keys a member types or pastes, so a numbered list can be answered there as the red note says; the terminal's own automatic replies are never sent twice.",
+  "agents": [
+    {
+      "name": "dev-528",
+      "model": "opus",
+      "tokens_total": 197632,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-528-r1",
+      "model": "opus",
+      "tokens_total": 151133,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 759,
+    "review_seconds": 328,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/components/terminal/",
+      "what": "The Meeting page terminal tells typed keys from xterm.js's own replies through an internal xterm.js hook that is not public API (checked present in 6.0.0).",
+      "why": "An xterm.js update that drops it makes the Meeting terminal take no keys again; a test against the real library goes red first, so whoever updates xterm.js must re-check it.",
+      "owner": "unowned"
+    }
+  ]
+}
