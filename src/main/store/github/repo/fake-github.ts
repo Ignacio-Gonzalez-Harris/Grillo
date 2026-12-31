@@ -4,6 +4,7 @@
  * reads the branches saves were pushed to. A command it does not know fails the test, so no test can reach the real
  * `gh`, the real `git` or the network.
  */
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { createGh, type Gh, type ProcessRunner, type RunResult } from '../../gh';
@@ -73,11 +74,19 @@ interface Clone {
   /** False until the local branch has a commit: a clone of an empty repository starts without one. */
   born: boolean;
   /** The branches fetched into `refs/remotes/origin/<branch>` by name: their files, and main's files where they started. */
-  copies: Map<string, { files: Map<string, string>; base: Map<string, string> }>;
+  copies: Map<string, { files: Map<string, string>; base: Map<string, string>; commit: string }>;
 }
 
 /** Where a clone keeps its copy of a branch on GitHub. */
 const COPY = 'refs/remotes/origin/';
+
+/** A branch's commit, made up from its files: the same files give the same commit, as a push that changes nothing. */
+const commitOf = (files: Map<string, string>): string =>
+  createHash('sha1')
+    .update(JSON.stringify([...files].sort(([a], [b]) => a.localeCompare(b))))
+    .digest('hex');
+/** How a push names the commit it expects on the branch it replaces: `--force-with-lease=<ref>:<commit>`. */
+const LEASE = '--force-with-lease=';
 
 const ok = (stdout = ''): RunResult => ({ exitCode: 0, stdout, stderr: '' });
 const failed = (stderr: string): RunResult => ({ exitCode: 1, stdout: '', stderr });
@@ -138,6 +147,8 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
   const calls: string[] = [];
   /** Runs once, just before the next push to a default branch: someone else saving first. */
   let beforePush: (() => void) | null = null;
+  /** Runs just before every push to a branch other than the default one: another laptop pushing to it first. */
+  let beforeBranchPush: ((branch: string) => void) | null = null;
   /** The next `git add` or `git commit` fails with this message, as git does without an identity. */
   let failing: { step: 'add' | 'commit'; stderr: string } | null = null;
   /** GitHub logins ignore case: `users/BEN-example` answers with the account `ben-example`. */
@@ -401,7 +412,7 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
 
   /**
    * The git commands that read GitHub's branches through the clone's copies of them: list the copies under a name
-   * (`for-each-ref`, as if `git fetch origin` had just run), fetch one branch by name, name the files it changes
+   * (`for-each-ref`, as if `git fetch origin` had just run), fetch one branch by name, name its commit, name the files it changes
    * since main where it started (`diff A...B`), and print one of them. Null for any other command.
    */
   function copyCommand(clone: Clone, repository: FakeRepository, args: string[]): RunResult | null {
@@ -415,8 +426,13 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
       const branch = match[1];
       const files = repository.branches.get(branch);
       if (files === undefined) return failed(`fatal: couldn't find remote ref refs/heads/${branch}`);
-      clone.copies.set(branch, { files: new Map(files), base: branchBases.get(`${clone.repository} ${branch}`) ?? new Map(repository.files) });
+      const base = branchBases.get(`${clone.repository} ${branch}`) ?? new Map(repository.files);
+      clone.copies.set(branch, { files: new Map(files), base, commit: commitOf(files) });
       return ok();
+    }
+    if ((match = /^rev-parse --verify refs\/remotes\/origin\/(\S+)$/.exec(line))) {
+      const copy = clone.copies.get(match[1]);
+      return copy === undefined ? failed('fatal: Needed a single revision') : ok(`${copy.commit}\n`);
     }
     if ((match = /^diff --name-status --no-renames -z @\{upstream\}\.\.\.refs\/remotes\/origin\/(\S+)$/.exec(line))) {
       const copy = clone.copies.get(match[1]);
@@ -518,9 +534,19 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
       return ok();
     }
     if (args[0] === 'push') {
-      const destination = args[2].split(':')[1];
+      const refspec = args.at(-1)!;
+      if (refspec.startsWith('+') || args.includes('--force')) {
+        throw new Error(`The fake git refuses a push that overwrites a branch without a lease: 'git ${line}'`);
+      }
+      const destination = refspec.split(':')[1];
       if (destination.startsWith('refs/heads/')) {
         const branch = destination.slice('refs/heads/'.length);
+        beforeBranchPush?.(branch);
+        const lease = args.find((arg) => arg.startsWith(LEASE));
+        const onGithub = repository.branches.get(branch);
+        if (lease !== undefined && (onGithub === undefined || commitOf(onGithub) !== lease.slice(lease.lastIndexOf(':') + 1))) {
+          return failed(` ! [rejected]        HEAD -> ${branch} (stale info)\nerror: failed to push some refs to 'https://github.com/${clone.repository}.git'`);
+        }
         repository.branches.set(branch, new Map(clone.head));
         branchBases.set(`${clone.repository} ${branch}`, clone.commits.at(-1)?.before ?? new Map(clone.head));
         return ok();
@@ -587,6 +613,9 @@ export function createFakeGithub(me: FakeUser = { login: 'ada-example', name: 'A
     },
     onNextPush(hook: () => void) {
       beforePush = hook;
+    },
+    onEveryBranchPush(hook: (branch: string) => void) {
+      beforeBranchPush = hook;
     },
   };
 }
