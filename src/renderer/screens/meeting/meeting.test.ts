@@ -3998,6 +3998,30 @@ describe('meeting screen: the end, its summary, the earlier meetings and Room vi
     expect(earlierRows().map((row) => text(row.querySelector('strong')))).toEqual(['Meeting 1 · 24 Oct 2026']);
   });
 
+  it('a meeting ended with nothing done whose end could not be written keeps its number and its transcript line: it is listed in Earlier meetings (issue #541)', async () => {
+    const { store, startMeeting } = await app();
+    await startMeeting();
+    const write = store.updateSession.bind(store);
+    vi.spyOn(store, 'updateSession').mockImplementation(async (...args: Parameters<typeof store.updateSession>) => {
+      if ('end' in args[2]) throw new Error('A made-up refusal from the store.');
+      return write(...args);
+    });
+
+    await click(buttonNamed(liveBar(), END_MEETING));
+    await click(buttonNamed(document.querySelector<HTMLElement>('.modal') as HTMLElement, END_MEETING));
+
+    expect(text(document.querySelector('.meeting-page .page-title h3'))).toBe('Meeting 1 · 24 Oct');
+    expect(text(endedCard().querySelector('.note.err, [role="alert"]'))).toContain('Grillo could not write how the meeting ended into its session file');
+    expect(text(endedCard())).toContain('The transcript is saved in the project, under “Meeting 1 · 24 Oct” in Earlier meetings.');
+    expect(text(endedCard())).not.toContain(EMPTY_NOT_LISTED);
+    expect(buttonNamed(endedCard(), OPEN_TRANSCRIPT)).toBeDefined();
+
+    // Stored without its end, it is listed under the very name the card gave it.
+    await click(buttonNamed(endedCard(), SEE_TICKETS));
+    await openMeetingPage();
+    expect(earlierRows().map((row) => text(row.querySelector('strong')))).toEqual(['Meeting 1 · 24 Oct 2026']);
+  });
+
   it('Room view keeps only the bar, the question and what is heard; "Leave Room view" brings the rest back', async () => {
     const { startMeeting } = await app();
     await startMeeting();

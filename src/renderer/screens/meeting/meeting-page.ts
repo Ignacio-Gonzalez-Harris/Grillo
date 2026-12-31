@@ -369,8 +369,12 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
     navigate(screenId, params);
   }
 
-  function summaryOf(loaded: Loaded, meeting: Pick<GrillingSession, 'id' | 'date'>, end: SessionEnd): SummaryMeeting {
-    const empty = endedEmpty({ end });
+  /**
+   * `endSaved` is false for a meeting whose end could not be written into its session file: stored without it, the
+   * meeting is listed in Earlier meetings and numbered, however little happened in it.
+   */
+  function summaryOf(loaded: Loaded, meeting: Pick<GrillingSession, 'id' | 'date'>, end: SessionEnd, endSaved = true): SummaryMeeting {
+    const empty = endSaved && endedEmpty({ end });
     return {
       project: loaded.project,
       meeting,
@@ -418,7 +422,7 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
 
   /** The meeting just ended, in place of the live page: its bar says when it ended, then the summary. */
   function endedView(loaded: Loaded, ended: EndedMeeting): HTMLElement[] {
-    const summary = summaryOf(loaded, ended, ended.end);
+    const summary = summaryOf(loaded, ended, ended.end, ended.notSaved === null);
     const words = el('p', '', [el('strong', '', ['Not recording']), endedBarWords(summary.name, ended.end)]);
     words.setAttribute('role', 'status');
     const bar = el('div', 'banner session-bar idle', [el('span', 'sdot'), el('div', 'fill', [words])]);
