@@ -1988,7 +1988,9 @@ any corrections.
     ("Restarting returns to “…”."), with folded technical details (exit code, time, ticket, question, last lines) and
     **Copy**. **Restart the agent** starts a new meeting agent, tells it the meeting and who is here, and once it is
     ready types `jump <number>` to take the stopped agent's ticket back (the stopped agent's ticket is freed first).
-    A restarted agent that stops again before it took a ticket keeps that ticket for the next restart.
+    If a numbered list is on the restarted agent's screen at that moment, the `jump` waits until the list is answered
+    in Agent terminal, then goes (the host's own Switch ticket and Skip are still refused on a list). A restarted
+    agent that stops again before it took a ticket keeps that ticket for the next restart.
     What was typed for the stopped agent carries over. If it lands on another ticket, one line says "The restarted
     agent took “…”, not “…”." until it moves on. Beside a second agent, the stopped one stays in Tickets in progress
     as "Its Claude Code ended by itself" with a Stopped pill, and the second keeps its own **Hears the meeting**
@@ -2063,12 +2065,13 @@ any corrections.
 - **A choice menu on the agent's screen** (a question with numbered options the agent asks, a permission prompt):
   nothing is typed into it and nothing is pressed on it, neither Esc nor Enter: Esc would turn a permission step down
   or exit Claude Code, Enter would pick the line shown, and the folded terminal hides the menu from the host. A control
-  the host presses (Record this answer, Try again with the same words, Save typed answer, Skip, Switch ticket, and the
-  jump back of an agent started again) is refused at once, with "A numbered list is on the agent's screen, so nothing
+  the host presses (Record this answer, Try again with the same words, Save typed answer, Skip, Switch ticket) is
+  refused at once, with "A numbered list is on the agent's screen, so nothing
   was sent and nothing was lost. Open Agent terminal on the Meeting page, click in it and press the number you choose,
   then try again." in the page's red line: the words heard stay held, the question stays at hand, a typed answer stays
   in its field, the agent still hears the meeting, and the controls work again at once. Lines the session sends itself
-  (the session file, the mode, who is here) wait until the menu has gone, then go in order. If a menu appears after a
+  (the session file, the mode, who is here, and the jump back of an agent started again) wait until the menu has gone,
+  then go in order. If a menu appears after a
   message was typed, before its Enter, Enter is not pressed: the control answers as sent (Record this answer shows its
   usual "writing" state), the red note above the screen says "A numbered list appeared on the agent's screen before
   Grillo pressed Enter, so Enter was not pressed. Open Agent terminal on the Meeting page, click in it and press the
