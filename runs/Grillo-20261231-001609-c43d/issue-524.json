@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261231-001609-c43d",
+  "issue": 524,
+  "title": "PRD page: pressing a code on a long PRD jumps to the end and opens its card out of sight",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-31T00:16:09Z",
+  "finished_at": "2026-12-31T00:34:07Z",
+  "outcome": "merged",
+  "pr": 533,
+  "summary": "On the PRD page, pressing a source or question code on a PRD longer than the window no longer jumps the page to its end: the card opens right under its sentence, in view.",
+  "agents": [
+    {
+      "name": "dev-524",
+      "model": "opus",
+      "tokens_total": 144211,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-524-r1",
+      "model": "opus",
+      "tokens_total": 107912,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 705,
+    "review_seconds": 320,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}
