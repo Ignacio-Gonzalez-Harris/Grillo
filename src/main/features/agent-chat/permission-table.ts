@@ -264,6 +264,42 @@ export const COMMAND_TABLE: readonly CommandEntry[] = [
  */
 export const HOOKED_COMMANDS: readonly string[] = ['git commit', 'git merge', 'git pull', 'git push'];
 
+const MAKES_A_COMMIT = ['prepare-commit-msg', 'commit-msg', 'pre-auto-gc', 'post-index-change', 'reference-transaction'];
+const FETCH_HOOKS = ['reference-transaction', 'pre-auto-gc'];
+const MERGE_HOOKS = ['pre-merge-commit', 'post-merge', ...MAKES_A_COMMIT];
+const WRITES_THE_INDEX = ['post-index-change'];
+
+/**
+ * The hooks (githooks(5)) each git step of the table can start, whatever the project's settings, checked against real
+ * git by `permission-reach.test.ts`. A step whose hooks folder holds one of them, or whose folder Grillo cannot list
+ * plainly, runs something on the laptop: a "changes" step may have written the program that hook starts. Every git
+ * step of the table has a list; an empty one starts no hook.
+ */
+export const HOOKS_STARTED: Readonly<Record<string, readonly string[]>> = {
+  // A step that only reads may still refresh the index and write it back.
+  'git status': WRITES_THE_INDEX,
+  'git diff': WRITES_THE_INDEX,
+  'git log': [],
+  'git show': [],
+  'git branch': [],
+  'git tag': [],
+  'git remote': [],
+  'git stash list': [],
+  'git worktree list': [],
+  'git rev-parse': [],
+  'git ls-files': [],
+  'git fetch': FETCH_HOOKS,
+  // `pull.rebase` may be set, so a pull may rebase as well as merge.
+  'git pull': [...new Set([...MERGE_HOOKS, ...FETCH_HOOKS, 'pre-rebase', 'post-rewrite', 'post-checkout', 'post-commit'])],
+  'git merge': MERGE_HOOKS,
+  'git add': WRITES_THE_INDEX,
+  'git commit': ['pre-commit', 'post-commit', 'post-rewrite', ...MAKES_A_COMMIT],
+  'git push': ['pre-push', 'reference-transaction'],
+  'git rm': WRITES_THE_INDEX,
+  'git reset': ['post-index-change', 'reference-transaction'],
+  'git restore': ['post-index-change', 'post-checkout'],
+};
+
 /**
  * Grillo's own agent-to-screen files (`resources/skills/README.md`): they live inside `.git`, so they are never
  * committed, and Grillo only reads them for the screen. A step may write them and still be a change: below

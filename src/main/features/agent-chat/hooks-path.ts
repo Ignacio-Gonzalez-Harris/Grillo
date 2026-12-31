@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
@@ -59,5 +59,38 @@ export function hooksPathOf(projectFolder: string): HooksPath {
     return readHooksPath(readFileSync(path.join(gitFolder, 'config'), 'utf8'));
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'ENOENT' ? NOT_SET : NOT_PLAIN;
+  }
+}
+
+/** What a hooks folder holds that git might start, each name as {@link hookNameOf} writes it; undefined is unknown. */
+export type HookNames = ReadonlySet<string> | undefined;
+
+/** Windows also starts `<hook>.exe`, and drops a dot or a space at the end of a name. */
+const WINDOWS_SPELLING = /(?:\.exe)?[. ]*$/i;
+
+/**
+ * A name in a hooks folder as the hook git may take it for: in one letter case, without what Windows ignores at its
+ * end. Git never runs `<hook>.sample`, and this keeps that ending, so a sample never passes for a hook.
+ */
+export function hookNameOf(entry: string): string {
+  return entry.normalize('NFKC').toLowerCase().replace(WINDOWS_SPELLING, '');
+}
+
+const isMissing = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === 'ENOENT';
+
+/**
+ * The names in the hooks folder git uses for the project: the folder `core.hooksPath` names (from the project folder
+ * when relative, as git starts hooks there), else `.git/hooks`. A folder that is not there holds nothing. The answer
+ * is unknown when the setting cannot be read plainly, when the folder is a link or junction (a "changes" step may
+ * reach where it leads) or when it cannot be listed for another reason.
+ */
+export function hookNamesOf(projectFolder: string, hooks: HooksPath): HookNames {
+  const folder = hooks.set ? hooks.folder && path.resolve(projectFolder, hooks.folder) : path.join(projectFolder, '.git', 'hooks');
+  if (!folder) return undefined;
+  try {
+    if (lstatSync(folder).isSymbolicLink()) return undefined;
+    return new Set(readdirSync(folder).map(hookNameOf));
+  } catch (error) {
+    return isMissing(error) ? new Set() : undefined;
   }
 }

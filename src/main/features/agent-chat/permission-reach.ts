@@ -1,12 +1,13 @@
 import type { PermissionReach } from '../../../shared/agent-chat';
 import { AGENT_ID_MARK, splitAndChain, splitCommandWords, splitRedirect, type CommandWord } from './command-words';
-import { hooksPathOf, type HooksPath } from './hooks-path';
+import { hookNamesOf, hooksPathOf, type HookNames, type HooksPath } from './hooks-path';
 import {
   AGENT_FOLDER_WRAPPER,
   COMMAND_TABLE,
   GRILLO_OWN_FILES,
   GUARDED_FOLDERS,
   HOOKED_COMMANDS,
+  HOOKS_STARTED,
   OWN_FILE_COMMANDS,
   OWN_FILE_WRITERS,
   SECRET_FILES,
@@ -37,14 +38,21 @@ export interface ProjectContext {
   agentId?: string;
 }
 
-/** The project as one sorting sees it: its hooks folder is read once, and only when a step needs it. */
+/** The project as one sorting sees it: its hooks setting and folder are each read once, and only when a step needs them. */
 interface Sorting extends ProjectContext {
   hooks(): HooksPath;
+  hookNames(): HookNames;
 }
 
 function sortingOf(project: ProjectContext): Sorting {
   let hooks: HooksPath | undefined;
-  return { ...project, hooks: () => (hooks ??= hooksPathOf(project.folder)) };
+  let names: { read: HookNames } | undefined;
+  const sorting: Sorting = {
+    ...project,
+    hooks: () => (hooks ??= hooksPathOf(project.folder)),
+    hookNames: () => (names ??= { read: hookNamesOf(project.folder, sorting.hooks()) }).read,
+  };
+  return sorting;
 }
 
 /** The kinds of step from the least careful to the most. */
@@ -155,7 +163,19 @@ function everyWordIsListed(entry: CommandEntry, rest: CommandWord[], project: So
 function sortByTable(words: CommandWord[], project: Sorting): PermissionReach {
   const known = words.some((word) => word.namesAgent) ? undefined : knownCommand(words);
   if (!known || !everyWordIsListed(known.entry, known.rest, project)) return 'runs';
-  return HOOKED_COMMANDS.includes(known.entry.command) && project.hooks().set ? 'runs' : known.entry.reach;
+  return mayStartAHook(known.entry.command, project) ? 'runs' : known.entry.reach;
+}
+
+/**
+ * Whether a step of the table may start a hook program: a commit, merge, pull or push when the project names a hooks
+ * folder of its own, or any git step whose hooks folder holds a hook it can start or cannot be listed plainly.
+ */
+function mayStartAHook(command: string, project: Sorting): boolean {
+  if (HOOKED_COMMANDS.includes(command) && project.hooks().set) return true;
+  const started = Object.hasOwn(HOOKS_STARTED, command) ? HOOKS_STARTED[command] : [];
+  if (started.length === 0) return false;
+  const names = project.hookNames();
+  return names === undefined || started.some((hook) => names.has(hook));
 }
 
 /** Whether a word names one of Grillo's own files, written from `from` (the folder the step works in). */
