@@ -1951,9 +1951,10 @@ any corrections.
   wait for speech-to-text; "Grillo hears no speech." after 20 seconds of recording with nothing said, with **Test the
   sound**, which shows the level of the running recording.
 - **Agent terminal** is folded: "what the meeting agent (an AI assistant) is doing. Nothing you need is only in here."
-  Opened, it shows the agent's output since it started, and **Note for the agent** with **Send note**. A note goes
-  only at the agent's prompt: with a numbered list on its screen nothing is typed, no key is pressed, and the note
-  comes back with the reason.
+  Opened, it shows the agent's output since it started, and **Note for the agent** with **Send note**. Click in the
+  terminal and the keys you press go to the agent once, as on the agent's own page: press a list's number there. A
+  note goes only at the agent's prompt: with a numbered list on its screen nothing is typed, no key is pressed, and the
+  note comes back with the reason.
 - **Who hears the meeting:** the meeting's first agent hears it whenever recording is on, with no switch on the
   Meeting page (turned off on its own agent page, it hears again at the next change of the meeting).
 - **A card for every dead moment** takes the question card's place; End meeting stays on the bar throughout.

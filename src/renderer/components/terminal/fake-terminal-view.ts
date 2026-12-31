@@ -14,6 +14,7 @@ export class FakeTerminalView implements TerminalView {
   /** The size `fit` takes, as the element's size would give it. */
   sizeToFit: TerminalSize | undefined;
   private readonly dataListeners = new Set<(data: string) => void>();
+  private readonly inputListeners = new Set<(data: string) => void>();
   private readonly resizeListeners = new Set<(size: TerminalSize) => void>();
 
   open(el: HTMLElement): void {
@@ -66,8 +67,19 @@ export class FakeTerminalView implements TerminalView {
     this.disposed = true;
   }
 
+  onInput(listener: (data: string) => void): () => void {
+    this.inputListeners.add(listener);
+    return () => this.inputListeners.delete(listener);
+  }
+
   /** The member types into the terminal. */
   type(data: string): void {
+    this.inputListeners.forEach((listener) => listener(data));
+    this.dataListeners.forEach((listener) => listener(data));
+  }
+
+  /** The terminal answers a question the agent's output asked it (its kind, its cursor), as xterm.js does by itself. */
+  answer(data: string): void {
     this.dataListeners.forEach((listener) => listener(data));
   }
 

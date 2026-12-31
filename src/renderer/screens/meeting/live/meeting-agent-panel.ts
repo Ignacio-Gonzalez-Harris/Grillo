@@ -8,7 +8,8 @@
  *   once: while the get-ready steps are open, only when the host begins the meeting.
  * - Each time the agent goes quiet it reads the ticket the agent holds, the question it asks and what it says happened
  *   last, keeps them in the meeting controller for the Meeting page, and names the agent's tab after that ticket.
- * - It keeps a copy of the agent's terminal output for the Meeting page's folded terminal.
+ * - It keeps a copy of the agent's terminal output for the Meeting page's folded terminal, and passes on the keys the
+ *   member presses in it.
  * - While the agent's tab is open, the header names the meeting's project.
  * - When the last meeting agent is closed, the meeting ends, its transcript saved. When the meeting's first agent
  *   stops by itself, the meeting goes on, recording included, and the Meeting page offers to start it again; the
@@ -21,6 +22,7 @@ import { agentTitle, isRunning, type AgentInfo } from '../../../../shared/agents
 import type { QuestionAtHand, SeenOutcome } from '../../../../shared/session';
 import { createSessionClient } from '../../../../shared/session-ipc';
 import { createStoreClient } from '../../../../shared/store';
+import { pressKey } from '../../../components/terminal/agent-terminal';
 import type { TerminalView } from '../../../components/terminal/terminal-view';
 import type { TabPanel } from '../../agent-tab/tab-panels';
 import type { MeetingController } from '../meeting-controller';
@@ -176,13 +178,22 @@ export function meetingAgentPanel({ controller, createView }: MeetingAgentPanelO
         }
       }
 
-      /** Copies what the agent writes into a terminal of its own, which the Meeting page opens in its fold. */
+      /**
+       * Copies what the agent writes into a terminal of its own, which the Meeting page opens in its fold, and passes on
+       * the keys the member presses in it (the number of a list, as the red line tells them). Only their keys: the
+       * terminal's own answers to the agent already come from the terminal on the agent's page, and would go twice.
+       */
       function copyOutput(): void {
         view = createView();
         const copy = view;
-        stopOutput = grillo.on('agents:output', (payload: unknown) => {
+        const stopCopying = grillo.on('agents:output', (payload: unknown) => {
           if (isOutputOf(agent.id, payload)) copy.write(payload.data);
         });
+        const stopKeys = copy.onInput((keys) => void pressKey(grillo, agent.id, keys));
+        stopOutput = () => {
+          stopCopying();
+          stopKeys();
+        };
         controller.setTerminal(agent.id, copy);
       }
 

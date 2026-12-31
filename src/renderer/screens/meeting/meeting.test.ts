@@ -1222,7 +1222,20 @@ describe('a numbered list on the agent\'s screen while the terminal is folded (i
     expect(text(liveNote('err'))).toBe(LIST_ON_SCREEN_REFUSAL);
     expect(heardShown()).toEqual([expect.stringMatching(new RegExp(`^${SECONDS_TIME}Sample words 1\\.$`))]);
     expect(buttonNamed(answerRow(), RECORD_ANSWER).disabled).toBe(false);
-    // The member answers the list in the terminal; Claude Code draws its input box again.
+    // The member does what the red line says: opens Agent terminal on the Meeting page, clicks in it and presses 1.
+    const fold = livePage().querySelector<HTMLDetailsElement>('details.agent-fold') as HTMLDetailsElement;
+    fold.open = true;
+    fold.dispatchEvent(new Event('toggle'));
+    await settle();
+    const meetingTerminal = fakeViews.find((view) => view.openedIn === fold.querySelector('.agent-terminal-screen')) as FakeTerminalView;
+    meetingTerminal.type('1');
+    // The terminal's own answer to the agent (what kind of terminal it is) never goes: the agent's own page gives it.
+    meetingTerminal.answer('\x1b[?1;2c');
+    await settle();
+    // The key reaches the agent once, though the agent's own page has its terminal connected too.
+    expect(pty.written).toEqual(['1']);
+    pty.written.length = 0;
+    // Claude Code takes the answer and draws its input box again.
     pty.print(`${'─'.repeat(40)}\r\n❯ `);
     await settle();
     pty.echoTyping = true;

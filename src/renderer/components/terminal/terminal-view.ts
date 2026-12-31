@@ -4,7 +4,7 @@
  */
 import '@xterm/xterm/css/xterm.css';
 import { FitAddon } from '@xterm/addon-fit';
-import { Terminal, type ITerminalOptions } from '@xterm/xterm';
+import { Terminal, type IDisposable, type ITerminalOptions } from '@xterm/xterm';
 import type { Unsubscribe } from '../../../shared/ipc';
 import { START_FONT_SIZE_TOKEN } from './text-size';
 
@@ -21,8 +21,16 @@ export interface TerminalView {
   open(el: HTMLElement): void;
   /** Shows output; output written before `open` is kept and shown once the terminal is drawn. */
   write(data: string): void;
-  /** Keystrokes the member types into the terminal. */
+  /**
+   * Everything the terminal sends the agent: the member's keystrokes, and its own answers to questions the agent's
+   * output asks a terminal (what kind of terminal it is, where its cursor stands).
+   */
   onData(listener: (data: string) => void): Unsubscribe;
+  /**
+   * Only what the member types or pastes into the terminal, never its own answers: for a second terminal showing the
+   * same agent, whose answers would reach the agent twice.
+   */
+  onInput(listener: (data: string) => void): Unsubscribe;
   /** The terminal changed its number of columns or rows. */
   onResize(listener: (size: TerminalSize) => void): Unsubscribe;
   /** Fits the columns and rows to the element the terminal is drawn in. */
@@ -50,6 +58,20 @@ export function xtermOptions(readToken: ReadToken): ITerminalOptions {
       cursor: readToken('--color-terminal-prompt'),
     },
   };
+}
+
+/**
+ * xterm.js marks the data the member typed, pasted or composed (its `wasUserInput`) with an event its public typings
+ * leave out: it fires right before `onData` carries that data, and never for the terminal's own answers. The test of
+ * `onInput` runs against the real xterm.js, so an update that drops it fails there, not in a meeting.
+ */
+interface UserInputMarks {
+  onUserInput(listener: () => void): IDisposable;
+}
+
+function userInputMarks(terminal: Terminal): UserInputMarks | undefined {
+  const service = (terminal as unknown as { _core?: { coreService?: Partial<UserInputMarks> } })._core?.coreService;
+  return typeof service?.onUserInput === 'function' ? (service as UserInputMarks) : undefined;
 }
 
 function pageToken(name: string): string {
@@ -82,6 +104,25 @@ export function createXtermView(readToken: ReadToken = pageToken): TerminalView 
     onData(listener) {
       const subscription = terminal.onData(listener);
       return () => subscription.dispose();
+    },
+    onInput(listener) {
+      const marks = userInputMarks(terminal);
+      if (marks === undefined) {
+        console.warn('This xterm.js no longer tells the member\'s keys from its own answers; a second terminal takes no keys.');
+        return () => undefined;
+      }
+      let fromMember = false;
+      const marked = marks.onUserInput(() => {
+        fromMember = true;
+      });
+      const data = terminal.onData((text) => {
+        if (fromMember) listener(text);
+        fromMember = false;
+      });
+      return () => {
+        marked.dispose();
+        data.dispose();
+      };
     },
     onResize(listener) {
       const subscription = terminal.onResize(listener);
