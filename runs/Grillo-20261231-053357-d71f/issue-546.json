@@ -1,0 +1,37 @@
+{
+  "run_id": "Grillo-20261231-053357-d71f",
+  "issue": 546,
+  "title": "PRD page: a version whose file cannot be read greys out Export and Suggest a change",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-31T05:33:57Z",
+  "finished_at": "2026-12-31T05:46:43Z",
+  "outcome": "merged",
+  "pr": 557,
+  "summary": "On the PRD page, a latest version whose own file cannot be read greys out Export and Suggest a change with one reason line; More and Write a new version stay live.",
+  "agents": [
+    {
+      "name": "dev-546",
+      "model": "opus",
+      "tokens_total": 143566,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-546-r1",
+      "model": "opus",
+      "tokens_total": 112898,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "build": "one dev round, app trial on the made-up store with a swapped store answer",
+    "review": "r1 approved with no findings"
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}

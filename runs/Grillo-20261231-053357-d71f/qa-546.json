@@ -1,0 +1,32 @@
+{
+  "run_id": "Grillo-20261231-053357-d71f",
+  "issue": 546,
+  "title": "PRD page: a version whose file cannot be read greys out Export and Suggest a change",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 557,
+  "merged_at": "2026-12-31T05:46:35Z",
+  "merge_commit": "b4771a928b4dc8ae7d74d9648befd3893facfcc3",
+  "seam": "src/renderer/screens/prd/",
+  "story": "On the PRD page, when the latest version's own file is damaged, the Export button and Suggest a change are now greyed out in their place, with one line under them: \"This version cannot be read, so there is nothing to export or change.\" Before, both stayed live and Export saved an empty file as if it were the PRD. More and its Write a new version… still work, as the error card says. A version whose score file alone is damaged keeps Export and Suggest a change as before.",
+  "checks": [
+    {
+      "key": "prd/unreadable-version-greys-export-and-suggest",
+      "criterion": "On a version whose own file cannot be read, Export and Suggest a change are greyed out with one reason line, and pressing them does nothing.",
+      "steps": "1. In a made-up project folder, make the latest PRD version file (.grillo/prd/v<n>.md) unreadable, for example by deleting its version header line. 2. Start Grillo and open that project. 3. Open the PRD page. 4. Press Export. 5. Press Suggest a change.",
+      "expected": "Under the title row: \"This version cannot be read, so there is nothing to export or change.\" Export and Suggest a change look greyed out; pressing them opens no menu and no side panel, and nothing is saved to Downloads. The error card \"This version cannot be read.\" shows below."
+    },
+    {
+      "key": "prd/unreadable-version-more-stays",
+      "criterion": "On a version whose own file cannot be read, More stays live and Write a new version… opens its dialog.",
+      "steps": "1. Same project as above, PRD page on the unreadable latest version. 2. Press More. 3. Choose Write a new version…. 4. Press Cancel.",
+      "expected": "More opens a menu with Write a new version… and Change the sections…, both pressable; Write a new version… opens the dialog \"Write version <n+1>?\"; Cancel closes it and nothing starts."
+    },
+    {
+      "key": "prd/older-readable-version-export",
+      "criterion": "A readable older version keeps Export live when the latest one is unreadable.",
+      "steps": "1. Same project, with at least two versions, the latest unreadable. 2. Open the version menu and choose the older version. 3. Press Export.",
+      "expected": "The line under the title row reads \"Go to the latest version to suggest a change.\"; Export opens its menu with the HTML and Markdown choices."
+    }
+  ],
+  "no_qa_reason": null
+}
