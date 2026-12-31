@@ -1040,8 +1040,11 @@ says the interview agent has not built the map.
     Pressing either again finishes it, without copying a question twice or writing a second close or decision; the
     unfinished merge stays, with its note and the greyed menu item, even when another way back (such as
     **Remove answer**) runs on the ticket in between. This laptop also keeps a merge refused halfway until it finishes,
-    so after you leave Tickets and come back, **Merge with another ticket…** into the same ticket picks it up: it
-    copies nothing twice, and its **Undo the merge** takes back every copy, the ones from the first try too. Once a
+    so after you leave Tickets and come back, an open ticket still shows the note with its **Merge the tickets**
+    button, and **Merge with another ticket…** stays greyed with the same reason until that merge is finished: it
+    cannot be merged anywhere else first. The button copies nothing twice, and its **Undo the merge** takes back every
+    copy, the ones from the first try too. When the picked ticket is no longer in the list, the strip names it
+    "ticket <number>". A kept merge Grillo cannot read, or one of a ticket closed since, shows nothing. Once a
     merge finishes, nothing about it is kept. A merge one of whose two tickets was closed on another laptop
     meanwhile is refused under the ticket's buttons before anything is written ("“<picked>” is no longer open, so
     “<title>” was not merged into it." or "“<title>” was closed meanwhile, so it was not merged."); a retry after a

@@ -1872,7 +1872,7 @@ describe('the tickets screen: a way back for every ticket action', () => {
       expect((await store.getTicket(ticket.id)).state).toBe('open');
     });
 
-    it('a merge refused halfway is kept on this laptop: merged again after the page was left, its undo takes back every copy, and once done nothing is kept', async () => {
+    it('a merge refused halfway is kept on this laptop: finished by its note after the page was left, its undo takes back every copy, and once done nothing is kept', async () => {
       const { store, project, grillo, content, open, ticket, into } = await mergeSetup();
       const keptMerges = () => grillo.invoke('settings:get', { key: 'unfinishedMerges', defaultValue: null });
       const add = store.addQuestion.bind(store);
@@ -1884,7 +1884,8 @@ describe('the tickets screen: a way back for every ticket action', () => {
       });
 
       await open({ project, ticket: String(ticket.id.number) });
-      await mergeFromMenu(content(), INTO);
+      // On the later visit the menu no longer merges it (issue #547): the note's button finishes the kept merge.
+      await click(unfinishedOf(content()) as HTMLElement, 'Merge the tickets');
 
       await vi.waitFor(() => expect(heading(content())).toEqual([TICKET, `Merged into ${INTO}`]));
       expect(await questionsOn(store, into.id)).toEqual(['Sample question D.', 'Sample question A.', 'Sample question C.']);
@@ -1892,6 +1893,137 @@ describe('the tickets screen: a way back for every ticket action', () => {
       await click(stripOf(content()) as HTMLElement, 'Undo the merge');
       await vi.waitFor(() => expect(heading(content())).toEqual([TICKET, 'With you']));
       expect(await questionsOn(store, into.id)).toEqual(['Sample question D.']);
+    });
+
+    describe('a merge refused halfway, then a later visit (issue #547)', () => {
+      const MERGE_ITEM = 'Merge with another ticket…';
+      const UNFINISHED_LINE = 'The last merge did not finish. Press “Merge the tickets” below to finish it first.';
+      const keptMergesOf = (grillo: GrilloApi) => grillo.invoke('settings:get', { key: 'unfinishedMerges', defaultValue: null });
+      const mergeItem = (content: HTMLElement) => menuItems(content).find(({ label }) => label === MERGE_ITEM);
+
+      /** The merge into the Free ticket copies one question, is refused at the second, then the member leaves Tickets for the Map and comes back. */
+      async function refusedThenBack() {
+        const context = await mergeSetup();
+        const add = context.store.addQuestion.bind(context.store);
+        vi.spyOn(context.store, 'addQuestion').mockImplementationOnce(add).mockRejectedValueOnce(refused());
+        await mergeFromMenu(context.content(), INTO);
+        await vi.waitFor(() => expect(unfinishedOf(context.content())).not.toBeNull());
+        const comeBack = async () => {
+          shell?.navigate('map', { project: context.project });
+          await settle();
+          await context.open({ project: context.project, ticket: String(context.ticket.id.number) });
+        };
+        await comeBack();
+        return { ...context, comeBack };
+      }
+
+      it('shows the merge unfinished, with its button, and greys merging it anywhere else, so no copy is left on the chosen ticket with no undo', async () => {
+        const { store, content, into } = await refusedThenBack();
+
+        expect(heading(content())).toEqual([TICKET, 'With you']);
+        expect(text(unfinishedOf(content())?.querySelector('p'))).toBe('“Merge the tickets” did not finish. Press it again to finish it.');
+        await click(detailCard(content()), '⋯');
+        expect(mergeItem(content())).toMatchObject({ line: UNFINISHED_LINE, disabled: true });
+        // Greyed, it opens no box: the ticket cannot go into "Sample ticket 3" and leave the first copy behind.
+        mergeItem(content())?.item.click();
+        await settle();
+        expect(confirmBox()).toBeNull();
+        expect(await questionsOn(store, into.id)).toEqual(['Sample question D.', 'Sample question A.']);
+      });
+
+      it('names a chosen ticket the list no longer shows "ticket <number>"', async () => {
+        const { store, content, comeBack, into } = await refusedThenBack();
+        const list = store.listTickets.bind(store);
+        vi.spyOn(store, 'listTickets').mockImplementation(async (id) => (await list(id)).filter((entry) => entry.id.number !== into.id.number));
+        await comeBack();
+        expect(groupOfTicket(content(), INTO)).toEqual([]);
+
+        await click(unfinishedOf(content()) as HTMLElement, 'Merge the tickets');
+
+        await vi.waitFor(() => expect(text(stripOf(content())?.querySelector('.fill'))).toBe(`Merged into “ticket ${into.id.number}”.`));
+        expect(await questionsOn(store, into.id)).toEqual(['Sample question D.', 'Sample question A.', 'Sample question C.']);
+      });
+
+      it('a chosen ticket settled on another laptop between the visits: the button takes back the first copy, forgets the merge and unlocks the menu', async () => {
+        const { store, grillo, content, comeBack, ticket, into } = await refusedThenBack();
+        await store.createDecision(into.id, { text: 'Sample decision.', gist: 'Sample gist.', sources: [], via: null });
+        await store.closeTicket(into.id);
+        await comeBack();
+
+        await click(unfinishedOf(content()) as HTMLElement, 'Merge the tickets');
+
+        await vi.waitFor(() =>
+          expect(refusalOf(content())).toBe(`“${INTO}” is no longer open, so “${TICKET}” was not merged into it. The question it had already copied there was taken back.`),
+        );
+        expect(await questionsOn(store, into.id)).toEqual(['Sample question D.']);
+        expect((await store.getTicket(ticket.id)).state).toBe('open');
+        expect(unfinishedOf(content())).toBeNull();
+        expect(await keptMergesOf(grillo)).toEqual({});
+        await click(detailCard(content()), '⋯');
+        expect(mergeItem(content())).toMatchObject({ line: '', disabled: false });
+      });
+
+      it('a merged ticket settled on another laptop between the visits shows no note, and what this laptop kept is left as it is', async () => {
+        const { store, project, grillo, content, comeBack, ticket, into } = await refusedThenBack();
+        const kept = { [project]: { [String(ticket.id.number)]: { into: into.id.number, before: [`Q${into.id.number}.1`], copied: [`Q${into.id.number}.2`] } } };
+        expect(await keptMergesOf(grillo)).toEqual(kept);
+        await store.createDecision(ticket.id, { text: 'Sample decision.', gist: 'Sample gist.', sources: [], via: null });
+        await store.closeTicket(ticket.id);
+
+        await comeBack();
+
+        expect(heading(content())).toEqual([TICKET, 'Settled']);
+        expect(unfinishedOf(content())).toBeNull();
+        expect(await keptMergesOf(grillo)).toEqual(kept);
+      });
+
+      it('a list read begun before the button finished the merge, landing after it, does not bring the note back', async () => {
+        const { grillo, ptys, content } = await refusedThenBack();
+        const invoke = grillo.invoke.bind(grillo);
+        let land: (() => void) | null = null;
+        const slow = vi.spyOn(grillo, 'invoke').mockImplementation(((channel: string, payload: { key?: string }) => {
+          if (channel !== 'settings:get' || payload.key !== 'unfinishedMerges') return invoke(channel as never, payload as never);
+          slow.mockRestore();
+          // What this laptop kept when the read began, given only once the merge is done.
+          const stale = invoke('settings:get', { key: 'unfinishedMerges', defaultValue: null });
+          return new Promise((resolve) => (land = () => resolve(stale)));
+        }) as GrilloApi['invoke']);
+        // Any agent that goes quiet has the page read the list again.
+        await grillo.invoke('agents:start', { kind: 'grilling', folder: FOLDER, firstMessage: 'Sample message.', title: 'Sample tab' });
+        vi.useFakeTimers();
+        await agentGoesQuiet(ptys[0]);
+        await vi.waitFor(() => expect(land).not.toBeNull());
+        await click(unfinishedOf(content()) as HTMLElement, 'Merge the tickets');
+        await vi.waitFor(() => expect(heading(content())).toEqual([TICKET, `Merged into ${INTO}`]));
+
+        (land as unknown as () => void)();
+        await settle();
+
+        expect(heading(content())).toEqual([TICKET, `Merged into ${INTO}`]);
+        expect(unfinishedOf(content())).toBeNull();
+      });
+
+      it.each([
+        ['a value of another shape', 'kept'],
+        ['a refused read', 'refused'],
+      ] as const)('what this laptop kept, when Grillo cannot read it (%s), leaves the page as it was: no note, and merging is offered', async (_case, how) => {
+        const { project, grillo, content, open, ticket } = await mergeSetup();
+        if (how === 'kept') await grillo.invoke('settings:set', { key: 'unfinishedMerges', value: { [project]: { [String(ticket.id.number)]: { into: 'Sample ticket', copied: [] } } } });
+        else {
+          const invoke = grillo.invoke.bind(grillo);
+          vi.spyOn(grillo, 'invoke').mockImplementation(((channel: string, payload: { key?: string }) =>
+            channel === 'settings:get' && payload.key === 'unfinishedMerges'
+              ? Promise.reject(new Error('Sample settings read refused.'))
+              : invoke(channel as never, payload as never)) as GrilloApi['invoke']);
+        }
+
+        await open({ project, ticket: String(ticket.id.number) });
+
+        expect(heading(content())).toEqual([TICKET, 'With you']);
+        expect(unfinishedOf(content())).toBeNull();
+        await click(detailCard(content()), '⋯');
+        expect(mergeItem(content())).toMatchObject({ line: '', disabled: false });
+      });
     });
 
     it('an unfinished merge survives an answer removed in between: its note and the greyed menu item stay, and finished, its undo restores the chosen ticket', async () => {
