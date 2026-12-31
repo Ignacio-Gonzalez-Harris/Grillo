@@ -1483,6 +1483,15 @@ describe('git steps that can start the project’s hooks', () => {
     expect(command(COMMAND_ROWS['git fetch'], here)).toBe('runs');
   });
 
+  // A pull that rebases with the old "apply" backend (`rebase.backend = apply`) starts these three as well.
+  it.each(['applypatch-msg', 'pre-applypatch', 'post-applypatch'])('sorts git pull as a run when .git/hooks holds only %s', (name) => {
+    const { folder, here } = repository();
+    hook(path.join(folder, '.git', 'hooks'), name);
+
+    expect(command(COMMAND_ROWS['git pull'], here)).toBe('runs');
+    expect(command(COMMAND_ROWS['git merge'], here)).toBe('changes');
+  });
+
   it('sorts the steps that write the index as runs when the folder core.hooksPath names holds post-index-change', () => {
     const { folder, here, git } = repository();
     git('config', 'core.hooksPath', 'tools/hooks');
@@ -1714,6 +1723,17 @@ describe('the hooks each git step of the table can start', () => {
           git('fetch', '-q', 'origin');
         },
         mustStart: 'post-rewrite',
+      },
+      {
+        // The old "apply" rebase backend replays the local commit through `git am`, which starts the applypatch hooks.
+        text: 'git pull origin',
+        ready: () => {
+          git('config', 'pull.rebase', 'true');
+          git('config', 'rebase.backend', 'apply');
+          diverge();
+          git('fetch', '-q', 'origin');
+        },
+        mustStart: 'pre-applypatch',
       },
     ];
 
