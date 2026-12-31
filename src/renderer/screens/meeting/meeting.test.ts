@@ -2,7 +2,11 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { registerAgentChannels } from '../../../main/features/agents/channels';
+import { registerAgentChatChannels } from '../../../main/features/agent-chat/channels';
+import { createChatEventHub } from '../../../main/features/agent-chat/event-hub';
+import { FakeChatProcess } from '../../../main/features/agent-chat/fake-process';
+import { recorded } from '../../../main/features/agent-chat/recorded-events';
+import { registerAgentChannels, registerChosenAgentChannels } from '../../../main/features/agents/channels';
 import { FakePty } from '../../../main/features/agents/fake-pty';
 import { ENTER_AFTER_QUIET_MS, MENU_ON_SCREEN_SEND_REASON, WAITING_AFTER_MS } from '../../../main/features/agents/runtime';
 import { createSliceBus } from '../../../main/features/audio/slices';
@@ -22,6 +26,9 @@ import { registerScreens, type ScreenModule } from '../../app/screens';
 import { createShell, type Shell } from '../../app/shell';
 import { FakeTerminalView } from '../../components/terminal/fake-terminal-view';
 import { createAgentTabs, type AgentTabs } from '../agent-tab/agent-tabs';
+import { chatViewPanel } from '../chat-view/chat-panel';
+import { createChatLog } from '../chat-view/chat-log';
+import { createOwnTimeAgents } from '../own-time/agents';
 import { hearsMeetingPanel } from '../agent-tab/hears-meeting';
 import { registerTabPanels } from '../agent-tab/tab-panels';
 import { terminalPanel } from '../agent-tab/terminal-panel';
@@ -86,7 +93,7 @@ import {
   SECOND_TICKET_TEXT,
   STOPPED,
 } from './moments/moment';
-import { agentTitle } from '../../../shared/agents';
+import { agentTitle, type AgentRuntimeChoice } from '../../../shared/agents';
 import { TAGGING_COMMAND, TAGGING_TITLE } from '../map/agents';
 import * as ticketsScreen from '../tickets/index';
 import { meetingScreen } from './index';
@@ -196,23 +203,46 @@ async function settle(): Promise<void> {
 /**
  * The app as it runs, in process: the real agent channels (Claude Code played by fake terminals), the in-memory store
  * and the real live session behind their IPC (a fake transcriber and the slice bus in place of the microphone), a
- * speech model the test prepares, and the shell with the agent tab showing this folder's panels.
+ * speech model the test prepares, and the shell with the agent tab showing this folder's panels. On the chat runtime
+ * (`GRILLO_AGENT_RUNTIME=chat`) Claude Code is played by fake chat processes and the agent tab's body is the chat view.
  */
-async function app() {
+async function app(choice: AgentRuntimeChoice = 'terminal') {
   vi.useFakeTimers({ now: NOW, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
   const fake = createFakeIpc();
   const ipc = createMainIpc(fake.main, () => [fake.window]);
   const ptys: FakePty[] = [];
-  const runtime = registerAgentChannels(ipc, {
-    findClaude: () => '/opt/made-up/bin/claude',
-    shipSkills: async () => undefined,
-    spawnPty: (file, args, spawnOptions) => {
+  const processes: FakeChatProcess[] = [];
+  const tools = { findClaude: () => '/opt/made-up/bin/claude', shipSkills: async () => undefined, env: {} };
+  const terminal = {
+    ...tools,
+    spawnPty: (file: string, args: string[], spawnOptions: ConstructorParameters<typeof FakePty>[2]) => {
       const pty = new FakePty(file, args, spawnOptions);
       ptys.push(pty);
       return pty;
     },
-    env: {},
-  });
+  };
+  const hub = createChatEventHub();
+  const runtime =
+    choice === 'terminal'
+      ? registerAgentChannels(ipc, terminal)
+      : registerChosenAgentChannels(ipc, choice, {
+          terminal,
+          chat: {
+            driver: registerAgentChatChannels(
+              ipc,
+              {
+                ...tools,
+                spawnProcess: (file, args, spawnOptions) => {
+                  const process = new FakeChatProcess(file, args, spawnOptions);
+                  processes.push(process);
+                  return process;
+                },
+              },
+              hub.events,
+            ),
+            observe: hub.observe,
+          },
+        });
   const store = createMemoryStore({ now: () => new Date() });
   registerStoreIpc(ipc, store, createMemorySettings());
   const bus = createSliceBus();
@@ -292,6 +322,8 @@ async function app() {
   // The window's meeting controller, shared by the panels and the Meeting page, as the app shares its one.
   const controller = createMeetingController({ agents: meetingAgents, capture: makeCapture });
   let tabs: AgentTabs | undefined;
+  // As the chat view's index.ts does when the shell starts: one log hears every agent from its first message.
+  const chatLog = createChatLog(grillo);
   const panels = registerTabPanels({}, [
     terminalPanel(() => new FakeTerminalView()),
     // Each meeting agent's invisible panel, with the copy of its terminal the Meeting page folds.
@@ -305,6 +337,10 @@ async function app() {
     }),
     // The agent page's own switch, as the agent tab adds it beside the panels it discovers.
     hearsMeetingPanel(),
+    // On the chat runtime, the chat view is the body of the agent's tab, as in the app.
+    ...(choice === 'chat'
+      ? [chatViewPanel({ log: () => chatLog, terminal: terminalPanel(() => new FakeTerminalView()), answering: createOwnTimeAgents(), meeting: controller })]
+      : []),
   ]);
   const agentTabScreen: ScreenModule = {
     id: 'agent-tab',
@@ -345,6 +381,8 @@ async function app() {
     writes: (agentId: string, ...lines: string[]) => void outcomes.set(agentId, `${outcomes.get(agentId) ?? ''}${lines.map((line) => `${line}\n`).join('')}`),
     bus,
     ptys,
+    /** The chat runtime's Claude Code processes, in the order they started. */
+    processes,
     capture,
     transcription,
     /** Every capture still capturing the microphone: started more often than stopped. */
@@ -383,12 +421,15 @@ async function app() {
       await session.setPresent([HOST]);
       const id = await startMeetingAgent(grillo, meetingAgents, { project: PROJECT, folder });
       await settle();
-      showPromptAndTakeCommand(ptys.at(-1) as FakePty);
-      await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS + ENTER_AFTER_QUIET_MS);
-      await settle();
+      if (choice === 'chat') await chatTurnEnds(processes.at(-1) as FakeChatProcess);
+      else {
+        showPromptAndTakeCommand(ptys.at(-1) as FakePty);
+        await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS + ENTER_AFTER_QUIET_MS);
+        await settle();
+      }
       shell?.navigate('meeting', { project: PROJECT });
       await settle();
-      return { id, pty: ptys.at(-1) as FakePty };
+      return { id, pty: ptys.at(-1) as FakePty, process: processes.at(-1) as FakeChatProcess };
     },
     /**
      * Starts recording from the running meeting's bar, the only way in: "Start recording…" opens the steps at "Read
@@ -501,6 +542,20 @@ async function talkThenWait(pty: FakePty): Promise<void> {
   pty.print('A made-up question for the room.\r\n');
   await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS + ENTER_AFTER_QUIET_MS);
   await settle();
+}
+
+/** On the chat runtime: the chat agent says something and its turn ends, so it goes quiet. */
+async function chatTurnEnds(process: FakeChatProcess): Promise<void> {
+  process.emit(recorded.assistantText('A made-up question for the room.'), recorded.result('Sample turn end'));
+  await settle();
+}
+
+/** The chat messages Grillo sent a chat agent after its first one (the meeting command). */
+function chatMessagesTo(process: FakeChatProcess): string[] {
+  return process.writtenEvents
+    .filter((event) => (event as { type: string }).type === 'user')
+    .map((event) => (event as { message: { content: string } }).message.content)
+    .slice(1);
 }
 
 /** Ctrl+Shift+P, pressed anywhere on the page; `repeat` is the keyboard repeating the chord while it is held. */
@@ -1613,6 +1668,52 @@ describe('meeting screen: a card for every dead moment (issue #333)', () => {
     expect(host.state()?.id).toBe(sessionId);
     expect(captureCalls().filter((call) => call === 'stop')).toEqual([]);
     expect((await grillo.invoke('agents:list', undefined)).filter((agent) => agent.id === againId)).toHaveLength(1);
+  });
+
+  it('on the chat runtime, an agent that stops by itself shows the same card; "Restart the agent" sends the new one back to the same ticket, again after a second stop before it took one', async () => {
+    const { host, held, store, processes, startMeeting } = await app('chat');
+    const [one] = await store.listTickets(PROJECT, { state: 'open' });
+    const first = await startMeeting();
+    held.push({ ticket: one.id.number, agentId: first.id, heldAt: 1, question: { at: 1, of: 1 } });
+    await chatTurnEnds(first.process);
+    const sessionId = host.state()?.id;
+
+    first.process.exit(1);
+    await settle();
+    await openMeetingPage();
+
+    expect(host.state()?.id).toBe(sessionId);
+    expect(text(momentCard())).toContain('The meeting agent stopped.');
+    expect(text(momentCard())).toContain('Restarting returns to “Sample ticket 1”.');
+    expect(mainButtons()).toEqual([RESTART]);
+
+    held.splice(0);
+    await click(buttonNamed(momentCard(), RESTART));
+    const again = processes.at(-1) as FakeChatProcess;
+    expect(processes).toHaveLength(2);
+    await chatTurnEnds(again);
+    expect(chatMessagesTo(again)).toEqual([`session: ${host.state()?.file}`, `present: ${HOST}`, `jump ${one.id.number}`]);
+
+    // It stops too, before it took a ticket: the card comes back, and the next restart still returns to that ticket.
+    again.exit(1);
+    await settle();
+    await openMeetingPage();
+    expect(text(momentCard())).toContain('The meeting agent stopped.');
+    expect(text(momentCard())).toContain('Restarting returns to “Sample ticket 1”.');
+    expect(mainButtons()).toEqual([RESTART]);
+
+    await click(buttonNamed(momentCard(), RESTART));
+    const third = processes.at(-1) as FakeChatProcess;
+    expect(processes).toHaveLength(3);
+    await chatTurnEnds(third);
+    expect(chatMessagesTo(third)).toContain(`jump ${one.id.number}`);
+    const thirdId = agentTabChips().at(-1)?.dataset['agentId'] ?? '';
+    held.push({ ticket: one.id.number, agentId: thirdId, heldAt: 2, question: { at: 1, of: 1 } });
+    await chatTurnEnds(third);
+
+    expect(visible(answerRow())).toBe(true);
+    expect(text(atHandLine())).toContain('Sample ticket 1');
+    expect(host.state()?.id).toBe(sessionId);
   });
 
   it('a first agent that stops by itself beside a second one keeps its row as stopped; the second goes on and can be gone to', async () => {
