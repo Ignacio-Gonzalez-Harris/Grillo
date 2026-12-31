@@ -35,11 +35,23 @@ export function transcriptWhere(name: string): string {
 
 const MINUTE_MS = 60_000;
 
+/** Said in place of where the transcript is, for a meeting that ended empty: it is never listed in Earlier meetings. */
+export const EMPTY_NOT_LISTED = 'Nothing was recorded or answered in this meeting, so it is not kept in Earlier meetings.';
+
+/** "21 Oct": the day a meeting started. */
+function dayOf(meeting: Pick<GrillingSession, 'date'>): string {
+  return calendarDate(meeting.date).split(' ').slice(0, 2).join(' ');
+}
+
 /** "Meeting 2 · 21 Oct": a meeting's place among the project's meetings by start, and its day. */
 export function meetingName(meetings: readonly Pick<GrillingSession, 'id' | 'date'>[], meeting: Pick<GrillingSession, 'id' | 'date'>): string {
   const before = meetings.filter(({ id, date }) => id !== meeting.id && (date < meeting.date || (date === meeting.date && id < meeting.id)));
-  const day = calendarDate(meeting.date).split(' ').slice(0, 2).join(' ');
-  return `Meeting ${before.length + 1} · ${day}`;
+  return `Meeting ${before.length + 1} · ${dayOf(meeting)}`;
+}
+
+/** "Meeting · 30 Dec": a meeting that ended empty is not listed and takes no number, so its name is its day alone. */
+export function unlistedMeetingName(meeting: Pick<GrillingSession, 'date'>): string {
+  return `Meeting · ${dayOf(meeting)}`;
 }
 
 /** "42 min", whole minutes; under one minute says so. */

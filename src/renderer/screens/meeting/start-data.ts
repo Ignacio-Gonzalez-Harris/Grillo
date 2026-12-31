@@ -76,7 +76,7 @@ function unreadable(project: ProjectId): never {
  * or left open. That is what leaving the get-ready steps ("Not now", "← Meeting") stores, since the steps start the
  * meeting at step 1. A meeting with no readable end is never one.
  */
-export function endedEmpty(meeting: GrillingSession): boolean {
+export function endedEmpty(meeting: Pick<GrillingSession, 'end'>): boolean {
   const { end } = meeting;
   if (end === undefined) return false;
   const lists = [end.answered, end.skipped, end.finished, end.leftOpen];

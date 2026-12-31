@@ -14,6 +14,7 @@ import { openConfirmBox, openSidePanel, type OverlayHandle } from '../../../them
 import { el, messageOf, note, type Content } from '../../map/view';
 import {
   ALL_ANSWERED,
+  EMPTY_NOT_LISTED,
   END_MEETING_VERB,
   ENDED_TITLE,
   endText,
@@ -59,8 +60,10 @@ export interface SummaryMeeting {
   project: ProjectId;
   meeting: Pick<GrillingSession, 'id' | 'date'>;
   end: SessionEnd;
-  /** "Meeting 1 · 24 Oct". */
+  /** "Meeting 1 · 24 Oct", or "Meeting · 24 Oct" for one that ended empty. */
   name: string;
+  /** True for a meeting that ended with nothing recorded or answered: it is not listed in Earlier meetings. */
+  empty: boolean;
   /** Every ticket of the project as last read: titles, who holds them, what is left to answer. */
   tickets: readonly Ticket[];
   members: readonly Member[];
@@ -115,7 +118,9 @@ function leftOpenColumn(summary: SummaryMeeting, deps: SummaryDeps): HTMLElement
   return el('div', 'end-column', [el('h4', '', [LEFT_OPEN_TITLE]), el('ul', 'rows', rows)]);
 }
 
+/** Where the transcript is and "Open the transcript"; a meeting that ended empty is not kept, so it says that alone. */
 function transcriptLine(summary: SummaryMeeting, deps: SummaryDeps): HTMLElement {
+  if (summary.empty) return el('p', 'm0', [EMPTY_NOT_LISTED]);
   const open = button(OPEN_TRANSCRIPT, { small: true, quiet: true, onClick: () => deps.openTranscript() });
   return el('p', 'm0', [`${transcriptWhere(summary.name)} `, open]);
 }
