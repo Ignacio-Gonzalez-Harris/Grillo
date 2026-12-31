@@ -21,6 +21,14 @@ const tests: string[] = [];
 /** Git without the person's own settings, so a setting on this computer cannot change what the tests see. */
 const ownSettingsOnly = (): Record<string, string> => ({ GIT_CONFIG_GLOBAL: emptyConfig, GIT_CONFIG_NOSYSTEM: '1' });
 
+/** Who the project folder's own commits are by in these tests. */
+const MADE_UP_AUTHOR: Record<string, string> = {
+  GIT_AUTHOR_NAME: 'Ada Example',
+  GIT_AUTHOR_EMAIL: 'ada@example.com',
+  GIT_COMMITTER_NAME: 'Ada Example',
+  GIT_COMMITTER_EMAIL: 'ada@example.com',
+};
+
 function run(cwd: string, ...args: string[]): string {
   return execFileSync('git', ['-c', 'user.name=Ben Example', '-c', 'user.email=ben@example.com', ...args], {
     cwd,
@@ -72,10 +80,13 @@ async function setup(api: Partial<GithubApi> = {}) {
   mkdirSync(join(root, REF.owner), { recursive: true });
   run(base, 'clone', '-q', remote, folder);
 
-  /** Runs the real git; `hooks.before` stands in for another git process acting on the folder first, or for a failure. */
+  /**
+   * Runs the real git, with a made-up author: without the person's settings a machine may have no identity to commit
+   * with. `hooks.before` stands in for another git process acting on the folder first, or for a failure.
+   */
   const hooks: { before?: (args: readonly string[]) => RunResult | undefined } = {};
   const git: ProcessRunner = async (command, args, options) =>
-    hooks.before?.(args) ?? runProcess(command, args, { ...options, env: { ...options?.env, ...ownSettingsOnly() } });
+    hooks.before?.(args) ?? runProcess(command, args, { ...options, env: { ...options?.env, ...ownSettingsOnly(), ...MADE_UP_AUTHOR } });
   const pauses: number[] = [];
   const unused = (): never => {
     throw new Error('the project folder must not reach GitHub here');
@@ -193,7 +204,8 @@ describe('Project folder: another laptop adding to the same waiting pull request
    * second try: a join that gets through is proven with the made-up GitHub (repo.test.ts), the race here. The branch
    * is fetched once: the read back of the waiting save is the read the plan is made on.
    */
-  it('is refused by git when another laptop pushed to the branch between its read and its push: it takes its commit back out and goes round again', async () => {    const { remote, folder, folders, hooks } = await setup(onePullRequest);
+  it('is refused by git when another laptop pushed to the branch between its read and its push: it takes its commit back out and goes round again', async () => {
+    const { remote, folder, folders, hooks } = await setup(onePullRequest);
     pushToSaveBranch(remote, ada);
     const pushes: string[] = [];
     const branchFetches: string[] = [];
