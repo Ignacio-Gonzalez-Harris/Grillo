@@ -1,0 +1,26 @@
+{
+  "run_id": "Grillo-20261231-003424-6d15",
+  "issue": 525,
+  "title": "Support page: double-clicking a starter question sends it twice",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 534,
+  "merged_at": "2026-12-31T00:49:52Z",
+  "merge_commit": "3fe6e94142c6b164688e663e298e97a8329945c5",
+  "seam": "src/renderer/screens/support-agent/",
+  "story": "On the Support page, double-clicking one of the questions under 'Try one:' used to send it twice when the first send finished quickly. Now a double click sends the question once: one 'You' bubble and one message to the agent. A single click, a key press, a held key and a press while sending behave as before.",
+  "checks": [
+    {
+      "key": "support-agent/starter-double-click-sends-once",
+      "criterion": "Double-clicking a starter sends its words once, even when the first send finished before the second click.",
+      "steps": "Start Grillo with the made-up store and made-up claude and gh (chat view), a fresh profile. Open Grillo, join the made-up project, open Help and press 'Ask a question'. On the Support page press 'What should I do next?' once and wait for the answer. Then double-click 'What is still open on my tickets?' (about 100 ms between clicks).",
+      "expected": "Each question appears exactly once as a 'You' bubble, worded as on the button, with one agent answer each."
+    },
+    {
+      "key": "support-agent/starter-key-press-sends-once",
+      "criterion": "A key press on a starter still sends it once; a held Enter or Space sends nothing more.",
+      "steps": "On the same Support page, move focus to 'Explain the page I was on' with Tab and press Enter once. Then hold Enter down on the same button for two seconds.",
+      "expected": "The question appears once as a 'You' bubble with one answer; holding Enter adds nothing."
+    }
+  ],
+  "no_qa_reason": null
+}

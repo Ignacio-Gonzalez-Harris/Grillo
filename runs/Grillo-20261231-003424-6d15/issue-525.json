@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261231-003424-6d15",
+  "issue": 525,
+  "title": "Support page: double-clicking a starter question sends it twice",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-31T00:34:24Z",
+  "finished_at": "2026-12-31T00:49:59Z",
+  "outcome": "merged",
+  "pr": 534,
+  "summary": "On the Support page, double-clicking a starter question now sends it once, even when the first send already finished; key presses and held keys behave as before.",
+  "agents": [
+    {
+      "name": "dev-525",
+      "model": "opus",
+      "tokens_total": 117107,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-525-r1",
+      "model": "opus",
+      "tokens_total": 103386,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 594,
+    "review_seconds": 288,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}
