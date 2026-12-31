@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { registerStoreIpc } from '../../../main/features/store/ipc';
 import { createMainIpc } from '../../../main/ipc/bridge';
 import { createFakeIpc } from '../../../main/ipc/fake-ipc';
@@ -485,6 +485,60 @@ describe('support agent: reached through Help', () => {
 
     expect(text(screenContent(root).querySelector('.note.warn'))).toBe(NO_PROJECT);
     expect(starts).toEqual([]);
+  });
+});
+
+describe('support agent: started again with "Start it again"', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("tells it the page its page shows in front of the member's next message, since its first message named the first page", async () => {
+    const { root, grillo, context, chatSent, end } = await app();
+    shell?.navigate('tickets', { project: PROJECT, ticket: '7' });
+    await flush();
+    askAQuestion(root);
+    await flush();
+    const slot = supportPageOf(grillo, context());
+    shell?.navigate('map', { project: PROJECT });
+    await flush();
+    askAQuestion(root);
+    await flush();
+    await press(slot, 'Explain the page I was on');
+
+    end('agent-1');
+    await flush();
+    await grillo.invoke('agents:restart', { id: 'agent-1' });
+    await flush();
+    await press(slot, 'Explain the page I was on');
+    await press(slot, 'What should I do next?');
+
+    expect(chatSent).toEqual([
+      { id: 'agent-1', text: 'Opened from page "map"\nExplain the page I was on' },
+      { id: 'agent-1', text: 'Opened from page "map"\nExplain the page I was on' },
+      { id: 'agent-1', text: 'What should I do next?' },
+    ]);
+  });
+
+  it('follows only a support agent listed stopped and then running again, never one first listed running or another kind', async () => {
+    const restarted = vi.spyOn(supportPlaces, 'restarted');
+    const { grillo, run, end } = await app();
+    run('support-1', 'support', SUPPORT_TITLE);
+    run('grilling-1', 'grilling', TARGET);
+    await flush();
+    end('grilling-1');
+    await flush();
+    await grillo.invoke('agents:restart', { id: 'grilling-1' });
+    await flush();
+    const beforeSupportStopped = restarted.mock.calls.length;
+
+    end('support-1');
+    await flush();
+    await grillo.invoke('agents:restart', { id: 'support-1' });
+    await flush();
+    run('support-2', 'support', SUPPORT_TITLE);
+    await flush();
+
+    expect(beforeSupportStopped).toBe(0);
+    expect(restarted.mock.calls).toEqual([['support-1']]);
   });
 });
 
