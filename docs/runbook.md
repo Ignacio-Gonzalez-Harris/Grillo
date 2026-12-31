@@ -2820,7 +2820,10 @@ this laptop). A screen may open it on another project. The document comes first;
 - **A version whose own file cannot be read** (`.grillo/prd/v<n>.md` damaged): every view shows an error card, "This
   version cannot be read.", with the store's reason under Technical details and **Try again**, which reads the
   versions again. It never says the PRD is fine. The version menu says "it cannot be read" for that version, where a
-  damaged score file alone still says "its score file is damaged" and keeps the score card above.
+  damaged score file alone still says "its score file is damaged" and keeps the score card above. On that version
+  **Export** and **Suggest a change** are greyed out in their place, under one line: "This version cannot be read, so
+  there is nothing to export or change." (it wins over the closed-project and older-version lines). **More** stays,
+  so **Write a new version…** is still within reach.
 - **Developers:** the screen's id is `prd`, opened with no parameters or `{ project: '<owner>/<repo>' }`; Change the
   sections opens `prd` with `{ project, view: 'sections' }`. The main-process export lives in
   `src/main/features/export/` (channels `export:save` and `export:show`). `npx vitest run src/renderer/screens/prd

@@ -121,6 +121,7 @@ async function app(options: { opened?: boolean; startFails?: string } = {}) {
     store,
     settings,
     starts,
+    exporter,
     shownInFolder,
     visited,
     content,
@@ -1366,6 +1367,30 @@ describe('PRD page: Score', () => {
     await vi.waitFor(() => expect(content().querySelector('.prd-view > .error-card')).toBeNull());
   });
 
+  it('greys out Export and Suggest a change on a version whose own file cannot be read, with one reason, and keeps More', async () => {
+    const { store, content, openPrdTab, exporter } = await app();
+    const reason = '.grillo/prd/v1.md is not in the format Grillo writes: no version header';
+    vi.spyOn(store, 'listPrdVersions').mockResolvedValue([{ number: 1, date: '', body: '', appendix: '', score: null, damaged: reason, damagedFile: 'version' }]);
+    const save = vi.spyOn(exporter, 'save');
+    await openPrdTab();
+
+    const unreadable = 'This version cannot be read, so there is nothing to export or change.';
+    const exportButton = buttonNamed(titleRow(content()), 'Export') as HTMLButtonElement;
+    const suggest = buttonNamed(titleRow(content()), 'Suggest a change') as HTMLButtonElement;
+    expect([exportButton.disabled, suggest.disabled]).toEqual([true, true]);
+    expect([describedBy(exportButton), describedBy(suggest)]).toEqual([unreadable, unreadable]);
+    expect(texts(titleRow(content()).querySelectorAll('.reason'))).toEqual([unreadable]);
+
+    exportButton.click();
+    await flush();
+    expect(openMenu(content())).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+
+    expect(buttonNamed(titleRow(content()), 'More')?.disabled).toBe(false);
+    await choose(content(), 'More', 'Write a new version…');
+    expect(document.querySelector('.modal[role="dialog"]')).not.toBeNull();
+  });
+
   it('keeps today’s score card, which says the PRD is fine, when the store flags only the score file', async () => {
     const { store, content, openPrdTab } = await app();
     await store.createPrdVersion(PROJECT, V1);
@@ -1377,5 +1402,7 @@ describe('PRD page: Score', () => {
     await click(views(content()), 'Score Can’t be read');
     expect(text(panel(content()).querySelector('.error-title'))).toBe('ProblemThe saved score of version 1 cannot be read.');
     expect(text(panel(content()))).toContain('The PRD itself is fine: you can read it and export it.');
+    expect(['Export', 'Suggest a change'].map((name) => buttonNamed(titleRow(content()), name)?.disabled)).toEqual([false, false]);
+    expect(titleRow(content()).querySelector('.reason')).toBeNull();
   });
 });
