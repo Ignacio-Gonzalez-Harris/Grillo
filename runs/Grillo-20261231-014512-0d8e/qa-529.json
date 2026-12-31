@@ -1,0 +1,32 @@
+{
+  "run_id": "Grillo-20261231-014512-0d8e",
+  "issue": 529,
+  "title": "Meeting page: after a recorded meeting, End meeting usually shows the start page instead of 'Meeting ended'",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 538,
+  "merged_at": "2026-12-31T02:11:47Z",
+  "merge_commit": "eaa162ca73b69523841dcdce009c24155312c4c4",
+  "seam": "src/renderer/screens/meeting/meeting-controller.ts",
+  "story": "Ending a meeting that was recorded now always shows 'Meeting ended' with its summary on the Meeting page. Before, the start page usually came up instead, and the summary was only listed under Earlier meetings. Typed-only meetings show the summary as before. Starting a new meeting still puts the old summary away.",
+  "checks": [
+    {
+      "key": "meeting-end/recorded-summary",
+      "criterion": "After End meeting on a recorded meeting, the page shows 'Meeting ended' and its summary, whatever order the last updates arrive in.",
+      "steps": "1. Start Grillo with the made-up store, the made-up claude and gh, a throwaway profile and a fake microphone playing made-up synthesized speech. 2. Open a made-up project and go to the Meeting page. 3. Press Start a meeting, then Start anyway. 4. Go through Who is here, Sound and Read aloud, and tick 'Everyone here agreed'. 5. Press 'Start recording and begin' and let it hear a few sentences, about 25 seconds. 6. Press End meeting and confirm End meeting in the box. 7. Repeat steps 3 to 6 five times.",
+      "expected": "Each time, the page shows 'Meeting N · <date>', 'Not recording · Meeting N ended at <time>' and the 'Meeting ended' card with its facts, never the start page."
+    },
+    {
+      "key": "meeting-end/typed-summary",
+      "criterion": "A typed-only meeting still shows 'Meeting ended' as today.",
+      "steps": "1. On the same made-up project's Meeting page, press Start a meeting, then Start anyway. 2. Go through the steps up to Start. 3. Press 'Begin without recording (typed answers only)'. 4. Press End meeting and confirm.",
+      "expected": "The 'Meeting ended' card with its summary shows."
+    },
+    {
+      "key": "meeting-end/new-meeting-clears-summary",
+      "criterion": "A new meeting that starts puts the summary of the one just ended away.",
+      "steps": "1. End a recorded meeting so 'Meeting ended' shows. 2. Go to Home, then back to the Meeting page. 3. Press Start a meeting, then Start anyway.",
+      "expected": "The Get ready steps show, not the old summary. Once the new meeting runs, its own live page shows."
+    }
+  ],
+  "no_qa_reason": null
+}

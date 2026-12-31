@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261231-014512-0d8e",
+  "issue": 529,
+  "title": "Meeting page: after a recorded meeting, End meeting usually shows the start page instead of 'Meeting ended'",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-31T01:45:12Z",
+  "finished_at": "2026-12-31T02:11:55Z",
+  "outcome": "merged",
+  "pr": 538,
+  "summary": "Ending a recorded meeting now always shows 'Meeting ended' with its summary: a late update for the meeting just ended no longer wipes the summary or brings the start page back.",
+  "agents": [
+    {
+      "name": "dev-529",
+      "model": "opus",
+      "tokens_total": 160189,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-529-r1",
+      "model": "opus",
+      "tokens_total": 128005,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 1241,
+    "review_seconds": 303,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}
