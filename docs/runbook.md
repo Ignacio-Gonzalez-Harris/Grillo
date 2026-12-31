@@ -2475,7 +2475,8 @@ there. It is where you talk to the support agent (above).
   agent**. Above the agent: the line "Opened from Tickets · “Who may cancel a booking?”" (the ticket by number until
   its title is read), Grillo's own greeting (it is never sent to the agent) and four questions under "Try one:": What
   should I do next?, What is still open on my tickets?, Explain the page I was on, Pass a message to another agent.
-  Pressing one sends exactly its words as your message, once: a double press or a held key sends nothing more. On a
+  Pressing one sends exactly its words as your message, once: a double click (even when the first send has already
+  gone through), a second press while it is on its way or a held key sends nothing more. On a
   terminal agent it is sent only at the prompt, like the message box; if it is not sent, the reason shows under the
   questions.
 - **Terminal view** (the default): a note says "Here Support can answer questions. Passing a message to another agent

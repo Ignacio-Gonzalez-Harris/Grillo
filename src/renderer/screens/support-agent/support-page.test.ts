@@ -180,6 +180,20 @@ describe("the support agent's page", () => {
     expect(pressed.defaultPrevented).toBe(false);
   });
 
+  it('sends once for a double click, even when the first send finished before the second click', async () => {
+    const { starter, sends } = page({ runtime: 'chat' });
+    starter(STARTERS[0]).click();
+    await flush();
+    const second = starter(STARTERS[1]);
+
+    for (const detail of [1, 2, 3]) {
+      second.dispatchEvent(new MouseEvent('click', { detail, bubbles: true, cancelable: true }));
+      await flush();
+    }
+
+    expect(sends().map(({ payload }) => payload)).toEqual(STARTERS.slice(0, 2).map((words) => ({ id: AGENT_ID, text: words })));
+  });
+
   it('never sends the greeting, the place or anything else by itself', async () => {
     supportPlaces.set(AGENT_ID, OPENED_FROM_TICKETS);
     const { sends } = page({ runtime: 'chat' });
